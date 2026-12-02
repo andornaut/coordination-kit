@@ -15,6 +15,7 @@ import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import {
   type LiveContext,
   unrecordedDecisions,
+  withCodexSpawn,
   workBlock as blockService,
   workEvidence as evidenceService,
   workFinish as finishService,
@@ -135,29 +136,37 @@ function verb(
   return workFamily(command, options, (context, values, [id]) => action(context, values, id!), 1);
 }
 
-export const workStart = verb("work start", WORK_START_OPTIONS, (context, values, id) => {
+export const workStart = verb("work start", WORK_START_OPTIONS, async (context, values, id) => {
   const parent = text(values, "parent");
-  return startService(context, callerOf(values), {
+  const caller = callerOf(values);
+  const live = parent === undefined ? context : await withCodexSpawn(context, caller);
+  return startService(live, caller, {
     id,
     worktree: context.worktree,
     ...(parent === undefined ? {} : { parent }),
   });
 });
 
-export const workEvidence = verb("work evidence", WORK_EVIDENCE_OPTIONS, (context, values, id) => {
-  const stage = required(values, "stage");
-  if (!(WORK_STAGES as readonly string[]).includes(stage)) {
-    throw new Usage();
-  }
-  const ref = text(values, "ref");
-  return evidenceService(context, callerOf(values), {
-    id,
-    sha: required(values, "sha"),
-    stage: stage as WorkStage,
-    worktree: context.worktree,
-    ...(ref === undefined ? {} : { ref }),
-  });
-});
+export const workEvidence = verb(
+  "work evidence",
+  WORK_EVIDENCE_OPTIONS,
+  async (context, values, id) => {
+    const stage = required(values, "stage");
+    if (!(WORK_STAGES as readonly string[]).includes(stage)) {
+      throw new Usage();
+    }
+    const ref = text(values, "ref");
+    const caller = callerOf(values);
+    const live = stage === "implemented" ? await withCodexSpawn(context, caller) : context;
+    return evidenceService(live, caller, {
+      id,
+      sha: required(values, "sha"),
+      stage: stage as WorkStage,
+      worktree: context.worktree,
+      ...(ref === undefined ? {} : { ref }),
+    });
+  },
+);
 
 export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values, id) => {
   const owner = text(values, "owner");
@@ -173,9 +182,13 @@ export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, va
   unblockService(context, callerOf(values), { id, worktree: context.worktree }),
 );
 
-export const workReady = verb("work ready", WORK_WRITE_OPTIONS, (context, values, id) =>
-  readyService(context, callerOf(values), { id, worktree: context.worktree }),
-);
+export const workReady = verb("work ready", WORK_WRITE_OPTIONS, async (context, values, id) => {
+  const caller = callerOf(values);
+  return readyService(await withCodexSpawn(context, caller), caller, {
+    id,
+    worktree: context.worktree,
+  });
+});
 
 export const workFinish = verb("work finish", WORK_WRITE_OPTIONS, (context, values, id) =>
   finishService(context, callerOf(values), { id, worktree: context.worktree }),

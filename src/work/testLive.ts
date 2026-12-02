@@ -120,7 +120,8 @@ interface LiveFixture {
 
 /**
  * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
- * and tech roles. Each repository starts with the given work files on `main`.
+ * and tech roles. Each repository starts with the given work files on `main`. `change` edits the
+ * Claude-bound role records before the registry is written.
  */
 export function liveFixture(
   files: {
@@ -128,6 +129,7 @@ export function liveFixture(
     readonly game?: Record<string, string>;
     readonly coordinator?: Record<string, string>;
   } = {},
+  change?: (roles: Record<string, Record<string, unknown>>) => void,
 ): LiveFixture {
   const base = mkdtempSync(join(tmpdir(), "work-live-"));
   const root = join(base, "game-coordinator");
@@ -151,32 +153,34 @@ export function liveFixture(
   });
   commit(kit, "Start the kit", { "README.md": "Kit\n", ...prefixed(files.kit) });
   commit(game, "Start the game", { "README.md": "Game\n", ...prefixed(files.game) });
+  const roles: Record<string, Record<string, unknown>> = {
+    [ROLES.art]: {
+      conversations: { claude: IDS.art },
+      ownership: "active",
+      worktree: `../${GAME}`,
+    },
+    [ROLES.coordinator]: {
+      conversations: { claude: IDS.coordinator },
+      ownership: "active",
+      worktree: ".",
+    },
+    [ROLES.kit]: {
+      conversations: { claude: IDS.kit },
+      ownership: "active",
+      worktree: `../${KIT}`,
+    },
+    [ROLES.tech]: {
+      conversations: { claude: IDS.tech },
+      ownership: "active",
+      worktree: `../${GAME}`,
+    },
+  };
+  change?.(roles);
   createRegistry(TEST_CLOCK, loadLayout(root), {
     harness: "claude",
     host: { nativeProjectId: "project-1", root: "." },
     operations: {},
-    roles: {
-      [ROLES.art]: {
-        conversations: { claude: IDS.art },
-        ownership: "active",
-        worktree: `../${GAME}`,
-      },
-      [ROLES.coordinator]: {
-        conversations: { claude: IDS.coordinator },
-        ownership: "active",
-        worktree: ".",
-      },
-      [ROLES.kit]: {
-        conversations: { claude: IDS.kit },
-        ownership: "active",
-        worktree: `../${KIT}`,
-      },
-      [ROLES.tech]: {
-        conversations: { claude: IDS.tech },
-        ownership: "active",
-        worktree: `../${GAME}`,
-      },
-    },
+    roles,
     schema: 1,
     transfers: [],
   } as unknown as Omit<Registry, "revision" | "updatedAt">);

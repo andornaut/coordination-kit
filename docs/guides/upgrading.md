@@ -1,5 +1,12 @@
 # Upgrading
 
+## Coordination Kit 9.1
+
+A [Codex worker](../reference/store.md#codex-workers) is verified when it runs `work start
+--parent`, `work evidence --stage implemented` or `work ready`: the CLI reads the caller's own
+thread from the Codex control socket. Scheduled review lineage no longer admits a caller. The
+child's process needs the same control socket the role's own wakes use.
+
 ## Coordination Kit 9.0
 
 New standalone and shared installs use `coordination-kit.json` and ignored

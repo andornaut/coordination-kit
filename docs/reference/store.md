@@ -423,19 +423,36 @@ exception that writes a binding is `session start`, which may
 
 A worker writes under its parent's binding. `--worker NAME` records an attribution beside the
 role on the event and the message. It is not verified: any caller bound to the role may name any
-worker, so it is a label for reading history, not an identity.
-
-Under file authority, an approved child work item with a linked parent can be started by
-an exact Codex child whose lineage is verified in the latest applicable scheduled review.
-That child may record its implementation evidence and mark the same item ready. The
-CLI uses the actual child environment binding for this path. An explicit ID or a worker
-label alone retains role attribution. Missing and stale lineage stay unverified.
+worker, so it is a label for reading history, not an identity. A Codex child has its own
+`CODEX_THREAD_ID`, which binds no role; see [Codex workers](#codex-workers).
 
 Reads (`msg status` and `msg history` without `--include-body`, `question list`, `hold list`,
 `decision list`, `store import --dry-run`,
 `store retire --dry-run`, `work show`,
 `work history`, `handoff show` and the `graph` commands) take no caller.
 Legacy game mode also allows `store export` and `store rebuild` without a caller.
+
+### Codex workers
+
+Under file authority, a Codex child of a role's bound Codex conversation can start an approved
+item that the role owns, linked to a parent item, then record that item's `implemented`
+evidence and mark it ready. It runs from its own environment, without `--native-id`:
+
+```sh
+coordination-kit work start CHILD_ID --parent REPOSITORY:PARENT_ID --worker NAME --root REPO
+coordination-kit work evidence CHILD_ID --stage implemented --sha SHA --worker NAME --root REPO
+coordination-kit work ready CHILD_ID --worker NAME --root REPO
+```
+
+Before these verbs the CLI reads the caller's own `CODEX_THREAD_ID` with `thread/read` on the
+[Codex control socket](registry.md#scoped-harness-doctor). The fence admits the caller as the
+role when the thread binds no role, the app-server reports it was spawned by exactly one active
+Codex role's bound conversation, and the role is not held. The event records the role, the
+child's native ID and the `--worker` label; `evidence` and `ready` also require that the same
+child started the item. Every other write, including `work finish` and starting an unlinked
+item, needs the role's own binding. An explicit `--native-id`, a worker label, a different
+parent, a spawn source that names another parent or an unreachable control socket leaves the
+caller `caller-unbound`.
 
 ### App-mode permissions
 

@@ -132,8 +132,8 @@ leaves other worker reads eligible while the shared budget permits.
 For each eligible role it checks the exact bound recipient's question history and verifies
 worker lineage under that role's native parent. The structured record includes exact validated
 Codex parent and child IDs under the observed registry revision. An unreadable child gets no
-lineage proof. A review proves lineage for its slot. A caller still needs that child's exact native
-binding, and a caller-supplied worker label cannot provide it. Held, unsupported, unbound and
+lineage proof. The review's lineage is a report; it does not admit a caller. A
+[Codex worker](store.md#codex-workers) is verified when it writes. Held, unsupported, unbound and
 unreadable roles retain an explicit coverage reason. The read-only
 [decision marker](registry.md#decision-markers) lookup uses the recipient's game bus, or the
 review host bus for shared roles.

@@ -2,10 +2,16 @@
 // the work file from the repository's local `main`, resolve the item's owner, check the caller
 // through the registry fence, then apply one store write. Only the owner may write.
 import { realpathSync } from "node:fs";
+import { performance } from "node:perf_hooks";
 
+import { type CodexSpawn, readCodexSpawn } from "../adapters/codex/lineage.ts";
+import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
+import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
+import { isCanonicalUuid } from "../core/ids.ts";
+import { resolveConversation } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository } from "../status/collect.ts";
@@ -19,7 +25,12 @@ import {
   storeHolds,
 } from "../store/decisions/questions.ts";
 import { fileWorkerCaller } from "../store/files/workerAccess.ts";
-import { type CallerOptions, resolveCaller } from "../store/sessions/identity.ts";
+import { verifiedSpawnCaller } from "../store/files/workerProof.ts";
+import {
+  type CallerOptions,
+  NATIVE_ID_VARIABLES,
+  resolveCaller,
+} from "../store/sessions/identity.ts";
 import { type Actor, StoreError, type WorkRef } from "../store/types.ts";
 import {
   blockWork,
@@ -60,6 +71,48 @@ export interface LiveContext extends StoreContext {
   readonly coordinatorRoot: string | undefined;
   /** The open holds covering an item; defaults to the store's hold records. */
   readonly holds?: HoldLookup;
+  /** The Codex app-server's spawn record for the caller's own thread, read by `withCodexSpawn`. */
+  readonly codexSpawn?: CodexSpawn | null;
+}
+
+const SPAWN_MS = 5000;
+
+/**
+ * Read the caller's own Codex spawn record before a verb that admits a verified worker. Only an
+ * environment `CODEX_THREAD_ID` that binds no role, without `--native-id`, is read. An
+ * unavailable control socket or registry leaves the caller unproved.
+ */
+export async function withCodexSpawn(
+  context: LiveContext,
+  options: CallerOptions,
+): Promise<LiveContext> {
+  const child = context.env[NATIVE_ID_VARIABLES.codex];
+  const root = context.coordinatorRoot;
+  if (options.nativeId !== undefined || !isCanonicalUuid(child) || root === undefined) {
+    return context;
+  }
+  try {
+    const registry = readRegistry(loadLayout(root));
+    if (Object.keys(registry.roles).some((role) => resolveConversation(registry, role) === child)) {
+      return context;
+    }
+  } catch {
+    return context;
+  }
+  const deadline = performance.now() + SPAWN_MS;
+  let client: RpcClient;
+  try {
+    client = await connectControl(deadline, resolveCodexControlSocket({ env: context.env }).path);
+  } catch {
+    return { ...context, codexSpawn: null };
+  }
+  try {
+    return { ...context, codexSpawn: await readCodexSpawn(client, child, deadline) };
+  } catch {
+    return { ...context, codexSpawn: null };
+  } finally {
+    client.close();
+  }
 }
 
 export function openCoordinator(git: GitRunner, root: string | undefined): Coordinator {
@@ -207,7 +260,6 @@ function ownerActor(
       : fileWorkerCaller(
           context,
           layout,
-          registry,
           (store, nativeId) =>
             worker === "start" ||
             store
@@ -218,6 +270,7 @@ function ownerActor(
                   payload.repository === at.ref.repository &&
                   payload.id === at.ref.id,
               ),
+          (nativeId) => verifiedSpawnCaller(registry, context.codexSpawn, nativeId),
         );
   const actor = resolveCaller(registry, context.env, options, workerProof);
   if (actor.role !== at.owner) {

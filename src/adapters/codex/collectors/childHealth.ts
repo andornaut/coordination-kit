@@ -204,7 +204,11 @@ function uniqueSorted(codes: readonly string[]): string[] {
   return [...new Set(codes)].sort();
 }
 
-function lineage(parent: string, row: unknown): row is Record<string, unknown> {
+/**
+ * A native thread row is a child of `parent` when its `parentThreadId` names the parent and any
+ * sub-agent spawn source names the same parent.
+ */
+export function lineage(parent: string, row: unknown): row is Record<string, unknown> {
   if (!isRecord(row) || row.parentThreadId !== parent) {
     return false;
   }

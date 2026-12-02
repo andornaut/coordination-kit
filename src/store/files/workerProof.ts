@@ -1,5 +1,7 @@
+import type { CodexSpawn } from "../../adapters/codex/lineage.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
 import {
   DELIVERY_KIT_ROLE,
@@ -96,4 +98,33 @@ export function verifiedWorkerForEvent(
   }
   const proof = verifiedWorkerForCaller(registry, latestReview, event.at, event.actor.nativeId);
   return proof?.parentRole === parentRole ? proof : null;
+}
+
+/**
+ * The caller a Codex spawn record proves: the record names the caller's own thread, and its
+ * parent is exactly one Codex role's binding. `resolveCaller` applies the remaining checks.
+ */
+export function verifiedSpawnCaller(
+  registry: Registry,
+  spawn: CodexSpawn | null | undefined,
+  nativeId: string,
+): VerifiedWorkerCaller | null {
+  if (spawn == null || spawn.threadId !== nativeId || !isCanonicalUuid(nativeId)) {
+    return null;
+  }
+  const parents = Object.keys(registry.roles).filter(
+    (role) =>
+      resolveHarness(registry, role) === "codex" &&
+      resolveConversation(registry, role) === spawn.parentThreadId,
+  );
+  const [parentRole] = parents;
+  return parents.length === 1 && parentRole !== undefined
+    ? {
+        evidenceSha256: spawn.evidenceSha256,
+        parentNativeId: spawn.parentThreadId,
+        parentRole,
+        registryRevision: registry.revision,
+        workerNativeId: nativeId,
+      }
+    : null;
 }
