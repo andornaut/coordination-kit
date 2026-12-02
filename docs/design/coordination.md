@@ -26,35 +26,36 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 
 ## Work items
 
-| ID      | Title                                                      | Link                                                                                       |
-| ------- | ---------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| ck-0001 | Extract the coordination kit from delivery-kit             | [ck-0001.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md) |
-| ck-0010 | Validate only the configuration sections this kit reads    | [ck-0010.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0010.md) |
-| ck-0028 | Document workspace layout and coordinator setup            | [ck-0028.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0028.md) |
-| ck-0029 | Recover Codex questions and surface guarded messages       | [ck-0029.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0029.md) |
-| ck-0030 | Apply the container memory ceiling to kit launchers        | [ck-0030.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0030.md) |
-| ck-0031 | Escalate blocked inbox delivery to the coordinator         | [ck-0031.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0031.md) |
-| ck-0032 | Simplify the command and operator workflows                | [ck-0032.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0032.md) |
-| ck-0033 | Keep one outstanding notice per active recipient           | [ck-0033.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0033.md) |
-| ck-0034 | Accept the legacy reports project field as optional        | [ck-0034.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0034.md) |
-| ck-0035 | Plan and qualify filesystem history compaction             | [ck-0035.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0035.md) |
-| ck-0036 | Release collected accepted notices beyond native history   | [ck-0036.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0036.md) |
-| ck-0037 | Recognize complete replies to multi-question Codex prompts | [ck-0037.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0037.md) |
-| ck-0038 | Diagnose owner clearance failures for idle recipients      | [ck-0038.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0038.md) |
-| ck-0039 | Hold the journal head for manual compaction approval       | [ck-0039.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0039.md) |
-| ck-0040 | Open the current journal for a scheduled review write      | [ck-0040.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0040.md) |
-| ck-0041 | Extend manual compaction to the selected generation        | [ck-0041.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0041.md) |
-| ck-0042 | Diagnose and prevent incomplete decision marker writes     | [ck-0042.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0042.md) |
-| ck-0044 | Own questions by role on both harnesses                    | [ck-0044.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0044.md) |
-| ck-0052 | Remove question attach and reask                           | [ck-0052.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0052.md) |
-| ck-0053 | Remove question reconcile                                  | [ck-0053.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0053.md) |
-| ck-0068 | Normalize app coordination and explicit role permissions   | [ck-0068.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0068.md) |
-| ck-0071 | Review and improve CLI ergonomics                          | [ck-0071.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0071.md) |
-| ck-0074 | Find assigned work by description                          | [ck-0074.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0074.md) |
-| ck-0077 | Audit CLI flags and default unambiguous choices            | [ck-0077.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0077.md) |
-| ck-0078 | Qualify the approved batch of closed message bodies        | [ck-0078.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0078.md) |
-| ck-0081 | Put a verification plan in approved work items             | [ck-0081.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0081.md) |
-| ck-0083 | Remove SQLite and add shared GitHub task storage           | [ck-0083.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0083.md) |
-| ck-0084 | Remove legacy game aliases from Coordination Kit           | [ck-0084.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0084.md) |
-| ck-0085 | Unify Coordination Kit workspace paths                     | [ck-0085.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0085.md) |
-| ck-0086 | Correct stale paths after the Coordination Kit 9 migration | [ck-0086.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0086.md) |
+| ID      | Title                                                          | Link                                                                                       |
+| ------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| ck-0001 | Extract the coordination kit from delivery-kit                 | [ck-0001.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0001.md) |
+| ck-0010 | Validate only the configuration sections this kit reads        | [ck-0010.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0010.md) |
+| ck-0028 | Document workspace layout and coordinator setup                | [ck-0028.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0028.md) |
+| ck-0029 | Recover Codex questions and surface guarded messages           | [ck-0029.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0029.md) |
+| ck-0030 | Apply the container memory ceiling to kit launchers            | [ck-0030.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0030.md) |
+| ck-0031 | Escalate blocked inbox delivery to the coordinator             | [ck-0031.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0031.md) |
+| ck-0032 | Simplify the command and operator workflows                    | [ck-0032.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0032.md) |
+| ck-0033 | Keep one outstanding notice per active recipient               | [ck-0033.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0033.md) |
+| ck-0034 | Accept the legacy reports project field as optional            | [ck-0034.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0034.md) |
+| ck-0035 | Plan and qualify filesystem history compaction                 | [ck-0035.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0035.md) |
+| ck-0036 | Release collected accepted notices beyond native history       | [ck-0036.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0036.md) |
+| ck-0037 | Recognize complete replies to multi-question Codex prompts     | [ck-0037.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0037.md) |
+| ck-0038 | Diagnose owner clearance failures for idle recipients          | [ck-0038.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0038.md) |
+| ck-0039 | Hold the journal head for manual compaction approval           | [ck-0039.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0039.md) |
+| ck-0040 | Open the current journal for a scheduled review write          | [ck-0040.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0040.md) |
+| ck-0041 | Extend manual compaction to the selected generation            | [ck-0041.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0041.md) |
+| ck-0042 | Diagnose and prevent incomplete decision marker writes         | [ck-0042.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0042.md) |
+| ck-0044 | Own questions by role on both harnesses                        | [ck-0044.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0044.md) |
+| ck-0052 | Remove question attach and reask                               | [ck-0052.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0052.md) |
+| ck-0053 | Remove question reconcile                                      | [ck-0053.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0053.md) |
+| ck-0068 | Normalize app coordination and explicit role permissions       | [ck-0068.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0068.md) |
+| ck-0071 | Review and improve CLI ergonomics                              | [ck-0071.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0071.md) |
+| ck-0074 | Find assigned work by description                              | [ck-0074.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0074.md) |
+| ck-0077 | Audit CLI flags and default unambiguous choices                | [ck-0077.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0077.md) |
+| ck-0078 | Qualify the approved batch of closed message bodies            | [ck-0078.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0078.md) |
+| ck-0081 | Put a verification plan in approved work items                 | [ck-0081.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0081.md) |
+| ck-0083 | Remove SQLite and add shared GitHub task storage               | [ck-0083.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0083.md) |
+| ck-0084 | Remove legacy game aliases from Coordination Kit               | [ck-0084.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0084.md) |
+| ck-0085 | Unify Coordination Kit workspace paths                         | [ck-0085.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0085.md) |
+| ck-0086 | Correct stale paths after the Coordination Kit 9 migration     | [ck-0086.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0086.md) |
+| ck-0088 | Release the writer reservation while prune approval is pending | [ck-0088.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0088.md) |
