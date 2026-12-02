@@ -48,7 +48,7 @@ import {
 import { MESSAGE_ID } from "../../store/messages/messages.ts";
 import { resolveCaller } from "../../store/sessions/identity.ts";
 import { requirePermission } from "../../store/sessions/permissions.ts";
-import { ROLE, type StoredEvent, StoreError } from "../../store/types.ts";
+import { ReasonedStoreError, ROLE, type StoredEvent, StoreError } from "../../store/types.ts";
 import { callerOf, required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
 
@@ -276,8 +276,8 @@ function reservationCommand(cancel: boolean): Handler {
         if (cancel) {
           const nonce = required(values, "nonce");
           const acquired = { ...reservation, nonce };
-          cancelFileJournalReservation(path, acquired, baseline);
-          return { ...acquired, reserved: false, schema: 1 };
+          const released = cancelFileJournalReservation(path, acquired, baseline);
+          return { ...acquired, released, reserved: false, schema: 1 };
         }
         if (revision !== reservation.registryRevision) {
           throw new StoreError("compaction-registry-changed");
@@ -490,7 +490,7 @@ export const compactionPrepare: Handler = storeVerb(
         throw new StoreError("compaction-reservation-required");
       }
       const input = operation(context, values);
-      const { path } = fileCheckpointJournal(input.path);
+      const { baseline, path } = fileCheckpointJournal(input.path);
       if (readFileJournalFence(path) !== undefined) {
         throw new StoreError("compaction-source-already-fenced");
       }
@@ -523,6 +523,10 @@ export const compactionPrepare: Handler = storeVerb(
         reservation,
       );
       writeReceipt(input.file, record);
+      // The durable receipt binds the acquisition. Writes resume while activation awaits approval.
+      if (reservation !== undefined) {
+        cancelFileJournalReservation(path, reservation, baseline);
+      }
       return record;
     }),
 );
@@ -541,6 +545,9 @@ export const compactionActivate: Handler = storeVerb(
       const saved = regularJson(input.file);
       if (!isRecord(saved) || !reference(saved.restoreDigest, HEX)) {
         throw new StoreError("compaction-receipt-invalid");
+      }
+      if (saved.cutoverId !== input.cutover.id) {
+        throw new ReasonedStoreError("compaction-custody-changed", "authority");
       }
       const candidate = fileCheckpointCandidate(
         input.restoredSource,

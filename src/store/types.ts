@@ -21,6 +21,16 @@ export class StoreError extends Error {
   }
 }
 
+/** A refusal that carries a short reason printed after its code. */
+export class ReasonedStoreError extends StoreError {
+  readonly reason: string;
+
+  constructor(code: string, reason: string) {
+    super(code, reason);
+    this.reason = reason;
+  }
+}
+
 export function ensure(condition: unknown, code: string): asserts condition {
   if (!condition) {
     throw new StoreError(code);

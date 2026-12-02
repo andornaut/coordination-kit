@@ -7,15 +7,17 @@ import { readJson, writeDurable } from "../../../core/files/durable.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
-import { StoreError } from "../../types.ts";
+import { ReasonedStoreError, StoreError } from "../../types.ts";
 import {
   assertFileJournalFence,
   assertFileJournalReservation,
+  cancelFileJournalReservation,
   fenceFileJournal,
   type FileJournal,
   type FileJournalReservation,
   type JournalBaseline,
   openFileJournal,
+  reacquireFileJournal,
   readFileJournalFence,
   retiredFileJournalSnapshot,
 } from "../journal.ts";
@@ -291,6 +293,20 @@ function sameSelection(left?: CheckpointSelection, right?: CheckpointSelection):
     : canonicalJson(left) === canonicalJson(right);
 }
 
+/** Activation leaves no reservation behind when it refuses before the fence. */
+function releaseAfterRefusal(
+  path: string,
+  reservation: FileJournalReservation,
+  baseline?: JournalBaseline,
+): void {
+  try {
+    cancelFileJournalReservation(path, reservation, baseline);
+  } catch {
+    // The original refusal is reported. A reservation that remains is visible to writers as
+    // `compaction-reserved` and is released by an exact cancel or activation retry.
+  }
+}
+
 /** Fence the restored predecessor's exact journal and select the verified successor. */
 export function selectFileCheckpoint(
   root: string,
@@ -327,46 +343,48 @@ export function selectFileCheckpoint(
   function mustBeSourceOrSelected() {
     const active = activeSelection(root);
     if (!sameSelection(active, previousSelection) && !sameSelection(active, fence)) {
-      if (previousSelection === undefined) {
-        assertFileJournalFence(root, fence);
-      }
-      throw new StoreError("checkpoint-selection-conflict");
+      throw new ReasonedStoreError("compaction-custody-changed", "selection");
     }
     return active;
   }
   mustBeSourceOrSelected();
-  fenceFileJournal(
-    path,
-    fence,
-    (tail) => {
-      mustBeSourceOrSelected();
-      if (sourceDigest({ archives, previous, tail }) !== prepared.restoreDigest) {
-        throw new StoreError("checkpoint-restore-mismatch");
-      }
-      verifyCompactionSource(checkpoint, receipt, tail.events, readScope(), anchor, previous);
-      const staged = readRegular(checkpointPath);
-      if (staged === undefined) {
-        writeDurable(
-          checkpointPath,
-          `${canonicalJson(checkpoint)}
-`,
-        );
-      } else {
-        verifyCompactionCheckpoint(staged, receipt);
-      }
-    },
-    () => {
-      if (!sameSelection(mustBeSourceOrSelected(), fence)) {
-        writeDurable(
-          activePath,
-          `${canonicalJson(selection)}
-`,
-        );
-      }
-    },
-    reservation,
-    baseline,
-  );
+  // A reserved receipt releases the writer after preparation. Take it again at the exact head
+  // unless an interrupted activation already fenced the source.
+  const held = reservation !== undefined && readFileJournalFence(path) === undefined;
+  if (held) {
+    reacquireFileJournal(path, reservation, baseline);
+  }
+  try {
+    fenceFileJournal(
+      path,
+      fence,
+      (tail) => {
+        mustBeSourceOrSelected();
+        if (sourceDigest({ archives, previous, tail }) !== prepared.restoreDigest) {
+          throw new StoreError("checkpoint-restore-mismatch");
+        }
+        verifyCompactionSource(checkpoint, receipt, tail.events, readScope(), anchor, previous);
+        const staged = readRegular(checkpointPath);
+        if (staged === undefined) {
+          writeDurable(checkpointPath, `${canonicalJson(checkpoint)}\n`);
+        } else {
+          verifyCompactionCheckpoint(staged, receipt);
+        }
+      },
+      () => {
+        if (!sameSelection(mustBeSourceOrSelected(), fence)) {
+          writeDurable(activePath, `${canonicalJson(selection)}\n`);
+        }
+      },
+      reservation,
+      baseline,
+    );
+  } catch (error) {
+    if (held && readFileJournalFence(path) === undefined) {
+      releaseAfterRefusal(path, reservation, baseline);
+    }
+    throw error;
+  }
 }
 
 /** Open the selected checkpoint and its unfenced ordinary tail. */

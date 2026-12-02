@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   cpSync,
   existsSync,
@@ -9,7 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
@@ -28,6 +29,7 @@ import {
 import {
   fenceFileJournal,
   openFileJournal,
+  reacquireFileJournal,
   readFileJournalReservation,
   retiredFileJournalSnapshot,
 } from "../../store/files/journal.ts";
@@ -400,14 +402,12 @@ it("binds prepare and interrupted activation to one acquisition and exact candid
   });
   const prior = await run(["compaction-prepare", "--id", OTHER_ID, ...common]);
   expect(prior.code).toBe(EXIT_OK);
-  const old = JSON.parse(prior.out) as { id: string };
-  expect(await run(["compaction-cancel", ...request, "--nonce", first.nonce])).toMatchObject({
-    code: EXIT_OK,
-  });
-  expect(await run(activation(old.id, receipt))).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reservation-required\n",
-  });
+  const old = JSON.parse(prior.out) as { id: string; reservationNonce: string };
+  expect(old.reservationNonce).toBe(first.nonce);
+  expect(readFileJournalReservation(target)).toBeUndefined();
+  const cancelled = await run(["compaction-cancel", ...request, "--nonce", first.nonce]);
+  expect(cancelled.code).toBe(EXIT_OK);
+  expect(JSON.parse(cancelled.out)).toMatchObject({ released: false, reserved: false });
 
   const next = await run(["compaction-reserve", ...request]);
   expect(next.code).toBe(EXIT_OK);
@@ -419,12 +419,14 @@ it("binds prepare and interrupted activation to one acquisition and exact candid
   });
   expect(await run(activation(old.id, receipt))).toMatchObject({
     code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reservation-mismatch\n",
+    err: "coordination-kit: compaction-custody-changed: writer\n",
   });
+  expect(readFileJournalReservation(target)?.nonce).toBe(nonce);
   const again = await run(["compaction-prepare", "--id", OTHER_ID, ...at(alternatePath)]);
   expect(again.code).toBe(EXIT_OK);
   const { digest, id } = JSON.parse(again.out) as { digest: string; id: string };
   expect(id).not.toBe(old.id);
+  expect(await run(["compaction-reserve", ...request])).toMatchObject({ code: EXIT_OK });
   const selected = join(base, "distinct-candidate.json");
   writeEvidence({ ...selectors, routineEventSequences: [] });
   const distinct = await run(["compaction-prepare", "--id", OTHER_ID, ...at(selected)]);
@@ -432,7 +434,13 @@ it("binds prepare and interrupted activation to one acquisition and exact candid
   expect((JSON.parse(distinct.out) as { id: string }).id).not.toBe(id);
   writeEvidence();
 
-  const activeReservation = readFileJournalReservation(target)!;
+  const activeReservation = {
+    head: { hash: head.hash, seq: head.seq },
+    id: OTHER_ID,
+    nonce,
+    registryRevision: 1,
+  };
+  expect(reacquireFileJournal(target, activeReservation)).toBe("acquired");
   expect(() =>
     fenceFileJournal(
       target,
@@ -453,7 +461,7 @@ it("binds prepare and interrupted activation to one acquisition and exact candid
   expect(readFileJournalReservation(target)).toBeUndefined();
   expect(await run(activation(old.id, receipt))).toMatchObject({
     code: EXIT_INVALID,
-    err: "coordination-kit: checkpoint-fence-mismatch\n",
+    err: "coordination-kit: compaction-custody-changed: selection\n",
   });
   const selector = join(target, "journal", "active-checkpoint.json");
   const candidate = join(target, "journal", `checkpoint-${id}.json`);
@@ -469,6 +477,176 @@ it("binds prepare and interrupted activation to one acquisition and exact candid
       mtimeMs: state[index]!.stat.mtimeMs,
     });
   }
+});
+
+function preparedFlow(fixtureState: ReturnType<typeof fixture>) {
+  const { common, head, receipt, run, target } = fixtureState;
+  const request = (id: string) => [
+    "--id",
+    id,
+    "--head-seq",
+    String(head.seq),
+    "--head-hash",
+    head.hash,
+    "--registry-revision",
+    "1",
+  ];
+  const at = (file: string) => common.map((arg) => (arg === receipt ? file : arg));
+  const activation = (id: string, file: string) => [
+    "compaction-activate",
+    "--approval",
+    "decision-1",
+    "--id",
+    id,
+    ...at(file),
+  ];
+  async function prepare(requestId: string, file: string) {
+    const reserved = await run(["compaction-reserve", ...request(requestId)]);
+    expect(reserved.code, reserved.err).toBe(EXIT_OK);
+    const result = await run(["compaction-prepare", "--id", requestId, ...at(file)]);
+    expect(result.code, result.err).toBe(EXIT_OK);
+    expect(readFileJournalReservation(target)).toBeUndefined();
+    const record = JSON.parse(result.out) as {
+      id: string;
+      reservationId: string;
+      reservationNonce: string;
+    };
+    const reservation = {
+      head: { hash: head.hash, seq: head.seq },
+      id: record.reservationId,
+      nonce: record.reservationNonce,
+      registryRevision: 1,
+    };
+    return { id: record.id, reservation };
+  }
+  // Every regular file under the store by content digest, and its reservation.
+  const state = () => ({
+    files: Object.fromEntries(
+      readdirSync(target, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => {
+          const file = join(entry.parentPath, entry.name);
+          const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
+          return [relative(target, file), digest] as const;
+        })
+        .sort(([left], [right]) => left.localeCompare(right)),
+    ),
+    reservation: readFileJournalReservation(target),
+  });
+  return { activation, prepare, request, state };
+}
+
+it("accepts writes after prepare and refuses activation once the head moves", async () => {
+  const current = fixture();
+  const { head, layout, receipt, run, target } = current;
+  const { activation, prepare, request, state } = preparedFlow(current);
+  const { id, reservation } = await prepare(OTHER_ID, receipt);
+  const cancelled = await run([
+    "compaction-cancel",
+    ...request(OTHER_ID),
+    "--nonce",
+    reservation.nonce,
+  ]);
+  expect(cancelled.code, cancelled.err).toBe(EXIT_OK);
+  expect(JSON.parse(cancelled.out)).toMatchObject({ released: false, reserved: false });
+
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    recordSession(store, OWNER, {
+      cwd: "/fixture",
+      harness: "claude",
+      key: "after-prepare",
+      version: "9.1.0",
+    });
+  } finally {
+    store.close();
+  }
+  const written = state();
+  const events = openFileJournal(target).events();
+  expect(events.at(-1)?.seq).toBe(head.seq + 1);
+  expect(await run(activation(id, receipt))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-head-changed\n",
+  });
+  expect(state()).toEqual(written);
+  expect(openFileJournal(target).events()).toEqual(events);
+  expect(written.reservation).toBeUndefined();
+  expect(existsSync(join(target, "journal", "active-checkpoint.json"))).toBe(false);
+});
+
+it("activates an unchanged store and refuses changed custody without changing the store", async () => {
+  const current = fixture();
+  const { base, layout, receipt, run, target } = current;
+  const { activation, prepare, request, state } = preparedFlow(current);
+  const first = await prepare(OTHER_ID, receipt);
+  const secondPath = join(base, "second-receipt.json");
+  const second = await prepare(recentId(300), secondPath);
+
+  const foreign = join(base, "foreign-authority-receipt.json");
+  const saved = JSON.parse(readFileSync(receipt, "utf8")) as Record<string, unknown>;
+  writeFileSync(foreign, JSON.stringify({ ...saved, cutoverId: recentId(302) }));
+  const unchanged = state();
+  expect(await run(activation(first.id, foreign))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-custody-changed: authority\n",
+  });
+  expect(state()).toEqual(unchanged);
+
+  const other = await run(["compaction-reserve", ...request(recentId(301))]);
+  expect(other.code, other.err).toBe(EXIT_OK);
+  const reserved = state();
+  expect(await run(activation(first.id, receipt))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-custody-changed: writer\n",
+  });
+  expect(state()).toEqual(reserved);
+  const { nonce } = JSON.parse(other.out) as { nonce: string };
+  const released = await run(["compaction-cancel", ...request(recentId(301)), "--nonce", nonce]);
+  expect(JSON.parse(released.out)).toMatchObject({ released: true, reserved: false });
+
+  expect(await run(activation(second.id, secondPath))).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(readFileJournalReservation(target)).toBeUndefined();
+  const selected = state();
+  expect(await run(activation(first.id, receipt))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-custody-changed: selection\n",
+  });
+  expect(state()).toEqual(selected);
+  const reopened = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    expect(messageStatus(reopened, ID, true)).toMatchObject({ bodyExpired: true });
+  } finally {
+    reopened.close();
+  }
+});
+
+it("adopts or cancels a reservation still held by an earlier prepared receipt", async () => {
+  const current = fixture();
+  const { layout, receipt, run, target } = current;
+  const { activation, prepare, request, state } = preparedFlow(current);
+  const { id, reservation } = await prepare(OTHER_ID, receipt);
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    // A receipt prepared by version 9.0 or earlier keeps its acquisition until activation or cancel.
+    expect(reacquireFileJournal(target, reservation)).toBe("acquired");
+    expect(() => store.transaction(() => {})).toThrow("compaction-reserved");
+  } finally {
+    store.close();
+  }
+  const cancelled = await run([
+    "compaction-cancel",
+    ...request(OTHER_ID),
+    "--nonce",
+    reservation.nonce,
+  ]);
+  expect(JSON.parse(cancelled.out)).toMatchObject({ released: true, reserved: false });
+  expect(state().reservation).toBeUndefined();
+
+  expect(reacquireFileJournal(target, reservation)).toBe("acquired");
+  expect(reacquireFileJournal(target, reservation)).toBe("held");
+  expect(await run(activation(id, receipt))).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(state().reservation).toBeUndefined();
+  expect(existsSync(join(target, "journal", "active-checkpoint.json"))).toBe(true);
 });
 
 it("rotates three real generations and preserves expired bodies, exact keys and review continuity", async () => {
@@ -591,10 +769,23 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
       }
       const result = await run(prepare);
       expect(result.code, result.err).toBe(EXIT_OK);
-      const { digest, id } = JSON.parse(result.out) as { digest: string; id: string };
+      const prepared = JSON.parse(result.out) as {
+        digest: string;
+        id: string;
+        reservationId: string;
+        reservationNonce: string;
+      };
+      const { digest, id } = prepared;
       const activate = () => run(activation(id, args));
-      const reservation = readFileJournalReservation(durable.path)!;
+      expect(readFileJournalReservation(durable.path)).toBeUndefined();
+      const reservation = {
+        head: { hash: head.hash, seq: head.seq },
+        id: prepared.reservationId,
+        nonce: prepared.reservationNonce,
+        registryRevision: 1,
+      };
       if (index === 0) {
+        expect(reacquireFileJournal(durable.path, reservation, durable.baseline)).toBe("acquired");
         expect(() =>
           fenceFileJournal(
             durable.path,
@@ -640,7 +831,7 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
       writeEvidence();
       expect(await run(activation(firstId, common))).toMatchObject({
         code: EXIT_INVALID,
-        err: "coordination-kit: checkpoint-selection-conflict\n",
+        err: "coordination-kit: compaction-custody-changed: selection\n",
       });
       writeEvidence(proof);
       const selected = readFileCheckpointSource(target).previous!;

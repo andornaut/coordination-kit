@@ -19,7 +19,14 @@ import { fsyncDirectory, tempPrefix, writeDurable } from "../../core/files/durab
 import { holdLock, LockBusy } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
-import { ensure, GENESIS, type Json, type StoredEvent, StoreError } from "../types.ts";
+import {
+  ensure,
+  GENESIS,
+  type Json,
+  ReasonedStoreError,
+  type StoredEvent,
+  StoreError,
+} from "../types.ts";
 
 interface FileRecord {
   readonly path: string;
@@ -638,6 +645,32 @@ function snapshot(paths: Paths, files: readonly string[]): ReturnType<FileJourna
   };
 }
 
+type Acquisition = "acquired" | "held" | "head-changed" | "reserved";
+
+/** Record the exact reservation under the writer lock while the head still matches it. */
+function acquire(
+  journal: Paths,
+  baseline: JournalBaseline,
+  reservation: FileJournalReservation,
+): Acquisition {
+  ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
+  const current = readFileJournalReservation(journal.root);
+  if (current === undefined) {
+    recover(journal);
+  } else if (reservationBytes(current) !== reservationBytes(reservation)) {
+    return "reserved";
+  }
+  const head = readEvents(journal, batchFiles(journal), 0).at(-1) ?? baseline.head;
+  if (head.seq !== reservation.head.seq || head.hash !== reservation.head.hash) {
+    return "head-changed";
+  }
+  if (current !== undefined) {
+    return "held";
+  }
+  writeDurable(join(journal.root, RESERVATION), reservationBytes(reservation));
+  return "acquired";
+}
+
 export function reserveFileJournal(
   root: string,
   request: FileJournalReservationRequest,
@@ -649,42 +682,63 @@ export function reserveFileJournal(
     root,
     baseline,
     (journal) => {
-      ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
       const current = readFileJournalReservation(journal.root);
       const reservation = { ...request, nonce: current?.nonce ?? randomUUID() };
-      if (current !== undefined) {
-        assertFileJournalReservation(journal.root, reservation);
-      } else {
-        recover(journal);
-      }
-      const head = readEvents(journal, batchFiles(journal), 0).at(-1) ?? baseline.head;
-      ensure(
-        head.seq === reservation.head.seq && head.hash === reservation.head.hash,
-        "checkpoint-source-head-changed",
-      );
-      if (current === undefined) {
-        writeDurable(join(journal.root, RESERVATION), reservationBytes(reservation));
-      }
+      const acquired = acquire(journal, baseline, reservation);
+      ensure(acquired !== "reserved", "compaction-reservation-mismatch");
+      ensure(acquired !== "head-changed", "checkpoint-source-head-changed");
       return reservation;
     },
     true,
   );
 }
 
-export function cancelFileJournalReservation(
+/**
+ * Take a prepared receipt's exact reservation again before activation. An identical reservation
+ * that is still recorded is adopted. Another reservation, or any journal event after the
+ * receipt's head, refuses without writing.
+ */
+export function reacquireFileJournal(
   root: string,
   reservation: FileJournalReservation,
   baseline: JournalBaseline = EMPTY_BASELINE,
-): void {
+): "acquired" | "held" {
   ensure(
     validReservationRequest(reservation) && isCanonicalUuid(reservation.nonce),
     "compaction-reservation-invalid",
   );
-  withExistingWriter(root, baseline, (journal) => {
+  const acquired = withExistingWriter(
+    root,
+    baseline,
+    (journal) => acquire(journal, baseline, reservation),
+    true,
+  );
+  if (acquired === "reserved") {
+    throw new ReasonedStoreError("compaction-custody-changed", "writer");
+  }
+  ensure(acquired !== "head-changed", "compaction-head-changed");
+  return acquired;
+}
+
+/** Release the exact reservation. Returns false when the journal holds no reservation. */
+export function cancelFileJournalReservation(
+  root: string,
+  reservation: FileJournalReservation,
+  baseline: JournalBaseline = EMPTY_BASELINE,
+): boolean {
+  ensure(
+    validReservationRequest(reservation) && isCanonicalUuid(reservation.nonce),
+    "compaction-reservation-invalid",
+  );
+  return withExistingWriter(root, baseline, (journal) => {
     ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
+    if (readFileJournalReservation(journal.root) === undefined) {
+      return false;
+    }
     assertFileJournalReservation(journal.root, reservation);
     unlinkSync(join(journal.root, RESERVATION));
     fsyncDirectory(journal.root);
+    return true;
   });
 }
 

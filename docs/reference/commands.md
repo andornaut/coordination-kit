@@ -169,13 +169,19 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 - `store compaction-reserve --id REQUEST_UUID --head-seq SEQ --head-hash SHA256 --registry-revision REVISION`
   blocks journal writes at the exact reviewed head and reports its acquisition `nonce`.
 - `store compaction-prepare --id REQUEST_UUID --restore DIR --evidence FILE --receipt NEW_FILE`
-  qualifies a candidate against an independent restore and writes a new external receipt.
-  A repeat checkpoint requires the selected tail's reservation.
+  qualifies a candidate against an independent restore and writes a new external receipt, then
+  releases the reservation so writes resume while approval is pending. A repeat checkpoint
+  requires the selected tail's reservation.
 - `store compaction-activate --id RECEIPT_ID --restore DIR --evidence FILE --receipt FILE --approval REF`
-  selects the exact candidate during an approved idle boundary.
+  takes the receipt's acquisition again at its head, or adopts it when still recorded, and
+  selects the exact candidate. It refuses with `compaction-head-changed` after any journal write
+  since preparation, and with `compaction-custody-changed` and the reason `authority`, `selection`
+  or `writer` when the file authority, selected checkpoint or writer reservation changed. A
+  refusal before the permanent fence releases the reservation it took or adopted.
 - `store compaction-cancel --id REQUEST_UUID --nonce ACQUISITION_UUID --head-seq SEQ
 --head-hash SHA256 --registry-revision REVISION` releases the exact reservation before permanent
-  fencing.
+  fencing. `released` reports whether a reservation was recorded. It does not revoke a prepared
+  receipt.
 
 Reserve, prepare, activate and cancel require the active workspace `store:maintain` binding. See the
 [filesystem compaction runbook](store.md#filesystem-compaction-runbook).
@@ -188,9 +194,11 @@ Reserve, prepare, activate and cancel require the active workspace `store:mainta
   equivalence summary in `replay` and a schema 2 recipe in `evidence`. Both fields are
   `null` when the selection is empty.
 - `store compaction-prepare --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE --id REQUEST_UUID`
-  verifies the exact approved scope against the reserved source and independent restore.
+  verifies the exact approved scope against the reserved source and independent restore, then
+  releases the reservation.
 - `store compaction-activate --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE --id RECEIPT_ID --approval EXACT_ACTIVATION_REF`
-  rechecks the approval, evidence, restore and receipt before selecting the checkpoint.
+  rechecks the approval, evidence, restore and receipt, then revalidates custody and the head as
+  the ordinary activation does before selecting the checkpoint.
 
 Supply the same audited cohort file and SHA256 of its raw bytes to all three commands. Both
 inventory arrays cover cohort members only. Eligibility uses the full restored history.

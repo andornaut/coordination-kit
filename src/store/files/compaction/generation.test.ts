@@ -7,7 +7,12 @@ import { expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { Store } from "../../db.ts";
-import { openFileJournal } from "../journal.ts";
+import {
+  openFileJournal,
+  readFileJournalFence,
+  readFileJournalReservation,
+  reserveFileJournal,
+} from "../journal.ts";
 import {
   prepareFileCheckpoint,
   selectedFileCheckpoint,
@@ -117,5 +122,35 @@ it("reports pending after a fence interruption and resumes only the exact verifi
   expect(() => selectedFileCheckpoint(root)).toThrow("checkpoint-selection-pending");
   expect(existsSync(join(root, "journal", `checkpoint-${prepared.id}.json`))).toBe(false);
   selectFileCheckpoint(root, restored, prepared, () => scope, anchor);
+  expect(selectedFileCheckpoint(root)?.checkpoint?.receipt).toEqual(prepared.receipt);
+});
+
+it("releases an adopted or reacquired reservation when activation refuses before the fence", () => {
+  const { anchor, head, restored, root, scope } = fixture();
+  const reservation = reserveFileJournal(root, {
+    head: { hash: head.hash, seq: head.seq },
+    id: "00000000-0000-4000-8000-000000000021",
+    registryRevision: 1,
+  });
+  const prepared = prepareFileCheckpoint(root, restored, scope, anchor, reservation);
+  // The evidence changes after the reservation is taken and before the fence is written.
+  let reads = 0;
+  const changing = () => {
+    reads += 1;
+    return reads === 1 ? scope : { ...scope, registryRevision: 2 };
+  };
+  for (const held of [true, false]) {
+    expect(readFileJournalReservation(root) !== undefined).toBe(held);
+    reads = 0;
+    expect(() =>
+      selectFileCheckpoint(root, restored, prepared, changing, anchor, reservation),
+    ).toThrow("checkpoint-evidence-mismatch");
+    expect(reads).toBe(2);
+    expect(readFileJournalReservation(root)).toBeUndefined();
+    expect(readFileJournalFence(root)).toBeUndefined();
+    expect(selectedFileCheckpoint(root)).toBeUndefined();
+  }
+  selectFileCheckpoint(root, restored, prepared, () => scope, anchor, reservation);
+  expect(readFileJournalReservation(root)).toBeUndefined();
   expect(selectedFileCheckpoint(root)?.checkpoint?.receipt).toEqual(prepared.receipt);
 });

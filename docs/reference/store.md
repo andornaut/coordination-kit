@@ -141,27 +141,43 @@ Use the existing scheduled review and operator approval lane.
    `coordination/compaction-reservation.json` under the [state directory](configuration.md#state).
    A selected checkpoint uses the marker at the
    root of its tail. The journal stays readable. Reservation-aware writes refuse with `compaction-reserved` before their
-   journal transaction begins. Keep custody and preserve the registry revision and routing through
-   activation or an exact retry. The reservation has no automatic expiration. An exact reserve
+   journal transaction begins. The reservation has no automatic expiration. An exact reserve
    retry returns the same acquisition while it is active.
 4. Run prepare with the reservation request UUID, independent restore, evidence and a new absolute
    receipt path outside the checkout, current state and restored copy. It compares the source
    with the restore and writes only the receipt. The receipt ID identifies the exact prepared
-   candidate, including its acquisition, evidence and restore. Keep the receipt, evidence and
-   restore together through the review.
-5. Obtain explicit activation approval for that receipt ID and preserve its evidence outside
-   the reserved journal. Store-backed question and answer writes defer during the reservation.
-   Invoke activate with the same restore, evidence and receipt, the receipt ID and the approval
-   reference. The coordinator verifies approval and custody. The command rechecks the inputs,
-   registry and reservation
-   before permanently fencing the old journal. The selected journal accepts writes after
-   activation. If interrupted after fencing, retain custody and retry the same activation.
-6. To withdraw before fencing, use cancel with the original request UUID, acquisition UUID,
-   head and revision. A registry change before fencing requires a new plan and acquisition.
-   Cancelling allows writes to the original journal again and invalidates its reserved receipts.
-   After fencing, use the exact activation retry. A partial receipt from interrupted prepare
-   can remain at its exclusive path. Use a new path for requalification. Keep the restored backup
-   and all loose copies until the operator separately authorizes cleanup.
+   candidate, including its acquisition, evidence and restore. Once the receipt is durable,
+   prepare releases the reservation and ordinary writes resume. If prepare stops after writing
+   the receipt, the reservation can remain; activation adopts it and cancel releases it. Keep
+   the receipt, evidence and restore together through the review.
+5. Obtain explicit activation approval for that receipt ID and preserve its evidence. Invoke
+   activate with the same restore, evidence and receipt, the receipt ID and the approval
+   reference. The coordinator verifies approval. The command rechecks the inputs and registry,
+   then revalidates custody against the receipt:
+   - the file authority is the receipt's `cutoverId`, else `compaction-custody-changed: authority`;
+   - the selected checkpoint is the one the receipt's restore was prepared from, else
+     `compaction-custody-changed: selection`;
+   - no other acquisition holds the writer, else `compaction-custody-changed: writer`;
+   - the journal head is still the receipt's head, else `compaction-head-changed`.
+
+   Activation records the receipt's exact acquisition again under the writer lock, or adopts it
+   when it is still recorded, and checks the head in the same step. Any event after the receipt's
+   head refuses the receipt: the checkpoint, its restore and its protections cover the history only
+   to that head. Reserve, restore and prepare again at the new head, and obtain approval for the
+   new receipt ID. A refusal before the permanent fence leaves no reservation from activation and
+   no other change to the store. A reservation held by another acquisition stays in place. After
+   checking, activation permanently fences the old journal and selects the checkpoint. The
+   selected journal accepts writes after activation. If interrupted after fencing, retry the same
+   activation.
+
+6. Cancel takes the original request UUID, acquisition UUID, head and revision. It releases a
+   reservation still recorded for that acquisition and reports `released: true`, or reports
+   `released: false` when the journal holds none. Cancel does not revoke a prepared receipt: an
+   unapproved receipt stays inactive, and any journal write invalidates it. A registry change
+   requires a new plan and acquisition. After fencing, use the exact activation retry. A partial
+   receipt from interrupted prepare can remain at its exclusive path. Use a new path for
+   requalification. Keep the restored backup and all loose copies until the operator separately
+   authorizes cleanup.
 
 Repeat the same procedure for the next generation. A repeat requires a reservation on the
 selected tail. The successor checkpoint binds the predecessor's exact ID, head and digest.
@@ -227,8 +243,8 @@ Keep the file byte-identical through activation.
    ```
 
 2. At the approved idle boundary, obtain writer custody and reserve the exact plan head and registry
-   revision with `store compaction-reserve` and a new request UUID. Keep custody until activation
-   or exact cancellation. If the source head or scope changed, qualify a new plan and restore.
+   revision with `store compaction-reserve` and a new request UUID. If the source head or scope
+   changed, qualify a new plan and restore.
 
    ```sh
    coordination-kit --root "$workspace" store compaction-reserve --id "$request_id" \
@@ -238,6 +254,7 @@ Keep the file byte-identical through activation.
    ```
 
 3. Prepare with a fresh receipt path and the same approval, cohort, digest, restore and evidence.
+   Prepare releases the reservation once the receipt is durable.
 
    ```sh
    coordination-kit --root "$workspace" store compaction-prepare \
@@ -246,8 +263,9 @@ Keep the file byte-identical through activation.
      --receipt "$receipt" --id "$request_id"
    ```
 
-4. Obtain explicit activation approval for the exact returned receipt ID and preserve it outside
-   the reserved journal. At the same custody boundary, run activate with that receipt ID and approval.
+4. Obtain explicit activation approval for the exact returned receipt ID and preserve it. Run
+   activate with that receipt ID and approval. Activation takes the writer again and refuses
+   when custody or the journal head changed since preparation.
 
    ```sh
    coordination-kit --root "$workspace" store compaction-activate \

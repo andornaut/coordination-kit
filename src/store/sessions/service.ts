@@ -18,7 +18,7 @@ import { listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
 import { COORDINATOR_ROLE } from "../maintenance/retire.ts";
 import type { WakeStatus } from "../messages/wake.ts";
-import { type Actor, StoreError } from "../types.ts";
+import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 import {
   activeHandoff,
   handoffHolds,
@@ -35,16 +35,6 @@ import {
 } from "./handoffs.ts";
 import { type CallerOptions, NATIVE_ID_VARIABLES, resolveCaller } from "./identity.ts";
 import { requirePermission } from "./permissions.ts";
-
-/** A refusal that carries a short reason printed after its code. */
-class ReasonedStoreError extends StoreError {
-  readonly reason: string;
-
-  constructor(code: string, reason: string) {
-    super(code, reason);
-    this.reason = reason;
-  }
-}
 
 /** The checkpoint for a role: `games/<game>/<role>`, `kits/<kit>` or `game-coordinator`. */
 function checkpointScope(role: string): string {

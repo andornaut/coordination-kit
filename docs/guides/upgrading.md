@@ -7,6 +7,15 @@ A [Codex worker](../reference/store.md#codex-workers) is verified when it runs `
 thread from the Codex control socket. Scheduled review lineage no longer admits a caller. The
 child's process needs the same control socket the role's own wakes use.
 
+Manual compaction prepare releases the writer reservation once its receipt is durable, so
+ordinary writes continue while activation approval is pending. Activation takes the receipt's
+acquisition again and refuses with `compaction-head-changed` after any write since preparation,
+or with `compaction-custody-changed` when the file authority, selected checkpoint or writer
+reservation changed. Receipt and reservation formats are unchanged.
+A receipt prepared by 9.0 that still holds its reservation keeps working: activation adopts the
+reservation, and cancel releases it. After a cancel, that receipt activates only while the
+journal head is unchanged. See the [compaction runbook](../reference/store.md#filesystem-compaction-runbook).
+
 ## Coordination Kit 9.0
 
 New standalone and shared installs use `coordination-kit.json` and ignored

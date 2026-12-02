@@ -20,6 +20,8 @@ import {
   cancelFileJournalReservation,
   fenceFileJournal,
   openFileJournal,
+  reacquireFileJournal,
+  readFileJournalReservation,
   reserveFileJournal,
 } from "./journal.ts";
 
@@ -345,6 +347,29 @@ it("drains an in-flight append, refuses a stale head, and fences a preopened wri
   const next = event("after-cancel", current);
   journal.withWriter((writer) => writer.commit([next]));
   expect(journal.events().at(-1)).toEqual(next);
+});
+
+it("reacquires only the exact prepared reservation at its unchanged head", () => {
+  const root = scratch();
+  const journal = openFileJournal(root);
+  const first = event("first");
+  journal.withWriter((writer) => writer.commit([first]));
+  const reservation = reserveFileJournal(root, {
+    head: { hash: first.hash, seq: first.seq },
+    id: "00000000-0000-4000-8000-000000000215",
+    registryRevision: 1,
+  });
+  expect(reacquireFileJournal(root, reservation)).toBe("held");
+  const other = { ...reservation, nonce: "00000000-0000-4000-8000-000000000216" };
+  expect(() => reacquireFileJournal(root, other)).toThrow("compaction-custody-changed: writer");
+  expect(cancelFileJournalReservation(root, reservation)).toBe(true);
+  expect(cancelFileJournalReservation(root, reservation)).toBe(false);
+  expect(reacquireFileJournal(root, reservation)).toBe("acquired");
+  expect(readFileJournalReservation(root)).toEqual(reservation);
+  expect(cancelFileJournalReservation(root, reservation)).toBe(true);
+  journal.withWriter((writer) => writer.commit([event("second", first)]));
+  expect(() => reacquireFileJournal(root, reservation)).toThrow("compaction-head-changed");
+  expect(readFileJournalReservation(root)).toBeUndefined();
 });
 
 it("bounds lock contention and permits a writer once the lock holder exits", async () => {
