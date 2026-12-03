@@ -59,3 +59,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0085 | Unify Coordination Kit workspace paths                         | [ck-0085.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0085.md) |
 | ck-0086 | Correct stale paths after the Coordination Kit 9 migration     | [ck-0086.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0086.md) |
 | ck-0088 | Release the writer reservation while prune approval is pending | [ck-0088.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0088.md) |
+| ck-0089 | Record a question answer before its work item exists           | [ck-0089.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0089.md) |
