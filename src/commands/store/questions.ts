@@ -1,22 +1,26 @@
 // The question, hold and decision verbs: `question open|answer|project|cancel|close-legacy|list`,
 // `hold set|release|list` and `decision list`. Writes identify the caller through the registry
 // fence and refuse any other owner's record. Each prints one JSON object on stdout; a refusal
-// prints `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2.
+// prints `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
+// `question answer` on a pending question adds a hint that the question still withholds wakes.
 
 import { hostname } from "node:os";
+import { parseArgs } from "node:util";
 
-import type { Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import { HOLD_STATES, type HoldState } from "../../store/decisions/policyHolds.ts";
 import {
   normalizeOptions,
   QUESTION_STATES,
   type QuestionState,
+  RECORD_ID,
 } from "../../store/decisions/questions.ts";
 import {
   storeDecisionList,
   storeHoldList,
   storeHoldRelease,
   storeHoldSet,
+  storePendingQuestionOwner,
   storePolicyHoldRelease,
   storePolicyHoldSet,
   storeQuestionAnswer,
@@ -29,7 +33,7 @@ import {
 import { StoreError } from "../../store/types.ts";
 import { parseWorkRef } from "../../work/live.ts";
 import { CALLER, callerOf, required, text, Usage, type Values } from "../args.ts";
-import { storeVerb } from "./context.ts";
+import { storeContext, storeVerb } from "./context.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
   ...CALLER,
@@ -50,7 +54,11 @@ export const QUESTION_ANSWER_OPTIONS = {
   work: { type: "string" },
 } as const;
 
-export const QUESTION_PROJECT_OPTIONS = { ...CALLER, id: { type: "string" } } as const;
+export const QUESTION_PROJECT_OPTIONS = {
+  ...CALLER,
+  id: { type: "string" },
+  work: { type: "string" },
+} as const;
 
 export const QUESTION_CANCEL_OPTIONS = {
   ...CALLER,
@@ -141,10 +149,49 @@ export const questionOpen: Handler = storeVerb(
   },
 );
 
-export const questionAnswer: Handler = storeVerb(
-  "question answer",
-  QUESTION_ANSWER_OPTIONS,
-  async (context, values) => {
+/** The `--id` value as given, read leniently so even a malformed command can name it. */
+function questionIdArgument(args: readonly string[]): string | null {
+  try {
+    const { values } = parseArgs({
+      allowPositionals: true,
+      args: [...args],
+      options: { id: { type: "string" } },
+      strict: false,
+    });
+    return typeof values.id === "string" && RECORD_ID.test(values.id) ? values.id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * After any refusal, name the question that is still pending and the role whose send-time wakes
+ * its guard withholds, so a failed answer is not mistaken for a closed question.
+ */
+function pendingQuestionHint(handler: Handler): Handler {
+  return async (io, root, args) => {
+    let err = "";
+    const code = await handler({ ...io, err: (text) => (err += text) }, root, args);
+    const id = code === EXIT_OK ? null : questionIdArgument(args);
+    if (id !== null) {
+      const owner = await Promise.resolve()
+        .then(() => storePendingQuestionOwner(storeContext(io, root), id))
+        .catch(() => null);
+      if (owner !== null) {
+        err +=
+          `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes ` +
+          `to ${owner} until ${owner} answers or cancels it.\n`;
+      }
+    }
+    if (err !== "") {
+      io.err(err);
+    }
+    return code;
+  };
+}
+
+export const questionAnswer: Handler = pendingQuestionHint(
+  storeVerb("question answer", QUESTION_ANSWER_OPTIONS, async (context, values) => {
     try {
       return await storeQuestionAnswer(
         { ...context, hostname: hostname() },
@@ -158,12 +205,13 @@ export const questionAnswer: Handler = storeVerb(
         },
       );
     } catch (error) {
+      // Only `--supersedes` needs a work ID before one is recorded.
       if (error instanceof StoreError && error.code === "question-work-required") {
         throw new Usage(undefined, { kind: "missing", name: "work" });
       }
       throw error;
     }
-  },
+  }),
 );
 
 export const questionProject: Handler = storeVerb(
@@ -174,6 +222,7 @@ export const questionProject: Handler = storeVerb(
       { ...context, hostname: hostname() },
       callerOf(values),
       required(values, "id"),
+      text(values, "work"),
     ),
 );
 

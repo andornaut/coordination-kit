@@ -200,7 +200,18 @@ the full details, including every exact ID.
   detailed record keeps each original's owner, reason and boundary.
 - `unconfirmed`: an imported uncertain delivery the recipient has not closed;
 - `wake-failed` and `wake-ambiguous`: an outstanding wake with that outcome;
-- `wake-guarded`: a wake-pending recipient whose last wake a guard refused.
+- `wake-guarded`: a wake-pending recipient whose last wake a guard refused;
+- `wake-question-guarded`: starvation, a role whose own pending store question withheld a
+  send-time wake (`recipient-question-pending`) for an original that is still unread. It names the
+  role, the pending `question`, and the oldest such original as `id` with its `sentAt` and age.
+  Every recorded attempt for the unread originals counts, so a later review wake or a send that
+  coalesced behind it does not hide the question. The role's last `wake-guarded` line for the same
+  question is left out.
+
+`counts.wakes.guarded` counts each role a guard withholds: its last wake refused while it has no
+outstanding wake, or a `wake-question-guarded` role. `counts.wakes.questionGuarded` counts the
+`wake-question-guarded` roles, and the Wakes line names that subset. Earlier briefs lack
+`questionGuarded`.
 
 The existing brief includes the counts of newly stalled originals and newly overdue retention
 boundaries. Continuing cases and exact original IDs stay visible in the detailed review.

@@ -10,13 +10,16 @@ import { wakeRecipient } from "../messages/wake.ts";
 import { COORDINATOR, storeFixture, TECH } from "../testStore.ts";
 import {
   answerQuestion,
+  assignAnswerWork,
   cancelQuestion,
   listDecisions,
   listHolds,
   listQuestions,
+  numberRecordedAnswer,
   openQuestion,
   publicText,
   questionHoldGuard,
+  recordQuestionAnswer,
   releaseHold,
   setHold,
 } from "./questions.ts";
@@ -327,5 +330,86 @@ describe("wake guard", () => {
     const before = [listQuestions(store), listDecisions(store), listHolds(store)];
     store.rebuild();
     expect([listQuestions(store), listDecisions(store), listHolds(store)]).toEqual(before);
+  });
+
+  it("closes a question answered without work, then numbers it once work is supplied", () => {
+    const store = memory();
+    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
+    openQuestion(store, TECH_ACTOR, { id: "q-b", title: "Which font?" });
+    expect(questionHoldGuard(store, TECH_ROLE)).toMatchObject({ blocker: { id: "q-a" } });
+    expect(
+      codeOf(() =>
+        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", {
+          supersedes: "D1",
+          text: "Yes.",
+        }),
+      ),
+    ).toBe("question-work-required");
+    const answered = recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." });
+    expect(answered).toMatchObject({
+      duplicate: false,
+      question: { answer: { text: "Yes.", work: null }, decision: null, state: "answered" },
+    });
+    expect(store.eventByKey("question.answer-recorded:q-a")?.payload.work).toBeNull();
+    expect(questionHoldGuard(store, TECH_ROLE)).toMatchObject({ blocker: { id: "q-b" } });
+    cancelQuestion(store, TECH_ACTOR, "q-b", "Not needed");
+    expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
+    expect(listDecisions(store)).toEqual([]);
+    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
+      "question-work-required",
+    );
+    // A later answer for the same item is numbered first: the earlier one joins on assignment.
+    openQuestion(store, TECH_ACTOR, { id: "q-c", title: "Colour?", work: "ag-0001" });
+    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-c", { text: "Warm." });
+    expect(
+      recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." }),
+    ).toMatchObject({ duplicate: true, question: { answer: { work: null } } });
+    expect(assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0001")).toMatchObject({
+      duplicate: false,
+      question: { answer: { work: "ag-0001" }, state: "answered", work: null },
+    });
+    expect(assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0001").duplicate).toBe(true);
+    expect(codeOf(() => assignAnswerWork(store, TECH_ACTOR, "q-a", "ag-0002"))).toBe(
+      "work-mismatch",
+    );
+    expect(
+      codeOf(() =>
+        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", {
+          text: "Yes.",
+          work: "ag-0002",
+        }),
+      ),
+    ).toBe("work-mismatch");
+    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, "q-a", []))).toBe(
+      "decision-predecessor-pending",
+    );
+    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-c", []).n).toBe(1);
+    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-a", []).decision).toMatchObject({
+      id: "ag-0001/D2",
+      question: "q-a",
+      text: "Yes.",
+    });
+    const before = [listQuestions(store), listDecisions(store)];
+    store.rebuild();
+    expect([listQuestions(store), listDecisions(store)]).toEqual(before);
+  });
+
+  it("links a repeated answer that adds --work to an answer recorded without one", () => {
+    const store = memory();
+    openQuestion(store, TECH_ACTOR, { id: "q-a", title: "Ship it?" });
+    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes." });
+    expect(
+      codeOf(() =>
+        recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "No.", work: "ag-0001" }),
+      ),
+    ).toBe("already-closed");
+    expect(
+      recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, "q-a", { text: "Yes.", work: "ag-0001" }),
+    ).toMatchObject({ duplicate: true, question: { answer: { work: "ag-0001" } } });
+    expect(store.eventByKey("question.answer-work:q-a")?.payload).toEqual({
+      id: "q-a",
+      work: "ag-0001",
+    });
+    expect(numberRecordedAnswer(store, TECH_ACTOR, "q-a", [3]).decision.id).toBe("ag-0001/D4");
   });
 });

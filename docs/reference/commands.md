@@ -41,7 +41,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `msg status ID --include-body`                                                                                                                                                                                                                                                           | Read one exact body as its sender, recipient or an authorized workspace reader without recording delivery.                         |
 | `msg history --include-body [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                           | Message events with the bodies the fenced caller may read; see [store](store.md#message-history).                                  |
 | `question open --title TEXT [--id ID] [--work WORK_ID] [--option LABEL]...`, `question answer --id ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel --id ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
-| `question project --id ID`                                                                                                                                                                                                                                                               | Retry Markdown writeback for your recorded answer.                                                                                 |
+| `question project --id ID [--work WORK_ID]`                                                                                                                                                                                                                                              | Supply the work item for your recorded answer, or retry its Markdown writeback.                                                    |
 | `question close-legacy --id ID --reason TEXT --approval REF`                                                                                                                                                                                                                             | Close your own pending question opened under Codex, citing the user approval; see [questions](store.md#questions).                 |
 | `hold set --id ID --scope work:WORK_ID\|role\|app:ID --reason TEXT`, `hold release --id ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                        | Holds owned by your role; see [holds](store.md#holds).                                                                             |
 | `hold policy-set --id ID --scope SCOPE --reason TEXT --approval REF`, `hold policy-release --id ID --approval REF`                                                                                                                                                                       | Record or release an exact user policy hold with policy authority.                                                                 |
@@ -241,10 +241,12 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 - `question open|answer|project|cancel|close-legacy`, `hold set|release` identify the caller
   through the same registry fence. Only the owning role answers, projects, cancels or releases its
   own records (`not-owner`), from whichever binding the registry currently holds for it, on either
-  harness. `question answer` records the answer before Markdown writeback and
-  reports its projection status. Supply `--work` when the question has no recorded work ID.
-  Use `question project --id ID` to recover a failed or missing
-  writeback. A changed work file is left unstaged for the role's next commit. `question cancel`,
+  harness. `question answer` records the answer and closes the question before Markdown writeback,
+  and reports its projection status. Without a work ID it records the answer with no work item;
+  `question project --id ID --work WORK_ID` later supplies one and writes the decision. Use
+  `question project --id ID` to recover a failed or missing
+  writeback. A refused `question answer` on a pending question adds a `Hint:` line saying the
+  question stays pending and withholds wakes to its role. A changed work file is left unstaged for the role's next commit. `question cancel`,
   `question close-legacy`, `question answer` and `hold release` attempt one guarded wake for the
   caller, since the write may clear its last wake guard. `--option LABEL` is repeatable, 1 to 8
   labels. Repeated `--depends-on REPOSITORY:WORK_ID` fences those work items until the question

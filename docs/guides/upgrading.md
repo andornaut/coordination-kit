@@ -1,5 +1,27 @@
 # Upgrading
 
+## Coordination Kit 9.2
+
+`question answer` no longer needs a work ID. Without one from `--work`, the question or an earlier
+answer, it records the exact answer with `work: null`, closes the question and attempts the
+owner's guarded wake, so the `recipient-question-pending` guard clears. `question project --id Q
+--work W` later supplies the work item and writes the decision. Only `--supersedes` without a work
+ID remains a usage error. See [questions](../reference/store.md#questions).
+
+The journal gains one additive format: `question.answer-recorded` may carry `work: null`, and the
+new `question.answer-work` event links such an answer to its work item. Existing events replay
+unchanged, and older readers never see these forms unless a 9.2 writer records them. Upgrade
+every reader of a shared store before using an answer without work. JSON output is additive:
+`question.answer.work` can be null, and `question answer` can report `decision: null`.
+
+A refused `question answer` on a pending question prints a second stderr line,
+`Hint: question Q stays pending, ...`, after the existing refusal line. The exit codes and refusal
+codes are unchanged.
+
+The scheduled brief adds the `wake-question-guarded` exception and `counts.wakes.questionGuarded`,
+and `counts.wakes.guarded` now includes those roles. No field is removed or renamed, and the
+`review deliver` result is unchanged. See the [stored brief](../reference/review.md#stored-brief).
+
 ## Coordination Kit 9.1
 
 A [Codex worker](../reference/store.md#codex-workers) is verified when it runs `work start

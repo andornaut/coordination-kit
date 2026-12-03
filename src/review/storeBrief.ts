@@ -113,7 +113,8 @@ export interface BriefException {
     | "unconfirmed"
     | "wake-failed"
     | "wake-ambiguous"
-    | "wake-guarded";
+    | "wake-guarded"
+    | "wake-question-guarded";
   readonly role: string;
   readonly id?: string;
   readonly state?: string;
@@ -124,8 +125,10 @@ export interface BriefException {
   readonly reviewGenerated?: true;
   /** A pending question's title, at most 80 characters; left out of a secret-shaped fallback. */
   readonly title?: string;
-  /** When a stalled or overdue original was created; older briefs omit it. */
+  /** When a stalled, overdue or oldest question-guarded original was sent; older briefs omit it. */
   readonly sentAt?: string;
+  /** The pending store question that withheld a `wake-question-guarded` role's wakes. */
+  readonly question?: string;
 }
 
 export interface BriefRecord {
@@ -314,6 +317,78 @@ function retentionEpisode(exception: BriefException): string {
   return JSON.stringify([exception.id, retentionDeadline(retention) ?? retention.at]);
 }
 
+/**
+ * Starvation: each role whose own pending store question withheld a send-time wake for an
+ * original that is still unread, with that question and the oldest such original. Every
+ * recorded attempt counts, because a later review wake or a coalesced send replaces the latest
+ * attempt without answering the question.
+ */
+function questionGuarded(store: Store, slot: number): BriefException[] {
+  const unread = new Map(
+    messageRows(store, null, ["sent"]).map((row) => [row.id as string, row] as const),
+  );
+  const found = new Map<
+    string,
+    { question: string; questionSeq: number; oldest: ProjectionRow; count: number }
+  >();
+  for (const link of store.index.rows("message_wakes")) {
+    const message = unread.get(link.message_id as string);
+    const attempt = store.index.get("wakes", [link.wake_id!]);
+    if (
+      message === undefined ||
+      Number(link.coalesced) === 1 ||
+      attempt?.outcome !== "guarded" ||
+      attempt.detail !== "recipient-question-pending"
+    ) {
+      continue;
+    }
+    const role = message.to_role as string;
+    const blocker =
+      typeof link.blocker === "string"
+        ? (JSON.parse(link.blocker) as { kind?: string; id?: string })
+        : null;
+    const question =
+      blocker?.kind === "question" && typeof blocker.id === "string"
+        ? store.index.get("questions", [blocker.id])
+        : undefined;
+    if (question?.state !== "pending" || question.role !== role) {
+      continue;
+    }
+    const current = found.get(role);
+    const seq = Number(link.seq);
+    const older =
+      current === undefined || Number(message.sent_seq) < Number(current.oldest.sent_seq);
+    const newer = current === undefined || seq > current.questionSeq;
+    found.set(role, {
+      count: 0,
+      oldest: older ? message : current.oldest,
+      question: newer ? (question.id as string) : current.question,
+      questionSeq: newer ? seq : current.questionSeq,
+    });
+  }
+  for (const row of unread.values()) {
+    const entry = found.get(row.to_role as string);
+    if (entry !== undefined) {
+      entry.count += 1;
+    }
+  }
+  return [...found.keys()].sort().map((role): BriefException => {
+    const { count, oldest, question } = found.get(role)!;
+    const id = oldest.id as string;
+    const sentAt = oldest.created_at as string;
+    return {
+      detail:
+        `starvation, pending question ${question} withheld send-time wakes; ${count} unread, ` +
+        `oldest guarded ${id}, age ${age(slot, sentAt)}; the owner answers or cancels it`,
+      id,
+      kind: "wake-question-guarded",
+      question,
+      role,
+      sentAt,
+    };
+  });
+}
+
 /** Counts and exceptions from the store as it is now; the previous brief ages open messages. */
 function survey(
   store: Store,
@@ -346,12 +421,14 @@ function survey(
   const decisions = recordedDecisions(store);
   const readyHandoffs = readReadyHandoffs(store);
   const policyHolds = policyHoldEntries(store, ["active"]).map(({ hold }) => hold);
+  const starved = questionGuarded(store, slot);
   const nativeAndDecisionExceptions: BriefException[] = [
     ...decisions.pending.map(({ id, role }): BriefException => ({
       id,
       kind: "store-question-pending",
       role,
     })),
+    ...starved,
     ...readyHandoffs.map(({ id, owner, parent, repository }): BriefException => ({
       detail:
         parent === null
@@ -398,7 +475,9 @@ function survey(
       }
     }
   }
-  const wakes = { ambiguous: 0, failed: 0, guarded: 0, outstanding: 0 };
+  const wakes = { ambiguous: 0, failed: 0, guarded: 0, outstanding: 0, questionGuarded: 0 };
+  const starvedRoles = new Set(starved.map(({ role }) => role));
+  wakes.questionGuarded = starvedRoles.size;
   for (const role of store.index
     .rows("wake_state")
     .map(({ role }) => role as string)
@@ -426,20 +505,22 @@ function survey(
       latestWakes.set(role, row);
     }
   }
+  // `guarded` counts each role a guard withholds: its latest attempt, or its own pending question.
+  const guarded = new Set(starvedRoles);
   for (const role of pendingWakeRoles(store)) {
     if (wakeState(store, role).outstanding !== null) {
       continue;
     }
     const last = latestWakes.get(role);
     if (last?.outcome === "guarded") {
-      wakes.guarded += 1;
-      exceptions.push({
-        detail: (last.detail as string | null) ?? "guarded",
-        kind: "wake-guarded",
-        role,
-      });
+      guarded.add(role);
+      const detail = (last.detail as string | null) ?? "guarded";
+      if (!(starvedRoles.has(role) && detail === "recipient-question-pending")) {
+        exceptions.push({ detail, kind: "wake-guarded", role });
+      }
     }
   }
+  wakes.guarded = guarded.size;
   const afterSeq =
     previous === undefined
       ? 0
@@ -570,6 +651,10 @@ export function composeBrief(
   const decisions = counts.decisions as Record<string, number>;
   const byRole = counts.byRole as Record<string, Record<string, number>>;
   const partialWorkers = native.workers.partial ?? 0;
+  const questionGuarded =
+    Number(wakes.questionGuarded ?? 0) > 0
+      ? ` (${wakes.questionGuarded} by the role's own pending question)`
+      : "";
   const unavailableCapability = native.questions.unavailableCapability ?? 0;
   const visibilityRoles = unavailableCapability === 1 ? "role" : "roles";
   const newlyStalled = record.exceptions.filter(
@@ -590,7 +675,7 @@ export function composeBrief(
         ]
       : []),
     `Wakes: ${wakes.outstanding} outstanding, ${wakes.failed} failed, ${wakes.ambiguous} ambiguous, ` +
-      `${wakes.guarded} guarded`,
+      `${wakes.guarded} guarded${questionGuarded}`,
     `Runner since the previous brief: ${String(counts.runnerEvents)} events, ` +
       `${String(counts.completes)} COMPLETE`,
     `Store decisions: ${decisions.recorded} recorded, ${decisions.pending} pending questions`,

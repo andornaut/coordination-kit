@@ -320,7 +320,8 @@ In-memory projection maps derived from committed events:
 - `questions`: one row per question with its owning role, title, work ID, options, state
   (`pending`, `answered` or `cancelled`), opening and closing times, the answering decision and
   the cancellation reason.
-- `question_answers`: the exact answer, its recording sequence and its Markdown projection status.
+- `question_answers`: the exact answer, its recording sequence, its work item (null until
+  supplied) and its Markdown projection status.
 - `decisions`: one row per decision, `{id, work, n, question, by, at, role, supersedes, text}`,
   unique per `(work, n)`, where `id` is `<work>/D<n>` and `supersedes` is `<work>/D<k>` or null.
 - `requests`: one row per [imported request](#requests) with its owner, kind, summary, ledger
@@ -337,7 +338,8 @@ Event kinds: `msg.sent`, `msg.imported`, `inbox.read`, `msg.closed`, `msg.retain
 `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.rearmed`, `bus.event`, `bus.complete`,
 `review.brief`, `store.cutover`, `work.started`, `work.evidence`, `work.blocked`,
 `work.unblocked`, `work.ready`, `work.finished`, `work.retained`, `question.opened`,
-`question.answer-recorded`, `question.answered`, `question.projection`, `question.cancelled`,
+`question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`,
+`question.cancelled`,
 `hold.set`, `hold.released`, `hold.imported`,
 `request.imported`, `request.closed`, `store.retired`, `session.started`, `handoff.opened`,
 `handoff.ready`, `handoff.state` and `handoff.active`. A kind with no projection is still stored and chained, so a
@@ -532,9 +534,14 @@ The scheduled review is the one rearm path. After storing its brief, it clears t
 wake of every recipient with unread originals and sends each one wake through its adapter. A
 pending question withholds send-time wakes only: the review's wake pass skips the question check
 and keeps the hold and policy hold checks, so a pending question delays a wake by at most one
-review slot and cannot silence its role. A wake never answers or clears a prompt or hold. When the
-owner answers or cancels its question or releases its hold, that command attempts one guarded
-wake for it, which goes out only if no other guard remains.
+review slot and cannot silence its role. The guard applies to `--intent unblock` messages too. A
+wake never answers or clears a prompt or hold. When the owner answers or cancels its question or
+releases its hold, that command attempts one guarded wake for it, which goes out only if no other
+guard remains. An answer without a work ID closes the question too, so it clears this guard. A
+refused `question answer` leaves the question pending: its refusal adds a `Hint:` line naming the
+question and the role whose send-time wakes it still withholds. The scheduled brief reports a
+role whose own pending question withheld send-time wakes for originals still unread as
+[`wake-question-guarded`](review.md#stored-brief).
 
 Wake claims and refusals record the exact unread original IDs. `message_wakes` is an additive
 projection rebuilt from those events. Older events without original IDs yield unknown evidence,
@@ -568,11 +575,23 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
   options is a no-op (`duplicate: true`), and any other reuse is `id-conflict`.
 - `question answer --id Q [--work W] --text T [--by user] [--supersedes Dk]` closes the caller's
   pending question and durably records the exact answer in a `question.answer-recorded` event before
-  Markdown projection. The recorded work ID is the default. Supply `--work` when there is no
-  recorded ID. An explicit ID must agree with the recorded link (`work-mismatch`).
-  `--by` defaults to `user`.
-- `question project --id Q` retries the caller's stored answer without re-entering it. Repeating the
-  same `question answer` also retries the writeback. Both use the active owner binding.
+  Markdown projection. The recorded work ID is the default. An explicit ID must agree with the
+  recorded link (`work-mismatch`). `--by` defaults to `user`.
+- With no work ID from `--work`, the question or an earlier answer, the answer is recorded with
+  `work: null`. It still closes the question and attempts the owner's guarded wake, but no decision
+  is numbered: the output has `decision: null` and `workFile.reason` `question-work-required`.
+  `--supersedes` names a decision of one work item, so it needs a work ID (a usage error without
+  one).
+- `question project --id Q [--work W]` retries the caller's stored answer without re-entering it.
+  For an answer recorded without work, `--work` supplies the item in a `question.answer-work` event,
+  then numbers and writes the decision into it. Without `--work` such an answer is
+  `question-work-required`. Repeating the same work ID is a no-op, and a different one once the
+  answer has a work ID is `work-mismatch`. The answer joins that item's numbering order when its
+  work is recorded.
+- Repeating the same `question answer` also retries the writeback, and a repeat that adds `--work`
+  to an answer recorded without one supplies the work item as `question project --work` does. A
+  different work ID from the recorded one is `work-mismatch`. Both verbs use the active owner
+  binding.
 - `question cancel --id Q --reason R` cancels the caller's pending question. Answering or
   cancelling a closed question is a no-op when it repeats the recorded close, else
   `already-closed`. Neither requires native evidence.

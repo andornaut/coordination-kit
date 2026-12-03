@@ -11,11 +11,16 @@ import { main } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
 import { gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { stateRoot } from "../core/configuration/stateRoot.ts";
-import { clockAt, TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../core/testFixtures.ts";
+import { clockAt, TEST_CLOCK, TEST_CONTEXT, TEST_HOST, TEST_NOW } from "../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
-import { openQuestion, releaseHold, setHold } from "../store/decisions/questions.ts";
+import {
+  openQuestion,
+  recordQuestionAnswer,
+  releaseHold,
+  setHold,
+} from "../store/decisions/questions.ts";
 import {
   prepareFileCheckpoint,
   selectFileCheckpoint,
@@ -370,6 +375,52 @@ describe("stored review brief", () => {
     again.close();
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
     expect(wake()).toBe(1);
+  });
+
+  it("reports a role starved by its own pending question after a review wake", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const owner = { nativeId: TECH, role: TECH_ROLE };
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    openQuestion(store, owner, { id: "q-starved", title: "Which route?" });
+    store.close();
+    await send(layout, 1);
+    const starved = {
+      id: uuid(1),
+      kind: "wake-question-guarded",
+      question: "q-starved",
+      role: TECH_ROLE,
+      sentAt: new Date(Date.parse(TEST_NOW) + 1000).toISOString(),
+    };
+    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT);
+    const first = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
+    expect(first.counts.wakes).toMatchObject({ guarded: 1, outstanding: 0, questionGuarded: 1 });
+    expect(first.exceptions).toContainEqual(expect.objectContaining(starved));
+    expect(first.exceptions.map(({ kind }) => kind)).not.toContain("wake-guarded");
+    // The review wakes past the question, and a later send coalesces behind that wake.
+    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe(1);
+    const coalesced = await storeSend(
+      { clock: TEST_CLOCK, env: SENDER, layout },
+      {},
+      { body: "Task 2.", id: uuid(2), to: TECH_ROLE },
+    );
+    expect(coalesced).toMatchObject({ wake: { status: "coalesced" } });
+    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
+    const next = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: NEXT });
+    expect(next.counts.wakes).toMatchObject({ guarded: 1, questionGuarded: 1 });
+    expect(next.exceptions).toContainEqual(expect.objectContaining(starved));
+    expect(next.body).toContain("guarded (1 by the role's own pending question)");
+    expect(next.body).toContain(
+      `- wake-question-guarded ${TECH_ROLE}: starvation, pending question q-starved withheld ` +
+        `send-time wakes; 2 unread, oldest guarded ${uuid(1)}, age `,
+    );
+    const answering = Store.forLayout(TEST_CONTEXT, layout);
+    recordQuestionAnswer(TEST_HOST, answering, owner, "q-starved", { text: "The north route." });
+    answering.close();
+    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, LATER);
+    const later = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: LATER });
+    expect(later.counts.wakes).toMatchObject({ guarded: 0, questionGuarded: 0 });
+    expect(later.exceptions.map(({ kind }) => kind)).not.toContain("wake-question-guarded");
   });
 
   it("stores one bounded brief per slot with the new stall count and exact details", async () => {

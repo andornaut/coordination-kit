@@ -492,13 +492,13 @@ export const SPECS = {
     group: "decisions",
     options: QUESTION_ANSWER_OPTIONS,
     summary:
-      "record the answer and attempt Markdown writeback using the recorded work ID by default",
+      "record the answer and close the question; write the decision into the recorded work item, if any",
   },
   "question project": {
-    forms: [["id", "native-id?", "worker?"]],
+    forms: [["id", "work?", "native-id?", "worker?"]],
     group: "decisions",
     options: QUESTION_PROJECT_OPTIONS,
-    summary: "retry the Markdown writeback for your recorded answer",
+    summary: "supply the work item for your recorded answer or retry its Markdown writeback",
   },
   "question cancel": {
     forms: [["id", "reason", "native-id?", "worker?"]],

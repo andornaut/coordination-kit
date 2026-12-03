@@ -1,10 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
@@ -88,6 +89,13 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
   };
 }
 
+function pendingHint(id: string, role = TECH_ROLE): string {
+  return (
+    `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes to ` +
+    `${role} until ${role} answers or cancels it.\n`
+  );
+}
+
 function setup() {
   const fixture = storeFixture();
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
@@ -122,10 +130,11 @@ describe("question commands", () => {
       coordinator("question", "answer", "--id", id, "--work", "ag-0001", "--text", "Yes."),
       coordinator("question", "cancel", "--id", id, "--reason", "Not needed"),
     ]);
-    for (const refused of refusals) {
-      expect(refused.code).toBe(EXIT_INVALID);
-      expect(refused.err).toBe("coordination-kit: not-owner\n");
-    }
+    expect(refusals.map(({ code }) => code)).toEqual([EXIT_INVALID, EXIT_INVALID]);
+    expect(refusals.map(({ err }) => err)).toEqual([
+      `coordination-kit: not-owner\n${pendingHint(id)}`,
+      "coordination-kit: not-owner\n",
+    ]);
     const listed = await reader("question", "list", "--state", "pending");
     expect(listed.json).toMatchObject({ questions: [{ id, state: "pending" }] });
     const cancelled = await tech("question", "cancel", "--id", id, "--reason", "Not needed");
@@ -232,7 +241,11 @@ describe("question commands", () => {
       ["close-legacy", "--id", "q-legacy", "--reason", "Closed.", "--approval", "user-1"],
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
-    expect(refused.map(({ err }) => err)).toEqual(verbs.map(() => "coordination-kit: not-owner\n"));
+    expect(refused.map(({ err }) => err)).toEqual([
+      `coordination-kit: not-owner\n${pendingHint("q-answer", ART_ROLE)}`,
+      "coordination-kit: not-owner\n",
+      "coordination-kit: not-owner\n",
+    ]);
     expect(
       (await moved("question", "close-legacy", "--id", "q-legacy", "--reason", "x")).code,
     ).toBe(EXIT_USAGE);
@@ -368,12 +381,21 @@ describe("question commands", () => {
       code: EXIT_INVALID,
       err: expect.stringContaining("work-mismatch"),
     });
-    expect(await tech(...unlinked)).toMatchObject({
+    expect(await tech(...unlinked, "--supersedes", "D1")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("Supply --work."),
     });
+    expect(await tech(...unlinked)).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        decision: null,
+        duplicate: false,
+        question: { answer: { work: null }, state: "answered" },
+        workFile: { path: null, reason: "question-work-required", status: "pending" },
+      },
+    });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
-      questions: [{ id: "q-linked" }, { id: "q-unlinked" }],
+      questions: [{ id: "q-linked" }],
     });
     expect(await tech(...linked)).toMatchObject({
       code: EXIT_OK,
@@ -387,13 +409,85 @@ describe("question commands", () => {
       code: EXIT_OK,
       json: {
         decision: { id: "ag-0001/D2" },
-        duplicate: false,
+        duplicate: true,
         question: { answer: { work: "ag-0001" }, work: null },
       },
     });
     expect(await tech(...unlinked)).toMatchObject({
       code: EXIT_OK,
       json: { decision: { id: "ag-0001/D2" }, duplicate: true },
+    });
+  });
+
+  it("closes an answer without work, wakes its owner and projects once project supplies work", async () => {
+    const { base, coordinator, layout, tech } = setup();
+    const repo = gameRepository(base);
+    const path = join(repo, "docs", "work", "ag-0001.md");
+    await tech("question", "open", "--id", "q-free", "--title", "Palette?");
+    expect(
+      (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued work.")).json,
+    ).toMatchObject({ wake: { status: "guarded" } });
+    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(false);
+    const answer = ["question", "answer", "--id", "q-free", "--text", "Use the warm palette."];
+    const answered = await tech(...answer);
+    expect(answered.code, answered.err).toBe(EXIT_OK);
+    expect(answered.json).toMatchObject({
+      decision: null,
+      question: { answer: { work: null }, state: "answered" },
+      wake: { status: "accepted" },
+      workFile: { path: null, reason: "question-work-required", written: false },
+    });
+    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(WORK_FILE);
+
+    const project = (...rest: string[]) => tech("question", "project", "--id", "q-free", ...rest);
+    expect(await project()).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: question-work-required\n",
+    });
+    expect(await project("--work", "ag-0001")).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        decision: { id: "ag-0001/D1", question: "q-free" },
+        question: { answer: { work: "ag-0001" }, work: null },
+        workFile: { path, status: "applied", written: true },
+      },
+    });
+    const written = readFileSync(path, "utf8");
+    expect(written).toMatch(/- D1 \(user, .*; answers q-free\): Use the warm palette\./);
+    expect(await project("--work", "ag-0001")).toMatchObject({
+      code: EXIT_OK,
+      json: { decision: { id: "ag-0001/D1" }, workFile: { written: false } },
+    });
+    expect(await project("--work", "ag-0002")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: work-mismatch\n",
+    });
+    expect(await tech(...answer)).toMatchObject({
+      code: EXIT_OK,
+      json: { decision: { id: "ag-0001/D1" }, duplicate: true },
+    });
+    expect(readFileSync(path, "utf8")).toBe(written);
+  });
+
+  it("says a refused answer leaves its question pending and withholding wakes", async () => {
+    const { tech } = setup();
+    await tech("question", "open", "--id", "q-held", "--title", "Palette?");
+    const hint = pendingHint("q-held");
+    const answer = (...rest: string[]) => tech("question", "answer", "--id", "q-held", ...rest);
+    expect(await answer("--text", "See /home/fixture/notes.")).toMatchObject({
+      code: EXIT_INVALID,
+      err: `coordination-kit: text-not-public\n${hint}`,
+    });
+    for (const refused of await Promise.all([answer(), answer("--text", "")])) {
+      expect(refused.code).toBe(EXIT_USAGE);
+      expect(refused.err).toContain("invalid_store_options (question answer)");
+      expect(refused.err.endsWith(hint)).toBe(true);
+    }
+    expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
+    expect(await answer("--text", "Cool.")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: already-closed\n",
     });
   });
 

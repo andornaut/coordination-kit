@@ -57,6 +57,7 @@ const QUESTION_EVENTS = new Set([
   "question.native-linked",
   "question.native-reasked",
   "question.answer-recorded",
+  "question.answer-work",
   "question.answered",
   "question.cancelled",
   "question.projection",

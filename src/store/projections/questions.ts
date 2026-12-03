@@ -1,4 +1,5 @@
 // Questions, their decisions and holds, and the recorded answers awaiting work-file writeback.
+// An answer recorded without a work item is linked to one by a later `question.answer-work`.
 import { payloadText as text } from "../eventCodec.ts";
 import type { Cell, ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
@@ -163,8 +164,17 @@ export const QUESTION_ANSWERS_PROJECTION: Projection = {
         supersedes: text(p, "supersedes"),
         text: text(p, "text"),
         work: text(p, "work"),
+        work_seq: text(p, "work") === null ? null : event.seq,
       });
       updateQuestionRow(index, "questions", id, { closed_at: answeredAt, state: "answered" });
+    },
+    // An answer recorded without work gets its work item later, once.
+    "question.answer-work": (index, event) => {
+      const p = event.payload;
+      const id = text(p, "id");
+      const row = index.get("question_answers", [id]);
+      ensure(row !== undefined && row.work === null, "question-answer-work-conflict");
+      index.put("question_answers", [id], { ...row, work: text(p, "work"), work_seq: event.seq });
     },
     "question.projection": (index, event) => {
       const p = event.payload;

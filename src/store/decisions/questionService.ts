@@ -1,7 +1,7 @@
 // The question, hold and decision verbs as the CLI runs them: resolve the caller through the
 // registry fence, apply one owner-checked write, then, when the write may have cleared the owner's
 // last wake guard, attempt one guarded wake for it. A recorded answer is projected separately
-// onto the caller's main work file, left unstaged.
+// onto the caller's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
@@ -31,6 +31,7 @@ import {
 } from "./policyHolds.ts";
 import {
   type AnswerRequest,
+  assignAnswerWork,
   cancelQuestion,
   closeLegacyQuestion,
   type DecisionRow,
@@ -215,61 +216,103 @@ function projectAnswer(
   });
 }
 
+/** An answer with no work item yet: nothing to number or write until a work ID is supplied. */
+function unlinkedProjection(result: {
+  readonly question: QuestionView;
+  readonly duplicate: boolean;
+}): AnswerProjectionOutput {
+  return {
+    decision: null,
+    duplicate: result.duplicate,
+    question: result.question,
+    schema: 1,
+    workFile: { path: null, reason: "question-work-required", status: "pending", written: false },
+  };
+}
+
 function answerProjection(
   context: AnswerContext,
   options: CallerOptions,
   id: string,
-  request: AnswerRequest | undefined,
-  wake: true,
+  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: true },
 ): Promise<AnswerOutput>;
 function answerProjection(
   context: AnswerContext,
   options: CallerOptions,
   id: string,
-  request: AnswerRequest | undefined,
-  wake: false,
+  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: false },
 ): Promise<AnswerProjectionOutput>;
 function answerProjection(
   context: AnswerContext,
   options: CallerOptions,
   id: string,
-  request: AnswerRequest | undefined,
-  wake: boolean,
+  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: boolean },
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
   const actor = resolveCaller(roles, context.env, options);
   return withStore(context, async (store) => {
-    const result = recordQuestionAnswer(context.hostname, store, actor, id, request);
-    const projected = projectAnswer(store, actor, result, () =>
-      mainWorkFile(
-        systemGit(context.env),
-        context.layout,
-        roles,
-        actor.role,
-        result.question.answer!.work,
-      ),
-    );
-    return wake ? { ...projected, wake: await wakeOwner(context, store, actor.role) } : projected;
+    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, step.request);
+    const result =
+      step.work === undefined
+        ? recorded
+        : { ...recorded, question: assignAnswerWork(store, actor, id, step.work).question };
+    const work = result.question.answer!.work;
+    if (work === null && !step.wake) {
+      throw new StoreError("question-work-required");
+    }
+    const projected =
+      work === null
+        ? unlinkedProjection(result)
+        : projectAnswer(store, actor, result, () =>
+            mainWorkFile(systemGit(context.env), context.layout, roles, actor.role, work),
+          );
+    return step.wake
+      ? { ...projected, wake: await wakeOwner(context, store, actor.role) }
+      : projected;
   });
 }
 
-/** Record the explicit answer, then independently attempt its Markdown projection and a wake. */
+/**
+ * Record the explicit answer, then independently attempt its Markdown projection and a wake. An
+ * answer with no work item closes the question and waits for `question project --work`.
+ */
 export function storeQuestionAnswer(
   context: AnswerContext,
   options: CallerOptions,
   id: string,
   request: AnswerRequest,
 ): Promise<AnswerOutput> {
-  return answerProjection(context, options, id, request, true);
+  return answerProjection(context, options, id, { request, wake: true });
 }
 
-/** Retry only the Markdown projection of the caller's recorded answer. */
+/**
+ * Retry only the Markdown projection of the caller's recorded answer. `work` supplies the work
+ * item of an answer recorded without one; an answer with neither is `question-work-required`.
+ */
 export function storeQuestionProject(
   context: AnswerContext,
   options: CallerOptions,
   id: string,
+  work?: string,
 ): Promise<AnswerProjectionOutput> {
-  return answerProjection(context, options, id, undefined, false);
+  return answerProjection(context, options, id, {
+    wake: false,
+    ...(work === undefined ? {} : { work }),
+  });
+}
+
+/** The owning role of a question still pending in the store, or null; for refusal guidance. */
+export async function storePendingQuestionOwner(
+  context: StoreServiceContext,
+  id: string,
+): Promise<string | null> {
+  return withStore(
+    context,
+    (store) =>
+      listQuestions(store, { states: ["pending"] }).find((question) => question.id === id)?.role ??
+      null,
+    { createMissing: false },
+  );
 }
 
 export async function storeQuestionCancel(
