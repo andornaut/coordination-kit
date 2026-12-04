@@ -19,6 +19,8 @@ export interface CompactionScope {
   readonly registryRevision: number;
   /** A larger per-recipient window of recent closed originals; never below the default. */
   readonly messageWindow?: number;
+  /** Exact one-time cohort entries authorised to waive the legacy COMPLETE token heuristic. */
+  readonly legacyCompleteTokenMessageIds?: ReadonlySet<string>;
   /** In-process qualification only. Each exact candidate has independently checked evidence. */
   readonly verifiedEvidence?: {
     readonly head: Head;
@@ -106,6 +108,15 @@ function text(value: Json | undefined): string | null {
 
 function terminal(state: Json | undefined): boolean {
   return state === "handled" || state === "superseded";
+}
+
+/** Old delivery messages used COMPLETE in their bodies before canonical bus records. */
+export function hasLegacyCompleteToken(event: StoredEvent): boolean {
+  return (
+    event.kind === "msg.imported" &&
+    event.payload.legacy != null &&
+    /\bcomplete\b/i.test(text(event.payload.body) ?? "")
+  );
 }
 
 function routineSource(scope: CompactionScope, event: StoredEvent): string | null {
@@ -427,9 +438,12 @@ export function planFileCompaction(
       reason = "open-message-reference";
     } else if (
       reviewOriginals.has(id) ||
-      (original.kind === "msg.imported" &&
-        original.payload.legacy != null &&
-        /\bcomplete\b/i.test(text(original.payload.body) ?? ""))
+      (hasLegacyCompleteToken(original) &&
+        !(
+          close === original &&
+          original.payload.state === "superseded" &&
+          scope.legacyCompleteTokenMessageIds?.has(id) === true
+        ))
     ) {
       reason = "operational-body-reference";
     } else if (!aged) {

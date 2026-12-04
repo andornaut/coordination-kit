@@ -14,6 +14,7 @@ import { isCanonicalUuid } from "../../../core/ids.ts";
 import { REF, sha256 } from "../../eventCodec.ts";
 import { ensure, GENESIS, ROLE, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead } from "./checkpoint.ts";
+import { hasLegacyCompleteToken } from "./plan.ts";
 
 const HEX = /^[a-f0-9]{64}$/;
 const WINDOW = 100;
@@ -23,14 +24,18 @@ const PATH_INVALID = "closed-history-cohort-path-invalid";
 const BASELINE_MISMATCH = "closed-history-cohort-baseline-mismatch";
 const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
 
-interface CohortOriginal {
+export interface ClosedHistoryOriginalApproval {
+  readonly legacyCompleteToken?: true;
+  readonly legacyWorkerTarget?: string;
+}
+
+interface CohortOriginal extends ClosedHistoryOriginalApproval {
   readonly id: string;
   readonly owner: string;
   readonly originalSeq: number;
   readonly closeSeq: number;
   readonly disposition: "handled" | "superseded";
   readonly bodySha256: string;
-  readonly legacyWorkerTarget?: string;
 }
 
 export interface ClosedHistoryCohort {
@@ -131,25 +136,33 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const ids = new Set<string>();
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
-    const target = isRecord(entry) ? entry.legacyWorkerTarget : undefined;
+    ensure(isRecord(entry), INVALID);
+    const token = entry.legacyCompleteToken;
+    const target = entry.legacyWorkerTarget;
+    ensure(token === undefined || token === true, INVALID);
     ensure(target === undefined || isCanonicalUuid(target), INVALID);
+    const legacy = token === true || target !== undefined;
+    const keys = [
+      "bodySha256",
+      "closeSeq",
+      "disposition",
+      "id",
+      ...(token === true ? ["legacyCompleteToken"] : []),
+      ...(target === undefined ? [] : ["legacyWorkerTarget"]),
+      "originalSeq",
+      "owner",
+    ];
     ensure(
-      isRecord(entry) &&
-        (target === undefined
-          ? exactKeys(entry, "bodySha256,closeSeq,disposition,id,originalSeq,owner")
-          : exactKeys(
-              entry,
-              "bodySha256,closeSeq,disposition,id,legacyWorkerTarget,originalSeq,owner",
-            )) &&
+      exactKeys(entry, keys.join(",")) &&
         typeof entry.id === "string" &&
         REF.test(entry.id) &&
         typeof entry.owner === "string" &&
         ROLE.test(entry.owner) &&
         integer(entry.originalSeq) &&
         integer(entry.closeSeq) &&
-        (target === undefined
-          ? entry.originalSeq < entry.closeSeq
-          : entry.originalSeq === entry.closeSeq && entry.disposition === "superseded") &&
+        (legacy
+          ? entry.originalSeq === entry.closeSeq && entry.disposition === "superseded"
+          : entry.originalSeq < entry.closeSeq) &&
         entry.closeSeq <= head.seq &&
         (entry.disposition === "handled" || entry.disposition === "superseded") &&
         digest(entry.bodySha256) &&
@@ -168,6 +181,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       id: entry.id,
       originalSeq: entry.originalSeq,
       owner: entry.owner,
+      ...(token === true ? { legacyCompleteToken: token } : {}),
       ...(target === undefined ? {} : { legacyWorkerTarget: target }),
     });
   }
@@ -188,7 +202,7 @@ export function verifyClosedHistoryCohort(
   cohort: ClosedHistoryCohort,
   events: readonly StoredEvent[],
   registryRevision: number,
-): ReadonlyMap<string, string | undefined> {
+): ReadonlyMap<string, ClosedHistoryOriginalApproval> {
   ensure(
     integer(registryRevision) &&
       registryRevision >= cohort.registryRevision &&
@@ -218,22 +232,37 @@ export function verifyClosedHistoryCohort(
     const original = events[entry.originalSeq - 1];
     const close = events[entry.closeSeq - 1];
     const body = original?.payload.body;
+    const { legacyCompleteToken, legacyWorkerTarget } = entry;
+    const legacy = legacyCompleteToken === true || legacyWorkerTarget !== undefined;
     ensure(
       (original?.kind === "msg.sent" || original?.kind === "msg.imported") &&
         original.payload.id === entry.id &&
         original.payload.to === entry.owner &&
         original.payload.bodySha256 === entry.bodySha256 &&
         (body === undefined || (typeof body === "string" && sha256(body) === entry.bodySha256)) &&
-        (entry.legacyWorkerTarget === undefined
-          ? close?.kind === "msg.closed" &&
+        (legacy
+          ? close === original &&
+            original.kind === "msg.imported" &&
+            entry.disposition === "superseded" &&
+            original.payload.state === "superseded" &&
+            (!legacyCompleteToken ||
+              (isRecord(original.payload.legacy) && hasLegacyCompleteToken(original))) &&
+            (legacyWorkerTarget === undefined ||
+              importedWorkerTarget(original) === legacyWorkerTarget)
+          : close?.kind === "msg.closed" &&
             close.payload.id === entry.id &&
             close.actor.role === entry.owner &&
-            close.payload.state === entry.disposition
-          : close === original &&
-            entry.disposition === "superseded" &&
-            importedWorkerTarget(original) === entry.legacyWorkerTarget),
+            close.payload.state === entry.disposition),
       ENTRY_MISMATCH,
     );
   }
-  return new Map(cohort.originals.map(({ id, legacyWorkerTarget }) => [id, legacyWorkerTarget]));
+  return new Map(
+    cohort.originals.map(({ id, legacyCompleteToken, legacyWorkerTarget }) => [
+      id,
+      {
+        ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
+        ...(legacyWorkerTarget === undefined ? {} : { legacyWorkerTarget }),
+      },
+    ]),
+  );
 }

@@ -191,31 +191,44 @@ function activation(id: string, args: readonly string[], ...mode: string[]): str
   return ["compaction-activate", ...mode, "--approval", "decision-1", "--id", id, ...args];
 }
 
-function closedHistory({ base, head, selectors, target }: Fixture, legacy = false) {
+function closedHistory(
+  { base, head, selectors, target }: Fixture,
+  selection: "standard" | "worker-target" | "complete-token" = "standard",
+) {
   const original = openFileJournal(target).snapshot();
   const cohortPath = join(base, "cohort.json");
-  const id = legacy ? LEGACY_WORKER_ID : ID;
-  const originalSeq = original.events.find(
-    ({ kind, payload }) => kind === (legacy ? "msg.imported" : "msg.sent") && payload.id === id,
-  )?.seq;
+  const legacy = selection !== "standard";
+  const ids =
+    selection === "standard"
+      ? [ID]
+      : selection === "worker-target"
+        ? [LEGACY_WORKER_ID]
+        : [LEGACY_COMPLETE_ID, LEGACY_OVERLAP_ID];
+  const originals = ids.map((id) => {
+    const event = original.events.find(
+      ({ kind, payload }) => kind === (legacy ? "msg.imported" : "msg.sent") && payload.id === id,
+    )!;
+    return {
+      id,
+      owner: OWNER.role,
+      originalSeq: event.seq,
+      closeSeq: legacy ? event.seq : selectors.messages[0]!.closeSeq,
+      disposition: legacy ? "superseded" : "handled",
+      bodySha256: event.payload.bodySha256,
+      ...(id === LEGACY_WORKER_ID || id === LEGACY_OVERLAP_ID
+        ? { legacyWorkerTarget: WORKER_TARGET }
+        : {}),
+      ...(selection === "complete-token" ? { legacyCompleteToken: true } : {}),
+    };
+  });
   const cohort = JSON.stringify({
     schema: 1,
     state: "requested-cohort-not-activation-evidence",
     head,
     registryRevision: 1,
     window: 100,
-    count: 1,
-    originals: [
-      {
-        id,
-        owner: OWNER.role,
-        originalSeq,
-        closeSeq: legacy ? originalSeq : selectors.messages[0]!.closeSeq,
-        disposition: legacy ? "superseded" : "handled",
-        bodySha256: sha256(BODY),
-        ...(legacy ? { legacyWorkerTarget: WORKER_TARGET } : {}),
-      },
-    ],
+    count: originals.length,
+    originals,
   });
   writeFileSync(cohortPath, cohort);
   const approval = ["--closed-history", "decision-closed-history"];
@@ -238,6 +251,9 @@ async function planClosedHistory(current: Fixture, mode: readonly string[]) {
 const LEGACY_ID = "00000000-0000-4000-8002-000000000001";
 const LEGACY_WORKER_ID = "00000000-0000-4000-8002-000000000006";
 const WORKER_TARGET = "00000000-0000-4000-8002-000000000007";
+const LEGACY_COMPLETE_ID = "00000000-0000-4000-8002-000000000008";
+const LEGACY_OVERLAP_ID = "00000000-0000-4000-8002-000000000009";
+const LEGACY_COMPLETE_BODY = "The historical note says Complete.";
 const OPEN_ID = "00000000-0000-4000-8002-000000000002";
 const RETAINED_ID = "00000000-0000-4000-8002-000000000003";
 const REFERENCED_ID = "00000000-0000-4000-8002-000000000004";
@@ -254,14 +270,19 @@ const POLICY_TERMS = [
   "0",
 ];
 
-function importTerminalMessage(store: Store, id: string, workerTarget?: string): void {
+function importTerminalMessage(
+  store: Store,
+  id: string,
+  { complete = false, workerTarget }: { complete?: boolean; workerTarget?: string } = {},
+): void {
+  const body = complete ? LEGACY_COMPLETE_BODY : BODY;
   store.append({
     actor: { nativeId: null, role: null },
     key: `msg.imported:${id}`,
     kind: "msg.imported",
     payload: {
-      body: BODY,
-      bodySha256: sha256(BODY),
+      body,
+      bodySha256: sha256(body),
       closedAt: TEST_CLOCK().toISOString(),
       createdAt: TEST_CLOCK().toISOString(),
       deliveredAt: TEST_CLOCK().toISOString(),
@@ -272,7 +293,7 @@ function importTerminalMessage(store: Store, id: string, workerTarget?: string):
       legacy: { source: "fixture" },
       links: workerTarget === undefined ? [] : [{ kind: "worker-target", ref: workerTarget }],
       retention: null,
-      state: workerTarget === undefined ? "handled" : "superseded",
+      state: complete || workerTarget !== undefined ? "superseded" : "handled",
       supersededBy: null,
       to: OWNER.role,
       unconfirmed: false,
@@ -284,7 +305,9 @@ function importTerminalMessage(store: Store, id: string, workerTarget?: string):
 /** Aged originals a policy must protect, and a closed legacy import with no `msg.closed`. */
 function protectedHistory(store: Store): void {
   importTerminalMessage(store, LEGACY_ID);
-  importTerminalMessage(store, LEGACY_WORKER_ID, WORKER_TARGET);
+  importTerminalMessage(store, LEGACY_WORKER_ID, { workerTarget: WORKER_TARGET });
+  importTerminalMessage(store, LEGACY_COMPLETE_ID, { complete: true });
+  importTerminalMessage(store, LEGACY_OVERLAP_ID, { complete: true, workerTarget: WORKER_TARGET });
   const send = (id: string, links: { kind: string; ref: string }[] = []) =>
     sendMessage(store, SENDER, { body: BODY, id, intent: "queue", links, to: OWNER.role });
   send(OPEN_ID);
@@ -433,43 +456,57 @@ it("refuses a closed-history activation after a later write retains a selected o
   expect(storeState(target)).toEqual(before);
 });
 
-it("activates a digest-bound legacy worker-target cohort without changing its event envelope", async () => {
-  const current = fixture(false, protectedHistory);
-  const { common, layout, run, target, writeEvidence } = current;
-  const { mode, original } = closedHistory(current, true);
-  const plan = await planClosedHistory(current, mode);
-  expect(plan.selected).toEqual([LEGACY_WORKER_ID]);
-  expect(plan.excluded).toEqual([]);
-  expect(plan.replay).toMatchObject({ removedBodies: 1, stateEquivalent: true });
-  writeEvidence(plan.evidence);
-  const prepared = await run(["compaction-prepare", ...mode, ...common]);
-  expect(prepared.code, prepared.err).toBe(EXIT_OK);
-  expect(openFileJournal(target).snapshot()).toEqual(original);
-  const { id } = JSON.parse(prepared.out) as { id: string };
+it.each([
+  { selection: "worker-target", ids: [LEGACY_WORKER_ID], expectedBody: BODY },
+  {
+    selection: "complete-token",
+    ids: [LEGACY_COMPLETE_ID, LEGACY_OVERLAP_ID],
+    expectedBody: LEGACY_COMPLETE_BODY,
+  },
+] as const)(
+  "activates a digest-bound legacy $selection cohort without changing its event envelopes",
+  async ({ expectedBody, ids, selection }) => {
+    const current = fixture(false, protectedHistory);
+    const { common, layout, run, target, writeEvidence } = current;
+    const { mode, original } = closedHistory(current, selection);
+    const plan = await planClosedHistory(current, mode);
+    expect(plan.selected).toEqual(ids);
+    expect(plan.excluded).toEqual([]);
+    expect(plan.replay).toMatchObject({ removedBodies: ids.length, stateEquivalent: true });
+    writeEvidence(plan.evidence);
+    const prepared = await run(["compaction-prepare", ...mode, ...common]);
+    expect(prepared.code, prepared.err).toBe(EXIT_OK);
+    expect(openFileJournal(target).snapshot()).toEqual(original);
+    const { id } = JSON.parse(prepared.out) as { id: string };
 
-  write(layout, (store) => {
-    sendMessage(store, SENDER, {
-      body: "Later original",
-      id: recentId(400),
-      intent: "queue",
-      to: OWNER.role,
+    write(layout, (store) => {
+      sendMessage(store, SENDER, {
+        body: "Later original",
+        id: recentId(400),
+        intent: "queue",
+        to: OWNER.role,
+      });
     });
-  });
-  const activated = await run(activation(id, common, ...mode));
-  expect(activated.code, activated.err).toBe(EXIT_OK);
-  const selected = readFileCheckpointSource(target);
-  const originalEvent = original.events.find(({ payload }) => payload.id === LEGACY_WORKER_ID)!;
-  const { body, ...payload } = originalEvent.payload;
-  expect(body).toBe(BODY);
-  expect(selected.events[originalEvent.seq - 1]).toEqual({ ...originalEvent, payload });
-  expect(selected.events.at(-1)?.payload.body).toBe("Later original");
-  expect(selected.events.find((event) => event.payload.id === LEGACY_ID)?.payload.body).toBe(BODY);
-});
+    const activated = await run(activation(id, common, ...mode));
+    expect(activated.code, activated.err).toBe(EXIT_OK);
+    const selected = readFileCheckpointSource(target);
+    for (const selectedId of ids) {
+      const originalEvent = original.events.find(({ payload }) => payload.id === selectedId)!;
+      const { body, ...payload } = originalEvent.payload;
+      expect(body).toBe(expectedBody);
+      expect(selected.events[originalEvent.seq - 1]).toEqual({ ...originalEvent, payload });
+    }
+    expect(selected.events.at(-1)?.payload.body).toBe("Later original");
+    expect(selected.events.find((event) => event.payload.id === LEGACY_ID)?.payload.body).toBe(
+      BODY,
+    );
+  },
+);
 
 it("refuses an exact legacy cohort if the recipient records a later close before activation", async () => {
   const current = fixture(false, protectedHistory);
   const { common, layout, run, target, writeEvidence } = current;
-  const { mode } = closedHistory(current, true);
+  const { mode } = closedHistory(current, "worker-target");
   writeEvidence((await planClosedHistory(current, mode)).evidence);
   const prepared = await run(["compaction-prepare", ...mode, ...common]);
   expect(prepared.code, prepared.err).toBe(EXIT_OK);
@@ -480,6 +517,36 @@ it("refuses an exact legacy cohort if the recipient records a later close before
       key: `msg.closed:${LEGACY_WORKER_ID}`,
       kind: "msg.closed",
       payload: { id: LEGACY_WORKER_ID, state: "handled" },
+    });
+  });
+  const before = storeState(target);
+  expect(await run(activation(id, common, ...mode))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-selection-changed\n",
+  });
+  expect(storeState(target)).toEqual(before);
+});
+
+it("refuses a legacy COMPLETE token cohort after the bus records a selected message as canonical", async () => {
+  const current = fixture(false, protectedHistory);
+  const { common, layout, run, target, writeEvidence } = current;
+  const { mode } = closedHistory(current, "complete-token");
+  writeEvidence((await planClosedHistory(current, mode)).evidence);
+  const prepared = await run(["compaction-prepare", ...mode, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  write(layout, (store) => {
+    store.append({
+      actor: { nativeId: null, role: "delivery-kit" },
+      key: "bus.complete:test-late-legacy",
+      kind: "bus.complete",
+      payload: {
+        game: GAME,
+        messageId: LEGACY_OVERLAP_ID,
+        sha: "a".repeat(40),
+        source: "legacy-message",
+        work: [],
+      },
     });
   });
   const before = storeState(target);
@@ -1118,6 +1185,8 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
       expect.objectContaining({ id: REFERENCED_ID, reason: "open-message-reference" }),
       expect.objectContaining({ id: LINKER_ID, reason: "open-message" }),
       expect.objectContaining({ id: LEGACY_WORKER_ID, reason: "unknown-operational-reference" }),
+      expect.objectContaining({ id: LEGACY_COMPLETE_ID, reason: "operational-body-reference" }),
+      expect.objectContaining({ id: LEGACY_OVERLAP_ID, reason: "operational-body-reference" }),
       expect.objectContaining({ id: recentId(99), reason: "within-window" }),
     ]),
   );
@@ -1183,6 +1252,8 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   ]) {
     expect(body(id)).toBe(id === recentId(99) ? "Recent original" : BODY);
   }
+  expect(body(LEGACY_COMPLETE_ID)).toBe(LEGACY_COMPLETE_BODY);
+  expect(body(LEGACY_OVERLAP_ID)).toBe(LEGACY_COMPLETE_BODY);
 });
 
 it("refuses later runs after the policy is revoked or amended", async () => {

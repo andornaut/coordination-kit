@@ -300,6 +300,48 @@ describe("one-time closed message history", () => {
     });
   });
 
+  it("preserves canonical delivery, work, handoff and message references in a COMPLETE-token cohort", () => {
+    const { append, send, source, window } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const ids = ["eligible", "review", "bus", "work", "handoff", "linked", "unknown-link"];
+    for (const id of ids) {
+      const body = "Historical work was complete.";
+      append("msg.imported", IMPORTER, {
+        body,
+        bodySha256: sha256(body),
+        createdAt: AT,
+        from: SENDER.role,
+        id,
+        intent: "queue",
+        legacy: { source: "sample" },
+        links: id === "unknown-link" ? [{ kind: "unknown", ref: "target" }] : [],
+        state: "superseded",
+        to: RECIPIENT.role,
+      });
+    }
+    append("review.brief", RECIPIENT, { messageId: "review" });
+    append("bus.complete", RECIPIENT, { messageId: "bus" });
+    append("work.evidence", RECIPIENT, { ref: "message:work" });
+    append("handoff.opened", RECIPIENT, { evidence: ["message:handoff"] });
+    send("open-link", [{ kind: "message", ref: "linked" }]);
+    window();
+    const result = qualifyClosedHistory(
+      source(),
+      { ...SCOPE, legacyCompleteTokenMessageIds: new Set(ids) },
+      anchor,
+      new Map(ids.map((id) => [id, { legacyCompleteToken: true }])),
+    );
+    expect(result.selected).toEqual(["eligible"]);
+    expect(result.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+      ["review", "operational-body-reference"],
+      ["bus", "canonical-message-reference"],
+      ["work", "canonical-message-reference"],
+      ["handoff", "canonical-message-reference"],
+      ["linked", "open-message-reference"],
+      ["unknown-link", "unknown-operational-reference"],
+    ]);
+  });
+
   it("fails closed when the restored source or its anchor differs", () => {
     const { closed, events, source, window } = fixture();
     const anchor = closed("anchor");

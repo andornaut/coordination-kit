@@ -51,7 +51,7 @@ function fixture(legacy?: StoredEvent["payload"]) {
     head: { hash, seq },
     originals: [
       {
-        bodySha256: BODY_SHA,
+        bodySha256: events[0]!.payload.bodySha256,
         closeSeq: seq,
         disposition: legacy === undefined ? "handled" : "superseded",
         id: ID,
@@ -83,13 +83,13 @@ describe("closed history cohort evidence", () => {
     expect(cohort).toEqual({ ...record, sha256: sha });
     expect(JSON.stringify(cohort)).not.toContain(BODY);
     append("work.started", OWNER, { id: "wk-0001" });
-    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, undefined]]));
+    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, {}]]));
     const original = events[0]!;
     events[0] = {
       ...original,
       payload: { bodySha256: BODY_SHA, id: ID, to: OWNER },
     };
-    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, undefined]]));
+    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, {}]]));
 
     writeFileSync(path, JSON.stringify(record));
     expect(() => readClosedHistoryCohort(path, sha)).toThrow(
@@ -161,7 +161,9 @@ describe("closed history cohort evidence", () => {
   it("binds a worker-target exception to one exact superseded import with no later close", () => {
     const { append, events, path, record, save } = fixture({});
     const cohort = readClosedHistoryCohort(path, save());
-    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(new Map([[ID, WORKER]]));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { legacyWorkerTarget: WORKER }]]),
+    );
     const original = record.originals[0]!;
     for (const entry of [
       { ...original, legacyWorkerTarget: "not-a-native-id" },
@@ -197,6 +199,49 @@ describe("closed history cohort evidence", () => {
       const { events, path, save } = fixture(original);
       const cohort = readClosedHistoryCohort(path, save());
       expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
+        "closed-history-cohort-entry-mismatch",
+      );
+    }
+  });
+
+  it("verifies the exact legacy COMPLETE token and original metadata together with a worker link", () => {
+    const body = "The work is cOmPlEtE.";
+    const bodySha256 = sha256(body);
+    const metadata = { body, bodySha256, legacy: { source: "sample" } };
+    const { events, path, record, save } = fixture(metadata);
+    const workerEntry = record.originals[0]!;
+    const entry = { ...workerEntry, legacyCompleteToken: true };
+    const cohort = readClosedHistoryCohort(path, save({ ...record, originals: [entry] }));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { legacyCompleteToken: true, legacyWorkerTarget: WORKER }]]),
+    );
+    expect(() =>
+      readClosedHistoryCohort(
+        path,
+        save({
+          ...record,
+          originals: [{ ...entry, legacyCompleteToken: false }],
+        }),
+      ),
+    ).toThrow("closed-history-cohort-invalid");
+    for (const original of [
+      { ...metadata, legacy: null },
+      { ...metadata, legacy: "sample" },
+      {
+        ...metadata,
+        body: "The work is incomplete.",
+        bodySha256: sha256("The work is incomplete."),
+      },
+    ]) {
+      const invalid = fixture(original);
+      const denied = readClosedHistoryCohort(
+        invalid.path,
+        invalid.save({
+          ...invalid.record,
+          originals: [{ ...invalid.record.originals[0]!, legacyCompleteToken: true }],
+        }),
+      );
+      expect(() => verifyClosedHistoryCohort(denied, invalid.events, 17)).toThrow(
         "closed-history-cohort-entry-mismatch",
       );
     }

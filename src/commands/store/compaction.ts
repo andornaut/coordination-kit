@@ -489,12 +489,19 @@ function reviewedClosedHistory(
 ) {
   const { events } = restoredSource;
   const policy = mode.kind === "policy" ? policyRun(context, events, mode.id) : undefined;
-  const scope =
-    policy === undefined ? registered : { ...registered, messageWindow: policy.policy.window };
-  const approved: ClosedHistoryCohortRule =
+  const auditedCohort =
     mode.kind === "cohort"
-      ? verifyClosedHistoryCohort(mode.cohort, events, scope.registryRevision)
-      : policy!.cohort;
+      ? verifyClosedHistoryCohort(mode.cohort, events, registered.registryRevision)
+      : undefined;
+  const legacyCompleteTokenMessageIds = new Set(
+    [...(auditedCohort ?? [])].flatMap(([id, entry]) => (entry.legacyCompleteToken ? [id] : [])),
+  );
+  const scope = {
+    ...registered,
+    ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
+    ...(legacyCompleteTokenMessageIds.size === 0 ? {} : { legacyCompleteTokenMessageIds }),
+  };
+  const approved = auditedCohort ?? policy!.cohort;
   const plan = qualifyClosedHistory(restoredSource, scope, cutover.head, approved);
   const selectors = {
     head: plan.head,
@@ -657,6 +664,7 @@ function operation(context: StoreServiceContext, values: Values) {
     initial = { digest: sha256(canonicalJson(supplied)), selectors: review.selectors };
   }
   const policy = review?.policy;
+  const legacyCompleteTokenMessageIds = review?.scope.legacyCompleteTokenMessageIds;
   // Evidence binds the restore head, the base head the user approves.
   const baseHead = sourceHead(restoredSource);
   if (!sameHead(initial.selectors.head, baseHead)) {
@@ -674,6 +682,7 @@ function operation(context: StoreServiceContext, values: Values) {
       registryRevision: revision,
       verifiedEvidence: initial.selectors,
       ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
+      ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
     };
   }
   const qualify =

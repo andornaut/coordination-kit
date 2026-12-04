@@ -5,7 +5,7 @@ import {
   messageReductionRefusal,
   verifyCheckpointInput,
 } from "./checkpoint.ts";
-import { importedWorkerTarget } from "./closedHistoryCohort.ts";
+import { type ClosedHistoryOriginalApproval, importedWorkerTarget } from "./closedHistoryCohort.ts";
 import type { FileCheckpointSource } from "./generation.ts";
 import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./plan.ts";
 
@@ -20,11 +20,11 @@ interface Original {
 }
 
 /**
- * The approved cohort: exact audited IDs and optional legacy worker targets, or a rule over each
+ * The approved cohort: exact audited IDs and optional legacy exceptions, or a rule over each
  * original and its planner close. Only members are selected or listed.
  */
 export type ClosedHistoryCohortRule =
-  | ReadonlyMap<string, string | undefined>
+  | ReadonlyMap<string, ClosedHistoryOriginalApproval>
   | ((original: StoredEvent, close: StoredEvent | undefined) => boolean);
 
 export interface ClosedHistoryQualification {
@@ -135,17 +135,25 @@ function operationalStates(events: readonly StoredEvent[]) {
 function retainCanonicalReferences(
   events: readonly StoredEvent[],
   originals: Map<string, Original>,
+  legacyCompleteTokenMessageIds: ReadonlySet<string> | undefined,
 ): void {
-  const retain = (id: string) => {
-    const original = originals.get(id);
-    if (original !== undefined && original.reason === null) {
-      original.reason = "canonical-message-reference";
-    }
-  };
   for (const { kind, payload } of events) {
-    if (!OPERATIONAL_EVENT.test(kind) && kind !== "msg.decision") {
+    const operational = OPERATIONAL_EVENT.test(kind) || kind === "msg.decision";
+    // Delivery records can name the legacy message reused as the canonical COMPLETE.
+    const legacyDeliveryReference =
+      legacyCompleteTokenMessageIds !== undefined && /^(?:bus|review)\./.test(kind);
+    if (!operational && !legacyDeliveryReference) {
       continue;
     }
+    const retain = (id: string) => {
+      if (!operational && legacyCompleteTokenMessageIds?.has(id) !== true) {
+        return;
+      }
+      const original = originals.get(id);
+      if (original !== undefined && original.reason === null) {
+        original.reason = "canonical-message-reference";
+      }
+    };
     const fields: Json[] = [payload];
     while (fields.length > 0) {
       const field = fields.pop();
@@ -278,7 +286,13 @@ export function qualifyClosedHistory(
     ),
   );
   const all: Original[] = [];
-  const { messageWindow, registeredGames, registeredRoles, registryRevision } = scope;
+  const {
+    legacyCompleteTokenMessageIds,
+    messageWindow,
+    registeredGames,
+    registeredRoles,
+    registryRevision,
+  } = scope;
   const { window } = planFileCompaction(
     events,
     {
@@ -286,13 +300,14 @@ export function qualifyClosedHistory(
       registeredRoles,
       registryRevision,
       ...(messageWindow === undefined ? {} : { messageWindow }),
+      ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
     },
     reduced,
     (event, planned, close) => {
       const id = text(event.payload.id);
       const auditedTarget =
         id !== null && approved !== undefined && typeof approved !== "function"
-          ? approved.get(id)
+          ? approved.get(id)?.legacyWorkerTarget
           : undefined;
       const original = {
         event,
@@ -321,7 +336,7 @@ export function qualifyClosedHistory(
     },
   );
   const states = operationalStates(events);
-  retainCanonicalReferences(events, originals);
+  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds);
   for (const original of all) {
     if (original.reason === null) {
       original.reason = original.member
