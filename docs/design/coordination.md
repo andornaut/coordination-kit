@@ -60,3 +60,6 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0086 | Correct stale paths after the Coordination Kit 9 migration     | [ck-0086.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0086.md) |
 | ck-0088 | Release the writer reservation while prune approval is pending | [ck-0088.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0088.md) |
 | ck-0089 | Record a question answer before its work item exists           | [ck-0089.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0089.md) |
+| ck-0090 | Classify message links and closes in the prune planner         | [ck-0090.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0090.md) |
+| ck-0091 | Activate a prune while writers keep writing                    | [ck-0091.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0091.md) |
+| ck-0092 | Prune closed history on a standing policy approval             | [ck-0092.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0092.md) |
