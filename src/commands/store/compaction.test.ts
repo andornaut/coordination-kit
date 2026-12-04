@@ -17,20 +17,23 @@ import { expect, it, vi } from "vitest";
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { gameLayout } from "../../core/configuration/layout.ts";
+import { systemGit } from "../../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { updateRegistry } from "../../registry/store.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { showBrief, storeReview } from "../../review/storeBrief.ts";
-import { Store } from "../../store/db.ts";
+import { legacyStorePath, Store } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
+import { fileAuthority } from "../../store/files/authority.ts";
 import {
   fileCheckpointJournal,
+  fileCheckpointQualifier,
   readFileCheckpointSource,
 } from "../../store/files/compaction/generation.ts";
 import {
   fenceFileJournal,
   openFileJournal,
-  reacquireFileJournal,
   readFileJournalReservation,
+  reserveFileJournalHead,
   retiredFileJournalSnapshot,
 } from "../../store/files/journal.ts";
 import { closeMessage, messageStatus, sendMessage } from "../../store/messages/messages.ts";
@@ -114,11 +117,75 @@ function fixture(hasReplacement = true) {
     );
     return { code, err, out };
   };
-  return { base, common, head, layout, receipt, restore, run, selectors, target, writeEvidence };
+  return {
+    base,
+    common,
+    head,
+    layout,
+    receipt,
+    restore,
+    run,
+    selectors,
+    target,
+    writeEvidence,
+  };
 }
 
-it("replays a closed-history batch on an independent restore and switches only the reviewed selection", async () => {
-  const { base, common, head, restore, run, selectors, target, writeEvidence } = fixture(false);
+type Fixture = ReturnType<typeof fixture>;
+
+/** The checkpoint activation builds at the live head, for simulating an interrupted fence. */
+function liveSelection(
+  { layout, selectors: evidence, target }: Pick<Fixture, "layout" | "selectors" | "target">,
+  id: string,
+) {
+  const authority = fileAuthority(systemGit(process.env), layout, legacyStorePath(layout))!;
+  const scope = {
+    registeredGames: new Set(Object.keys(layout.config.games)),
+    registeredRoles: new Set(Object.keys(readRegistry(layout).roles)),
+    registryRevision: 1,
+    verifiedEvidence: {
+      head: evidence.head,
+      messageIds: new Set(evidence.messages.map((message) => message.id)),
+      registryRevision: 1,
+      routineEventSequences: new Set(evidence.routineEventSequences),
+    },
+  };
+  const qualify = fileCheckpointQualifier(() => scope, authority.receipt.head);
+  const { receipt } = qualify(readFileCheckpointSource(target));
+  return { ...receipt, id };
+}
+
+/** Every regular file under the store by content digest, and its reservation. */
+function storeState(target: string) {
+  return {
+    files: Object.fromEntries(
+      readdirSync(target, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => {
+          const file = join(entry.parentPath, entry.name);
+          const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
+          return [relative(target, file), digest] as const;
+        })
+        .sort(([left], [right]) => left.localeCompare(right)),
+    ),
+    reservation: readFileJournalReservation(target),
+  };
+}
+
+function write(layout: Fixture["layout"], change: (store: Store) => void): void {
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    store.transaction(() => change(store));
+  } finally {
+    store.close();
+  }
+}
+
+function activation(id: string, args: readonly string[], ...mode: string[]): string[] {
+  return ["compaction-activate", ...mode, "--approval", "decision-1", "--id", id, ...args];
+}
+
+function closedHistory({ base, head, selectors, target }: Fixture) {
   const original = openFileJournal(target).snapshot();
   const cohortPath = join(base, "cohort.json");
   const cohort = JSON.stringify({
@@ -144,6 +211,35 @@ it("replays a closed-history batch on an independent restore and switches only t
   writeFileSync(cohortPath, cohort);
   const approval = ["--closed-history", "decision-closed-history"];
   const mode = [...approval, "--cohort", cohortPath, "--cohort-sha256", sha256(cohort)];
+  return { approval, cohort, cohortPath, mode, original };
+}
+
+async function planClosedHistory(current: Fixture, mode: readonly string[]) {
+  const preview = await current.run(["compaction-plan", ...mode, "--restore", current.restore]);
+  expect(preview.code, preview.err).toBe(EXIT_OK);
+  return JSON.parse(preview.out) as {
+    cohortSha256: string;
+    evidence: { baseHead: unknown; cohortSha256: string; schema: number; selected: string[] };
+    excluded: unknown[];
+    replay: unknown;
+    selected: string[];
+  };
+}
+
+/** A legacy or replayed writer reopens a closed original by retaining it. */
+function retainClosed(store: Store): void {
+  store.append({
+    actor: OWNER,
+    key: `msg.retained:${ID}:late`,
+    kind: "msg.retained",
+    payload: { id: ID, nextBoundary: "next review", owner: OWNER.role, reason: "still needed" },
+  });
+}
+
+it("replays a closed-history batch on an independent restore and activates it after later writes", async () => {
+  const current = fixture(false);
+  const { common, head, layout, restore, run, target, writeEvidence } = current;
+  const { approval, cohort, cohortPath, mode, original } = closedHistory(current);
   expect(await run(["compaction-prepare", ...common])).toMatchObject({
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-message-replacement-unverified\n",
@@ -151,40 +247,18 @@ it("replays a closed-history batch on an independent restore and switches only t
   expect(await run(["compaction-plan", ...approval, "--restore", restore])).toMatchObject({
     code: EXIT_USAGE,
   });
-  const preview = await run(["compaction-plan", ...mode, "--restore", restore]);
-  expect(preview.code, preview.err).toBe(EXIT_OK);
-  const plan = JSON.parse(preview.out) as {
-    cohortSha256: string;
-    evidence: { cohortSha256: string; selected: string[] };
-    excluded: unknown[];
-    replay: unknown;
-    selected: string[];
-  };
+  const plan = await planClosedHistory(current, mode);
   expect(plan.cohortSha256).toBe(sha256(cohort));
-  expect(plan.evidence.cohortSha256).toBe(plan.cohortSha256);
+  expect(plan.evidence).toMatchObject({ baseHead: head, cohortSha256: plan.cohortSha256 });
+  expect(plan.evidence).toMatchObject({ schema: 3, selected: [ID] });
+  expect(plan.evidence).not.toHaveProperty("checkpointDigest");
   expect(plan.selected).toEqual([ID]);
   expect(plan.excluded).toEqual([]);
   expect(plan.replay).toMatchObject({ stateEquivalent: true, removedBodies: 1 });
   expect(openFileJournal(target).snapshot()).toEqual(original);
   writeEvidence(plan.evidence);
-  const prepare = ["compaction-prepare", ...mode, ...common, "--id", OTHER_ID];
-  expect(await run(prepare)).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reservation-required\n",
-  });
-  expect(
-    await run([
-      "compaction-reserve",
-      "--id",
-      OTHER_ID,
-      "--head-seq",
-      String(head.seq),
-      "--head-hash",
-      head.hash,
-      "--registry-revision",
-      "1",
-    ]),
-  ).toMatchObject({ code: EXIT_OK });
+  const prepare = ["compaction-prepare", ...mode, ...common];
+  expect(await run([...prepare, "--id", OTHER_ID])).toMatchObject({ code: EXIT_USAGE });
   writeEvidence({ ...plan.evidence, selected: [recentId(0)] });
   expect(await run(prepare)).toMatchObject({
     code: EXIT_INVALID,
@@ -203,29 +277,64 @@ it("replays a closed-history batch on an independent restore and switches only t
   writeFileSync(cohortPath, cohort);
   const prepared = await run(prepare);
   expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  expect(readFileJournalReservation(target)).toBeUndefined();
   expect(openFileJournal(target).snapshot()).toEqual(original);
   const { id } = JSON.parse(prepared.out) as { id: string };
-  const activated = await run([
-    "compaction-activate",
-    ...mode,
-    ...common,
-    "--id",
-    id,
-    "--approval",
-    "decision-activation",
-  ]);
+
+  write(layout, (store) => {
+    recordSession(store, OWNER, {
+      cwd: "/fixture",
+      harness: "claude",
+      key: "after-prepare",
+      version: "10.0.0",
+    });
+    sendMessage(store, SENDER, {
+      body: "Later original",
+      id: recentId(400),
+      intent: "queue",
+      to: OWNER.role,
+    });
+  });
+  const live = openFileJournal(target).events().at(-1)!;
+  const activated = await run(activation(id, common, ...mode));
   expect(activated.code, activated.err).toBe(EXIT_OK);
+  const output = JSON.parse(activated.out) as {
+    baseHead: unknown;
+    checkpoint: { head: unknown };
+  };
+  expect(output.baseHead).toEqual(head);
+  expect(output.checkpoint.head).toEqual({ hash: live.hash, seq: live.seq });
   const selected = readFileCheckpointSource(target);
-  expect(selected.previous?.selection.head).toEqual(head);
-  expect(
-    selected.events.find(({ kind, payload }) => kind === "msg.sent" && payload.id === OUTSIDE_ID)
-      ?.payload.body,
-  ).toBe(BODY);
+  expect(selected.previous?.selection.head).toEqual(output.checkpoint.head);
+  const body = (id: string) =>
+    selected.events.find(({ kind, payload }) => kind === "msg.sent" && payload.id === id)?.payload
+      .body;
+  expect(body(ID)).toBeUndefined();
+  expect(body(OUTSIDE_ID)).toBe(BODY);
+  expect(body(recentId(400))).toBe("Later original");
+});
+
+it("refuses a closed-history activation after a later write retains a selected original", async () => {
+  const current = fixture(false);
+  const { common, layout, run, target, writeEvidence } = current;
+  const { mode } = closedHistory(current);
+  writeEvidence((await planClosedHistory(current, mode)).evidence);
+  const prepared = await run(["compaction-prepare", ...mode, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  write(layout, retainClosed);
+  const before = storeState(target);
+  expect(await run(activation(id, common, ...mode))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-selection-changed\n",
+  });
+  expect(storeState(target)).toEqual(before);
 });
 
 it("requires exact qualification, preserves original loose records and resumes the same fenced ID", async () => {
+  const current = fixture();
   const { base, common, head, layout, receipt, restore, run, selectors, target, writeEvidence } =
-    fixture();
+    current;
   const oldBatch = join(target, "journal", "batches", "0000000000000001.json");
   const oldBytes = readFileSync(oldBatch);
   const original = readdirSync(target, { recursive: true }).sort();
@@ -239,6 +348,18 @@ it("requires exact qualification, preserves original loose records and resumes t
   const bytes = readFileSync(receipt, "utf8");
   expect(result.out.length).toBeLessThan(1024);
   expect(JSON.parse(result.out)).toEqual(JSON.parse(bytes));
+  expect(JSON.parse(bytes)).toMatchObject({ baseHead: head, registryRevision: 1, schema: 2 });
+  expect(Object.keys(JSON.parse(bytes) as object).sort()).toEqual([
+    "baseHead",
+    "cutoverId",
+    "evidenceDigest",
+    "id",
+    "registryRevision",
+    "restoreDigest",
+    "restored",
+    "schema",
+    "selectionDigest",
+  ]);
   expect(bytes).not.toContain(BODY);
   expect(bytes).not.toContain("entries");
   expect(readdirSync(target, { recursive: true }).sort()).toEqual(original);
@@ -247,15 +368,16 @@ it("requires exact qualification, preserves original loose records and resumes t
     err: "coordination-kit: compaction-receipt-exists\n",
   });
   expect(readFileSync(receipt, "utf8")).toBe(bytes);
-  const { digest, id } = JSON.parse(bytes) as { digest: string; id: string };
+  const { id } = JSON.parse(bytes) as { id: string };
   expect(await run(["compaction-activate", "--id", id, ...common])).toMatchObject({
     code: EXIT_USAGE,
   });
-  expect(
-    await run(["compaction-activate", "--approval", "decision-1", "--id", OTHER_ID, ...common]),
-  ).toMatchObject({ code: EXIT_INVALID, err: "coordination-kit: compaction-receipt-mismatch\n" });
+  expect(await run(activation(OTHER_ID, common))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-receipt-mismatch\n",
+  });
 
-  const activate = ["compaction-activate", "--approval", "decision-1", "--id", id, ...common];
+  const activate = activation(id, common);
   writeEvidence({ ...selectors, routineEventSequences: [] });
   expect(await run(activate)).toMatchObject({
     code: EXIT_INVALID,
@@ -272,15 +394,22 @@ it("requires exact qualification, preserves original loose records and resumes t
   expect(() =>
     fenceFileJournal(
       target,
-      { digest, head, id },
+      liveSelection(current, id),
       () => {},
       () => {
         throw new Error("interrupted");
       },
     ),
   ).toThrow("interrupted");
-  expect(await run(activate)).toMatchObject({ code: EXIT_OK, err: "" });
-  expect(await run(activate)).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow("checkpoint-selection-pending");
+  const resumed = await run(activate);
+  expect(resumed).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(JSON.parse(resumed.out)).toMatchObject({
+    approval: "decision-1",
+    checkpoint: { head },
+    id,
+  });
+  expect(await run(activate)).toEqual(resumed);
   expect(readFileSync(oldBatch)).toEqual(oldBytes);
   expect(openFileJournal(restore).snapshot().events.at(-1)).toMatchObject(head);
   const store = Store.readLayout(TEST_CONTEXT, layout)!;
@@ -293,6 +422,30 @@ it("requires exact qualification, preserves original loose records and resumes t
   } finally {
     store.close();
   }
+});
+
+it("refuses a schema 1 receipt", async () => {
+  const { common, head, receipt, restore, run, target } = fixture();
+  writeFileSync(
+    receipt,
+    JSON.stringify({
+      cutoverId: ID,
+      digest: "a".repeat(64),
+      evidenceDigest: "b".repeat(64),
+      head,
+      id: ID,
+      registryRevision: 1,
+      restoreDigest: "c".repeat(64),
+      restored: restore,
+      schema: 1,
+    }),
+  );
+  const before = storeState(target);
+  expect(await run(activation(ID, common))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-receipt-unsupported\n",
+  });
+  expect(storeState(target)).toEqual(before);
 });
 
 it("refuses unbound or stale proof, unqualified replacements and non-independent paths", async () => {
@@ -338,315 +491,209 @@ it("refuses unbound or stale proof, unqualified replacements and non-independent
   expect(prepared.code).toBe(EXIT_OK);
   const { id } = JSON.parse(prepared.out) as { id: string };
   updateRegistry(TEST_CLOCK, layout, 1, () => {});
-  expect(
-    await run(["compaction-activate", "--approval", "decision-1", "--id", id, ...cleanArgs]),
-  ).toMatchObject({ code: EXIT_INVALID, err: "coordination-kit: compaction-evidence-changed\n" });
+  expect(await run(activation(id, cleanArgs))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-evidence-changed\n",
+  });
   expect(existsSync(join(target, "journal", "active-checkpoint.json"))).toBe(false);
 });
 
-it("binds prepare and interrupted activation to one acquisition and exact candidate", async () => {
-  const { base, common, head, layout, receipt, restore, run, selectors, target, writeEvidence } =
-    fixture();
-  const request = [
-    "--id",
-    OTHER_ID,
-    "--head-seq",
-    String(head.seq),
-    "--head-hash",
-    head.hash,
-    "--registry-revision",
-    "1",
-  ];
-  const journal = openFileJournal(target);
-  const original = journal.snapshot();
-  const legacyPath = join(base, "legacy-receipt.json");
-  const alternatePath = join(base, "alternate-receipt.json");
-  const at = (file: string) => common.map((arg) => (arg === receipt ? file : arg));
-  const legacyPrepare = await run(["compaction-prepare", ...at(legacyPath)]);
-  expect(legacyPrepare.code).toBe(EXIT_OK);
-  const legacy = JSON.parse(legacyPrepare.out) as { id: string };
-  expect(await run(["compaction-reserve", ...request], TECH)).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: not-coordinator\n",
-  });
-  const reserved = await run(["compaction-reserve", ...request]);
-  expect(reserved.code).toBe(EXIT_OK);
-  const first = JSON.parse(reserved.out) as { nonce: string };
-  expect(await run(["compaction-reserve", ...request])).toEqual(reserved);
-  expect(journal.snapshot()).toEqual(original);
-  const markedRestore = join(base, "marked-restore");
-  cpSync(target, markedRestore, { recursive: true });
-  expect(
-    await run([
-      "compaction-prepare",
-      "--id",
-      OTHER_ID,
-      ...common.map((arg) => (arg === restore ? markedRestore : arg)),
-    ]),
-  ).toMatchObject({ code: EXIT_INVALID, err: "coordination-kit: compaction-restore-reserved\n" });
-  expect(await run(["compaction-prepare", ...common])).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reserved\n",
-  });
-  const activation = (id: string, file: string) => [
-    "compaction-activate",
-    "--approval",
-    "decision-1",
-    "--id",
-    id,
-    ...at(file),
-  ];
-  expect(await run(activation(legacy.id, legacyPath))).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reserved\n",
-  });
-  const prior = await run(["compaction-prepare", "--id", OTHER_ID, ...common]);
-  expect(prior.code).toBe(EXIT_OK);
-  const old = JSON.parse(prior.out) as { id: string; reservationNonce: string };
-  expect(old.reservationNonce).toBe(first.nonce);
-  expect(readFileJournalReservation(target)).toBeUndefined();
-  const cancelled = await run(["compaction-cancel", ...request, "--nonce", first.nonce]);
-  expect(cancelled.code).toBe(EXIT_OK);
-  expect(JSON.parse(cancelled.out)).toMatchObject({ released: false, reserved: false });
-
-  const next = await run(["compaction-reserve", ...request]);
-  expect(next.code).toBe(EXIT_OK);
-  const { nonce } = JSON.parse(next.out) as { nonce: string };
-  expect(nonce).not.toBe(first.nonce);
-  expect(await run(["compaction-cancel", ...request, "--nonce", first.nonce])).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-reservation-mismatch\n",
-  });
-  expect(await run(activation(old.id, receipt))).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-custody-changed: writer\n",
-  });
-  expect(readFileJournalReservation(target)?.nonce).toBe(nonce);
-  const again = await run(["compaction-prepare", "--id", OTHER_ID, ...at(alternatePath)]);
-  expect(again.code).toBe(EXIT_OK);
-  const { digest, id } = JSON.parse(again.out) as { digest: string; id: string };
-  expect(id).not.toBe(old.id);
-  expect(await run(["compaction-reserve", ...request])).toMatchObject({ code: EXIT_OK });
-  const selected = join(base, "distinct-candidate.json");
-  writeEvidence({ ...selectors, routineEventSequences: [] });
-  const distinct = await run(["compaction-prepare", "--id", OTHER_ID, ...at(selected)]);
-  expect(distinct.code).toBe(EXIT_OK);
-  expect((JSON.parse(distinct.out) as { id: string }).id).not.toBe(id);
-  writeEvidence();
-
-  const activeReservation = {
-    head: { hash: head.hash, seq: head.seq },
-    id: OTHER_ID,
-    nonce,
-    registryRevision: 1,
-  };
-  expect(reacquireFileJournal(target, activeReservation)).toBe("acquired");
-  expect(() =>
-    fenceFileJournal(
-      target,
-      { digest, head, id },
-      () => {},
-      () => {
-        throw new Error("interrupted");
-      },
-      activeReservation,
-    ),
-  ).toThrow("interrupted");
-  expect(await run(["compaction-cancel", ...request, "--nonce", nonce])).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-source-already-fenced\n",
-  });
-  expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow("checkpoint-selection-pending");
-  expect(await run(activation(id, alternatePath))).toMatchObject({ code: EXIT_OK });
-  expect(readFileJournalReservation(target)).toBeUndefined();
-  expect(await run(activation(old.id, receipt))).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-custody-changed: selection\n",
-  });
-  const selector = join(target, "journal", "active-checkpoint.json");
-  const candidate = join(target, "journal", `checkpoint-${id}.json`);
-  const state = [selector, candidate].map((file) => ({
-    bytes: readFileSync(file),
-    stat: statSync(file),
-  }));
-  expect(await run(activation(id, alternatePath))).toMatchObject({ code: EXIT_OK });
-  for (const [index, file] of [selector, candidate].entries()) {
-    expect(readFileSync(file)).toEqual(state[index]!.bytes);
-    expect(statSync(file)).toMatchObject({
-      ino: state[index]!.stat.ino,
-      mtimeMs: state[index]!.stat.mtimeMs,
-    });
-  }
-});
-
-function preparedFlow(fixtureState: ReturnType<typeof fixture>) {
-  const { common, head, receipt, run, target } = fixtureState;
-  const request = (id: string) => [
-    "--id",
-    id,
-    "--head-seq",
-    String(head.seq),
-    "--head-hash",
-    head.hash,
-    "--registry-revision",
-    "1",
-  ];
-  const at = (file: string) => common.map((arg) => (arg === receipt ? file : arg));
-  const activation = (id: string, file: string) => [
-    "compaction-activate",
-    "--approval",
-    "decision-1",
-    "--id",
-    id,
-    ...at(file),
-  ];
-  async function prepare(requestId: string, file: string) {
-    const reserved = await run(["compaction-reserve", ...request(requestId)]);
-    expect(reserved.code, reserved.err).toBe(EXIT_OK);
-    const result = await run(["compaction-prepare", "--id", requestId, ...at(file)]);
-    expect(result.code, result.err).toBe(EXIT_OK);
-    expect(readFileJournalReservation(target)).toBeUndefined();
-    const record = JSON.parse(result.out) as {
-      id: string;
-      reservationId: string;
-      reservationNonce: string;
-    };
-    const reservation = {
-      head: { hash: head.hash, seq: head.seq },
-      id: record.reservationId,
-      nonce: record.reservationNonce,
-      registryRevision: 1,
-    };
-    return { id: record.id, reservation };
-  }
-  // Every regular file under the store by content digest, and its reservation.
-  const state = () => ({
-    files: Object.fromEntries(
-      readdirSync(target, { recursive: true, withFileTypes: true })
-        .filter((entry) => entry.isFile())
-        .map((entry) => {
-          const file = join(entry.parentPath, entry.name);
-          const digest = createHash("sha256").update(readFileSync(file)).digest("hex");
-          return [relative(target, file), digest] as const;
-        })
-        .sort(([left], [right]) => left.localeCompare(right)),
-    ),
-    reservation: readFileJournalReservation(target),
-  });
-  return { activation, prepare, request, state };
-}
-
-it("accepts writes after prepare and refuses activation once the head moves", async () => {
+it("activates at the live head after writes that leave the selection unchanged", async () => {
   const current = fixture();
-  const { head, layout, receipt, run, target } = current;
-  const { activation, prepare, request, state } = preparedFlow(current);
-  const { id, reservation } = await prepare(OTHER_ID, receipt);
-  const cancelled = await run([
-    "compaction-cancel",
-    ...request(OTHER_ID),
-    "--nonce",
-    reservation.nonce,
-  ]);
-  expect(cancelled.code, cancelled.err).toBe(EXIT_OK);
-  expect(JSON.parse(cancelled.out)).toMatchObject({ released: false, reserved: false });
-
-  const store = Store.forLayout(TEST_CONTEXT, layout);
-  try {
+  const { common, head, layout, restore, run, selectors, target } = current;
+  const prepared = await run(["compaction-prepare", ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  expect(readFileJournalReservation(target)).toBeUndefined();
+  write(layout, (store) => {
     recordSession(store, OWNER, {
-      cwd: "/fixture",
+      cwd: "/fixture/later",
       harness: "claude",
       key: "after-prepare",
-      version: "9.1.0",
+      version: "10.0.0",
     });
+    sendMessage(store, SENDER, {
+      body: "Later original",
+      id: recentId(400),
+      intent: "queue",
+      to: OWNER.role,
+    });
+    closeMessage(store, OWNER, recentId(400), { evidence: [REPLACEMENT] });
+  });
+  const live = openFileJournal(target).events().at(-1)!;
+  const activated = await run(activation(id, common));
+  expect(activated.code, activated.err).toBe(EXIT_OK);
+  expect(JSON.parse(activated.out)).toMatchObject({
+    baseHead: head,
+    checkpoint: { head: { hash: live.hash, seq: live.seq } },
+  });
+  expect(readFileJournalReservation(target)).toBeUndefined();
+  const { checkpoint } = readFileCheckpointSource(target).previous!;
+  expect(
+    checkpoint.entries
+      .filter(({ reducedDigest }) => reducedDigest !== undefined)
+      .map(({ event }) => event.seq)
+      .sort((left, right) => left - right),
+  ).toEqual(
+    [
+      selectors.routineEventSequences[0]!,
+      checkpoint.entries.find(({ event }) => event.kind === "msg.sent" && event.payload.id === ID)!
+        .event.seq,
+    ].sort((left, right) => left - right),
+  );
+  expect(checkpoint.entries.slice(head.seq).every(({ reducedDigest }) => !reducedDigest)).toBe(
+    true,
+  );
+  expect(openFileJournal(restore).events().at(-1)).toMatchObject(head);
+  const store = Store.readLayout(TEST_CONTEXT, layout)!;
+  try {
+    expect(store.verify().head).toEqual({ hash: live.hash, seq: live.seq });
+    expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true });
+    expect(messageStatus(store, recentId(400), true)).toMatchObject({ body: "Later original" });
   } finally {
     store.close();
   }
-  const written = state();
-  const events = openFileJournal(target).events();
-  expect(events.at(-1)?.seq).toBe(head.seq + 1);
-  expect(await run(activation(id, receipt))).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: compaction-head-changed\n",
-  });
-  expect(state()).toEqual(written);
-  expect(openFileJournal(target).events()).toEqual(events);
-  expect(written.reservation).toBeUndefined();
-  expect(existsSync(join(target, "journal", "active-checkpoint.json"))).toBe(false);
 });
 
-it("activates an unchanged store and refuses changed custody without changing the store", async () => {
+it("refuses activation when a later write references or reopens a selected original", async () => {
+  const writes: readonly ((store: Store) => void)[] = [
+    (store) => {
+      sendMessage(store, SENDER, {
+        body: "Open follow-up",
+        id: recentId(401),
+        intent: "queue",
+        links: [{ kind: "message", ref: ID }],
+        to: OWNER.role,
+      });
+    },
+    retainClosed,
+  ];
+  for (const change of writes) {
+    const { common, layout, run, target } = fixture();
+    // eslint-disable-next-line no-await-in-loop
+    const prepared = await run(["compaction-prepare", ...common]);
+    expect(prepared.code, prepared.err).toBe(EXIT_OK);
+    const { id } = JSON.parse(prepared.out) as { id: string };
+    write(layout, change);
+    const before = storeState(target);
+    // eslint-disable-next-line no-await-in-loop
+    expect(await run(activation(id, common))).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: compaction-selection-changed\n",
+    });
+    expect(storeState(target)).toEqual(before);
+    expect(before.reservation).toBeUndefined();
+    write(layout, (store) => {
+      recordSession(store, OWNER, {
+        cwd: "/fixture",
+        harness: "claude",
+        key: "after-refusal",
+        version: "10.0.0",
+      });
+    });
+  }
+});
+
+it("reserves writers only during activation and resumes an interrupted activation", async () => {
   const current = fixture();
-  const { base, layout, receipt, run, target } = current;
-  const { activation, prepare, request, state } = preparedFlow(current);
-  const first = await prepare(OTHER_ID, receipt);
+  const { base, common, layout, receipt, run, target } = current;
+  const first = await run(["compaction-prepare", ...common]);
+  expect(first.code, first.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(first.out) as { id: string };
+  expect(readFileJournalReservation(target)).toBeUndefined();
   const secondPath = join(base, "second-receipt.json");
-  const second = await prepare(recentId(300), secondPath);
+  const second = await run([
+    "compaction-prepare",
+    ...common.map((arg) => (arg === receipt ? secondPath : arg)),
+  ]);
+  expect(second.code, second.err).toBe(EXIT_OK);
+  const secondId = (JSON.parse(second.out) as { id: string }).id;
+  write(layout, (store) => {
+    recordSession(store, OWNER, {
+      cwd: "/fixture",
+      harness: "claude",
+      key: "while-approval-pending",
+      version: "10.0.0",
+    });
+  });
 
   const foreign = join(base, "foreign-authority-receipt.json");
   const saved = JSON.parse(readFileSync(receipt, "utf8")) as Record<string, unknown>;
   writeFileSync(foreign, JSON.stringify({ ...saved, cutoverId: recentId(302) }));
-  const unchanged = state();
-  expect(await run(activation(first.id, foreign))).toMatchObject({
+  const unchanged = storeState(target);
+  expect(
+    await run(
+      activation(
+        id,
+        common.map((arg) => (arg === receipt ? foreign : arg)),
+      ),
+    ),
+  ).toMatchObject({
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-custody-changed: authority\n",
   });
-  expect(state()).toEqual(unchanged);
+  expect(storeState(target)).toEqual(unchanged);
 
-  const other = await run(["compaction-reserve", ...request(recentId(301))]);
+  const live = openFileJournal(target).events().at(-1)!;
+  const request = [
+    "--id",
+    OTHER_ID,
+    "--head-seq",
+    String(live.seq),
+    "--head-hash",
+    live.hash,
+    "--registry-revision",
+    "1",
+  ];
+  const other = await run(["compaction-reserve", ...request]);
   expect(other.code, other.err).toBe(EXIT_OK);
-  const reserved = state();
-  expect(await run(activation(first.id, receipt))).toMatchObject({
+  const reserved = storeState(target);
+  expect(await run(activation(id, common))).toMatchObject({
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-custody-changed: writer\n",
   });
-  expect(state()).toEqual(reserved);
+  expect(storeState(target)).toEqual(reserved);
   const { nonce } = JSON.parse(other.out) as { nonce: string };
-  const released = await run(["compaction-cancel", ...request(recentId(301)), "--nonce", nonce]);
+  const released = await run(["compaction-cancel", ...request, "--nonce", nonce]);
   expect(JSON.parse(released.out)).toMatchObject({ released: true, reserved: false });
 
-  expect(await run(activation(second.id, secondPath))).toMatchObject({ code: EXIT_OK, err: "" });
+  // An activation interrupted after its reservation leaves it for the retry to adopt.
+  const left = reserveFileJournalHead(target, { id, registryRevision: 1 });
+  expect(() => write(layout, () => {})).toThrow("compaction-reserved");
+  const activated = await run(activation(id, common));
+  expect(activated.code, activated.err).toBe(EXIT_OK);
+  expect(JSON.parse(activated.out)).toMatchObject({ checkpoint: { head: left.head } });
   expect(readFileJournalReservation(target)).toBeUndefined();
-  const selected = state();
-  expect(await run(activation(first.id, receipt))).toMatchObject({
+  const selected = storeState(target);
+  expect(
+    await run(
+      activation(
+        secondId,
+        common.map((arg) => (arg === receipt ? secondPath : arg)),
+      ),
+    ),
+  ).toMatchObject({
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-custody-changed: selection\n",
   });
-  expect(state()).toEqual(selected);
-  const reopened = Store.forLayout(TEST_CONTEXT, layout);
-  try {
-    expect(messageStatus(reopened, ID, true)).toMatchObject({ bodyExpired: true });
-  } finally {
-    reopened.close();
+  expect(storeState(target)).toEqual(selected);
+  const selector = join(target, "journal", "active-checkpoint.json");
+  const candidate = join(target, "journal", `checkpoint-${id}.json`);
+  const files = [selector, candidate].map((file) => ({
+    bytes: readFileSync(file),
+    stat: statSync(file),
+  }));
+  expect(await run(activation(id, common))).toEqual(activated);
+  for (const [index, file] of [selector, candidate].entries()) {
+    expect(readFileSync(file)).toEqual(files[index]!.bytes);
+    expect(statSync(file)).toMatchObject({
+      ino: files[index]!.stat.ino,
+      mtimeMs: files[index]!.stat.mtimeMs,
+    });
   }
-});
-
-it("adopts or cancels a reservation still held by an earlier prepared receipt", async () => {
-  const current = fixture();
-  const { layout, receipt, run, target } = current;
-  const { activation, prepare, request, state } = preparedFlow(current);
-  const { id, reservation } = await prepare(OTHER_ID, receipt);
-  const store = Store.forLayout(TEST_CONTEXT, layout);
-  try {
-    // A receipt prepared by version 9.0 or earlier keeps its acquisition until activation or cancel.
-    expect(reacquireFileJournal(target, reservation)).toBe("acquired");
-    expect(() => store.transaction(() => {})).toThrow("compaction-reserved");
-  } finally {
-    store.close();
-  }
-  const cancelled = await run([
-    "compaction-cancel",
-    ...request(OTHER_ID),
-    "--nonce",
-    reservation.nonce,
-  ]);
-  expect(JSON.parse(cancelled.out)).toMatchObject({ released: true, reserved: false });
-  expect(state().reservation).toBeUndefined();
-
-  expect(reacquireFileJournal(target, reservation)).toBe("acquired");
-  expect(reacquireFileJournal(target, reservation)).toBe("held");
-  expect(await run(activation(id, receipt))).toMatchObject({ code: EXIT_OK, err: "" });
-  expect(state().reservation).toBeUndefined();
-  expect(existsSync(join(target, "journal", "active-checkpoint.json"))).toBe(true);
+  write(layout, (store) => {
+    expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true });
+  });
 });
 
 it("rotates three real generations and preserves expired bodies, exact keys and review continuity", async () => {
@@ -660,14 +707,6 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
     layout.routeFile,
     JSON.stringify({ host: GAME, schema: 2, state: "active", targets: [OWNER.role] }),
   );
-  const activation = (id: string, paths: string[]) => [
-    "compaction-activate",
-    "--id",
-    id,
-    "--approval",
-    "decision-1",
-    ...paths,
-  ];
   const first = await run(["compaction-prepare", ...common]);
   expect(first.code, first.err).toBe(EXIT_OK);
   const firstId = (JSON.parse(first.out) as { id: string }).id;
@@ -718,35 +757,10 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
       const args = common.map((arg) =>
         arg === restore ? restored : arg === receipt ? externalReceipt : arg,
       );
-      const reserve = [
-        "--id",
-        recentId(200 + index),
-        "--head-seq",
-        String(head.seq),
-        "--head-hash",
-        head.hash,
-        "--registry-revision",
-        "1",
-      ];
       const plan = await run(["compaction-plan"]);
       expect(plan.code, plan.err).toBe(EXIT_OK);
       expect(plan.out).toContain('"reason":"already-compacted"');
-      expect(await run(["compaction-prepare", ...args])).toMatchObject({
-        code: EXIT_INVALID,
-        err: "coordination-kit: compaction-reservation-required\n",
-      });
-      const reserved = await run(["compaction-reserve", ...reserve]);
-      expect(reserved.code, reserved.err).toBe(EXIT_OK);
-      const acquired = readFileJournalReservation(durable.path)!;
-      expect(() => old.transaction(() => {})).toThrow("compaction-reserved");
-      const currentRead = Store.readLayout(TEST_CONTEXT, layout)!;
-      try {
-        expect(currentRead.head()).toEqual(head);
-      } finally {
-        currentRead.close();
-      }
-      const cancel = ["compaction-cancel", ...reserve, "--nonce", acquired.nonce];
-      const prepare = ["compaction-prepare", "--id", acquired.id, ...args];
+      const prepare = ["compaction-prepare", ...args];
       if (index === 0) {
         const archivedCompanion = retiredFileJournalSnapshot(target, initial.selection).records[0]!;
         const restoredCompanion = join(restored, archivedCompanion.path);
@@ -763,50 +777,40 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
           err: "coordination-kit: checkpoint-selection-unqualified\n",
         });
         writeEvidence(proof);
-        expect(await run(cancel)).toMatchObject({ code: EXIT_OK });
-        expect(old.transaction(() => old.head())).toEqual(head);
-        expect(await run(["compaction-reserve", ...reserve])).toMatchObject({ code: EXIT_OK });
       }
       const result = await run(prepare);
       expect(result.code, result.err).toBe(EXIT_OK);
-      const prepared = JSON.parse(result.out) as {
-        digest: string;
-        id: string;
-        reservationId: string;
-        reservationNonce: string;
-      };
-      const { digest, id } = prepared;
+      const { id } = JSON.parse(result.out) as { id: string };
       const activate = () => run(activation(id, args));
       expect(readFileJournalReservation(durable.path)).toBeUndefined();
-      const reservation = {
-        head: { hash: head.hash, seq: head.seq },
-        id: prepared.reservationId,
-        nonce: prepared.reservationNonce,
-        registryRevision: 1,
-      };
+      expect(old.transaction(() => old.head())).toEqual(head);
+      if (index === 1) {
+        old.transaction(() =>
+          recordSession(old, OWNER, {
+            cwd: "/fixture",
+            harness: "claude",
+            key: "between-prepare-and-activate",
+            version: "10.0.0",
+          }),
+        );
+      }
       if (index === 0) {
-        expect(reacquireFileJournal(durable.path, reservation, durable.baseline)).toBe("acquired");
+        const fence = liveSelection({ layout, selectors: proof, target }, id);
         expect(() =>
           fenceFileJournal(
             durable.path,
-            { digest, head, id },
+            fence,
             () => {},
             () => {
               throw new Error("interrupted");
             },
-            reservation,
+            undefined,
             durable.baseline,
           ),
         ).toThrow("interrupted");
         expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow(
           "checkpoint-selection-pending",
         );
-        expect(
-          await run(["compaction-cancel", ...reserve, "--nonce", reservation.nonce]),
-        ).toMatchObject({
-          code: EXIT_INVALID,
-          err: "coordination-kit: compaction-source-already-fenced\n",
-        });
         expect(await activate()).toMatchObject({ code: EXIT_OK });
       } else {
         // Controlled overlap: review reads the current store, activates inside its native

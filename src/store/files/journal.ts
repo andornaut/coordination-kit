@@ -694,30 +694,36 @@ export function reserveFileJournal(
 }
 
 /**
- * Take a prepared receipt's exact reservation again before activation. An identical reservation
- * that is still recorded is adopted. Another reservation, or any journal event after the
- * receipt's head, refuses without writing.
+ * Reserve the live head for one activation, or adopt the reservation an interrupted activation
+ * with the same ID left. Another acquisition refuses without writing.
  */
-export function reacquireFileJournal(
+export function reserveFileJournalHead(
   root: string,
-  reservation: FileJournalReservation,
+  request: Omit<FileJournalReservationRequest, "head">,
   baseline: JournalBaseline = EMPTY_BASELINE,
-): "acquired" | "held" {
-  ensure(
-    validReservationRequest(reservation) && isCanonicalUuid(reservation.nonce),
-    "compaction-reservation-invalid",
-  );
-  const acquired = withExistingWriter(
+): FileJournalReservation {
+  return withExistingWriter(
     root,
     baseline,
-    (journal) => acquire(journal, baseline, reservation),
+    (journal) => {
+      ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
+      const current = readFileJournalReservation(journal.root);
+      if (current !== undefined) {
+        if (current.id !== request.id || current.registryRevision !== request.registryRevision) {
+          throw new ReasonedStoreError("compaction-custody-changed", "writer");
+        }
+        ensure(acquire(journal, baseline, current) === "held", "checkpoint-source-head-changed");
+        return current;
+      }
+      recover(journal);
+      const { hash, seq } = readEvents(journal, batchFiles(journal), 0).at(-1) ?? baseline.head;
+      const reservation = { ...request, head: { hash, seq }, nonce: randomUUID() };
+      ensure(validReservationRequest(reservation), "compaction-reservation-invalid");
+      writeDurable(join(journal.root, RESERVATION), reservationBytes(reservation));
+      return reservation;
+    },
     true,
   );
-  if (acquired === "reserved") {
-    throw new ReasonedStoreError("compaction-custody-changed", "writer");
-  }
-  ensure(acquired !== "head-changed", "compaction-head-changed");
-  return acquired;
 }
 
 /** Release the exact reservation. Returns false when the journal holds no reservation. */
@@ -762,6 +768,33 @@ export function readFileJournalFence(root: string): Buffer | undefined {
   return scopedDirectory(journal.root, journal.batches)
     ? readFile(join(journal.batches, CHECKPOINT_FENCE))
     : undefined;
+}
+
+/**
+ * Snapshot a source tail through `throughSeq`, including a tail an interrupted activation fenced.
+ * Batches are atomic, so a prefix ends at a batch boundary.
+ */
+export function fileJournalSourceSnapshot(
+  root: string,
+  baseline: JournalBaseline = EMPTY_BASELINE,
+  throughSeq = Number.MAX_SAFE_INTEGER,
+): ReturnType<FileJournal["snapshot"]> {
+  const journal = paths(resolve(root), baseline);
+  const empty = { events: [], records: [] };
+  if (!scopedDirectory(journal.root, journal.journal)) {
+    return empty;
+  }
+  if (!isFile(journal.lock)) {
+    ensure(batchFiles(journal, true).length === 0 && !isFile(journal.prepare), "journal-corrupt");
+    return empty;
+  }
+  return locked(journal, true, () => {
+    preparedBatch(journal);
+    const files = batchFiles(journal, true).filter(
+      (name) => Number(name.slice(0, 16)) <= throughSeq,
+    );
+    return snapshot(journal, files);
+  });
 }
 
 /** Read a retired journal only for qualification, against its exact committed fence. */

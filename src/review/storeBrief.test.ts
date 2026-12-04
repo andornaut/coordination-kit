@@ -22,6 +22,7 @@ import {
   setHold,
 } from "../store/decisions/questions.ts";
 import {
+  fileCheckpointQualifier,
   prepareFileCheckpoint,
   selectFileCheckpoint,
 } from "../store/files/compaction/generation.ts";
@@ -169,10 +170,11 @@ it("reopens selected authority when compaction activates during the native surve
         routineEventSequences: new Set([expired.seq]),
       },
     };
-    const prepared = prepareFileCheckpoint(target, restored, scope, cutoverHead);
+    const qualify = fileCheckpointQualifier(() => scope, cutoverHead);
+    const prepared = prepareFileCheckpoint(target, restored, qualify);
     const collect = vi.fn(async (request: CollectRequest) => {
       await Promise.resolve();
-      selectFileCheckpoint(target, restored, prepared, () => scope, cutoverHead);
+      selectFileCheckpoint(target, restored, prepared, qualify);
       expect(() => old.transaction(() => {})).toThrow("journal-corrupt");
       return collectedFor(request);
     });

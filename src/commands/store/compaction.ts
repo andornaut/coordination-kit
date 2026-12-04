@@ -14,7 +14,7 @@ import { isRecord } from "../../core/encoding/pyjson.ts";
 import { fsyncDirectory, readJson } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
-import { isCanonicalUuid, uuid5 } from "../../core/ids.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { legacyStorePath, storeRoot } from "../../store/db.ts";
 import { canonicalJson, REF, sha256 } from "../../store/eventCodec.ts";
@@ -29,17 +29,17 @@ import { verifyClosedHistoryReplay } from "../../store/files/compaction/closedHi
 import {
   fileCheckpointCandidate,
   fileCheckpointJournal,
+  type FileCheckpointQualifier,
+  fileCheckpointQualifier,
   type FileCheckpointSource,
-  type PreparedFileCheckpoint,
   prepareFileCheckpoint,
   readFileCheckpointSource,
   selectFileCheckpoint,
+  sourceHead,
 } from "../../store/files/compaction/generation.ts";
 import type { CompactionScope } from "../../store/files/compaction/plan.ts";
 import {
-  assertFileJournalReservation,
   cancelFileJournalReservation,
-  type FileJournalReservation,
   type FileJournalReservationRequest,
   readFileJournalFence,
   readFileJournalReservation,
@@ -62,7 +62,6 @@ export const CLOSED_HISTORY_PLAN_OPTIONS = {
 export const COMPACTION_PREPARE_OPTIONS = {
   ...CLOSED_HISTORY_PLAN_OPTIONS,
   evidence: { type: "string" },
-  id: { type: "string" },
   "native-id": { type: "string" },
   receipt: { type: "string" },
 } as const;
@@ -70,6 +69,7 @@ export const COMPACTION_PREPARE_OPTIONS = {
 export const COMPACTION_ACTIVATE_OPTIONS = {
   ...COMPACTION_PREPARE_OPTIONS,
   approval: { type: "string" },
+  id: { type: "string" },
 } as const;
 
 export const COMPACTION_RESERVATION_OPTIONS = {
@@ -342,50 +342,46 @@ function reviewedClosedHistory(
     registryRevision: plan.registryRevision,
     routineEventSequences: new Set<number>(),
   };
-  const candidate =
-    plan.selected.length === 0
-      ? null
-      : fileCheckpointCandidate(
-          restoredSource,
-          { ...scope, verifiedEvidence: selectors },
-          cutover.head,
-        );
-  const replay =
-    candidate === null
-      ? null
-      : verifyClosedHistoryReplay(
-          restoredSource,
-          candidate.checkpoint,
-          candidate.receipt,
-          plan.selected,
-        );
   const proof =
-    candidate === null
+    plan.selected.length === 0
       ? null
       : {
           approval,
-          checkpointDigest: candidate.receipt.digest,
+          baseHead: plan.head,
           cohortSha256: cohort.sha256,
           cutoverId: cutover.id,
-          head: plan.head,
           kind: "closed-history" as const,
           registryRevision: plan.registryRevision,
-          schema: 2 as const,
+          schema: 3 as const,
           selected: plan.selected,
         };
-  return { cohortSha256: cohort.sha256, plan, proof, replay, selectors };
+  return { approved, cohortSha256: cohort.sha256, plan, proof, selectors };
 }
 
 export function closedHistoryPlan(context: StoreServiceContext, values: Values) {
   const input = closedHistoryInput(values);
   const { cutover, restoredSource } = restoreSource(context, values);
   const scope = registeredScope(context);
-  const { cohortSha256, plan, proof, replay } = reviewedClosedHistory(
+  const { cohortSha256, plan, proof, selectors } = reviewedClosedHistory(
     restoredSource,
     scope,
     cutover,
     input,
   );
+  let replay = null;
+  if (proof !== null) {
+    const candidate = fileCheckpointCandidate(
+      restoredSource,
+      { ...scope, verifiedEvidence: selectors },
+      cutover.head,
+    );
+    replay = verifyClosedHistoryReplay(
+      restoredSource,
+      candidate.checkpoint,
+      candidate.receipt,
+      plan.selected,
+    );
+  }
   if (registry(context).revision !== scope.registryRevision) {
     throw new StoreError("compaction-registry-changed");
   }
@@ -397,6 +393,56 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
     replay,
     schema: 1,
   };
+}
+
+/**
+ * Qualify the approved closed-history selection at a source's head: every selected original must
+ * still pass the planner over the full history, and replay must stay state equivalent.
+ */
+function closedHistoryQualifier(
+  readScope: () => CompactionScope,
+  anchor: CheckpointHead,
+  approved: ReadonlySet<string>,
+  selected: readonly string[],
+): FileCheckpointQualifier {
+  const candidate = fileCheckpointQualifier(readScope, anchor);
+  return (source) => {
+    const qualified = new Set(qualifyClosedHistory(source, readScope(), anchor, approved).selected);
+    if (selected.some((id) => !qualified.has(id))) {
+      throw new StoreError("checkpoint-selection-unqualified");
+    }
+    const built = candidate(source);
+    verifyClosedHistoryReplay(source, built.checkpoint, built.receipt, selected);
+    return built;
+  };
+}
+
+/** The exact approved selection: message IDs with body digests and routine events with hashes. */
+function selectionDigest(
+  events: readonly StoredEvent[],
+  { messageIds, routineEventSequences }: NonNullable<CompactionScope["verifiedEvidence"]>,
+): string {
+  const originals = new Map<unknown, StoredEvent>(
+    events
+      .filter(({ kind }) => kind === "msg.sent" || kind === "msg.imported")
+      .map((event) => [event.payload.id, event]),
+  );
+  const body = (id: string) => originals.get(id)?.payload.body;
+  return sha256(
+    canonicalJson({
+      messages: [...messageIds].sort().map((id) => {
+        const text = body(id);
+        return { bodySha256: typeof text === "string" ? sha256(text) : null, id };
+      }),
+      routineEvents: [...routineEventSequences]
+        .sort((left, right) => left - right)
+        .map((seq) => ({ hash: events[seq - 1]?.hash ?? null, seq })),
+    }),
+  );
+}
+
+function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
+  return left.seq === right.seq && left.hash === right.hash;
 }
 
 function operation(context: StoreServiceContext, values: Values) {
@@ -414,12 +460,13 @@ function operation(context: StoreServiceContext, values: Values) {
   const { cutover, excluded, path, restored, restoredSource } = restoreSource(context, values);
   externalPath(canonicalPath(file, dirname(file)), ...excluded, restored);
   let initial: ReturnType<typeof evidence>;
+  let review: ReturnType<typeof reviewedClosedHistory> | undefined;
   if (closedHistory === undefined) {
     initial = evidence(proofPath, restoredSource.events);
   } else {
     externalPath(canonicalPath(proofPath), ...excluded, restored);
     const supplied = regularJson(proofPath);
-    const review = reviewedClosedHistory(
+    review = reviewedClosedHistory(
       restoredSource,
       registeredScope(context),
       cutover,
@@ -429,6 +476,11 @@ function operation(context: StoreServiceContext, values: Values) {
       throw new StoreError("closed-history-evidence-mismatch");
     }
     initial = { digest: sha256(canonicalJson(supplied)), selectors: review.selectors };
+  }
+  // Evidence binds the restore head, the base head the user approves.
+  const baseHead = sourceHead(restoredSource);
+  if (!sameHead(initial.selectors.head, baseHead)) {
+    throw new StoreError("checkpoint-evidence-mismatch");
   }
   function scope(): CompactionScope {
     const digest = sha256(canonicalJson(regularJson(proofPath)));
@@ -443,42 +495,45 @@ function operation(context: StoreServiceContext, values: Values) {
       verifiedEvidence: initial.selectors,
     };
   }
-  const { head, registryRevision } = initial.selectors;
+  const qualify =
+    review === undefined
+      ? fileCheckpointQualifier(scope, cutover.head)
+      : closedHistoryQualifier(scope, cutover.head, review.approved, review.plan.selected);
   return {
-    binding: { head, registryRevision },
-    closedHistory,
+    baseHead,
     cutover,
     file,
     initial,
     path,
+    qualify,
     restored,
-    restoredSource,
     scope,
+    selectionDigest: selectionDigest(restoredSource.events, initial.selectors),
   };
 }
 
 function receiptMetadata(
-  { cutover, initial, restored }: ReturnType<typeof operation>,
+  {
+    baseHead,
+    cutover,
+    initial,
+    restored,
+    selectionDigest: selection,
+  }: ReturnType<typeof operation>,
   id: string,
-  { digest, head }: { readonly digest: string; readonly head: CheckpointHead },
   restoreDigest: string,
-  reservation?: FileJournalReservation,
 ) {
-  const metadata = {
+  return {
+    baseHead,
     cutoverId: cutover.id,
-    digest,
     evidenceDigest: initial.digest,
-    head,
+    id,
     registryRevision: initial.selectors.registryRevision,
     restoreDigest,
     restored,
-    schema: 1 as const,
+    schema: 2 as const,
+    selectionDigest: selection,
   };
-  if (reservation === undefined) {
-    return { ...metadata, id };
-  }
-  const bound = { ...metadata, reservationId: reservation.id, reservationNonce: reservation.nonce };
-  return { ...bound, id: uuid5(reservation.nonce, canonicalJson(bound)) };
 }
 
 export const compactionPrepare: Handler = storeVerb(
@@ -486,47 +541,14 @@ export const compactionPrepare: Handler = storeVerb(
   COMPACTION_PREPARE_OPTIONS,
   (context, values) =>
     maintenanceLock(context, values, () => {
-      if (text(values, "closed-history") !== undefined && text(values, "id") === undefined) {
-        throw new StoreError("compaction-reservation-required");
-      }
       const input = operation(context, values);
-      const { baseline, path } = fileCheckpointJournal(input.path);
-      if (readFileJournalFence(path) !== undefined) {
+      if (readFileJournalFence(fileCheckpointJournal(input.path).path) !== undefined) {
         throw new StoreError("compaction-source-already-fenced");
       }
-      const id = text(values, "id");
-      if (id !== undefined && !isCanonicalUuid(id)) {
-        throw new StoreError("compaction-reservation-invalid");
-      }
-      const current = id === undefined ? undefined : readFileJournalReservation(path);
-      if (id !== undefined && current === undefined) {
-        throw new StoreError("compaction-reservation-required");
-      }
-      const reservation =
-        id === undefined || current === undefined
-          ? undefined
-          : { ...input.binding, id, nonce: current.nonce };
-      const prepared = prepareFileCheckpoint(
-        input.path,
-        input.restored,
-        input.scope(),
-        input.cutover.head,
-        reservation,
-      );
+      const prepared = prepareFileCheckpoint(input.path, input.restored, input.qualify);
       input.scope();
-      assertFileJournalReservation(path, reservation);
-      const record = receiptMetadata(
-        input,
-        prepared.id,
-        prepared.receipt,
-        prepared.restoreDigest,
-        reservation,
-      );
+      const record = receiptMetadata(input, prepared.id, prepared.restoreDigest);
       writeReceipt(input.file, record);
-      // The durable receipt binds the acquisition. Writes resume while activation awaits approval.
-      if (reservation !== undefined) {
-        cancelFileJournalReservation(path, reservation, baseline);
-      }
       return record;
     }),
 );
@@ -541,55 +563,34 @@ export const compactionActivate: Handler = storeVerb(
       throw new StoreError("compaction-activation-invalid");
     }
     return maintenanceLock(context, values, () => {
+      const prior = regularJson(required(values, "receipt"));
+      if (isRecord(prior) && prior.schema === 1) {
+        throw new StoreError("compaction-receipt-unsupported");
+      }
       const input = operation(context, values);
       const saved = regularJson(input.file);
-      if (!isRecord(saved) || !reference(saved.restoreDigest, HEX)) {
+      if (!isRecord(saved) || saved.schema !== 2 || !reference(saved.restoreDigest, HEX)) {
         throw new StoreError("compaction-receipt-invalid");
       }
       if (saved.cutoverId !== input.cutover.id) {
         throw new ReasonedStoreError("compaction-custody-changed", "authority");
       }
-      const candidate = fileCheckpointCandidate(
-        input.restoredSource,
-        input.scope(),
-        input.cutover.head,
-      );
-      const { reservationId, reservationNonce } = saved;
-      const reservation =
-        isCanonicalUuid(reservationId) && isCanonicalUuid(reservationNonce)
-          ? { ...input.binding, id: reservationId, nonce: reservationNonce }
-          : undefined;
-      if (input.closedHistory !== undefined && reservation === undefined) {
-        throw new StoreError("compaction-reservation-required");
-      }
-      // Reserved IDs are version 5; legacy prepare issued random version 4 IDs.
-      if ((id[14] === "5") !== (reservation !== undefined)) {
+      const record = receiptMetadata(input, id, saved.restoreDigest);
+      if (canonicalJson(saved) !== canonicalJson(record)) {
         throw new StoreError("compaction-receipt-mismatch");
       }
-      const record = receiptMetadata(
-        input,
-        id,
-        candidate.receipt,
-        saved.restoreDigest,
-        reservation,
-      );
-      if (id !== record.id || canonicalJson(saved) !== canonicalJson(record)) {
-        throw new StoreError("compaction-receipt-mismatch");
-      }
-      const prepared: PreparedFileCheckpoint = {
-        ...candidate,
-        id,
-        restoreDigest: saved.restoreDigest,
-      };
-      selectFileCheckpoint(
+      const { digest, head } = selectFileCheckpoint(
         input.path,
         input.restored,
-        prepared,
-        input.scope,
-        input.cutover.head,
-        reservation,
+        {
+          baseHead: input.baseHead,
+          id,
+          registryRevision: record.registryRevision,
+          restoreDigest: record.restoreDigest,
+        },
+        input.qualify,
       );
-      return { ...record, approval };
+      return { ...record, approval, checkpoint: { digest, head } };
     });
   },
 );

@@ -7,14 +7,18 @@ import { expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { Store } from "../../db.ts";
+import type { StoredEvent } from "../../types.ts";
 import {
   openFileJournal,
   readFileJournalFence,
   readFileJournalReservation,
-  reserveFileJournal,
+  reserveFileJournalHead,
 } from "../journal.ts";
+import type { CheckpointHead } from "./checkpoint.ts";
 import {
+  fileCheckpointQualifier,
   prepareFileCheckpoint,
+  readFileCheckpointSource,
   selectedFileCheckpoint,
   selectFileCheckpoint,
 } from "./generation.ts";
@@ -64,25 +68,32 @@ function fixture() {
   return { anchor, head, journal, restored, root, scope };
 }
 
+function qualifier(scope: ReturnType<typeof fixture>["scope"], anchor: CheckpointHead) {
+  return fileCheckpointQualifier(() => scope, anchor);
+}
+
 it("fences the old journal and opens an exact selected generation using a separate restore", () => {
   const { anchor, head, journal, restored, root, scope } = fixture();
   const oldBatch = join(root, "journal", "batches", "0000000000000001.json");
   const oldBytes = readFileSync(oldBatch);
-  const prepared = prepareFileCheckpoint(root, restored, scope, anchor);
+  const qualify = qualifier(scope, anchor);
+  const prepared = prepareFileCheckpoint(root, restored, qualify);
+  expect(prepared.baseHead).toEqual(head);
+  expect(readFileJournalReservation(root)).toBeUndefined();
   expect(selectedFileCheckpoint(root)).toBeUndefined();
   expect(() =>
     selectFileCheckpoint(
       root,
       restored,
       prepared,
-      () => ({ ...scope, registryRevision: 2 }),
-      anchor,
+      fileCheckpointQualifier(() => ({ ...scope, registryRevision: 2 }), anchor),
     ),
   ).toThrow("checkpoint-evidence-mismatch");
   expect(selectedFileCheckpoint(root)).toBeUndefined();
 
-  selectFileCheckpoint(root, restored, prepared, () => scope, anchor);
-  selectFileCheckpoint(root, restored, prepared, () => scope, anchor);
+  const selection = selectFileCheckpoint(root, restored, prepared, qualify);
+  expect(selectFileCheckpoint(root, restored, prepared, qualify)).toEqual(selection);
+  expect(selection).toMatchObject({ head, id: prepared.id });
   expect(() => journal.events()).toThrow("journal-corrupt");
   expect(readFileSync(oldBatch)).toEqual(oldBytes);
 
@@ -100,12 +111,64 @@ it("fences the old journal and opens an exact selected generation using a separa
   expect(openFileJournal(restored).events()).toHaveLength(head.seq);
 });
 
+it("activates at the live head after writes that leave the selection unchanged", () => {
+  const { anchor, head, journal, restored, root, scope } = fixture();
+  const qualify = qualifier(scope, anchor);
+  const prepared = prepareFileCheckpoint(root, restored, qualify);
+  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
+  const live = ((): StoredEvent => {
+    try {
+      writer.append({ actor: ACTOR, key: "later", kind: "fixture.later", payload: {} });
+      return writer.append({
+        actor: ACTOR,
+        key: "later-session",
+        kind: "session.started",
+        payload: { cwd: "/fixture/later", harness: "codex", nativeId: NATIVE_ID, role: ROLE },
+      }).event;
+    } finally {
+      writer.close();
+    }
+  })();
+  const selection = selectFileCheckpoint(root, restored, prepared, qualify);
+  expect(selection.head).toEqual({ hash: live.hash, seq: live.seq });
+  expect(readFileJournalReservation(root)).toBeUndefined();
+  const { entries } = readFileCheckpointSource(root).previous!.checkpoint;
+  const reduced = entries.filter(({ reducedDigest }) => reducedDigest !== undefined);
+  expect(reduced.map(({ event }) => event.seq)).toEqual([2]);
+  expect(entries.at(-1)?.event.payload.cwd).toBe("/fixture/later");
+  expect(openFileJournal(restored).events().at(-1)).toMatchObject(head);
+});
+
+it("refuses a restore that is not a prefix of the live journal", () => {
+  const { anchor, restored, root, scope } = fixture();
+  const qualify = qualifier(scope, anchor);
+  const prepared = prepareFileCheckpoint(root, restored, qualify);
+  const other = Store.openFileProjection(TEST_CLOCK, restored, {
+    journal: openFileJournal(restored),
+    records: () => [],
+  });
+  try {
+    other.append({ actor: ACTOR, key: "restore-only", kind: "fixture.later", payload: {} });
+  } finally {
+    other.close();
+  }
+  expect(() => prepareFileCheckpoint(root, restored, qualify)).toThrow(
+    "checkpoint-restore-mismatch",
+  );
+  expect(() =>
+    selectFileCheckpoint(root, restored, { ...prepared, restoreDigest: "0".repeat(64) }, qualify),
+  ).toThrow("checkpoint-restore-mismatch");
+  expect(readFileJournalReservation(root)).toBeUndefined();
+});
+
 it("reports pending after a fence interruption and resumes only the exact verified selection", () => {
   const { anchor, restored, root, scope } = fixture();
-  expect(() => prepareFileCheckpoint(root, root, scope, anchor)).toThrow(
+  const qualify = qualifier(scope, anchor);
+  expect(() => prepareFileCheckpoint(root, root, qualify)).toThrow(
     "checkpoint-restore-path-invalid",
   );
-  const prepared = prepareFileCheckpoint(root, restored, scope, anchor);
+  const prepared = prepareFileCheckpoint(root, restored, qualify);
+  const { receipt } = qualify(readFileCheckpointSource(root));
   const stopped = spawnSync(process.execPath, [
     "--input-type=module",
     "-e",
@@ -116,41 +179,44 @@ it("reports pending after a fence interruption and resumes only the exact verifi
     `,
     new URL("../journal.ts", import.meta.url).href,
     root,
-    JSON.stringify({ ...prepared.receipt, id: prepared.id }),
+    JSON.stringify({ ...receipt, id: prepared.id }),
   ]);
   expect(stopped.signal).toBe("SIGKILL");
   expect(() => selectedFileCheckpoint(root)).toThrow("checkpoint-selection-pending");
   expect(existsSync(join(root, "journal", `checkpoint-${prepared.id}.json`))).toBe(false);
-  selectFileCheckpoint(root, restored, prepared, () => scope, anchor);
-  expect(selectedFileCheckpoint(root)?.checkpoint?.receipt).toEqual(prepared.receipt);
+  selectFileCheckpoint(root, restored, prepared, qualify);
+  expect(selectedFileCheckpoint(root)?.checkpoint?.receipt).toEqual(receipt);
 });
 
-it("releases an adopted or reacquired reservation when activation refuses before the fence", () => {
-  const { anchor, head, restored, root, scope } = fixture();
-  const reservation = reserveFileJournal(root, {
-    head: { hash: head.hash, seq: head.seq },
-    id: "00000000-0000-4000-8000-000000000021",
-    registryRevision: 1,
-  });
-  const prepared = prepareFileCheckpoint(root, restored, scope, anchor, reservation);
+it("releases an adopted or new reservation when activation refuses before the fence", () => {
+  const { anchor, restored, root, scope } = fixture();
+  const prepared = prepareFileCheckpoint(root, restored, qualifier(scope, anchor));
   // The evidence changes after the reservation is taken and before the fence is written.
   let reads = 0;
-  const changing = () => {
+  const changing = fileCheckpointQualifier(() => {
     reads += 1;
     return reads === 1 ? scope : { ...scope, registryRevision: 2 };
-  };
-  for (const held of [true, false]) {
-    expect(readFileJournalReservation(root) !== undefined).toBe(held);
+  }, anchor);
+  for (const adopted of [true, false]) {
+    if (adopted) {
+      // An interrupted activation left its own reservation.
+      reserveFileJournalHead(root, { id: prepared.id, registryRevision: 1 });
+    }
     reads = 0;
-    expect(() =>
-      selectFileCheckpoint(root, restored, prepared, changing, anchor, reservation),
-    ).toThrow("checkpoint-evidence-mismatch");
+    expect(() => selectFileCheckpoint(root, restored, prepared, changing)).toThrow(
+      "checkpoint-evidence-mismatch",
+    );
     expect(reads).toBe(2);
     expect(readFileJournalReservation(root)).toBeUndefined();
     expect(readFileJournalFence(root)).toBeUndefined();
     expect(selectedFileCheckpoint(root)).toBeUndefined();
   }
-  selectFileCheckpoint(root, restored, prepared, () => scope, anchor, reservation);
-  expect(readFileJournalReservation(root)).toBeUndefined();
-  expect(selectedFileCheckpoint(root)?.checkpoint?.receipt).toEqual(prepared.receipt);
+  const other = reserveFileJournalHead(root, {
+    id: "00000000-0000-4000-8000-000000000021",
+    registryRevision: 1,
+  });
+  expect(() => selectFileCheckpoint(root, restored, prepared, qualifier(scope, anchor))).toThrow(
+    "compaction-custody-changed: writer",
+  );
+  expect(readFileJournalReservation(root)).toEqual(other);
 });

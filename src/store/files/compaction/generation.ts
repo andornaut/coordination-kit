@@ -7,18 +7,19 @@ import { readJson, writeDurable } from "../../../core/files/durable.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
-import { ReasonedStoreError, StoreError } from "../../types.ts";
+import { GENESIS, ReasonedStoreError, StoreError } from "../../types.ts";
 import {
   assertFileJournalFence,
-  assertFileJournalReservation,
   cancelFileJournalReservation,
   fenceFileJournal,
   type FileJournal,
   type FileJournalReservation,
+  fileJournalSourceSnapshot,
   type JournalBaseline,
   openFileJournal,
-  reacquireFileJournal,
   readFileJournalFence,
+  readFileJournalReservation,
+  reserveFileJournalHead,
   retiredFileJournalSnapshot,
 } from "../journal.ts";
 import {
@@ -29,11 +30,11 @@ import {
   type CompactionCheckpoint,
   prepareCompactionCheckpoint,
   verifyCompactionCheckpoint,
-  verifyCompactionSource,
 } from "./checkpoint.ts";
 import type { CompactionScope } from "./plan.ts";
 
 const ACTIVE = "active-checkpoint.json";
+const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
 const HEX = /^[a-f0-9]{64}$/;
 
 type JournalSnapshot = ReturnType<FileJournal["snapshot"]>;
@@ -43,13 +44,6 @@ export interface FileCheckpointSource {
   readonly events: JournalSnapshot["events"];
   readonly previous: CheckpointPredecessor | undefined;
   readonly tail: JournalSnapshot;
-}
-
-export interface PreparedFileCheckpoint {
-  readonly checkpoint: CompactionCheckpoint;
-  readonly id: string;
-  readonly receipt: CheckpointReceipt;
-  readonly restoreDigest: string;
 }
 
 function readRegular(path: string): unknown {
@@ -243,54 +237,106 @@ export function fileCheckpointCandidate(
   return prepareCompactionCheckpoint(tail.events, scope, anchor, previous);
 }
 
-/** Qualify a candidate against a separate restore of the selected generation and its archives. */
-export function prepareFileCheckpoint(
-  root: string,
-  restored: string,
-  scope: CompactionScope,
+/** The head of a source: its last tail event, else its selected checkpoint's head. */
+export function sourceHead({
+  previous,
+  tail,
+}: Pick<FileCheckpointSource, "previous" | "tail">): CheckpointHead {
+  const { hash, seq } = tail.events.at(-1) ?? previous?.checkpoint.head ?? INITIAL_HEAD;
+  return { hash, seq };
+}
+
+/** Build the candidate for one exact selection from a complete source at that source's head. */
+export type FileCheckpointQualifier = (source: FileCheckpointSource) => {
+  readonly checkpoint: CompactionCheckpoint;
+  readonly receipt: CheckpointReceipt;
+};
+
+/**
+ * Qualify fixed evidence at each source's head. The evidence binds an ancestor head, so the same
+ * selection qualifies again at a later live head.
+ */
+export function fileCheckpointQualifier(
+  readScope: () => CompactionScope,
   anchor: CheckpointHead,
-  reservation?: FileJournalReservation,
-): PreparedFileCheckpoint {
-  const source = readFileCheckpointSource(root);
-  requireRepeatReservation(source.previous, reservation);
-  assertFileJournalReservation(journalFor(root, source.previous).path, reservation);
-  const restoredSource = separateRestore(root, restored);
-  const restoreDigest = sourceDigest(restoredSource);
-  if (sourceDigest(source) !== restoreDigest) {
-    throw new StoreError("checkpoint-restore-mismatch");
-  }
-  const prepared = fileCheckpointCandidate(source, scope, anchor);
-  assertReservationCheckpoint(prepared.checkpoint, reservation);
-  return { ...prepared, id: randomUUID(), restoreDigest };
+): FileCheckpointQualifier {
+  return (source) => {
+    const scope = readScope();
+    const evidence = scope.verifiedEvidence;
+    const bound = evidence === undefined ? undefined : source.events[evidence.head.seq - 1];
+    if (
+      evidence === undefined ||
+      bound?.seq !== evidence.head.seq ||
+      bound.hash !== evidence.head.hash
+    ) {
+      throw new StoreError("checkpoint-evidence-mismatch");
+    }
+    const verifiedEvidence = { ...evidence, head: sourceHead(source) };
+    return fileCheckpointCandidate(source, { ...scope, verifiedEvidence }, anchor);
+  };
 }
 
-function requireRepeatReservation(
-  previous: CheckpointPredecessor | undefined,
-  reservation: FileJournalReservation | undefined,
-): void {
-  if (previous !== undefined && reservation === undefined) {
-    throw new StoreError("compaction-reservation-required");
-  }
+/** The receipt binding of a prepared selection. Activation builds the checkpoint at the live head. */
+export interface PreparedFileCheckpoint {
+  readonly baseHead: CheckpointHead;
+  readonly id: string;
+  readonly registryRevision: number;
+  readonly restoreDigest: string;
 }
 
-function assertReservationCheckpoint(
-  checkpoint: CompactionCheckpoint,
-  reservation?: FileJournalReservation,
-): void {
-  if (
-    reservation !== undefined &&
-    (reservation.registryRevision !== checkpoint.registryRevision ||
-      reservation.head.seq !== checkpoint.head.seq ||
-      reservation.head.hash !== checkpoint.head.hash)
-  ) {
-    throw new StoreError("compaction-reservation-mismatch");
-  }
+function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
+  return left.seq === right.seq && left.hash === right.hash;
 }
 
 function sameSelection(left?: CheckpointSelection, right?: CheckpointSelection): boolean {
   return left === undefined || right === undefined
     ? left === right
     : canonicalJson(left) === canonicalJson(right);
+}
+
+/** The live journal through the restore head must hold the restore's exact events and records. */
+function assertRestorePrefix(
+  restoreDigest: string,
+  head: CheckpointHead,
+  { archives, previous }: Pick<FileCheckpointSource, "archives" | "previous">,
+  { baseline, path }: ReturnType<typeof journalFor>,
+): void {
+  const tail = fileJournalSourceSnapshot(path, baseline, head.seq);
+  if (
+    !sameHead(sourceHead({ previous, tail }), head) ||
+    sourceDigest({ archives, previous, tail }) !== restoreDigest
+  ) {
+    throw new StoreError("checkpoint-restore-mismatch");
+  }
+}
+
+/**
+ * Qualify a selection on a separate restore at its base head and check that the live journal
+ * extends that restore. Preparation takes no reservation and writes nothing.
+ */
+export function prepareFileCheckpoint(
+  root: string,
+  restored: string,
+  qualify: FileCheckpointQualifier,
+): PreparedFileCheckpoint {
+  const restoredSource = separateRestore(root, restored);
+  const restoreDigest = sourceDigest(restoredSource);
+  const previous = generation(root, activeSelection(root));
+  if (!sameSelection(previous?.selection, restoredSource.previous?.selection)) {
+    throw new StoreError("checkpoint-restore-mismatch");
+  }
+  const journal = journalFor(root, previous);
+  assertCurrentJournal(journal.path);
+  const baseHead = sourceHead(restoredSource);
+  const archives = archivedDigests(root, previous);
+  assertRestorePrefix(restoreDigest, baseHead, { archives, previous }, journal);
+  const { checkpoint } = qualify(restoredSource);
+  return {
+    baseHead,
+    id: randomUUID(),
+    registryRevision: checkpoint.registryRevision,
+    restoreDigest,
+  };
 }
 
 /** Activation leaves no reservation behind when it refuses before the fence. */
@@ -307,63 +353,96 @@ function releaseAfterRefusal(
   }
 }
 
-/** Fence the restored predecessor's exact journal and select the verified successor. */
+/** A later write that protects a selected original changes the approved selection. */
+function requalify(qualify: FileCheckpointQualifier, source: FileCheckpointSource) {
+  try {
+    return qualify(source);
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "checkpoint-selection-unqualified") {
+      throw new StoreError("compaction-selection-changed");
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reserve the live head, qualify the approved selection again over the full live history, then
+ * fence the source and select the checkpoint at that head. Events after the base head stay
+ * unreduced, so the restore holds every removed body. The reservation lasts only for this call.
+ */
 export function selectFileCheckpoint(
   root: string,
   restored: string,
   prepared: PreparedFileCheckpoint,
-  readScope: () => CompactionScope,
-  anchor: CheckpointHead,
-  reservation?: FileJournalReservation,
-): void {
-  const { checkpoint, id, receipt } = prepared;
-  assertReservationCheckpoint(checkpoint, reservation);
-  const selection = { ...receipt, id, schema: 2 };
-  const fence = selector(selection);
+  qualify: FileCheckpointQualifier,
+): CheckpointSelection {
+  const { baseHead, id, registryRevision, restoreDigest } = prepared;
   const directory = metadata(root);
   const activePath = join(directory, ACTIVE);
   const checkpointPath = join(directory, `checkpoint-${id}.json`);
   const restoredSource = separateRestore(root, restored);
-  const previousSelection = restoredSource.previous?.selection;
-  requireRepeatReservation(restoredSource.previous, reservation);
-  if (sourceDigest(restoredSource) !== prepared.restoreDigest) {
+  if (
+    sourceDigest(restoredSource) !== restoreDigest ||
+    !sameHead(sourceHead(restoredSource), baseHead)
+  ) {
     throw new StoreError("checkpoint-restore-mismatch");
   }
-  verifyCompactionSource(
-    checkpoint,
-    receipt,
-    restoredSource.tail.events,
-    readScope(),
-    anchor,
-    restoredSource.previous,
-  );
-  const previous = generation(root, previousSelection);
-  const archives = archivedDigests(root, previous);
-  const { baseline, path } = journalFor(root, previous);
+  const previousSelection = restoredSource.previous?.selection;
+  let target: CheckpointSelection | undefined;
   function mustBeSourceOrSelected() {
     const active = activeSelection(root);
-    if (!sameSelection(active, previousSelection) && !sameSelection(active, fence)) {
+    const selected = target === undefined ? active?.id === id : sameSelection(active, target);
+    if (!sameSelection(active, previousSelection) && !selected) {
       throw new ReasonedStoreError("compaction-custody-changed", "selection");
     }
     return active;
   }
   mustBeSourceOrSelected();
-  // A reserved receipt releases the writer after preparation. Take it again at the exact head
-  // unless an interrupted activation already fenced the source.
-  const held = reservation !== undefined && readFileJournalFence(path) === undefined;
-  if (held) {
-    reacquireFileJournal(path, reservation, baseline);
+  qualify(restoredSource);
+  const previous = generation(root, previousSelection);
+  const archives = archivedDigests(root, previous);
+  const journal = journalFor(root, previous);
+  const { baseline, path } = journal;
+  // An interrupted activation that already fenced the source resumes without a new reservation.
+  const fenced = readFileJournalFence(path) !== undefined;
+  let reservation: FileJournalReservation | undefined;
+  if (fenced) {
+    reservation = readFileJournalReservation(path);
+    if (reservation !== undefined && reservation.id !== id) {
+      throw new ReasonedStoreError("compaction-custody-changed", "writer");
+    }
+  } else {
+    reservation = reserveFileJournalHead(path, { id, registryRevision }, baseline);
   }
   try {
+    const tail = fileJournalSourceSnapshot(path, baseline);
+    if (reservation !== undefined && !sameHead(reservation.head, sourceHead({ previous, tail }))) {
+      throw new StoreError("checkpoint-source-head-changed");
+    }
+    assertRestorePrefix(restoreDigest, baseHead, { archives, previous }, journal);
+    const events = [
+      ...(previous?.checkpoint.entries.map(({ event }) => event) ?? []),
+      ...tail.events,
+    ];
+    const { checkpoint, receipt } = requalify(qualify, { archives, events, previous, tail });
+    if (
+      checkpoint.entries.some(
+        ({ event, reducedDigest }) => reducedDigest !== undefined && event.seq > baseHead.seq,
+      )
+    ) {
+      throw new StoreError("checkpoint-selection-unqualified");
+    }
+    const selection = { ...receipt, id };
+    target = selection;
+    const tailDigest = digest(tail);
     fenceFileJournal(
       path,
-      fence,
-      (tail) => {
+      selector({ ...selection, schema: 2 }),
+      (current) => {
         mustBeSourceOrSelected();
-        if (sourceDigest({ archives, previous, tail }) !== prepared.restoreDigest) {
-          throw new StoreError("checkpoint-restore-mismatch");
+        if (digest(current) !== tailDigest) {
+          throw new StoreError("checkpoint-source-head-changed");
         }
-        verifyCompactionSource(checkpoint, receipt, tail.events, readScope(), anchor, previous);
         const staged = readRegular(checkpointPath);
         if (staged === undefined) {
           writeDurable(checkpointPath, `${canonicalJson(checkpoint)}\n`);
@@ -372,16 +451,17 @@ export function selectFileCheckpoint(
         }
       },
       () => {
-        if (!sameSelection(mustBeSourceOrSelected(), fence)) {
-          writeDurable(activePath, `${canonicalJson(selection)}\n`);
+        if (!sameSelection(mustBeSourceOrSelected(), selection)) {
+          writeDurable(activePath, `${canonicalJson({ ...selection, schema: 2 })}\n`);
         }
       },
       reservation,
       baseline,
     );
+    return selection;
   } catch (error) {
-    if (held && readFileJournalFence(path) === undefined) {
-      releaseAfterRefusal(path, reservation, baseline);
+    if (!fenced && readFileJournalFence(path) === undefined) {
+      releaseAfterRefusal(path, reservation!, baseline);
     }
     throw error;
   }

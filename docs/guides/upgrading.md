@@ -1,5 +1,40 @@
 # Upgrading
 
+## Coordination Kit 10.0
+
+Filesystem compaction activates while writers keep writing. The user approves an exact selection
+at a base head instead of a checkpoint at that head. Activation reserves the live head only for
+its own duration, checks that the restore is an exact prefix of the live journal through the base
+head, qualifies the selection again over the full history to the live head and selects the
+checkpoint built there. Events after the base head stay unreduced. Preparation takes no
+reservation. Checkpoint, fence, selector and reservation formats are unchanged, and existing
+stores replay unchanged.
+
+- The prepare receipt moves to schema 2: `baseHead`, `cutoverId`, `evidenceDigest`, `id`,
+  `registryRevision`, `restoreDigest`, `restored`, `schema` and `selectionDigest`. It drops
+  `digest`, `head`, `reservationId` and `reservationNonce`. `selectionDigest` binds each selected
+  message's ID and body SHA256 and each routine event's sequence and hash.
+- Activation refuses a schema 1 receipt with `compaction-receipt-unsupported`. Prepare a new
+  receipt with 10.0 and obtain approval for its ID. Release any reservation a 9.x prepare left
+  with `store compaction-cancel` first; activation otherwise refuses it with
+  `compaction-custody-changed: writer`.
+- Ordinary evidence keeps schema 1. Its `head` is the base head: it must equal the restore head
+  at preparation and be an ancestor of the live head at activation.
+- The closed-history recipe in `store compaction-plan --closed-history` output and evidence files
+  moves to schema 3. It replaces `checkpointDigest` and `head` with `baseHead`. A schema 2 recipe
+  refuses with `closed-history-evidence-mismatch`.
+- `store compaction-prepare` no longer accepts `--id`, and the closed-history form no longer
+  needs a reservation. `store compaction-activate` output adds `checkpoint: {digest, head}` for
+  the selected checkpoint.
+- Activation no longer refuses with `compaction-head-changed`. A later write that protects a
+  selected original refuses with the new code `compaction-selection-changed`, and a live journal
+  that no longer extends the restore refuses with `checkpoint-restore-mismatch`. A refusal leaves
+  the store unchanged and releases the reservation. A retry adopts the reservation of an
+  interrupted activation with the same receipt ID.
+
+Writers refuse with `compaction-reserved` while activation runs; Delivery Kit runners already
+defer on it. See the [compaction runbook](../reference/store.md#filesystem-compaction-runbook).
+
 ## Coordination Kit 9.3
 
 The compaction planners protect fewer closed message bodies. Formats, refusal codes and command

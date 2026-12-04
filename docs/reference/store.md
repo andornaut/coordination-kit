@@ -111,8 +111,8 @@ The current manifest commits event hashes and companion digests. Expiration need
 separately qualified generation that preserves live projections, key and disposition
 resolution, rollback evidence and the chain anchor while removing retired payloads from
 active replay. Qualification rehearses concurrent writes, interruption, retry, rebuild
-and independent restore. At an approved idle review boundary, recheck the exact head and
-registry binding before selecting a prepared generation under the writer lock. Keep loose
+and independent restore. Activation qualifies the approved selection again at the live head
+and registry binding under a writer reservation held only for that step. Keep loose
 copies and backups through the review. Pruning after that review requires a separate decision.
 
 ## Filesystem compaction runbook
@@ -128,65 +128,75 @@ Use the existing scheduled review and operator approval lane.
    checkout and current state, with independent regular files. Exclude every transient
    `compaction-reservation.json` from the restored copy. Preserve external runner cursors and
    receipts at their existing paths.
-2. Use a JSON evidence file with schema 1, the plan's `head` and `registryRevision`,
-   `messages`, and `routineEventSequences`. For each message give its exact `id`, `owner`,
-   `closeSeq`, and `replacement`. The owner's terminal close must list that durable reference
-   in its evidence. The owner verifies the replacement and reconciles live references before
-   inclusion. List routine event sequence numbers only after verifying their place in the
-   restored history and confirming the state, evidence, cursor and key coverage. Both arrays may
-   be empty. A candidate needs at least one exact original that passes the plan's eligibility checks.
-   Entries reported as `already-compacted` retain their original sequence, key, hash and proof.
-   Leave them out of the new evidence.
-3. Obtain custody at the existing idle review boundary. Confirm every writer is on a
-   reservation-aware version or is parked, and drain operations that can still send, record
-   receipts or advance cursors after the journal commit. Preserve independent questions and holds.
-   Reserve with a new operator request UUID and the exact planned head and registry revision.
-   The reservation waits for the existing writer lock before recording the tuple and an
-   acquisition UUID (`nonce`) beside the selected journal. The initial journal uses
-   `coordination/compaction-reservation.json` under the [state directory](configuration.md#state).
-   A selected checkpoint uses the marker at the
-   root of its tail. The journal stays readable. Reservation-aware writes refuse with `compaction-reserved` before their
-   journal transaction begins. The reservation has no automatic expiration. An exact reserve
-   retry returns the same acquisition while it is active.
-4. Run prepare with the reservation request UUID, independent restore, evidence and a new absolute
-   receipt path outside the checkout, current state and restored copy. It compares the source
-   with the restore and writes only the receipt. The receipt ID identifies the exact prepared
-   candidate, including its acquisition, evidence and restore. Once the receipt is durable,
-   prepare releases the reservation and ordinary writes resume. If prepare stops after writing
-   the receipt, the reservation can remain; activation adopts it and cancel releases it. Keep
-   the receipt, evidence and restore together through the review.
-5. Obtain explicit activation approval for that receipt ID and preserve its evidence. Invoke
-   activate with the same restore, evidence and receipt, the receipt ID and the approval
-   reference. The coordinator verifies approval. The command rechecks the inputs and registry,
-   then revalidates custody against the receipt:
-   - the file authority is the receipt's `cutoverId`, else `compaction-custody-changed: authority`;
-   - the selected checkpoint is the one the receipt's restore was prepared from, else
-     `compaction-custody-changed: selection`;
-   - no other acquisition holds the writer, else `compaction-custody-changed: writer`;
-   - the journal head is still the receipt's head, else `compaction-head-changed`.
+2. Use a JSON evidence file with schema 1, the restore's `head` and the plan's `registryRevision`,
+   `messages`, and `routineEventSequences`. The restore head is the base head the user approves.
+   For each message give its exact `id`, `owner`, `closeSeq`, and `replacement`. The owner's
+   terminal close must list that durable reference in its evidence. The owner verifies the
+   replacement and reconciles live references before inclusion. List routine event sequence
+   numbers only after verifying their place in the restored history and confirming the state,
+   evidence, cursor and key coverage. Both arrays may be empty. A candidate needs at least one
+   exact original that passes the plan's eligibility checks. Entries reported as
+   `already-compacted` retain their original sequence, key, hash and proof. Leave them out of the
+   new evidence.
+3. Run prepare with the independent restore, evidence and a new absolute receipt path outside
+   the checkout, current state and restored copy. Prepare takes no reservation, so writers
+   continue. It qualifies the selection on the restore at the base head, checks that the live
+   journal through the base head holds the restore's exact events and companion records, else
+   `checkpoint-restore-mismatch`, and writes only the receipt. The schema 2 receipt records its
+   `id`, `baseHead`, `cutoverId`, `registryRevision`, `evidenceDigest`, `restoreDigest`,
+   `restored` path and `selectionDigest`. The selection digest is the SHA256 of the canonical JSON
+   `{"messages":[{"bodySha256","id"}],"routineEvents":[{"hash","seq"}]}`, sorted by `id` and
+   `seq`, which binds each selected body and routine event. Keep the receipt, evidence and
+   restore together through the review.
+4. Obtain explicit activation approval for that receipt ID and preserve its evidence. The
+   approval covers the exact selection at the base head, so writes after preparation do not
+   invalidate it. Invoke activate with the same restore, evidence and receipt, the receipt ID and
+   the approval reference. The coordinator verifies approval. The command rechecks the inputs,
+   registry and receipt and qualifies the selection on the restore again. It then reserves the
+   live head under the writer lock, with the receipt ID as the request ID and a new acquisition
+   `nonce`, and refuses with:
+   - `compaction-custody-changed: authority` when the file authority is not the receipt's
+     `cutoverId`;
+   - `compaction-custody-changed: selection` when the selected checkpoint is neither the one the
+     restore was prepared from nor this receipt's;
+   - `compaction-custody-changed: writer` when another acquisition holds the writer;
+   - `checkpoint-restore-mismatch` when the live journal through the base head differs from the
+     restore;
+   - `compaction-selection-changed` when the planner, run again over the full history to the live
+     head, protects a selected original, for example after a later write references, reopens or
+     retains it;
+   - `checkpoint-source-head-changed` when a writer that does not honour the reservation appends
+     during activation.
 
-   Activation records the receipt's exact acquisition again under the writer lock, or adopts it
-   when it is still recorded, and checks the head in the same step. Any event after the receipt's
-   head refuses the receipt: the checkpoint, its restore and its protections cover the history only
-   to that head. Reserve, restore and prepare again at the new head, and obtain approval for the
-   new receipt ID. A refusal before the permanent fence leaves no reservation from activation and
-   no other change to the store. A reservation held by another acquisition stays in place. After
-   checking, activation permanently fences the old journal and selects the checkpoint. The
-   selected journal accepts writes after activation. If interrupted after fencing, retry the same
-   activation.
+   Otherwise activation builds the checkpoint at the live head, permanently fences the old
+   journal, selects the checkpoint and releases the reservation. Only the selection is reduced,
+   and every selected event is at or below the base head, so the restore holds every removed
+   body. Events after the base head stay unreduced. The output adds `checkpoint` with the
+   selected `digest` and `head`. Reservation-aware writes refuse with `compaction-reserved` only
+   while activation runs. A refusal before the permanent fence releases the reservation and
+   leaves the store otherwise unchanged. A reservation held by another acquisition stays in place.
+   The selected journal accepts writes after activation. If activation is interrupted, retry
+   the same activation: it adopts the reservation it left, or resumes from the fence.
 
-6. Cancel takes the original request UUID, acquisition UUID, head and revision. It releases a
-   reservation still recorded for that acquisition and reports `released: true`, or reports
-   `released: false` when the journal holds none. Cancel does not revoke a prepared receipt: an
-   unapproved receipt stays inactive, and any journal write invalidates it. A registry change
-   requires a new plan and acquisition. After fencing, use the exact activation retry. A partial
-   receipt from interrupted prepare can remain at its exclusive path. Use a new path for
-   requalification. Keep the restored backup and all loose copies until the operator separately
-   authorizes cleanup.
+5. Cancel takes the request UUID, acquisition UUID, head and revision. It releases a reservation
+   still recorded for that acquisition and reports `released: true`, or reports
+   `released: false` when the journal holds none. To release the reservation of an interrupted
+   activation instead of retrying it, use the receipt ID and the `nonce`, `head` and
+   `registryRevision` recorded in `compaction-reservation.json`. Cancel does not revoke a
+   prepared receipt: an unapproved receipt stays inactive. A registry change requires a new plan,
+   evidence and receipt. After fencing, use the exact activation retry. A partial receipt from
+   interrupted prepare can remain at its exclusive path. Use a new path for requalification.
+   Keep the restored backup and all loose copies until the operator separately authorizes
+   cleanup.
 
-Repeat the same procedure for the next generation. A repeat requires a reservation on the
-selected tail. The successor checkpoint binds the predecessor's exact ID, head and digest.
-Activation permanently fences that tail and selects the successor with a fresh tail. The restore
+`store compaction-reserve` parks reservation-aware writers at an exact head without preparing a
+checkpoint. The reservation file is `coordination/compaction-reservation.json` under the
+[state directory](configuration.md#state) for the initial journal, or the root of the selected
+tail. While it is held, activation refuses with `compaction-custody-changed: writer`.
+
+Repeat the same procedure for the next generation. Activation reserves the selected tail.
+The successor checkpoint binds the predecessor's exact ID, head and digest. Activation
+permanently fences that tail and selects the successor with a fresh tail. The restore
 check verifies the committed manifests and companion hashes from each predecessor. Exact retry
 uses the same receipt while its predecessor or that receipt remains selected. An older receipt
 cannot move the selector back.
@@ -196,9 +206,7 @@ per-event keys and every companion named by a manifest in both the live chain an
 restore. Future repeat qualification reads these files. A separate cleanup review can assess
 unreferenced loose copies. Preserve the committed chain even after that review.
 
-Legacy unreserved prepare and activate remain available for the first checkpoint when no
-reservation exists. The retained journals and restored copy contain the original bodies.
-There is no scheduled activation or cleanup. Before a second activation, follow the
+The retained journals and restored copy contain the original bodies. There is no scheduled activation or cleanup. Before a second activation, follow the
 [repeat compaction compatibility requirements](../guides/upgrading.md#repeat-filesystem-compaction).
 
 ## One-time closed-history compaction
@@ -252,37 +260,27 @@ Keep the file byte-identical through activation.
    Review the exact IDs and protection reasons. An empty selection reports `replay: null` and
    `evidence: null` and ends the procedure. Otherwise, confirm `replay.stateEquivalent` and
    extract the evidence for both later commands. The plan and evidence both record `cohortSha256`.
-   The recipe binds the cohort digest, approval, exact selection and checkpoint digest to the
-   cutover, head and registry revision.
+   The schema 3 recipe binds the cohort digest, approval and exact selection to the cutover,
+   `baseHead` and registry revision.
 
    ```sh
    jq -e '.evidence' "$plan" > "$evidence"
    ```
 
-2. At the approved idle boundary, obtain writer custody and reserve the exact plan head and registry
-   revision with `store compaction-reserve` and a new request UUID. If the source head or scope
-   changed, qualify a new plan and restore.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction-reserve --id "$request_id" \
-     --head-seq "$(jq -r '.head.seq' "$plan")" \
-     --head-hash "$(jq -r '.head.hash' "$plan")" \
-     --registry-revision "$(jq -r '.registryRevision' "$plan")"
-   ```
-
-3. Prepare with a fresh receipt path and the same approval, cohort, digest, restore and evidence.
-   Prepare releases the reservation once the receipt is durable.
+2. Prepare with a fresh receipt path and the same approval, cohort, digest, restore and evidence.
+   Prepare takes no reservation.
 
    ```sh
    coordination-kit --root "$workspace" store compaction-prepare \
      --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
-     --restore "$restore" --evidence "$evidence" \
-     --receipt "$receipt" --id "$request_id"
+     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
    ```
 
-4. Obtain explicit activation approval for the exact returned receipt ID and preserve it. Run
-   activate with that receipt ID and approval. Activation takes the writer again and refuses
-   when custody or the journal head changed since preparation.
+3. Obtain explicit activation approval for the exact returned receipt ID and preserve it. Run
+   activate with that receipt ID and approval. Activation reserves the live head only while it
+   runs, qualifies the selection again over the full history to that head, including replay
+   equivalence, and refuses with `compaction-selection-changed` when a later write protects a
+   selected original.
 
    ```sh
    coordination-kit --root "$workspace" store compaction-activate \
@@ -291,7 +289,7 @@ Keep the file byte-identical through activation.
      --receipt "$receipt" --id "$receipt_id" --approval "$activation_ref"
    ```
 
-5. Verify that the selected checkpoint serves the expected metadata and reports `bodyExpired: true`
+4. Verify that the selected checkpoint serves the expected metadata and reports `bodyExpired: true`
    for the selected originals. Confirm that protected bodies and non-body projections stay
    accessible. Preserve the independent restore and committed journal chain. Use the same
    [cancellation or exact retry rules](#filesystem-compaction-runbook) if interrupted.
