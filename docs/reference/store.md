@@ -262,6 +262,14 @@ All existing protections still apply. The prepared receipt binds the exact cohor
 activation qualifies the selection again against the live history. The original link is retained
 in the checkpoint. Standing policies continue to protect this legacy link.
 
+For an exact, approved superseded legacy import flagged by the `complete` body-token
+heuristic, set `legacyCompleteToken` to `true` and use the import sequence for both
+`originalSeq` and `closeSeq`. Qualification checks the token and exact body digest in
+the restore. Canonical review and bus references remain protected, along with open work,
+questions, message links and all other eligibility checks. An entry with both legacy
+markers must qualify each one. The exception applies only to the approved one-time
+cohort. Ordinary and standing-policy compaction continue to protect these bodies.
+
 Use the same independent restore and writer-custody checks as the
 [filesystem compaction runbook](#filesystem-compaction-runbook). Keep decisions, approvals,
 receipts and archives accessible. Use absolute paths outside the checkout and authoritative state
