@@ -11,11 +11,12 @@ import { readClosedHistoryCohort, verifyClosedHistoryCohort } from "./closedHist
 const OWNER = "sample-app/tech";
 const SENDER = "sample-kit";
 const ID = "00000000-0000-4000-8000-000000000001";
+const WORKER = "00000000-0000-4000-8000-000000000002";
 const BODY = "Synthetic body.";
 const BODY_SHA = sha256(BODY);
 const AT = "2026-11-20T00:00:00.000Z";
 
-function fixture() {
+function fixture(legacy?: StoredEvent["payload"]) {
   const events: StoredEvent[] = [];
   function append(kind: string, role: string, payload: StoredEvent["payload"]) {
     const seq = events.length + 1;
@@ -30,17 +31,31 @@ function fixture() {
     };
     events.push({ ...event, hash: eventHash(event) });
   }
-  append("msg.sent", SENDER, { body: BODY, bodySha256: BODY_SHA, id: ID, to: OWNER });
-  append("msg.closed", OWNER, { id: ID, state: "handled" });
+  if (legacy === undefined) {
+    append("msg.sent", SENDER, { body: BODY, bodySha256: BODY_SHA, id: ID, to: OWNER });
+    append("msg.closed", OWNER, { id: ID, state: "handled" });
+  } else {
+    append("msg.imported", SENDER, {
+      body: BODY,
+      bodySha256: BODY_SHA,
+      id: ID,
+      links: [{ kind: "worker-target", ref: WORKER }],
+      state: "superseded",
+      to: OWNER,
+      ...legacy,
+    });
+  }
+  const { hash, seq } = events.at(-1)!;
   const record = {
     count: 1,
-    head: { hash: events[1]!.hash, seq: 2 },
+    head: { hash, seq },
     originals: [
       {
         bodySha256: BODY_SHA,
-        closeSeq: 2,
-        disposition: "handled",
+        closeSeq: seq,
+        disposition: legacy === undefined ? "handled" : "superseded",
         id: ID,
+        ...(legacy === undefined ? {} : { legacyWorkerTarget: WORKER }),
         originalSeq: 1,
         owner: OWNER,
       },
@@ -68,13 +83,13 @@ describe("closed history cohort evidence", () => {
     expect(cohort).toEqual({ ...record, sha256: sha });
     expect(JSON.stringify(cohort)).not.toContain(BODY);
     append("work.started", OWNER, { id: "wk-0001" });
-    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Set([ID]));
+    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, undefined]]));
     const original = events[0]!;
     events[0] = {
       ...original,
       payload: { bodySha256: BODY_SHA, id: ID, to: OWNER },
     };
-    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Set([ID]));
+    expect(verifyClosedHistoryCohort(cohort, events, 18)).toEqual(new Map([[ID, undefined]]));
 
     writeFileSync(path, JSON.stringify(record));
     expect(() => readClosedHistoryCohort(path, sha)).toThrow(
@@ -141,5 +156,49 @@ describe("closed history cohort evidence", () => {
     expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
       "closed-history-cohort-entry-mismatch",
     );
+  });
+
+  it("binds a worker-target exception to one exact superseded import with no later close", () => {
+    const { append, events, path, record, save } = fixture({});
+    const cohort = readClosedHistoryCohort(path, save());
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(new Map([[ID, WORKER]]));
+    const original = record.originals[0]!;
+    for (const entry of [
+      { ...original, legacyWorkerTarget: "not-a-native-id" },
+      { ...original, closeSeq: 2 },
+      { ...original, disposition: "handled" },
+    ]) {
+      expect(() => readClosedHistoryCohort(path, save({ ...record, originals: [entry] }))).toThrow(
+        "closed-history-cohort-invalid",
+      );
+    }
+    const mismatch = readClosedHistoryCohort(
+      path,
+      save({ ...record, originals: [{ ...original, legacyWorkerTarget: ID }] }),
+    );
+    expect(() => verifyClosedHistoryCohort(mismatch, events, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+    append("msg.closed", OWNER, { id: ID, state: "superseded" });
+    expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+  });
+
+  it("refuses a legacy import without the single exact preserved link and disposition", () => {
+    const link = { kind: "worker-target", ref: WORKER };
+    for (const original of [
+      { links: [] },
+      { links: [link, { kind: "question", ref: "q-sample" }] },
+      { links: [{ ...link, extra: "ignored-by-old-reader" }] },
+      { links: [{ kind: "artifact", ref: WORKER }] },
+      { state: "handled" },
+    ]) {
+      const { events, path, save } = fixture(original);
+      const cohort = readClosedHistoryCohort(path, save());
+      expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
+        "closed-history-cohort-entry-mismatch",
+      );
+    }
   });
 });

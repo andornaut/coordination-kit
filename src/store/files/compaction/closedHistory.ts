@@ -5,6 +5,7 @@ import {
   messageReductionRefusal,
   verifyCheckpointInput,
 } from "./checkpoint.ts";
+import { importedWorkerTarget } from "./closedHistoryCohort.ts";
 import type { FileCheckpointSource } from "./generation.ts";
 import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./plan.ts";
 
@@ -14,15 +15,17 @@ interface Original {
   readonly id: string | null;
   readonly links: readonly unknown[];
   readonly member: boolean;
+  readonly legacyWorkerTarget: string | undefined;
   reason: string | null;
 }
 
 /**
- * The approved cohort: exact audited IDs, or a rule over each original and its planner close.
- * Only members are selected or listed.
+ * The approved cohort: exact audited IDs and optional legacy worker targets, or a rule over each
+ * original and its planner close. Only members are selected or listed.
  */
 export type ClosedHistoryCohortRule =
-  ReadonlySet<string> | ((original: StoredEvent, close: StoredEvent | undefined) => boolean);
+  | ReadonlyMap<string, string | undefined>
+  | ((original: StoredEvent, close: StoredEvent | undefined) => boolean);
 
 export interface ClosedHistoryQualification {
   readonly head: CheckpointHead;
@@ -190,7 +193,11 @@ function linkRefusal(
       continue;
     }
     const { kind, ref } = link;
-    if ((MESSAGE_LINK_KINDS.has(kind) && originals.has(ref)) || INERT_LINK_KINDS.has(kind)) {
+    if (
+      (MESSAGE_LINK_KINDS.has(kind) && originals.has(ref)) ||
+      INERT_LINK_KINDS.has(kind) ||
+      (kind === "worker-target" && ref === original.legacyWorkerTarget)
+    ) {
       continue;
     }
     // A handoff has no closed state here, so it stays an unknown reference.
@@ -283,9 +290,19 @@ export function qualifyClosedHistory(
     reduced,
     (event, planned, close) => {
       const id = text(event.payload.id);
+      const auditedTarget =
+        id !== null && approved !== undefined && typeof approved !== "function"
+          ? approved.get(id)
+          : undefined;
       const original = {
         event,
         id,
+        legacyWorkerTarget:
+          auditedTarget !== undefined &&
+          close === event &&
+          auditedTarget === importedWorkerTarget(event)
+            ? auditedTarget
+            : undefined,
         links: messageLinks(ids, event, close),
         member:
           approved === undefined ||

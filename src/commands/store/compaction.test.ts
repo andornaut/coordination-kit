@@ -191,9 +191,13 @@ function activation(id: string, args: readonly string[], ...mode: string[]): str
   return ["compaction-activate", ...mode, "--approval", "decision-1", "--id", id, ...args];
 }
 
-function closedHistory({ base, head, selectors, target }: Fixture) {
+function closedHistory({ base, head, selectors, target }: Fixture, legacy = false) {
   const original = openFileJournal(target).snapshot();
   const cohortPath = join(base, "cohort.json");
+  const id = legacy ? LEGACY_WORKER_ID : ID;
+  const originalSeq = original.events.find(
+    ({ kind, payload }) => kind === (legacy ? "msg.imported" : "msg.sent") && payload.id === id,
+  )?.seq;
   const cohort = JSON.stringify({
     schema: 1,
     state: "requested-cohort-not-activation-evidence",
@@ -203,14 +207,13 @@ function closedHistory({ base, head, selectors, target }: Fixture) {
     count: 1,
     originals: [
       {
-        id: ID,
+        id,
         owner: OWNER.role,
-        originalSeq: original.events.find(
-          ({ kind, payload }) => kind === "msg.sent" && payload.id === ID,
-        )?.seq,
-        closeSeq: selectors.messages[0]!.closeSeq,
-        disposition: "handled",
+        originalSeq,
+        closeSeq: legacy ? originalSeq : selectors.messages[0]!.closeSeq,
+        disposition: legacy ? "superseded" : "handled",
         bodySha256: sha256(BODY),
+        ...(legacy ? { legacyWorkerTarget: WORKER_TARGET } : {}),
       },
     ],
   });
@@ -233,6 +236,8 @@ async function planClosedHistory(current: Fixture, mode: readonly string[]) {
 }
 
 const LEGACY_ID = "00000000-0000-4000-8002-000000000001";
+const LEGACY_WORKER_ID = "00000000-0000-4000-8002-000000000006";
+const WORKER_TARGET = "00000000-0000-4000-8002-000000000007";
 const OPEN_ID = "00000000-0000-4000-8002-000000000002";
 const RETAINED_ID = "00000000-0000-4000-8002-000000000003";
 const REFERENCED_ID = "00000000-0000-4000-8002-000000000004";
@@ -249,11 +254,10 @@ const POLICY_TERMS = [
   "0",
 ];
 
-/** Aged originals a policy must protect, and a closed legacy import with no `msg.closed`. */
-function protectedHistory(store: Store): void {
+function importTerminalMessage(store: Store, id: string, workerTarget?: string): void {
   store.append({
     actor: { nativeId: null, role: null },
-    key: `msg.imported:${LEGACY_ID}`,
+    key: `msg.imported:${id}`,
     kind: "msg.imported",
     payload: {
       body: BODY,
@@ -263,18 +267,24 @@ function protectedHistory(store: Store): void {
       deliveredAt: TEST_CLOCK().toISOString(),
       evidence: [],
       from: SENDER.role,
-      id: LEGACY_ID,
+      id,
       intent: "queue",
       legacy: { source: "fixture" },
-      links: [],
+      links: workerTarget === undefined ? [] : [{ kind: "worker-target", ref: workerTarget }],
       retention: null,
-      state: "handled",
+      state: workerTarget === undefined ? "handled" : "superseded",
       supersededBy: null,
       to: OWNER.role,
       unconfirmed: false,
       work: null,
     },
   });
+}
+
+/** Aged originals a policy must protect, and a closed legacy import with no `msg.closed`. */
+function protectedHistory(store: Store): void {
+  importTerminalMessage(store, LEGACY_ID);
+  importTerminalMessage(store, LEGACY_WORKER_ID, WORKER_TARGET);
   const send = (id: string, links: { kind: string; ref: string }[] = []) =>
     sendMessage(store, SENDER, { body: BODY, id, intent: "queue", links, to: OWNER.role });
   send(OPEN_ID);
@@ -415,6 +425,63 @@ it("refuses a closed-history activation after a later write retains a selected o
   expect(prepared.code, prepared.err).toBe(EXIT_OK);
   const { id } = JSON.parse(prepared.out) as { id: string };
   write(layout, retainClosed);
+  const before = storeState(target);
+  expect(await run(activation(id, common, ...mode))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-selection-changed\n",
+  });
+  expect(storeState(target)).toEqual(before);
+});
+
+it("activates a digest-bound legacy worker-target cohort without changing its event envelope", async () => {
+  const current = fixture(false, protectedHistory);
+  const { common, layout, run, target, writeEvidence } = current;
+  const { mode, original } = closedHistory(current, true);
+  const plan = await planClosedHistory(current, mode);
+  expect(plan.selected).toEqual([LEGACY_WORKER_ID]);
+  expect(plan.excluded).toEqual([]);
+  expect(plan.replay).toMatchObject({ removedBodies: 1, stateEquivalent: true });
+  writeEvidence(plan.evidence);
+  const prepared = await run(["compaction-prepare", ...mode, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  expect(openFileJournal(target).snapshot()).toEqual(original);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+
+  write(layout, (store) => {
+    sendMessage(store, SENDER, {
+      body: "Later original",
+      id: recentId(400),
+      intent: "queue",
+      to: OWNER.role,
+    });
+  });
+  const activated = await run(activation(id, common, ...mode));
+  expect(activated.code, activated.err).toBe(EXIT_OK);
+  const selected = readFileCheckpointSource(target);
+  const originalEvent = original.events.find(({ payload }) => payload.id === LEGACY_WORKER_ID)!;
+  const { body, ...payload } = originalEvent.payload;
+  expect(body).toBe(BODY);
+  expect(selected.events[originalEvent.seq - 1]).toEqual({ ...originalEvent, payload });
+  expect(selected.events.at(-1)?.payload.body).toBe("Later original");
+  expect(selected.events.find((event) => event.payload.id === LEGACY_ID)?.payload.body).toBe(BODY);
+});
+
+it("refuses an exact legacy cohort if the recipient records a later close before activation", async () => {
+  const current = fixture(false, protectedHistory);
+  const { common, layout, run, target, writeEvidence } = current;
+  const { mode } = closedHistory(current, true);
+  writeEvidence((await planClosedHistory(current, mode)).evidence);
+  const prepared = await run(["compaction-prepare", ...mode, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  write(layout, (store) => {
+    store.append({
+      actor: OWNER,
+      key: `msg.closed:${LEGACY_WORKER_ID}`,
+      kind: "msg.closed",
+      payload: { id: LEGACY_WORKER_ID, state: "handled" },
+    });
+  });
   const before = storeState(target);
   expect(await run(activation(id, common, ...mode))).toMatchObject({
     code: EXIT_INVALID,
@@ -1050,6 +1117,7 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
       expect.objectContaining({ id: RETAINED_ID, reason: "retained-message" }),
       expect.objectContaining({ id: REFERENCED_ID, reason: "open-message-reference" }),
       expect.objectContaining({ id: LINKER_ID, reason: "open-message" }),
+      expect.objectContaining({ id: LEGACY_WORKER_ID, reason: "unknown-operational-reference" }),
       expect.objectContaining({ id: recentId(99), reason: "within-window" }),
     ]),
   );
@@ -1105,7 +1173,14 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   for (const id of [ID, OUTSIDE_ID, LEGACY_ID]) {
     expect(body(id)).toBeUndefined();
   }
-  for (const id of [OPEN_ID, RETAINED_ID, REFERENCED_ID, LINKER_ID, recentId(99)]) {
+  for (const id of [
+    OPEN_ID,
+    RETAINED_ID,
+    REFERENCED_ID,
+    LINKER_ID,
+    LEGACY_WORKER_ID,
+    recentId(99),
+  ]) {
     expect(body(id)).toBe(id === recentId(99) ? "Recent original" : BODY);
   }
 });

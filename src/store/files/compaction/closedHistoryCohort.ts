@@ -10,6 +10,7 @@ import {
 import { isAbsolute, resolve } from "node:path";
 
 import { isRecord } from "../../../core/encoding/pyjson.ts";
+import { isCanonicalUuid } from "../../../core/ids.ts";
 import { REF, sha256 } from "../../eventCodec.ts";
 import { ensure, GENESIS, ROLE, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead } from "./checkpoint.ts";
@@ -29,6 +30,7 @@ interface CohortOriginal {
   readonly closeSeq: number;
   readonly disposition: "handled" | "superseded";
   readonly bodySha256: string;
+  readonly legacyWorkerTarget?: string;
 }
 
 export interface ClosedHistoryCohort {
@@ -52,6 +54,22 @@ function integer(value: unknown, minimum = 1): value is number {
 
 function digest(value: unknown): value is string {
   return typeof value === "string" && HEX.test(value);
+}
+
+/** The exact routing link on a legacy import already terminal at its original sequence. */
+export function importedWorkerTarget(event: StoredEvent): string | undefined {
+  const { links, state } = event.payload;
+  if (event.kind !== "msg.imported" || state !== "superseded" || !Array.isArray(links)) {
+    return undefined;
+  }
+  const [link] = links;
+  return links.length === 1 &&
+    isRecord(link) &&
+    exactKeys(link, "kind,ref") &&
+    link.kind === "worker-target" &&
+    isCanonicalUuid(link.ref)
+    ? link.ref
+    : undefined;
 }
 
 function cohortBytes(path: string): Buffer {
@@ -113,16 +131,25 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const ids = new Set<string>();
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
+    const target = isRecord(entry) ? entry.legacyWorkerTarget : undefined;
+    ensure(target === undefined || isCanonicalUuid(target), INVALID);
     ensure(
       isRecord(entry) &&
-        exactKeys(entry, "bodySha256,closeSeq,disposition,id,originalSeq,owner") &&
+        (target === undefined
+          ? exactKeys(entry, "bodySha256,closeSeq,disposition,id,originalSeq,owner")
+          : exactKeys(
+              entry,
+              "bodySha256,closeSeq,disposition,id,legacyWorkerTarget,originalSeq,owner",
+            )) &&
         typeof entry.id === "string" &&
         REF.test(entry.id) &&
         typeof entry.owner === "string" &&
         ROLE.test(entry.owner) &&
         integer(entry.originalSeq) &&
         integer(entry.closeSeq) &&
-        entry.originalSeq < entry.closeSeq &&
+        (target === undefined
+          ? entry.originalSeq < entry.closeSeq
+          : entry.originalSeq === entry.closeSeq && entry.disposition === "superseded") &&
         entry.closeSeq <= head.seq &&
         (entry.disposition === "handled" || entry.disposition === "superseded") &&
         digest(entry.bodySha256) &&
@@ -141,6 +168,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       id: entry.id,
       originalSeq: entry.originalSeq,
       owner: entry.owner,
+      ...(target === undefined ? {} : { legacyWorkerTarget: target }),
     });
   }
   return {
@@ -160,7 +188,7 @@ export function verifyClosedHistoryCohort(
   cohort: ClosedHistoryCohort,
   events: readonly StoredEvent[],
   registryRevision: number,
-): ReadonlySet<string> {
+): ReadonlyMap<string, string | undefined> {
   ensure(
     integer(registryRevision) &&
       registryRevision >= cohort.registryRevision &&
@@ -196,12 +224,16 @@ export function verifyClosedHistoryCohort(
         original.payload.to === entry.owner &&
         original.payload.bodySha256 === entry.bodySha256 &&
         (body === undefined || (typeof body === "string" && sha256(body) === entry.bodySha256)) &&
-        close?.kind === "msg.closed" &&
-        close.payload.id === entry.id &&
-        close.actor.role === entry.owner &&
-        close.payload.state === entry.disposition,
+        (entry.legacyWorkerTarget === undefined
+          ? close?.kind === "msg.closed" &&
+            close.payload.id === entry.id &&
+            close.actor.role === entry.owner &&
+            close.payload.state === entry.disposition
+          : close === original &&
+            entry.disposition === "superseded" &&
+            importedWorkerTarget(original) === entry.legacyWorkerTarget),
       ENTRY_MISMATCH,
     );
   }
-  return new Set(originals.keys());
+  return new Map(cohort.originals.map(({ id, legacyWorkerTarget }) => [id, legacyWorkerTarget]));
 }
