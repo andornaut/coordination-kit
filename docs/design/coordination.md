@@ -63,3 +63,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0090 | Classify message links and closes in the prune planner         | [ck-0090.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0090.md) |
 | ck-0091 | Activate a prune while writers keep writing                    | [ck-0091.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0091.md) |
 | ck-0092 | Prune closed history on a standing policy approval             | [ck-0092.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0092.md) |
+| ck-0093 | Prune approved superseded imports with legacy worker targets   | [ck-0093.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0093.md) |
