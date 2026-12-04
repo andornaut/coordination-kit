@@ -4,6 +4,9 @@ import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts
 
 const WINDOW = 100;
 
+/** Link kinds that name another message original and carry protection to it. */
+export const MESSAGE_LINK_KINDS: ReadonlySet<unknown> = new Set(["message", "msg", "reply"]);
+
 interface Head {
   readonly seq: number;
   readonly hash: string;
@@ -77,7 +80,7 @@ interface CompactionPlan {
 
 interface Message {
   readonly original: StoredEvent;
-  close?: StoredEvent;
+  close: StoredEvent | undefined;
   retained: boolean;
   invalidClose: boolean;
 }
@@ -134,7 +137,8 @@ interface DeliveryAttempt {
   consumed?: boolean;
 }
 
-function unresolvedDelivery(events: readonly StoredEvent[]): ReadonlySet<string> {
+/** Map each message in an unresolved delivery attempt to that attempt's latest sequence. */
+function unresolvedDelivery(events: readonly StoredEvent[]): ReadonlyMap<string, number> {
   const wakes = new Map<string, DeliveryAttempt>();
   const reminders = new Map<string, DeliveryAttempt>();
   const coalesced: StoredEvent[] = [];
@@ -181,13 +185,13 @@ function unresolvedDelivery(events: readonly StoredEvent[]): ReadonlySet<string>
       }
     }
   }
-  const referenced = new Set<string>();
-  const addIds = (values: Json | undefined, idsOfRecords = false) => {
+  const referenced = new Map<string, number>();
+  const addIds = (seq: number, values: Json | undefined, idsOfRecords = false) => {
     if (Array.isArray(values)) {
       for (const value of values) {
         const id: unknown = idsOfRecords && isRecord(value) ? value.id : value;
         if (typeof id === "string") {
-          referenced.add(id);
+          referenced.set(id, Math.max(seq, referenced.get(id) ?? 0));
         }
       }
     }
@@ -200,33 +204,49 @@ function unresolvedDelivery(events: readonly StoredEvent[]): ReadonlySet<string>
       !(claim.outcome === "accepted" && claim.event.payload.harness === "claude"));
   for (const claim of wakes.values()) {
     if (wakeUnresolved(claim)) {
-      addIds(claim.event.payload.messages);
+      addIds(claim.event.seq, claim.event.payload.messages);
     }
   }
-  for (const { payload } of coalesced) {
-    if (wakeUnresolved(wakes.get(text(payload.wake)!))) {
-      addIds(payload.messages);
+  for (const { payload, seq } of coalesced) {
+    const claim = wakes.get(text(payload.wake)!);
+    if (wakeUnresolved(claim)) {
+      addIds(Math.max(seq, claim?.event.seq ?? 0), payload.messages);
     }
   }
   for (const { consumed, event, outcome } of reminders.values()) {
     if (!consumed && outcome !== "refused") {
-      addIds(event.payload.originals, true);
+      addIds(event.seq, event.payload.originals, true);
     }
   }
   return referenced;
 }
 
+/**
+ * An unconfirmed import and each unresolved wake or reminder are delivery attempts. The
+ * recipient's valid close after the latest attempt resolves them.
+ */
+function deliveryUnresolved(
+  unresolved: ReadonlyMap<string, number>,
+  id: string,
+  { close, invalidClose, original }: Message,
+): boolean {
+  const attempt = Math.max(
+    unresolved.get(id) ?? 0,
+    original.payload.unconfirmed === true ? original.seq : 0,
+  );
+  return attempt > 0 && (close === undefined || invalidClose || close.seq <= attempt);
+}
+
 function openReferences(
   messages: ReadonlyMap<string, Message>,
-  unresolved: ReadonlySet<string>,
+  unresolved: ReadonlyMap<string, number>,
 ): ReadonlySet<string> {
   const pending = [...messages]
     .filter(
-      ([id, { close, invalidClose, original }]) =>
-        close === undefined ||
-        invalidClose ||
-        unresolved.has(id) ||
-        original.payload.unconfirmed === true,
+      ([id, message]) =>
+        message.close === undefined ||
+        message.invalidClose ||
+        deliveryUnresolved(unresolved, id, message),
     )
     .map(([id]) => id);
   const referenced = new Set<string>();
@@ -238,7 +258,7 @@ function openReferences(
     for (const link of links) {
       if (
         isRecord(link) &&
-        link.kind === "message" &&
+        MESSAGE_LINK_KINDS.has(link.kind) &&
         typeof link.ref === "string" &&
         !referenced.has(link.ref)
       ) {
@@ -277,7 +297,9 @@ export function planFileCompaction(
       if (messages.has(id)) {
         throw new StoreError("compaction-duplicate-original");
       }
+      // A terminal import closes at its own sequence until the recipient retains or closes it.
       messages.set(id, {
+        close: kind === "msg.imported" && terminal(payload.state) ? event : undefined,
         invalidClose: false,
         original: event,
         retained: payload.state === "retained",
@@ -288,13 +310,20 @@ export function planFileCompaction(
     if (found === undefined) {
       continue;
     }
+    const importedClose = found.close === found.original;
     if (kind === "msg.retained") {
       found.retained = true;
-      if (found.close !== undefined) {
+      if (importedClose) {
+        found.close = undefined;
+      } else if (found.close !== undefined) {
         found.invalidClose = true;
       }
     } else if (kind === "msg.closed") {
-      if (actor.role !== found.original.payload.to || !terminal(payload.state) || found.close) {
+      if (
+        actor.role !== found.original.payload.to ||
+        !terminal(payload.state) ||
+        (found.close !== undefined && !importedClose)
+      ) {
         found.invalidClose = true;
       } else {
         found.close = event;
@@ -384,9 +413,9 @@ export function planFileCompaction(
       reason = "already-compacted";
     } else if (!ownershipKnown) {
       reason = "ownership-unverified";
-    } else if (invalidClose || (close === undefined && terminal(original.payload.state))) {
+    } else if (invalidClose) {
       reason = "close-sequence-unavailable";
-    } else if (original.payload.unconfirmed === true || unresolved.has(id)) {
+    } else if (deliveryUnresolved(unresolved, id, message)) {
       reason = "delivery-unresolved";
     } else if (close === undefined) {
       reason = retained ? "retained-message" : "open-message";

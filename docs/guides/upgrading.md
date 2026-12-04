@@ -1,5 +1,23 @@
 # Upgrading
 
+## Coordination Kit 9.3
+
+The compaction planners protect fewer closed message bodies. Formats, refusal codes and command
+output are unchanged, and existing stores replay unchanged.
+
+- A closed-history candidate's links are classified by kind. `msg` and `reply` links carry
+  protection like `message` links. `artifact`, `commit`, `event`, `event-kind`, `evidence`,
+  `policy`, `release`, `review` and `unblock-recipient` links are inert. Every link is checked, so
+  an inert link no longer hides an open `work` or `question` reference.
+- An imported original that is already handled or superseded closes at its import sequence
+  instead of reporting `close-sequence-unavailable`.
+- The recipient's valid close after the latest delivery attempt resolves `delivery-unresolved`,
+  including an accepted Codex wake without a consumed notice and a coalesced wake.
+
+A one-time closed-history cohort still lists only originals with a `msg.closed` receipt. See
+[compaction planning](../reference/store.md#compaction-planning) and
+[one-time closed-history compaction](../reference/store.md#one-time-closed-history-compaction).
+
 ## Coordination Kit 9.2
 
 `question answer` no longer needs a work ID. Without one from `--work`, the question or an earlier

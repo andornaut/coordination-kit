@@ -77,8 +77,13 @@ other event kinds protected, including runner outcomes, wake and reminder eviden
 questions, decisions, approvals, holds and handoffs.
 
 Only handled or superseded originals outside the window enter the replacement check.
-Open or retained originals, unknown ownership or close order, unresolved delivery and
-dependencies of open or unresolved messages stay protected. Aged originals require evidence that their
+A recipient's terminal close sets the close sequence. An imported original that is already
+handled or superseded closes at its import sequence until the recipient retains or closes it
+again. Open or retained originals, unknown ownership or close order, unresolved delivery and
+dependencies of open or unresolved messages stay protected. A delivery attempt is an unconfirmed
+import or a wake or reminder that no consumption, release or final outcome resolved. It stays
+unresolved until the recipient's valid close follows the latest attempt that includes the message.
+Dependencies follow `message`, `msg` and `reply` links. Aged originals require evidence that their
 owner verified a durable replacement and reconciled live references. Aged routine events
 require a verified checkpoint covering state, evidence, runner identity, cursors and keys.
 Both proofs bind to the exact journal head and registry revision. Without proof the plan
@@ -205,6 +210,18 @@ for unresolved delivery, operational references, active work, questions, decisio
 transitive references. Protections are evaluated over the full restored history. Selection and
 exclusion lists include only the exact IDs from the audited cohort file. Routine event compaction
 stays in the ordinary procedure.
+
+The planner checks every link of a candidate. Reduction keeps the links and removes only the body,
+so a link to an immutable or external object never leaves the body as its only copy.
+
+- `message`, `msg` and `reply` links must name a known original, and protection of the linking
+  message extends to the target.
+- `artifact`, `commit`, `event`, `event-kind`, `evidence`, `policy`, `release`, `review` and
+  `unblock-recipient` links are inert.
+- A `work` or `question` link refuses the candidate unless its item is verifiably closed. A
+  `handoff` link always refuses it.
+- Any other kind, or a malformed link, refuses it as `unknown-operational-reference`. An open
+  `work` or `question` reference takes precedence in the reported reason.
 
 The cohort file is schema 1 with state `requested-cohort-not-activation-evidence`. It records the
 audit's `head`, `registryRevision`, `window`, `count` and `originals`. Each original records

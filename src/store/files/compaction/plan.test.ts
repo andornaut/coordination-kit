@@ -103,27 +103,22 @@ describe("file compaction plan", () => {
     send("ambiguous-wake", FIRST, {
       links: [{ kind: "message", ref: "referenced-by-ambiguity" }],
     });
+    close("ambiguous-wake", FIRST);
     append("wake.claimed", "system", { messages: ["ambiguous-wake"], role: FIRST, wake: "wake" });
     append("wake.completed", "system", { outcome: "ambiguous", role: FIRST, wake: "wake" });
-    close("ambiguous-wake", FIRST);
     send("pending-reminder", FIRST);
+    close("pending-reminder", FIRST);
     append("reminder.claimed", "game-coordinator", {
       id: "reminder",
       originals: [{ id: "pending-reminder" }],
       role: FIRST,
     });
-    close("pending-reminder", FIRST);
     countCloses(100, FIRST);
     send("retained", SECOND, { links: [{ kind: "message", ref: "referenced" }] });
     append("msg.retained", SECOND, { id: "retained", reason: "Wait for a decision" });
     send("unknown-role", "unknown");
-    append("msg.imported", "system", {
-      body: "old",
-      from: SENDER,
-      id: "legacy",
-      state: "handled",
-      to: FIRST,
-    });
+    send("foreign-close", FIRST);
+    close("foreign-close", SECOND);
 
     const plan = planFileCompaction(events, {
       ...SCOPE,
@@ -131,7 +126,7 @@ describe("file compaction plan", () => {
         "ambiguous-wake",
         "pending-reminder",
         "referenced",
-        "legacy",
+        "foreign-close",
       ]),
     });
     const {
@@ -231,6 +226,7 @@ describe("file compaction plan", () => {
       });
       close("complete", FIRST);
       send("queued-notice", FIRST);
+      close("queued-notice", FIRST);
       const claimSeq = append("wake.claimed", "system", {
         conversation: "thread",
         harness: "codex",
@@ -239,7 +235,6 @@ describe("file compaction plan", () => {
         wake: "notice",
       });
       append("wake.completed", "system", { outcome: "accepted", role: FIRST, wake: "notice" });
-      close("queued-notice", FIRST);
       countCloses(100, FIRST);
       const plan = () =>
         planFileCompaction(events, {
@@ -259,4 +254,73 @@ describe("file compaction plan", () => {
       expect(plan().eligible.count).toBe(1);
     },
   );
+
+  it("resolves terminal imports and delivery attempts before the recipient's close", () => {
+    const { append, close, countCloses, events, send } = journal();
+    const imported = (id: string, extra: JsonObject) =>
+      append("msg.imported", "system", {
+        body: id,
+        from: SENDER,
+        id,
+        legacy: { source: "sample" },
+        to: FIRST,
+        ...extra,
+      });
+    imported("imported-handled", { state: "handled" });
+    imported("imported-superseded", { state: "superseded" });
+    imported("unconfirmed-delivered", { state: "delivered", unconfirmed: true });
+    close("unconfirmed-delivered", FIRST);
+    imported("unconfirmed-handled", { state: "handled", unconfirmed: true });
+    imported("imported-retained", { state: "handled" });
+    append("msg.retained", FIRST, { id: "imported-retained", reason: "Wait for a decision" });
+    send("accepted-wake", FIRST);
+    append("wake.claimed", "system", {
+      conversation: "thread",
+      harness: "codex",
+      messages: ["accepted-wake"],
+      role: FIRST,
+      wake: "accepted",
+    });
+    send("coalesced-wake", FIRST);
+    append("wake.coalesced", "system", { messages: ["coalesced-wake"], wake: "accepted" });
+    append("wake.completed", "system", { outcome: "accepted", role: FIRST, wake: "accepted" });
+    send("coalesced-unclaimed", FIRST);
+    append("wake.coalesced", "system", { messages: ["coalesced-unclaimed"], wake: "missing" });
+    close("accepted-wake", FIRST);
+    close("coalesced-wake", FIRST);
+    close("coalesced-unclaimed", FIRST);
+    send("woken-after-close", FIRST);
+    close("woken-after-close", FIRST);
+    append("wake.claimed", "system", {
+      messages: ["woken-after-close"],
+      role: FIRST,
+      wake: "late",
+    });
+    for (const id of ["replied", "messaged"]) {
+      send(id, FIRST);
+      close(id, FIRST);
+    }
+    send("open-reply", SECOND, {
+      links: [
+        { kind: "msg", ref: "messaged" },
+        { kind: "reply", ref: "replied" },
+      ],
+    });
+    countCloses(100, FIRST);
+    const ids = events.flatMap(({ payload }) =>
+      typeof payload.id === "string" && !payload.id.startsWith(FIRST) ? [payload.id] : [],
+    );
+    const plan = planFileCompaction(events, { ...SCOPE, verifiedEvidence: proof(events, ids) });
+    const first = plan.streams.find((stream) => stream.source === FIRST)!;
+    expect(first.eligible.count).toBe(6);
+    expect(first.protected).toMatchObject([
+      { count: 2, reason: "delivery-unresolved" },
+      { count: 2, reason: "open-message-reference" },
+      { count: 1, reason: "retained-message" },
+      { count: 100, reason: "within-window" },
+    ]);
+    expect(plan.streams.find((stream) => stream.source === SECOND)?.protected).toMatchObject([
+      { count: 1, reason: "open-message" },
+    ]);
+  });
 });

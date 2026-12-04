@@ -6,7 +6,7 @@ import {
   verifyCheckpointInput,
 } from "./checkpoint.ts";
 import type { FileCheckpointSource } from "./generation.ts";
-import { type CompactionScope, planFileCompaction } from "./plan.ts";
+import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./plan.ts";
 
 type ScopeState = "open" | "closed" | "unknown";
 interface Original {
@@ -31,6 +31,18 @@ export interface ClosedHistoryQualification {
 const OPERATIONAL_EVENT =
   /^(?:work|question|hold|decision|handoff|request|recovery|restore|migration|project|project-task|task|store)\./;
 const MESSAGE_PREFIX = /^(?:(?:message|messages|msg):)+/i;
+/** Reduction keeps links, so a link to an immutable or external object keeps its only copy. */
+const INERT_LINK_KINDS: ReadonlySet<unknown> = new Set([
+  "artifact",
+  "commit",
+  "event",
+  "event-kind",
+  "evidence",
+  "policy",
+  "release",
+  "review",
+  "unblock-recipient",
+]);
 
 function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : null;
@@ -157,30 +169,32 @@ function retainCanonicalReferences(
   }
 }
 
+/** Check every link and report an open work or question reference before an unknown one. */
 function linkRefusal(
   original: Original,
   originals: ReadonlyMap<string, Original>,
   states: ReturnType<typeof operationalStates>,
 ): string | null {
+  let refusal: string | null = null;
   for (const link of original.links) {
     if (!isRecord(link) || typeof link.ref !== "string") {
-      return "unknown-operational-reference";
-    }
-    if (link.kind === "message" && originals.has(link.ref)) {
+      refusal = "unknown-operational-reference";
       continue;
     }
-    if (link.kind === "work" || link.kind === "question") {
-      const state = states[link.kind](link.ref);
-      if (state === "closed") {
-        continue;
-      }
-      if (state === "open") {
-        return `open-${link.kind}-reference`;
-      }
+    const { kind, ref } = link;
+    if ((MESSAGE_LINK_KINDS.has(kind) && originals.has(ref)) || INERT_LINK_KINDS.has(kind)) {
+      continue;
     }
-    return "unknown-operational-reference";
+    // A handoff has no closed state here, so it stays an unknown reference.
+    const state = kind === "work" || kind === "question" ? states[kind](ref) : "unknown";
+    if (state === "open") {
+      return `open-${kind as string}-reference`;
+    }
+    if (state === "unknown") {
+      refusal = "unknown-operational-reference";
+    }
   }
-  return null;
+  return refusal;
 }
 
 function messageLinks(
@@ -189,7 +203,9 @@ function messageLinks(
   close?: StoredEvent,
 ): readonly unknown[] {
   const links: unknown[] = Array.isArray(event.payload.links) ? [...event.payload.links] : [];
-  for (const payload of close === undefined ? [event.payload] : [event.payload, close.payload]) {
+  const payloads =
+    close === undefined || close === event ? [event.payload] : [event.payload, close.payload];
+  for (const payload of payloads) {
     if (payload.work != null) {
       links.push({ kind: "work", ref: payload.work });
     }
@@ -215,7 +231,7 @@ function retainLinkedMessages(originals: ReadonlyMap<string, Original>, all: rea
   while (pending.length > 0) {
     const { links } = pending.pop()!;
     for (const link of links) {
-      if (isRecord(link) && link.kind === "message" && typeof link.ref === "string") {
+      if (isRecord(link) && MESSAGE_LINK_KINDS.has(link.kind) && typeof link.ref === "string") {
         const target = originals.get(link.ref);
         if (target !== undefined && target.reason === null) {
           target.reason = "protected-message-reference";

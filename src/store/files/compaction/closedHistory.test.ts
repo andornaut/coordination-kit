@@ -7,6 +7,7 @@ import { qualifyClosedHistory } from "./closedHistory.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-000000000001", role: "sample-kit" };
 const RECIPIENT = { nativeId: "00000000-0000-4000-8000-000000000002", role: "sample-app/tech" };
+const IMPORTER = { nativeId: null, role: "system" };
 const SCOPE = {
   registeredGames: new Set(["sample-app"]),
   registeredRoles: new Set([SENDER.role, RECIPIENT.role]),
@@ -165,6 +166,138 @@ describe("one-time closed message history", () => {
       { id: "close-work", reason: "open-work-reference", seq: closeWork.seq },
       { id: "close-replacement", reason: "protected-message-reference", seq: replacement.seq },
     ]);
+  });
+
+  it("classifies every link kind and propagates protection along message edges", () => {
+    const { append, closed, source, window } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const inert = [
+      "artifact",
+      "commit",
+      "event",
+      "event-kind",
+      "evidence",
+      "policy",
+      "release",
+      "review",
+      "unblock-recipient",
+    ].map((kind) => closed(`inert-${kind}`, [{ kind, ref: "sample-ref" }]));
+    closed("reply-target");
+    closed("msg-target");
+    closed("message-edges", [
+      { kind: "msg", ref: "msg-target" },
+      { kind: "reply", ref: "reply-target" },
+    ]);
+    closed("closed-work", [
+      { kind: "evidence", ref: "sample-ref" },
+      { kind: "work", ref: "sample-kit:sk-0002" },
+    ]);
+    const refused = {
+      "dangling-reply": [{ kind: "reply", ref: "missing-original" }],
+      "inert-then-handoff": [
+        { kind: "commit", ref: "sample-ref" },
+        { kind: "handoff", ref: "sample-handoff" },
+      ],
+      "inert-then-question": [
+        { kind: "artifact", ref: "sample-ref" },
+        { kind: "question", ref: "q-pending" },
+      ],
+      "inert-then-work": [
+        { kind: "commit", ref: "sample-ref" },
+        { kind: "work", ref: "sample-kit:sk-0001" },
+      ],
+      "unknown-kind": [{ kind: "sample-kind", ref: "sample-ref" }],
+      "unknown-then-work": [
+        { kind: "sample-kind", ref: "sample-ref" },
+        { kind: "work", ref: "sample-kit:sk-0001" },
+      ],
+    };
+    for (const [id, links] of Object.entries(refused)) {
+      closed(id, links);
+    }
+    closed("leaf-msg");
+    closed("leaf-reply");
+    closed("protected-root", [
+      { kind: "msg", ref: "leaf-msg" },
+      { kind: "reply", ref: "leaf-reply" },
+    ]);
+    append("work.started", SENDER, { id: "sk-0001", owner: SENDER.role, repository: "sample-kit" });
+    append("work.finished", SENDER, {
+      id: "sk-0002",
+      owner: SENDER.role,
+      repository: "sample-kit",
+    });
+    append("question.opened", SENDER, { id: "q-pending", role: SENDER.role });
+    append("recovery.reconciled", SENDER, { receipts: ["protected-root"] });
+    window();
+    const result = qualifyClosedHistory(source(), SCOPE, anchor);
+    expect(result.selected).toEqual([
+      ...inert.map(({ payload }) => String(payload.id)),
+      "reply-target",
+      "msg-target",
+      "message-edges",
+      "closed-work",
+    ]);
+    const reasons = Object.fromEntries(
+      result.excluded
+        .filter(({ reason }) => reason !== "within-window")
+        .map(({ id, reason }) => [id, reason]),
+    );
+    expect(reasons).toEqual({
+      "dangling-reply": "unknown-operational-reference",
+      "inert-then-handoff": "unknown-operational-reference",
+      "inert-then-question": "open-question-reference",
+      "inert-then-work": "open-work-reference",
+      "leaf-msg": "protected-message-reference",
+      "leaf-reply": "protected-message-reference",
+      "protected-root": "canonical-message-reference",
+      "unknown-kind": "unknown-operational-reference",
+      "unknown-then-work": "open-work-reference",
+    });
+  });
+
+  it("selects closed legacy imports and closes after their delivery attempts", () => {
+    const { append, close, closed, send, source, window } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    append("msg.imported", IMPORTER, {
+      body: BODY,
+      bodySha256: sha256(BODY),
+      createdAt: AT,
+      from: SENDER.role,
+      id: "legacy-handled",
+      intent: "queue",
+      legacy: { source: "sample" },
+      links: [],
+      state: "handled",
+      to: RECIPIENT.role,
+    });
+    send("unconsumed-wake");
+    append("wake.claimed", RECIPIENT, {
+      conversation: "00000000-0000-4000-8000-000000000003",
+      harness: "codex",
+      messages: ["unconsumed-wake"],
+      role: RECIPIENT.role,
+      wake: "wake-accepted",
+    });
+    send("coalesced-wake");
+    append("wake.coalesced", RECIPIENT, { messages: ["coalesced-wake"], wake: "wake-accepted" });
+    append("wake.completed", RECIPIENT, {
+      outcome: "accepted",
+      role: RECIPIENT.role,
+      wake: "wake-accepted",
+    });
+    close("unconsumed-wake");
+    close("coalesced-wake");
+    const late = closed("woken-after-close");
+    append("wake.coalesced", RECIPIENT, { messages: ["woken-after-close"], wake: "wake-accepted" });
+    window();
+    const result = qualifyClosedHistory(source(), SCOPE, anchor);
+    expect(result.selected).toEqual(["legacy-handled", "unconsumed-wake", "coalesced-wake"]);
+    expect(result.excluded).toContainEqual({
+      id: "woken-after-close",
+      reason: "delivery-unresolved",
+      seq: late.seq,
+    });
   });
 
   it("fails closed when the restored source or its anchor differs", () => {
