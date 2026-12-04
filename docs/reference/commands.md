@@ -215,6 +215,27 @@ activation the full live history. Prepare and activate use the same exact existi
 reference. Activation also requires approval for the exact prepared receipt.
 See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
+### Standing closed-history policy
+
+- `store compaction-policy-set --id POLICY_ID --scope all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
+  records a policy, or amends an active one as its next revision, and prints
+  `{schema, duplicate, policy}`. `--window` is at least 100.
+- `store compaction-policy-revoke --id POLICY_ID --approval USER_APPROVAL_REF` revokes it
+  permanently.
+- `store compaction-policy-list` prints `{schema, policies}` and takes no caller.
+- `store compaction-plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
+  policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 1
+  with `kind: "closed-history-policy"`.
+- `store compaction-prepare --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+  writes a schema 2 receipt that adds `policy` and `cohort`.
+- `store compaction-activate --policy POLICY_ID --id RECEIPT_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+  takes no `--approval`. Its output's `approval` is the policy's approval reference.
+
+Set and revoke require the active workspace `store:maintain` binding. Plan, prepare and activate
+refuse with `compaction-policy-missing`, `compaction-policy-revoked` or `compaction-policy-changed`
+unless the revision active at the restore head is still active in the live journal.
+See the [standing policy runbook](store.md#standing-closed-history-policy).
+
 ## Command semantics
 
 - In a standalone project with [GitHub Issues task storage](../guides/standalone.md#use-github-issues-for-active-tasks),

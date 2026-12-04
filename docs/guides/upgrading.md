@@ -1,5 +1,29 @@
 # Upgrading
 
+## Coordination Kit 10.1
+
+Closed-history compaction can run under a standing policy that the user approves once, with no
+cohort file or per-run activation approval. The one-time cohort mode, ordinary compaction and
+existing formats are unchanged, and existing stores replay unchanged.
+
+- New events `compaction.policy-set` (`approval`, `id`, `issuer`, `minAgeDays`, `revision`,
+  `scope` and `window`) and `compaction.policy-revoked` (`approval`, `id` and `issuer`), written
+  only by the workspace `store:maintain` binding. Their records are under
+  `coordinator/compaction-policies/<id>/`. Earlier versions store and chain them without
+  projecting them.
+- New commands `store compaction-policy-set`, `store compaction-policy-revoke` and
+  `store compaction-policy-list`.
+- `store compaction-plan`, `store compaction-prepare` and `store compaction-activate` accept
+  `--policy POLICY_ID` in place of `--closed-history`, `--cohort` and `--cohort-sha256`;
+  activation then takes no `--approval`.
+- Policy output additions: the plan adds `policy` and `cohort: {count, sha256}`, its recipe is
+  `kind: "closed-history-policy"` schema 1, the schema 2 receipt adds `policy` and `cohort`, and
+  activation reports the policy's approval as `approval`. New refusals are
+  `compaction-policy-missing`, `compaction-policy-revoked` and `compaction-policy-changed`.
+- The closed-history `replay.projections` summary adds the `compaction_policies` projection.
+
+See the [standing policy runbook](../reference/store.md#standing-closed-history-policy).
+
 ## Coordination Kit 10.0
 
 Filesystem compaction activates while writers keep writing. The user approves an exact selection

@@ -471,6 +471,11 @@ function eventRecords(
       return recordedPolicyIssuer(event) !== null
         ? [coordinatorRecord(event, `holds/${pathId}`)]
         : [quarantine(event, "policy-issuer-unverified")];
+    case "compaction.policy-set":
+    case "compaction.policy-revoked":
+      return recordedPolicyIssuer(event) !== null
+        ? [coordinatorRecord(event, `compaction-policies/${pathId}`)]
+        : [quarantine(event, "policy-issuer-unverified")];
     case "reminder.claimed":
     case "reminder.settled":
       return event.actor.role === COORDINATOR

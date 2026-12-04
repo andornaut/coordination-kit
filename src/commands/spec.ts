@@ -25,6 +25,9 @@ import { STATUS_SPEC } from "./status.ts";
 import {
   COMPACTION_ACTIVATE_OPTIONS,
   COMPACTION_CANCEL_OPTIONS,
+  COMPACTION_POLICY_LIST_OPTIONS,
+  COMPACTION_POLICY_REVOKE_OPTIONS,
+  COMPACTION_POLICY_SET_OPTIONS,
   COMPACTION_PREPARE_OPTIONS,
   COMPACTION_RESERVATION_OPTIONS,
 } from "./store/compaction.ts";
@@ -379,7 +382,7 @@ export const SPECS = {
     summary: "verify the event hash chain and recreate every projection from the events",
   },
   "store compaction-plan": {
-    forms: [[], ["closed-history", "cohort", "cohort-sha256", "restore"]],
+    forms: [[], ["closed-history", "cohort", "cohort-sha256", "restore"], ["policy", "restore"]],
     group: "store",
     options: STORE_COMPACTION_PLAN_OPTIONS,
     summary:
@@ -388,8 +391,35 @@ export const SPECS = {
       "closed-history": "APPROVAL_REF",
       cohort: "ABSOLUTE_FILE",
       "cohort-sha256": "SHA256",
+      policy: "POLICY_ID",
       restore: "ABSOLUTE_DIR",
     },
+  },
+  "store compaction-policy-set": {
+    forms: [["id", "scope", "window", "min-age-days", "approval", "native-id?"]],
+    group: "store",
+    options: COMPACTION_POLICY_SET_OPTIONS,
+    summary: "record or amend a standing closed-history policy with the user's approval",
+    values: {
+      approval: "USER_APPROVAL_REF",
+      id: "POLICY_ID",
+      "min-age-days": "DAYS",
+      scope: "all|role:ROLE|app:APP",
+      window: "COUNT",
+    },
+  },
+  "store compaction-policy-revoke": {
+    forms: [["id", "approval", "native-id?"]],
+    group: "store",
+    options: COMPACTION_POLICY_REVOKE_OPTIONS,
+    summary: "revoke a standing closed-history policy; later runs refuse",
+    values: { approval: "USER_APPROVAL_REF", id: "POLICY_ID" },
+  },
+  "store compaction-policy-list": {
+    forms: [[]],
+    group: "store",
+    options: COMPACTION_POLICY_LIST_OPTIONS,
+    summary: "list standing closed-history policies by ID",
   },
   "store compaction-reserve": {
     forms: [["id", "head-seq", "head-hash", "registry-revision", "native-id?"]],
@@ -420,6 +450,7 @@ export const SPECS = {
     forms: [
       ["restore", "evidence", "receipt", "native-id?"],
       ["closed-history", "cohort", "cohort-sha256", "restore", "evidence", "receipt", "native-id?"],
+      ["policy", "restore", "evidence", "receipt", "native-id?"],
     ],
     group: "store",
     options: COMPACTION_PREPARE_OPTIONS,
@@ -429,6 +460,7 @@ export const SPECS = {
       cohort: "ABSOLUTE_FILE",
       "cohort-sha256": "SHA256",
       evidence: "ABSOLUTE_FILE",
+      policy: "POLICY_ID",
       receipt: "ABSOLUTE_FILE",
       restore: "ABSOLUTE_DIR",
     },
@@ -447,6 +479,7 @@ export const SPECS = {
         "approval",
         "native-id?",
       ],
+      ["policy", "id", "restore", "evidence", "receipt", "native-id?"],
     ],
     group: "store",
     options: COMPACTION_ACTIVATE_OPTIONS,
@@ -458,6 +491,7 @@ export const SPECS = {
       "cohort-sha256": "SHA256",
       evidence: "ABSOLUTE_FILE",
       id: "RECEIPT_ID",
+      policy: "POLICY_ID",
       receipt: "ABSOLUTE_FILE",
       restore: "ABSOLUTE_DIR",
     },

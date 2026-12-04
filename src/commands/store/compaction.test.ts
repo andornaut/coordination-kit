@@ -36,7 +36,12 @@ import {
   reserveFileJournalHead,
   retiredFileJournalSnapshot,
 } from "../../store/files/journal.ts";
-import { closeMessage, messageStatus, sendMessage } from "../../store/messages/messages.ts";
+import {
+  closeMessage,
+  messageStatus,
+  retainMessage,
+  sendMessage,
+} from "../../store/messages/messages.ts";
 import { recordSession } from "../../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
 
@@ -55,7 +60,7 @@ function recentId(index: number): string {
   return `00000000-0000-4000-8001-${String(index).padStart(12, "0")}`;
 }
 
-function fixture(hasReplacement = true) {
+function fixture(hasReplacement = true, early?: (store: Store) => void) {
   const { base, layout, root } = storeFixture();
   execFileSync("git", ["-C", root, "init", "-q", "--initial-branch=main"]);
   writeFileSync(join(root, ".gitignore"), "/var/\n");
@@ -76,6 +81,7 @@ function fixture(hasReplacement = true) {
     sendMessage(store, SENDER, { body: BODY, id: OUTSIDE_ID, intent: "queue", to: OWNER.role });
     closeMessage(store, OWNER, OUTSIDE_ID, { evidence: [] });
   }
+  early?.(store);
   store.transaction(() => {
     for (let index = 0; index < 100; index++) {
       start(`recent-${index}`);
@@ -221,6 +227,92 @@ async function planClosedHistory(current: Fixture, mode: readonly string[]) {
     cohortSha256: string;
     evidence: { baseHead: unknown; cohortSha256: string; schema: number; selected: string[] };
     excluded: unknown[];
+    replay: unknown;
+    selected: string[];
+  };
+}
+
+const LEGACY_ID = "00000000-0000-4000-8002-000000000001";
+const OPEN_ID = "00000000-0000-4000-8002-000000000002";
+const RETAINED_ID = "00000000-0000-4000-8002-000000000003";
+const REFERENCED_ID = "00000000-0000-4000-8002-000000000004";
+const LINKER_ID = "00000000-0000-4000-8002-000000000005";
+const POLICY = ["--policy", "standing-history"];
+const POLICY_TERMS = [
+  "--id",
+  "standing-history",
+  "--scope",
+  `role:${OWNER.role}`,
+  "--window",
+  "100",
+  "--min-age-days",
+  "0",
+];
+
+/** Aged originals a policy must protect, and a closed legacy import with no `msg.closed`. */
+function protectedHistory(store: Store): void {
+  store.append({
+    actor: { nativeId: null, role: null },
+    key: `msg.imported:${LEGACY_ID}`,
+    kind: "msg.imported",
+    payload: {
+      body: BODY,
+      bodySha256: sha256(BODY),
+      closedAt: TEST_CLOCK().toISOString(),
+      createdAt: TEST_CLOCK().toISOString(),
+      deliveredAt: TEST_CLOCK().toISOString(),
+      evidence: [],
+      from: SENDER.role,
+      id: LEGACY_ID,
+      intent: "queue",
+      legacy: { source: "fixture" },
+      links: [],
+      retention: null,
+      state: "handled",
+      supersededBy: null,
+      to: OWNER.role,
+      unconfirmed: false,
+      work: null,
+    },
+  });
+  const send = (id: string, links: { kind: string; ref: string }[] = []) =>
+    sendMessage(store, SENDER, { body: BODY, id, intent: "queue", links, to: OWNER.role });
+  send(OPEN_ID);
+  send(RETAINED_ID);
+  retainMessage(store, OWNER, RETAINED_ID, {
+    nextBoundary: "next review",
+    owner: OWNER.role,
+    reason: "still needed",
+  });
+  send(REFERENCED_ID);
+  closeMessage(store, OWNER, REFERENCED_ID, { evidence: [] });
+  send(LINKER_ID, [{ kind: "message", ref: REFERENCED_ID }]);
+}
+
+/** Record a standing policy, then take the independent restore a run uses. */
+async function policyRestore(current: Fixture) {
+  const { base, run, target } = current;
+  const set = await run([
+    "compaction-policy-set",
+    ...POLICY_TERMS,
+    "--approval",
+    "user-standing-decision",
+  ]);
+  expect(set.code, set.err).toBe(EXIT_OK);
+  const restore = join(base, "policy-restore");
+  cpSync(target, restore, { recursive: true });
+  const common = current.common.map((value) => (value === current.restore ? restore : value));
+  return { common, restore };
+}
+
+async function planPolicy(current: Fixture, restore: string) {
+  const preview = await current.run(["compaction-plan", ...POLICY, "--restore", restore]);
+  expect(preview.code, preview.err).toBe(EXIT_OK);
+  return JSON.parse(preview.out) as {
+    cohort: { count: number; sha256: string };
+    evidence: Record<string, unknown>;
+    excluded: { id: string; reason: string }[];
+    policy: Record<string, unknown>;
     replay: unknown;
     selected: string[];
   };
@@ -881,3 +973,188 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
     }
   }
 }, 30_000);
+
+it("records a standing policy only with the workspace maintenance binding", async () => {
+  const { run } = fixture();
+  const approval = ["--approval", "user-standing-decision"];
+  expect(await run(["compaction-policy-set", ...POLICY_TERMS, ...approval], TECH)).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: not-coordinator\n",
+  });
+  const narrow = POLICY_TERMS.map((value) => (value === "100" ? "99" : value));
+  expect(await run(["compaction-policy-set", ...narrow, ...approval])).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-policy-window-invalid\n",
+  });
+  const unregistered = POLICY_TERMS.map((value) =>
+    value === `role:${OWNER.role}` ? "role:unregistered-role" : value,
+  );
+  expect(await run(["compaction-policy-set", ...unregistered, ...approval])).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-policy-role-unregistered\n",
+  });
+  const set = await run(["compaction-policy-set", ...POLICY_TERMS, ...approval]);
+  expect(set.code, set.err).toBe(EXIT_OK);
+  expect(JSON.parse(set.out)).toMatchObject({
+    duplicate: false,
+    policy: {
+      approval: "user-standing-decision",
+      id: "standing-history",
+      issuer: SENDER.role,
+      minAgeDays: 0,
+      revision: 1,
+      scope: `role:${OWNER.role}`,
+      state: "active",
+      window: 100,
+    },
+  });
+  expect(
+    JSON.parse((await run(["compaction-policy-set", ...POLICY_TERMS, ...approval])).out),
+  ).toMatchObject({ duplicate: true, policy: { revision: 1 } });
+  const revoke = [
+    "compaction-policy-revoke",
+    "--id",
+    "standing-history",
+    "--approval",
+    "user-stop",
+  ];
+  expect(await run(revoke, TECH)).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: not-coordinator\n",
+  });
+  expect(JSON.parse((await run(revoke)).out)).toMatchObject({
+    duplicate: false,
+    policy: { revokeApproval: "user-stop", state: "revoked" },
+  });
+  expect(await run(["compaction-policy-set", ...POLICY_TERMS, ...approval])).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-policy-revoked\n",
+  });
+  const listed = JSON.parse((await run(["compaction-policy-list"])).out) as {
+    policies: { id: string; state: string }[];
+  };
+  expect(listed.policies).toEqual([
+    expect.objectContaining({ id: "standing-history", state: "revoked" }),
+  ]);
+});
+
+it("plans, prepares and activates under a standing policy without a cohort or run approval", async () => {
+  const current = fixture(false, protectedHistory);
+  const { layout, run, target, writeEvidence } = current;
+  const { common, restore } = await policyRestore(current);
+  const plan = await planPolicy(current, restore);
+  expect(plan.selected).toEqual([ID, OUTSIDE_ID, LEGACY_ID]);
+  expect(plan.excluded).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ id: OPEN_ID, reason: "open-message" }),
+      expect.objectContaining({ id: RETAINED_ID, reason: "retained-message" }),
+      expect.objectContaining({ id: REFERENCED_ID, reason: "open-message-reference" }),
+      expect.objectContaining({ id: LINKER_ID, reason: "open-message" }),
+      expect.objectContaining({ id: recentId(99), reason: "within-window" }),
+    ]),
+  );
+  expect(plan.replay).toMatchObject({ removedBodies: 3, stateEquivalent: true });
+  expect(plan.cohort).toEqual({ count: 3, sha256: sha256(JSON.stringify(plan.selected)) });
+  expect(plan.policy).toMatchObject({
+    approval: "user-standing-decision",
+    id: "standing-history",
+    revision: 1,
+    window: 100,
+  });
+  expect(plan.evidence).toMatchObject({
+    cohort: plan.cohort,
+    kind: "closed-history-policy",
+    policy: { id: "standing-history", revision: 1 },
+    schema: 1,
+    selected: plan.selected,
+  });
+  writeEvidence(plan.evidence);
+  const cohortMode = ["--cohort", "/nonexistent", "--cohort-sha256", "a".repeat(64)];
+  expect(await run(["compaction-prepare", ...POLICY, ...cohortMode, ...common])).toMatchObject({
+    code: EXIT_USAGE,
+  });
+  const prepared = await run(["compaction-prepare", ...POLICY, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const receipt = JSON.parse(prepared.out) as { id: string; policy: unknown; cohort: unknown };
+  expect(receipt.policy).toEqual(plan.evidence.policy);
+  expect(receipt.cohort).toEqual(plan.cohort);
+  const activate = ["compaction-activate", ...POLICY, "--id", receipt.id, ...common];
+  expect(await run([...activate, "--approval", "decision-1"])).toMatchObject({ code: EXIT_USAGE });
+
+  write(layout, (store) => {
+    sendMessage(store, SENDER, {
+      body: "Later original",
+      id: recentId(400),
+      intent: "queue",
+      to: OWNER.role,
+    });
+  });
+  const activated = await run(activate);
+  expect(activated.code, activated.err).toBe(EXIT_OK);
+  expect(JSON.parse(activated.out)).toMatchObject({
+    approval: "user-standing-decision",
+    cohort: plan.cohort,
+    id: receipt.id,
+    policy: plan.evidence.policy,
+  });
+  const selected = readFileCheckpointSource(target);
+  const body = (id: string) =>
+    selected.events.find(
+      ({ kind, payload }) => (kind === "msg.sent" || kind === "msg.imported") && payload.id === id,
+    )?.payload.body;
+  for (const id of [ID, OUTSIDE_ID, LEGACY_ID]) {
+    expect(body(id)).toBeUndefined();
+  }
+  for (const id of [OPEN_ID, RETAINED_ID, REFERENCED_ID, LINKER_ID, recentId(99)]) {
+    expect(body(id)).toBe(id === recentId(99) ? "Recent original" : BODY);
+  }
+});
+
+it("refuses later runs after the policy is revoked or amended", async () => {
+  const current = fixture(false);
+  const { base, run, target, writeEvidence } = current;
+  const { common, restore } = await policyRestore(current);
+  expect(
+    await run(["compaction-plan", "--policy", "absent-policy", "--restore", restore]),
+  ).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-policy-missing\n",
+  });
+  writeEvidence((await planPolicy(current, restore)).evidence);
+  const prepared = await run(["compaction-prepare", ...POLICY, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  const activate = ["compaction-activate", ...POLICY, "--id", id, ...common];
+
+  const amended = await run([
+    "compaction-policy-set",
+    ...POLICY_TERMS.map((value) => (value === "100" ? "120" : value)),
+    "--approval",
+    "user-amended-decision",
+  ]);
+  expect(JSON.parse(amended.out)).toMatchObject({ policy: { revision: 2, window: 120 } });
+  const before = storeState(target);
+  expect(await run(activate)).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-policy-changed\n",
+  });
+  expect(storeState(target)).toEqual(before);
+
+  const revoked = await run([
+    "compaction-policy-revoke",
+    "--id",
+    "standing-history",
+    "--approval",
+    "user-stop",
+  ]);
+  expect(revoked.code, revoked.err).toBe(EXIT_OK);
+  const stopped = storeState(target);
+  const refusal = { code: EXIT_INVALID, err: "coordination-kit: compaction-policy-revoked\n" };
+  expect(await run(activate)).toMatchObject(refusal);
+  expect(await run(["compaction-plan", ...POLICY, "--restore", restore])).toMatchObject(refusal);
+  const another = common.map((value) =>
+    value === current.receipt ? join(base, "another-receipt.json") : value,
+  );
+  expect(await run(["compaction-prepare", ...POLICY, ...another])).toMatchObject(refusal);
+  expect(storeState(target)).toEqual(stopped);
+});

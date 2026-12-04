@@ -113,6 +113,7 @@ describe("the verb wrapper", () => {
       "codex ready",
       "harness doctor",
       "harness ready",
+      "store compaction-policy-list",
       "task list",
       "task show",
       "task work-file",

@@ -15,16 +15,28 @@ import { fsyncDirectory, readJson } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { registry, type StoreServiceContext } from "../../store/context.ts";
-import { legacyStorePath, storeRoot } from "../../store/db.ts";
+import { registry, type StoreServiceContext, withStore } from "../../store/context.ts";
+import { legacyStorePath, Store, storeRoot } from "../../store/db.ts";
 import { canonicalJson, REF, sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
 import type { CheckpointHead } from "../../store/files/compaction/checkpoint.ts";
-import { qualifyClosedHistory } from "../../store/files/compaction/closedHistory.ts";
 import {
+  type ClosedHistoryCohortRule,
+  qualifyClosedHistory,
+} from "../../store/files/compaction/closedHistory.ts";
+import {
+  type ClosedHistoryCohort,
   readClosedHistoryCohort,
   verifyClosedHistoryCohort,
 } from "../../store/files/compaction/closedHistoryCohort.ts";
+import {
+  activeClosedHistoryPolicy,
+  boundClosedHistoryPolicy,
+  closedHistoryPolicyBinding,
+  closedHistoryPolicyCohort,
+  closedHistoryPolicyScope,
+  requirePolicyId,
+} from "../../store/files/compaction/closedHistoryPolicy.ts";
 import { verifyClosedHistoryReplay } from "../../store/files/compaction/closedHistoryReplay.ts";
 import {
   fileCheckpointCandidate,
@@ -45,6 +57,11 @@ import {
   readFileJournalReservation,
   reserveFileJournal,
 } from "../../store/files/journal.ts";
+import {
+  closedHistoryPolicies,
+  revokeClosedHistoryPolicy,
+  setClosedHistoryPolicy,
+} from "../../store/maintenance/compactionPolicy.ts";
 import { MESSAGE_ID } from "../../store/messages/messages.ts";
 import { resolveCaller } from "../../store/sessions/identity.ts";
 import { requirePermission } from "../../store/sessions/permissions.ts";
@@ -56,6 +73,7 @@ export const CLOSED_HISTORY_PLAN_OPTIONS = {
   "closed-history": { type: "string" },
   cohort: { type: "string" },
   "cohort-sha256": { type: "string" },
+  policy: { type: "string" },
   restore: { type: "string" },
 } as const;
 
@@ -84,6 +102,23 @@ export const COMPACTION_CANCEL_OPTIONS = {
   ...COMPACTION_RESERVATION_OPTIONS,
   nonce: { type: "string" },
 } as const;
+
+export const COMPACTION_POLICY_SET_OPTIONS = {
+  approval: { type: "string" },
+  id: { type: "string" },
+  "min-age-days": { type: "string" },
+  "native-id": { type: "string" },
+  scope: { type: "string" },
+  window: { type: "string" },
+} as const;
+
+export const COMPACTION_POLICY_REVOKE_OPTIONS = {
+  approval: { type: "string" },
+  id: { type: "string" },
+  "native-id": { type: "string" },
+} as const;
+
+export const COMPACTION_POLICY_LIST_OPTIONS = {} as const;
 
 const HEX = /^[a-f0-9]{64}$/;
 
@@ -217,11 +252,15 @@ function evidence(path: string, events: readonly StoredEvent[]) {
   };
 }
 
-function maintainer(context: StoreServiceContext, values: Values) {
+function maintainingActor(context: StoreServiceContext, values: Values) {
   const roles = registry(context);
   const actor = resolveCaller(roles, context.env, callerOf(values));
   requirePermission(context.layout, roles, actor, "store:maintain");
-  return roles;
+  return { actor, roles };
+}
+
+function maintainer(context: StoreServiceContext, values: Values) {
+  return maintainingActor(context, values).roles;
 }
 
 function files(context: StoreServiceContext) {
@@ -290,6 +329,64 @@ function reservationCommand(cancel: boolean): Handler {
 export const compactionReserve = reservationCommand(false);
 export const compactionCancel = reservationCommand(true);
 
+function wholeNumber(values: Values, key: string, code: string): number {
+  const raw = required(values, key);
+  const value = Number(raw);
+  if (String(value) !== raw || !Number.isSafeInteger(value)) {
+    throw new StoreError(code);
+  }
+  return value;
+}
+
+export const compactionPolicySet: Handler = storeVerb(
+  "store compaction-policy-set",
+  COMPACTION_POLICY_SET_OPTIONS,
+  (context, values) => {
+    const { actor, roles } = maintainingActor(context, values);
+    const scope = required(values, "scope");
+    const target = closedHistoryPolicyScope(scope);
+    if (target.kind === "role" && !Object.hasOwn(roles.roles, target.role)) {
+      throw new StoreError("compaction-policy-role-unregistered");
+    }
+    if (target.kind === "app" && !Object.hasOwn(context.layout.config.apps, target.app)) {
+      throw new StoreError("compaction-policy-app-unregistered");
+    }
+    const input = {
+      approval: required(values, "approval"),
+      id: required(values, "id"),
+      minAgeDays: wholeNumber(values, "min-age-days", "compaction-policy-age-invalid"),
+      scope,
+      window: wholeNumber(values, "window", "compaction-policy-window-invalid"),
+    };
+    return withStore(context, (store) => ({
+      ...setClosedHistoryPolicy(store, actor, input),
+      schema: 1,
+    }));
+  },
+);
+
+export const compactionPolicyRevoke: Handler = storeVerb(
+  "store compaction-policy-revoke",
+  COMPACTION_POLICY_REVOKE_OPTIONS,
+  (context, values) => {
+    const { actor } = maintainingActor(context, values);
+    const input = { approval: required(values, "approval"), id: required(values, "id") };
+    return withStore(context, (store) => ({
+      ...revokeClosedHistoryPolicy(store, actor, input),
+      schema: 1,
+    }));
+  },
+);
+
+export const compactionPolicyList: Handler = storeVerb(
+  "store compaction-policy-list",
+  COMPACTION_POLICY_LIST_OPTIONS,
+  (context) =>
+    withStore(context, (store) => ({ policies: closedHistoryPolicies(store), schema: 1 }), {
+      createMissing: false,
+    }),
+);
+
 function restoreSource(context: StoreServiceContext, values: Values) {
   const { layout } = context;
   const source = files(context);
@@ -316,7 +413,29 @@ function registeredScope(context: StoreServiceContext): CompactionScope {
   };
 }
 
-function closedHistoryInput(values: Values) {
+type ClosedHistoryMode =
+  | { readonly kind: "cohort"; readonly approval: string; readonly cohort: ClosedHistoryCohort }
+  | { readonly kind: "policy"; readonly id: string };
+
+/** The one-time cohort and approval, or a standing policy in their place; none for ordinary. */
+function closedHistoryMode(values: Values): ClosedHistoryMode | undefined {
+  const policy = text(values, "policy");
+  const cohortOptions = ["closed-history", "cohort", "cohort-sha256"].some(
+    (name) => values[name] !== undefined,
+  );
+  if (policy !== undefined) {
+    if (cohortOptions) {
+      throw new Usage();
+    }
+    requirePolicyId(policy);
+    return { id: policy, kind: "policy" };
+  }
+  if (text(values, "closed-history") === undefined) {
+    if (cohortOptions) {
+      throw new Usage();
+    }
+    return undefined;
+  }
   const approval = required(values, "closed-history");
   if (!reference(approval, REF)) {
     throw new StoreError("closed-history-approval-invalid");
@@ -325,16 +444,57 @@ function closedHistoryInput(values: Values) {
     required(values, "cohort"),
     required(values, "cohort-sha256"),
   );
-  return { approval, cohort };
+  return { approval, cohort, kind: "cohort" };
+}
+
+function liveEvents(context: StoreServiceContext): readonly StoredEvent[] {
+  const store = Store.readLayout(context, context.layout);
+  try {
+    return store?.events() ?? [];
+  } finally {
+    store?.close();
+  }
+}
+
+/**
+ * The policy active at the restore head, and its cohort: covered recipients and the minimum age
+ * before the base head event, so every later qualification derives the same membership.
+ */
+function policyRun(context: StoreServiceContext, events: readonly StoredEvent[], id: string) {
+  const policy = activeClosedHistoryPolicy(events, id);
+  const target = closedHistoryPolicyScope(policy.scope);
+  const roles =
+    target.kind === "all"
+      ? null
+      : new Set(
+          target.kind === "role"
+            ? [target.role]
+            : (context.layout.config.apps[target.app]?.roles ?? []),
+        );
+  const cohort = closedHistoryPolicyCohort(policy, roles, events.at(-1)!.at);
+  return { binding: closedHistoryPolicyBinding(policy), cohort, policy };
+}
+
+function policySummary({ binding, policy }: ReturnType<typeof policyRun>) {
+  const { approval, minAgeDays, scope, window } = policy;
+  return { ...binding, approval, minAgeDays, scope, window };
 }
 
 function reviewedClosedHistory(
+  context: StoreServiceContext,
   restoredSource: FileCheckpointSource,
-  scope: CompactionScope,
+  registered: CompactionScope,
   cutover: ReturnType<typeof files>["receipt"],
-  { approval, cohort }: ReturnType<typeof closedHistoryInput>,
+  mode: ClosedHistoryMode,
 ) {
-  const approved = verifyClosedHistoryCohort(cohort, restoredSource.events, scope.registryRevision);
+  const { events } = restoredSource;
+  const policy = mode.kind === "policy" ? policyRun(context, events, mode.id) : undefined;
+  const scope =
+    policy === undefined ? registered : { ...registered, messageWindow: policy.policy.window };
+  const approved: ClosedHistoryCohortRule =
+    mode.kind === "cohort"
+      ? verifyClosedHistoryCohort(mode.cohort, events, scope.registryRevision)
+      : policy!.cohort;
   const plan = qualifyClosedHistory(restoredSource, scope, cutover.head, approved);
   const selectors = {
     head: plan.head,
@@ -342,32 +502,50 @@ function reviewedClosedHistory(
     registryRevision: plan.registryRevision,
     routineEventSequences: new Set<number>(),
   };
+  const cohort = { count: plan.selected.length, sha256: sha256(canonicalJson(plan.selected)) };
+  const recipe = {
+    baseHead: plan.head,
+    cutoverId: cutover.id,
+    registryRevision: plan.registryRevision,
+    selected: plan.selected,
+  };
   const proof =
     plan.selected.length === 0
       ? null
-      : {
-          approval,
-          baseHead: plan.head,
-          cohortSha256: cohort.sha256,
-          cutoverId: cutover.id,
-          kind: "closed-history" as const,
-          registryRevision: plan.registryRevision,
-          schema: 3 as const,
-          selected: plan.selected,
-        };
-  return { approved, cohortSha256: cohort.sha256, plan, proof, selectors };
+      : mode.kind === "cohort"
+        ? {
+            ...recipe,
+            approval: mode.approval,
+            cohortSha256: mode.cohort.sha256,
+            kind: "closed-history" as const,
+            schema: 3 as const,
+          }
+        : {
+            ...recipe,
+            cohort,
+            kind: "closed-history-policy" as const,
+            policy: policy!.binding,
+            schema: 1 as const,
+          };
+  return { approved, cohort, plan, policy, proof, scope, selectors };
 }
 
 export function closedHistoryPlan(context: StoreServiceContext, values: Values) {
-  const input = closedHistoryInput(values);
+  const mode = closedHistoryMode(values);
+  if (mode === undefined) {
+    throw new Usage();
+  }
   const { cutover, restoredSource } = restoreSource(context, values);
-  const scope = registeredScope(context);
-  const { cohortSha256, plan, proof, selectors } = reviewedClosedHistory(
+  const { cohort, plan, policy, proof, scope, selectors } = reviewedClosedHistory(
+    context,
     restoredSource,
-    scope,
+    registeredScope(context),
     cutover,
-    input,
+    mode,
   );
+  if (policy !== undefined) {
+    boundClosedHistoryPolicy(liveEvents(context), policy.binding);
+  }
   let replay = null;
   if (proof !== null) {
     const candidate = fileCheckpointCandidate(
@@ -387,7 +565,9 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
   }
   return {
     ...plan,
-    cohortSha256,
+    ...(mode.kind === "cohort"
+      ? { cohortSha256: mode.cohort.sha256 }
+      : { cohort, policy: policySummary(policy!) }),
     evidence: proof,
     kind: "closed-history-compaction-plan",
     replay,
@@ -396,17 +576,22 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
 }
 
 /**
- * Qualify the approved closed-history selection at a source's head: every selected original must
- * still pass the planner over the full history, and replay must stay state equivalent.
+ * Qualify the approved closed-history selection at a source's head: a bound policy must still be
+ * active there, every selected original must still pass the planner over the full history, and
+ * replay must stay state equivalent.
  */
 function closedHistoryQualifier(
   readScope: () => CompactionScope,
   anchor: CheckpointHead,
-  approved: ReadonlySet<string>,
+  approved: ClosedHistoryCohortRule,
   selected: readonly string[],
+  policy?: ReturnType<typeof policyRun>,
 ): FileCheckpointQualifier {
   const candidate = fileCheckpointQualifier(readScope, anchor);
   return (source) => {
+    if (policy !== undefined) {
+      boundClosedHistoryPolicy(source.events, policy.binding);
+    }
     const qualified = new Set(qualifyClosedHistory(source, readScope(), anchor, approved).selected);
     if (selected.some((id) => !qualified.has(id))) {
       throw new StoreError("checkpoint-selection-unqualified");
@@ -449,34 +634,29 @@ function operation(context: StoreServiceContext, values: Values) {
   const { layout } = context;
   const file = required(values, "receipt");
   const proofPath = required(values, "evidence");
-  const closedHistory =
-    text(values, "closed-history") === undefined ? undefined : closedHistoryInput(values);
-  if (
-    closedHistory === undefined &&
-    (values.cohort !== undefined || values["cohort-sha256"] !== undefined)
-  ) {
-    throw new Usage();
-  }
+  const mode = closedHistoryMode(values);
   const { cutover, excluded, path, restored, restoredSource } = restoreSource(context, values);
   externalPath(canonicalPath(file, dirname(file)), ...excluded, restored);
   let initial: ReturnType<typeof evidence>;
   let review: ReturnType<typeof reviewedClosedHistory> | undefined;
-  if (closedHistory === undefined) {
+  if (mode === undefined) {
     initial = evidence(proofPath, restoredSource.events);
   } else {
     externalPath(canonicalPath(proofPath), ...excluded, restored);
     const supplied = regularJson(proofPath);
     review = reviewedClosedHistory(
+      context,
       restoredSource,
       registeredScope(context),
       cutover,
-      closedHistory,
+      mode,
     );
     if (review.proof === null || canonicalJson(supplied) !== canonicalJson(review.proof)) {
       throw new StoreError("closed-history-evidence-mismatch");
     }
     initial = { digest: sha256(canonicalJson(supplied)), selectors: review.selectors };
   }
+  const policy = review?.policy;
   // Evidence binds the restore head, the base head the user approves.
   const baseHead = sourceHead(restoredSource);
   if (!sameHead(initial.selectors.head, baseHead)) {
@@ -493,18 +673,27 @@ function operation(context: StoreServiceContext, values: Values) {
       registeredRoles: new Set(Object.keys(roles)),
       registryRevision: revision,
       verifiedEvidence: initial.selectors,
+      ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
     };
   }
   const qualify =
     review === undefined
       ? fileCheckpointQualifier(scope, cutover.head)
-      : closedHistoryQualifier(scope, cutover.head, review.approved, review.plan.selected);
+      : closedHistoryQualifier(
+          scope,
+          cutover.head,
+          review.approved,
+          review.plan.selected,
+          review.policy,
+        );
   return {
     baseHead,
+    cohort: review?.cohort,
     cutover,
     file,
     initial,
     path,
+    policy,
     qualify,
     restored,
     scope,
@@ -515,8 +704,10 @@ function operation(context: StoreServiceContext, values: Values) {
 function receiptMetadata(
   {
     baseHead,
+    cohort,
     cutover,
     initial,
+    policy,
     restored,
     selectionDigest: selection,
   }: ReturnType<typeof operation>,
@@ -533,6 +724,7 @@ function receiptMetadata(
     restored,
     schema: 2 as const,
     selectionDigest: selection,
+    ...(policy === undefined ? {} : { cohort: cohort!, policy: policy.binding }),
   };
 }
 
@@ -545,6 +737,9 @@ export const compactionPrepare: Handler = storeVerb(
       if (readFileJournalFence(fileCheckpointJournal(input.path).path) !== undefined) {
         throw new StoreError("compaction-source-already-fenced");
       }
+      if (input.policy !== undefined) {
+        boundClosedHistoryPolicy(liveEvents(context), input.policy.binding);
+      }
       const prepared = prepareFileCheckpoint(input.path, input.restored, input.qualify);
       input.scope();
       const record = receiptMetadata(input, prepared.id, prepared.restoreDigest);
@@ -553,13 +748,24 @@ export const compactionPrepare: Handler = storeVerb(
     }),
 );
 
+/** A standing policy replaces the per-run activation approval and cites its own. */
+function activationApproval(values: Values): string | undefined {
+  if (text(values, "policy") !== undefined) {
+    if (values.approval !== undefined) {
+      throw new Usage();
+    }
+    return undefined;
+  }
+  return required(values, "approval");
+}
+
 export const compactionActivate: Handler = storeVerb(
   "store compaction-activate",
   COMPACTION_ACTIVATE_OPTIONS,
   (context, values) => {
     const id = required(values, "id");
-    const approval = required(values, "approval");
-    if (!isCanonicalUuid(id) || !reference(approval, REF)) {
+    const approval = activationApproval(values);
+    if (!isCanonicalUuid(id) || (approval !== undefined && !reference(approval, REF))) {
       throw new StoreError("compaction-activation-invalid");
     }
     return maintenanceLock(context, values, () => {
@@ -590,7 +796,11 @@ export const compactionActivate: Handler = storeVerb(
         },
         input.qualify,
       );
-      return { ...record, approval, checkpoint: { digest, head } };
+      return {
+        ...record,
+        approval: approval ?? input.policy!.policy.approval,
+        checkpoint: { digest, head },
+      };
     });
   },
 );

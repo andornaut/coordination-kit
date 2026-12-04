@@ -3,6 +3,7 @@
 // Kinds without an applier are stored and chained but project nothing, so a later projection can
 // add appliers for existing kinds and pick them up on the next rebuild.
 import { QUESTION_CODEX_PROJECTION } from "./projections/codexQuestions.ts";
+import { COMPACTION_POLICIES_PROJECTION } from "./projections/compactionPolicies.ts";
 import { DELIVERY_PROJECTION } from "./projections/delivery.ts";
 import { HANDOFFS_PROJECTION } from "./projections/handoffs.ts";
 import { MESSAGES_PROJECTION } from "./projections/messages.ts";
@@ -27,4 +28,5 @@ export const PROJECTIONS: readonly Projection[] = [
   HANDOFFS_PROJECTION,
   REQUESTS_PROJECTION,
   PROJECT_TASKS_PROJECTION,
+  COMPACTION_POLICIES_PROJECTION,
 ];

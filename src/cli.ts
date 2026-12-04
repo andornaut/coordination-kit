@@ -33,6 +33,9 @@ import { status } from "./commands/status.ts";
 import {
   compactionActivate,
   compactionCancel,
+  compactionPolicyList,
+  compactionPolicyRevoke,
+  compactionPolicySet,
   compactionPrepare,
   compactionReserve,
 } from "./commands/store/compaction.ts";
@@ -179,6 +182,9 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "store compaction-activate": compactionActivate,
   "store compaction-cancel": compactionCancel,
   "store compaction-plan": storeCompactionPlanCommand,
+  "store compaction-policy-list": compactionPolicyList,
+  "store compaction-policy-revoke": compactionPolicyRevoke,
+  "store compaction-policy-set": compactionPolicySet,
   "store compaction-prepare": compactionPrepare,
   "store compaction-reserve": compactionReserve,
   "store export": storeExportCommand,

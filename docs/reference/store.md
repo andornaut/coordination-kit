@@ -45,6 +45,7 @@ record IDs are illustrative. Subdirectories appear as records are written.
 │       └── workers/<verified-worker-id>/work/archies-dog-walks/<work-id>/45.json
 ├── coordinator/
 │   ├── holds/<policy-hold-id>/46.json
+│   ├── compaction-policies/<policy-id>/51.json
 │   ├── handoffs/<handoff-id>/47.json
 │   ├── delivery/48.json
 │   └── reviews/49.json
@@ -58,7 +59,7 @@ record IDs are illustrative. Subdirectories appear as records are written.
 | `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and bounded journal writer lock. A pending transaction may leave prepare or staging files in `journal/` for recovery.                              |
 | `roles/<encoded-role>/messages/`       | Sender-owned originals and separate recipient-owned dispositions by exact message ID and event sequence. `%2F` encodes a slash in a game role key.                             |
 | `roles/<encoded-role>/`                | Per-role inbox reads and wakes, sessions, work, requests, questions, decisions and holds. Verified worker work records can use a child namespace under the actual parent role. |
-| `coordinator/`                         | Policy holds, handoff records, runner ingest and scheduled review evidence.                                                                                                    |
+| `coordinator/`                         | Policy holds, compaction policies, handoff records, runner ingest and scheduled review evidence.                                                                               |
 | `legacy/quarantine/`                   | Events or event parts whose ownership or scope could not be verified. They stay available as evidence with their reason.                                                       |
 
 Preserve any existing authority receipt, qualification and source-fence records when upgrading.
@@ -298,6 +299,85 @@ The selected bodies become unavailable from the active checkpoint. The retained 
 predecessor journals and independent restore still carry the original data. Disk reclamation and
 automatic activation are outside this procedure.
 
+## Standing closed-history policy
+
+A standing policy replaces the cohort file and the per-run activation approval for recurring
+closed-history compaction. The user approves the policy once. Each run derives its cohort from the
+policy with the same planner and protections as the
+[one-time procedure](#one-time-closed-history-compaction) and cites the policy as its approval. The
+independent restore, evidence, receipt, replay and writer-custody checks are unchanged.
+
+Record the policy as the active workspace `store:maintain` operator with the reference to the
+user's explicit approval:
+
+```sh
+coordination-kit --root "$workspace" store compaction-policy-set \
+  --id "$policy" --scope all --window 100 --min-age-days 30 --approval "$user_ref"
+```
+
+- `--scope` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
+  configured app, read at each run. It covers originals addressed to those recipients.
+- `--window` keeps at least that many recent closed originals per recipient, 100 or more.
+- `--min-age-days` requires the original's close, or the original itself when it has no close, to
+  be at least that many days older than the restore's head event. A handled or superseded legacy
+  import closes at its import, so it needs no `msg.closed` event.
+- Set appends `compaction.policy-set` with `id`, `issuer`, `scope`, `window`, `minAgeDays`,
+  `approval` and `revision`. Repeating identical terms is a no-op. Different terms for an active
+  policy record the next revision, and receipts prepared under the previous revision refuse with
+  `compaction-policy-changed`.
+- `store compaction-policy-revoke --id ID --approval REF` appends `compaction.policy-revoked` with
+  `id`, `issuer` and `approval`. Revocation is final: later plans, preparations and activations
+  refuse with `compaction-policy-revoked`, and the ID cannot be set again.
+- `store compaction-policy-list` prints `{schema, policies}` with each policy's terms, state,
+  revision, issuer and approval references.
+
+Run each step from the primary workspace checkout. Take the independent restore after the policy
+was recorded, as in the [runbook](#filesystem-compaction-runbook).
+
+1. Plan with the policy instead of a cohort, review the output and extract the evidence.
+
+   ```sh
+   coordination-kit --root "$workspace" store compaction-plan \
+     --policy "$policy" --restore "$restore" > "$plan"
+   jq -e '.evidence' "$plan" > "$evidence"
+   ```
+
+   The policy must be active at the restore head, and that revision must still be active in the
+   live journal, else `compaction-policy-missing`, `compaction-policy-revoked` or
+   `compaction-policy-changed`. The cohort is every original to a covered recipient that meets the
+   age rule. `selected` and `excluded` list only cohort members. Open, retained, referenced,
+   within-window and otherwise protected members appear in `excluded` with their reason and are
+   never selected. The output adds `policy`, with the `id`, `revision`, `seq` and `hash` of the
+   binding `compaction.policy-set` event and its terms, and `cohort: {count, sha256}`, the SHA256
+   of the canonical JSON array of selected IDs. The schema 1 recipe in `evidence` has
+   `kind: "closed-history-policy"`, `baseHead`, `cohort`, `cutoverId`, `policy`,
+   `registryRevision` and `selected`.
+
+2. Prepare with a fresh receipt path. Prepare checks the policy binding in the live journal again.
+   The schema 2 receipt adds `policy` (`id`, `revision`, `seq` and `hash`) and `cohort`.
+
+   ```sh
+   coordination-kit --root "$workspace" store compaction-prepare \
+     --policy "$policy" --restore "$restore" --evidence "$evidence" --receipt "$receipt"
+   ```
+
+3. Activate with the returned receipt ID and no `--approval`. Under the reservation, activation
+   checks that the bound revision is still the active policy in the live journal, else it refuses
+   with `compaction-policy-revoked` or `compaction-policy-changed` and releases the reservation
+   before the fence. It qualifies the selection as the one-time activation does. The output's `approval` is the
+   policy's approval reference.
+
+   ```sh
+   coordination-kit --root "$workspace" store compaction-activate \
+     --policy "$policy" --restore "$restore" --evidence "$evidence" \
+     --receipt "$receipt" --id "$receipt_id"
+   ```
+
+4. Verify the result and keep the restore as in step 4 of the one-time procedure.
+
+`--policy` cannot be combined with `--closed-history`, `--cohort`, `--cohort-sha256` or the
+activation `--approval`.
+
 ## Schema
 
 The committed journal is append-only.
@@ -343,6 +423,9 @@ In-memory projection maps derived from committed events:
   state, question status, source, named work IDs, reason, required owner and close.
 - `policy_holds`: one row per coordinator-issued user hold with issuer, exact scope and the
   approval references for set and release.
+- `compaction_policies`: one row per [standing closed-history policy](#standing-closed-history-policy)
+  with its issuer, latest revision and its event's `seq` and `hash`, terms, approval, state and
+  revocation.
 - `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
   covered work items, source, ledger state, reason, state (`active` or `released`) and times.
 - `sessions`: the latest `session.started` per role: harness, native ID, CLI version, cwd and time.
@@ -355,7 +438,7 @@ Event kinds: `msg.sent`, `msg.imported`, `inbox.read`, `msg.closed`, `msg.retain
 `work.unblocked`, `work.ready`, `work.finished`, `work.retained`, `question.opened`,
 `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`,
 `question.cancelled`,
-`hold.set`, `hold.released`, `hold.imported`,
+`hold.set`, `hold.released`, `hold.imported`, `compaction.policy-set`, `compaction.policy-revoked`,
 `request.imported`, `request.closed`, `store.retired`, `session.started`, `handoff.opened`,
 `handoff.ready`, `handoff.state` and `handoff.active`. A kind with no projection is still stored and chained, so a
 later projection can read it on its next rebuild. A journal may also hold `reminder.claimed`,

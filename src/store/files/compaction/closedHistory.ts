@@ -13,8 +13,16 @@ interface Original {
   readonly event: StoredEvent;
   readonly id: string | null;
   readonly links: readonly unknown[];
+  readonly member: boolean;
   reason: string | null;
 }
+
+/**
+ * The approved cohort: exact audited IDs, or a rule over each original and its planner close.
+ * Only members are selected or listed.
+ */
+export type ClosedHistoryCohortRule =
+  ReadonlySet<string> | ((original: StoredEvent, close: StoredEvent | undefined) => boolean);
 
 export interface ClosedHistoryQualification {
   readonly head: CheckpointHead;
@@ -247,7 +255,7 @@ export function qualifyClosedHistory(
   source: FileCheckpointSource,
   scope: CompactionScope,
   anchor: CheckpointHead,
-  approved?: ReadonlySet<string>,
+  approved?: ClosedHistoryCohortRule,
 ): ClosedHistoryQualification {
   const { events, first, head, reduced } = verifyCheckpointInput(
     source.tail.events,
@@ -263,10 +271,15 @@ export function qualifyClosedHistory(
     ),
   );
   const all: Original[] = [];
-  const { registeredGames, registeredRoles, registryRevision } = scope;
+  const { messageWindow, registeredGames, registeredRoles, registryRevision } = scope;
   const { window } = planFileCompaction(
     events,
-    { registeredGames, registeredRoles, registryRevision },
+    {
+      registeredGames,
+      registeredRoles,
+      registryRevision,
+      ...(messageWindow === undefined ? {} : { messageWindow }),
+    },
     reduced,
     (event, planned, close) => {
       const id = text(event.payload.id);
@@ -274,6 +287,11 @@ export function qualifyClosedHistory(
         event,
         id,
         links: messageLinks(ids, event, close),
+        member:
+          approved === undefined ||
+          (typeof approved === "function"
+            ? approved(event, close)
+            : id !== null && approved.has(id)),
         reason:
           planned === "replacement-unverified"
             ? null
@@ -286,12 +304,10 @@ export function qualifyClosedHistory(
     },
   );
   const states = operationalStates(events);
-  const inCohort = (id: string | null) =>
-    approved === undefined || (id !== null && approved.has(id));
   retainCanonicalReferences(events, originals);
   for (const original of all) {
     if (original.reason === null) {
-      original.reason = inCohort(original.id)
+      original.reason = original.member
         ? (messageReductionRefusal(original.event, anchor.seq || first.seq) ??
           linkRefusal(original, originals, states))
         : "outside-approved-cohort";
@@ -301,8 +317,8 @@ export function qualifyClosedHistory(
   all.sort((a, b) => a.event.seq - b.event.seq);
   const selected: string[] = [];
   const excluded: { id: string | null; seq: number; reason: string }[] = [];
-  for (const { event, id, reason } of all) {
-    if (!inCohort(id)) {
+  for (const { event, id, member, reason } of all) {
+    if (!member) {
       continue;
     }
     if (reason === null && id !== null) {
@@ -311,5 +327,11 @@ export function qualifyClosedHistory(
       excluded.push({ id, reason: reason ?? "ownership-unverified", seq: event.seq });
     }
   }
-  return { excluded, head, registryRevision, selected, window };
+  return {
+    excluded,
+    head,
+    registryRevision,
+    selected,
+    window: Math.max(window, messageWindow ?? window),
+  };
 }

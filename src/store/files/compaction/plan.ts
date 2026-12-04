@@ -2,7 +2,8 @@ import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
 
-const WINDOW = 100;
+/** The minimum per-source window: recent closed originals per recipient and routine events. */
+export const HISTORY_WINDOW = 100;
 
 /** Link kinds that name another message original and carry protection to it. */
 export const MESSAGE_LINK_KINDS: ReadonlySet<unknown> = new Set(["message", "msg", "reply"]);
@@ -16,6 +17,8 @@ export interface CompactionScope {
   readonly registeredRoles: ReadonlySet<string>;
   readonly registeredGames: ReadonlySet<string>;
   readonly registryRevision: number;
+  /** A larger per-recipient window of recent closed originals; never below the default. */
+  readonly messageWindow?: number;
   /** In-process qualification only. Each exact candidate has independently checked evidence. */
   readonly verifiedEvidence?: {
     readonly head: Head;
@@ -342,12 +345,13 @@ export function planFileCompaction(
   const referenced = openReferences(messages, unresolved);
   const streams = new Map<string, MutableStream>();
   const ranks = new Map<string, number>();
+  const messageWindow = Math.max(HISTORY_WINDOW, scope.messageWindow ?? HISTORY_WINDOW);
 
   function outside(kind: StreamKind, source: string): boolean {
     const key = `${kind}/${source}`;
     const rank = (ranks.get(key) ?? 0) + 1;
     ranks.set(key, rank);
-    return rank > WINDOW;
+    return rank > (kind === "messages" ? messageWindow : HISTORY_WINDOW);
   }
 
   function report(
@@ -492,6 +496,6 @@ export function planFileCompaction(
             .map(([reason, tally]) => ({ reason, ...tally })),
         };
       }),
-    window: WINDOW,
+    window: HISTORY_WINDOW,
   };
 }
