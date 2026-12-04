@@ -239,6 +239,29 @@ match the restore head or a verified ancestor of it. The audit registry revision
 below the current revision. A later plan can therefore apply current protections to the same
 audited IDs.
 
+For a superseded legacy import whose sole original link is `worker-target`, explicit approval
+of the exact cohort can cover that link. Set `legacyWorkerTarget` to its exact native worker UUID,
+set `disposition` to `superseded` and use the import sequence for both `originalSeq` and
+`closeSeq`. The import must already carry the superseded state. The planner checks the worker
+target, recipient and body digest against the restored journal. For example, one entry in the
+cohort's `originals` array could be:
+
+```json
+{
+  "id": "legacy-original",
+  "owner": "example/tech",
+  "originalSeq": 12,
+  "closeSeq": 12,
+  "disposition": "superseded",
+  "bodySha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "legacyWorkerTarget": "12345678-1234-4234-8234-123456789abc"
+}
+```
+
+All existing protections still apply. The prepared receipt binds the exact cohort digest, and
+activation qualifies the selection again against the live history. The original link is retained
+in the checkpoint. Standing policies continue to protect this legacy link.
+
 Use the same independent restore and writer-custody checks as the
 [filesystem compaction runbook](#filesystem-compaction-runbook). Keep decisions, approvals,
 receipts and archives accessible. Use absolute paths outside the checkout and authoritative state
