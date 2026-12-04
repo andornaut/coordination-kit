@@ -64,3 +64,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0091 | Activate a prune while writers keep writing                    | [ck-0091.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0091.md) |
 | ck-0092 | Prune closed history on a standing policy approval             | [ck-0092.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0092.md) |
 | ck-0093 | Prune approved superseded imports with legacy worker targets   | [ck-0093.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0093.md) |
+| ck-0094 | Prune approved superseded imports flagged by the complete token | [ck-0094.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0094.md) |
