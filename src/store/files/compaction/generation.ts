@@ -217,16 +217,69 @@ function archivedDigests(root: string, previous?: CheckpointPredecessor): string
   return archives;
 }
 
-/** Inspect committed chains and companion digests, including retired journals, for restore proof. */
-export function readFileCheckpointSource(root: string): FileCheckpointSource {
-  const previous = generation(root, activeSelection(root));
-  const { baseline, path } = journalFor(root, previous);
-  const tail = readyJournal(path, baseline).snapshot();
+function replaySource(
+  previous: CheckpointPredecessor | undefined,
+  tail: JournalSnapshot,
+): Pick<FileCheckpointSource, "events" | "previous" | "tail"> {
   const events =
     previous === undefined
       ? tail.events
       : [...previous.checkpoint.entries.map(({ event }) => event), ...tail.events];
-  return { archives: archivedDigests(root, previous), events, previous, tail };
+  return { events, previous, tail };
+}
+
+/** Inspect committed chains and companion digests, including retired journals, for restore proof. */
+export function readFileCheckpointSource(root: string): FileCheckpointSource {
+  const previous = generation(root, activeSelection(root));
+  const { baseline, path } = journalFor(root, previous);
+  const source = replaySource(previous, readyJournal(path, baseline).snapshot());
+  return { ...source, archives: archivedDigests(root, previous) };
+}
+
+/** Read the selected checkpoint and active tail for a preview, without reading retired batches. */
+export function readFileCheckpointPreview(root: string) {
+  const selection = activeSelection(root);
+  const previous = generation(root, selection);
+  const { baseline, path } = journalFor(root, previous);
+  const journal = openFileJournal(path, baseline);
+  const priorPath =
+    previous === undefined ? undefined : tailPath(root, predecessor(previous.checkpoint));
+
+  const assertSelected = () => {
+    if (!sameSelection(selection, activeSelection(root))) {
+      throw new StoreError("checkpoint-source-head-changed");
+    }
+    if (selection !== undefined && priorPath !== undefined) {
+      assertFileJournalFence(priorPath, selection);
+    }
+    assertCurrentJournal(path);
+  };
+  const readCurrent = <T>(read: () => T): T => {
+    assertSelected();
+    try {
+      return read();
+    } finally {
+      assertSelected();
+    }
+  };
+  const source = replaySource(
+    previous,
+    readCurrent(() => journal.snapshot()),
+  );
+  const head = sourceHead(source);
+  return {
+    assertCurrent: () => {
+      // Include the expected head so a same-sequence replacement fails as well as an append.
+      const cursor = Math.max(head.seq - 1, 0);
+      const current = readCurrent(
+        () => journal.events(cursor).at(-1) ?? baseline?.head ?? INITIAL_HEAD,
+      );
+      if (!sameHead(head, current)) {
+        throw new StoreError("checkpoint-source-head-changed");
+      }
+    },
+    source,
+  };
 }
 
 export function fileCheckpointCandidate(

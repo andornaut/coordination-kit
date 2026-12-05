@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,9 +17,11 @@ import type { CheckpointHead } from "./checkpoint.ts";
 import {
   fileCheckpointQualifier,
   prepareFileCheckpoint,
+  readFileCheckpointPreview,
   readFileCheckpointSource,
   selectedFileCheckpoint,
   selectFileCheckpoint,
+  sourceHead,
 } from "./generation.ts";
 
 const ROLE = "fixture-kit";
@@ -110,6 +112,55 @@ it("fences the old journal and opens an exact selected generation using a separa
   expect(openFileJournal(restored).events()).toHaveLength(head.seq);
 });
 
+it("previews only the verified selected checkpoint and committed tail", () => {
+  const { anchor, head, restored, root, scope } = fixture();
+  const qualify = qualifier(scope, anchor);
+  const selection = selectFileCheckpoint(
+    root,
+    restored,
+    prepareFileCheckpoint(root, restored, qualify),
+    qualify,
+  );
+  const retiredBatch = join(root, "journal", "batches", "0000000000000001.json");
+  writeFileSync(retiredBatch, "broken retired batch\n");
+  const emptyPreview = readFileCheckpointPreview(root);
+  expect(emptyPreview.source.previous?.selection).toEqual(selection);
+  expect(sourceHead(emptyPreview.source)).toEqual(head);
+  expect(emptyPreview.source.tail.events).toEqual([]);
+  expect(emptyPreview.source).not.toHaveProperty("archives");
+  emptyPreview.assertCurrent();
+  expect(() => readFileCheckpointSource(root)).toThrow("journal-corrupt");
+  expect(readFileSync(retiredBatch, "utf8")).toBe("broken retired batch\n");
+  const selected = selectedFileCheckpoint(root)!;
+  const replay = Store.openFileProjection(TEST_CLOCK, root, { ...selected, records: () => [] });
+  const next = replay.append({ actor: ACTOR, key: "next", kind: "fixture.append", payload: {} });
+  replay.close();
+
+  expect(() => emptyPreview.assertCurrent()).toThrow("checkpoint-source-head-changed");
+  const preview = readFileCheckpointPreview(root);
+  expect(preview.source.tail.events).toEqual([next.event]);
+  expect(preview.source.events.at(-1)).toEqual(next.event);
+  preview.assertCurrent();
+  expect(readFileJournalReservation(root)).toBeUndefined();
+  expect(readFileJournalReservation(join(root, "journal", `tail-${selection.id}`))).toBeUndefined();
+});
+
+it("rejects a replacement selection even if its committed head is the same", () => {
+  const { anchor, head, restored, root, scope } = fixture();
+  const preview = readFileCheckpointPreview(root);
+  const qualify = qualifier(scope, anchor);
+  expect(sourceHead(preview.source)).toEqual(head);
+  expect(preview.source.previous).toBeUndefined();
+  const selected = selectFileCheckpoint(
+    root,
+    restored,
+    prepareFileCheckpoint(root, restored, qualify),
+    qualify,
+  );
+  expect(selected.head).toEqual(head);
+  expect(() => preview.assertCurrent()).toThrow("checkpoint-source-head-changed");
+});
+
 it("refuses a restore that is not a prefix of the live journal", () => {
   const { anchor, restored, root, scope } = fixture();
   const qualify = qualifier(scope, anchor);
@@ -140,6 +191,7 @@ it("reports pending after a fence interruption and resumes only the exact verifi
   );
   const prepared = prepareFileCheckpoint(root, restored, qualify);
   const { receipt } = qualify(readFileCheckpointSource(root));
+  const preview = readFileCheckpointPreview(root);
   const stopped = spawnSync(process.execPath, [
     "--input-type=module",
     "-e",
@@ -153,6 +205,8 @@ it("reports pending after a fence interruption and resumes only the exact verifi
     JSON.stringify({ ...receipt, id: prepared.id }),
   ]);
   expect(stopped.signal).toBe("SIGKILL");
+  expect(() => preview.assertCurrent()).toThrow("checkpoint-selection-pending");
+  expect(() => readFileCheckpointPreview(root)).toThrow("checkpoint-selection-pending");
   expect(() => selectedFileCheckpoint(root)).toThrow("checkpoint-selection-pending");
   expect(existsSync(join(root, "journal", `checkpoint-${prepared.id}.json`))).toBe(false);
   selectFileCheckpoint(root, restored, prepared, qualify);
