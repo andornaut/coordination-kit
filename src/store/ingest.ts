@@ -21,8 +21,9 @@ import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import { Store, type StoreContext } from "./db.ts";
-import { REF, sha256 } from "./eventCodec.ts";
+import { REF } from "./eventCodec.ts";
 import {
+  busEventId,
   clean,
   derivedId,
   INTERMEDIATE_TYPES,
@@ -34,6 +35,8 @@ import {
 import { type WakePorts, wakeRecipient } from "./messages/wake.ts";
 import { DELIVERY_KIT_ACTOR } from "./sessions/identity.ts";
 import type { Json, JsonObject, MessageLink } from "./types.ts";
+
+export { busEventId } from "./messages/notices.ts";
 
 export const LOG_FILE = "events.jsonl";
 export const CURSOR_FILE = "events.cursor";
@@ -72,11 +75,6 @@ export interface BusLine {
   readonly status: string | null;
   readonly detail: string | null;
   readonly work: readonly string[] | null;
-}
-
-/** The event identity: sha256 of `${game}\n${type}\n${key}`. */
-export function busEventId(game: string, type: string, key: string): string {
-  return sha256(`${game}\n${type}\n${key}`);
 }
 
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
@@ -442,6 +440,11 @@ function deriveComplete(
   let stored = false;
   if (previous === undefined) {
     messageId = derivedId("complete", game.id, sha);
+    const sources = legacy === undefined ? [gate!, push!, ci!, deploy!] : [legacy];
+    // Some older projected events have no runner ID. Only record a complete set of source links.
+    const sourceLinks = sources.flatMap(({ id }) =>
+      typeof id === "string" && /^[0-9a-f]{64}$/.test(id) ? [{ kind: "event", ref: id }] : [],
+    );
     const workText = work === null ? "unknown" : work.length === 0 ? "none" : work.join(", ");
     const head =
       legacy !== undefined
@@ -455,6 +458,7 @@ function deriveComplete(
       fallback: `${head}; work: ${workText}`,
       id: messageId,
       links: [
+        ...(sourceLinks.length === sources.length ? sourceLinks : []),
         { kind: "commit", ref: sha },
         ...(work ?? []).map((id) => ({ kind: "work", ref: id })),
       ],

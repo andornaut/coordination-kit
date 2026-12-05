@@ -17,6 +17,7 @@ import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { type GameLayout, gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
+import { normalizeLinks } from "./eventCodec.ts";
 import {
   busEventId,
   CURSOR_FILE,
@@ -423,10 +424,16 @@ describe("events ingest", () => {
       from_role: "delivery-kit",
       to_role: "game-coordinator",
     });
-    expect(JSON.parse(stored[0]!.links)).toEqual([
-      { kind: "commit", ref: SHA },
-      { kind: "work", ref: "ck-0001" },
-    ]);
+    expect(JSON.parse(stored[0]!.links)).toEqual(
+      normalizeLinks([
+        { kind: "commit", ref: SHA },
+        { kind: "event", ref: busEventId(GAME, "gate_passed", SHA) },
+        { kind: "event", ref: busEventId(GAME, "push", SHA) },
+        { kind: "event", ref: busEventId(GAME, "ci_success", SHA) },
+        { kind: "event", ref: busEventId(GAME, "deploy_success", SHA) },
+        { kind: "work", ref: "ck-0001" },
+      ]),
+    );
     expect(stored[1]!.body).toContain("deploy deploy_skipped (skipped); work: ck-0002");
     expect(stored[2]!.body).toContain("deploy deploy_disabled (skipped); work: none");
     renameSync(join(test.game.busDir, CURSOR_FILE), join(test.game.busDir, "lost"));
@@ -612,6 +619,11 @@ describe("events ingest", () => {
     const stored = completes(test.layout);
     expect(stored).toHaveLength(1);
     expect(stored[0]!.body).toBe(`Archie bus: COMPLETE ${SHA}; shipped; work: ck-0003`);
+    expect(JSON.parse(stored[0]!.links)).toEqual([
+      { kind: "commit", ref: SHA },
+      { kind: "event", ref: busEventId(GAME, "complete", SHA) },
+      { kind: "work", ref: "ck-0003" },
+    ]);
     expect(messages(test.layout).some((message) => message.body.includes("complete ok"))).toBe(
       false,
     );

@@ -7,6 +7,7 @@ import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
+import { sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
 import { DELIVERY_KIT_ACTOR } from "../sessions/identity.ts";
 import type { MessageLink } from "../types.ts";
@@ -56,6 +57,11 @@ export function clean(value: string): string {
 /** A UUID derived from its parts, stable across processes and releases. */
 export function derivedId(...parts: readonly (string | number)[]): string {
   return uuid5(NAMESPACE_URL, `coordination-store:${parts.join(":")}`);
+}
+
+/** The runner event identity is shared by ingest and archive qualification. */
+export function busEventId(game: string, type: string, key: string): string {
+  return sha256(`${game}\n${type}\n${key}`);
 }
 
 /** The game's `reports.recipient`, resolved through the registry when it can be read. */

@@ -1,6 +1,7 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
+import { runnerNoticeVerifier } from "./runnerNotices.ts";
 
 /** The minimum per-source window: recent closed originals per recipient and routine events. */
 export const HISTORY_WINDOW = 100;
@@ -354,6 +355,7 @@ export function planFileCompaction(
       : undefined;
   const unresolved = unresolvedDelivery(events);
   const referenced = openReferences(messages, unresolved);
+  const runnerNotice = runnerNoticeVerifier(events, scope.registeredGames);
   const streams = new Map<string, MutableStream>();
   const ranks = new Map<string, number>();
   const messageWindow = Math.max(HISTORY_WINDOW, scope.messageWindow ?? HISTORY_WINDOW);
@@ -438,6 +440,7 @@ export function planFileCompaction(
       reason = "open-message-reference";
     } else if (
       reviewOriginals.has(id) ||
+      runnerNotice(original) === "unverified" ||
       (hasLegacyCompleteToken(original) &&
         !(
           close === original &&
