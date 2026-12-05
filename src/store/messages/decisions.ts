@@ -5,7 +5,7 @@ import type { Store } from "../db.ts";
 import { REF, sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
 import { DELIVERY_KIT_ROLE } from "../sessions/identity.ts";
-import { type Actor, ensure, type MessageDecision, ROLE } from "../types.ts";
+import { type Actor, ensure, type MessageDecision, ROLE, type StoredEvent } from "../types.ts";
 
 type Reader = Pick<Store, "event">;
 
@@ -32,17 +32,20 @@ const DECISION_KIND = "msg.decision";
 const promptKey = (id: string) => `msg.decision.prompt:${id}`;
 const answerKey = (id: string) => `msg.decision.answer:${id}`;
 
-export function verifiedSender(store: Pick<Store, "eventAt">, original: Original): boolean {
-  const event = store.eventAt(original.sentSeq);
+export function verifiedSenderEvent(event: StoredEvent | undefined, sender: string): boolean {
   return (
     event?.kind === "msg.sent" &&
-    event.actor.role === original.from &&
-    ROLE.test(original.from) &&
+    event.actor.role === sender &&
+    ROLE.test(sender) &&
     (isCanonicalUuid(event.actor.nativeId) ||
-      (original.from === DELIVERY_KIT_ROLE &&
+      (sender === DELIVERY_KIT_ROLE &&
         event.actor.nativeId === null &&
         event.actor.worker === undefined))
   );
+}
+
+export function verifiedSender(store: Pick<Store, "eventAt">, original: Original): boolean {
+  return verifiedSenderEvent(store.eventAt(original.sentSeq), original.from);
 }
 
 function decisionId(original: Original): string {

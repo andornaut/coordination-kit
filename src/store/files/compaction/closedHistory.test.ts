@@ -215,6 +215,42 @@ describe("zero closed message history", () => {
     );
   });
 
+  it("uses canonical sender authorization without substituting for collection or runner proof", () => {
+    const { append, close, collect, send, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const worker = { ...SENDER, worker: "worker-label" };
+    send("worker-notice", [], { worker: worker.worker }, worker);
+    send("earlier-runner-notice", [], {}, DELIVERY_KIT_ACTOR);
+    const unread = send("unread-runner-notice", [], {}, DELIVERY_KIT_ACTOR);
+    const wrongCollector = send("worker-collected", [], {}, DELIVERY_KIT_ACTOR);
+    const imported = append(
+      "msg.imported",
+      SENDER,
+      { from: SENDER.role, id: "imported", state: "sent", to: RECIPIENT.role },
+      "msg.imported:imported",
+    );
+    const eventId = "0".repeat(64);
+    const malformedId = derivedId("bus-event", eventId);
+    const malformed = send(malformedId, [{ kind: "event", ref: eventId }], {}, DELIVERY_KIT_ACTOR);
+    const predecessor = send("predecessor");
+    collect(["worker-collected"], { ...RECIPIENT, worker: "worker-label" });
+    const collected = ["worker-notice", "earlier-runner-notice", "imported", malformedId];
+    collect(collected);
+    for (const id of [...collected, "unread-runner-notice", "worker-collected"]) {
+      close(id);
+    }
+    close("predecessor", { state: "superseded", supersededBy: malformedId });
+    const result = qualifyClosedHistory(source(), scope, anchor);
+    expect(result.selected).toEqual(["worker-notice", "earlier-runner-notice"]);
+    expect(result.excluded).toEqual([
+      { id: "unread-runner-notice", reason: "collection-unverified", seq: unread.seq },
+      { id: "worker-collected", reason: "collection-unverified", seq: wrongCollector.seq },
+      { id: "imported", reason: "message-lifecycle-unverified", seq: imported.seq },
+      { id: malformedId, reason: "operational-body-reference", seq: malformed.seq },
+      { id: "predecessor", reason: "supersession-unverified", seq: predecessor.seq },
+    ]);
+  });
+
   it("separates an omitted closed original from a live or canonical retention root", () => {
     const { append, close, collect, events, send, source } = fixture();
     const anchor = append("store.migrated", RECIPIENT, {});

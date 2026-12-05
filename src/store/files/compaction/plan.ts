@@ -1,6 +1,7 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson } from "../../eventCodec.ts";
+import { verifiedSenderEvent } from "../../messages/decisions.ts";
 import { derivedId } from "../../messages/notices.ts";
 import { DELIVERY_KIT_ROLE } from "../../sessions/identity.ts";
 import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
@@ -506,18 +507,21 @@ export function planFileCompaction(
         recipient === null ||
         !scope.registeredRoles.has(sender) ||
         !scope.registeredRoles.has(recipient) ||
-        original.kind !== "msg.sent" ||
-        original.key !== `msg.sent:${id}`
+        original.key !== `msg.sent:${id}` ||
+        !verifiedSenderEvent(original, sender)
       ) {
         continue;
       }
-      const generatedProof = reviewOriginals.has(id)
+      const hasReview = reviewOriginals.has(id);
+      const runnerProof = runnerNotice(original);
+      const generatedProof = hasReview
         ? generatedReview(original, reviewOriginals.get(id), scope.registeredGames)
-        : runnerNotice(original) === "verified";
+        : runnerProof === "verified";
       if (generatedProof) {
         generated.add(id);
-        authenticated.add(id);
-      } else if (boundRole(original, sender)) {
+      }
+      // A malformed claimed operational notice cannot prove that it supersedes another message.
+      if (runnerProof !== "unverified" && (!hasReview || generatedProof)) {
         authenticated.add(id);
       }
     }
