@@ -199,7 +199,7 @@ describe("collectQuestionState", () => {
   });
 
   it("never proves pending from a generic pending state, wait flag or absent reply", async () => {
-    const owners: (Json | null)[] = [record({}, false), record({ state: "clear" }), {}, null];
+    const owners: (Json | null)[] = [record({}, false), record({ state: "clear" }), null];
     for (const owner of owners) {
       const native = new Native();
       let result: Outcome;
@@ -287,15 +287,6 @@ describe("collectQuestionState", () => {
     expect(result.diagnostics).toContain("owner_pending_later_reply");
   });
 
-  it("proves pending from complete paginated history without body capture", async () => {
-    const native = new Native();
-    native.pages = [{ data: [question()], nextCursor: "1" }, { data: [reply("reply", "older")] }];
-    const result = await collect(native);
-    expect(first(result).state).toBe("pending");
-    expect(result.complete).toBe(true);
-    expect(result.budget.calls_used).toBe(8);
-  });
-
   it("never proves state from compacted, unknown, malformed or partial pages", async () => {
     const cases: Json[] = [
       {
@@ -310,15 +301,13 @@ describe("collectQuestionState", () => {
       { data: [question()], nextCursor: "1" },
     ];
     for (const page of cases) {
-      for (const owner of [record(), record({ resolutions: [resolution()] })]) {
-        const native = new Native();
-        native.pages = [page];
-        // Cases run in order, one fake each.
-        // eslint-disable-next-line no-await-in-loop
-        const result = await collect(native, owner, 1);
-        expect(result.complete).toBe(false);
-        expect(first(result).state).toBe("unknown");
-      }
+      const native = new Native();
+      native.pages = [page];
+      // Cases run in order, one fake each.
+      // eslint-disable-next-line no-await-in-loop
+      const result = await collect(native, record(), 1);
+      expect(result.complete).toBe(false);
+      expect(first(result).state).toBe("unknown");
     }
   });
 

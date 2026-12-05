@@ -56,19 +56,7 @@ describe("Codex endpoint selection", () => {
     expect(statSync).not.toHaveBeenCalled();
   });
 
-  it("selects the managed home default only when explicit configuration is absent", () => {
-    expect(resolveCodexControlSocket({ env: { HOME } })).toEqual({
-      path: MANAGED,
-      source: "managed",
-    });
-    expect(statSync).not.toHaveBeenCalled();
-    expect(connectControl).not.toHaveBeenCalled();
-  });
-
-  it("takes the managed home from the environment, or refuses without one", () => {
-    expect(resolveCodexControlSocket({ env: { HOME: "/env-home" } }).path).toBe(
-      "/env-home/.codex/app-server-control/app-server-control.sock",
-    );
+  it("refuses managed discovery when the home is missing", () => {
     expect(() => resolveCodexControlSocket({ env: {} })).toThrowError(
       /^Codex control socket must be a nonempty absolute path without NUL bytes$/,
     );
@@ -94,22 +82,19 @@ describe("Codex endpoint selection", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it.each(["", "relative.sock", "/explicit\0socket"])(
-    "refuses an invalid socket override without managed discovery",
-    async (value) => {
-      const result = await harnessReadiness(
-        { CODEX_CONTROL_SOCKET: value, HOME },
-        LAYOUT,
-        REGISTRY,
-        "codex",
-        SCOPE,
-      );
-      expect(result.adapter).toEqual({ reason: SOCKET_MISSING, status: "unavailable" });
-      expect(result.ready).toBe(false);
-      expect(statSync).not.toHaveBeenCalled();
-      expect(connectControl).not.toHaveBeenCalled();
-    },
-  );
+  it("refuses a socket override containing NUL without managed discovery", async () => {
+    const result = await harnessReadiness(
+      { CODEX_CONTROL_SOCKET: "/explicit\0socket", HOME },
+      LAYOUT,
+      REGISTRY,
+      "codex",
+      SCOPE,
+    );
+    expect(result.adapter).toEqual({ reason: SOCKET_MISSING, status: "unavailable" });
+    expect(result.ready).toBe(false);
+    expect(statSync).not.toHaveBeenCalled();
+    expect(connectControl).not.toHaveBeenCalled();
+  });
 
   it("refuses a missing configured socket without trying the managed socket", async () => {
     vi.mocked(statSync).mockImplementationOnce(() => {

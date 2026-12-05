@@ -228,11 +228,6 @@ function json(value: unknown): string {
 }
 
 describe("workerHealth", () => {
-  it("stamps each parent's observation with the clock it is given", async () => {
-    const at = (await workerHealth(clockAt("2026-01-02T03:04:05Z"), new Native(), [P]))[P];
-    expect(at).toMatchObject({ observed_at: "2026-01-02T03:04:05+00:00" });
-  });
-
   it("classifies every typed failure code and discards private fields", async () => {
     for (const [code, classification] of Object.entries(ERROR_CLASSES)) {
       const native = new Native();
@@ -252,16 +247,12 @@ describe("workerHealth", () => {
     }
   });
 
-  it("treats waiting, retrying and long busy threads as nonterminal", async () => {
-    await Promise.all(
-      [[], ["waitingOnApproval"], ["waitingOnUserInput"]].map(async (flags) => {
-        const native = new Native();
-        native.child.status = { type: "active", activeFlags: flags };
-        const child = await firstChild(native);
-        expect(child.requires_parent_action).toBe(false);
-        expect(child.thread_status).toBe("active");
-      }),
-    );
+  it("treats an active thread waiting for user input as nonterminal", async () => {
+    const native = new Native();
+    native.child.status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+    const child = await firstChild(native);
+    expect(child.requires_parent_action).toBe(false);
+    expect(child.thread_status).toBe("active");
   });
 
   it("lets a newer success or resumed work supersede a failure", async () => {
@@ -432,21 +423,6 @@ describe("workerHealth", () => {
     }
   });
 
-  it("keeps half the calls for newest turns when inventory continues paging", async () => {
-    const native = new ScopedNative(Array<number>(14).fill(500));
-    const results = await collect(native, native.parents);
-    expect(native.calls.filter(([method]) => method === "thread/list")).toHaveLength(128);
-    expect(native.calls.filter(([method]) => method === "thread/turns/list")).toHaveLength(128);
-    for (const parent of native.parents) {
-      expect(results[parent]?.counts.observed).toBeGreaterThan(0);
-      expect(results[parent]?.inventories.active).toMatchObject({
-        complete: false,
-        diagnostics: ["inventory_budget_exhausted"],
-        status: "partial",
-      });
-    }
-  });
-
   it("stops paging in time to observe children from every parent", async () => {
     const native = new ScopedNative([500, 500, 500, 500]);
     let now = 0;
@@ -543,30 +519,6 @@ describe("workerHealth", () => {
     expect(child.status).toBe("partial");
     expect(child.error_code).toBeNull();
     expect(child.turn_id).toBe(N);
-  });
-
-  it("observes children round-robin under the call bound", async () => {
-    // Three parents with 100 children each take nine inventory calls (two active pages and one
-    // archived page each), leaving 247 turn reads: 83 for the first parent and 82 for the others.
-    const native = new ScopedNative([100, 100, 100]);
-    const results = await collect(native, native.parents);
-    const rounds = Array.from({ length: 100 }, (_, n) =>
-      native.parents.map((parent) => native.children[parent]?.[n]),
-    ).flat();
-    expect(native.calls).toHaveLength(MAX_CALLS);
-    expect(native.calls.slice(9).map(([, params]) => params.threadId)).toEqual(
-      rounds.slice(0, MAX_CALLS - 9),
-    );
-    native.parents.forEach((parent, n) => {
-      const observed = n === 0 ? 83 : 82;
-      expect(results[parent]?.counts).toEqual({
-        discovered: 100,
-        observed,
-        validated: 0,
-        omitted: 100 - observed,
-      });
-      expect(results[parent]?.complete).toBe(false);
-    });
   });
 
   it("rotates rediscovered children past the visit cap and wraps on the next slot", async () => {

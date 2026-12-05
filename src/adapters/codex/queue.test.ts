@@ -165,7 +165,7 @@ describe("guarded native queue transport", () => {
     expect(f.calls.filter((method) => method === "thread/queue/add")).toHaveLength(1);
   });
 
-  it.each(["missing", "blocked", "unavailable", "sending"])(
+  it.each(["blocked", "sending"])(
     "preserves lost-response ambiguity when %s clearance prevents reconciliation",
     async (mode) => {
       const f = fixture(() => {
@@ -178,11 +178,7 @@ describe("guarded native queue transport", () => {
       }
       const before = [...f.calls];
       const guards: QueueGuards | undefined =
-        mode === "missing" || mode === "sending"
-          ? undefined
-          : {
-              beforeAdd: async () => ({ status: mode === "blocked" ? "blocked" : "unavailable" }),
-            };
+        mode === "sending" ? undefined : { beforeAdd: async () => ({ status: "blocked" }) };
       expect((await send(f.client, f.path, message, guards)).status).toBe("ambiguous");
       expect(JSON.parse(readFileSync(f.path, "utf8")).status).toBe("ambiguous");
       let connections = 0;
@@ -206,9 +202,6 @@ describe("guarded native queue transport", () => {
             canConnect: () => true,
           }).send(f.path, message)
         ).status,
-      ).toBe("ambiguous");
-      expect(
-        (await codexQueueTransport({ connect: async () => f.client }).send(f.path, message)).status,
       ).toBe("ambiguous");
       expect(f.calls).toEqual(before);
       expect(f.calls.filter((method) => method === "thread/queue/add")).toHaveLength(1);

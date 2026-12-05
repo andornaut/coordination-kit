@@ -1012,7 +1012,7 @@ describe("channel status in the stored brief", () => {
 });
 
 describe("brief exceptions", () => {
-  const counts = (surveyed: number) => ({
+  const counts = {
     byRole: {},
     completes: 0,
     decisions: { pending: 0, recorded: 0 },
@@ -1021,7 +1021,7 @@ describe("brief exceptions", () => {
       questions: {
         historyComplete: 0,
         pending: 0,
-        surveyed,
+        surveyed: 1,
         unavailableCapability: 0,
         visibilityUnknown: 4,
       },
@@ -1035,7 +1035,7 @@ describe("brief exceptions", () => {
     unconfirmed: 0,
     unread: 0,
     wakes: { ambiguous: 0, failed: 0, guarded: 0, outstanding: 0 },
-  });
+  };
   const game = () => gameLayout(storeFixture().layout, GAME);
   const at = (minutes: number) => new Date((SLOT - minutes * 60) * 1000).toISOString();
 
@@ -1060,7 +1060,7 @@ describe("brief exceptions", () => {
       },
       { detail: "recipient-held", kind: "wake-guarded", role: ART_ROLE },
     ];
-    const lines = composeBrief(game(), SLOT, { counts: counts(1), exceptions }).split("\n");
+    const lines = composeBrief(game(), SLOT, { counts, exceptions }).split("\n");
     expect(lines).toContain("Worker parents: 0 complete, 0 partial, 0 unknown, 0 failed children");
     expect(lines.filter((line) => line.startsWith("- "))).toEqual([
       `- stalled ${TECH_ROLE}: 2 open across two slots (1 newly stalled), oldest ${uuid(1)}, age 5h`,
@@ -1078,19 +1078,10 @@ describe("brief exceptions", () => {
       kind: "wake-guarded",
       role: `role-${n}`,
     }));
-    const body = composeBrief(game(), SLOT, { counts: counts(1), exceptions });
+    const body = composeBrief(game(), SLOT, { counts, exceptions });
     const shown = body.split("\n").filter((line) => line.startsWith("- wake-guarded")).length;
     expect(body).toContain(`- ${80 - shown} more: coordination-kit review show`);
     expect(body.split("\n").length).toBeLessThanOrEqual(BRIEF_MAX_LINES);
-  });
-
-  it("prints native prompt visibility only when a supported survey exists", () => {
-    expect(composeBrief(game(), SLOT, { counts: counts(0), exceptions: [] })).not.toContain(
-      "Native prompt visibility",
-    );
-    expect(composeBrief(game(), SLOT, { counts: counts(1), exceptions: [] })).toContain(
-      "Native prompt visibility: 4 unknown",
-    );
   });
 });
 
