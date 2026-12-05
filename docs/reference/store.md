@@ -379,6 +379,9 @@ coordination-kit --root "$workspace" store compaction-policy-set \
   superseded bodies, including eligible generated review summaries, can expire on the next
   completed pass. The explicit policy approval covers each eligible body without a separate
   allowance for that original.
+- A structured link to a verified completed or cancelled handoff resolves through its journal
+  record in zero-window mode. Open handoffs, ambiguous history and independent references
+  that need the original body still protect it.
 - A positive `--window` keeps that many recent closed originals per recipient and must be at
   least 100. In that mode, `--min-age-days` measures from the original's close, or from the
   original itself if it has no close, to the restore's head event. A handled or superseded legacy
