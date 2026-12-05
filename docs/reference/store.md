@@ -217,6 +217,28 @@ unreferenced loose copies. Preserve the committed chain even after that review.
 The retained journals and restored copy contain the original bodies. There is no scheduled activation or cleanup. Before a second activation, follow the
 [repeat compaction compatibility requirements](../guides/upgrading.md#repeat-filesystem-compaction).
 
+## Transferring an unresolved message
+
+Use `msg transfer ID --to TARGET --evidence REF` once the original is collected
+and the remaining action has a canonical home. A target is approved and
+started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
+(`question:ID`), or an open verified successor (`message:ID`) that links to
+the original. The transfer records the destination, owner and evidence in
+the same close event. An identical retry remains a no-op after closure.
+
+When the destination belongs to another role, collect that role's
+authenticated acceptance in the original recipient's inbox. The acceptance
+links the original with `message=ID` and the target with its exact link kind
+and reference, and marks `event-kind=message-transfer-accepted`. Supply its
+ID with `--acceptance`. Unverified or unconfirmed
+originals still require an explicit recorded approval. Keep unresolved
+originals retained with a named owner and a concrete required action.
+
+The scheduled review queues overdue dependencies in one packet per owner.
+The original, owner and required action identify the dependency. A retry or
+new deadline for the same dependency reuses its routing history. The packet
+keeps the original open and uses the recipient's existing wake guards.
+
 ## One-time closed-history compaction
 
 Use this form only for an explicitly approved one-time reduction of aged closed message bodies.

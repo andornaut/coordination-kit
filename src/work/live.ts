@@ -178,6 +178,31 @@ function readMainWorkFile(git: GitRunner, repository: Repository, id: string): M
   return { fields, path, status: value("status"), text, title: value("title") };
 }
 
+/** The canonical owner of an approved work item at the time of a message transfer. */
+export function approvedWorkOwner(
+  git: GitRunner,
+  layout: Layout,
+  registry: Registry,
+  ref: WorkRef,
+): string {
+  const matches = repositories({ git }, layout, registry).filter(
+    ({ name }) => name === ref.repository,
+  );
+  const repository = matches.length === 1 ? matches[0] : undefined;
+  if (repository === undefined || repository.reason !== null) {
+    throw new StoreError("repository-unregistered");
+  }
+  const file = readMainWorkFile(git, repository, ref.id);
+  if (file?.status !== "approved") {
+    throw new StoreError("message-transfer-target-not-live");
+  }
+  const owner = workOwner(repository, file.fields);
+  if (owner === null) {
+    throw new StoreError("owner-unresolved");
+  }
+  return owner;
+}
+
 /**
  * The work files on the repository's local `main` whose `supersedes` (one ID or a list) names
  * `id`, in ID order. One `git grep` for the ID narrows the candidates, which are then parsed. The

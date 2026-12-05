@@ -85,6 +85,60 @@ describe("store compaction-plan", () => {
 });
 
 describe("store message commands", () => {
+  it("transfers a collected retained original to its pending decision without closing that decision", async () => {
+    const { base, root } = storeFixture();
+    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
+    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
+    const question = "q-transfer-fixture";
+    expect(
+      (
+        await coordinator(
+          "msg",
+          "send",
+          "--to",
+          TECH_ROLE,
+          "--body",
+          "Resolve the policy choice.",
+          "--id",
+          ID,
+        )
+      ).code,
+    ).toBe(EXIT_OK);
+    expect((await tech("inbox", "--include-body")).code).toBe(EXIT_OK);
+    expect(
+      (await tech("msg", "retain", ID, "--reason", "Waiting to record the choice", "--next-review"))
+        .code,
+    ).toBe(EXIT_OK);
+    const transfer = [
+      "msg",
+      "transfer",
+      ID,
+      "--to",
+      `question:${question}`,
+      "--evidence",
+      "recorded:policy-choice",
+    ];
+    expect(await tech(...transfer)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("message-transfer-target-not-live"),
+    });
+    expect(
+      (await tech("question", "open", "--id", question, "--title", "Which policy applies?")).code,
+    ).toBe(EXIT_OK);
+    expect(await tech(...transfer)).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        duplicate: false,
+        message: {
+          state: "handled",
+          transfer: { kind: "question", owner: TECH_ROLE, ref: question },
+        },
+      },
+    });
+    expect(await tech(...transfer)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect((await tech("question", "list", "--state", "pending")).out).toContain(question);
+  });
+
   it("keeps an unwoken unblock in the normal unread projection with no coordinator alert", async () => {
     const { base, root } = storeFixture();
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });

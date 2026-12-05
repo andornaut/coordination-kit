@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
+import { finishWork, startWork } from "../work-records/work.ts";
 import {
   closeMessage,
   exportSince,
@@ -13,6 +14,7 @@ import {
   readInbox,
   retainMessage,
   sendMessage,
+  transferMessage,
 } from "./messages.ts";
 
 const COORDINATOR = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
@@ -39,6 +41,62 @@ function send(store: Store, id = ID, body = "Please review.\n") {
     to: TECH.role,
   });
 }
+
+it("moves a retained original to authenticated live work once and keeps the canonical owner visible", () => {
+  const store = open();
+  const ref = { id: "adw-0020", repository: "archies-dog-walks" };
+  const authority = { registeredRoles: new Set([TECH.role, ART.role]), workOwner: () => ART.role };
+  const target = {
+    evidence: ["evidence:handoff"],
+    kind: "work" as const,
+    ref: "archies-dog-walks:adw-0020",
+  };
+  send(store);
+  retainMessage(store, TECH, ID, {
+    nextBoundary: "Next scheduled review",
+    owner: ART.role,
+    reason: "Waiting for capture",
+  });
+  startWork(store, ART, { owner: ART.role, parent: null, ref });
+  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+    "message-collect-required",
+  );
+  readInbox(store, TECH, { includeBody: true });
+  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+    "message-transfer-acceptance-required",
+  );
+  sendMessage(store, ART, {
+    body: "The exact action is now tracked in my work item.",
+    id: OTHER,
+    intent: "queue",
+    links: [
+      { kind: "event-kind", ref: "message-transfer-accepted" },
+      { kind: "work", ref: target.ref },
+      { kind: "message", ref: ID },
+    ],
+    to: TECH.role,
+  });
+  const accepted = { ...target, acceptance: OTHER };
+  expect(() => transferMessage(store, TECH, authority, ID, accepted)).toThrow(
+    "message-transfer-acceptance-required",
+  );
+  readInbox(store, TECH, { includeBody: true });
+  const head = store.head().seq;
+  expect(transferMessage(store, TECH, authority, ID, accepted)).toMatchObject({
+    duplicate: false,
+    message: {
+      state: "handled",
+      transfer: { acceptance: OTHER, kind: "work", owner: ART.role, ref: target.ref },
+    },
+  });
+  expect(store.head().seq).toBe(head + 1);
+  expect(transferMessage(store, TECH, authority, ID, accepted).duplicate).toBe(true);
+  expect(transferMessage(store, TECH, authority, ID, accepted).message.state).toBe("handled");
+  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow("already-closed");
+  finishWork(store, ART, { owner: ART.role, ref });
+  expect(transferMessage(store, TECH, authority, ID, accepted).duplicate).toBe(true);
+  store.close();
+});
 
 describe("sendMessage", () => {
   it("commits the original with its body hash and links, sent and wake-pending", () => {

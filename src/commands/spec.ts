@@ -47,6 +47,7 @@ import {
   MSG_RETAIN_OPTIONS,
   MSG_SEND_OPTIONS,
   MSG_STATUS_OPTIONS,
+  MSG_TRANSFER_OPTIONS,
 } from "./store/messages.ts";
 import {
   DECISION_LIST_OPTIONS,
@@ -336,6 +337,14 @@ export const SPECS = {
     group: "msg",
     options: MSG_DONE_OPTIONS,
     summary: "close your own message as handled, or superseded with --superseded-by, in one write",
+  },
+  "msg transfer": {
+    forms: [["ID", "to", "evidence", "acceptance?", "native-id?"]],
+    group: "msg",
+    options: MSG_TRANSFER_OPTIONS,
+    summary:
+      "transfer a collected original to live canonical work, a pending decision, or a successor",
+    values: { acceptance: "MESSAGE_ID", to: "work:REPO:ID|question:ID|message:ID" },
   },
   "msg retain": {
     forms: [

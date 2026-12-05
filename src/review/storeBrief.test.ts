@@ -608,12 +608,25 @@ describe("stored review brief", () => {
     const later = brief(layout, LATER);
     expect(later).toContain(`- retention-overdue ${TECH_ROLE}: 2 due, oldest ${uuid(1)}`);
     expect(later).not.toContain("New review exceptions:");
-    expect(briefs(layout)).toHaveLength(3);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
+      expect(store.index.rows("review_briefs")).toHaveLength(3);
       expect(messageStatus(store, uuid(1))).toMatchObject({
         retention: { nextBoundary, owner, reason },
         state: "retained",
+      });
+      const packets = store
+        .events({ kinds: ["msg.sent"] })
+        .filter(({ payload }) =>
+          JSON.stringify(payload.links).includes("review-retention-overdue"),
+        );
+      expect(packets).toHaveLength(1);
+      expect(packets[0]?.payload).toMatchObject({
+        links: expect.arrayContaining([
+          { kind: "message", ref: uuid(1) },
+          { kind: "message", ref: uuid(4) },
+        ]),
+        to: ART_ROLE,
       });
     } finally {
       store.close();

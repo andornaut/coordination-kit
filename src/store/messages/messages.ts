@@ -2,7 +2,9 @@
 // superseded or retained by the recipient. Every function trusts its `actor`; the CLI resolves it
 // through the registry fence or marks an unbound sender explicitly. Native wakes are separate
 // and never change message state.
+import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
+import { RECORD_ID } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
@@ -15,12 +17,15 @@ import {
   type MessageIntent,
   type MessageLink,
   type MessageState,
+  type MessageTransfer,
   type MessageView,
   type Retention,
   ROLE,
   type StoredEvent,
   UNBOUND_MESSAGE_SENDER,
+  type WorkRef,
 } from "../types.ts";
+import { checkRef } from "../work-records/work.ts";
 import {
   messageDecision,
   type MessageDecisionInput,
@@ -96,6 +101,7 @@ function rowView(
     state: row.state as MessageState,
     supersededBy: nullable("superseded_by"),
     to: row.to_role as string,
+    ...(row.transfer == null ? {} : { transfer: parse<MessageTransfer>(row.transfer) }),
     unconfirmed: Number(row.unconfirmed) === 1,
     work: nullable("work"),
     worker: nullable("worker"),
@@ -211,16 +217,24 @@ export function readInbox(
   return store.transaction(() => {
     const rows = messageRows(store, role, options.all === true ? undefined : OPEN);
     const undelivered = rows.filter((row) => row.state === "sent").map((row) => row.id as string);
+    const collected = rows
+      .filter((row) => row.state === "retained" && row.collected_seq == null)
+      .map((row) => row.id as string);
     const wake = store.index.get("wake_state", [role]);
     let at: string | null = null;
-    if (undelivered.length > 0 || Number(wake?.pending ?? 0) === 1 || wake?.outstanding != null) {
+    if (
+      undelivered.length > 0 ||
+      collected.length > 0 ||
+      Number(wake?.pending ?? 0) === 1 ||
+      wake?.outstanding != null
+    ) {
       at = store.now();
       store.append({
         actor,
         at,
         key: `inbox.read:${role}:${store.head().seq}`,
         kind: "inbox.read",
-        payload: { delivered: undelivered, role },
+        payload: { delivered: [...undelivered, ...collected], role },
       });
     }
     const messages = rows.map((row) =>
@@ -293,7 +307,8 @@ export function closeMessage(
         "message-declined",
       );
       ensure(
-        row.state === state &&
+        row.transfer == null &&
+          row.state === state &&
           ((row.work as string | null) ?? null) === payload.work &&
           ((row.superseded_by as string | null) ?? null) === payload.supersededBy &&
           canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
@@ -316,6 +331,189 @@ export function closeMessage(
     store.append({ actor, key: `msg.closed:${id}`, kind: "msg.closed", payload });
     return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
   });
+}
+
+export interface TransferInput {
+  readonly kind: MessageTransfer["kind"];
+  readonly ref: string;
+  readonly evidence: readonly string[];
+  readonly acceptance?: string;
+}
+
+export interface TransferAuthority {
+  readonly registeredRoles: ReadonlySet<string>;
+  readonly workOwner: (ref: WorkRef) => string;
+}
+
+function transferOwner(
+  store: Store,
+  authority: TransferAuthority,
+  id: string,
+  target: TransferInput,
+): string {
+  let owner;
+  if (target.kind === "work") {
+    const [repository, work, ...rest] = target.ref.split(":");
+    ensure(
+      repository !== undefined && work !== undefined && rest.length === 0,
+      "invalid-transfer-target",
+    );
+    const ref = checkRef({ id: work, repository });
+    owner = authority.workOwner(ref);
+    const record = store.index.get("work", [repository, work]);
+    const start = store.event(`work.started:${repository}:${work}`);
+    ensure(
+      record?.started_at != null &&
+        record.finished_at == null &&
+        record.owner === owner &&
+        start?.kind === "work.started" &&
+        start.actor.role === owner &&
+        start.payload.owner === owner &&
+        start.payload.id === work &&
+        start.payload.repository === repository &&
+        isCanonicalUuid(start.actor.nativeId) &&
+        start.actor.worker === undefined,
+      "message-transfer-target-not-live",
+    );
+  } else if (target.kind === "question") {
+    ensure(RECORD_ID.test(target.ref), "invalid-transfer-target");
+    const row = store.index.get("questions", [target.ref]);
+    owner = row?.role;
+    const opening = store.event(`question.opened:${target.ref}`);
+    ensure(
+      row?.state === "pending" &&
+        opening?.kind === "question.opened" &&
+        opening.actor.role === owner &&
+        opening.payload.role === owner &&
+        opening.payload.id === target.ref &&
+        isCanonicalUuid(opening.actor.nativeId) &&
+        opening.actor.worker === undefined,
+      "message-transfer-target-not-live",
+    );
+  } else {
+    ensure(MESSAGE_ID.test(target.ref) && target.ref !== id, "invalid-transfer-target");
+    const row = messageRow(store, target.ref);
+    ensure(
+      row !== undefined &&
+        OPEN.includes(row.state as MessageState) &&
+        Number(row.unconfirmed) !== 1 &&
+        verifiedSender(store, originalOf(row)) &&
+        parse<MessageLink[]>(row.links).some(
+          (link) => (link.kind === "reply" || link.kind === "message") && link.ref === id,
+        ),
+      "message-transfer-target-not-live",
+    );
+    owner = row.to_role;
+  }
+  ensure(
+    typeof owner === "string" && authority.registeredRoles.has(owner),
+    "message-transfer-owner-unregistered",
+  );
+  return owner;
+}
+
+/** Atomically close a collected original with its live destination and owner acceptance. */
+export function transferMessage(
+  store: Store,
+  actor: Actor,
+  authority: TransferAuthority,
+  id: string,
+  input: TransferInput,
+): WriteResult {
+  ensure(isCanonicalUuid(actor.nativeId) && actor.worker === undefined, "message-transfer-unbound");
+  const evidence = evidenceRefs(input.evidence);
+  ensure(evidence.length > 0, "message-transfer-evidence-required");
+  ensure(input.acceptance === undefined || MESSAGE_ID.test(input.acceptance), "invalid-id");
+  const target = { acceptance: input.acceptance ?? null, kind: input.kind, ref: input.ref };
+  return store.transaction(() => {
+    const row = recipientRow(store, actor, id);
+    if (!OPEN.includes(row.state as MessageState)) {
+      const previous = row.transfer == null ? null : parse<MessageTransfer>(row.transfer);
+      ensure(
+        previous !== null &&
+          previous.acceptance === target.acceptance &&
+          previous.kind === target.kind &&
+          previous.ref === target.ref &&
+          canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence),
+        "already-closed",
+      );
+      return { duplicate: true, message: rowView(store, row, false) };
+    }
+    ensure(collectedBy(store, row, actor.role!), "message-collect-required");
+    const original = originalOf(row);
+    ensure(
+      (Number(row.unconfirmed) !== 1 && verifiedSender(store, original)) ||
+        messageDecision(store, original, false)?.status === "approved",
+      "message-decision-required",
+    );
+    const owner = transferOwner(store, authority, id, input);
+    if (owner !== actor.role) {
+      verifyTransferAcceptance(store, actor.role!, owner, row, target);
+    } else {
+      ensure(target.acceptance === null, "unexpected-transfer-acceptance");
+    }
+    const transfer = { ...target, owner };
+    const successor = input.kind === "message" ? input.ref : null;
+    store.append({
+      actor,
+      key: `msg.closed:${id}`,
+      kind: "msg.closed",
+      payload: {
+        evidence,
+        id,
+        state: successor === null ? "handled" : "superseded",
+        supersededBy: successor,
+        transfer,
+        work: input.kind === "work" ? input.ref : null,
+      },
+    });
+    return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
+  });
+}
+
+function collectedBy(store: Store, row: Row, role: string): boolean {
+  const event = store.eventAt(Number(row.collected_seq));
+  return (
+    event?.kind === "inbox.read" &&
+    event.actor.role === role &&
+    isCanonicalUuid(event.actor.nativeId) &&
+    event.actor.worker === undefined
+  );
+}
+
+function verifyTransferAcceptance(
+  store: Store,
+  recipient: string,
+  owner: string,
+  original: Row,
+  target: Omit<MessageTransfer, "owner">,
+): void {
+  const row = target.acceptance === null ? undefined : messageRow(store, target.acceptance);
+  ensure(
+    row !== undefined &&
+      row.id !== original.id &&
+      row.id !== target.ref &&
+      row.from_role === owner &&
+      row.to_role === recipient &&
+      Number(row.sent_seq) > Number(original.sent_seq) &&
+      collectedBy(store, row, recipient),
+    "message-transfer-acceptance-required",
+  );
+  const event = store.eventAt(Number(row.sent_seq));
+  const links = parse<MessageLink[]>(row.links);
+  ensure(
+    event?.kind === "msg.sent" &&
+      event.actor.role === owner &&
+      isCanonicalUuid(event.actor.nativeId) &&
+      event.actor.worker === undefined &&
+      links.some(
+        (link) => link.kind === "event-kind" && link.ref === "message-transfer-accepted",
+      ) &&
+      links.some((link) => link.kind === "message" && link.ref === original.id) &&
+      links.some((link) => link.kind === target.kind && link.ref === target.ref) &&
+      messageDecision(store, originalOf(row), false)?.status !== "declined",
+    "message-transfer-acceptance-required",
+  );
 }
 
 /** Record an attested prompt or its exact user reply as the bound recipient. */

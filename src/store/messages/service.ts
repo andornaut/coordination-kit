@@ -22,6 +22,7 @@ import {
   StoreError,
   UNBOUND_MESSAGE_SENDER,
   type UnreadMessage,
+  type WorkRef,
 } from "../types.ts";
 import type { MessageDecisionInput } from "./decisions.ts";
 import {
@@ -38,6 +39,8 @@ import {
   readInbox,
   retainMessage,
   sendMessage,
+  type TransferInput,
+  transferMessage,
 } from "./messages.ts";
 import { wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake, unreadMessages } from "./wakeEvidence.ts";
@@ -208,6 +211,25 @@ export async function storeDone(
       return { ...closeMessage(store, actor, id, input), schema: 1 as const };
     }),
   );
+}
+
+export async function storeTransfer(
+  context: StoreServiceContext,
+  options: CallerOptions,
+  workOwner: (roles: Registry, ref: WorkRef) => string,
+  id: string,
+  input: TransferInput,
+): Promise<WriteOutput> {
+  const roles = registry(context);
+  const actor = resolveCaller(roles, context.env, options);
+  const authority = {
+    registeredRoles: new Set(Object.keys(roles.roles)),
+    workOwner: (ref: WorkRef) => workOwner(roles, ref),
+  };
+  return withStore(context, (store) => ({
+    ...transferMessage(store, actor, authority, id, input),
+    schema: 1 as const,
+  }));
 }
 
 export async function storeMessageDecide(

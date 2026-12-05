@@ -101,6 +101,13 @@ export interface Retention {
   readonly at: string;
 }
 
+export interface MessageTransfer {
+  readonly kind: "work" | "question" | "message";
+  readonly ref: string;
+  readonly owner: string;
+  readonly acceptance: string | null;
+}
+
 /** Legacy provenance of an imported message. */
 export interface LegacyOrigin {
   readonly state: string;
@@ -140,6 +147,7 @@ export interface MessageView {
   readonly supersededBy: string | null;
   readonly evidence: readonly string[];
   readonly retention: Retention | null;
+  readonly transfer?: MessageTransfer;
   readonly legacy: LegacyOrigin | null;
   readonly body?: string;
   /** A requested body was expired under an independently qualified checkpoint. */

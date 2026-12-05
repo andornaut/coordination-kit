@@ -65,8 +65,12 @@ function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
   const role = text(event.payload, "role")!;
   for (const id of (event.payload.delivered as readonly string[] | undefined) ?? []) {
     const row = index.get("messages", [id]);
-    if (row?.to_role === role && row.state === "sent") {
-      updateMessage(index, event, id, row, { delivered_at: event.at, state: "delivered" });
+    if (row?.to_role === role && (row.state === "sent" || row.state === "retained")) {
+      updateMessage(index, event, id, row, {
+        collected_seq: event.seq,
+        delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),
+        state: row.state === "sent" ? "delivered" : "retained",
+      });
     }
   }
   index.put("wake_state", [role], { outstanding: null, pending: 0, role });
@@ -91,6 +95,7 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
     evidence: json(p, "evidence"),
     state: text(p, "state"),
     superseded_by: text(p, "supersededBy"),
+    ...(p.transfer === undefined ? {} : { transfer: json(p, "transfer") }),
     work: text(p, "work"),
   });
 }

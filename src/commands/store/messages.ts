@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
+import { systemGit } from "../../core/git.ts";
 import { NEXT_REVIEW_BOUNDARY, retentionInstant } from "../../store/messages/retention.ts";
 import {
   storeDone,
@@ -13,8 +14,10 @@ import {
   storeRetain,
   storeSend,
   storeStatus,
+  storeTransfer,
 } from "../../store/messages/service.ts";
 import { type MessageLink, StoreError } from "../../store/types.ts";
+import { approvedWorkOwner } from "../../work/live.ts";
 import { CALLER, callerOf, isoInstant, required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
 
@@ -33,6 +36,13 @@ export const MSG_DONE_OPTIONS = {
   evidence: { multiple: true, type: "string" },
   "superseded-by": { type: "string" },
   work: { type: "string" },
+} as const;
+
+export const MSG_TRANSFER_OPTIONS = {
+  acceptance: { type: "string" },
+  evidence: MSG_DONE_OPTIONS.evidence,
+  "native-id": { type: "string" },
+  to: { type: "string" },
 } as const;
 
 export const MSG_DECIDE_OPTIONS = {
@@ -126,6 +136,37 @@ export const msgDone: Handler = storeVerb(
       ...(supersededBy === undefined ? {} : { supersededBy }),
       ...(work === undefined ? {} : { work }),
     });
+  },
+  1,
+);
+
+export const msgTransfer: Handler = storeVerb(
+  "msg transfer",
+  MSG_TRANSFER_OPTIONS,
+  (context, values, [id]) => {
+    const target = required(values, "to");
+    const split = target.indexOf(":");
+    const kind = target.slice(0, split);
+    const ref = target.slice(split + 1);
+    const evidence = values.evidence as string[] | undefined;
+    if (
+      split <= 0 ||
+      ref === "" ||
+      (kind !== "work" && kind !== "question" && kind !== "message")
+    ) {
+      throw new Usage();
+    }
+    if (evidence === undefined || evidence.length === 0) {
+      throw new Usage(undefined, { kind: "missing", name: "evidence" });
+    }
+    const acceptance = text(values, "acceptance");
+    return storeTransfer(
+      context,
+      callerOf(values),
+      (roles, work) => approvedWorkOwner(systemGit(context.env), context.layout, roles, work),
+      id!,
+      { ...(acceptance === undefined ? {} : { acceptance }), evidence, kind, ref },
+    );
   },
   1,
 );

@@ -55,6 +55,7 @@ import {
   msgRetain,
   msgSend,
   msgStatus,
+  msgTransfer,
 } from "./commands/store/messages.ts";
 import {
   decisionList,
@@ -166,6 +167,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "msg retain": msgRetain,
   "msg send": msgSend,
   "msg status": msgStatus,
+  "msg transfer": msgTransfer,
   "project register": projectRegister,
   "question answer": questionAnswer,
   "question cancel": questionCancel,

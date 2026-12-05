@@ -10,8 +10,9 @@ import { readRegistry } from "../registry/store.ts";
 import { Store, type StoreContext } from "../store/db.ts";
 import { policyHoldEntries, type PolicyHoldView } from "../store/decisions/policyHolds.ts";
 import { holdGuard } from "../store/decisions/questions.ts";
+import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { messageRow, messageRows } from "../store/messages/messages.ts";
-import { derivedId, storeNotice } from "../store/messages/notices.ts";
+import { clean, derivedId, storeNotice } from "../store/messages/notices.ts";
 import { NEXT_REVIEW_BOUNDARY, retentionInstant } from "../store/messages/retention.ts";
 import {
   pendingWakeRoles,
@@ -52,6 +53,7 @@ interface StoreReviewContext extends StoreContext {
 
 interface RouteTarget {
   readonly recipient: string;
+  readonly registeredRoles: ReadonlySet<string>;
 }
 
 /** The route recipient and members for this game's slot, or the typed result that ends it. */
@@ -88,7 +90,10 @@ function routeFor(layout: Layout, game: GameLayout): RouteTarget | ReviewResult 
     for (const target of targets) {
       resolveRole(registry, target);
     }
-    return { recipient: resolveRole(registry, recipient) };
+    return {
+      recipient: resolveRole(registry, recipient),
+      registeredRoles: new Set(Object.keys(registry.roles)),
+    };
   } catch {
     return {
       detail: "the review recipient is not a registered role",
@@ -143,7 +148,11 @@ export interface BriefRecord {
   /** The unread snapshot at this slot, before any wake attempt. Older briefs omit it. */
   readonly unread?: readonly UnreadMessage[];
   /** The recipients eligible to wake at commit, including the new brief's recipient. */
-  readonly wakePlan?: readonly { readonly role: string; readonly outstanding: string | null }[];
+  readonly wakePlan?: readonly {
+    readonly role: string;
+    readonly outstanding: string | null;
+    readonly respectQuestions?: true;
+  }[];
   readonly result: ReviewResult;
   /** Store-recorded questions and decisions, with no claim about native visibility. */
   readonly decisions: RecordedDecisions;
@@ -331,7 +340,73 @@ function retentionDue(slot: number, retention: Retention): boolean {
 
 function retentionEpisode(exception: BriefException): string {
   const retention = exception.retention!;
-  return JSON.stringify([exception.id, retentionDeadline(retention) ?? retention.at]);
+  return sha256(
+    canonicalJson([exception.id!, retention.owner, retention.reason.trim().replace(/\s+/g, " ")]),
+  );
+}
+
+const RETENTION_NOTICE = "review-retention-overdue";
+
+function noticeLinks(row: ProjectionRow): readonly MessageLink[] {
+  return row.from_role === "delivery-kit"
+    ? ((JSON.parse(row.links as string) as MessageLink[] | null) ?? [])
+    : [];
+}
+
+function retentionNotice(links: readonly MessageLink[]): boolean {
+  return links.some(({ kind, ref }) => kind === "event-kind" && ref === RETENTION_NOTICE);
+}
+
+/** Store one packet per owner with durable per-dependency keys, including after a packet closes. */
+function routeOverdue(
+  store: Store,
+  registeredRoles: ReadonlySet<string>,
+  exceptions: readonly BriefException[],
+): ReadonlySet<string> {
+  const already = new Set<string>();
+  for (const row of messageRows(store, null)) {
+    const links = noticeLinks(row);
+    if (retentionNotice(links)) {
+      for (const { kind, ref } of links) {
+        if (kind === "event") {
+          already.add(ref);
+        }
+      }
+    }
+  }
+  const due = exceptions
+    .filter(({ kind, reviewGenerated }) => kind === "retention-overdue" && reviewGenerated !== true)
+    .map((item) => ({ episode: retentionEpisode(item), item, owner: item.retention!.owner }))
+    .filter(({ episode, owner }) => !already.has(episode) && registeredRoles.has(owner));
+  for (const [owner, entries] of Map.groupBy(due, ({ owner }) => owner)) {
+    const episodes = entries.map(({ episode }) => episode).sort();
+    const count = `${entries.length} overdue coordination dependencies need your action.`;
+    const header = `${count} Use the exact originals and the scheduled review record.`;
+    const body = entries
+      .slice(0, 20)
+      .map(
+        ({ item }) =>
+          `- ${item.id!} via ${item.role}. ${clean(item.retention!.reason).slice(0, 180)}`,
+      );
+    storeNotice(store, {
+      body: [header, ...body].join("\n"),
+      fallback: header,
+      id: derivedId(RETENTION_NOTICE, owner, sha256(canonicalJson(episodes))),
+      links: [
+        { kind: "event-kind", ref: RETENTION_NOTICE },
+        ...entries.flatMap(({ episode, item }) => [
+          { kind: "event", ref: episode },
+          { kind: "message", ref: item.id! },
+        ]),
+      ],
+      to: owner,
+    });
+  }
+  return new Set(
+    messageRows(store, null, ["sent"])
+      .filter((row) => retentionNotice(noticeLinks(row)))
+      .map((row) => row.to_role as string),
+  );
 }
 
 /**
@@ -423,9 +498,8 @@ function survey(
     return (
       row.from_role === "delivery-kit" &&
       (reviewOriginals.has(row.id) ||
-        (JSON.parse(row.links as string) as MessageLink[] | null)?.some(
-          ({ kind, ref }) => kind === "event-kind" && ref === "review-stuck",
-        ) === true)
+        noticeLinks(row).some(({ kind, ref }) => kind === "event-kind" && ref === "review-stuck") ||
+        retentionNotice(noticeLinks(row)))
     );
   }
   const before = new Set(previous?.open ?? []);
@@ -793,14 +867,22 @@ async function wakeBrief(
   const wake = {
     env: context.env,
     layout: context.layout,
-    ports: { ...context.ports, storeGuard: context.ports?.storeGuard ?? holdGuard },
     store,
   };
-  for (const { outstanding, role } of wakePlan) {
+  for (const { outstanding, respectQuestions, role } of wakePlan) {
     const attempt = { key: `wake.rearmed:review:${messageId}:${role}`, outstanding };
     if (rearmWake(store, DELIVERY_KIT_ACTOR, role, `review ${game} ${slot}`, attempt)) {
       // eslint-disable-next-line no-await-in-loop
-      await wakeRecipient(wake, role);
+      await wakeRecipient(
+        {
+          ...wake,
+          ports:
+            respectQuestions === true
+              ? { ...context.ports }
+              : { ...context.ports, storeGuard: context.ports?.storeGuard ?? holdGuard },
+        },
+        role,
+      );
     }
   }
 }
@@ -815,7 +897,7 @@ export async function storeReview(
   if (!("recipient" in route)) {
     return route;
   }
-  const { recipient } = route;
+  const { recipient, registeredRoles } = route;
   const beforeSurvey = Store.forLayout(context, context.layout);
   let previousWorkers: NativeSurvey["workers"] | undefined;
   try {
@@ -867,6 +949,7 @@ export async function storeReview(
         id: messageId,
         to: recipient,
       });
+      const retentionRecipients = routeOverdue(store, registeredRoles, surveyed.exceptions);
       const result: ReviewResult = {
         detail:
           `brief ${messageId} stored for ${recipient}: ${String(surveyed.counts.open)} open, ` +
@@ -883,7 +966,13 @@ export async function storeReview(
         slot,
         wakePlan: pendingWakeRoles(store)
           .sort((a, b) => Number(b === recipient) - Number(a === recipient))
-          .map((role) => ({ outstanding: wakeState(store, role).outstanding, role })),
+          .map((role) => ({
+            outstanding: wakeState(store, role).outstanding,
+            ...(role !== recipient && retentionRecipients.has(role)
+              ? { respectQuestions: true as const }
+              : {}),
+            role,
+          })),
       };
       store.append({
         actor: DELIVERY_KIT_ACTOR,
