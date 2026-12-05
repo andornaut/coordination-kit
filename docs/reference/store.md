@@ -356,8 +356,8 @@ A standing policy replaces the cohort file and the per-run activation approval f
 closed-history compaction. The user approves the policy once. Each run derives its cohort from
 the policy and cites the policy as its approval. The
 [one-time procedure](#one-time-closed-history-compaction) describes the shared protections.
-Both forms require an independent restore, evidence, a receipt, and replay and writer-custody
-checks.
+Qualifying and activating either form requires an independent restore, evidence, a receipt, and
+replay and writer-custody checks.
 
 Keep the active policy and deployed versions in place until the upgrade is qualified. Upgrade
 the binaries used to record, plan, prepare and activate a zero-window policy. Its journal event
@@ -407,6 +407,27 @@ policy scope protect linked bodies only when an independent protection applies. 
 still protects its target through closed or already-expired messages. Expiring a body preserves
 the original ID, disposition, links and deduplication information. Review the reported protection
 reasons to identify bodies that still need an owner action or independently verified evidence.
+
+### Preview a standing policy
+
+Check whether the active policy has eligible bodies before making backup or restore copies.
+
+```sh
+coordination-kit --root "$workspace" store compaction-plan --policy "$policy" --preview
+```
+
+The preview applies the same eligibility rules to the selected checkpoint and active committed
+tail. Record `head` (sequence and hash), `registryRevision`, and the exact policy binding
+(`policy.id`, `policy.revision`, `policy.seq` and `policy.hash`). Review `selectedCount`,
+the selected IDs and the protection reasons in `excluded`. The preview checks for concurrent
+changes to the observed state before returning results. It runs read-only and skips restore
+creation, receipt preparation and replay-equivalence checks.
+
+If `selectedCount` is zero, end the pass before making copies. If it is positive, take a fresh
+independent restore and run the full qualification below. Only a qualified plan produces the
+evidence required by prepare and activate.
+
+### Qualify and apply a standing policy
 
 Run each step from the primary workspace checkout. Take the independent restore after the policy
 was recorded, as in the [runbook](#filesystem-compaction-runbook).

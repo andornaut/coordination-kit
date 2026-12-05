@@ -225,6 +225,10 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 - `store compaction-policy-revoke --id POLICY_ID --approval USER_APPROVAL_REF` revokes it
   permanently.
 - `store compaction-policy-list` prints `{schema, policies}` and takes no caller.
+- `store compaction-plan --policy POLICY_ID --preview` prints a schema 1 result with
+  `kind: "closed-history-compaction-preview"` using the selected checkpoint and committed tail.
+  Combining `--preview` with `--restore`, `--closed-history`, `--cohort` or `--cohort-sha256`
+  is a usage error. See [preview a standing policy](store.md#preview-a-standing-policy).
 - `store compaction-plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
   policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 1
   with `kind: "closed-history-policy"`.
