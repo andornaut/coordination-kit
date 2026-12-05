@@ -1,5 +1,12 @@
 # Upgrading
 
+## Coordination Kit 10.7
+
+Use `store compaction-plan --policy ID --preview` to check standing-policy
+eligibility before preparing an independent restore. A preview reports only the
+observed selection. An eligible selection still goes through restore, replay,
+preparation and guarded activation. See [standing closed-history policy](../reference/store.md#standing-closed-history-policy).
+
 ## Coordination Kit 10.6.1
 
 Zero-floor compaction uses the store's sender verification for verified native
