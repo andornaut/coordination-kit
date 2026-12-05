@@ -20,19 +20,25 @@ export interface CheckpointHead {
   readonly hash: string;
 }
 
-interface CheckpointEntry {
+export interface CheckpointEntry {
   /** The original envelope and key. A reduced entry keeps the original event hash. */
   readonly event: StoredEvent;
   readonly reducedDigest?: string;
   readonly legacyArchive?: LegacyArchiveMetadata;
+  /** A message body retired by a forward-only generation reset. */
+  readonly bodyRetired?: true;
+  /** A retired transport event whose projection no longer runs. */
+  readonly transportRetired?: true;
 }
 
 export interface CompactionCheckpoint {
-  readonly schema: 2 | 3;
+  readonly schema: 2 | 3 | 4;
   readonly anchor: CheckpointHead;
   readonly head: CheckpointHead;
   readonly registryRevision: number;
   readonly predecessor?: CheckpointSelection;
+  readonly generationReset?: CheckpointHead;
+  readonly resetBoundary?: true;
   readonly entries: readonly CheckpointEntry[];
 }
 
@@ -53,6 +59,25 @@ export interface CheckpointPredecessor {
 
 const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
 const MESSAGE_FIELDS = ["bodySha256", "createdAt", "from", "id", "intent", "links", "to", "worker"];
+const RETIRABLE_TRANSPORT = new Set([
+  "notice.consumed",
+  "notice.released",
+  "wake.claimed",
+  "wake.coalesced",
+  "wake.completed",
+  "wake.guarded",
+  "wake.rearmed",
+]);
+
+export function isRetirableTransportEvent(kind: string): boolean {
+  return RETIRABLE_TRANSPORT.has(kind);
+}
+
+/** True only at the boundary itself, even if an ordinary successor shares its head. */
+export function isGenerationResetCheckpoint(checkpoint: CompactionCheckpoint): boolean {
+  return checkpoint.schema === 4 && checkpoint.resetBoundary === true;
+}
+
 const REDUCTIONS: Readonly<Record<string, { field: string; keep: readonly string[] }>> = {
   "bus.event": {
     field: "detail",
@@ -181,7 +206,7 @@ export function verifyCheckpointInput(
   return { anchor, events, first, head, prefix, reduced };
 }
 
-function reduceAtAnchor(event: StoredEvent, anchorSequence: number): CheckpointEntry {
+export function reduceAtAnchor(event: StoredEvent, anchorSequence: number): CheckpointEntry {
   if (event.seq === anchorSequence) {
     throw new StoreError("checkpoint-anchor-protected");
   }
@@ -255,13 +280,16 @@ export function prepareCompactionCheckpoint(
   const checkpoint: CompactionCheckpoint = {
     anchor,
     entries,
+    ...(prefix?.generationReset === undefined ? {} : { generationReset: prefix.generationReset }),
     head,
     ...(previous === undefined ? {} : { predecessor: previous.selection }),
     registryRevision: scope.registryRevision,
     schema:
-      prefix?.schema === 3 || entries.some(({ legacyArchive }) => legacyArchive !== undefined)
-        ? 3
-        : 2,
+      prefix?.schema === 4
+        ? 4
+        : prefix?.schema === 3 || entries.some(({ legacyArchive }) => legacyArchive !== undefined)
+          ? 3
+          : 2,
   };
   return { checkpoint, receipt: { digest: digest(checkpoint), head } };
 }
@@ -292,7 +320,7 @@ export function verifyCompactionCheckpoint(
 ): CompactionCheckpoint {
   if (
     !isRecord(value) ||
-    (value.schema !== 2 && value.schema !== 3) ||
+    (value.schema !== 2 && value.schema !== 3 && value.schema !== 4) ||
     !Array.isArray(value.entries) ||
     digest(value) !== receipt.digest
   ) {
@@ -300,11 +328,67 @@ export function verifyCompactionCheckpoint(
   }
   // Qualification validated every entry against the source, and the trusted digest binds them.
   const checkpoint = value as unknown as CompactionCheckpoint;
-  const hasArchive = checkpoint.entries.some((entry) => entry.legacyArchive !== undefined);
-  if (hasArchive !== (checkpoint.schema === 3) || !sameHead(checkpoint.head, receipt.head)) {
+  const { entries, generationReset, resetBoundary, schema } = checkpoint;
+  const hasArchive = entries.some((entry) => entry.legacyArchive !== undefined);
+  if (
+    !sameHead(checkpoint.head, receipt.head) ||
+    (schema !== 4 &&
+      (hasArchive !== (schema === 3) ||
+        generationReset !== undefined ||
+        resetBoundary !== undefined ||
+        entries.some(
+          ({ bodyRetired, transportRetired }) =>
+            bodyRetired !== undefined || transportRetired !== undefined,
+        ))) ||
+    (schema === 4 && !validGenerationReset(checkpoint))
+  ) {
     throw new StoreError("checkpoint-proof-mismatch");
   }
   return checkpoint;
+}
+
+function validGenerationReset(checkpoint: CompactionCheckpoint): boolean {
+  const { entries, generationReset, resetBoundary } = checkpoint;
+  if (
+    !isRecord(generationReset) ||
+    Object.keys(generationReset).sort().join(",") !== "hash,seq" ||
+    !Number.isSafeInteger(generationReset.seq) ||
+    generationReset.seq <= 0 ||
+    (resetBoundary !== undefined && resetBoundary !== true)
+  ) {
+    return false;
+  }
+  const event = entries[generationReset.seq - 1]?.event;
+  if (
+    event === undefined ||
+    !sameHead(generationReset, event) ||
+    (resetBoundary === true && !sameHead(generationReset, checkpoint.head)) ||
+    (resetBoundary === undefined && checkpoint.predecessor === undefined)
+  ) {
+    return false;
+  }
+  return entries.every(({ bodyRetired, event, legacyArchive, reducedDigest, transportRetired }) => {
+    if (bodyRetired === undefined && transportRetired === undefined) {
+      return true;
+    }
+    if (reducedDigest === undefined || event.seq > generationReset.seq) {
+      return false;
+    }
+    if (bodyRetired !== undefined) {
+      return (
+        bodyRetired === true &&
+        transportRetired === undefined &&
+        (event.kind === "msg.sent" || event.kind === "msg.imported") &&
+        event.payload.body === undefined
+      );
+    }
+    return (
+      transportRetired === true &&
+      legacyArchive === undefined &&
+      isRetirableTransportEvent(event.kind) &&
+      Object.keys(event.payload).length === 0
+    );
+  });
 }
 
 /** Verify the ordinary append-only tail against a previously verified checkpoint. */

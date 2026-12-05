@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import { canonicalJson, eventHash, sha256 } from "../../eventCodec.ts";
 import { type EventInput, GENESIS, type StoredEvent } from "../../types.ts";
 import {
+  isGenerationResetCheckpoint,
   prepareCompactionCheckpoint,
   verifyCompactionCheckpoint,
   verifyCompactionSource,
 } from "./checkpoint.ts";
+import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 import type { CompactionScope } from "./plan.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-000000000001", role: "sample-kit" };
@@ -287,6 +289,152 @@ describe("filesystem compaction checkpoint", () => {
     append({ ...message("different"), key: original.key });
     expect(() => prepareCompactionCheckpoint(events, scope(events, ["expired"]), anchor)).toThrow(
       "checkpoint-source-chain",
+    );
+  });
+});
+
+describe("filesystem message generation reset", () => {
+  it("keeps exact chain positions and retires only qualified closed bodies and obsolete wakes", () => {
+    const { append, events } = journal();
+    const anchor = append(session("anchor"));
+    const outbound = message("closed");
+    const original = append({
+      ...outbound,
+      actor: { nativeId: null, role: null },
+      key: "msg.imported:closed",
+      kind: "msg.imported",
+      payload: {
+        ...outbound.payload,
+        body: `COMPLETE ${"1".repeat(40)}`,
+        bodySha256: sha256(`COMPLETE ${"1".repeat(40)}`),
+        state: "handled",
+      },
+    });
+    const obsolete = append({
+      actor: RECIPIENT,
+      key: "wake.claimed:obsolete",
+      kind: "wake.claimed",
+      payload: { messages: ["closed"], role: RECIPIENT.role, wake: "obsolete" },
+    });
+    const active = append(message("unread"));
+    const keep = append({
+      actor: RECIPIENT,
+      key: "wake.claimed:active",
+      kind: "wake.claimed",
+      payload: { messages: ["unread"], role: RECIPIENT.role, wake: "active" },
+    });
+    const approval = append({
+      actor: RECIPIENT,
+      key: "request.imported:keep",
+      kind: "request.imported",
+      payload: { id: "keep", owner: RECIPIENT.role },
+    });
+    const reset = {
+      head: { hash: approval.hash, seq: approval.seq },
+      messageIds: new Set(["closed"]),
+      registryRevision: SCOPE.registryRevision,
+      wakeEventSequences: new Set([obsolete.seq]),
+    };
+    const { checkpoint, receipt } = prepareGenerationResetCheckpoint(events, reset);
+    const { body, ...identity } = original.payload;
+    expect(isGenerationResetCheckpoint(checkpoint)).toBe(true);
+    expect(
+      checkpoint.entries.map(({ event: { hash, key, prevHash, seq } }) => ({
+        hash,
+        key,
+        prevHash,
+        seq,
+      })),
+    ).toEqual(events.map(({ hash, key, prevHash, seq }) => ({ hash, key, prevHash, seq })));
+    expect(checkpoint.entries[original.seq - 1]).toMatchObject({
+      bodyRetired: true,
+      event: { ...original, payload: identity },
+      legacyArchive: { completionFingerprints: [expect.stringMatching(/^[a-f0-9]{64}$/)] },
+    });
+    expect(checkpoint.entries[obsolete.seq - 1]).toMatchObject({
+      event: { ...obsolete, payload: {} },
+      transportRetired: true,
+    });
+    expect(canonicalJson(checkpoint)).not.toContain(body);
+    for (const event of [anchor, active, keep, approval]) {
+      expect(checkpoint.entries[event.seq - 1]).toEqual({ event });
+    }
+    expect(verifyCompactionCheckpoint(checkpoint, receipt)).toEqual(checkpoint);
+
+    for (const invalid of [
+      { ...reset, messageIds: new Set(["unread"]) },
+      { ...reset, wakeEventSequences: new Set([active.seq]) },
+      { ...reset, wakeEventSequences: new Set([approval.seq]) },
+    ]) {
+      expect(() => prepareGenerationResetCheckpoint(events, invalid)).toThrow(
+        "checkpoint-reset-selection-unqualified",
+      );
+    }
+    expect(() =>
+      prepareGenerationResetCheckpoint(events, { ...reset, head: { hash: GENESIS, seq: 1 } }),
+    ).toThrow("checkpoint-evidence-mismatch");
+    for (const edited of [
+      { ...checkpoint, generationReset: { hash: approval.hash, seq: keep.seq } },
+      { ...checkpoint, schema: 3 },
+    ]) {
+      const forgery = { ...receipt, digest: sha256(canonicalJson(edited)) };
+      expect(() => verifyCompactionCheckpoint(edited, forgery)).toThrow(
+        "checkpoint-proof-mismatch",
+      );
+    }
+  });
+
+  it("records retired custody while preserving an inherited archive commitment", () => {
+    const sent = message("expired");
+    const { anchor, events } = messages({
+      ...sent,
+      actor: { nativeId: null, role: null },
+      key: "msg.imported:expired",
+      kind: "msg.imported",
+      payload: { ...sent.payload, state: "handled" },
+    });
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(
+      events,
+      { ...scope(events, ["expired"]), legacyArchiveMessageIds: new Set(["expired"]) },
+      anchor,
+    );
+    const previous = { checkpoint, selection: { ...receipt, id: "archived" } };
+    const reset = prepareGenerationResetCheckpoint(
+      [],
+      {
+        head: checkpoint.head,
+        messageIds: new Set<string>(),
+        registryRevision: SCOPE.registryRevision,
+        wakeEventSequences: new Set<number>(),
+      },
+      anchor,
+      previous,
+    );
+    expect(reset.checkpoint.entries[0]).toEqual({ ...checkpoint.entries[0], bodyRetired: true });
+    expect(reset.checkpoint.entries.slice(1)).toEqual(checkpoint.entries.slice(1));
+    expect(verifyCompactionCheckpoint(reset.checkpoint, reset.receipt)).toEqual(reset.checkpoint);
+  });
+
+  it("carries reset metadata through an ordinary same-head compaction without another boundary", () => {
+    const { anchor, events } = messages();
+    const head = scope(events).verifiedEvidence!.head;
+    const { checkpoint, receipt } = prepareGenerationResetCheckpoint(
+      events,
+      {
+        head,
+        messageIds: new Set<string>(),
+        registryRevision: SCOPE.registryRevision,
+        wakeEventSequences: new Set<number>(),
+      },
+      anchor,
+    );
+    const previous = { checkpoint, selection: { ...receipt, id: "reset" } };
+    const ordinary = prepareCompactionCheckpoint([], scope(events, ["expired"]), anchor, previous);
+    expect(ordinary.checkpoint.schema).toBe(4);
+    expect(ordinary.checkpoint.generationReset).toEqual(head);
+    expect(isGenerationResetCheckpoint(ordinary.checkpoint)).toBe(false);
+    expect(verifyCompactionCheckpoint(ordinary.checkpoint, ordinary.receipt)).toEqual(
+      ordinary.checkpoint,
     );
   });
 });
