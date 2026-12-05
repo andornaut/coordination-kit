@@ -270,6 +270,14 @@ questions, message links and all other eligibility checks. An entry with both le
 markers must qualify each one. The exception applies only to the approved one-time
 cohort. Ordinary and standing-policy compaction continue to protect these bodies.
 
+For an approved legacy import that still has closed-request references, list the exact
+references in `closedRequestReferences`. Each entry names the `request` ID and the
+journal `seq` of its source reference or close reason. List entries in sequence order.
+Qualification verifies the unchanged original body in an independent restore and requires
+an authenticated close by each importing request's owner. It preserves the source fields
+and original IDs. Any other reference still applies, even when it appears in the same event.
+This exception requires the exact one-time cohort and does not apply to standing policy.
+
 Use the same independent restore and writer-custody checks as the
 [filesystem compaction runbook](#filesystem-compaction-runbook). Keep decisions, approvals,
 receipts and archives accessible. Use absolute paths outside the checkout and authoritative state
@@ -956,6 +964,10 @@ offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
   history. A successful departure sends one COMPLETE. Failed, blocked and timed-out outcomes,
   runner startup and pin mismatch notices are sent separately from `delivery-kit` to
   `reports.recipient`, with message IDs derived from the event IDs.
+- New COMPLETE notices link the exact contributing runner events. Compaction checks structured
+  notice identity against the corresponding journal records before reducing a body. The
+  canonical records and message links survive reduction. Historical bodies keep their existing
+  protection rules.
 - The events, their messages and any COMPLETE are one transaction. Then the recipient is woken,
   quarantined lines are appended, the cursor is written atomically, and only then are rotated
   files the cursor has passed deleted.
@@ -1266,6 +1278,13 @@ binding can (`not-owner`). `--work` names the work item that now carries the req
 lists it with state `closed`. The same close again is a no-op (`duplicate: true`); another
 reason or work is `already-closed`. Reasons are one line of at most 1000 characters with no
 secret shape.
+
+For an exact message source, the owner close can record the original ID, sequence and body
+digest in `sourceMessage`. The immutable source reference still points to the original.
+Closed-history compaction verifies this identity and the original body against an independent
+restore before it can let the active body expire. The activation receipt retains the archive
+and selection digests. Open requests, questions and other operational uses continue to
+protect originals.
 
 ## Retirement
 

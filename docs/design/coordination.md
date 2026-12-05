@@ -65,5 +65,5 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0092 | Prune closed history on a standing policy approval             | [ck-0092.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0092.md) |
 | ck-0093 | Prune approved superseded imports with legacy worker targets   | [ck-0093.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0093.md) |
 | ck-0094 | Prune approved legacy imports flagged by the complete token    | [ck-0094.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0094.md) |
-| ck-0095 | Prune exact legacy bodies referenced by closed requests         | [ck-0095.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0095.md) |
+| ck-0095 | Prune exact legacy bodies referenced by closed requests        | [ck-0095.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0095.md) |
 | ck-0096 | Keep durable sources for closed requests and runner notices    | [ck-0096.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0096.md) |
