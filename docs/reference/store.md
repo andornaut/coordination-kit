@@ -272,7 +272,8 @@ cohort. Ordinary and standing-policy compaction continue to protect these bodies
 
 For an approved legacy import that still has closed-request references, list the exact
 references in `closedRequestReferences`. Each entry names the `request` ID and the
-journal `seq` of its source reference or close reason. List entries in sequence order.
+journal `seq` of its source reference or close reason. List entries in sequence order
+and use the original import sequence for both `originalSeq` and `closeSeq`.
 Qualification verifies the unchanged original body in an independent restore and requires
 an authenticated close by each importing request's owner. It preserves the source fields
 and original IDs. Any other reference still applies, even when it appears in the same event.
@@ -1279,8 +1280,10 @@ lists it with state `closed`. The same close again is a no-op (`duplicate: true`
 reason or work is `already-closed`. Reasons are one line of at most 1000 characters with no
 secret shape.
 
-For an exact message source, the owner close can record the original ID, sequence and body
-digest in `sourceMessage`. The immutable source reference still points to the original.
+An exact message source uses a bare canonical UUID, `message:ID` or `msg:ID`. If the closing
+owner sent or received that message and its body is intact, the close records the original ID,
+sequence and body digest in `sourceMessage`. The immutable source reference still points to
+the original.
 Closed-history compaction verifies this identity and the original body against an independent
 restore before it can let the active body expire. The activation receipt retains the archive
 and selection digests. Open requests, questions and other operational uses continue to

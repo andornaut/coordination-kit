@@ -1,5 +1,37 @@
 # Upgrading
 
+## Coordination Kit 10.5
+
+Scheduled review briefs add same-parent worker progress, per-stream inventory and earlier
+verified observations. They distinguish failed children observed in a slot from newly reported
+failures. The CLI can read stored briefs from earlier releases and keeps the review result and
+runner cadence unchanged.
+
+Reviews can verify exact owner-attested prompt and reply records that both survived compaction
+in the newest retained history. They report the latest durable answer reference per owner in
+`decisions.answers`. Live prompt visibility and wake guards remain separate. See the
+[stored brief](../reference/review.md#stored-brief).
+
+## Coordination Kit 10.4
+
+One-time closed-history compaction can check `closedRequestReferences` on an approved legacy
+import. It verifies the exact reference fields, the requests' owner closes and the original body
+in an independent restore. Prepare and activate with the same verified CLI and cohort. See
+[one-time closed-history compaction](../reference/store.md#one-time-closed-history-compaction).
+
+New eligible request closes may add `sourceMessage` to the existing `request.closed` event.
+New COMPLETE notices link the contributing runner events. These fields are additive. Existing
+request and message identities, runner event format, cursor and schedule are unchanged. See
+[requests](../reference/store.md#requests) and [runner events](../reference/store.md#runner-events).
+
+## Coordination Kit 10.3 and 10.2
+
+One-time closed-history cohorts can explicitly include qualifying superseded legacy imports.
+10.2 adds the optional `legacyWorkerTarget` field, and 10.3 adds `legacyCompleteToken` for the
+legacy body-token protection. Prepare and activate with a CLI that supports every field in the
+cohort. Standing policy keeps its existing eligibility for those legacy records. See the
+[cohort requirements](../reference/store.md#one-time-closed-history-compaction).
+
 ## Coordination Kit 10.1
 
 Closed-history compaction can run under a standing policy that the user approves once, with no

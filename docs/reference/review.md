@@ -126,10 +126,10 @@ When there are worker parents, the question phase leaves at least 96 calls and e
 of the collection budget for worker evidence. A question timeout ends the question phase.
 Worker inventory gives every active and archived stream a chance at its first page before
 reading continuations when that stream needs a fresh scan. Active streams are read each slot.
-Archived inventory can resume a bounded same-parent cursor or reuse a recent census, freeing
-calls for children with new, changed or unverified turns. Inventory keeps the last quarter
-of the worker phase for newest-turn
-reads and uses at most half the worker calls when that leaves room for the first pages. Each
+Archived inventory can resume a bounded same-parent cursor or reuse a census for up to four
+hours, freeing calls for children with new, changed or unverified turns. Inventory keeps the
+last quarter of the worker phase for newest-turn reads and uses at most half the worker calls
+when that leaves room for the first pages. Each
 worker RPC has up to 200 ms within the existing stage and phase limits. An individual timeout
 leaves other worker reads eligible while the shared budget permits.
 For each eligible role it checks the exact bound recipient's question history and verifies
@@ -245,9 +245,9 @@ registry revision. `native.workers[].coverage` is `complete` for a complete boun
 the survey is incomplete and has no verified child reads. Treat unread portions of the inventory
 as unknown. The existing `status: "unknown"` and `counts.native.workers.unknown` include
 all incomplete surveys. `counts.native.workers.partial` counts the verified partial subset.
-Earlier briefs may lack these coverage fields. The brief reports newly observed failures as
-actionable once. Later observations of the same failed turn remain in the current count and
-structured detail.
+Earlier briefs may lack these coverage fields. `counts.native.workers.newlyReportedFailures`
+counts failed turns first reported in this game. Later observations of the same failed turn remain
+in `counts.native.workers.failed` and structured detail.
 
 The worker survey orders currently inventoried children after the preceding brief's
 `native.workers[].cursor` for the same role and exact native parent, wrapping at the end
@@ -257,8 +257,13 @@ can seed the position from its last verified child when the lineage is exact and
 The cursor orders that parent's inventory only. Same-parent `progress` carries the bounded
 archive census and recent observations over the existing review slots. Archived-only candidates
 need a fresh native lineage check before reading a turn. `previouslyVerified` lists earlier
-child observations separately from this slot's `lineage`, failures and gaps. The review never
-treats an earlier observation as evidence for this slot.
+child observations separately from this slot's `lineage`, failures and gaps. A prior observation
+leaves current coverage unresolved.
+
+`native.workers[].inventory` reports active and archived page counts and coverage, known children
+(`discovered`), successful current newest-turn reads (`observed`) and the difference
+(`omitted`). `previouslyListedChildIds` identifies children known only from the archive census.
+`unvisitedChildIds` lists up to 100 known candidates beyond the per-parent visit cap.
 
 `native.channels` lists each active Claude role's channel `status`
 (`current`, `stale`, `missing` or `unreadable`), its `binding`, the recorded `conversation`,

@@ -125,7 +125,7 @@ registration above installs them for the selected harness. For an existing stand
 shared workspace, run this in its primary checkout using the archive's `ck` function.
 
 ```sh
-ck --root . skills sync --harness codex --scope project
+ck --root . skills sync --harness codex
 ```
 
 Use `--harness claude` for Claude. With the app workspace's `ck` function, omit `--root .` because
@@ -141,7 +141,7 @@ replacement, resync with the reviewed digest. For example, set `reviewed_sha256`
 the lifecycle skill and run
 
 ```sh
-ck --root . skills sync --harness codex --scope project --adopt "lifecycle=$reviewed_sha256"
+ck --root . skills sync --harness codex --adopt "lifecycle=$reviewed_sha256"
 ```
 
 Repeat `--adopt` for each approved conflict. See [sync options](../reference/commands.md#skills-sync) and
@@ -302,7 +302,7 @@ To make the optional `agent-cleanup` skill available in a standalone or shared p
 from the intended checkout with the archive's `ck` function.
 
 ```sh
-ck --root . skills install agent-cleanup --harness codex --scope project
+ck --root . skills install agent-cleanup --harness codex
 ```
 
 Use `--harness claude` for Claude. When installing in the app workspace with its `ck` function,
