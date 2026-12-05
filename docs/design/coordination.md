@@ -68,3 +68,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0095 | Prune exact legacy bodies referenced by closed requests        | [ck-0095.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0095.md) |
 | ck-0096 | Keep durable sources for closed requests and runner notices    | [ck-0096.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0096.md) |
 | ck-0100 | Keep archived history from seeding body retention              | [ck-0100.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0100.md) |
+| ck-0102 | Expire closed message bodies after their last use              | [ck-0102.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0102.md) |
