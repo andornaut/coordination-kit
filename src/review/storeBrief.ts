@@ -550,9 +550,9 @@ function survey(
       byRole: byRole as unknown as Json,
       completes,
       decisions: {
-        recordedAnswers: decisions.answers?.length ?? 0,
         pending: decisions.pending.length,
         recorded: decisions.recorded.reduce((sum, decision) => sum + decision.count, 0),
+        recordedAnswers: decisions.answers?.length ?? 0,
       },
       native: checked.counts,
       open: rows.length,
@@ -684,6 +684,8 @@ export function composeBrief(
   const unavailableCapability = native.questions.unavailableCapability ?? 0;
   const visibilityRoles = unavailableCapability === 1 ? "role" : "roles";
   const newlyReportedFailures = native.workers.newlyReportedFailures;
+  const failureSuffix =
+    newlyReportedFailures === undefined ? "" : ` (${newlyReportedFailures} newly reported)`;
   const newlyStalled = record.exceptions.filter(
     (item) => item.newlyStalled === true && item.reviewGenerated !== true,
   ).length;
@@ -736,8 +738,7 @@ export function composeBrief(
       : []),
     `Worker parents: ${native.workers.ok} complete, ${partialWorkers} partial, ` +
       `${native.workers.unknown - partialWorkers} unknown, ` +
-      `${native.workers.failed} failed children` +
-      (newlyReportedFailures === undefined ? "" : ` (${newlyReportedFailures} newly reported)`),
+      `${native.workers.failed} failed children${failureSuffix}`,
     ...(Number(native.workers.previouslyVerified) > 0
       ? [
           `Earlier verified worker observations: ${native.workers.previouslyVerified}; see review detail.`,
