@@ -75,10 +75,6 @@ export function prepareGenerationResetCheckpoint(
   ) {
     throw new StoreError("checkpoint-evidence-mismatch");
   }
-  if (prefix?.schema === 4) {
-    throw new StoreError("checkpoint-reset-already-selected");
-  }
-
   const { messageIds, wakeEventSequences } = scope;
   const states = messageStates(events, messageIds);
   const closes = legacyArchiveCloses(events, messageIds);
@@ -125,7 +121,7 @@ export function prepareGenerationResetCheckpoint(
       };
     }
     const prior = prefix?.entries[event.seq - 1];
-    return prior?.legacyArchive === undefined
+    return prior?.legacyArchive === undefined || prior.bodyRetired === true
       ? (prior ?? { event })
       : { ...prior, bodyRetired: true };
   });

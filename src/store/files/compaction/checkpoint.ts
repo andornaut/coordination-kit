@@ -37,6 +37,7 @@ export interface CompactionCheckpoint {
   readonly head: CheckpointHead;
   readonly registryRevision: number;
   readonly predecessor?: CheckpointSelection;
+  /** The most recent reset boundary, carried forward by ordinary compaction. */
   readonly generationReset?: CheckpointHead;
   readonly resetBoundary?: true;
   readonly entries: readonly CheckpointEntry[];

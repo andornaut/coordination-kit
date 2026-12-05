@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MEMORY, READ_ONLY_CLOCK, Store } from "../../db.ts";
 import { canonicalJson, eventHash, sha256 } from "../../eventCodec.ts";
 import { type EventInput, GENESIS, type StoredEvent } from "../../types.ts";
 import {
@@ -413,6 +414,87 @@ describe("filesystem message generation reset", () => {
     expect(reset.checkpoint.entries[0]).toEqual({ ...checkpoint.entries[0], bodyRetired: true });
     expect(reset.checkpoint.entries.slice(1)).toEqual(checkpoint.entries.slice(1));
     expect(verifyCompactionCheckpoint(reset.checkpoint, reset.receipt)).toEqual(reset.checkpoint);
+  });
+
+  it("repeats a reset without changing prior retirements or dropping unread originals", () => {
+    const { append, events } = journal();
+    append(session("anchor"));
+    const sha = "2".repeat(40);
+    const sent = message("old-complete", `COMPLETE ${sha}`);
+    const archived = append({
+      ...sent,
+      actor: { nativeId: null, role: null },
+      key: "msg.imported:old-complete",
+      kind: "msg.imported",
+      payload: { ...sent.payload, state: "handled" },
+    });
+    const wake = (id: string, message: string) =>
+      append({
+        actor: RECIPIENT,
+        key: `wake.claimed:${id}`,
+        kind: "wake.claimed",
+        payload: { messages: [message], role: RECIPIENT.role, wake: id },
+      });
+    const oldWake = wake("old-wake", "old-complete");
+    const later = append(message("later"));
+    const reset = (messageIds: readonly string[], wakeEventSequences: readonly number[]) => ({
+      head: scope(events).verifiedEvidence!.head,
+      messageIds: new Set(messageIds),
+      registryRevision: SCOPE.registryRevision,
+      wakeEventSequences: new Set(wakeEventSequences),
+    });
+    const first = prepareGenerationResetCheckpoint(events, reset(["old-complete"], [oldWake.seq]));
+    const previous = { checkpoint: first.checkpoint, selection: { ...first.receipt, id: "first" } };
+    const laterWake = wake("later-wake", "later");
+    append({
+      actor: RECIPIENT,
+      key: "msg.closed:later",
+      kind: "msg.closed",
+      payload: { id: "later", state: "handled" },
+    });
+    const unread = append(message("unread", "Please keep this original"));
+    const tail = events.slice(first.checkpoint.head.seq);
+    const evidence = reset(["later"], [laterWake.seq]);
+    const second = prepareGenerationResetCheckpoint(tail, evidence, undefined, previous);
+    expect(second.checkpoint.generationReset).toEqual(evidence.head);
+    expect(isGenerationResetCheckpoint(second.checkpoint)).toBe(true);
+    expect(second.checkpoint.predecessor).toEqual(previous.selection);
+    for (const event of [archived, oldWake]) {
+      expect(second.checkpoint.entries[event.seq - 1]).toEqual(
+        first.checkpoint.entries[event.seq - 1],
+      );
+    }
+    expect(second.checkpoint.entries[later.seq - 1]?.bodyRetired).toBe(true);
+    expect(second.checkpoint.entries[laterWake.seq - 1]?.transportRetired).toBe(true);
+    expect(second.checkpoint.entries[unread.seq - 1]).toEqual({ event: unread });
+    const store = Store.openFileProjection(READ_ONLY_CLOCK, MEMORY, {
+      checkpoint: { receipt: second.receipt, value: second.checkpoint },
+      journal: {
+        events: () => [],
+        withWriter: () => {
+          throw new Error("Unexpected write");
+        },
+      },
+      records: () => [],
+    });
+    try {
+      expect(store.archivedLegacyCompletion(RECIPIENT.role, sha)).toEqual({
+        id: "old-complete",
+        seq: archived.seq,
+      });
+      expect(store.generationResetHead()).toEqual(evidence.head);
+      expect(store.index.rows("wakes")).toEqual([]);
+      expect(store.index.get("messages", ["unread"])).toMatchObject({
+        body: unread.payload.body,
+        state: "sent",
+      });
+      expect(store.index.get("wake_state", [RECIPIENT.role])).toMatchObject({
+        outstanding: null,
+        pending: 1,
+      });
+    } finally {
+      store.close();
+    }
   });
 
   it("carries reset metadata through an ordinary same-head compaction without another boundary", () => {
