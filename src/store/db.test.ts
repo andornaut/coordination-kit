@@ -6,10 +6,17 @@ import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
-import { canonicalJson, eventHash } from "./eventCodec.ts";
-import { closeMessage, readInbox, retainMessage, sendMessage } from "./messages/messages.ts";
+import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
+import { legacyCompletionFingerprint } from "./legacyArchive.ts";
+import {
+  closeMessage,
+  messageStatus,
+  readInbox,
+  retainMessage,
+  sendMessage,
+} from "./messages/messages.ts";
 import { storeFixture } from "./testStore.ts";
-import { GENESIS } from "./types.ts";
+import { GENESIS, type StoredEvent } from "./types.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
 const RECIPIENT = {
@@ -135,6 +142,149 @@ describe("Store", () => {
     expect(messages(store)).toEqual(before);
     expect(store.index.rows("wake_state")).toEqual(wakes);
     store.close();
+  });
+
+  it("replays a reset without reviving retired transports or archive bodies", () => {
+    const source = Store.open(TEST_CLOCK, ":memory:");
+    const target = RECIPIENT.role;
+    const other = SENDER.role;
+    const commit = "a".repeat(40);
+    const archivedBody = `Historical runner COMPLETE ${commit}`;
+    const appendWake = (store: Store, id: string, role: string, message: string) =>
+      store.append({
+        actor: { nativeId: null, role: null },
+        key: `wake.claimed:${id}`,
+        kind: "wake.claimed",
+        payload: { count: 1, harness: "codex", messages: [message], role, wake: id },
+      }).event;
+    const anchor = source.append({
+      actor: SENDER,
+      key: "anchor",
+      kind: "test.anchor",
+      payload: {},
+    });
+    const archive = source.append({
+      actor: SENDER,
+      key: `msg.imported:${uuid(1)}`,
+      kind: "msg.imported",
+      payload: {
+        body: archivedBody,
+        bodySha256: sha256(archivedBody),
+        from: other,
+        id: uuid(1),
+        state: "handled",
+        to: target,
+      },
+    }).event;
+    sendMessage(source, SENDER, { body: "Completed", id: uuid(2), intent: "queue", to: other });
+    const retiredWake = appendWake(source, "retired", other, uuid(2));
+    // Earlier journals could close a message without an authenticated collection event.
+    source.append({
+      actor: SENDER,
+      key: `msg.closed:${uuid(2)}`,
+      kind: "msg.closed",
+      payload: { id: uuid(2), state: "handled" },
+    });
+    sendMessage(source, SENDER, { body: "Still unread", id: uuid(3), intent: "queue", to: target });
+    const retainedWake = appendWake(source, "retained", target, uuid(3));
+    const reset = source.head();
+    const entries = source.events().map((event) => {
+      if (event.seq === retiredWake.seq) {
+        const tombstone = { ...event, payload: {} };
+        return {
+          event: tombstone,
+          reducedDigest: sha256(canonicalJson(tombstone)),
+          transportRetired: true,
+        };
+      }
+      if (
+        event.kind === "msg.imported" ||
+        (event.payload.id === uuid(2) && event.kind === "msg.sent")
+      ) {
+        const payload = { ...event.payload };
+        delete payload.body;
+        const reduced = { ...event, payload };
+        const reducedDigest = sha256(canonicalJson(reduced));
+        return event.kind === "msg.imported"
+          ? {
+              bodyRetired: true,
+              event: reduced,
+              reducedDigest,
+              legacyArchive: {
+                completionFingerprints: [legacyCompletionFingerprint(commit)],
+                provenance: "import-only",
+              },
+            }
+          : { bodyRetired: true, event: reduced, reducedDigest };
+      }
+      return { event };
+    });
+    source.close();
+
+    const checkpoint = {
+      anchor: { hash: anchor.event.hash, seq: anchor.event.seq },
+      entries,
+      generationReset: reset,
+      head: reset,
+      registryRevision: 1,
+      resetBoundary: true,
+      schema: 4,
+    };
+    const receipt = { digest: sha256(canonicalJson(checkpoint)), head: reset };
+    const tail: StoredEvent[] = [];
+    const events = (afterSeq = 0) => tail.filter(({ seq }) => seq > afterSeq);
+    const open = () =>
+      Store.openFileProjection(TEST_CLOCK, ":memory:", {
+        checkpoint: { receipt, value: checkpoint },
+        journal: {
+          events,
+          withWriter: (write) =>
+            write({ commit: (committed) => void tail.push(...committed), events }),
+        },
+        records: () => [],
+      });
+    const store = open();
+    try {
+      expect(store.generationResetHead()).toEqual(reset);
+      expect(store.event(retiredWake.key)).toMatchObject({
+        hash: retiredWake.hash,
+        payload: {},
+        seq: retiredWake.seq,
+      });
+      expect(store.index.rows("wakes").map(({ id }) => id)).toEqual(["retained"]);
+      expect(store.index.get("wake_state", [other])).toMatchObject({
+        outstanding: null,
+        pending: 0,
+      });
+      expect(store.index.get("wake_state", [target])).toMatchObject({
+        outstanding: retainedWake.payload.wake,
+        pending: 1,
+      });
+      for (const id of [uuid(1), uuid(2)]) {
+        const message = messageStatus(store, id, true);
+        expect(message.bodyExpired).toBe(true);
+        expect(message.body).toBeUndefined();
+        expect(message.bodyArchived).toBeUndefined();
+      }
+      expect(messageStatus(store, uuid(3), true).body).toBe("Still unread");
+      expect(store.archivedLegacyCompletion(target, commit)).toEqual({
+        id: uuid(1),
+        seq: archive.seq,
+      });
+      const written = appendWake(store, "after-reset", target, uuid(3));
+      expect(written.prevHash).toBe(reset.hash);
+      expect(store.rebuild().head).toEqual(store.head());
+      expect(store.index.rows("wakes").map(({ id }) => id)).toEqual(["retained", "after-reset"]);
+    } finally {
+      store.close();
+    }
+    const reopened = open();
+    try {
+      expect(reopened.index.get("wake_state", [target])?.outstanding).toBe("after-reset");
+      expect(reopened.index.rows("wakes").map(({ id }) => id)).toEqual(["retained", "after-reset"]);
+    } finally {
+      reopened.close();
+    }
   });
 
   it("rebuilds a journal holding retired reminder, notice and attention events", () => {

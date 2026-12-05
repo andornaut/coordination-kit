@@ -85,7 +85,10 @@ export class Store {
   readonly #keys = new Map<string, StoredEvent>();
   readonly #kinds = new Map<string, StoredEvent[]>();
   readonly #checkpointHead: CompactionCheckpoint["head"] | undefined;
+  readonly #generationReset: CompactionCheckpoint["head"] | undefined;
   readonly #reducedDigests = new Map<number, string>();
+  readonly #retiredBodies = new Set<number>();
+  readonly #retiredTransport = new Set<number>();
   readonly #archiveMetadata = new Map<number, LegacyArchiveMetadata>();
   readonly #archivedCompletions = new Map<string, { readonly id: string; readonly seq: number }>();
   #index = new ProjectionIndex();
@@ -102,9 +105,24 @@ export class Store {
     this.#clock = clock;
     this.#files = files;
     this.#checkpointHead = checkpoint?.head;
-    for (const { event, legacyArchive, reducedDigest } of checkpoint?.entries ?? []) {
+    const generationReset = checkpoint?.generationReset;
+    this.#generationReset =
+      generationReset === undefined ? undefined : Object.freeze({ ...generationReset });
+    for (const {
+      bodyRetired,
+      event,
+      legacyArchive,
+      reducedDigest,
+      transportRetired,
+    } of checkpoint?.entries ?? []) {
       if (reducedDigest !== undefined) {
         this.#reducedDigests.set(event.seq, reducedDigest);
+      }
+      if (bodyRetired === true) {
+        this.#retiredBodies.add(event.seq);
+      }
+      if (transportRetired === true) {
+        this.#retiredTransport.add(event.seq);
       }
       if (legacyArchive !== undefined) {
         const { id, to } = event.payload;
@@ -220,6 +238,17 @@ export class Store {
 
   compactedEventSequences(): ReadonlySet<number> {
     return new Set(this.#reducedDigests.keys());
+  }
+
+  generationResetHead(): CompactionCheckpoint["head"] | undefined {
+    this.#ensureOpen();
+    return this.#generationReset;
+  }
+
+  /** A body retired by the reset stays unavailable even when its dedupe evidence survives. */
+  messageBodyRetired(seq: number): boolean {
+    this.#ensureOpen();
+    return this.#retiredBodies.has(seq);
   }
 
   legacyArchiveMetadata(seq: number): LegacyArchiveMetadata | undefined {
@@ -413,6 +442,33 @@ export class Store {
   }
 
   #project(index: ProjectionIndex, event: StoredEvent): void {
+    if (!this.#retiredTransport.has(event.seq)) {
+      this.#applyProjections(index, event);
+    }
+    if (event.seq === this.#generationReset?.seq) {
+      this.#resetPendingWakes(index);
+    }
+  }
+
+  /** Recompute logical unread work without disturbing a wake the reset explicitly kept. */
+  #resetPendingWakes(index: ProjectionIndex): void {
+    const unread = new Set<string>();
+    for (const { state, to_role } of index.rows("messages")) {
+      if (state === "sent" && typeof to_role === "string") {
+        unread.add(to_role);
+      }
+    }
+    for (const row of index.rows("wake_state")) {
+      if (typeof row.role === "string") {
+        index.put("wake_state", [row.role], { ...row, pending: unread.delete(row.role) ? 1 : 0 });
+      }
+    }
+    for (const role of unread) {
+      index.put("wake_state", [role], { outstanding: null, pending: 1, role });
+    }
+  }
+
+  #applyProjections(index: ProjectionIndex, event: StoredEvent): void {
     let projected = event;
     if (this.#reducedDigests.has(event.seq)) {
       if (event.kind === "session.started") {
