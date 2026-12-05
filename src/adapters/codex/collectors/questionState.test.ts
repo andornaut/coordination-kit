@@ -57,6 +57,10 @@ function reply(item = "reply", turn = "current"): Json {
   return { item: { content: [PRIVATE], id: item, type: "userMessage" }, turnId: turn };
 }
 
+function compaction(): Json {
+  return { item: { id: "compact", type: "contextCompaction" }, turnId: "older" };
+}
+
 function attestation(changes: Json = {}): Json {
   return {
     confirmed_at: iso(NOW - 60),
@@ -357,6 +361,75 @@ describe("collectQuestionState", () => {
     );
     expect(first(await collect(native, owner)).state).toBe("answered");
     expect(first(await collect(native, { ...owner, thread_id: OTHER })).state).toBe("unknown");
+  });
+
+  it("keeps an exact pending prompt and later verifies its answer after older compaction", async () => {
+    const pending = await collect(new Native([question(), compaction()]));
+    expect(pending).toMatchObject({
+      complete: false,
+      latest_turn_proof: { complete: true },
+      pending_status: "owner_attested",
+      status: "partial",
+      ui_visibility: "unknown",
+    });
+    expect(first(pending).state).toBe("pending");
+
+    const native = new Native();
+    native.pages = [{ data: [reply()], nextCursor: "1" }, { data: [question(), compaction()] }];
+    const owner = record({ resolutions: [resolution()], state: "clear" }, false);
+    const answered = await collect(native, owner);
+    expect(answered).toMatchObject({
+      cancelled_status: "unavailable",
+      complete: false,
+      pending_status: "unavailable",
+      status: "partial",
+      ui_visibility: "unknown",
+    });
+    expect(answered.diagnostics).toContain("exact_unresolved_request_unavailable");
+    expect(first(answered)).toMatchObject({
+      proof_refs: [{ answer_item_id: "reply", question_item_id: "question", recipient: P }],
+      state: "answered",
+    });
+  });
+
+  it.each([
+    { data: [reply(), compaction(), question()], label: "pair crossing a compaction" },
+    { data: [question(), compaction()], label: "missing exact reply" },
+    {
+      data: [
+        reply(),
+        question("question", "current", [{ title: "First" }, { title: "Second" }]),
+        compaction(),
+      ],
+      label: "multiple prompts without a per-question answer reference",
+    },
+    { data: [reply(), question(), compaction()], hasMore: true, label: "incomplete page" },
+    {
+      data: [reply(), question(), compaction()],
+      label: "page bound",
+      nextCursor: "1",
+    },
+  ])(
+    "does not infer an answer after compaction from $label",
+    async ({ data, hasMore, nextCursor }) => {
+      const native = new Native();
+      native.pages = [{ data, hasMore, nextCursor }];
+      const owner = record({ resolutions: [resolution()], state: "clear" }, false);
+      const result = await collect(native, owner, 1);
+      expect(result.complete).toBe(false);
+      expect(result.questions.length).toBeGreaterThan(0);
+      expect(result.questions.every((question) => question.state === "unknown")).toBe(true);
+      expect(result.ui_visibility).toBe("unknown");
+    },
+  );
+
+  it("keeps visibility unknown when compaction removed the exact prompt", async () => {
+    const owner = record({ resolutions: [resolution()], state: "clear" }, false);
+    const result = await collect(new Native([reply(), compaction()]), owner);
+    expect(result.complete).toBe(false);
+    expect(result.questions).toEqual([]);
+    expect(result.pending_status).toBe("unavailable");
+    expect(result.ui_visibility).toBe("unknown");
   });
 
   it("lets a verified resolution conflict with pending and never answers from prose", async () => {

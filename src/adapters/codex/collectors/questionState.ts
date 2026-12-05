@@ -686,6 +686,29 @@ function applyPending(
   }
 }
 
+/** The newest retained suffix may prove a specific pair while the earlier history stays partial. */
+function resolutionBoundary(result: HistoryResult, positions: Positions): number | null {
+  if (result.complete) {
+    return Infinity;
+  }
+  if (
+    result.status !== "partial" ||
+    result.diagnostics.some(
+      (diagnostic) =>
+        diagnostic !== "context_compaction" &&
+        diagnostic !== "exact_unresolved_request_unavailable",
+    )
+  ) {
+    return null;
+  }
+  for (const item of positions.values()) {
+    if (item.kind === "contextCompaction") {
+      return item.position;
+    }
+  }
+  return null;
+}
+
 /** Marks rendered questions answered where an owner resolution has exact native reply order. */
 function applyResolutions(
   result: HistoryResult,
@@ -693,6 +716,17 @@ function applyResolutions(
   recipient: string,
   resolutions: readonly Resolution[],
 ): void {
+  const boundary = resolutionBoundary(result, positions);
+  if (boundary === null) {
+    return;
+  }
+  const counts = new Map<string, number>();
+  if (!result.complete) {
+    for (const question of result.questions) {
+      const identity = identityKey(question.turn_id, question.item_id);
+      counts.set(identity, (counts.get(identity) ?? 0) + 1);
+    }
+  }
   for (const question of result.questions) {
     if (question.kind !== "rendered_prompt" || question.title === null) {
       continue;
@@ -709,7 +743,9 @@ function applyResolutions(
         answer !== undefined &&
         asked !== undefined &&
         answer.kind === "userMessage" &&
-        answer.position < asked.position
+        answer.position < asked.position &&
+        asked.position < boundary &&
+        (result.complete || counts.get(identity) === 1)
       ) {
         question.state = "answered";
         question.proof_refs = [
@@ -789,7 +825,7 @@ async function collectOne(
   const resolutions = resolutionsFor(records, recipient);
   if (resolutions === null) {
     result.diagnostics.push("owner_resolution_record_unavailable");
-  } else if (result.complete) {
+  } else {
     applyResolutions(result, positions, recipient, resolutions);
   }
   mergeLatest(result, latest);
@@ -820,8 +856,9 @@ async function collectOne(
  * current waitingOnUserInput latest turn, complete latest-turn proof and no later reply or
  * resolution conflict. Owner resolution attestations must identify exact question and reply items
  * on the recipient, with native descending history proving the reply follows the question.
- * Partial, compacted or unknown history cannot establish an answered state. Tool results remain
- * opaque.
+ * A compaction boundary leaves history partial. An exact pair in the newest retained suffix can
+ * still prove one answer if the ordered capture has no other gap and the prompt item contains one
+ * question. Tool results remain opaque.
  *
  * `maxPages` bounds each recipient's thread history and the separate latest-turn proof. All
  * recipients share one call budget and the client's `deadline`, which is never changed. Uses
