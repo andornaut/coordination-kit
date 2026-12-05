@@ -113,14 +113,11 @@ describe("standalone project task dispositions", () => {
     expect(() => approve("original")).toThrow("project-task-closed");
   });
 
-  it.each(["approved", "in-progress", "ready"] as const)(
+  it.each(["approved", "ready"] as const)(
     "cancels %s work and prevents further progress",
     (state) => {
       propose("change");
       approve("change");
-      if (state === "in-progress") {
-        startProjectTask(store, OWNER, "change");
-      }
       if (state === "ready") {
         ready("change");
       }

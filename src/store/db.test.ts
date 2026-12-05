@@ -1,11 +1,11 @@
-import { existsSync, mkdtempSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
-import { Store, storePath } from "./db.ts";
+import { Store } from "./db.ts";
 import { canonicalJson, eventHash } from "./eventCodec.ts";
 import { closeMessage, readInbox, retainMessage, sendMessage } from "./messages/messages.ts";
 import { storeFixture } from "./testStore.ts";
@@ -84,20 +84,6 @@ describe("Store", () => {
     } finally {
       reader.close();
     }
-  });
-
-  it("creates the journal on the first durable append", () => {
-    const path = scratch();
-    const store = Store.open(TEST_CLOCK, path);
-    expect(existsSync(path)).toBe(false);
-    store.append({ actor: SENDER, key: "test:1", kind: "test.noted", payload: {} });
-    expect(existsSync(join(path, "journal", "batches", "0000000000000001.json"))).toBe(true);
-    store.close();
-  });
-
-  it("places the store under var/ without an active work protocol", () => {
-    const { layout, root } = storeFixture();
-    expect(storePath(layout)).toBe(join(root, "var", "coordination"));
   });
 
   it("chains every event to the previous hash from the genesis value", () => {

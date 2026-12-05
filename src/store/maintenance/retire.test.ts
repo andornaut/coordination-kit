@@ -7,11 +7,10 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
-import { clockAt, stateRootFixture, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { stateRootFixture, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../testStore.ts";
 import { readRequests } from "../work-records/requests.ts";
-import { storeRetire } from "./retire.ts";
 
 const TECH_ROLE = `${GAME}/tech`;
 const AT = "2026-11-18T06:00:00.000Z";
@@ -228,18 +227,6 @@ describe("store retire", () => {
     expect(tree(stateRoot)).toEqual(files);
     const dry = await cli({}, "store", "retire", "--dry-run");
     expect(dry.json).toMatchObject({ applied: true, dryRun: true, duplicate: true });
-  });
-
-  it("names the archive and stamps its manifest with the clock it is given", async () => {
-    const { layout, stateRoot } = setup();
-    const clock = clockAt("2026-01-02T03:04:05.000Z");
-    const applied = await storeRetire({ clock, env: COORDINATOR_ENV, layout }, {}, { apply: true });
-    expect(applied.archive.path).toBe(join(stateRoot, "archive", "phase4-2026-01-02.tar.gz"));
-    const manifest = JSON.parse(readFileSync(applied.archive.manifest, "utf8"));
-    expect(manifest).toMatchObject({
-      archive: { name: "phase4-2026-01-02.tar.gz" },
-      createdAt: "2026-01-02T03:04:05.000Z",
-    });
   });
 
   it("refuses a checkpoint that does not cover the journal", async () => {

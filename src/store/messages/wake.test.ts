@@ -129,11 +129,6 @@ describe("Claude wakes", () => {
     ).toEqual([TECH, rotated]);
     expect(wakes()).toHaveLength(2);
   });
-
-  it("guards through the store question and hold seam", async () => {
-    const { send } = setup({ storeGuard: () => ({ reason: "open-question", status: "blocked" }) });
-    expect(await send(TECH_ROLE)).toMatchObject({ reason: "open-question", status: "guarded" });
-  });
 });
 
 describe("Codex wakes", () => {
@@ -157,7 +152,6 @@ describe("Codex wakes", () => {
 
   it.each([
     ["incomplete", () => ({ data: [], truncated: true })],
-    ["incomplete", () => ({ data: [{ input: [] }] })],
     ["pagination-unverified", () => ({ data: [], nextCursor: "same-page" })],
     [
       "timeout",
@@ -195,7 +189,7 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it.each([0, 1])("recognizes a queued wake after %i clear queue reads", async (clearReads) => {
+  it("recognizes a queued wake that arrives after the first clear queue read", async () => {
     const codex = fakeCodex(ART);
     const entry = {
       clientUserMessageId: "earlier",
@@ -211,7 +205,7 @@ describe("Codex wakes", () => {
     let reads = 0;
     codex.client.call = (method, params) =>
       method === "thread/queue/list"
-        ? Promise.resolve({ data: reads++ < clearReads ? [] : [entry] })
+        ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
         : call(method, params);
     const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
     expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });

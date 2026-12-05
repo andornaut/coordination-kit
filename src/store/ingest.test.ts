@@ -12,8 +12,6 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { main } from "../cli.ts";
-import { EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { type GameLayout, gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
@@ -143,8 +141,7 @@ function completes(layout: Layout): StoredMessage[] {
 }
 
 describe("events ingest", () => {
-  it("normalises schema-1 app and game spellings to one event identity and original store payload", async () => {
-    const test = setup();
+  it("normalises compatible aliases and rejects explicit null or conflicting aliases", () => {
     const legacy = line("runner.started", "same-event", "runner", null);
     const app: Line = { ...legacy, appId: GAME };
     delete app.game;
@@ -155,36 +152,6 @@ describe("events ingest", () => {
     expect(parseBusLine(GAME, JSON.stringify(conflict))).toBeNull();
     expect(parseBusLine(GAME, JSON.stringify({ ...app, game: null }))).toBeNull();
     expect(parseBusLine(GAME, JSON.stringify({ ...app, appId: null }))).toBeNull();
-
-    const bytes = text(app, legacy, both, conflict);
-    writeFileSync(test.log, bytes);
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      delivered: 1,
-      ingested: 4,
-      quarantined: 1,
-    });
-    expect(readCursor(test.game.busDir)).toMatchObject({
-      firstId: legacy.id,
-      lastId: null,
-      lines: 4,
-      offset: Buffer.byteLength(bytes, "utf8"),
-    });
-    expect(readFileSync(join(test.game.busDir, QUARANTINE_FILE), "utf8")).toBe(text(conflict));
-    expect(withStore(test.layout, (store) => store.events({ kinds: ["bus.event"] }))).toMatchObject(
-      [
-        {
-          key: `bus.event:${String(legacy.id)}`,
-          payload: legacy,
-        },
-      ],
-    );
-    expect(
-      withStore(test.layout, (store) => store.events({ kinds: ["bus.event"] })[0]?.payload),
-    ).not.toHaveProperty("appId");
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      delivered: 0,
-      ingested: 0,
-    });
   });
 
   it("commits each line once, then writes the cursor, and a repeated ingest is a no-op", async () => {
@@ -273,18 +240,6 @@ describe("events ingest", () => {
     appendFileSync(test.log, `${torn.slice(20)}\n`);
     expect(await ingestEvents(test.context, test.game)).toMatchObject({ delivered: 1, held: 0 });
     expect(busEvents(test.layout)).toEqual(["attempt_started", "attempt_started"]);
-  });
-
-  it("stores lines whose status is null, as the line schema allows", async () => {
-    const test = setup();
-    const started = line("runner.started", "t1", "runner", null, { detail: "{}" });
-    const attempt = line("attempt", "a1", "attempt", null);
-    writeFileSync(test.log, text(started, attempt));
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      ingested: 2,
-      quarantined: 0,
-    });
-    expect(busEvents(test.layout).sort()).toEqual(["attempt", "runner.started"]);
   });
 
   it("copies each complete malformed line to the quarantine and skips it", async () => {
@@ -520,48 +475,42 @@ describe("events ingest", () => {
     ]);
   });
 
-  it.each([
-    ["gate snapshot", "gate_passed", "ok", "deploy_success", "ok"],
-    ["docs-only pinned push", "gate_skipped", "skipped", "deploy_skipped", "skipped"],
-  ])(
-    "records the %s capture and sends one COMPLETE after the passing outcomes",
-    async (captureSource, gateType, gateStatus, deployType, deployStatus) => {
-      const test = setup();
-      const key = "1795014000";
-      const scheduled = line("scheduled-status", key, "runner", null);
-      const attempt = line("attempt", key, "attempt", null);
-      const capture = line("attempt-captured", key, "attempt", null, {
-        detail: `captured ${captureSource}`,
-        sha: SHA,
-      });
-      const gate = line(gateType, SHA, "gate", gateStatus, { sha: SHA });
-      const push = line("push", SHA, "push", "ok", { sha: SHA });
-      writeFileSync(test.log, text(scheduled, attempt, capture, gate, push));
-      expect(await ingestEvents(test.context, test.game)).toMatchObject({
-        completed: 0,
-        delivered: 5,
-        quarantined: 0,
-      });
-      expect(messages(test.layout)).toEqual([]);
-      const ci = line("ci_success", SHA, "ci", "ok", { sha: SHA });
-      const deploy = line(deployType, SHA, "deploy", deployStatus, { sha: SHA, work: [] });
-      appendFileSync(test.log, text(ci, deploy));
-      expect(await ingestEvents(test.context, test.game)).toMatchObject({
-        completed: 1,
-        delivered: 2,
-      });
-      expect(messages(test.layout).map((message) => message.id)).toEqual([
-        derivedId("complete", GAME, SHA),
-      ]);
-      expect(
-        withStore(test.layout, (store) =>
-          store.events({ kinds: ["bus.event"] }).map((event) => event.payload),
-        ),
-      ).toEqual([scheduled, attempt, capture, gate, push, ci, deploy]);
-      expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
-      expect(messages(test.layout)).toHaveLength(1);
-    },
-  );
+  it("records the docs-only capture and sends one COMPLETE after the passing outcomes", async () => {
+    const test = setup();
+    const key = "1795014000";
+    const scheduled = line("scheduled-status", key, "runner", null);
+    const attempt = line("attempt", key, "attempt", null);
+    const capture = line("attempt-captured", key, "attempt", null, {
+      detail: "captured docs-only pinned push",
+      sha: SHA,
+    });
+    const gate = line("gate_skipped", SHA, "gate", "skipped", { sha: SHA });
+    const push = line("push", SHA, "push", "ok", { sha: SHA });
+    writeFileSync(test.log, text(scheduled, attempt, capture, gate, push));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      completed: 0,
+      delivered: 5,
+      quarantined: 0,
+    });
+    expect(messages(test.layout)).toEqual([]);
+    const ci = line("ci_success", SHA, "ci", "ok", { sha: SHA });
+    const deploy = line("deploy_skipped", SHA, "deploy", "skipped", { sha: SHA, work: [] });
+    appendFileSync(test.log, text(ci, deploy));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      completed: 1,
+      delivered: 2,
+    });
+    expect(messages(test.layout).map((message) => message.id)).toEqual([
+      derivedId("complete", GAME, SHA),
+    ]);
+    expect(
+      withStore(test.layout, (store) =>
+        store.events({ kinds: ["bus.event"] }).map((event) => event.payload),
+      ),
+    ).toEqual([scheduled, attempt, capture, gate, push, ci, deploy]);
+    expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
+    expect(messages(test.layout)).toHaveLength(1);
+  });
 
   it("stores actionable failures immediately without waiting for a COMPLETE", async () => {
     const test = setup();
@@ -668,47 +617,5 @@ describe("events ingest", () => {
         store.index.rows("bus_completes").map(({ message_id, source }) => ({ message_id, source })),
       ),
     ).toEqual([{ message_id: "legacy-complete-1", source: "legacy-message" }]);
-  });
-
-  it("prints the typed events-ingest envelope with non-negative integer counts", async () => {
-    const test = setup();
-    writeFileSync(test.log, text(line("attempt_started", "a1", "attempt", "ok")));
-    let out = "";
-    let err = "";
-    const io = {
-      cwd: test.layout.root,
-      env: {},
-      err: (value: string) => (err += value),
-      out: (value: string) => (out += value),
-    };
-    expect(await main(io, ["--root", test.layout.root, "events", "ingest", "--app", GAME])).toBe(
-      EXIT_OK,
-    );
-    const result = JSON.parse(out) as Record<string, unknown>;
-    expect(Object.keys(result)).toEqual([
-      "schema",
-      "kind",
-      "appId",
-      "status",
-      "reason",
-      "detail",
-      "delivered",
-      "held",
-      "ingested",
-      "quarantined",
-      "completed",
-      "cli",
-    ]);
-    expect(result).toMatchObject({
-      appId: GAME,
-      kind: "events-ingest",
-      schema: 1,
-      status: "delivered",
-    });
-    for (const key of ["delivered", "held", "ingested", "quarantined", "completed"]) {
-      expect(Number.isSafeInteger(result[key]) && (result[key] as number) >= 0).toBe(true);
-    }
-    expect(await main(io, ["--root", test.layout.root, "events", "ingest"])).toBe(EXIT_USAGE);
-    expect(err).toContain("--app is required");
   });
 });

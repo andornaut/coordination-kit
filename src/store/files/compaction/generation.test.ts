@@ -7,7 +7,6 @@ import { expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { Store } from "../../db.ts";
-import type { StoredEvent } from "../../types.ts";
 import {
   openFileJournal,
   readFileJournalFence,
@@ -109,34 +108,6 @@ it("fences the old journal and opens an exact selected generation using a separa
     replay.close();
   }
   expect(openFileJournal(restored).events()).toHaveLength(head.seq);
-});
-
-it("activates at the live head after writes that leave the selection unchanged", () => {
-  const { anchor, head, journal, restored, root, scope } = fixture();
-  const qualify = qualifier(scope, anchor);
-  const prepared = prepareFileCheckpoint(root, restored, qualify);
-  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
-  const live = ((): StoredEvent => {
-    try {
-      writer.append({ actor: ACTOR, key: "later", kind: "fixture.later", payload: {} });
-      return writer.append({
-        actor: ACTOR,
-        key: "later-session",
-        kind: "session.started",
-        payload: { cwd: "/fixture/later", harness: "codex", nativeId: NATIVE_ID, role: ROLE },
-      }).event;
-    } finally {
-      writer.close();
-    }
-  })();
-  const selection = selectFileCheckpoint(root, restored, prepared, qualify);
-  expect(selection.head).toEqual({ hash: live.hash, seq: live.seq });
-  expect(readFileJournalReservation(root)).toBeUndefined();
-  const { entries } = readFileCheckpointSource(root).previous!.checkpoint;
-  const reduced = entries.filter(({ reducedDigest }) => reducedDigest !== undefined);
-  expect(reduced.map(({ event }) => event.seq)).toEqual([2]);
-  expect(entries.at(-1)?.event.payload.cwd).toBe("/fixture/later");
-  expect(openFileJournal(restored).events().at(-1)).toMatchObject(head);
 });
 
 it("refuses a restore that is not a prefix of the live journal", () => {

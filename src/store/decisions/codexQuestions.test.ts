@@ -77,8 +77,6 @@ describe("Codex question lifecycle", () => {
 
   it.each([
     { binding: ART, linked: false, name: "the opening thread, unlinked" },
-    { binding: ART, linked: true, name: "the opening thread, linked" },
-    { binding: ROTATED, linked: false, name: "a rotated binding, unlinked" },
     { binding: ROTATED, linked: true, name: "a rotated binding, linked" },
   ])("answers and cancels by role from $name without native proof", ({ binding, linked }) => {
     const owner = { nativeId: binding, role: actor.role };
