@@ -1,5 +1,14 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import fs, {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+import { join, relative } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
@@ -38,6 +47,9 @@ const ARTIST = { nativeId: ART, role: `${GAME}/art` };
 const RETAINED = "00000000-0000-4000-8000-000000000001";
 const UNCONFIRMED = "00000000-0000-4000-8000-000000000002";
 const RETIRED = "00000000-0000-4000-8000-000000000003";
+const RETIRED_LATER = "00000000-0000-4000-8000-000000000004";
+const RETIRED_BODY = "Body eligible for retirement";
+const RETIRED_LATER_BODY = "Live through the first prune, then retired";
 const WORK = { id: "archie-0001", repository: GAME };
 const BLOCK = { owner: ARTIST.role, reason: "Waiting for the capture", ref: WORK };
 const AT = "2026-11-18T15:00:00.000Z";
@@ -68,7 +80,7 @@ function overdueRoutes(store: Store) {
     .filter((row) => row.to_role === ARTIST.role && String(row.links).includes(REVIEW_LINK));
 }
 
-async function fixture() {
+async function fixture({ copyRestore = true } = {}) {
   const { base, layout, root } = storeFixture();
   writeFixtureJson(join(layout.varDir, "work-protocol.json"), {
     schema: 2,
@@ -117,7 +129,7 @@ async function fixture() {
       },
     });
     sendMessage(store, COORDINATOR_ACTOR, {
-      body: "Body eligible for retirement",
+      body: RETIRED_BODY,
       id: RETIRED,
       intent: "queue",
       to: OWNER.role,
@@ -169,7 +181,9 @@ async function fixture() {
   const restore = join(base, "independent-restore");
   const receipt = join(base, "reset-receipt.json");
   const selection = join(base, "reset-selection.json");
-  cpSync(target, restore, { recursive: true });
+  if (copyRestore) {
+    cpSync(target, restore, { recursive: true });
+  }
   const restoreArgs = ["--restore", restore];
   const run = async (...args: string[]) => {
     let out = "";
@@ -216,6 +230,7 @@ async function fixture() {
       digest,
       ...APPROVAL,
     ],
+    base,
     context,
     cursor: join(game.busDir, CURSOR_FILE),
     game,
@@ -256,7 +271,7 @@ it("resumes a selected reset and verifies live state after physical retirement",
       unconfirmed: { body: "Source of an uncertain legacy delivery", unconfirmed: true },
     });
     expect(activeBefore.bus?.payload.id).toBe(BUS_ID);
-    expect(messageStatus(original, RETIRED, true).body).toBe("Body eligible for retirement");
+    expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
     const cursorBefore = readFileSync(test.cursor);
     const logBefore = readFileSync(test.log);
     const plan = await test.plan();
@@ -384,4 +399,226 @@ it("refuses changed cursor custody or a journal append after an exact reset rece
   expect(readFileJournalFence(test.target)).toBeUndefined();
   expect(readFileJournalReservation(test.target)).toBeUndefined();
   expect(test.use((store) => store.head())).toEqual(later);
+});
+
+function fileInventory(root: string) {
+  return new Map(
+    readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map(({ name, parentPath }) => {
+        const path = join(parentPath, name);
+        return [relative(root, path), sha256(readFileSync(path))];
+      }),
+  );
+}
+
+it("prunes without a restore copy and resumes the same approval after partial retirement", async () => {
+  const test = await fixture({ copyRestore: false });
+  test.use((store) => {
+    sendMessage(store, COORDINATOR_ACTOR, {
+      body: RETIRED_LATER_BODY,
+      id: RETIRED_LATER,
+      intent: "queue",
+      to: OWNER.role,
+    });
+  });
+  const cursor = readFileSync(test.cursor);
+  const log = readFileSync(test.log);
+  const before = fileInventory(test.base);
+  const externalPaths = (inventory: ReadonlyMap<string, string>) =>
+    [...inventory]
+      .filter(([path]) => !path.startsWith(`${relative(test.base, test.target)}/`))
+      .sort();
+  const oldBatches = readdirSync(join(test.target, "journal", "batches"))
+    .sort()
+    .map((file) => join(test.target, "journal", "batches", file));
+  expect(oldBatches.length).toBeGreaterThan(2);
+
+  const original = Store.forLayout(test.context, test.context.layout);
+  try {
+    const activeBefore = activeState(original);
+    expect(activeBefore).toMatchObject({
+      blocked: { block: { owner: ARTIST.role, reason: BLOCK.reason } },
+      holds: [{ id: "capture-hold", state: "active" }],
+      questions: [{ id: "capture-question", state: "pending" }],
+      retained: { body: "Source of a live dependency", state: "retained" },
+      route: { owner: ARTIST.role },
+      unconfirmed: { unconfirmed: true },
+    });
+    expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
+    const plan = await test.json<{ plan: { retirementFiles: number }; planSha256: string }>(
+      "history-prune",
+    );
+    expect(plan).toMatchObject({
+      budget: { admitted: true, limitBytes: 10_000_000_000 },
+      kind: "file-history-prune",
+      plan: {
+        baseHead: original.head(),
+        proof: { stateEquivalent: true },
+        retirementFiles: expect.any(Number),
+      },
+      planSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
+      schema: 1,
+    });
+    expect(JSON.stringify(plan)).not.toContain(RETIRED_BODY);
+    expect(JSON.stringify(plan)).not.toContain("journal/batches/");
+    expect(fileInventory(test.base)).toEqual(before);
+    expect(existsSync(test.restore)).toBe(false);
+
+    const apply = ["history-prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
+    expect(await test.run(...apply.slice(0, -1), "0".repeat(64))).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("history-prune-plan-changed"),
+      out: "",
+    });
+    expect(fileInventory(test.base)).toEqual(before);
+
+    const unlink = fs.unlinkSync;
+    let removed = 0;
+    const fault = vi.spyOn(fs, "unlinkSync").mockImplementation((path) => {
+      if (oldBatches.includes(String(path))) {
+        if (removed === 1) {
+          throw new StoreError("rehearsal-interruption");
+        }
+        removed += 1;
+      }
+      return unlink(path);
+    });
+    syncBuiltinESMExports();
+    try {
+      expect(await test.run(...apply)).toMatchObject({
+        code: EXIT_INVALID,
+        err: expect.stringContaining("rehearsal-interruption"),
+        out: "",
+      });
+    } finally {
+      fault.mockRestore();
+      syncBuiltinESMExports();
+    }
+
+    expect(removed).toBe(1);
+    expect(oldBatches.filter((path) => !existsSync(path))).toHaveLength(1);
+    expect(readFileJournalFence(test.target)).toBeDefined();
+    expect(() => session(original, "stale-prune-writer")).toThrow(StoreError);
+    test.use((store) => {
+      expect(activeState(store)).toEqual(activeBefore);
+      expect(messageStatus(store, RETIRED_LATER, true).body).toBe(RETIRED_LATER_BODY);
+      expect(session(store, "pruned-authority-writer").seq).toBe(original.head().seq + 1);
+    });
+    expect(
+      await test.run(
+        "history-prune",
+        "--apply",
+        "--approval",
+        "decision-other",
+        "--plan-sha256",
+        plan.planSha256,
+      ),
+    ).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("history-prune-approval-invalid"),
+      out: "",
+    });
+    expect(oldBatches.filter((path) => !existsSync(path))).toHaveLength(1);
+    const result = await test.json(...apply);
+    expect(result).toMatchObject({
+      kind: "file-history-prune",
+      planSha256: plan.planSha256,
+      result: { alreadyAbsent: expect.any(Number), removed: expect.any(Number) },
+    });
+    expect(JSON.stringify(result)).not.toContain("journal/batches/");
+    expect(oldBatches.filter((path) => existsSync(path))).toEqual([]);
+    const after = fileInventory(test.base);
+    expect(await test.json(...apply)).toEqual(result);
+    expect(fileInventory(test.base)).toEqual(after);
+    expect([...after.keys()].filter((path) => path.endsWith("history-prune-intent.json"))).toEqual(
+      [],
+    );
+    expect(externalPaths(after)).toEqual(externalPaths(before));
+    expect(
+      [...after.keys()].filter((file) =>
+        readFileSync(join(test.base, file)).includes(RETIRED_BODY),
+      ),
+    ).toEqual([]);
+    expect(existsSync(test.restore)).toBe(false);
+    expect(readFileSync(test.cursor)).toEqual(cursor);
+    expect(readFileSync(test.log)).toEqual(log);
+
+    test.use((store) => {
+      expect(activeState(store)).toEqual(activeBefore);
+      expect(messageStatus(store, RETIRED, true)).toMatchObject({
+        bodyExpired: true,
+        state: "handled",
+      });
+      expect(messageStatus(store, RETIRED, true)).not.toHaveProperty("body");
+      const head = store.head();
+      expect(blockWork(store, OWNER, BLOCK).duplicate).toBe(true);
+      expect(store.head()).toEqual(head);
+    });
+
+    test.use((store) => closeMessage(store, OWNER, RETIRED_LATER));
+    const later = await test.json<{ planSha256: string }>("history-prune");
+    expect(later.planSha256).not.toBe(plan.planSha256);
+    await test.json("history-prune", "--apply", ...APPROVAL, "--plan-sha256", later.planSha256);
+    test.use((store) => {
+      expect(activeState(store)).toEqual(activeBefore);
+      for (const id of [RETIRED, RETIRED_LATER]) {
+        expect(messageStatus(store, id, true)).toMatchObject({
+          bodyExpired: true,
+          state: "handled",
+        });
+        expect(messageStatus(store, id, true)).not.toHaveProperty("body");
+      }
+    });
+    expect(
+      [...fileInventory(test.base).keys()].filter((file) =>
+        readFileSync(join(test.base, file)).includes(RETIRED_LATER_BODY),
+      ),
+    ).toEqual([]);
+
+    rmSync(test.cursor);
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      delivered: 0,
+      ingested: 1,
+    });
+    await test.review(START + 7200);
+    test.use((store) => {
+      expect(activeState(store)).toEqual(activeBefore);
+      expect(overdueRoutes(store)).toHaveLength(1);
+      expect(store.events({ kinds: ["bus.event"] })).toHaveLength(1);
+      expect(store.events({ kinds: ["work.blocked"] })).toHaveLength(1);
+    });
+  } finally {
+    original.close();
+  }
+});
+
+it("refuses an in-place prune before staging when storage is full or its plan is stale", async () => {
+  const test = await fixture({ copyRestore: false });
+  const plan = await test.json<{ planSha256: string }>("history-prune");
+  const apply = ["history-prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
+  const before = fileInventory(test.base);
+  const available = fs.statfsSync(test.target, { bigint: true });
+  const full = vi.spyOn(fs, "statfsSync").mockReturnValueOnce({ ...available, bavail: 0n });
+  syncBuiltinESMExports();
+  try {
+    expect(await test.run(...apply)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("history-prune-storage-limit"),
+      out: "",
+    });
+  } finally {
+    full.mockRestore();
+    syncBuiltinESMExports();
+  }
+  expect(fileInventory(test.base)).toEqual(before);
+
+  test.use((store) => session(store, "append-after-prune-preview"));
+  const appended = fileInventory(test.base);
+  expect(await test.run(...apply)).toMatchObject({
+    code: EXIT_INVALID,
+    err: expect.stringContaining("history-prune-plan-changed"),
+    out: "",
+  });
+  expect(fileInventory(test.base)).toEqual(appended);
 });
