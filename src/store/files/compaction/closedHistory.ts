@@ -352,13 +352,35 @@ function referenceField(path: readonly string[] | undefined): RequestReferenceFi
   return undefined;
 }
 
+function historicalReviewOpenExceptions(
+  approved: ClosedHistoryCohortRule | undefined,
+  requestClosed: ReadonlySet<string>,
+): ReadonlyMap<number, ReadonlyMap<number, string>> {
+  const positions = new Map<number, Map<number, string>>();
+  if (approved !== undefined && typeof approved !== "function") {
+    for (const [id, { archiveReviewOpen, legacyArchive }] of approved) {
+      if (legacyArchive !== true || archiveReviewOpen === undefined || !requestClosed.has(id)) {
+        continue;
+      }
+      for (const { index, seq } of archiveReviewOpen) {
+        const fields = positions.get(seq) ?? new Map<number, string>();
+        fields.set(index, id);
+        positions.set(seq, fields);
+      }
+    }
+  }
+  return positions;
+}
+
 /** Match complete tokens and common message-reference spellings, including in evidence text. */
 function retainCanonicalReferences(
   events: readonly StoredEvent[],
   originals: Map<string, Original>,
   legacyCompleteTokenMessageIds: ReadonlySet<string> | undefined,
   { exceptedOriginals, fieldsBySequence }: ReturnType<typeof requestReferenceExceptions>,
+  approved: ClosedHistoryCohortRule | undefined,
 ): void {
+  const reviewPositions = historicalReviewOpenExceptions(approved, exceptedOriginals);
   for (const { kind, payload, seq } of events) {
     const operational = OPERATIONAL_EVENT.test(kind) || kind === "msg.decision";
     // Delivery records can name the legacy message reused as the canonical COMPLETE.
@@ -388,8 +410,11 @@ function retainCanonicalReferences(
       }
     };
     const requestFields = fieldsBySequence.get(seq);
+    const openExceptions = kind === "review.brief" ? reviewPositions.get(seq) : undefined;
     const fields: { value: Json; path?: readonly string[] }[] = [
-      requestFields === undefined ? { value: payload } : { path: [], value: payload },
+      requestFields === undefined && openExceptions === undefined
+        ? { value: payload }
+        : { path: [], value: payload },
     ];
     while (fields.length > 0) {
       const { path, value } = fields.pop()!;
@@ -407,6 +432,19 @@ function retainCanonicalReferences(
         }
       } else if (value !== null && typeof value === "object") {
         for (const [key, child] of Object.entries(value)) {
+          if (
+            path?.length === 0 &&
+            key === "open" &&
+            openExceptions !== undefined &&
+            Array.isArray(child)
+          ) {
+            for (const [index, item] of child.entries()) {
+              if (typeof item !== "string" || openExceptions.get(index) !== item) {
+                fields.push({ value: item });
+              }
+            }
+            continue;
+          }
           fields.push(
             { value: key },
             path === undefined ? { value: child } : { path: [...path, key], value: child },
@@ -597,7 +635,7 @@ export function qualifyClosedHistory(
     approved,
     legacyArchiveMessageIds,
   );
-  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions);
+  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions, approved);
   for (const original of all) {
     if (original.expired) {
       // A verified reduction lacks its original body. Judge the independent protection from

@@ -35,6 +35,7 @@ const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
 
 export interface ClosedHistoryOriginalApproval {
   readonly legacyArchive?: true;
+  readonly archiveReviewOpen?: readonly ReviewOpenReference[];
   readonly closedRequestReferences?: readonly ClosedRequestReference[];
   readonly legacyCompleteToken?: true;
   readonly legacyHandledDuplicate?: LegacyHandledDuplicate;
@@ -57,6 +58,11 @@ interface ArchiveWorkerRoute {
   readonly parentReceiptId: string;
   readonly parentReceiptSeq: number;
   readonly target: string;
+}
+
+interface ReviewOpenReference {
+  readonly index: number;
+  readonly seq: number;
 }
 
 export interface ClosedHistoryCohort {
@@ -152,6 +158,30 @@ function readArchiveWorkerRoute(value: unknown): ArchiveWorkerRoute | undefined 
   };
 }
 
+function readReviewOpenReferences(
+  value: unknown,
+  head: number,
+): readonly ReviewOpenReference[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  ensure(Array.isArray(value) && value.length > 0, INVALID);
+  let latest = 0;
+  return value.map((reference: unknown) => {
+    ensure(
+      isRecord(reference) &&
+        exactKeys(reference, "index,seq") &&
+        integer(reference.index, 0) &&
+        integer(reference.seq) &&
+        reference.seq > latest &&
+        reference.seq <= head,
+      INVALID,
+    );
+    latest = reference.seq;
+    return { index: reference.index, seq: reference.seq };
+  });
+}
+
 /** The exact routing link on a legacy import already terminal at its original sequence. */
 export function importedWorkerTarget(event: StoredEvent): string | undefined {
   return event.payload.state === "superseded" ? archiveWorkerTarget(event) : undefined;
@@ -239,6 +269,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
     ensure(isRecord(entry), INVALID);
+    const reviewOpen = readReviewOpenReferences(entry.archiveReviewOpen, head.seq);
     const archiveRoute = readArchiveWorkerRoute(entry.archiveWorkerRoute);
     const requests = entry.closedRequestReferences;
     const token = entry.legacyCompleteToken;
@@ -259,6 +290,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
           archiveRoute.parentReceiptSeq <= head.seq),
       INVALID,
     );
+    ensure(reviewOpen === undefined || legacyArchive, INVALID);
     ensure(
       duplicate === undefined ||
         (!legacy &&
@@ -270,6 +302,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       INVALID,
     );
     const keys = [
+      ...(reviewOpen === undefined ? [] : ["archiveReviewOpen"]),
       ...(archiveRoute === undefined ? [] : ["archiveWorkerRoute"]),
       "bodySha256",
       "closeSeq",
@@ -310,6 +343,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     sequences.add(entry.closeSeq);
     const closedRequestReferences = readRequestReferences(requests, entry.originalSeq, head.seq);
     originals.push({
+      ...(reviewOpen === undefined ? {} : { archiveReviewOpen: reviewOpen }),
       ...(archiveRoute === undefined ? {} : { archiveWorkerRoute: archiveRoute }),
       bodySha256: entry.bodySha256,
       closeSeq: entry.closeSeq,
@@ -361,6 +395,68 @@ function verifiedArchiveWorkerRoute(
       (link) => isRecord(link) && link.kind === "evidence" && link.ref === route.evidence,
     )
   );
+}
+
+function reviewOpenObservation(event: StoredEvent | undefined) {
+  if (event?.kind !== "review.brief") {
+    return undefined;
+  }
+  const { game, open, result, slot } = event.payload;
+  if (
+    event.actor.role !== "delivery-kit" ||
+    event.actor.nativeId !== null ||
+    event.actor.worker !== undefined ||
+    typeof game !== "string" ||
+    !integer(slot, 0) ||
+    event.key !== `review.brief:${game}:${slot}` ||
+    !Array.isArray(open) ||
+    !isRecord(result) ||
+    result.status !== "delivered"
+  ) {
+    return undefined;
+  }
+  return { game, open, seq: event.seq, slot };
+}
+
+/** Match the review service's newest-slot ordering, with journal sequence as the tiebreaker. */
+function latestScheduledReviews(events: readonly StoredEvent[]): ReadonlyMap<string, StoredEvent> {
+  const latest = new Map<string, StoredEvent>();
+  for (const event of events) {
+    const { game, slot } = event.payload;
+    if (event.kind !== "review.brief" || typeof game !== "string" || !integer(slot, 0)) {
+      continue;
+    }
+    const priorSlot = latest.get(game)?.payload.slot;
+    if (typeof priorSlot !== "number" || slot >= priorSlot) {
+      latest.set(game, event);
+    }
+  }
+  return latest;
+}
+
+function verifiedHistoricalReviewOpen(
+  events: readonly StoredEvent[],
+  latest: ReturnType<typeof latestScheduledReviews>,
+  entry: CohortOriginal,
+  references: readonly ReviewOpenReference[],
+): boolean {
+  return references.every(({ index, seq }) => {
+    const observation = reviewOpenObservation(events[seq - 1]);
+    if (
+      observation === undefined ||
+      seq <= entry.originalSeq ||
+      observation.open[index] !== entry.id
+    ) {
+      return false;
+    }
+    const current = reviewOpenObservation(latest.get(observation.game));
+    return (
+      current !== undefined &&
+      current.seq > seq &&
+      current.slot > observation.slot &&
+      !current.open.includes(entry.id)
+    );
+  });
 }
 
 function archiveClosure(
@@ -454,6 +550,9 @@ export function verifyClosedHistoryCohort(
       ensure(event.seq === entry.closeSeq, ENTRY_MISMATCH);
     }
   }
+  const latest = cohort.originals.some(({ archiveReviewOpen }) => archiveReviewOpen !== undefined)
+    ? latestScheduledReviews(events)
+    : new Map<string, StoredEvent>();
   for (const entry of cohort.originals) {
     const original = events[entry.originalSeq - 1];
     const close = events[entry.closeSeq - 1];
@@ -478,7 +577,9 @@ export function verifyClosedHistoryCohort(
           ? typeof body === "string" &&
             archiveClosure(events, original, close, entry) &&
             (entry.archiveWorkerRoute === undefined ||
-              verifiedArchiveWorkerRoute(events, original, entry, entry.archiveWorkerRoute))
+              verifiedArchiveWorkerRoute(events, original, entry, entry.archiveWorkerRoute)) &&
+            (entry.archiveReviewOpen === undefined ||
+              verifiedHistoricalReviewOpen(events, latest, entry, entry.archiveReviewOpen))
           : legacyHandledDuplicate !== undefined
             ? close === original &&
               verifiedLegacyHandledDuplicate(events, original, legacyHandledDuplicate)
@@ -512,6 +613,7 @@ export function verifyClosedHistoryCohort(
   return new Map(
     cohort.originals.map(
       ({
+        archiveReviewOpen,
         archiveWorkerRoute,
         closedRequestReferences,
         id,
@@ -522,6 +624,7 @@ export function verifyClosedHistoryCohort(
         id,
         {
           ...(cohort.legacyArchive === true ? { legacyArchive: true } : {}),
+          ...(archiveReviewOpen === undefined ? {} : { archiveReviewOpen }),
           ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
           ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
           ...(legacyHandledDuplicate === undefined ? {} : { legacyHandledDuplicate }),

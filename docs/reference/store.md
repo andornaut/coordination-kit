@@ -392,6 +392,15 @@ recipient parent's native receipt and its evidence link against the restored
 journal. The archive preserves the recorded route, import provenance and other
 protections. It supplies no worker delivery or handling evidence.
 
+For an original with authenticated closed-request references, an
+`archiveReviewOpen` list can bind exact historical `review.brief.open`
+positions. Each entry records the event `seq` and zero-based `index` of the
+full original ID. The planner verifies the generated review event, exact
+position and a newer review for that game which omits the original. It checks
+those conditions again at activation. The cohort leaves the historical arrays
+intact. Unlisted positions, current open lists, other review fields and
+operational references retain their protections.
+
 An archived body leaves its original ID, digest, links, and disposition in active
 replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
 An import-only record supplies no new evidence of a historical owner close.

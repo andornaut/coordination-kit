@@ -18,12 +18,18 @@ const AT = "2026-11-20T00:00:00.000Z";
 
 function fixture(legacy?: StoredEvent["payload"]) {
   const events: StoredEvent[] = [];
-  function append(kind: string, role: string, payload: StoredEvent["payload"], bound = false) {
+  function append(
+    kind: string,
+    role: string,
+    payload: StoredEvent["payload"],
+    bound = false,
+    key?: string,
+  ) {
     const seq = events.length + 1;
     const event = {
       actor: { nativeId: bound ? WORKER : null, role },
       at: AT,
-      key: `${kind}:${bound ? String(payload.id) : String(seq)}`,
+      key: key ?? `${kind}:${bound ? String(payload.id) : String(seq)}`,
       kind,
       payload,
       prevHash: events.at(-1)?.hash ?? GENESIS,
@@ -76,6 +82,50 @@ function fixture(legacy?: StoredEvent["payload"]) {
 }
 
 describe("closed history cohort evidence", () => {
+  it("verifies the exact position and requires a newer observation without the original", () => {
+    const { append, events, path, record, save } = fixture({
+      legacy: { source: "transport", state: "handled" },
+      links: [],
+      state: "handled",
+    });
+    const review = (slot: number, open: string[]) =>
+      append(
+        "review.brief",
+        "delivery-kit",
+        { game: "sample-app", open, result: { status: "delivered" }, slot },
+        false,
+        `review.brief:sample-app:${slot}`,
+      );
+    review(1, [WORKER, ID]);
+    review(2, [WORKER]);
+    const { hash, seq } = events.at(-1)!;
+    const original = {
+      archiveReviewOpen: [{ index: 1, seq: 2 }],
+      bodySha256: BODY_SHA,
+      closeSeq: 1,
+      disposition: "handled",
+      id: ID,
+      originalSeq: 1,
+      owner: OWNER,
+    };
+    const proposal = { ...record, head: { hash, seq }, legacyArchive: true, originals: [original] };
+    const cohort = readClosedHistoryCohort(path, save(proposal));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { archiveReviewOpen: original.archiveReviewOpen, legacyArchive: true }]]),
+    );
+    const wrongPosition = {
+      ...proposal,
+      originals: [{ ...original, archiveReviewOpen: [{ index: 0, seq: 2 }] }],
+    };
+    expect(() =>
+      verifyClosedHistoryCohort(readClosedHistoryCohort(path, save(wrongPosition)), events, 17),
+    ).toThrow("closed-history-cohort-entry-mismatch");
+    review(3, [ID]);
+    expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+  });
+
   it("accepts an exact parent route receipt for a legacy archive without claiming a worker close", () => {
     const { append, events, path, record, save } = fixture({
       legacy: { source: "transport", state: "handled" },

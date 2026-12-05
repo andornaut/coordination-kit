@@ -195,6 +195,58 @@ describe("zero closed message history", () => {
     ]);
   });
 
+  it("excepts only an audited historical review open position with a closed request", () => {
+    const { append, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const id = "00000000-0000-4000-8000-000000000003";
+    append(
+      "msg.imported",
+      IMPORTER,
+      {
+        body: BODY,
+        bodySha256: sha256(BODY),
+        createdAt: AT,
+        from: SENDER.role,
+        id,
+        intent: "queue",
+        legacy: { source: "transport", state: "handled" },
+        links: [],
+        state: "handled",
+        to: RECIPIENT.role,
+        worker: null,
+      },
+      `msg.imported:${id}`,
+    );
+    const review = append("review.brief", DELIVERY_KIT_ACTOR, { open: [id] });
+    append(
+      "request.imported",
+      SENDER,
+      {
+        id: "req-1",
+        owner: RECIPIENT.role,
+        question: null,
+        source: { reference: `message:${id}` },
+      },
+      "request.imported:req-1",
+    );
+    const archiveScope = { ...SCOPE, legacyArchiveMessageIds: new Set([id]) };
+    const cohort = new Map([
+      [id, { archiveReviewOpen: [{ index: 0, seq: review.seq }], legacyArchive: true as const }],
+    ]);
+    expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).selected).toEqual([]);
+    append(
+      "request.closed",
+      RECIPIENT,
+      { id: "req-1", reason: "Verified." },
+      "request.closed:req-1",
+    );
+    expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).selected).toEqual([id]);
+    append("review.brief", DELIVERY_KIT_ACTOR, { exceptions: [{ id }], open: [] });
+    expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).excluded).toEqual([
+      expect.objectContaining({ id, reason: "canonical-message-reference" }),
+    ]);
+  });
+
   it("uses exact recipient collection or generated review records and keeps replay equivalent", () => {
     const { append, close, closed, collect, events, send, source } = fixture();
     const anchor = append("store.migrated", RECIPIENT, {});
