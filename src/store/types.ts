@@ -144,6 +144,8 @@ export interface MessageView {
   readonly body?: string;
   /** A requested body was expired under an independently qualified checkpoint. */
   readonly bodyExpired?: true;
+  /** Archive provenance is independent of the historical message disposition. */
+  readonly bodyArchived?: "import-only" | "recipient-closed";
 }
 
 export type WakeOutcome = "accepted" | "guarded" | "failed" | "ambiguous";

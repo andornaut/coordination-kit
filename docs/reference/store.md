@@ -363,6 +363,47 @@ The selected bodies become unavailable from the active checkpoint. The retained 
 predecessor journals and independent restore still carry the original data. Disk reclamation and
 automatic activation are outside this procedure.
 
+## One-time legacy archive
+
+Use the one-time closed-history procedure with `"legacyArchive": true` on the
+cohort file. Freeze one inventory at an audited journal head. Keep only exact
+historical originals whose bodies are recoverable from the verified restore and
+whose current owners and references can be accounted for. The same cohort file
+records each ID, original and close sequence, recipient and body digest. Use
+the import sequence as the close sequence for an import-time disposition.
+Keep open work, pending decisions, unverified aliases and unique operational
+evidence out of the approved selection.
+
+The mode accepts a terminal transport import, a transport import with a later
+authenticated recipient close, or a bound recipient close of a historical
+notice with a verified exact source edge. It rechecks delivery, blocked paths,
+active requests and protected evidence. For an authenticated closed request it
+can preserve the exact source and closure reference while the original body
+remains available in the restore. Unknown and active references still protect the
+original. A plan with any excluded original has no preparation evidence.
+Review the exact eligible set and obtain approval for the cohort digest before
+preparation. Activation requires the existing separate approval for the receipt.
+
+An archived body leaves its original ID, digest, links, and disposition in active
+replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
+An import-only record supplies no new evidence of a historical owner close.
+The archived checkpoint retains only the fingerprints necessary to preserve
+legacy delivery deduplication. The archive format requires a qualified reader
+on every active writer and ingest path before activation.
+
+Keep the independently verified restore and a copy of the **activation output**
+in evidence custody. That receipt binds the exact restored source. The
+workspace maintainer can check and recover one original body using
+`store compaction-archive-read --receipt ABSOLUTE_FILE --id MESSAGE_ID`. The
+command verifies the selected checkpoint's lineage, restore commitment, and
+original identity and digest. Reuse of the pinned restore directory would
+break recovery for that receipt.
+
+For new messages, record exact recipient collection and closure through the
+normal lifecycle. Use full IDs in typed message, work and question references.
+Let delivery ingest record canonical completion keys. This keeps later
+eligibility independent of legacy prose and import-time disposition.
+
 ## Standing closed-history policy
 
 A standing policy replaces the cohort file and the per-run activation approval for recurring

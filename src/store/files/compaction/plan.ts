@@ -17,6 +17,11 @@ export const HISTORY_WINDOW = 100;
 /** Link kinds that name another message original and carry protection to it. */
 export const MESSAGE_LINK_KINDS: ReadonlySet<unknown> = new Set(["message", "msg", "reply"]);
 
+/** Historical outgoing source links are dependencies in a batch archive qualification. */
+export function historyMessageLink(kind: unknown, ref: unknown, archival: boolean): boolean {
+  return MESSAGE_LINK_KINDS.has(kind) || (archival && kind === "source" && isCanonicalUuid(ref));
+}
+
 interface Head {
   readonly seq: number;
   readonly hash: string;
@@ -31,6 +36,7 @@ export interface CompactionScope {
   /** Exact one-time cohort entries authorised to waive the legacy COMPLETE token heuristic. */
   readonly legacyCompleteTokenMessageIds?: ReadonlySet<string>;
   readonly legacyHandledDuplicates?: ReadonlyMap<string, LegacyHandledDuplicate>;
+  readonly legacyArchiveMessageIds?: ReadonlySet<string>;
   /** In-process qualification only. Each exact candidate has independently checked evidence. */
   readonly verifiedEvidence?: {
     readonly head: Head;
@@ -380,6 +386,7 @@ function deliveryUnresolved(
 function openReferences(
   messages: ReadonlyMap<string, Message>,
   unresolved: ReadonlyMap<string, number>,
+  archival: boolean,
 ): ReadonlySet<string> {
   const pending = [...messages]
     .filter(
@@ -398,7 +405,7 @@ function openReferences(
     for (const link of links) {
       if (
         isRecord(link) &&
-        MESSAGE_LINK_KINDS.has(link.kind) &&
+        historyMessageLink(link.kind, link.ref, archival) &&
         typeof link.ref === "string" &&
         !referenced.has(link.ref)
       ) {
@@ -499,7 +506,11 @@ export function planFileCompaction(
       ? proof
       : undefined;
   const unresolved = unresolvedDelivery(events);
-  const referenced = openReferences(messages, unresolved);
+  const referenced = openReferences(
+    messages,
+    unresolved,
+    scope.legacyArchiveMessageIds !== undefined,
+  );
   const runnerNotice = runnerNoticeVerifier(events, scope.registeredGames);
   const generated = new Set<string>();
   const authenticated = new Set<string>();
@@ -602,8 +613,11 @@ export function planFileCompaction(
       sender !== null &&
       scope.registeredRoles.has(sender) &&
       (original.kind === "msg.imported" || sender === original.actor.role);
-    const aged =
+    const archival = scope.legacyArchiveMessageIds?.has(id) === true;
+    const outsideWindow =
       close !== undefined && !invalidClose && ownershipKnown && outside("messages", source);
+    const aged =
+      outsideWindow || (archival && close !== undefined && !invalidClose && ownershipKnown);
     const duplicate = scope.legacyHandledDuplicates?.get(id);
     let reason: Reason | null = null;
     if (!ownershipKnown) {
@@ -620,6 +634,7 @@ export function planFileCompaction(
       (reviewOriginals.has(id) && !generated.has(id)) ||
       runnerNotice(original) === "unverified" ||
       (hasLegacyCompleteToken(original) &&
+        !archival &&
         !(
           close === original &&
           ((original.payload.state === "superseded" &&

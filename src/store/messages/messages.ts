@@ -40,14 +40,19 @@ function parse<T>(value: Cell | undefined): T {
 }
 
 function bodyView(
-  store: Pick<Store, "eventAt">,
+  store: Pick<Store, "eventAt"> & Partial<Pick<Store, "legacyArchiveMetadata">>,
   row: Row,
-): Pick<MessageView, "body" | "bodyExpired"> {
+): Pick<MessageView, "body" | "bodyExpired" | "bodyArchived"> {
   const body = row.body as string;
   const original = body === "" ? store.eventAt(Number(row.sent_seq)) : undefined;
-  return original !== undefined && original.payload.body === undefined
-    ? { bodyExpired: true }
-    : { body };
+  if (original === undefined || original.payload.body !== undefined) {
+    return { body };
+  }
+  const archive = store.legacyArchiveMetadata?.(original.seq);
+  return {
+    bodyExpired: true,
+    ...(archive === undefined ? {} : { bodyArchived: archive.provenance }),
+  };
 }
 
 function originalOf(row: Row) {
@@ -61,7 +66,8 @@ function originalOf(row: Row) {
   };
 }
 
-type Reader = Pick<Store, "index" | "event" | "eventAt">;
+type Reader = Pick<Store, "index" | "event" | "eventAt"> &
+  Partial<Pick<Store, "legacyArchiveMetadata">>;
 
 function rowView(
   store: Reader,

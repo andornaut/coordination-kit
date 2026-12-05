@@ -50,6 +50,7 @@ import {
   selectFileCheckpoint,
   sourceHead,
 } from "../../store/files/compaction/generation.ts";
+import { readLegacyArchivedBody } from "../../store/files/compaction/legacyArchiveRead.ts";
 import type { CompactionScope } from "../../store/files/compaction/plan.ts";
 import {
   cancelFileJournalReservation,
@@ -89,6 +90,12 @@ export const COMPACTION_ACTIVATE_OPTIONS = {
   ...COMPACTION_PREPARE_OPTIONS,
   approval: { type: "string" },
   id: { type: "string" },
+} as const;
+
+export const COMPACTION_ARCHIVE_READ_OPTIONS = {
+  id: { type: "string" },
+  "native-id": { type: "string" },
+  receipt: { type: "string" },
 } as const;
 
 export const COMPACTION_RESERVATION_OPTIONS = {
@@ -505,11 +512,16 @@ function qualifyHistory(
         : [[id, entry.legacyHandledDuplicate] as const],
     ),
   );
+  const legacyArchiveMessageIds =
+    mode.kind === "cohort" && mode.cohort.legacyArchive === true
+      ? new Set(auditedCohort?.keys())
+      : undefined;
   const scope = {
     ...registered,
     ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
     ...(legacyCompleteTokenMessageIds.size === 0 ? {} : { legacyCompleteTokenMessageIds }),
     ...(legacyHandledDuplicates.size === 0 ? {} : { legacyHandledDuplicates }),
+    ...(legacyArchiveMessageIds === undefined ? {} : { legacyArchiveMessageIds }),
   };
   const approved = auditedCohort ?? policy!.cohort;
   const plan = qualifyClosedHistory(source, scope, anchor, approved);
@@ -577,14 +589,17 @@ function reviewedClosedHistory(
     registryRevision: plan.registryRevision,
     selected: plan.selected,
   };
+  const incompleteArchive =
+    mode.kind === "cohort" && mode.cohort.legacyArchive === true && plan.excluded.length > 0;
   const proof =
-    plan.selected.length === 0
+    plan.selected.length === 0 || incompleteArchive
       ? null
       : mode.kind === "cohort"
         ? {
             ...recipe,
             approval: mode.approval,
             cohortSha256: mode.cohort.sha256,
+            ...(mode.cohort.legacyArchive === true ? { legacyArchive: true } : {}),
             kind: "closed-history" as const,
             schema: 3 as const,
           }
@@ -629,6 +644,7 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
       candidate.checkpoint,
       candidate.receipt,
       plan.selected,
+      scope.legacyArchiveMessageIds,
     );
   }
   if (registry(context).revision !== scope.registryRevision) {
@@ -657,18 +673,32 @@ function closedHistoryQualifier(
   approved: ClosedHistoryCohortRule,
   selected: readonly string[],
   policy?: ReturnType<typeof policyRun>,
+  archiveCohort?: ClosedHistoryCohort,
 ): FileCheckpointQualifier {
   const candidate = fileCheckpointQualifier(readScope, anchor);
   return (source) => {
     if (policy !== undefined) {
       boundClosedHistoryPolicy(source.events, policy.binding);
     }
-    const qualified = new Set(qualifyClosedHistory(source, readScope(), anchor, approved).selected);
+    const scope = readScope();
+    const currentApproval =
+      archiveCohort === undefined
+        ? approved
+        : verifyClosedHistoryCohort(archiveCohort, source.events, scope.registryRevision);
+    const qualified = new Set(
+      qualifyClosedHistory(source, scope, anchor, currentApproval).selected,
+    );
     if (selected.some((id) => !qualified.has(id))) {
       throw new StoreError("checkpoint-selection-unqualified");
     }
     const built = candidate(source);
-    verifyClosedHistoryReplay(source, built.checkpoint, built.receipt, selected);
+    verifyClosedHistoryReplay(
+      source,
+      built.checkpoint,
+      built.receipt,
+      selected,
+      scope.legacyArchiveMessageIds,
+    );
     return built;
   };
 }
@@ -730,6 +760,7 @@ function operation(context: StoreServiceContext, values: Values) {
   const policy = review?.policy;
   const legacyCompleteTokenMessageIds = review?.scope.legacyCompleteTokenMessageIds;
   const legacyHandledDuplicates = review?.scope.legacyHandledDuplicates;
+  const legacyArchiveMessageIds = review?.scope.legacyArchiveMessageIds;
   // Evidence binds the restore head, the base head the user approves.
   const baseHead = sourceHead(restoredSource);
   if (!sameHead(initial.selectors.head, baseHead)) {
@@ -749,6 +780,7 @@ function operation(context: StoreServiceContext, values: Values) {
       ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
       ...(legacyHandledDuplicates === undefined ? {} : { legacyHandledDuplicates }),
+      ...(legacyArchiveMessageIds === undefined ? {} : { legacyArchiveMessageIds }),
     };
   }
   const qualify =
@@ -760,6 +792,7 @@ function operation(context: StoreServiceContext, values: Values) {
           review.approved,
           review.plan.selected,
           review.policy,
+          mode?.kind === "cohort" && mode.cohort.legacyArchive === true ? mode.cohort : undefined,
         );
   return {
     baseHead,
@@ -767,6 +800,7 @@ function operation(context: StoreServiceContext, values: Values) {
     cutover,
     file,
     initial,
+    legacyArchive: mode?.kind === "cohort" && mode.cohort.legacyArchive === true,
     path,
     policy,
     qualify,
@@ -782,6 +816,7 @@ function receiptMetadata(
     cohort,
     cutover,
     initial,
+    legacyArchive,
     policy,
     restored,
     selectionDigest: selection,
@@ -799,6 +834,7 @@ function receiptMetadata(
     restored,
     schema: 2 as const,
     selectionDigest: selection,
+    ...(legacyArchive ? { legacyArchive: true } : {}),
     ...(policy === undefined ? {} : { cohort: cohort!, policy: policy.binding }),
   };
 }
@@ -877,5 +913,60 @@ export const compactionActivate: Handler = storeVerb(
         checkpoint: { digest, head },
       };
     });
+  },
+);
+
+export const compactionArchiveRead: Handler = storeVerb(
+  "store compaction-archive-read",
+  COMPACTION_ARCHIVE_READ_OPTIONS,
+  (context, values) => {
+    const { revision } = maintainer(context, values);
+    const authority = files(context);
+    const excluded = [context.layout.root, storeRoot(context.layout)];
+    const receiptPath = externalPath(canonicalPath(required(values, "receipt")), ...excluded);
+    const id = required(values, "id");
+    const value = regularJson(receiptPath);
+    if (
+      !isCanonicalUuid(id) ||
+      !isRecord(value) ||
+      value.schema !== 2 ||
+      value.legacyArchive !== true ||
+      value.cutoverId !== authority.receipt.id ||
+      !isCanonicalUuid(value.id) ||
+      !reference(value.restoreDigest, HEX) ||
+      !positive(value.registryRevision) ||
+      !isRecord(value.baseHead) ||
+      !positive(value.baseHead.seq) ||
+      !reference(value.baseHead.hash, HEX) ||
+      !isRecord(value.checkpoint) ||
+      !isRecord(value.checkpoint.head) ||
+      !positive(value.checkpoint.head.seq) ||
+      !reference(value.checkpoint.head.hash, HEX) ||
+      !reference(value.checkpoint.digest, HEX) ||
+      typeof value.restored !== "string"
+    ) {
+      throw new StoreError("compaction-archive-receipt-invalid");
+    }
+    const restored = externalPath(canonicalPath(value.restored), ...excluded);
+    externalPath(receiptPath, restored);
+    const result = readLegacyArchivedBody(
+      authority.path,
+      {
+        baseHead: { hash: value.baseHead.hash, seq: value.baseHead.seq },
+        checkpoint: {
+          digest: value.checkpoint.digest,
+          head: { hash: value.checkpoint.head.hash, seq: value.checkpoint.head.seq },
+        },
+        id: value.id,
+        registryRevision: value.registryRevision,
+        restoreDigest: value.restoreDigest,
+        restored,
+      },
+      id,
+    );
+    if (maintainer(context, values).revision !== revision) {
+      throw new StoreError("compaction-registry-changed");
+    }
+    return result;
   },
 );

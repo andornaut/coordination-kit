@@ -17,7 +17,7 @@ import {
   type RequestReferenceField,
 } from "./closedHistoryRequestReferences.ts";
 import type { FileCheckpointSource } from "./generation.ts";
-import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./plan.ts";
+import { type CompactionScope, historyMessageLink, planFileCompaction } from "./plan.ts";
 
 type ScopeState = "open" | "closed" | "unknown";
 interface Original {
@@ -28,6 +28,7 @@ interface Original {
   readonly links: readonly unknown[];
   readonly member: boolean;
   readonly legacyWorkerTarget: string | undefined;
+  readonly legacyArchive: boolean;
   readonly verifiedGenerated: boolean;
   readonly withinPolicyAge: boolean;
   reason: string | null;
@@ -273,6 +274,7 @@ function requestReferenceExceptions(
   originals: ReadonlyMap<string, Original>,
   states: ReturnType<typeof operationalStates>,
   approved: ClosedHistoryCohortRule | undefined,
+  archival: ReadonlySet<string> | undefined,
 ) {
   const closures = authenticatedRequestClosures(events);
   const fieldsBySequence = new Map<number, Map<RequestReferenceField, Set<string>>>();
@@ -295,6 +297,29 @@ function requestReferenceExceptions(
         const field = historicalRequestReference(closures, id, reference, head);
         if (field !== undefined) {
           allow(reference.seq, field, id);
+        }
+      }
+    }
+  }
+  if (archival !== undefined) {
+    const head = events.at(-1)?.seq ?? 0;
+    for (const [request, { closed, imported }] of closures) {
+      const source = imported.payload.source;
+      const refs = [
+        { seq: imported.seq, text: isRecord(source) ? source.reference : undefined },
+        { seq: closed.seq, text: closed.payload.reason },
+      ];
+      for (const { seq, text: ref } of refs) {
+        if (typeof ref !== "string") {
+          continue;
+        }
+        for (const id of messageReferenceTokens(ref)) {
+          if (archival.has(id)) {
+            const field = historicalRequestReference(closures, id, { request, seq }, head);
+            if (field !== undefined) {
+              allow(seq, field, id);
+            }
+          }
         }
       }
     }
@@ -402,7 +427,7 @@ function linkRefusal(
     }
     const { kind, ref } = link;
     if (
-      (MESSAGE_LINK_KINDS.has(kind) && originals.has(ref)) ||
+      (historyMessageLink(kind, ref, original.legacyArchive) && originals.has(ref)) ||
       INERT_LINK_KINDS.has(kind) ||
       (kind === "worker-target" && ref === original.legacyWorkerTarget)
     ) {
@@ -451,13 +476,21 @@ function messageLinks(
   return links;
 }
 
-function retainLinkedMessages(originals: ReadonlyMap<string, Original>, all: readonly Original[]) {
+function retainLinkedMessages(
+  originals: ReadonlyMap<string, Original>,
+  all: readonly Original[],
+  archival: boolean,
+) {
   const pending = all.filter(({ retentionRoot }) => retentionRoot);
   const visited = new Set(pending);
   while (pending.length > 0) {
     const { links } = pending.pop()!;
     for (const link of links) {
-      if (isRecord(link) && MESSAGE_LINK_KINDS.has(link.kind) && typeof link.ref === "string") {
+      if (
+        isRecord(link) &&
+        typeof link.ref === "string" &&
+        historyMessageLink(link.kind, link.ref, archival)
+      ) {
         const target = originals.get(link.ref);
         if (target !== undefined && !visited.has(target)) {
           visited.add(target);
@@ -491,6 +524,7 @@ export function qualifyClosedHistory(
   );
   const all: Original[] = [];
   const {
+    legacyArchiveMessageIds,
     legacyCompleteTokenMessageIds,
     legacyHandledDuplicates,
     messageWindow,
@@ -506,6 +540,7 @@ export function qualifyClosedHistory(
       registryRevision,
       ...(messageWindow === undefined ? {} : { messageWindow }),
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
+      ...(legacyArchiveMessageIds === undefined ? {} : { legacyArchiveMessageIds }),
       ...(legacyHandledDuplicates === undefined ? {} : { legacyHandledDuplicates }),
     },
     reduced,
@@ -521,6 +556,7 @@ export function qualifyClosedHistory(
         expired: planned === "already-compacted",
         id,
         importClose: close === event,
+        legacyArchive: id !== null && legacyArchiveMessageIds?.has(id) === true,
         legacyWorkerTarget:
           auditedTarget !== undefined &&
           close === event &&
@@ -548,7 +584,13 @@ export function qualifyClosedHistory(
     },
   );
   const states = operationalStates(events, messageWindow === 0);
-  const exceptions = requestReferenceExceptions(events, originals, states, approved);
+  const exceptions = requestReferenceExceptions(
+    events,
+    originals,
+    states,
+    approved,
+    legacyArchiveMessageIds,
+  );
   retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions);
   for (const original of all) {
     if (original.expired) {
@@ -569,7 +611,7 @@ export function qualifyClosedHistory(
       original.retentionRoot = messageWindow !== 0;
     }
   }
-  retainLinkedMessages(originals, all);
+  retainLinkedMessages(originals, all, legacyArchiveMessageIds !== undefined);
   all.sort((a, b) => a.event.seq - b.event.seq);
   const selected: string[] = [];
   const excluded: { id: string | null; seq: number; reason: string }[] = [];

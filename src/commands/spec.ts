@@ -24,6 +24,7 @@ import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
 import {
   COMPACTION_ACTIVATE_OPTIONS,
+  COMPACTION_ARCHIVE_READ_OPTIONS,
   COMPACTION_CANCEL_OPTIONS,
   COMPACTION_POLICY_LIST_OPTIONS,
   COMPACTION_POLICY_REVOKE_OPTIONS,
@@ -500,6 +501,13 @@ export const SPECS = {
       receipt: "ABSOLUTE_FILE",
       restore: "ABSOLUTE_DIR",
     },
+  },
+  "store compaction-archive-read": {
+    forms: [["receipt", "id", "native-id?"]],
+    group: "store",
+    options: COMPACTION_ARCHIVE_READ_OPTIONS,
+    summary: "verify and read one body from the independent restore bound to an activated archive",
+    values: { id: "MESSAGE_ID", receipt: "ABSOLUTE_FILE" },
   },
   "store retire": {
     forms: [["dry-run?"], ["apply", "native-id?", "worker?"]],

@@ -44,7 +44,7 @@ function fixture() {
     entries: [archivedEntry],
     head: baseHead,
     registryRevision: 1,
-    schema: 2,
+    schema: 3,
   };
   const receipt: LegacyArchiveActivationReceipt = {
     baseHead,
@@ -110,7 +110,7 @@ it("refuses a changed base, unmarked reduction, and wrong restored original", ()
   );
 });
 
-it("looks up committed ancestor generations and accepts only their pinned restore commitment", () => {
+it("recovers the actual archived body from a committed ancestor and its pinned restore", () => {
   const base = mkdtempSync(join(tmpdir(), "legacy-archive-read-"));
   const root = join(base, "live");
   const restored = join(base, "restore");
@@ -118,6 +118,22 @@ it("looks up committed ancestor generations and accepts only their pinned restor
   const store = Store.open(TEST_CLOCK, root);
   const first = store.append({ actor: ACTOR, key: "anchor", kind: "fixture.anchor", payload: {} });
   const anchor = { hash: first.event.hash, seq: first.event.seq };
+  store.append({
+    actor: { nativeId: null, role: null },
+    key: `msg.imported:${ID}`,
+    kind: "msg.imported",
+    payload: {
+      body: BODY,
+      bodySha256: BODY_DIGEST,
+      createdAt: TEST_CLOCK().toISOString(),
+      from: ACTOR.role,
+      id: ID,
+      intent: "queue",
+      links: [],
+      state: "handled",
+      to: ACTOR.role,
+    },
+  });
   store.transaction(() => {
     for (let index = 0; index < 103; index += 1) {
       store.append({
@@ -137,28 +153,45 @@ it("looks up committed ancestor generations and accepts only their pinned restor
   const head = store.head();
   store.close();
   cpSync(root, restored, { recursive: true });
-  const qualify = (seq: number) =>
+  const qualify = (seq: number, archive = false) =>
     generation.fileCheckpointQualifier(
       () => ({
+        ...(archive ? { legacyArchiveMessageIds: new Set([ID]) } : {}),
         registeredGames: new Set(),
         registeredRoles: new Set([ACTOR.role]),
         registryRevision: 1,
         verifiedEvidence: {
           head,
-          messageIds: new Set(),
+          messageIds: new Set(archive ? [ID] : []),
           registryRevision: 1,
           routineEventSequences: new Set([seq]),
         },
       }),
       anchor,
     );
-  const firstPrepared = generation.prepareFileCheckpoint(root, restored, qualify(2));
-  const firstSelected = generation.selectFileCheckpoint(root, restored, firstPrepared, qualify(2));
+  const firstPrepared = generation.prepareFileCheckpoint(root, restored, qualify(3, true));
+  const firstSelected = generation.selectFileCheckpoint(
+    root,
+    restored,
+    firstPrepared,
+    qualify(3, true),
+  );
   cpSync(root, secondRestore, { recursive: true });
-  const secondPrepared = generation.prepareFileCheckpoint(root, secondRestore, qualify(3));
-  generation.selectFileCheckpoint(root, secondRestore, secondPrepared, qualify(3));
+  const secondPrepared = generation.prepareFileCheckpoint(root, secondRestore, qualify(4));
+  generation.selectFileCheckpoint(root, secondRestore, secondPrepared, qualify(4));
 
-  expect(generation.readCommittedFileCheckpoint(root, firstSelected)).toMatchObject({ head });
+  expect(generation.readCommittedFileCheckpoint(root, firstSelected)).toMatchObject({
+    head,
+    schema: 3,
+  });
+  expect(
+    readLegacyArchivedBody(root, { ...firstPrepared, checkpoint: firstSelected, restored }, ID),
+  ).toMatchObject({
+    body: BODY,
+    bodySha256: BODY_DIGEST,
+    originalSeq: 2,
+    provenance: "import-only",
+  });
   expect(() => generation.readCommittedFileCheckpoint(root, { ...firstSelected, id: ID })).toThrow(
     "checkpoint-generation-unavailable",
   );

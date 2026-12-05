@@ -316,6 +316,10 @@ See the [standing policy runbook](store.md#standing-closed-history-policy).
   `--dry-run` flag uses the same preview. Applying requires `--apply` and the workspace
   `store:maintain` grant. See
   [retirement](store.md#retirement).
+- `store compaction-archive-read --receipt ABSOLUTE_FILE --id MESSAGE_ID` verifies the
+  activated receipt and its independent restore before returning one original body.
+  It requires `store:maintain` and writes nothing. See
+  [one-time legacy archive](store.md#one-time-legacy-archive).
 - `--version --json` prints `{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of
   the running `dist/cli.js` bytes, or 64 zeros from source. Plain `--version` prints `V` alone.
 - `work check` and `work report`: `--root` names the repository, not the coordinator.

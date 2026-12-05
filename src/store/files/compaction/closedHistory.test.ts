@@ -133,6 +133,68 @@ describe("zero closed message history", () => {
     registeredRoles: new Set([...SCOPE.registeredRoles, DELIVERY_KIT_ACTOR.role!]),
   };
 
+  it("keeps an open source edge and an unresolved request rooted during exact archival", () => {
+    const { append, close, send, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const ids = [
+      "00000000-0000-4000-8000-000000000003",
+      "00000000-0000-4000-8000-000000000004",
+      "00000000-0000-4000-8000-000000000005",
+    ];
+    const [linked, requested, standalone] = ids;
+    for (const id of ids) {
+      append(
+        "msg.imported",
+        IMPORTER,
+        {
+          body: BODY,
+          bodySha256: sha256(BODY),
+          from: SENDER.role,
+          id,
+          intent: "queue",
+          legacy: { source: "transport", state: "handled" },
+          links: [],
+          state: "handled",
+          to: RECIPIENT.role,
+        },
+        `msg.imported:${id}`,
+      );
+    }
+    send("live-source-link", [{ kind: "source", ref: linked! }]);
+    append(
+      "request.imported",
+      SENDER,
+      {
+        id: "req-1",
+        owner: RECIPIENT.role,
+        question: null,
+        source: { reference: `message:${requested}` },
+      },
+      "request.imported:req-1",
+    );
+    const archiveScope = { ...SCOPE, legacyArchiveMessageIds: new Set(ids) };
+    const cohort = new Map(ids.map((id) => [id, { legacyArchive: true as const }]));
+    expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort)).toMatchObject({
+      excluded: [
+        expect.objectContaining({ id: linked, reason: "open-message-reference" }),
+        expect.objectContaining({ id: requested, reason: "canonical-message-reference" }),
+      ],
+      selected: [standalone],
+    });
+    append(
+      "request.closed",
+      RECIPIENT,
+      { id: "req-1", reason: "Verified." },
+      "request.closed:req-1",
+    );
+    close("live-source-link");
+    const archived = qualifyClosedHistory(source(), archiveScope, anchor, cohort);
+    expect(archived.selected).toEqual([requested, standalone]);
+    expect(archived.excluded).toEqual([
+      expect.objectContaining({ id: linked, reason: "protected-message-reference" }),
+    ]);
+  });
+
   it("uses exact recipient collection or generated review records and keeps replay equivalent", () => {
     const { append, close, closed, collect, events, send, source } = fixture();
     const anchor = append("store.migrated", RECIPIENT, {});

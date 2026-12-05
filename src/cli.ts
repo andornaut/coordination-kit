@@ -32,6 +32,7 @@ import { type Command, commandUsage, GROUPS, SPECS, synopsis } from "./commands/
 import { status } from "./commands/status.ts";
 import {
   compactionActivate,
+  compactionArchiveRead,
   compactionCancel,
   compactionPolicyList,
   compactionPolicyRevoke,
@@ -180,6 +181,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "skills sync": skillsSync,
   status,
   "store compaction-activate": compactionActivate,
+  "store compaction-archive-read": compactionArchiveRead,
   "store compaction-cancel": compactionCancel,
   "store compaction-plan": storeCompactionPlanCommand,
   "store compaction-policy-list": compactionPolicyList,

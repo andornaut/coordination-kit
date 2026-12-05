@@ -34,6 +34,7 @@ const BASELINE_MISMATCH = "closed-history-cohort-baseline-mismatch";
 const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
 
 export interface ClosedHistoryOriginalApproval {
+  readonly legacyArchive?: true;
   readonly closedRequestReferences?: readonly ClosedRequestReference[];
   readonly legacyCompleteToken?: true;
   readonly legacyHandledDuplicate?: LegacyHandledDuplicate;
@@ -56,6 +57,7 @@ export interface ClosedHistoryCohort {
   readonly registryRevision: number;
   readonly window: typeof WINDOW;
   readonly count: number;
+  readonly legacyArchive?: true;
   readonly originals: readonly CohortOriginal[];
   readonly sha256: string;
 }
@@ -173,7 +175,12 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   }
   ensure(
     isRecord(value) &&
-      exactKeys(value, "count,head,originals,registryRevision,schema,state,window") &&
+      exactKeys(
+        value,
+        value.legacyArchive === true
+          ? "count,head,legacyArchive,originals,registryRevision,schema,state,window"
+          : "count,head,originals,registryRevision,schema,state,window",
+      ) &&
       value.schema === 1 &&
       value.state === STATE &&
       isRecord(value.head) &&
@@ -188,6 +195,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     INVALID,
   );
   const head = { hash: value.head.hash, seq: value.head.seq };
+  const legacyArchive = value.legacyArchive === true;
   const originals: CohortOriginal[] = [];
   const ids = new Set<string>();
   const sequences = new Set<number>();
@@ -200,6 +208,10 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     ensure(token === undefined || token === true, INVALID);
     ensure(target === undefined || isCanonicalUuid(target), INVALID);
     const legacy = requests !== undefined || token === true || target !== undefined;
+    ensure(
+      !legacyArchive || (!legacy && duplicate === undefined && isCanonicalUuid(entry.id)),
+      INVALID,
+    );
     ensure(
       duplicate === undefined ||
         (!legacy &&
@@ -230,11 +242,13 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
         ROLE.test(entry.owner) &&
         integer(entry.originalSeq) &&
         integer(entry.closeSeq) &&
-        (duplicate !== undefined
-          ? entry.originalSeq === entry.closeSeq && entry.disposition === "handled"
-          : legacy
-            ? entry.originalSeq === entry.closeSeq && entry.disposition === "superseded"
-            : entry.originalSeq < entry.closeSeq) &&
+        (legacyArchive
+          ? entry.originalSeq <= entry.closeSeq
+          : duplicate !== undefined
+            ? entry.originalSeq === entry.closeSeq && entry.disposition === "handled"
+            : legacy
+              ? entry.originalSeq === entry.closeSeq && entry.disposition === "superseded"
+              : entry.originalSeq < entry.closeSeq) &&
         entry.closeSeq <= head.seq &&
         (entry.disposition === "handled" || entry.disposition === "superseded") &&
         digest(entry.bodySha256) &&
@@ -263,6 +277,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   return {
     count: value.count,
     head,
+    ...(legacyArchive ? { legacyArchive: true } : {}),
     originals,
     registryRevision: value.registryRevision,
     schema: 1,
@@ -270,6 +285,61 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     state: STATE,
     window: WINDOW,
   };
+}
+
+function archiveClosure(
+  events: readonly StoredEvent[],
+  original: StoredEvent,
+  close: StoredEvent | undefined,
+  entry: CohortOriginal,
+) {
+  const provenance = original.payload.legacy;
+  if (original.kind === "msg.imported") {
+    if (!isRecord(provenance) || provenance.source !== "transport") {
+      return false;
+    }
+    if (close === original) {
+      return original.payload.state === entry.disposition;
+    }
+  } else {
+    const links = original.payload.links;
+    if (
+      !Array.isArray(links) ||
+      links.length !== 1 ||
+      !isRecord(links[0]) ||
+      links[0].kind !== "source" ||
+      !isCanonicalUuid(links[0].ref)
+    ) {
+      return false;
+    }
+    const ref = links[0].ref;
+    const target = events.find(
+      ({ kind, payload }) => (kind === "msg.imported" || kind === "msg.sent") && payload.id === ref,
+    );
+    const targetClose = events.find(({ key }) => key === `msg.closed:${ref}`);
+    if (
+      target === undefined ||
+      target.seq >= original.seq ||
+      targetClose?.kind !== "msg.closed" ||
+      targetClose.seq <= target.seq ||
+      targetClose.payload.id !== ref ||
+      targetClose.payload.state !== "handled" ||
+      targetClose.actor.role !== target.payload.to ||
+      !isCanonicalUuid(targetClose.actor.nativeId) ||
+      targetClose.actor.worker !== undefined
+    ) {
+      return false;
+    }
+  }
+  return (
+    close?.kind === "msg.closed" &&
+    close.key === `msg.closed:${entry.id}` &&
+    close.payload.id === entry.id &&
+    close.payload.state === entry.disposition &&
+    close.actor.role === entry.owner &&
+    isCanonicalUuid(close.actor.nativeId) &&
+    close.actor.worker === undefined
+  );
 }
 
 /** Verify exact original and terminal receipts on an already restored journal. */
@@ -328,33 +398,35 @@ export function verifyClosedHistoryCohort(
         original.payload.to === entry.owner &&
         original.payload.bodySha256 === entry.bodySha256 &&
         (body === undefined || (typeof body === "string" && sha256(body) === entry.bodySha256)) &&
-        (legacyHandledDuplicate !== undefined
-          ? close === original &&
-            verifiedLegacyHandledDuplicate(events, original, legacyHandledDuplicate)
-          : legacy
+        (cohort.legacyArchive === true
+          ? typeof body === "string" && archiveClosure(events, original, close, entry)
+          : legacyHandledDuplicate !== undefined
             ? close === original &&
-              original.kind === "msg.imported" &&
-              entry.disposition === "superseded" &&
-              original.payload.state === "superseded" &&
-              (closedRequestReferences === undefined ||
-                (typeof body === "string" &&
-                  closedRequestReferences.every(
-                    (reference) =>
-                      historicalRequestReference(
-                        requestClosures,
-                        entry.id,
-                        reference,
-                        cohort.head.seq,
-                      ) !== undefined,
-                  ))) &&
-              (!legacyCompleteToken ||
-                (isRecord(original.payload.legacy) && hasLegacyCompleteToken(original))) &&
-              (legacyWorkerTarget === undefined ||
-                importedWorkerTarget(original) === legacyWorkerTarget)
-            : close?.kind === "msg.closed" &&
-              close.payload.id === entry.id &&
-              close.actor.role === entry.owner &&
-              close.payload.state === entry.disposition),
+              verifiedLegacyHandledDuplicate(events, original, legacyHandledDuplicate)
+            : legacy
+              ? close === original &&
+                original.kind === "msg.imported" &&
+                entry.disposition === "superseded" &&
+                original.payload.state === "superseded" &&
+                (closedRequestReferences === undefined ||
+                  (typeof body === "string" &&
+                    closedRequestReferences.every(
+                      (reference) =>
+                        historicalRequestReference(
+                          requestClosures,
+                          entry.id,
+                          reference,
+                          cohort.head.seq,
+                        ) !== undefined,
+                    ))) &&
+                (!legacyCompleteToken ||
+                  (isRecord(original.payload.legacy) && hasLegacyCompleteToken(original))) &&
+                (legacyWorkerTarget === undefined ||
+                  importedWorkerTarget(original) === legacyWorkerTarget)
+              : close?.kind === "msg.closed" &&
+                close.payload.id === entry.id &&
+                close.actor.role === entry.owner &&
+                close.payload.state === entry.disposition),
       ENTRY_MISMATCH,
     );
   }
@@ -369,6 +441,7 @@ export function verifyClosedHistoryCohort(
       }) => [
         id,
         {
+          ...(cohort.legacyArchive === true ? { legacyArchive: true } : {}),
           ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
           ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
           ...(legacyHandledDuplicate === undefined ? {} : { legacyHandledDuplicate }),

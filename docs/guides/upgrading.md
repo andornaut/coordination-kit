@@ -1,5 +1,14 @@
 # Upgrading
 
+## Coordination Kit 10.8
+
+An explicitly approved one-time archive cohort can move eligible legacy bodies
+out of active history. Legacy archival writes checkpoint schema 3. Upgrade every
+reader and writer before activating the first archive. Existing operations and
+ordinary schema 2 checkpoints continue to work until archival is used. Preserve
+the exact activation receipt and independent restore for body retrieval. See
+[legacy archival](../reference/store.md#one-time-legacy-archive).
+
 ## Coordination Kit 10.7.1
 
 An approved one-time cohort can qualify a single handled legacy duplicate with
