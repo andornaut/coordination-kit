@@ -121,6 +121,13 @@ copies and backups through the review. Pruning after that review requires a sepa
 Run these commands from the primary workspace checkout as an active `store:maintain` operator.
 Use the existing scheduled review and operator approval lane.
 
+Verify journal writer custody independently of deployment outcome. A runner's
+`deploy-pending` marker records delivery work that may still need attention after
+its CI watcher exits. Preserve the marker and confirm the required writer idle
+conditions, reporter backlog and reservation-aware version before activation.
+The activation command separately proves custody with the registry lock, exact
+journal reservation and generation fence.
+
 1. Run `store compaction-plan` and record the exact head and registry revision. Confirm the
    decisions, approvals, open or retained messages and other material evidence that must remain
    accessible. Restore a separate full copy of the selected compactable filesystem authority
