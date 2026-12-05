@@ -67,3 +67,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0094 | Prune approved legacy imports flagged by the complete token    | [ck-0094.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0094.md) |
 | ck-0095 | Prune exact legacy bodies referenced by closed requests        | [ck-0095.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0095.md) |
 | ck-0096 | Keep durable sources for closed requests and runner notices    | [ck-0096.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0096.md) |
+| ck-0100 | Keep archived history from seeding body retention              | [ck-0100.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0100.md) |
