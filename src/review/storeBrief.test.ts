@@ -24,13 +24,15 @@ import {
 } from "../store/decisions/questions.ts";
 import { fileAuthority } from "../store/files/authority.ts";
 import {
-  applyFileHistoryPrune,
   fileCheckpointQualifier,
-  planFileHistoryPrune,
   prepareFileCheckpoint,
   selectFileCheckpoint,
 } from "../store/files/compaction/generation.ts";
 import { qualifyGenerationReset } from "../store/files/compaction/generationResetProof.ts";
+import {
+  applyFileHistoryPrune,
+  planFileHistoryPrune,
+} from "../store/files/compaction/historyPrune.ts";
 import {
   closeMessage,
   messageStatus,

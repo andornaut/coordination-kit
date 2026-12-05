@@ -8,7 +8,7 @@ import { messageStatus } from "../../messages/messages.ts";
 import { PROJECTIONS } from "../../projections.ts";
 import { ensure, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead, CheckpointReceipt, CompactionCheckpoint } from "./checkpoint.ts";
-import type { FileCheckpointSource } from "./generation.ts";
+import type { FileCheckpointSource } from "./generationSource.ts";
 
 const MISMATCH = "closed-history-replay-mismatch";
 const TABLES = [...new Set(PROJECTIONS.flatMap(({ tables }) => tables))].sort();

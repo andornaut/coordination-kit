@@ -21,7 +21,7 @@ import {
   prospectiveRequestReferences,
   type RequestReferenceField,
 } from "./closedHistoryRequestReferences.ts";
-import type { FileCheckpointSource } from "./generation.ts";
+import type { FileCheckpointSource } from "./generationSource.ts";
 import { type CompactionScope, historyMessageLink, planFileCompaction } from "./plan.ts";
 
 type ScopeState = "open" | "closed" | "unknown";

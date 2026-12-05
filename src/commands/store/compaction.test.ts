@@ -24,11 +24,11 @@ import { showBrief, storeReview } from "../../review/storeBrief.ts";
 import { legacyStorePath, Store } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
+import { fileCheckpointQualifier } from "../../store/files/compaction/generation.ts";
 import {
   fileCheckpointJournal,
-  fileCheckpointQualifier,
   readFileCheckpointSource,
-} from "../../store/files/compaction/generation.ts";
+} from "../../store/files/compaction/generationSource.ts";
 import {
   fenceFileJournal,
   openFileJournal,
@@ -1432,7 +1432,7 @@ it("reports an empty preview and refuses other modes or a changed registry", asy
   }
   expect(storeState(target)).toEqual(before);
 
-  const generation = await import("../../store/files/compaction/generation.ts");
+  const generation = await import("../../store/files/compaction/generationSource.ts");
   const capture = generation.readFileCheckpointPreview;
   const changing = vi
     .spyOn(generation, "readFileCheckpointPreview")

@@ -3,11 +3,8 @@ import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { StoreError } from "../../types.ts";
 import type { CheckpointHead, CheckpointReceipt, CheckpointSelection } from "./checkpoint.ts";
-import {
-  type PreparedFileCheckpoint,
-  readCommittedFileCheckpoint,
-  readVerifiedFileCheckpointRestore,
-} from "./generation.ts";
+import { type PreparedFileCheckpoint, readVerifiedFileCheckpointRestore } from "./generation.ts";
+import { readCommittedFileCheckpoint } from "./generationSource.ts";
 
 export interface LegacyArchiveActivationReceipt extends PreparedFileCheckpoint {
   readonly checkpoint: CheckpointReceipt;

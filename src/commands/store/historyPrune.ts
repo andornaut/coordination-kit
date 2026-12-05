@@ -1,12 +1,12 @@
 import type { Handler } from "../../core/cli/io.ts";
 import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
+import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
+import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
 import {
   applyFileHistoryPrune,
-  type FileCheckpointSource,
   planFileHistoryPrune,
-} from "../../store/files/compaction/generation.ts";
-import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
+} from "../../store/files/compaction/historyPrune.ts";
 import { ensure } from "../../store/types.ts";
 import { text, Usage } from "../args.ts";
 import { canonicalPath, compactionFileAuthority, maintenanceLock } from "./compaction.ts";

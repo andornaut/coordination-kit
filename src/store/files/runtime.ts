@@ -2,7 +2,7 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { latestStoreReview, payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
-import { assertCurrentJournal, selectedFileCheckpoint } from "./compaction/generation.ts";
+import { assertCurrentJournal, selectedFileCheckpoint } from "./compaction/generationSource.ts";
 import { openFileJournal } from "./journal.ts";
 import { fileRecords } from "./records.ts";
 import { verifiedWorkerForEvent } from "./workerProof.ts";

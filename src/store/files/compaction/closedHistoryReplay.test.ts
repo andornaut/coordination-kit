@@ -9,7 +9,7 @@ import { recordSession } from "../../sessions/handoffs.ts";
 import type { StoredEvent } from "../../types.ts";
 import type { CompactionCheckpoint } from "./checkpoint.ts";
 import { verifyClosedHistoryReplay } from "./closedHistoryReplay.ts";
-import type { FileCheckpointSource } from "./generation.ts";
+import type { FileCheckpointSource } from "./generationSource.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-000000000101", role: "sender" };
 const RECIPIENT = { nativeId: "00000000-0000-4000-8000-000000000102", role: "recipient" };

@@ -3,9 +3,9 @@ import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import { ensure, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead } from "./checkpoint.ts";
-import { type FileCheckpointSource, sourceHead } from "./generation.ts";
 import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 import { generationResetActiveState, generationResetScope } from "./generationResetScope.ts";
+import { type FileCheckpointSource, sourceHead } from "./generationSource.ts";
 
 function replay(tail: readonly StoredEvent[], checkpoint?: FileProjection["checkpoint"]): Store {
   return Store.openFileProjection(READ_ONLY_CLOCK, MEMORY, {

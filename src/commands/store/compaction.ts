@@ -40,16 +40,18 @@ import {
 import { verifyClosedHistoryReplay } from "../../store/files/compaction/closedHistoryReplay.ts";
 import {
   fileCheckpointCandidate,
+  fileCheckpointQualifier,
+  prepareFileCheckpoint,
+  selectFileCheckpoint,
+} from "../../store/files/compaction/generation.ts";
+import {
   fileCheckpointJournal,
   type FileCheckpointQualifier,
-  fileCheckpointQualifier,
   type FileCheckpointSource,
-  prepareFileCheckpoint,
   readFileCheckpointPreview,
   readFileCheckpointSource,
-  selectFileCheckpoint,
   sourceHead,
-} from "../../store/files/compaction/generation.ts";
+} from "../../store/files/compaction/generationSource.ts";
 import { readLegacyArchivedBody } from "../../store/files/compaction/legacyArchiveRead.ts";
 import type { CompactionScope } from "../../store/files/compaction/plan.ts";
 import {

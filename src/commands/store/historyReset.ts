@@ -22,7 +22,6 @@ import type {
   CheckpointSelection,
 } from "../../store/files/compaction/checkpoint.ts";
 import {
-  type FileCheckpointSource,
   type PreparedFileHistoryReset,
   prepareFileHistoryReset,
   retireFileHistoryPaths,
@@ -30,6 +29,7 @@ import {
   verifyFileHistoryRetirement,
 } from "../../store/files/compaction/generation.ts";
 import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
+import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
 import { CURSOR_FILE, LOG_FILE } from "../../store/ingest.ts";
 import { ensure } from "../../store/types.ts";
 import { required, text, Usage, type Values } from "../args.ts";

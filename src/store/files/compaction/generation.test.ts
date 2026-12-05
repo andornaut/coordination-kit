@@ -17,12 +17,14 @@ import type { CheckpointHead } from "./checkpoint.ts";
 import {
   fileCheckpointQualifier,
   prepareFileCheckpoint,
+  selectFileCheckpoint,
+} from "./generation.ts";
+import {
   readFileCheckpointPreview,
   readFileCheckpointSource,
   selectedFileCheckpoint,
-  selectFileCheckpoint,
   sourceHead,
-} from "./generation.ts";
+} from "./generationSource.ts";
 
 const ROLE = "fixture-kit";
 const NATIVE_ID = "00000000-0000-4000-8000-000000000011";

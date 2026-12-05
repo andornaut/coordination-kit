@@ -24,18 +24,19 @@ import {
   reserveFileJournal,
 } from "../journal.ts";
 import {
-  applyFileHistoryPrune,
-  type FileCheckpointQualifier,
-  planFileHistoryPrune,
   prepareFileHistoryReset,
-  readFileCheckpointSource,
   retireFileHistoryPaths,
-  selectedFileCheckpoint,
   selectFileHistoryReset,
-  sourceHead,
   verifyFileHistoryRetirement,
 } from "./generation.ts";
 import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
+import {
+  type FileCheckpointQualifier,
+  readFileCheckpointSource,
+  selectedFileCheckpoint,
+  sourceHead,
+} from "./generationSource.ts";
+import { applyFileHistoryPrune, planFileHistoryPrune } from "./historyPrune.ts";
 
 const ACTOR = { nativeId: "00000000-0000-4000-8000-000000000001", role: "tester" };
 const CLOSED_PATH = "roles/tester/messages/originals/closed.json";

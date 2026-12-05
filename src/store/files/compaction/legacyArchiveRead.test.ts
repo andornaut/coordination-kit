@@ -10,6 +10,7 @@ import { sha256 } from "../../eventCodec.ts";
 import { GENESIS, type StoredEvent } from "../../types.ts";
 import type { CompactionCheckpoint } from "./checkpoint.ts";
 import * as generation from "./generation.ts";
+import * as generationSource from "./generationSource.ts";
 import {
   type LegacyArchiveActivationReceipt,
   readLegacyArchivedBody,
@@ -54,7 +55,9 @@ function fixture() {
     restored: "/fixture/restore",
     restoreDigest: "4".repeat(64),
   };
-  const proof = vi.spyOn(generation, "readCommittedFileCheckpoint").mockReturnValue(checkpoint);
+  const proof = vi
+    .spyOn(generationSource, "readCommittedFileCheckpoint")
+    .mockReturnValue(checkpoint);
   const source = vi.spyOn(generation, "readVerifiedFileCheckpointRestore").mockReturnValue({
     archives: [],
     events: [original],
@@ -180,7 +183,7 @@ it("recovers the actual archived body from a committed ancestor and its pinned r
   const secondPrepared = generation.prepareFileCheckpoint(root, secondRestore, qualify(4));
   generation.selectFileCheckpoint(root, secondRestore, secondPrepared, qualify(4));
 
-  expect(generation.readCommittedFileCheckpoint(root, firstSelected)).toMatchObject({
+  expect(generationSource.readCommittedFileCheckpoint(root, firstSelected)).toMatchObject({
     head,
     schema: 3,
   });
@@ -192,14 +195,14 @@ it("recovers the actual archived body from a committed ancestor and its pinned r
     originalSeq: 2,
     provenance: "import-only",
   });
-  expect(() => generation.readCommittedFileCheckpoint(root, { ...firstSelected, id: ID })).toThrow(
-    "checkpoint-generation-unavailable",
-  );
   expect(() =>
-    generation.readCommittedFileCheckpoint(root, { ...firstSelected, digest: GENESIS }),
+    generationSource.readCommittedFileCheckpoint(root, { ...firstSelected, id: ID }),
+  ).toThrow("checkpoint-generation-unavailable");
+  expect(() =>
+    generationSource.readCommittedFileCheckpoint(root, { ...firstSelected, digest: GENESIS }),
   ).toThrow("checkpoint-proof-mismatch");
   const source = generation.readVerifiedFileCheckpointRestore(root, restored, firstPrepared);
-  expect(generation.sourceHead(source)).toEqual(head);
+  expect(generationSource.sourceHead(source)).toEqual(head);
   expect(() =>
     generation.readVerifiedFileCheckpointRestore(root, secondRestore, firstPrepared),
   ).toThrow("checkpoint-restore-mismatch");
