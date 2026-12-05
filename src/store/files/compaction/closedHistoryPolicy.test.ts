@@ -141,6 +141,50 @@ describe("standing closed-history policy", () => {
     expect(() => activeClosedHistoryPolicy(narrow.events, "standing")).toThrow(
       "compaction-policy-window-invalid",
     );
+    const age = fixture();
+    age.setPolicy(1, { ...TERMS, zeroFloor: true });
+    expect(() => activeClosedHistoryPolicy(age.events, "standing")).toThrow(
+      "compaction-policy-age-invalid",
+    );
+  });
+
+  it.each([{ window: 0 }, { window: 100, zeroFloor: false }, { window: 101, zeroFloor: true }])(
+    "rejects a zero-floor record without its exact replay fallback %j",
+    (fields) => {
+      const { events, setPolicy } = fixture();
+      setPolicy(1, { ...TERMS, ...fields, minAgeDays: 0 });
+      expect(() => activeClosedHistoryPolicy(events, "standing")).toThrow(
+        "compaction-policy-window-invalid",
+      );
+    },
+  );
+
+  it("binds an explicit zero-floor revision without imposing a timestamp ordering floor", () => {
+    const { close, events, send, setAt, setPolicy } = fixture();
+    const original = send("collected");
+    setAt(NOW);
+    const handled = close("collected");
+    setAt(OLD);
+    const event = setPolicy(1, { ...TERMS, minAgeDays: 0, zeroFloor: true });
+    const policy = activeClosedHistoryPolicy(events, "standing");
+    const binding = { hash: event.hash, id: "standing", revision: 1, seq: event.seq };
+    expect(closedHistoryPolicyBinding(policy)).toEqual(binding);
+    expect(boundClosedHistoryPolicy(events, binding)).toMatchObject({
+      approval: TERMS.approval,
+      minAgeDays: 0,
+      window: 0,
+    });
+
+    const zero = closedHistoryPolicyCohort(policy, null, event.at);
+    const standard = closedHistoryPolicyCohort({ ...policy, window: 100 }, null, event.at);
+    expect(typeof zero === "function" && zero(original, handled)).toEqual({
+      member: true,
+      withinAge: false,
+    });
+    expect(typeof standard === "function" && standard(original, handled)).toEqual({
+      member: false,
+      withinAge: true,
+    });
   });
 
   it("derives the cohort from scope, age and window, with closed legacy imports", () => {

@@ -8,6 +8,8 @@ import { HISTORY_WINDOW } from "./plan.ts";
 
 export const POLICY_SET = "compaction.policy-set";
 export const POLICY_REVOKED = "compaction.policy-revoked";
+/** The persisted fallback for zero-floor policies, independent of future planner floors. */
+export const ZERO_FLOOR_REPLAY_WINDOW = 100;
 
 const POLICY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const APP = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -79,14 +81,17 @@ export function checkPolicyTerms(terms: {
   ensure(typeof scope === "string", "compaction-policy-scope-invalid");
   closedHistoryPolicyScope(scope);
   ensure(
-    typeof window === "number" && Number.isSafeInteger(window) && window >= HISTORY_WINDOW,
+    typeof window === "number" &&
+      Number.isSafeInteger(window) &&
+      (window === 0 || window >= HISTORY_WINDOW),
     "compaction-policy-window-invalid",
   );
   ensure(
     typeof minAgeDays === "number" &&
       Number.isSafeInteger(minAgeDays) &&
       minAgeDays >= 0 &&
-      minAgeDays <= MAX_AGE_DAYS,
+      minAgeDays <= MAX_AGE_DAYS &&
+      (window !== 0 || minAgeDays === 0),
     "compaction-policy-age-invalid",
   );
   requirePolicyApproval(approval);
@@ -108,8 +113,16 @@ export function nextClosedHistoryPolicy(
   if (event.kind === POLICY_SET) {
     const revision = (previous?.revision ?? 0) + 1;
     ensure(payload.revision === revision, "compaction-policy-revision-invalid");
+    const { window, zeroFloor } = payload;
+    // Previous readers can replay a zero-floor revision with the ordinary positive window.
+    ensure(
+      zeroFloor === undefined
+        ? window !== 0
+        : zeroFloor === true && window === ZERO_FLOOR_REPLAY_WINDOW,
+      "compaction-policy-window-invalid",
+    );
     return {
-      ...checkPolicyTerms(payload),
+      ...checkPolicyTerms({ ...payload, window: zeroFloor === true ? 0 : window }),
       hash: event.hash,
       id,
       issuer,
@@ -186,6 +199,7 @@ export function boundClosedHistoryPolicy(
 /**
  * Membership for a policy run: an original addressed to a covered role whose close, or the
  * original itself when it has none, is at least the minimum age before the reference time.
+ * A zero-floor policy keeps timestamp validation without imposing an age cutoff.
  * `roles` is null when the scope covers every registered role.
  */
 export function closedHistoryPolicyCohort(
@@ -196,10 +210,11 @@ export function closedHistoryPolicyCohort(
   const reference = Date.parse(referenceAt);
   ensure(Number.isFinite(reference), "compaction-policy-reference-invalid");
   const cutoff = reference - policy.minAgeDays * DAY_MS;
+  const zeroFloor = policy.window === 0 && policy.minAgeDays === 0;
   return (original, close) => {
     const to = original.payload.to;
     const at = Date.parse((close ?? original).at);
-    const withinAge = !Number.isFinite(at) || at > cutoff;
+    const withinAge = !Number.isFinite(at) || (!zeroFloor && at > cutoff);
     return {
       member: typeof to === "string" && (roles === null || roles.has(to)) && !withinAge,
       withinAge,

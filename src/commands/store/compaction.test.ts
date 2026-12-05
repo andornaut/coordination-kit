@@ -39,6 +39,7 @@ import {
 import {
   closeMessage,
   messageStatus,
+  readInbox,
   retainMessage,
   sendMessage,
 } from "../../store/messages/messages.ts";
@@ -61,7 +62,7 @@ function recentId(index: number): string {
   return `00000000-0000-4000-8001-${String(index).padStart(12, "0")}`;
 }
 
-function fixture(hasReplacement = true, early?: (store: Store) => void) {
+function fixture(hasReplacement = true, early?: (store: Store) => void, recentCount = 100) {
   const { base, layout, root } = storeFixture();
   execFileSync("git", ["-C", root, "init", "-q", "--initial-branch=main"]);
   writeFileSync(join(root, ".gitignore"), "/var/\n");
@@ -84,7 +85,7 @@ function fixture(hasReplacement = true, early?: (store: Store) => void) {
   }
   early?.(store);
   store.transaction(() => {
-    for (let index = 0; index < 100; index++) {
+    for (let index = 0; index < recentCount; index++) {
       start(`recent-${index}`);
       const id = recentId(index);
       sendMessage(store, SENDER, { body: "Recent original", id, intent: "queue", to: OWNER.role });
@@ -276,16 +277,19 @@ const RETAINED_ID = "00000000-0000-4000-8002-000000000003";
 const REFERENCED_ID = "00000000-0000-4000-8002-000000000004";
 const LINKER_ID = "00000000-0000-4000-8002-000000000005";
 const POLICY = ["--policy", "standing-history"];
-const POLICY_TERMS = [
-  "--id",
-  "standing-history",
-  "--scope",
-  `role:${OWNER.role}`,
-  "--window",
-  "100",
-  "--min-age-days",
-  "0",
-];
+function policyTerms(window = "100", minAgeDays = "0"): string[] {
+  return [
+    "--id",
+    "standing-history",
+    "--scope",
+    `role:${OWNER.role}`,
+    "--window",
+    window,
+    "--min-age-days",
+    minAgeDays,
+  ];
+}
+const POLICY_TERMS = policyTerms();
 
 function importTerminalMessage(
   store: Store,
@@ -374,11 +378,11 @@ function historicalRequestHistory(store: Store): void {
 }
 
 /** Record a standing policy, then take the independent restore a run uses. */
-async function policyRestore(current: Fixture) {
+async function policyRestore(current: Fixture, terms = POLICY_TERMS) {
   const { base, run, target } = current;
   const set = await run([
     "compaction-policy-set",
-    ...POLICY_TERMS,
+    ...terms,
     "--approval",
     "user-standing-decision",
   ]);
@@ -399,6 +403,7 @@ async function planPolicy(current: Fixture, restore: string) {
     policy: Record<string, unknown>;
     replay: unknown;
     selected: string[];
+    window: number;
   };
 }
 
@@ -1193,11 +1198,22 @@ it("records a standing policy only with the workspace maintenance binding", asyn
     code: EXIT_INVALID,
     err: "coordination-kit: not-coordinator\n",
   });
-  const narrow = POLICY_TERMS.map((value) => (value === "100" ? "99" : value));
-  expect(await run(["compaction-policy-set", ...narrow, ...approval])).toMatchObject({
+  const badWindow = {
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-policy-window-invalid\n",
-  });
+  };
+  expect(await run(["compaction-policy-set", ...policyTerms("99"), ...approval])).toMatchObject(
+    badWindow,
+  );
+  expect(await run(["compaction-policy-set", ...policyTerms("00"), ...approval])).toMatchObject(
+    badWindow,
+  );
+  expect(await run(["compaction-policy-set", ...policyTerms("0", "1"), ...approval])).toMatchObject(
+    {
+      code: EXIT_INVALID,
+      err: "coordination-kit: compaction-policy-age-invalid\n",
+    },
+  );
   const unregistered = POLICY_TERMS.map((value) =>
     value === `role:${OWNER.role}` ? "role:unregistered-role" : value,
   );
@@ -1332,6 +1348,125 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   }
   expect(body(LEGACY_COMPLETE_ID)).toBe(LEGACY_COMPLETE_BODY);
   expect(body(LEGACY_OVERLAP_ID)).toBe(LEGACY_COMPLETE_BODY);
+});
+
+it("binds the exact zero-floor receipt, resumes its activation, and clears later closes in another run", async () => {
+  const current = fixture(false, undefined, 0);
+  const { base, layout, receipt, run, target, writeEvidence } = current;
+  const { busDir } = gameLayout(layout, GAME);
+  mkdirSync(busDir, { recursive: true });
+  const deployPending = join(busDir, "deploy-pending");
+  const pending = `${"a".repeat(40)}\nfixture-work\n`;
+  writeFileSync(deployPending, pending);
+  const handled = (store: Store, id: string) => {
+    sendMessage(store, SENDER, { body: BODY, id, intent: "queue", to: OWNER.role });
+    readInbox(store, OWNER);
+    closeMessage(store, OWNER, id);
+  };
+  write(layout, (store) => handled(store, OTHER_ID));
+  const { common, restore } = await policyRestore(current, policyTerms("0"));
+  const restored = readFileCheckpointSource(restore);
+  const policyEvent = restored.events.find(({ kind }) => kind === "compaction.policy-set")!;
+  expect(policyEvent.payload).toMatchObject({ minAgeDays: 0, window: 100, zeroFloor: true });
+  const approval = "user-standing-decision";
+  const binding = {
+    hash: policyEvent.hash,
+    id: "standing-history",
+    revision: 1,
+    seq: policyEvent.seq,
+  };
+  const repeated = await run([
+    "compaction-policy-set",
+    ...policyTerms("0"),
+    "--approval",
+    approval,
+  ]);
+  expect(repeated.code, repeated.err).toBe(EXIT_OK);
+  expect(JSON.parse(repeated.out)).toMatchObject({
+    duplicate: true,
+    policy: { ...binding, minAgeDays: 0, window: 0 },
+  });
+  const plan = await planPolicy(current, restore);
+  expect(plan.window).toBe(0);
+  expect(plan.policy).toMatchObject({ ...binding, approval, minAgeDays: 0, window: 0 });
+  expect(plan.evidence.policy).toEqual(binding);
+  expect(plan.selected).toEqual([OTHER_ID]);
+  expect(plan.replay).toMatchObject({ removedBodies: 1, stateEquivalent: true });
+
+  const before = storeState(target);
+  writeEvidence({ ...plan.evidence, policy: { ...binding, revision: 2 } });
+  const prepare = ["compaction-prepare", ...POLICY, ...common];
+  expect(await run(prepare)).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: closed-history-evidence-mismatch\n",
+  });
+  expect(storeState(target)).toEqual(before);
+  writeEvidence(plan.evidence);
+  const prepared = await run(prepare);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const record = JSON.parse(prepared.out) as { id: string };
+  expect(record).toMatchObject({
+    baseHead: plan.evidence.baseHead,
+    cohort: plan.cohort,
+    policy: binding,
+  });
+  expect(readFileJournalReservation(target)).toBeUndefined();
+
+  const later = recentId(303);
+  write(layout, (store) => handled(store, later));
+  const reservation = reserveFileJournalHead(target, { id: record.id, registryRevision: 1 });
+  const activate = ["compaction-activate", ...POLICY, "--id", record.id, ...common];
+  const activated = await run(activate);
+  expect(activated.code, activated.err).toBe(EXIT_OK);
+  expect(JSON.parse(activated.out)).toMatchObject({
+    approval,
+    checkpoint: { head: reservation.head },
+    cohort: plan.cohort,
+    policy: binding,
+  });
+  expect(readFileJournalReservation(target)).toBeUndefined();
+  expect(await run(activate)).toEqual(activated);
+  const first = readFileCheckpointSource(target);
+  expect(
+    first.events.find(({ kind, payload }) => kind === "msg.sent" && payload.id === later),
+  ).toMatchObject({ payload: { body: BODY } });
+
+  const nextRestore = join(base, "next-zero-restore");
+  cpSync(target, nextRestore, { recursive: true });
+  const nextCommon = common.map((value) =>
+    value === restore
+      ? nextRestore
+      : value === receipt
+        ? join(base, "next-zero-receipt.json")
+        : value,
+  );
+  const nextPlan = await planPolicy(current, nextRestore);
+  expect(nextPlan.selected).toEqual([later]);
+  expect(nextPlan.evidence.policy).toEqual(binding);
+  writeEvidence(nextPlan.evidence);
+  const next = await run(["compaction-prepare", ...POLICY, ...nextCommon]);
+  expect(next.code, next.err).toBe(EXIT_OK);
+  const nextId = (JSON.parse(next.out) as { id: string }).id;
+  expect(
+    await run(["compaction-activate", ...POLICY, "--id", nextId, ...nextCommon]),
+  ).toMatchObject({
+    code: EXIT_OK,
+  });
+  const second = readFileCheckpointSource(target);
+  expect(second.previous!.checkpoint.anchor).toEqual(first.previous!.checkpoint.anchor);
+  expect(readFileSync(deployPending, "utf8")).toBe(pending);
+  const active = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    for (const id of [OTHER_ID, later]) {
+      expect(messageStatus(active, id, true)).toMatchObject({
+        bodyExpired: true,
+        state: "handled",
+      });
+    }
+    expect(messageStatus(active, ID, true)).toMatchObject({ body: BODY, state: "handled" });
+  } finally {
+    active.close();
+  }
 });
 
 it("qualifies typed request closure evidence while preserving open, question and free-text references", async () => {

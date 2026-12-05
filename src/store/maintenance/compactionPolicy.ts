@@ -9,6 +9,7 @@ import {
   POLICY_SET,
   requirePolicyApproval,
   requirePolicyId,
+  ZERO_FLOOR_REPLAY_WINDOW,
 } from "../files/compaction/closedHistoryPolicy.ts";
 import { COMPACTION_POLICIES_TABLE } from "../projections/compactionPolicies.ts";
 import { type Actor, StoreError } from "../types.ts";
@@ -46,11 +47,15 @@ export function setClosedHistoryPolicy(
       return { duplicate: true, policy: existing };
     }
     const revision = (existing?.revision ?? 0) + 1;
+    const recordedTerms =
+      checked.window === 0
+        ? { ...checked, window: ZERO_FLOOR_REPLAY_WINDOW, zeroFloor: true }
+        : checked;
     store.append({
       actor,
       key: `${POLICY_SET}:${id}:${revision}`,
       kind: POLICY_SET,
-      payload: { ...checked, id, issuer: actor.role, revision },
+      payload: { ...recordedTerms, id, issuer: actor.role, revision },
     });
     return { duplicate: false, policy: policyRow(store, id)! };
   });
