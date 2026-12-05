@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
+import { derivedId } from "../../messages/notices.ts";
+import { DELIVERY_KIT_ACTOR } from "../../sessions/identity.ts";
 import { GENESIS, type JsonObject, type MessageLink, type StoredEvent } from "../../types.ts";
 import { type CheckpointHead, prepareCompactionCheckpoint } from "./checkpoint.ts";
 import { qualifyClosedHistory } from "./closedHistory.ts";
@@ -20,12 +22,17 @@ const BODY = "Synthetic message contents excluded from receipts.";
 function fixture() {
   const events: StoredEvent[] = [];
   const head = () => events.at(-1) ?? { hash: GENESIS, seq: 0 };
-  const append = (kind: string, actor: StoredEvent["actor"], payload: JsonObject) => {
+  const append = (
+    kind: string,
+    actor: StoredEvent["actor"],
+    payload: JsonObject,
+    key = `${kind}:${events.length + 1}`,
+  ) => {
     const seq = events.length + 1;
     const draft = {
       actor,
       at: AT,
-      key: `${kind}:${seq}`,
+      key,
       kind,
       payload,
       prevHash: head().hash,
@@ -35,20 +42,38 @@ function fixture() {
     events.push(event);
     return event;
   };
-  const send = (id: string, links: readonly MessageLink[] = [], extra: JsonObject = {}) =>
-    append("msg.sent", SENDER, {
-      body: BODY,
-      bodySha256: sha256(BODY),
-      createdAt: AT,
-      from: SENDER.role,
-      id,
-      intent: "queue",
-      links: normalizeLinks(links).map(({ kind, ref }) => ({ kind, ref })),
-      to: RECIPIENT.role,
-      worker: null,
-      ...extra,
-    });
-  const close = (id: string) => append("msg.closed", RECIPIENT, { id, state: "handled" });
+  const send = (
+    id: string,
+    links: readonly MessageLink[] = [],
+    extra: JsonObject = {},
+    actor: StoredEvent["actor"] = SENDER,
+  ) =>
+    append(
+      "msg.sent",
+      actor,
+      {
+        body: BODY,
+        bodySha256: sha256(BODY),
+        createdAt: AT,
+        from: actor.role,
+        id,
+        intent: "queue",
+        links: normalizeLinks(links).map(({ kind, ref }) => ({ kind, ref })),
+        to: RECIPIENT.role,
+        worker: null,
+        ...extra,
+      },
+      `msg.sent:${id}`,
+    );
+  const close = (id: string, extra: JsonObject = {}) =>
+    append("msg.closed", RECIPIENT, { id, state: "handled", ...extra }, `msg.closed:${id}`);
+  const collect = (ids: string[], actor: StoredEvent["actor"] = RECIPIENT) =>
+    append(
+      "inbox.read",
+      actor,
+      { delivered: ids, role: RECIPIENT.role },
+      `inbox.read:${RECIPIENT.role}:${head().seq}`,
+    );
   const closed = (id: string, links: readonly MessageLink[] = [], extra: JsonObject = {}) => {
     const original = send(id, links, extra);
     close(id);
@@ -65,7 +90,7 @@ function fixture() {
     previous: undefined,
     tail: { events, records: [] },
   });
-  return { append, close, closed, events, head, send, source, window };
+  return { append, close, closed, collect, events, head, send, source, window };
 }
 
 function selectedScope(head: CheckpointHead, ids: readonly string[]) {
@@ -100,6 +125,148 @@ function archive(events: readonly StoredEvent[], anchor: CheckpointHead, ids: re
     };
   };
 }
+
+describe("zero closed message history", () => {
+  const scope = {
+    ...SCOPE,
+    messageWindow: 0,
+    registeredRoles: new Set([...SCOPE.registeredRoles, DELIVERY_KIT_ACTOR.role!]),
+  };
+
+  it("uses exact recipient collection or generated review records and keeps replay equivalent", () => {
+    const { append, close, closed, collect, events, send, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const direct = send("collected");
+    collect(["collected"]);
+    close("collected");
+    const uncollected = send("wrong-actor-collected");
+    collect(["wrong-actor-collected"], SENDER);
+    close("wrong-actor-collected");
+    const unbound = send("unbound-sender", [], {}, { nativeId: null, role: SENDER.role });
+    collect(["unbound-sender"]);
+    close("unbound-sender");
+    const review = (slot: number, verified: boolean) => {
+      const id = derivedId("review-brief", "sample-app", slot);
+      const original = send(id, [], {}, DELIVERY_KIT_ACTOR);
+      const record = append(
+        "review.brief",
+        DELIVERY_KIT_ACTOR,
+        {
+          counts: {},
+          exceptions: [],
+          game: "sample-app",
+          messageId: id,
+          open: [],
+          recipient: verified ? RECIPIENT.role : SENDER.role,
+          result: { status: "delivered" },
+          slot,
+        },
+        `review.brief:sample-app:${slot}`,
+      );
+      close(id);
+      return { id, original, record };
+    };
+    const brief = review(1, true);
+    const unrelated = review(2, false);
+    const lateWake = send("late-wake");
+    collect(["late-wake"]);
+    close("late-wake");
+    append("wake.claimed", RECIPIENT, {
+      count: 1,
+      harness: "codex",
+      messages: ["late-wake"],
+      role: RECIPIENT.role,
+      wake: "late-wake-attempt",
+    });
+    closed("unread");
+
+    const result = qualifyClosedHistory(source(), scope, anchor);
+    expect(result.window).toBe(0);
+    expect(result.selected).toEqual(["collected", brief.id]);
+    expect(result.excluded).toEqual([
+      { id: "wrong-actor-collected", reason: "collection-unverified", seq: uncollected.seq },
+      { id: "unbound-sender", reason: "message-lifecycle-unverified", seq: unbound.seq },
+      {
+        id: unrelated.id,
+        reason: "operational-body-reference",
+        seq: unrelated.original.seq,
+      },
+      { id: "late-wake", reason: "delivery-unresolved", seq: lateWake.seq },
+      expect.objectContaining({ id: "unread", reason: "collection-unverified" }),
+    ]);
+    expect(qualifyClosedHistory(source(), SCOPE, anchor).selected).toEqual([]);
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(
+      events,
+      {
+        ...selectedScope(result.head, result.selected),
+        messageWindow: 0,
+        registeredRoles: scope.registeredRoles,
+      },
+      anchor,
+    );
+    expect(checkpoint.entries[direct.seq - 1]?.event.payload.body).toBeUndefined();
+    expect(checkpoint.entries[brief.original.seq - 1]?.event.payload.body).toBeUndefined();
+    expect(checkpoint.entries[brief.record.seq - 1]?.event).toEqual(brief.record);
+    expect(verifyClosedHistoryReplay(source(), checkpoint, receipt, result.selected)).toMatchObject(
+      {
+        removedBodies: 2,
+        stateEquivalent: true,
+      },
+    );
+  });
+
+  it("separates an omitted closed original from a live or canonical retention root", () => {
+    const { append, close, collect, events, send, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const old = send("old", [{ kind: "reply", ref: "verified" }]);
+    send("verified");
+    send("successor", [], { to: SENDER.role });
+    const stuck = send("unknown-successor");
+    send("cycle-a");
+    send("cycle-b");
+    collect(["verified"]);
+    close("verified");
+    close("old", { state: "superseded", supersededBy: "successor" });
+    close("unknown-successor", { state: "superseded", supersededBy: "missing" });
+    close("cycle-a", { state: "superseded", supersededBy: "cycle-b" });
+    close("cycle-b", { state: "superseded", supersededBy: "cycle-a" });
+    const selected = new Map([["verified", {}]]);
+    expect(qualifyClosedHistory(source(), scope, anchor, selected).selected).toEqual(["verified"]);
+    expect(qualifyClosedHistory(source(), scope, anchor)).toMatchObject({
+      excluded: expect.arrayContaining([
+        { id: "unknown-successor", reason: "supersession-unverified", seq: stuck.seq },
+        expect.objectContaining({ id: "cycle-a", reason: "supersession-unverified" }),
+        expect.objectContaining({ id: "cycle-b", reason: "supersession-unverified" }),
+      ]),
+      selected: ["old", "verified"],
+    });
+
+    const head = events.at(-1)!;
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(
+      events,
+      { ...selectedScope(head, ["old"]), messageWindow: 0 },
+      anchor,
+    );
+    const previous = { checkpoint, selection: { ...receipt, id: "fixture-previous" } };
+    const reduced = () => ({
+      archives: [],
+      events: [...checkpoint.entries.map(({ event }) => event), ...events.slice(head.seq)],
+      previous,
+      tail: { events: events.slice(head.seq), records: [] },
+    });
+    expect(qualifyClosedHistory(reduced(), scope, anchor)).toMatchObject({
+      excluded: expect.arrayContaining([{ id: "old", reason: "already-compacted", seq: old.seq }]),
+      selected: ["verified"],
+    });
+    append("work.evidence", RECIPIENT, { ref: "message:old" });
+    expect(qualifyClosedHistory(reduced(), scope, anchor, selected)).toMatchObject({
+      excluded: [
+        expect.objectContaining({ id: "verified", reason: "protected-message-reference" }),
+      ],
+      selected: [],
+    });
+  });
+});
 
 describe("one-time closed message history", () => {
   it("waives only individual replacement and produces a matching checkpoint selection", () => {

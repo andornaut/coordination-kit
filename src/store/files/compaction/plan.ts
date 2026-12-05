@@ -1,5 +1,8 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
+import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson } from "../../eventCodec.ts";
+import { derivedId } from "../../messages/notices.ts";
+import { DELIVERY_KIT_ROLE } from "../../sessions/identity.ts";
 import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
 import { runnerNoticeVerifier } from "./runnerNotices.ts";
 
@@ -18,7 +21,7 @@ export interface CompactionScope {
   readonly registeredRoles: ReadonlySet<string>;
   readonly registeredGames: ReadonlySet<string>;
   readonly registryRevision: number;
-  /** A larger per-recipient window of recent closed originals; never below the default. */
+  /** Recent message bodies to retain. Zero opts into proved lifecycle retention. */
   readonly messageWindow?: number;
   /** Exact one-time cohort entries authorised to waive the legacy COMPLETE token heuristic. */
   readonly legacyCompleteTokenMessageIds?: ReadonlySet<string>;
@@ -51,6 +54,9 @@ type Reason =
   | "ownership-unverified"
   | "close-sequence-unavailable"
   | "delivery-unresolved"
+  | "collection-unverified"
+  | "message-lifecycle-unverified"
+  | "supersession-unverified"
   | "open-message-reference"
   | "operational-body-reference"
   | "replacement-unverified"
@@ -63,6 +69,7 @@ export type MessageCompactionObserver = (
   reason: Reason | null,
   close: StoredEvent | undefined,
   reasonBeforeReduction: Reason | null,
+  verifiedGenerated: boolean,
 ) => void;
 
 interface Stream {
@@ -87,6 +94,7 @@ interface CompactionPlan {
 
 interface Message {
   readonly original: StoredEvent;
+  collected: boolean;
   close: StoredEvent | undefined;
   retained: boolean;
   invalidClose: boolean;
@@ -110,6 +118,116 @@ function text(value: Json | undefined): string | null {
 
 function terminal(state: Json | undefined): boolean {
   return state === "handled" || state === "superseded";
+}
+
+function boundRole(event: StoredEvent, role: Json | undefined): boolean {
+  return (
+    event.actor.role === role &&
+    isCanonicalUuid(event.actor.nativeId) &&
+    event.actor.worker === undefined
+  );
+}
+
+function generatedByRunner(event: StoredEvent): boolean {
+  return (
+    event.actor.role === DELIVERY_KIT_ROLE &&
+    event.actor.nativeId === null &&
+    event.actor.worker === undefined
+  );
+}
+
+function generatedReview(
+  original: StoredEvent,
+  review: StoredEvent | null | undefined,
+  games: ReadonlySet<string>,
+): boolean {
+  if (
+    review == null ||
+    original.kind !== "msg.sent" ||
+    !generatedByRunner(original) ||
+    !generatedByRunner(review) ||
+    original.payload.from !== DELIVERY_KIT_ROLE ||
+    review.seq <= original.seq
+  ) {
+    return false;
+  }
+  const { counts, exceptions, game, open, recipient, result, slot } = review.payload;
+  if (
+    typeof game !== "string" ||
+    !games.has(game) ||
+    typeof slot !== "number" ||
+    !Number.isSafeInteger(slot) ||
+    slot < 0 ||
+    review.key !== `review.brief:${game}:${slot}` ||
+    recipient !== original.payload.to ||
+    !isRecord(counts) ||
+    !Array.isArray(exceptions) ||
+    !Array.isArray(open) ||
+    !isRecord(result) ||
+    result.status !== "delivered"
+  ) {
+    return false;
+  }
+  const id = derivedId("review-brief", game, slot);
+  return original.payload.id === id && original.key === `msg.sent:${id}`;
+}
+
+function ownerClosed(id: string, message: Message): boolean {
+  const { close, invalidClose, original } = message;
+  return (
+    close?.kind === "msg.closed" &&
+    !invalidClose &&
+    close.key === `msg.closed:${id}` &&
+    boundRole(close, original.payload.to)
+  );
+}
+
+/** The recipient names an existing authenticated successor. Cycles cannot carry intent. */
+function verifiedSupersessions(
+  messages: ReadonlyMap<string, Message>,
+  authenticated: ReadonlySet<string>,
+): ReadonlyMap<string, boolean> {
+  const checked = new Map<string, boolean>();
+  for (const [id, message] of messages) {
+    if (checked.has(id) || message.close?.payload.state !== "superseded") {
+      continue;
+    }
+    const chain = new Set<string>();
+    let next = id;
+    let verified = false;
+    // An open or handled successor has an identity independent of this supersession chain.
+    while (!chain.has(next)) {
+      const prior = checked.get(next);
+      if (prior !== undefined) {
+        verified = prior;
+        break;
+      }
+      const entry = messages.get(next)!;
+      if (entry.close?.payload.state !== "superseded") {
+        verified = true;
+        break;
+      }
+      chain.add(next);
+      const ref = text(entry.close.payload.supersededBy);
+      const successor = ref === null ? undefined : messages.get(ref);
+      if (
+        !ownerClosed(next, entry) ||
+        !authenticated.has(next) ||
+        ref === null ||
+        successor === undefined ||
+        !authenticated.has(ref) ||
+        successor.invalidClose ||
+        successor.original.seq >= entry.close.seq
+      ) {
+        break;
+      }
+      next = ref;
+    }
+    for (const visited of chain) {
+      checked.set(visited, verified);
+    }
+  }
+  return checked;
 }
 
 /** Old delivery messages used COMPLETE in their bodies before canonical bus records. */
@@ -296,8 +414,9 @@ export function planFileCompaction(
   observeMessage?: MessageCompactionObserver,
 ): CompactionPlan {
   let head: Head = { hash: GENESIS, seq: 0 };
+  const zeroWindow = scope.messageWindow === 0;
   const messages = new Map<string, Message>();
-  const reviewOriginals = new Set<string>();
+  const reviewOriginals = new Map<string, StoredEvent | null>();
   for (const event of events) {
     if (event.seq !== head.seq + 1 || event.prevHash !== head.hash) {
       throw new StoreError("compaction-snapshot-order");
@@ -307,7 +426,7 @@ export function planFileCompaction(
     const id = text(payload.id);
     const reviewOriginal = kind === "review.brief" ? text(payload.messageId) : null;
     if (reviewOriginal !== null) {
-      reviewOriginals.add(reviewOriginal);
+      reviewOriginals.set(reviewOriginal, reviewOriginals.has(reviewOriginal) ? null : event);
     }
     if ((kind === "msg.sent" || kind === "msg.imported") && id !== null) {
       if (messages.has(id)) {
@@ -316,11 +435,30 @@ export function planFileCompaction(
       // A terminal import closes at its own sequence until the recipient retains or closes it.
       messages.set(id, {
         close: kind === "msg.imported" && terminal(payload.state) ? event : undefined,
+        collected: false,
         invalidClose: false,
         original: event,
         retained: payload.state === "retained",
       });
       continue;
+    }
+    if (
+      zeroWindow &&
+      kind === "inbox.read" &&
+      boundRole(event, payload.role) &&
+      event.key === `inbox.read:${String(payload.role)}:${event.seq - 1}` &&
+      Array.isArray(payload.delivered)
+    ) {
+      for (const received of payload.delivered) {
+        const message = typeof received === "string" ? messages.get(received) : undefined;
+        if (
+          message !== undefined &&
+          message.close === undefined &&
+          message.original.payload.to === payload.role
+        ) {
+          message.collected = true;
+        }
+      }
     }
     const found = id === null ? undefined : messages.get(id);
     if (found === undefined) {
@@ -357,9 +495,39 @@ export function planFileCompaction(
   const unresolved = unresolvedDelivery(events);
   const referenced = openReferences(messages, unresolved);
   const runnerNotice = runnerNoticeVerifier(events, scope.registeredGames);
+  const generated = new Set<string>();
+  const authenticated = new Set<string>();
+  if (zeroWindow) {
+    for (const [id, { original }] of messages) {
+      const sender = text(original.payload.from);
+      const recipient = text(original.payload.to);
+      if (
+        sender === null ||
+        recipient === null ||
+        !scope.registeredRoles.has(sender) ||
+        !scope.registeredRoles.has(recipient) ||
+        original.kind !== "msg.sent" ||
+        original.key !== `msg.sent:${id}`
+      ) {
+        continue;
+      }
+      const generatedProof = reviewOriginals.has(id)
+        ? generatedReview(original, reviewOriginals.get(id), scope.registeredGames)
+        : runnerNotice(original) === "verified";
+      if (generatedProof) {
+        generated.add(id);
+        authenticated.add(id);
+      } else if (boundRole(original, sender)) {
+        authenticated.add(id);
+      }
+    }
+  }
+  const supersessions = zeroWindow ? verifiedSupersessions(messages, authenticated) : new Map();
   const streams = new Map<string, MutableStream>();
   const ranks = new Map<string, number>();
-  const messageWindow = Math.max(HISTORY_WINDOW, scope.messageWindow ?? HISTORY_WINDOW);
+  const messageWindow = zeroWindow
+    ? 0
+    : Math.max(HISTORY_WINDOW, scope.messageWindow ?? HISTORY_WINDOW);
 
   function outside(kind: StreamKind, source: string): boolean {
     const key = `${kind}/${source}`;
@@ -414,6 +582,7 @@ export function planFileCompaction(
     ([, a], [, b]) => (b.close?.seq ?? 0) - (a.close?.seq ?? 0),
   )) {
     const { close, invalidClose, original, retained } = message;
+    const verifyLifecycle = zeroWindow && !alreadyReduced.has(original.seq);
     const sender = text(original.payload.from);
     const recipient = text(original.payload.to);
     const source =
@@ -438,7 +607,7 @@ export function planFileCompaction(
     } else if (referenced.has(id)) {
       reason = "open-message-reference";
     } else if (
-      reviewOriginals.has(id) ||
+      (reviewOriginals.has(id) && !generated.has(id)) ||
       runnerNotice(original) === "unverified" ||
       (hasLegacyCompleteToken(original) &&
         !(
@@ -448,6 +617,21 @@ export function planFileCompaction(
         ))
     ) {
       reason = "operational-body-reference";
+    } else if (verifyLifecycle && (!ownerClosed(id, message) || !authenticated.has(id))) {
+      reason = "message-lifecycle-unverified";
+    } else if (
+      verifyLifecycle &&
+      close.payload.state === "superseded" &&
+      supersessions.get(id) !== true
+    ) {
+      reason = "supersession-unverified";
+    } else if (
+      verifyLifecycle &&
+      close.payload.state === "handled" &&
+      !message.collected &&
+      !generated.has(id)
+    ) {
+      reason = "collection-unverified";
     } else if (!aged) {
       reason = "within-window";
     } else if (verification?.messageIds.has(id) !== true) {
@@ -455,7 +639,7 @@ export function planFileCompaction(
     }
     const displayed = alreadyReduced.has(original.seq) ? "already-compacted" : reason;
     report("messages", source, original, aged, displayed);
-    observeMessage?.(original, displayed, close, reason);
+    observeMessage?.(original, displayed, close, reason, generated.has(id));
   }
 
   for (const event of [...events].reverse()) {
@@ -463,7 +647,7 @@ export function planFileCompaction(
     if (event.kind === "msg.sent" || event.kind === "msg.imported") {
       if (id === null) {
         report("messages", "unknown", event, false, "ownership-unverified");
-        observeMessage?.(event, "ownership-unverified", undefined, "ownership-unverified");
+        observeMessage?.(event, "ownership-unverified", undefined, "ownership-unverified", false);
       }
       continue;
     }
@@ -513,6 +697,6 @@ export function planFileCompaction(
             .map(([reason, tally]) => ({ reason, ...tally })),
         };
       }),
-    window: HISTORY_WINDOW,
+    window: zeroWindow ? 0 : HISTORY_WINDOW,
   };
 }

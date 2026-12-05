@@ -25,6 +25,7 @@ interface Original {
   readonly links: readonly unknown[];
   readonly member: boolean;
   readonly legacyWorkerTarget: string | undefined;
+  readonly verifiedGenerated: boolean;
   readonly withinPolicyAge: boolean;
   reason: string | null;
   retentionRoot: boolean;
@@ -215,8 +216,9 @@ function retainCanonicalReferences(
       (legacyCompleteTokenMessageIds !== undefined || exceptedOriginals.size > 0) &&
       /^(?:bus|review)\./.test(kind);
     const completeId = kind === "bus.complete" ? text(payload.messageId) : null;
+    const complete = completeId === null ? undefined : originals.get(completeId);
     const expiredComplete =
-      completeId !== null && originals.get(completeId)?.expired === true ? completeId : null;
+      complete?.expired === true && !complete.verifiedGenerated ? completeId : null;
     if (!operational && !legacyDeliveryReference && expiredComplete === null) {
       continue;
     }
@@ -382,7 +384,7 @@ export function qualifyClosedHistory(
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
     },
     reduced,
-    (event, planned, close, reasonBeforeReduction) => {
+    (event, planned, close, reasonBeforeReduction, verifiedGenerated) => {
       const id = text(event.payload.id);
       const policy = typeof approved === "function" ? approved(event, close) : undefined;
       const auditedTarget =
@@ -411,6 +413,7 @@ export function qualifyClosedHistory(
             : (planned ?? "replacement-selection-not-allowed"),
         retentionRoot:
           reasonBeforeReduction !== null && reasonBeforeReduction !== "replacement-unverified",
+        verifiedGenerated,
         withinPolicyAge: policy?.withinAge === true,
       };
       all.push(original);
@@ -430,13 +433,16 @@ export function qualifyClosedHistory(
         original.withinPolicyAge || linkRefusal(original, originals, states) !== null;
       continue;
     }
-    if (original.reason === null) {
-      original.reason = original.member
-        ? (messageReductionRefusal(original.event, anchor.seq || first.seq) ??
-          linkRefusal(original, originals, states))
-        : "outside-approved-cohort";
+    if (original.reason === null && (original.member || messageWindow === 0)) {
+      original.reason =
+        messageReductionRefusal(original.event, anchor.seq || first.seq) ??
+        linkRefusal(original, originals, states);
     }
     original.retentionRoot ||= original.reason !== null;
+    if (!original.member && original.reason === null) {
+      original.reason = "outside-approved-cohort";
+      original.retentionRoot = messageWindow !== 0;
+    }
   }
   retainLinkedMessages(originals, all);
   all.sort((a, b) => a.event.seq - b.event.seq);
