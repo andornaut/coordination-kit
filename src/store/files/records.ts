@@ -420,6 +420,12 @@ function eventRecords(
       ? [coordinatorRecord(event, kind === "review.brief" ? "reviews" : "delivery")]
       : [quarantine(event, "delivery-actor-unverified")];
   }
+  if (kind === "artifact.tracked" || kind === "artifact.closed") {
+    const owner = actorOwner(context, event, text(payload, "owner"));
+    return owner === null
+      ? [quarantine(event, "artifact-owner-unverified")]
+      : [roleRecord(context, event, owner, `artifacts/${sequence}`)];
+  }
   if (kind === "store.retired") {
     // The journal records the bound actor at the authorized write, even if its role is retired.
     const { nativeId, role, worker } = event.actor;

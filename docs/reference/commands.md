@@ -253,7 +253,7 @@ See the [standing policy runbook](store.md#standing-closed-history-policy).
   and evidence reference for that tracking sequence.
 - `artifact list [--owner ROLE] [--under ABSOLUTE_DIR]...` lists the latest ownership record per
   path, whether open or closed. Each supplied scratch parent also reports orphan candidates and
-  unavailable paths separately.
+  unavailable paths separately, along with present paths that have a closed receipt.
 
 See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 

@@ -9,13 +9,52 @@ import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../../store/db.ts";
-import { ART, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import { sendMessage } from "../../store/messages/messages.ts";
+import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
 import { startWork } from "../../store/work-records/work.ts";
 
 const TECH_ROLE = `${GAME}/tech`;
 const ART_ROLE = `${GAME}/art`;
 const PURPOSE = "Temporary verification output";
 const EXPIRY = "After the exact check is reviewed";
+
+it("binds a message operation to an exact original and a party to it", async () => {
+  const { base, layout, root } = storeFixture();
+  const original = "00000000-0000-4000-8000-000000000123";
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    sendMessage(
+      store,
+      { nativeId: TECH, role: TECH_ROLE },
+      { body: "Attached check follows", id: original, intent: "queue", to: ART_ROLE },
+    );
+  } finally {
+    store.close();
+  }
+  const run = cli(root);
+  const ref = `message:${original}`;
+  const command = [
+    "artifact",
+    "track",
+    "--path",
+    join(base, "review-output"),
+    "--operation",
+    ref,
+    "--purpose",
+    PURPOSE,
+    "--expires",
+    EXPIRY,
+    "--native-id",
+  ];
+  expect(await run(...command, COORDINATOR)).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: artifact-original-party-required\n",
+    out: "",
+  });
+  expect(parsed(await run(...command, ART))).toMatchObject({
+    artifact: { owner: ART_ROLE, subject: { kind: "operation", ref } },
+  });
+});
 
 function cli(root: string, env: NodeJS.ProcessEnv = {}) {
   return async (...args: string[]) => {
@@ -153,6 +192,7 @@ it("tracks exact shared work artifacts, enforces owner closure, and audits known
   expect(audit).toEqual({
     artifacts: [closed.artifact, other.artifact],
     orphans: [orphan],
+    released: [closed.artifact],
     schema: 1,
     unavailable: [{ path: missing, reason: "missing" }],
   });
@@ -228,6 +268,7 @@ it("tracks a standalone file-backed task through the same artifact command", asy
   expect(parsed(await run("artifact", "list"))).toEqual({
     artifacts: [result.artifact],
     orphans: [],
+    released: [],
     schema: 1,
     unavailable: [],
   });

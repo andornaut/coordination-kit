@@ -23,6 +23,11 @@ import { EVENTS_INGEST_OPTIONS, REVIEW_DELIVER_OPTIONS, REVIEW_SHOW_OPTIONS } fr
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
 import {
+  ARTIFACT_CLOSE_OPTIONS,
+  ARTIFACT_LIST_OPTIONS,
+  ARTIFACT_TRACK_OPTIONS,
+} from "./store/artifacts.ts";
+import {
   COMPACTION_ACTIVATE_OPTIONS,
   COMPACTION_ARCHIVE_READ_OPTIONS,
   COMPACTION_CANCEL_OPTIONS,
@@ -159,6 +164,37 @@ const READY = {
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
+  "artifact track": {
+    forms: [
+      ["path", "work", "purpose", "expires", "native-id?"],
+      ["path", "task", "purpose", "expires", "native-id?"],
+      ["path", "operation", "purpose", "expires", "native-id?"],
+    ],
+    group: "store",
+    options: ARTIFACT_TRACK_OPTIONS,
+    summary: "record the owner and expiry boundary for an exact disposable payload",
+    values: {
+      expires: "TEXT",
+      operation: "REF",
+      path: "ABSOLUTE_PATH",
+      purpose: "TEXT",
+      work: "REPO:ID",
+    },
+  },
+  "artifact close": {
+    forms: [["path", "tracked-seq", "evidence", "native-id?"]],
+    group: "store",
+    options: ARTIFACT_CLOSE_OPTIONS,
+    summary: "record release of an exact payload after its last consumer",
+    values: { evidence: "REF", path: "ABSOLUTE_PATH", "tracked-seq": "SEQ" },
+  },
+  "artifact list": {
+    forms: [["owner?", "under?"]],
+    group: "store",
+    options: ARTIFACT_LIST_OPTIONS,
+    summary: "list payload receipts and audit explicitly selected scratch parents",
+    values: { under: "ABSOLUTE_DIR" },
+  },
   "docs audit": {
     forms: [["area?", "format?"]],
     group: "docs",

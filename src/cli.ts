@@ -30,6 +30,7 @@ import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import { type Command, commandUsage, GROUPS, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
+import { artifactClose, artifactList, artifactTrack } from "./commands/store/artifacts.ts";
 import {
   compactionActivate,
   compactionArchiveRead,
@@ -144,6 +145,9 @@ const USAGE = [
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
+  "artifact close": artifactClose,
+  "artifact list": artifactList,
+  "artifact track": artifactTrack,
   "claude channel": channel,
   "claude ready": claudeReady,
   "codex ready": codexReady,

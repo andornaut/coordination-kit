@@ -43,7 +43,7 @@ describe("artifact lifecycle", () => {
     const closed = closeArtifact(store, OWNER, close);
     const replacement = trackArtifact(other, NEXT_OWNER, {
       ...TRACK,
-      subject: { kind: "operation", ref: "cleanup-2026-11" },
+      subject: { kind: "operation", ref: "message:00000000-0000-4000-8000-000000000101" },
     });
     expect(replacement.artifact.trackedSeq).toBeGreaterThan(first.artifact.trackedSeq);
     expect(closeArtifact(store, OWNER, close)).toEqual({ ...closed, duplicate: true });
@@ -99,6 +99,7 @@ describe("artifact lifecycle", () => {
     const store = Store.open(TEST_CLOCK, MEMORY);
     try {
       for (const path of [
+        "/",
         "relative",
         "/tmp/../sample",
         "/tmp//sample",

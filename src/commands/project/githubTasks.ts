@@ -2,10 +2,14 @@ import { randomUUID } from "node:crypto";
 
 import { cliApi, number, object, pages, runForge } from "../../adapters/forge/api.ts";
 import type { Clock } from "../../core/clock.ts";
-import type { GitHubTaskStoreConfig } from "../../core/configuration/standalone.ts";
+import type {
+  GitHubTaskStoreConfig,
+  StandaloneConfig,
+} from "../../core/configuration/standalone.ts";
 import { isObject } from "../../core/validate.ts";
 import { Store } from "../../store/db.ts";
 import {
+  listProjectTasks,
   PROJECT_TASK_KINDS,
   type ProjectTask,
   readProjectTask,
@@ -368,4 +372,20 @@ export class GitHubTasks {
       ensure(this.#issue(issue.number).state === "closed", "project-github-issue-close-unverified");
     }
   }
+}
+
+export function projectTaskBackend(settings: StandaloneConfig): GitHubTasks | undefined {
+  return settings.taskStore === undefined
+    ? undefined
+    : new GitHubTasks(settings.integration!.repository, settings.project.id, settings.taskStore);
+}
+
+export function checkedTaskBackend(
+  backend: GitHubTasks | undefined,
+  local: Store,
+): GitHubTasks | undefined {
+  if (backend !== undefined) {
+    ensure(listProjectTasks(local.index).length === 0, "project-local-task-migration-required");
+  }
+  return backend;
 }

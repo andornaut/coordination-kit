@@ -76,7 +76,8 @@ existing work, task, or operation.
 
 1. On creation, the owner or responsible parent runs `artifact track` with the exact absolute
    payload path, the existing `--work REPO:ID`, `--task ID`, or `--operation ID`, a purpose, and
-   a concrete expiry or release boundary.
+   a concrete expiry or release boundary. For a message, use `--operation message:UUID` from
+   the sender or recipient role.
 2. Before relying on the payload, confirm its owner and purpose with `artifact list`. Use the
    existing work, task, or operation to make the consumer and its release visible to the owner.
    If a report, decision, or later check still needs the artifact, keep that dependency visible.
@@ -92,9 +93,9 @@ including after the linked work closes. Tracking and closing change store record
 design, required recovery copies, and durable evidence follow their own retention rules.
 
 For cleanup, pass the known scratch parents explicitly to `artifact list --under ABSOLUTE_DIR`
-to audit their immediate entries. Check reported orphan candidates independently for ownership
-and live dependencies before removal. Resolve any separately reported unavailable paths before
-making a cleanup decision about them.
+to audit their immediate entries. A present path with a matching closed receipt is reported
+separately from orphans. Check the exact payload and any live dependencies before removal. Resolve
+unavailable paths before making a cleanup decision about them.
 
 ## Compaction planning
 

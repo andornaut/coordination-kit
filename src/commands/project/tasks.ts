@@ -46,7 +46,7 @@ import {
   type Values,
   verbFamily,
 } from "../args.ts";
-import { GitHubTasks, type IssueLink } from "./githubTasks.ts";
+import { checkedTaskBackend, type IssueLink, projectTaskBackend } from "./githubTasks.ts";
 import { projectRole, projectRoot } from "./init.ts";
 
 export const TASK_READ_OPTIONS = {} as const;
@@ -102,10 +102,7 @@ const task = verbFamily("task", (io, root) => {
   ensure(settings !== undefined, "standalone-project-required");
   const branch = settings.defaultBranch ?? "main";
   const remote = settings.remote ?? "origin";
-  const github =
-    settings.taskStore === undefined
-      ? undefined
-      : new GitHubTasks(settings.integration!.repository, settings.project.id, settings.taskStore);
+  const github = projectTaskBackend(settings);
   return {
     branch,
     clock: systemClock,
@@ -140,18 +137,11 @@ function taskView(context: Context, record: ProjectTask): TaskView {
     : { ...record, issue: context.github.link(record.id) };
 }
 
-function githubTasks(context: Context, local: Store): GitHubTasks | undefined {
-  if (context.github !== undefined) {
-    ensure(listProjectTasks(local.index).length === 0, "project-local-task-migration-required");
-  }
-  return context.github;
-}
-
 function withTasks<T>(context: Context, action: (tasks: Store, local: Store) => T): Promise<T> {
   return withStore(
     context,
     (local) => {
-      const backend = githubTasks(context, local);
+      const backend = checkedTaskBackend(context.github, local);
       return backend === undefined
         ? action(local, local)
         : backend.read(context.clock, (tasks) => action(tasks, local));
@@ -188,7 +178,7 @@ async function mutate<T extends { readonly task: ProjectTask }>(
               .status === "clear",
             "project-role-held",
           );
-          const backend = githubTasks(context, store);
+          const backend = checkedTaskBackend(context.github, store);
           if (backend === undefined) {
             return action(store, actor);
           }

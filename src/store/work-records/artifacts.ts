@@ -3,7 +3,7 @@ import { posix } from "node:path";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { sha256 } from "../eventCodec.ts";
+import { REF, sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
 import { type Actor, ensure, ROLE } from "../types.ts";
 import { workText } from "./work.ts";
@@ -52,6 +52,7 @@ function artifactPath(value: unknown): string {
   ensure(
     typeof value === "string" &&
       posix.isAbsolute(value) &&
+      value !== "/" &&
       posix.resolve(value) === value &&
       Buffer.byteLength(value) <= 4095 &&
       !CONTROL.test(value),
@@ -72,8 +73,10 @@ function artifactSubject(value: unknown): ArtifactSubject {
   if (kind === "work") {
     const parts = ref.split(":");
     ensure(parts.length === 2 && parts.every((part) => ID.test(part)), "invalid-artifact-subject");
+  } else if (kind === "operation") {
+    ensure(REF.test(ref) && secretShape(ref) === null, "invalid-artifact-subject");
   } else {
-    ensure((kind === "task" || kind === "operation") && ID.test(ref), "invalid-artifact-subject");
+    ensure(kind === "task" && ID.test(ref), "invalid-artifact-subject");
   }
   return { kind, ref };
 }
