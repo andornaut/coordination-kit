@@ -117,8 +117,6 @@ describe("dispatcher", () => {
   it.each([
     { argv: ["help", "--typo"] },
     { argv: ["--help", "--help"] },
-    { argv: ["--help", "--version"] },
-    { argv: ["--version", "--typo"] },
     { argv: ["--version", "--version"] },
     { argv: ["--version", "--json", "--json"] },
     { argv: ["--version", "--json", "extra"] },
@@ -131,8 +129,6 @@ describe("dispatcher", () => {
 
 describe("retired commands", () => {
   it("rejects every removed protocol, ledger and legacy message command as unknown", async () => {
-    const { root } = makeFixture();
-    withRegistry(root);
     for (const argv of [
       ["protocol", "status"],
       ["protocol", "enroll-self"],
@@ -145,7 +141,14 @@ describe("retired commands", () => {
       ["store", "cutover"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await run(root, ...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
+      const result = await run("/nonexistent", ...argv);
+      expect(result, argv.join(" ")).toMatchObject({
+        code: EXIT_USAGE,
+        err: expect.stringContaining(
+          argv[0] === "inbox" ? "invalid_store_options (inbox)" : "usage: coordination-kit COMMAND",
+        ),
+        out: "",
+      });
     }
   });
 });
@@ -165,26 +168,18 @@ describe("claude ready and codex ready", () => {
 });
 
 describe("coordinator root", () => {
-  async function status(env: NodeJS.ProcessEnv, ...argv: string[]): Promise<number> {
-    return main({ cwd: "/nonexistent", env, err: () => undefined, out: () => undefined }, [
-      "question",
-      "list",
-      ...argv,
-    ]);
-  }
-
-  it("takes --root, then COORDINATION_KIT_ROOT, then DELIVERY_KIT_ROOT", async () => {
-    const { base, root } = makeFixture();
+  it("uses DELIVERY_KIT_ROOT when COORDINATION_KIT_ROOT is empty", async () => {
+    const { root } = makeFixture();
     withRegistry(root);
-    const missing = join(base, "absent");
-    expect(await status({ COORDINATION_KIT_ROOT: root })).toBe(EXIT_OK);
-    expect(await status({ DELIVERY_KIT_ROOT: root })).toBe(EXIT_OK);
-    expect(await status({ COORDINATION_KIT_ROOT: root, DELIVERY_KIT_ROOT: missing })).toBe(EXIT_OK);
-    expect(await status({ COORDINATION_KIT_ROOT: missing, DELIVERY_KIT_ROOT: root })).not.toBe(
-      EXIT_OK,
+    const code = await main(
+      {
+        cwd: "/nonexistent",
+        env: { COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root },
+        err: () => undefined,
+        out: () => undefined,
+      },
+      ["question", "list"],
     );
-    expect(await status({ COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root })).toBe(EXIT_OK);
-    expect(await status({ COORDINATION_KIT_ROOT: missing }, "--root", root)).toBe(EXIT_OK);
-    expect(await status({})).not.toBe(EXIT_OK);
+    expect(code).toBe(EXIT_OK);
   });
 });

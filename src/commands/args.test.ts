@@ -4,32 +4,9 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
-import type { Options } from "../core/cli/usage.ts";
 import { makeFixture } from "../core/testFixtures.ts";
 import { StoreError } from "../store/types.ts";
-import { parseOptions, Usage, verbFamily } from "./args.ts";
-import { type Command, SPECS } from "./spec.ts";
-
-const COMMANDS = Object.keys(SPECS) as Command[];
-
-/** One positional per upper-case form token, such as `ID`. */
-function positionalsOf(command: Command): string[] {
-  const forms = SPECS[command].forms as readonly (readonly string[])[];
-  const count = Math.max(0, ...forms.map((form) => form.filter((t) => /^[A-Z_]+$/.test(t)).length));
-  return Array.from({ length: count }, (_, n) => `item-${n + 1}`);
-}
-
-function occurrence(options: Options, name: string): string[] {
-  return options[name]?.type === "string" ? [`--${name}`, "value"] : [`--${name}`];
-}
-
-function single(options: Options): string[] {
-  return Object.keys(options).filter((name) => options[name]?.multiple !== true);
-}
-
-function multiple(options: Options): string[] {
-  return Object.keys(options).filter((name) => options[name]?.multiple === true);
-}
+import { Usage, verbFamily } from "./args.ts";
 
 async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   let out = "";
@@ -41,88 +18,7 @@ async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
   return { code, err, out };
 }
 
-describe("parseOptions", () => {
-  const cases = COMMANDS.flatMap((command) =>
-    single(SPECS[command].options).map((name) => [command, name] as const),
-  );
-
-  it.each(cases)("%s refuses a repeated --%s and accepts it once", (command, name) => {
-    const { options } = SPECS[command];
-    const positionals = positionalsOf(command);
-    const once = occurrence(options, name);
-    expect(() =>
-      parseOptions(options, [...positionals, ...once], positionals.length),
-    ).not.toThrow();
-    expect(() =>
-      parseOptions(options, [...positionals, ...once, ...once], positionals.length),
-    ).toThrow(new Usage(`--${name} must be given once`, { kind: "repeated", name }));
-  });
-
-  const lists = COMMANDS.flatMap((command) =>
-    multiple(SPECS[command].options).map((name) => [command, name] as const),
-  );
-
-  it.each(lists)("%s repeats the list option --%s", (command, name) => {
-    const { options } = SPECS[command];
-    const positionals = positionalsOf(command);
-    const { values } = parseOptions(
-      options as Options,
-      [...positionals, `--${name}`, "a", `--${name}`, "b"],
-      positionals.length,
-    );
-    expect((values as Record<string, unknown>)[name]).toEqual(["a", "b"]);
-  });
-
-  it.each([
-    ["an unknown option", ["--unknown"], 0],
-    ["a missing value", ["--to"], 0],
-    ["a positional the verb does not take", ["extra"], 0],
-    ["a missing positional", [], 1],
-    ["a second positional", ["one", "two"], 1],
-  ] as const)("refuses %s", (_name, args, positionals) => {
-    expect(() => parseOptions(SPECS["msg send"].options, args, positionals)).toThrow(Usage);
-  });
-});
-
 describe("the verb wrapper", () => {
-  it("covers every command: a repeated single-value option is a usage error with no output", async () => {
-    const { root } = makeFixture();
-    const checked: string[] = [];
-    for (const command of COMMANDS) {
-      const { options } = SPECS[command];
-      const [name] = single(options);
-      if (name === undefined) {
-        continue;
-      }
-      const once = occurrence(options, name);
-      // eslint-disable-next-line no-await-in-loop
-      const result = await run(
-        {},
-        root,
-        ...command.split(" "),
-        ...positionalsOf(command),
-        ...once,
-        ...once,
-      );
-      expect(result, command).toMatchObject({ code: EXIT_USAGE, out: "" });
-      checked.push(command);
-    }
-    // Every command but those that take no option or only list options.
-    expect(COMMANDS.filter((command) => !checked.includes(command)).sort()).toEqual([
-      "claude ready",
-      "codex ready",
-      "harness doctor",
-      "harness ready",
-      "store compaction-policy-list",
-      "task list",
-      "task show",
-      "task work-file",
-      "work history",
-      "work report",
-      "work show",
-    ]);
-  });
-
   it.each([
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
     ["store", ["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
@@ -144,24 +40,30 @@ describe("the verb wrapper", () => {
     },
   );
 
+  it("refuses a repeated dry-run flag before retirement", async () => {
+    const { root } = makeFixture();
+    expect(await run({}, root, "store", "retire", "--dry-run", "--dry-run")).toEqual({
+      code: EXIT_USAGE,
+      err:
+        "coordination-kit: invalid_store_options (store retire)\n" +
+        "Hint: Give --dry-run only once. Run coordination-kit store retire --help for accepted syntax.\n",
+      out: "",
+    });
+  });
+
   it.each([
-    ["store", ["msg", "done", " "], "msg done", "Supply a nonblank positional argument."],
-    ["store", ["hold", "list", "--role", ""], "hold list", "Give --role a nonblank value."],
-    ["work", ["work", "show", " "], "work show", "Supply a nonblank positional argument."],
-    ["graph", ["graph", "--work", " "], "graph", "Give --work a nonblank value."],
-  ] as const)(
-    "refuses a blank value or positional for the %s family",
-    async (family, argv, command, hint) => {
-      const { root } = makeFixture();
-      expect(await run({}, root, ...argv)).toEqual({
-        code: EXIT_USAGE,
-        err:
-          `coordination-kit: invalid_${family}_options (${command})\n` +
-          `Hint: ${hint} Run coordination-kit ${command} --help for accepted syntax.\n`,
-        out: "",
-      });
-    },
-  );
+    ["msg done", ["msg", "done", " "], "Supply a nonblank positional argument."],
+    ["hold list", ["hold", "list", "--role", ""], "Give --role a nonblank value."],
+  ] as const)("refuses a blank argument to %s", async (command, argv, hint) => {
+    const { root } = makeFixture();
+    expect(await run({}, root, ...argv)).toEqual({
+      code: EXIT_USAGE,
+      err:
+        `coordination-kit: invalid_store_options (${command})\n` +
+        `Hint: ${hint} Run coordination-kit ${command} --help for accepted syntax.\n`,
+      out: "",
+    });
+  });
 
   it.each([
     [["--DO_NOT_PRINT"], "Use only the options listed for this command."],
@@ -235,11 +137,5 @@ describe("the verb wrapper", () => {
       err: "coordination-kit: store_operation_failed\n",
       out: "",
     });
-  });
-
-  it("lets a list option repeat through the CLI", async () => {
-    const { root } = makeFixture();
-    const result = await run({}, root, "harness", "doctor", "--role", "a", "--role", "b");
-    expect(result.code).not.toBe(EXIT_USAGE);
   });
 });

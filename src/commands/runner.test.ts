@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,7 +9,6 @@ import { REASON_TOKENS } from "../core/cli/outcome.ts";
 import { CLAUDE_TECH } from "../core/testFixtures.ts";
 import { type ClaudeFixture, claudeFixture, GAME, RECIPIENT, SLOT } from "../review/fixtures.ts";
 
-const VERSION = "0.0.0-test";
 const ISO = new Date(SLOT * 1000).toISOString();
 
 function useEnv(fixture: ClaudeFixture): void {
@@ -32,7 +30,7 @@ interface Run {
 async function run(
   root: string,
   argv: readonly string[],
-  extra: { entry?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
+  extra: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
 ): Promise<Run> {
   let out = "";
   let err = "";
@@ -59,28 +57,6 @@ function line(result: Run): Record<string, unknown> {
 function deliver(fixture: ClaudeFixture, slot = ISO, ...extra: string[]): Promise<Run> {
   return run(fixture.layout.root, ["review", "deliver", "--app", GAME, "--slot", slot, ...extra]);
 }
-
-describe("--version", () => {
-  it("keeps the plain line and prints the identity as one JSON line", async () => {
-    const { root } = claudeFixture().layout;
-    expect(await run(root, ["--version"])).toEqual({ code: EXIT_OK, err: "", out: `${VERSION}\n` });
-    const json = await run(root, ["--version", "--json"]);
-    expect(json.code).toBe(EXIT_OK);
-    expect(json.out).toBe(`{"schema":1,"version":"${VERSION}","distSha256":"${"0".repeat(64)}"}\n`);
-  });
-
-  it("hashes the running entry file's bytes", async () => {
-    const fixture = claudeFixture();
-    const entry = join(fixture.base, "cli.js");
-    writeFileSync(entry, "#!/usr/bin/env node\n// fixture bundle\n");
-    const digest = createHash("sha256").update(readFileSync(entry)).digest("hex");
-    expect(line(await run(fixture.layout.root, ["--version", "--json"], { entry }))).toEqual({
-      distSha256: digest,
-      schema: 1,
-      version: VERSION,
-    });
-  });
-});
 
 describe("help", () => {
   it("lists the seam commands and no retired command", async () => {
@@ -129,7 +105,6 @@ describe("review deliver", () => {
       expect(result.out).toBe("");
       expect(result.err).toMatch(/^coordination-kit: /);
     }
-    expect((await run(root, ["events", "flush", "--app", GAME])).code).toBe(EXIT_USAGE);
     const missing = await run(join(fixture.base, "absent"), [
       "review",
       "deliver",

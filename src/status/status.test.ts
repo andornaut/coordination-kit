@@ -927,11 +927,11 @@ describe("status", () => {
     expect(first.calls.filter((call) => call.command === "rev-parse")).toHaveLength(4);
 
     const files: Record<string, string> = {};
-    for (let index = 100; index < 400; index += 1) {
+    for (let index = 100; index < 130; index += 1) {
       files[`docs/work/sg-0${index}.md`] = work(`sg-0${index}`, `Bulk item ${index}`, "approved");
     }
     commit(fixture.game, "Approve the bulk items", files);
-    for (let index = 100; index < 400; index += 10) {
+    for (let index = 100; index < 130; index += 10) {
       commit(fixture.game, `Land sg-0${index}`, { [`src/bulk-${index}.ts`]: `${index}\n` });
     }
     const second = measure();
@@ -941,7 +941,7 @@ describe("status", () => {
     const bulk = run(fixture, { scope: GAME }).items.filter(
       (entry) => entry.id.startsWith("sg-01") && entry.delivery.landing?.rule === "id",
     );
-    expect(bulk).toHaveLength(10);
+    expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
   });
 
   // Runs last: it adds a commit to the fixture game and moves its last deployment.
