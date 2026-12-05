@@ -400,7 +400,9 @@ async function planPolicy(current: Fixture, restore: string) {
     cohort: { count: number; sha256: string };
     evidence: Record<string, unknown>;
     excluded: { id: string; reason: string }[];
+    head: Fixture["head"];
     policy: Record<string, unknown>;
+    registryRevision: number;
     replay: unknown;
     selected: string[];
     window: number;
@@ -1348,6 +1350,95 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   }
   expect(body(LEGACY_COMPLETE_ID)).toBe(LEGACY_COMPLETE_BODY);
   expect(body(LEGACY_OVERLAP_ID)).toBe(LEGACY_COMPLETE_BODY);
+});
+
+it("previews the exact standing-policy selection without writes or reusable activation evidence", async () => {
+  const current = fixture(false, protectedHistory);
+  const { layout, receipt, run, target, writeEvidence } = current;
+  const { common, restore } = await policyRestore(current);
+  const before = storeState(target);
+  const registry = readFileSync(layout.registryFile);
+  const result = await run(["compaction-plan", ...POLICY, "--preview"], TECH);
+  expect(result.code, result.err).toBe(EXIT_OK);
+  expect(result.err).toBe("");
+  const preview: unknown = JSON.parse(result.out);
+  const plan = await planPolicy(current, restore);
+  expect(preview).toEqual({
+    excluded: plan.excluded,
+    head: plan.head,
+    kind: "closed-history-compaction-preview",
+    policy: plan.policy,
+    registryRevision: plan.registryRevision,
+    schema: 1,
+    selected: [ID, OUTSIDE_ID, LEGACY_ID],
+    selectedCount: 3,
+    window: plan.window,
+  });
+  expect(plan.selected).toEqual([ID, OUTSIDE_ID, LEGACY_ID]);
+  expect(storeState(target)).toEqual(before);
+  expect(readFileSync(layout.registryFile)).toEqual(registry);
+
+  writeEvidence(preview);
+  expect(await run(["compaction-prepare", ...POLICY, ...common])).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: closed-history-evidence-mismatch\n",
+    out: "",
+  });
+  expect(storeState(target)).toEqual(before);
+  expect(existsSync(receipt)).toBe(false);
+});
+
+it("reports an empty preview and refuses other modes or a changed registry", async () => {
+  const current = fixture(false, undefined, 0);
+  const { layout, run, target } = current;
+  const { common, restore } = await policyRestore(current, policyTerms("0"));
+  const args = ["compaction-plan", ...POLICY, "--preview"];
+  const before = storeState(target);
+  const empty = await run(args);
+  expect(empty.code, empty.err).toBe(EXIT_OK);
+  expect(JSON.parse(empty.out)).toMatchObject({
+    kind: "closed-history-compaction-preview",
+    selected: [],
+    selectedCount: 0,
+    window: 0,
+  });
+  expect((await run(["compaction-plan", "--help"])).out).toContain("--policy POLICY_ID --preview");
+  for (const invalid of [
+    ["compaction-plan", "--preview"],
+    [...args, "--restore", restore],
+    [...args, "--cohort", "/unreadable"],
+    [...args, "--apply"],
+    ["compaction-prepare", ...POLICY, "--preview", ...common],
+  ]) {
+    // eslint-disable-next-line no-await-in-loop
+    expect(await run(invalid)).toMatchObject({ code: EXIT_USAGE, out: "" });
+  }
+  expect(storeState(target)).toEqual(before);
+
+  const generation = await import("../../store/files/compaction/generation.ts");
+  const capture = generation.readFileCheckpointPreview;
+  const changing = vi
+    .spyOn(generation, "readFileCheckpointPreview")
+    .mockImplementationOnce((root) => {
+      const snapshot = capture(root);
+      return {
+        ...snapshot,
+        assertCurrent() {
+          snapshot.assertCurrent();
+          updateRegistry(TEST_CLOCK, layout, 1, () => {});
+        },
+      };
+    });
+  try {
+    expect(await run(args)).toEqual({
+      code: EXIT_INVALID,
+      err: "coordination-kit: compaction-registry-changed\n",
+      out: "",
+    });
+  } finally {
+    changing.mockRestore();
+  }
+  expect(storeState(target)).toEqual(before);
 });
 
 it("binds the exact zero-floor receipt, resumes its activation, and clears later closes in another run", async () => {

@@ -469,9 +469,9 @@ function retainLinkedMessages(originals: ReadonlyMap<string, Original>, all: rea
   }
 }
 
-/** Qualify closed message bodies from an independently restored source, without writing it. */
+/** Qualify closed message bodies from a verified checkpoint and tail without writing. */
 export function qualifyClosedHistory(
-  source: FileCheckpointSource,
+  source: Pick<FileCheckpointSource, "previous" | "tail">,
   scope: CompactionScope,
   anchor: CheckpointHead,
   approved?: ClosedHistoryCohortRule,

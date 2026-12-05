@@ -382,7 +382,12 @@ export const SPECS = {
     summary: "verify the event hash chain and recreate every projection from the events",
   },
   "store compaction-plan": {
-    forms: [[], ["closed-history", "cohort", "cohort-sha256", "restore"], ["policy", "restore"]],
+    forms: [
+      [],
+      ["closed-history", "cohort", "cohort-sha256", "restore"],
+      ["policy", "restore"],
+      ["policy", "preview"],
+    ],
     group: "store",
     options: STORE_COMPACTION_PLAN_OPTIONS,
     summary:

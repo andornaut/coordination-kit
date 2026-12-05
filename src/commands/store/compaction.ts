@@ -45,6 +45,7 @@ import {
   fileCheckpointQualifier,
   type FileCheckpointSource,
   prepareFileCheckpoint,
+  readFileCheckpointPreview,
   readFileCheckpointSource,
   selectFileCheckpoint,
   sourceHead,
@@ -419,12 +420,13 @@ type ClosedHistoryMode =
 
 /** The one-time cohort and approval, or a standing policy in their place; none for ordinary. */
 function closedHistoryMode(values: Values): ClosedHistoryMode | undefined {
-  const policy = text(values, "policy");
+  const preview = values.preview === true;
+  const policy = preview ? required(values, "policy") : text(values, "policy");
   const cohortOptions = ["closed-history", "cohort", "cohort-sha256"].some(
     (name) => values[name] !== undefined,
   );
   if (policy !== undefined) {
-    if (cohortOptions) {
+    if (cohortOptions || (preview && values.restore !== undefined)) {
       throw new Usage();
     }
     requirePolicyId(policy);
@@ -480,14 +482,14 @@ function policySummary({ binding, policy }: ReturnType<typeof policyRun>) {
   return { ...binding, approval, minAgeDays, scope, window };
 }
 
-function reviewedClosedHistory(
+function qualifyHistory(
   context: StoreServiceContext,
-  restoredSource: FileCheckpointSource,
+  source: Pick<FileCheckpointSource, "events" | "previous" | "tail">,
   registered: CompactionScope,
-  cutover: ReturnType<typeof files>["receipt"],
+  anchor: CheckpointHead,
   mode: ClosedHistoryMode,
 ) {
-  const { events } = restoredSource;
+  const { events } = source;
   const policy = mode.kind === "policy" ? policyRun(context, events, mode.id) : undefined;
   const auditedCohort =
     mode.kind === "cohort"
@@ -502,7 +504,58 @@ function reviewedClosedHistory(
     ...(legacyCompleteTokenMessageIds.size === 0 ? {} : { legacyCompleteTokenMessageIds }),
   };
   const approved = auditedCohort ?? policy!.cohort;
-  const plan = qualifyClosedHistory(restoredSource, scope, cutover.head, approved);
+  const plan = qualifyClosedHistory(source, scope, anchor, approved);
+  return { approved, plan, policy, scope };
+}
+
+function previewClosedHistory(
+  context: StoreServiceContext,
+  mode: Extract<ClosedHistoryMode, { kind: "policy" }>,
+) {
+  const registered = registeredScope(context);
+  const authority = files(context);
+  const { assertCurrent, source } = readFileCheckpointPreview(authority.path);
+  const { plan, policy } = qualifyHistory(
+    context,
+    source,
+    registered,
+    authority.receipt.head,
+    mode,
+  );
+  assertCurrent();
+  const current = files(context);
+  if (
+    current.path !== authority.path ||
+    canonicalJson(current.receipt) !== canonicalJson(authority.receipt)
+  ) {
+    throw new ReasonedStoreError("compaction-custody-changed", "authority");
+  }
+  if (registry(context).revision !== registered.registryRevision) {
+    throw new StoreError("compaction-registry-changed");
+  }
+  return {
+    ...plan,
+    kind: "closed-history-compaction-preview",
+    policy: policySummary(policy!),
+    schema: 1,
+    selectedCount: plan.selected.length,
+  };
+}
+
+function reviewedClosedHistory(
+  context: StoreServiceContext,
+  restoredSource: FileCheckpointSource,
+  registered: CompactionScope,
+  cutover: ReturnType<typeof files>["receipt"],
+  mode: ClosedHistoryMode,
+) {
+  const { approved, plan, policy, scope } = qualifyHistory(
+    context,
+    restoredSource,
+    registered,
+    cutover.head,
+    mode,
+  );
   const selectors = {
     head: plan.head,
     messageIds: new Set(plan.selected),
@@ -541,6 +594,9 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
   const mode = closedHistoryMode(values);
   if (mode === undefined) {
     throw new Usage();
+  }
+  if (values.preview === true && mode.kind === "policy") {
+    return previewClosedHistory(context, mode);
   }
   const { cutover, restoredSource } = restoreSource(context, values);
   const { cohort, plan, policy, proof, scope, selectors } = reviewedClosedHistory(

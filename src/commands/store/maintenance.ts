@@ -23,7 +23,10 @@ export const STORE_IMPORT_OPTIONS = {
 export const STORE_EXPORT_OPTIONS = { ...CALLER, since: { type: "string" } } as const;
 
 export const STORE_REBUILD_OPTIONS = CALLER;
-export const STORE_COMPACTION_PLAN_OPTIONS = CLOSED_HISTORY_PLAN_OPTIONS;
+export const STORE_COMPACTION_PLAN_OPTIONS = {
+  ...CLOSED_HISTORY_PLAN_OPTIONS,
+  preview: { type: "boolean" },
+} as const;
 
 export const STORE_RETIRE_OPTIONS = {
   ...CALLER,
@@ -66,7 +69,7 @@ export const storeCompactionPlanCommand: Handler = storeVerb(
   "store compaction-plan",
   STORE_COMPACTION_PLAN_OPTIONS,
   (context, values) => {
-    if (Object.keys(values).some((name) => Object.hasOwn(CLOSED_HISTORY_PLAN_OPTIONS, name))) {
+    if (Object.keys(values).length > 0) {
       return closedHistoryPlan(context, values);
     }
     const { revision, roles } = registry(context);
