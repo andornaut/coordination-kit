@@ -71,3 +71,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0102 | Expire closed message bodies after their last use              | [ck-0102.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0102.md) |
 | ck-0103 | Use recorded sender verification for handled body retention    | [ck-0103.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0103.md) |
 | ck-0104 | Preview standing message retention without a restore           | [ck-0104.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0104.md) |
+| ck-0105 | Qualify one attested legacy message duplicate                  | [ck-0105.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0105.md) |

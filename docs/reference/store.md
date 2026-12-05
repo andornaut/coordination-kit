@@ -281,6 +281,19 @@ questions, message links and all other eligibility checks. An entry with both le
 markers must qualify each one. The exception applies only to the approved one-time
 cohort. Ordinary and standing-policy compaction continue to protect these bodies.
 
+An exact one-original cohort can qualify a handled legacy duplicate that cannot
+match a delivery SHA. Set `disposition` to `handled`, use the import sequence
+for `originalSeq` and `closeSeq`, and supply `legacyHandledDuplicate` with
+`survivorId`, `survivorSeq` and `recipientReceiptId`. Both imports must be
+handled transport imports with the same self-recipient, body and evidence. The
+candidate must have no links or structured references. The earlier survivor
+must contain the full body and its original worker-target link. The receipt
+must be a native message from that recipient naming both IDs and linking the
+determination evidence. Restore and live qualification both check these
+conditions. The survivor and unrelated originals remain outside the selection.
+The receipt establishes recipient disposition. Activation still requires
+approval for the exact prepared activation receipt.
+
 For an approved legacy import that still has closed-request references, list the exact
 references in `closedRequestReferences`. Each entry names the `request` ID and the
 journal `seq` of its source reference or close reason. List entries in sequence order

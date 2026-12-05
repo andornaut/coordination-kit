@@ -5,6 +5,10 @@ import { verifiedSenderEvent } from "../../messages/decisions.ts";
 import { derivedId } from "../../messages/notices.ts";
 import { DELIVERY_KIT_ROLE } from "../../sessions/identity.ts";
 import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
+import {
+  type LegacyHandledDuplicate,
+  verifiedLegacyHandledDuplicate,
+} from "./legacyHandledDuplicate.ts";
 import { runnerNoticeVerifier } from "./runnerNotices.ts";
 
 /** The minimum per-source window: recent closed originals per recipient and routine events. */
@@ -26,6 +30,7 @@ export interface CompactionScope {
   readonly messageWindow?: number;
   /** Exact one-time cohort entries authorised to waive the legacy COMPLETE token heuristic. */
   readonly legacyCompleteTokenMessageIds?: ReadonlySet<string>;
+  readonly legacyHandledDuplicates?: ReadonlyMap<string, LegacyHandledDuplicate>;
   /** In-process qualification only. Each exact candidate has independently checked evidence. */
   readonly verifiedEvidence?: {
     readonly head: Head;
@@ -599,6 +604,7 @@ export function planFileCompaction(
       (original.kind === "msg.imported" || sender === original.actor.role);
     const aged =
       close !== undefined && !invalidClose && ownershipKnown && outside("messages", source);
+    const duplicate = scope.legacyHandledDuplicates?.get(id);
     let reason: Reason | null = null;
     if (!ownershipKnown) {
       reason = "ownership-unverified";
@@ -616,8 +622,10 @@ export function planFileCompaction(
       (hasLegacyCompleteToken(original) &&
         !(
           close === original &&
-          original.payload.state === "superseded" &&
-          scope.legacyCompleteTokenMessageIds?.has(id) === true
+          ((original.payload.state === "superseded" &&
+            scope.legacyCompleteTokenMessageIds?.has(id) === true) ||
+            (duplicate !== undefined &&
+              verifiedLegacyHandledDuplicate(events, original, duplicate)))
         ))
     ) {
       reason = "operational-body-reference";

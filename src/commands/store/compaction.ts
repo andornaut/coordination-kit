@@ -498,10 +498,18 @@ function qualifyHistory(
   const legacyCompleteTokenMessageIds = new Set(
     [...(auditedCohort ?? [])].flatMap(([id, entry]) => (entry.legacyCompleteToken ? [id] : [])),
   );
+  const legacyHandledDuplicates = new Map(
+    [...(auditedCohort ?? [])].flatMap(([id, entry]) =>
+      entry.legacyHandledDuplicate === undefined
+        ? []
+        : [[id, entry.legacyHandledDuplicate] as const],
+    ),
+  );
   const scope = {
     ...registered,
     ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
     ...(legacyCompleteTokenMessageIds.size === 0 ? {} : { legacyCompleteTokenMessageIds }),
+    ...(legacyHandledDuplicates.size === 0 ? {} : { legacyHandledDuplicates }),
   };
   const approved = auditedCohort ?? policy!.cohort;
   const plan = qualifyClosedHistory(source, scope, anchor, approved);
@@ -721,6 +729,7 @@ function operation(context: StoreServiceContext, values: Values) {
   }
   const policy = review?.policy;
   const legacyCompleteTokenMessageIds = review?.scope.legacyCompleteTokenMessageIds;
+  const legacyHandledDuplicates = review?.scope.legacyHandledDuplicates;
   // Evidence binds the restore head, the base head the user approves.
   const baseHead = sourceHead(restoredSource);
   if (!sameHead(initial.selectors.head, baseHead)) {
@@ -739,6 +748,7 @@ function operation(context: StoreServiceContext, values: Values) {
       verifiedEvidence: initial.selectors,
       ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
+      ...(legacyHandledDuplicates === undefined ? {} : { legacyHandledDuplicates }),
     };
   }
   const qualify =

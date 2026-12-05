@@ -492,6 +492,7 @@ export function qualifyClosedHistory(
   const all: Original[] = [];
   const {
     legacyCompleteTokenMessageIds,
+    legacyHandledDuplicates,
     messageWindow,
     registeredGames,
     registeredRoles,
@@ -505,6 +506,7 @@ export function qualifyClosedHistory(
       registryRevision,
       ...(messageWindow === undefined ? {} : { messageWindow }),
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
+      ...(legacyHandledDuplicates === undefined ? {} : { legacyHandledDuplicates }),
     },
     reduced,
     (event, planned, close, reasonBeforeReduction, verifiedGenerated) => {

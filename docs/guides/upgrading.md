@@ -1,5 +1,13 @@
 # Upgrading
 
+## Coordination Kit 10.7.1
+
+An approved one-time cohort can qualify a single handled legacy duplicate with
+a verified recipient receipt and an intact worker-targeted survivor. Use
+10.7.1 for planning, preparation and guarded activation of this cohort variant.
+Standing policies and previous cohort formats keep their existing behaviour.
+See [one-time closed-history compaction](../reference/store.md#one-time-closed-history-compaction).
+
 ## Coordination Kit 10.7
 
 Use `store compaction-plan --policy ID --preview` to check standing-policy

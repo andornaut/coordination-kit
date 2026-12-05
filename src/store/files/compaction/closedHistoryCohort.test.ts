@@ -76,6 +76,81 @@ function fixture(legacy?: StoredEvent["payload"]) {
 }
 
 describe("closed history cohort evidence", () => {
+  it("qualifies an attested handled duplicate while refusing a new structured reference", () => {
+    const { append, events, path, record, save } = fixture();
+    const survivorId = "00000000-0000-4000-8000-000000000003";
+    const duplicateId = "00000000-0000-4000-8000-000000000004";
+    const recipientReceiptId = "00000000-0000-4000-8000-000000000005";
+    const body = "Synthetic work is complete.";
+    const imported = {
+      body,
+      bodySha256: sha256(body),
+      evidence: ["release:synthetic"],
+      from: OWNER,
+      intent: "unblock",
+      legacy: { source: "transport", state: "handled" },
+      state: "handled",
+      to: OWNER,
+      unconfirmed: false,
+    };
+    append(
+      "msg.imported",
+      SENDER,
+      {
+        ...imported,
+        id: survivorId,
+        links: [{ kind: "worker-target", ref: WORKER }],
+      },
+      true,
+    );
+    append("msg.imported", SENDER, { ...imported, id: duplicateId, links: [] }, true);
+    const receiptBody = `Reviewed duplicate ${duplicateId} against ${survivorId}.`;
+    append(
+      "msg.sent",
+      OWNER,
+      {
+        body: receiptBody,
+        bodySha256: sha256(receiptBody),
+        from: OWNER,
+        id: recipientReceiptId,
+        links: [{ kind: "evidence", ref: "artifact:synthetic" }],
+        to: SENDER,
+      },
+      true,
+    );
+    const { hash, seq } = events.at(-1)!;
+    const legacyHandledDuplicate = { recipientReceiptId, survivorId, survivorSeq: 3 };
+    const original = {
+      bodySha256: imported.bodySha256,
+      closeSeq: 4,
+      disposition: "handled",
+      id: duplicateId,
+      legacyHandledDuplicate,
+      originalSeq: 4,
+      owner: OWNER,
+    };
+    const proposal = { ...record, head: { hash, seq }, originals: [original] };
+    const cohort = readClosedHistoryCohort(path, save(proposal));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[duplicateId, { legacyHandledDuplicate }]]),
+    );
+    const forged = {
+      ...original,
+      legacyHandledDuplicate: { ...legacyHandledDuplicate, recipientReceiptId: WORKER },
+    };
+    expect(() =>
+      verifyClosedHistoryCohort(
+        readClosedHistoryCohort(path, save({ ...proposal, originals: [forged] })),
+        events,
+        17,
+      ),
+    ).toThrow("closed-history-cohort-entry-mismatch");
+    append("review.brief", SENDER, { open: { [duplicateId]: true } });
+    expect(() => verifyClosedHistoryCohort(cohort, events, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+  });
+
   it("binds exact artifact bytes and original receipts across a compacted prefix and later tail", () => {
     const { append, events, path, record, save } = fixture();
     const sha = save();
