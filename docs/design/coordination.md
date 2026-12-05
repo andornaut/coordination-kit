@@ -77,3 +77,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0108 | Verify historical review open-list references for archival     | [ck-0108.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0108.md) |
 | ck-0109 | Verify terminal message declines for archival                  | [ck-0109.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0109.md) |
 | ck-0110 | Recognize durable question answers in message retention        | [ck-0110.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0110.md) |
+| ck-0111 | Verify exact completed-work citations for message archives     | [ck-0111.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0111.md) |

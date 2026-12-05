@@ -411,6 +411,19 @@ digest. It preserves the prompt and reply events and scopes the exception to
 their original-ID fields. Other decision fields and references retain their
 protections.
 
+For exact completed-work chains, set `archiveWorkChain: true` and `window: 0`
+in a legacy archive cohort. List only collected, handled native originals
+reachable from its proved citations. A root entry's `archiveWorkCitation`
+binds its exact `work.blocked.reason` or `work.evidence.ref` field. It records
+the citation, resolution, deployment, deployed evidence and owner finish
+sequences, plus the replacement reference and audited artifact digests.
+A merge acknowledgment also records its exact recipient close sequence.
+Review the replacement and deployment bytes before approving the cohort
+digest. The planner verifies the journal links, rechecks later work changes
+and preserves every additional reference. Approved lists of historical
+review positions receive the same exact-position and newer-review checks.
+This mode changes no checkpoint or event format.
+
 An archived body leaves its original ID, digest, links, and disposition in active
 replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
 An import-only record supplies no new evidence of a historical owner close.

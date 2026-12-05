@@ -21,6 +21,12 @@ import {
   historicalRequestReference,
 } from "./closedHistoryRequestReferences.ts";
 import {
+  handledNativeOriginal,
+  readWorkCitation,
+  verifiedWorkCitation,
+  type WorkCitationProof,
+} from "./closedHistoryWorkCitations.ts";
+import {
   type LegacyHandledDuplicate,
   verifiedLegacyHandledDuplicate,
 } from "./legacyHandledDuplicate.ts";
@@ -33,11 +39,14 @@ const INVALID = "closed-history-cohort-invalid";
 const PATH_INVALID = "closed-history-cohort-path-invalid";
 const BASELINE_MISMATCH = "closed-history-cohort-baseline-mismatch";
 const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
+const COHORT_KEYS = ["count", "head", "originals", "registryRevision", "schema", "state", "window"];
 
 export interface ClosedHistoryOriginalApproval {
   readonly legacyArchive?: true;
   readonly archiveDecline?: DeclineReference;
   readonly archiveReviewOpen?: readonly ReviewOpenReference[];
+  readonly archiveWorkCitation?: WorkCitationProof;
+  readonly archiveWorkChain?: true;
   readonly closedRequestReferences?: readonly ClosedRequestReference[];
   readonly legacyCompleteToken?: true;
   readonly legacyHandledDuplicate?: LegacyHandledDuplicate;
@@ -77,9 +86,10 @@ export interface ClosedHistoryCohort {
   readonly state: typeof STATE;
   readonly head: CheckpointHead;
   readonly registryRevision: number;
-  readonly window: typeof WINDOW;
+  readonly window: 0 | typeof WINDOW;
   readonly count: number;
   readonly legacyArchive?: true;
+  readonly archiveWorkChain?: true;
   readonly originals: readonly CohortOriginal[];
   readonly sha256: string;
 }
@@ -267,9 +277,13 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     isRecord(value) &&
       exactKeys(
         value,
-        value.legacyArchive === true
-          ? "count,head,legacyArchive,originals,registryRevision,schema,state,window"
-          : "count,head,originals,registryRevision,schema,state,window",
+        [
+          ...COHORT_KEYS,
+          ...(value.legacyArchive === true ? ["legacyArchive"] : []),
+          ...(value.archiveWorkChain === true ? ["archiveWorkChain"] : []),
+        ]
+          .sort()
+          .join(","),
       ) &&
       value.schema === 1 &&
       value.state === STATE &&
@@ -278,7 +292,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       integer(value.head.seq) &&
       digest(value.head.hash) &&
       integer(value.registryRevision) &&
-      value.window === WINDOW &&
+      value.window === (value.archiveWorkChain === true ? 0 : WINDOW) &&
       integer(value.count, 0) &&
       Array.isArray(value.originals) &&
       value.originals.length === value.count,
@@ -286,6 +300,8 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   );
   const head = { hash: value.head.hash, seq: value.head.seq };
   const legacyArchive = value.legacyArchive === true;
+  const archiveWorkChain = value.archiveWorkChain === true;
+  ensure(!archiveWorkChain || legacyArchive, INVALID);
   const originals: CohortOriginal[] = [];
   const ids = new Set<string>();
   const sequences = new Set<number>();
@@ -293,6 +309,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     ensure(isRecord(entry), INVALID);
     const decline = readDeclineReference(entry.archiveDecline);
     const reviewOpen = readReviewOpenReferences(entry.archiveReviewOpen, head.seq);
+    const workCitation = readWorkCitation(entry.archiveWorkCitation, head.seq);
     const archiveRoute = readArchiveWorkerRoute(entry.archiveWorkerRoute);
     const requests = entry.closedRequestReferences;
     const token = entry.legacyCompleteToken;
@@ -314,6 +331,12 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       INVALID,
     );
     ensure(reviewOpen === undefined || legacyArchive, INVALID);
+    ensure(
+      (workCitation === undefined || archiveWorkChain) &&
+        (!archiveWorkChain ||
+          (archiveRoute === undefined && decline === undefined && entry.disposition === "handled")),
+      INVALID,
+    );
     ensure(
       decline === undefined ||
         (legacyArchive &&
@@ -337,6 +360,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       ...(decline === undefined ? [] : ["archiveDecline"]),
       ...(reviewOpen === undefined ? [] : ["archiveReviewOpen"]),
       ...(archiveRoute === undefined ? [] : ["archiveWorkerRoute"]),
+      ...(workCitation === undefined ? [] : ["archiveWorkCitation"]),
       "bodySha256",
       "closeSeq",
       ...(requests === undefined ? [] : ["closedRequestReferences"]),
@@ -349,7 +373,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       "owner",
     ];
     ensure(
-      exactKeys(entry, keys.join(",")) &&
+      exactKeys(entry, keys.sort().join(",")) &&
         typeof entry.id === "string" &&
         REF.test(entry.id) &&
         typeof entry.owner === "string" &&
@@ -379,6 +403,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       ...(decline === undefined ? {} : { archiveDecline: decline }),
       ...(reviewOpen === undefined ? {} : { archiveReviewOpen: reviewOpen }),
       ...(archiveRoute === undefined ? {} : { archiveWorkerRoute: archiveRoute }),
+      ...(workCitation === undefined ? {} : { archiveWorkCitation: workCitation }),
       bodySha256: entry.bodySha256,
       closeSeq: entry.closeSeq,
       ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
@@ -391,7 +416,12 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       ...(target === undefined ? {} : { legacyWorkerTarget: target }),
     });
   }
+  ensure(
+    !archiveWorkChain || originals.some((entry) => entry.archiveWorkCitation !== undefined),
+    INVALID,
+  );
   return {
+    ...(archiveWorkChain ? { archiveWorkChain: true } : {}),
     count: value.count,
     head,
     ...(legacyArchive ? { legacyArchive: true } : {}),
@@ -400,7 +430,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     schema: 1,
     sha256: actualSha256,
     state: STATE,
-    window: WINDOW,
+    window: archiveWorkChain ? 0 : WINDOW,
   };
 }
 
@@ -645,7 +675,11 @@ export function verifyClosedHistoryCohort(
         (body === undefined || (typeof body === "string" && sha256(body) === entry.bodySha256)) &&
         (cohort.legacyArchive === true
           ? typeof body === "string" &&
-            archiveClosure(events, original, close, entry) &&
+            (cohort.archiveWorkChain === true
+              ? handledNativeOriginal(original, close) &&
+                (entry.archiveWorkCitation === undefined ||
+                  verifiedWorkCitation(events, original, close, entry.archiveWorkCitation))
+              : archiveClosure(events, original, close, entry)) &&
             (entry.archiveWorkerRoute === undefined ||
               verifiedArchiveWorkerRoute(events, original, entry, entry.archiveWorkerRoute)) &&
             (entry.archiveReviewOpen === undefined ||
@@ -687,6 +721,7 @@ export function verifyClosedHistoryCohort(
       ({
         archiveDecline,
         archiveReviewOpen,
+        archiveWorkCitation,
         archiveWorkerRoute,
         closedRequestReferences,
         id,
@@ -699,6 +734,8 @@ export function verifyClosedHistoryCohort(
           ...(cohort.legacyArchive === true ? { legacyArchive: true } : {}),
           ...(archiveDecline === undefined ? {} : { archiveDecline }),
           ...(archiveReviewOpen === undefined ? {} : { archiveReviewOpen }),
+          ...(archiveWorkCitation === undefined ? {} : { archiveWorkCitation }),
+          ...(cohort.archiveWorkChain === true ? { archiveWorkChain: true } : {}),
           ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
           ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
           ...(legacyHandledDuplicate === undefined ? {} : { legacyHandledDuplicate }),

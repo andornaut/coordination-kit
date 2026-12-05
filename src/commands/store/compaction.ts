@@ -519,6 +519,9 @@ function qualifyHistory(
   const scope = {
     ...registered,
     ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
+    ...(mode.kind === "cohort" && mode.cohort.archiveWorkChain === true
+      ? { messageWindow: 0 }
+      : {}),
     ...(legacyCompleteTokenMessageIds.size === 0 ? {} : { legacyCompleteTokenMessageIds }),
     ...(legacyHandledDuplicates.size === 0 ? {} : { legacyHandledDuplicates }),
     ...(legacyArchiveMessageIds === undefined ? {} : { legacyArchiveMessageIds }),
@@ -761,6 +764,7 @@ function operation(context: StoreServiceContext, values: Values) {
   const legacyCompleteTokenMessageIds = review?.scope.legacyCompleteTokenMessageIds;
   const legacyHandledDuplicates = review?.scope.legacyHandledDuplicates;
   const legacyArchiveMessageIds = review?.scope.legacyArchiveMessageIds;
+  const messageWindow = review?.scope.messageWindow;
   // Evidence binds the restore head, the base head the user approves.
   const baseHead = sourceHead(restoredSource);
   if (!sameHead(initial.selectors.head, baseHead)) {
@@ -777,7 +781,7 @@ function operation(context: StoreServiceContext, values: Values) {
       registeredRoles: new Set(Object.keys(roles)),
       registryRevision: revision,
       verifiedEvidence: initial.selectors,
-      ...(policy === undefined ? {} : { messageWindow: policy.policy.window }),
+      ...(messageWindow === undefined ? {} : { messageWindow }),
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
       ...(legacyHandledDuplicates === undefined ? {} : { legacyHandledDuplicates }),
       ...(legacyArchiveMessageIds === undefined ? {} : { legacyArchiveMessageIds }),

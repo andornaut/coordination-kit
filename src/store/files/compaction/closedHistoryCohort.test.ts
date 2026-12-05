@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 
 import { eventHash, sha256 } from "../../eventCodec.ts";
 import { GENESIS, type StoredEvent } from "../../types.ts";
+import { evidenceKey } from "../../work-records/work.ts";
+import { qualifyClosedHistory } from "./closedHistory.ts";
 import { readClosedHistoryCohort, verifyClosedHistoryCohort } from "./closedHistoryCohort.ts";
 
 const OWNER = "sample-app/tech";
@@ -82,6 +84,138 @@ function fixture(legacy?: StoredEvent["payload"]) {
 }
 
 describe("closed history cohort evidence", () => {
+  it("qualifies only an exact resolved work-block citation and keeps independent references", () => {
+    const { append, events, path, record, save } = fixture();
+    const work = { id: "sa-0001", repository: "sample-app" };
+    const body = "Checked application changes.";
+    const bodySha256 = sha256(body);
+    const receipt = "evidence:original-receipt";
+    append(
+      "msg.sent",
+      SENDER,
+      { body, bodySha256, from: SENDER, id: WORKER, intent: "queue", links: [], to: OWNER },
+      true,
+    );
+    append(
+      "inbox.read",
+      OWNER,
+      { delivered: [WORKER], role: OWNER },
+      true,
+      `inbox.read:${OWNER}:3`,
+    );
+    append(
+      "msg.closed",
+      OWNER,
+      { evidence: [receipt], id: WORKER, state: "handled", work: work.id },
+      true,
+    );
+    append(
+      "work.blocked",
+      OWNER,
+      { ...work, reason: `Waiting after message:${WORKER}` },
+      true,
+      "work.blocked:sample-app:sa-0001:1",
+    );
+    append("work.unblocked", OWNER, work, true, "work.unblocked:sample-app:sa-0001:6");
+    const sha = "a".repeat(40);
+    append(
+      "bus.event",
+      "delivery-kit",
+      {
+        game: work.repository,
+        id: GENESIS,
+        kind: "deploy",
+        sha,
+        status: "ok",
+        type: "deploy_success",
+      },
+      false,
+      `bus.event:${GENESIS}`,
+    );
+    const evidence = {
+      ref: work,
+      stage: "deployed",
+      sha,
+      evidenceRef: "evidence:deployment",
+    } as const;
+    append(
+      "work.evidence",
+      OWNER,
+      { ...work, stage: evidence.stage, ref: evidence.evidenceRef, sha },
+      true,
+      evidenceKey(evidence),
+    );
+    append(
+      "work.finished",
+      OWNER,
+      { ...work, owner: OWNER },
+      true,
+      "work.finished:sample-app:sa-0001",
+    );
+    const archiveWorkCitation = {
+      deploymentSha256: sha256("deployment receipt"),
+      deploySeq: 8,
+      deployedSeq: 9,
+      field: "work.blocked.reason",
+      finishSeq: 10,
+      replacementRef: receipt,
+      replacementSha256: sha256("original receipt"),
+      resolutionSeq: 7,
+      seq: 6,
+    };
+    const request = {
+      ...record,
+      archiveWorkChain: true,
+      head: { hash: events[9]!.hash, seq: 10 },
+      legacyArchive: true,
+      originals: [
+        {
+          archiveWorkCitation,
+          bodySha256,
+          closeSeq: 5,
+          disposition: "handled",
+          id: WORKER,
+          originalSeq: 3,
+          owner: OWNER,
+        },
+      ],
+      window: 0,
+    };
+    const cohort = readClosedHistoryCohort(path, save(request));
+    const plan = () =>
+      qualifyClosedHistory(
+        { previous: undefined, tail: { events, records: [] } },
+        {
+          legacyArchiveMessageIds: new Set([WORKER]),
+          messageWindow: 0,
+          registeredGames: new Set([work.repository]),
+          registeredRoles: new Set([OWNER, SENDER]),
+          registryRevision: 17,
+        },
+        events[0]!,
+        verifyClosedHistoryCohort(cohort, events, 17),
+      );
+    expect(plan().selected).toEqual([WORKER]);
+    const unrelated = {
+      ...request,
+      originals: [
+        {
+          ...request.originals[0]!,
+          archiveWorkCitation: { ...archiveWorkCitation, replacementRef: "evidence:unrelated" },
+        },
+      ],
+    };
+    expect(() =>
+      verifyClosedHistoryCohort(readClosedHistoryCohort(path, save(unrelated)), events, 17),
+    ).toThrow("closed-history-cohort-entry-mismatch");
+    append("recovery.reconciled", OWNER, { ref: `message:${WORKER}` }, true);
+    expect(plan().excluded).toEqual([
+      { id: WORKER, reason: "canonical-message-reference", seq: 3 },
+    ]);
+    append("work.started", OWNER, work, true);
+    expect(plan).toThrow("closed-history-cohort-entry-mismatch");
+  });
+
   it("binds the recipient-attested decline before the terminal close", () => {
     const { append, events, path, record, save } = fixture({
       from: SENDER,

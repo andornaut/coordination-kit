@@ -329,17 +329,28 @@ function referenceField(path: readonly string[] | undefined): RequestReferenceFi
 function historicalArchiveExceptions(
   approved: ClosedHistoryCohortRule | undefined,
   requestClosed: ReadonlySet<string>,
+  workChain: ReadonlySet<string>,
 ) {
   const declineIds = new Map<number, string>();
   const reviewPositions = new Map<number, Map<number, string>>();
+  const workFields = new Map<
+    number,
+    { id: string; field: "work.blocked.reason" | "work.evidence.ref" }
+  >();
   if (approved !== undefined && typeof approved !== "function") {
-    for (const [id, { archiveDecline, archiveReviewOpen, legacyArchive }] of approved) {
-      if (legacyArchive !== true || !requestClosed.has(id)) {
+    for (const [
+      id,
+      { archiveDecline, archiveReviewOpen, archiveWorkCitation, legacyArchive },
+    ] of approved) {
+      if (legacyArchive !== true || (!requestClosed.has(id) && !workChain.has(id))) {
         continue;
       }
-      if (archiveDecline !== undefined) {
+      if (archiveDecline !== undefined && requestClosed.has(id)) {
         declineIds.set(archiveDecline.promptSeq, id);
         declineIds.set(archiveDecline.replySeq, id);
+      }
+      if (archiveWorkCitation !== undefined && workChain.has(id)) {
+        workFields.set(archiveWorkCitation.seq, { field: archiveWorkCitation.field, id });
       }
       for (const { index, seq } of archiveReviewOpen ?? []) {
         const fields = reviewPositions.get(seq) ?? new Map<number, string>();
@@ -348,7 +359,7 @@ function historicalArchiveExceptions(
       }
     }
   }
-  return { declineIds, reviewPositions };
+  return { declineIds, reviewPositions, workFields };
 }
 
 /** Match complete tokens and common message-reference spellings, including in evidence text. */
@@ -358,13 +369,20 @@ function retainCanonicalReferences(
   legacyCompleteTokenMessageIds: ReadonlySet<string> | undefined,
   { exceptedOriginals, fieldsBySequence }: ReturnType<typeof requestReferenceExceptions>,
   approved: ClosedHistoryCohortRule | undefined,
+  workChain: ReadonlySet<string>,
 ): void {
-  const { declineIds, reviewPositions } = historicalArchiveExceptions(approved, exceptedOriginals);
+  const { declineIds, reviewPositions, workFields } = historicalArchiveExceptions(
+    approved,
+    exceptedOriginals,
+    workChain,
+  );
   for (const { kind, payload, seq } of events) {
     const operational = OPERATIONAL_EVENT.test(kind) || kind === "msg.decision";
     // Delivery records can name the legacy message reused as the canonical COMPLETE.
     const legacyDeliveryReference =
-      (legacyCompleteTokenMessageIds !== undefined || exceptedOriginals.size > 0) &&
+      (legacyCompleteTokenMessageIds !== undefined ||
+        exceptedOriginals.size > 0 ||
+        workChain.size > 0) &&
       /^(?:bus|review)\./.test(kind);
     const completeId = kind === "bus.complete" ? text(payload.messageId) : null;
     const complete = completeId === null ? undefined : originals.get(completeId);
@@ -378,7 +396,8 @@ function retainCanonicalReferences(
         !operational &&
         id !== expiredComplete &&
         legacyCompleteTokenMessageIds?.has(id) !== true &&
-        !exceptedOriginals.has(id)
+        !exceptedOriginals.has(id) &&
+        !workChain.has(id)
       ) {
         return;
       }
@@ -391,8 +410,12 @@ function retainCanonicalReferences(
     const requestFields = fieldsBySequence.get(seq);
     const declineId = kind === "msg.decision" ? declineIds.get(seq) : undefined;
     const openExceptions = kind === "review.brief" ? reviewPositions.get(seq) : undefined;
+    const workField = workFields.get(seq);
     const fields: { value: Json; path?: readonly string[] }[] = [
-      requestFields === undefined && openExceptions === undefined && declineId === undefined
+      requestFields === undefined &&
+      openExceptions === undefined &&
+      declineId === undefined &&
+      workField === undefined
         ? { value: payload }
         : { path: [], value: payload },
     ];
@@ -402,7 +425,9 @@ function retainCanonicalReferences(
         const requestField = referenceField(path);
         const excepted = requestField === undefined ? undefined : requestFields?.get(requestField);
         for (const id of messageReferenceTokens(value)) {
-          if (excepted?.has(id) !== true) {
+          const exactWorkField =
+            workField?.id === id && path?.length === 1 && `${kind}.${path[0]}` === workField.field;
+          if (excepted?.has(id) !== true && !exactWorkField) {
             retain(id);
           }
         }
@@ -441,6 +466,37 @@ function retainCanonicalReferences(
       }
     }
   }
+}
+
+/** Only explicitly approved originals reachable within a verified work-citation cohort. */
+function verifiedWorkChain(
+  approved: ClosedHistoryCohortRule | undefined,
+  originals: ReadonlyMap<string, Original>,
+): ReadonlySet<string> {
+  const ids = new Set<string>();
+  if (approved === undefined || typeof approved === "function") {
+    return ids;
+  }
+  const pending = [...approved].flatMap(([id, entry]) =>
+    entry.archiveWorkCitation === undefined ? [] : [id],
+  );
+  for (const id of pending) {
+    const original = originals.get(id);
+    if (ids.has(id) || original === undefined || approved.get(id)?.archiveWorkChain !== true) {
+      continue;
+    }
+    ids.add(id);
+    for (const link of original.links) {
+      if (
+        isRecord(link) &&
+        typeof link.ref === "string" &&
+        historyMessageLink(link.kind, link.ref, false)
+      ) {
+        pending.push(link.ref);
+      }
+    }
+  }
+  return ids;
 }
 
 /** Check every link and report an open work or question reference before an unknown one. */
@@ -623,7 +679,15 @@ export function qualifyClosedHistory(
     approved,
     legacyArchiveMessageIds,
   );
-  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions, approved);
+  const workChain = verifiedWorkChain(approved, originals);
+  retainCanonicalReferences(
+    events,
+    originals,
+    legacyCompleteTokenMessageIds,
+    exceptions,
+    approved,
+    workChain,
+  );
   for (const original of all) {
     if (original.expired) {
       // A verified reduction lacks its original body. Judge the independent protection from
@@ -636,6 +700,14 @@ export function qualifyClosedHistory(
       original.reason =
         messageReductionRefusal(original.event, anchor.seq || first.seq) ??
         linkRefusal(original, originals, states);
+    }
+    if (
+      original.id !== null &&
+      typeof approved !== "function" &&
+      approved?.get(original.id)?.archiveWorkChain === true &&
+      !workChain.has(original.id)
+    ) {
+      original.reason ??= "work-citation-chain-unverified";
     }
     original.retentionRoot ||= original.reason !== null;
     if (!original.member && original.reason === null) {
