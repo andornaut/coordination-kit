@@ -232,6 +232,10 @@ so a link to an immutable or external object never leaves the body as its only c
 - Any other kind, or a malformed link, refuses it as `unknown-operational-reference`. An open
   `work` or `question` reference takes precedence in the reported reason.
 
+An expired body alone creates no retention obligation for linked bodies. Independent
+protections still follow links through expired messages. The planner reports the expired
+original as `already-compacted` and preserves its ID, metadata, links and checkpoint proof.
+
 The cohort file is schema 1 with state `requested-cohort-not-activation-evidence`. It records the
 audit's `head`, `registryRevision`, `window`, `count` and `originals`. Each original records
 `id`, `owner`, `originalSeq`, `closeSeq`, `disposition` and `bodySha256`. The audit head must
