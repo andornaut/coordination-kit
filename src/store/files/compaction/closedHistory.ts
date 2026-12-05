@@ -13,6 +13,7 @@ import {
   type ClosedHistoryOriginalApproval,
   importedWorkerTarget,
 } from "./closedHistoryCohort.ts";
+import { questionHistory } from "./closedHistoryQuestions.ts";
 import {
   authenticatedRequestClosures,
   historicalRequestReference,
@@ -202,7 +203,6 @@ function terminalHandoffs(events: readonly StoredEvent[]): ReadonlySet<string> {
 
 function operationalStates(events: readonly StoredEvent[], proveHandoffs: boolean) {
   const works = new Map<string, Map<string, ScopeState>>();
-  const questions = new Map<string, { owner: string; state: ScopeState }>();
   for (const { actor, kind, payload } of events) {
     const id = text(payload.id);
     if (id === null) {
@@ -229,35 +229,9 @@ function operationalStates(events: readonly StoredEvent[], proveHandoffs: boolea
         entries.set(repository, "unknown");
       }
     }
-    if (kind === "question.opened") {
-      const owner = text(payload.role);
-      if (owner !== null) {
-        questions.set(id, {
-          owner,
-          state:
-            !questions.has(id) && actor.role === owner && actor.nativeId !== null
-              ? "open"
-              : "unknown",
-        });
-      }
-    } else if (kind === "question.answered" || kind === "question.cancelled") {
-      const opening = questions.get(id);
-      if (opening !== undefined) {
-        questions.set(id, {
-          ...opening,
-          state:
-            opening.state === "open" &&
-            actor.role === opening.owner &&
-            actor.nativeId !== null &&
-            (kind !== "question.answered" || payload.role === opening.owner)
-              ? "closed"
-              : "unknown",
-        });
-      }
-    }
   }
   return {
-    question: (id: string): ScopeState => questions.get(id)?.state ?? "unknown",
+    question: questionHistory(events),
     terminalHandoffs: proveHandoffs ? terminalHandoffs(events) : new Set<string>(),
     work: (ref: string): ScopeState => {
       const [value, id, ...rest] = ref.split(":");

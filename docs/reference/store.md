@@ -236,6 +236,9 @@ so a link to an immutable or external object never leaves the body as its only c
   `unblock-recipient` links are inert.
 - A `work` or `question` link refuses the candidate unless its item is verifiably closed. A
   `handoff` link always refuses it.
+- An authenticated answer record closes its question even if writing the decision to Markdown
+  failed. A writeback result cannot prove a question was answered. Conflicting or unverified
+  question transitions keep linked bodies protected.
 - Any other kind, or a malformed link, refuses it as `unknown-operational-reference`. An open
   `work` or `question` reference takes precedence in the reported reason.
 

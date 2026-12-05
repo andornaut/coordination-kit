@@ -574,9 +574,24 @@ describe("one-time closed message history", () => {
       owner: SENDER.role,
       repository: "sample-kit",
     });
-    append("question.opened", SENDER, { id: "q-known", role: SENDER.role });
-    append("question.answered", SENDER, { id: "q-known", role: SENDER.role });
-    append("question.opened", SENDER, { id: "q-pending", role: SENDER.role });
+    append(
+      "question.opened",
+      SENDER,
+      { id: "q-known", role: SENDER.role },
+      "question.opened:q-known",
+    );
+    append(
+      "question.answered",
+      SENDER,
+      { id: "q-known", role: SENDER.role },
+      "question.answered:q-known",
+    );
+    append(
+      "question.opened",
+      SENDER,
+      { id: "q-pending", role: SENDER.role },
+      "question.opened:q-pending",
+    );
     append("recovery.reconciled", SENDER, {
       receipts: ["Reviewed (message:journal:canonical-notice)."],
     });
@@ -592,6 +607,100 @@ describe("one-time closed message history", () => {
       { id: "pending-question", reason: "open-question-reference", seq: pending.seq },
       { id: "close-work", reason: "open-work-reference", seq: closeWork.seq },
       { id: "close-replacement", reason: "protected-message-reference", seq: replacement.seq },
+    ]);
+  });
+
+  it("qualifies recorded answers independently of writeback and guards ambiguous question links", () => {
+    const { append, closed, source, window } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const owner = SENDER.role;
+    const replacementBinding = { ...SENDER, nativeId: RECIPIENT.nativeId };
+    const answer = { by: "user", supersedes: null, text: "Use the verified result", work: null };
+    const linked = { ...answer, work: "sk-0001" };
+    for (const scenario of [
+      "failed-writeback",
+      "assigned-then-numbered",
+      "numbered-directly",
+      "backfilled",
+      "projection-only",
+      "wrong-owner",
+      "wrong-binding",
+      "worker-answer",
+      "malformed-key",
+      "duplicate",
+      "crossed-work",
+      "cancelled-after-answer",
+      "numbering-conflict",
+    ]) {
+      const id = `q-${scenario}`;
+      const question = (
+        kind: string,
+        fields: JsonObject,
+        actor: StoredEvent["actor"] = SENDER,
+        key = `question.${kind}:${id}`,
+      ) => append(`question.${kind}`, actor, { id, ...fields }, key);
+      question("opened", { role: owner, work: scenario === "crossed-work" ? "sk-0002" : null });
+      closed(scenario, [{ kind: "question", ref: id }]);
+      if (scenario === "backfilled") {
+        question("answered", { ...linked, n: 1, role: owner });
+      }
+      if (scenario !== "projection-only") {
+        const actor =
+          scenario === "wrong-owner"
+            ? RECIPIENT
+            : scenario === "wrong-binding"
+              ? { ...SENDER, nativeId: "unbound" }
+              : scenario === "worker-answer"
+                ? { ...SENDER, worker: "helper" }
+                : replacementBinding;
+        question(
+          "answer-recorded",
+          scenario === "backfilled" || scenario === "crossed-work" ? linked : answer,
+          actor,
+          scenario === "malformed-key" ? "unrelated-key" : undefined,
+        );
+      }
+      if (scenario === "duplicate") {
+        question("opened", { role: owner }, SENDER, "question.opened:duplicate-second");
+      }
+      if (scenario === "cancelled-after-answer") {
+        question("cancelled", { reason: "Correction" });
+      }
+      if (scenario === "assigned-then-numbered") {
+        question("answer-work", { work: linked.work });
+      }
+      if (
+        ["assigned-then-numbered", "numbered-directly", "numbering-conflict"].includes(scenario)
+      ) {
+        question("answered", {
+          ...linked,
+          n: 1,
+          role: owner,
+          text: scenario === "numbering-conflict" ? "Conflicting answer" : linked.text,
+        });
+      }
+      question("projection", { status: "failed" });
+    }
+    window();
+    const result = qualifyClosedHistory(source(), SCOPE, anchor);
+    expect(result.selected).toEqual([
+      "failed-writeback",
+      "assigned-then-numbered",
+      "numbered-directly",
+      "backfilled",
+    ]);
+    expect(result.excluded.slice(0, 9).map(({ id, reason }) => [id, reason])).toEqual([
+      ["projection-only", "open-question-reference"],
+      ...[
+        "wrong-owner",
+        "wrong-binding",
+        "worker-answer",
+        "malformed-key",
+        "duplicate",
+        "crossed-work",
+        "cancelled-after-answer",
+        "numbering-conflict",
+      ].map((id) => [id, "unknown-operational-reference"]),
     ]);
   });
 
@@ -654,7 +763,12 @@ describe("one-time closed message history", () => {
       owner: SENDER.role,
       repository: "sample-kit",
     });
-    append("question.opened", SENDER, { id: "q-pending", role: SENDER.role });
+    append(
+      "question.opened",
+      SENDER,
+      { id: "q-pending", role: SENDER.role },
+      "question.opened:q-pending",
+    );
     append("recovery.reconciled", SENDER, { receipts: ["protected-root"] });
     window();
     const result = qualifyClosedHistory(source(), SCOPE, anchor);
