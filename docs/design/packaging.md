@@ -36,3 +36,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0079 | Document how agents start Coordination Kit sessions              | [ck-0079.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0079.md) |
 | ck-0080 | Standardize documentation navigation across adopting projects    | [ck-0080.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0080.md) |
 | ck-0082 | Organize documentation into guides and reference                 | [ck-0082.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0082.md) |
+| ck-0099 | Audit the Coordination Kit 10.5 documentation                    | [ck-0099.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0099.md) |
