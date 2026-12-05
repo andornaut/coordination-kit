@@ -1,5 +1,12 @@
 # Upgrading
 
+## Coordination Kit 10.6.1
+
+Zero-floor compaction uses the store's sender verification for verified native
+messages with worker labels and older Delivery Kit sends. Collection, recipient
+closure and independent evidence still control eligibility. Replan with this
+version before using the new selections. Existing policy revisions remain valid.
+
 ## Coordination Kit 10.6
 
 A standing closed-history policy can use `--window 0 --min-age-days 0` to expire
