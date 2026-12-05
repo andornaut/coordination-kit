@@ -220,9 +220,18 @@ function nativeExceptions(
     unknown: 0,
     visibilityUnknown: 0,
   };
-  const workers = { failed: 0, ok: 0, partial: 0, unknown: 0 };
+  const decisionMarkers = { clear: 0, pending: 0, unknown: 0 };
+  const workers = {
+    failed: 0,
+    newlyReportedFailures: 0,
+    ok: 0,
+    partial: 0,
+    previouslyVerified: 0,
+    unknown: 0,
+  };
   const nonActionable = new Set(["recipient_held", "native_harness_unsupported"]);
   for (const question of native.questions) {
+    decisionMarkers[question.decisionRecord] += 1;
     questions[question.status] += 1;
     questions.surveyed += Number(!UNSURVEYED.has(question.visibilityReason));
     questions.visibilityUnknown += Number(question.visibility === "unknown");
@@ -252,10 +261,12 @@ function nativeExceptions(
     workers[worker.status] += 1;
     workers.partial += Number(worker.coverage === "partial");
     workers.failed += worker.failures.length;
+    workers.previouslyVerified += worker.previouslyVerified?.length ?? 0;
     for (const [child, turn, code] of worker.failures) {
       const key = [worker.role, child, turn, code].join(" ");
       if (!reported.has(key)) {
         reported.add(key);
+        workers.newlyReportedFailures += 1;
         exceptions.push({
           detail: `child ${child} turn ${turn} failed (${code}); the parent decides reassignment`,
           kind: "worker-failed",
@@ -290,7 +301,13 @@ function nativeExceptions(
     });
   }
   return {
-    counts: { channels, claudeRoles: native.claudeRoles.length, questions, workers },
+    counts: {
+      channels,
+      claudeRoles: native.claudeRoles.length,
+      decisionMarkers,
+      questions,
+      workers,
+    },
     exceptions,
     reported: [...reported].sort(),
   };
@@ -533,6 +550,7 @@ function survey(
       byRole: byRole as unknown as Json,
       completes,
       decisions: {
+        recordedAnswers: decisions.answers?.length ?? 0,
         pending: decisions.pending.length,
         recorded: decisions.recorded.reduce((sum, decision) => sum + decision.count, 0),
       },
@@ -643,8 +661,16 @@ export function composeBrief(
   const counts = record.counts as Record<string, Json>;
   const native = counts.native as {
     claudeRoles: number;
+    decisionMarkers?: { clear: number; pending: number; unknown: number };
     questions: Record<string, number>;
-    workers: { failed: number; ok: number; partial?: number; unknown: number };
+    workers: {
+      failed: number;
+      newlyReportedFailures?: number;
+      ok: number;
+      partial?: number;
+      previouslyVerified?: number;
+      unknown: number;
+    };
   };
   const states = counts.states as Record<string, number>;
   const wakes = counts.wakes as Record<string, number>;
@@ -657,6 +683,7 @@ export function composeBrief(
       : "";
   const unavailableCapability = native.questions.unavailableCapability ?? 0;
   const visibilityRoles = unavailableCapability === 1 ? "role" : "roles";
+  const newlyReportedFailures = native.workers.newlyReportedFailures;
   const newlyStalled = record.exceptions.filter(
     (item) => item.newlyStalled === true && item.reviewGenerated !== true,
   ).length;
@@ -679,6 +706,11 @@ export function composeBrief(
     `Runner since the previous brief: ${String(counts.runnerEvents)} events, ` +
       `${String(counts.completes)} COMPLETE`,
     `Store decisions: ${decisions.recorded} recorded, ${decisions.pending} pending questions`,
+    ...(Number(decisions.recordedAnswers) > 0
+      ? [
+          `Durable answers: ${decisions.recordedAnswers} owners with a recorded answer; see review detail.`,
+        ]
+      : []),
     ...(Number(counts.policyHolds) > 0
       ? [`Active user policy holds: ${String(counts.policyHolds)}`]
       : []),
@@ -691,6 +723,12 @@ export function composeBrief(
                 `Exact native prompt inspection unavailable for ${unavailableCapability} ${visibilityRoles}.`,
               ]
             : []),
+          ...(native.decisionMarkers === undefined
+            ? []
+            : [
+                `Local decision markers: ${native.decisionMarkers.clear} clear, ` +
+                  `${native.decisionMarkers.pending} pending, ${native.decisionMarkers.unknown} unknown.`,
+              ]),
         ]
       : []),
     ...(Number(counts.readyHandoffs) > 0
@@ -698,7 +736,13 @@ export function composeBrief(
       : []),
     `Worker parents: ${native.workers.ok} complete, ${partialWorkers} partial, ` +
       `${native.workers.unknown - partialWorkers} unknown, ` +
-      `${native.workers.failed} failed children`,
+      `${native.workers.failed} failed children` +
+      (newlyReportedFailures === undefined ? "" : ` (${newlyReportedFailures} newly reported)`),
+    ...(Number(native.workers.previouslyVerified) > 0
+      ? [
+          `Earlier verified worker observations: ${native.workers.previouslyVerified}; see review detail.`,
+        ]
+      : []),
     ...(newlyStalled > 0 || newlyOverdue > 0
       ? [
           `New review exceptions: ${newlyStalled} newly stalled, ${newlyOverdue} newly overdue retained`,

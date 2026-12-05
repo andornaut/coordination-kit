@@ -152,7 +152,13 @@ export async function collectAll(
     MAX_COLLECTION_CALLS - questionsBudget.callsUsed,
   );
   const workers = hasParents
-    ? await workerHealth(clock, workerBudget, request.parents, request.workerCursors)
+    ? await workerHealth(
+        clock,
+        workerBudget,
+        request.parents,
+        request.workerCursors,
+        request.workerProgress,
+      )
     : {};
   return {
     collection_budget: {

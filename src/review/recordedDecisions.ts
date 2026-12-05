@@ -11,6 +11,13 @@ export interface RecordedDecisions {
     readonly title?: string;
     readonly options?: readonly QuestionOption[] | null;
   }[];
+  /** Latest durable answer per owner. Absent in older reviews. */
+  readonly answers?: readonly {
+    readonly id: string;
+    readonly role: string;
+    readonly at: string;
+    readonly work: string | null;
+  }[];
   readonly recorded: readonly {
     readonly role: string;
     readonly count: number;
@@ -32,6 +39,24 @@ export function recordedDecisions(store: Store): RecordedDecisions {
       work,
     }))
     .sort((left, right) => left.role.localeCompare(right.role));
+  const answers = new Map<string, NonNullable<RecordedDecisions["answers"]>[number]>();
+  const byAnswerSequence = [...store.index.rows("question_answers")].sort(
+    (left, right) => Number(left.seq) - Number(right.seq),
+  );
+  for (const { at, id, work } of byAnswerSequence) {
+    if (typeof id !== "string" || typeof at !== "string") {
+      continue;
+    }
+    const question = store.index.get("questions", [id]);
+    if (question?.state === "answered" && typeof question.role === "string") {
+      answers.set(question.role, {
+        at,
+        id,
+        role: question.role,
+        work: typeof work === "string" ? work : null,
+      });
+    }
+  }
   const byRole = new Map<
     string,
     { count: number; seq: number; latest: RecordedDecisions["recorded"][number]["latest"] }
@@ -51,6 +76,11 @@ export function recordedDecisions(store: Store): RecordedDecisions {
     });
   }
   return {
+    ...(answers.size === 0
+      ? {}
+      : {
+          answers: [...answers.values()].sort((left, right) => left.role.localeCompare(right.role)),
+        }),
     pending,
     recorded: [...byRole.keys()].sort().map((role) => {
       const { count, latest } = byRole.get(role)!;

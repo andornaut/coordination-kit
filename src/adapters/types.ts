@@ -1,3 +1,5 @@
+import type { WorkerProgress } from "./codex/collectors/childHealth.ts";
+
 // Safe delivery diagnostics are finite metadata, never native messages or context.
 const DIAGNOSTIC_METHODS = [
   "initialize",
@@ -106,6 +108,8 @@ export interface CollectRequest {
   readonly slot: number | null;
   /** Resume ordering after this child ID, keyed by the same current native parent. */
   readonly workerCursors?: Readonly<Record<string, string>>;
+  /** Exact same-parent continuation and previously verified observations. */
+  readonly workerProgress?: Readonly<Record<string, WorkerProgress>>;
 }
 
 /** Snapshot capabilities, keyed by the snapshot record field names. */

@@ -125,7 +125,10 @@ connection (`CODEX_CONTROL_SOCKET`, else the managed socket) and a 256-call budg
 When there are worker parents, the question phase leaves at least 96 calls and eight seconds
 of the collection budget for worker evidence. A question timeout ends the question phase.
 Worker inventory gives every active and archived stream a chance at its first page before
-reading continuations. Inventory keeps the last quarter of the worker phase for newest-turn
+reading continuations when that stream needs a fresh scan. Active streams are read each slot.
+Archived inventory can resume a bounded same-parent cursor or reuse a recent census, freeing
+calls for children with new, changed or unverified turns. Inventory keeps the last quarter
+of the worker phase for newest-turn
 reads and uses at most half the worker calls when that leaves room for the first pages. Each
 worker RPC has up to 200 ms within the existing stage and phase limits. An individual timeout
 leaves other worker reads eligible while the shared budget permits.
@@ -139,9 +142,13 @@ unreadable roles retain an explicit coverage reason. The read-only
 review host bus for shared roles.
 
 The review records store decisions and pending store questions separately from local decision
-markers, native history and current prompt visibility. The native collector can verify an exact
-historical question or answer reference. Current prompt visibility remains unknown without an
-exact live capability. The brief counts the shared visibility limitation once; the exact
+markers, native history and current prompt visibility. `decisions.answers` contains the latest
+durable answer reference per owner, including answers waiting for a work item. It includes no
+answer text. The native collector can verify an exact owner-attested question and reply that
+both survived in the newest retained history after compaction. That evidence leaves overall
+history partial. The Codex API delivers blocking question requests to their owning client.
+Read-only methods provide history and coarse thread state, so current prompt visibility
+remains unknown. The brief counts the shared visibility limitation once. The exact
 per-role reasons and history remain in `review show`. In new `review show` records, `native.questions[].decisionMarker`
 reports the local marker's structural state. Invalid markers include a reason and, for incomplete
 resolution references, the invalid required field names. The diagnostic contains no marker
@@ -238,15 +245,20 @@ registry revision. `native.workers[].coverage` is `complete` for a complete boun
 the survey is incomplete and has no verified child reads. Treat unread portions of the inventory
 as unknown. The existing `status: "unknown"` and `counts.native.workers.unknown` include
 all incomplete surveys. `counts.native.workers.partial` counts the verified partial subset.
-Earlier briefs may lack these coverage fields.
+Earlier briefs may lack these coverage fields. The brief reports newly observed failures as
+actionable once. Later observations of the same failed turn remain in the current count and
+structured detail.
 
 The worker survey orders currently inventoried children after the preceding brief's
 `native.workers[].cursor` for the same role and exact native parent, wrapping at the end
 before applying the 100-child limit. The optional cursor records the last attempted
 newest-turn read. A slot with no attempts preserves its same-parent position. An older brief
 can seed the position from its last verified child when the lineage is exact and sorted.
-The cursor orders the current inventory only. The review never queries an absent ID
-or treats an earlier observation as evidence for this slot.
+The cursor orders that parent's inventory only. Same-parent `progress` carries the bounded
+archive census and recent observations over the existing review slots. Archived-only candidates
+need a fresh native lineage check before reading a turn. `previouslyVerified` lists earlier
+child observations separately from this slot's `lineage`, failures and gaps. The review never
+treats an earlier observation as evidence for this slot.
 
 `native.channels` lists each active Claude role's channel `status`
 (`current`, `stale`, `missing` or `unreadable`), its `binding`, the recorded `conversation`,

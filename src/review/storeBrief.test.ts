@@ -423,6 +423,11 @@ describe("stored review brief", () => {
     const later = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: LATER });
     expect(later.counts.wakes).toMatchObject({ guarded: 0, questionGuarded: 0 });
     expect(later.exceptions.map(({ kind }) => kind)).not.toContain("wake-question-guarded");
+    expect(later.decisions.answers).toEqual([
+      { at: TEST_NOW, id: "q-starved", role: TECH_ROLE, work: null },
+    ]);
+    expect(later.decisions.pending).toEqual([]);
+    expect(later.body).not.toContain("The north route.");
   });
 
   it("stores one bounded brief per slot with the new stall count and exact details", async () => {
@@ -780,6 +785,78 @@ describe("native checks in the stored brief", () => {
     expect(workerAt(reboundSlot)?.cursor).toBeUndefined();
   });
 
+  it("keeps previous worker evidence separate and discards progress on a binding change", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const observed = {
+      childId: uuid(1001),
+      observedAt: TEST_NOW,
+      threadStatus: "idle",
+      updatedAt: 20,
+    };
+    const progress = { observations: [observed], parentNativeId: ART, schema: 1 };
+    const collect = vi.fn((request: CollectRequest): Promise<Collected> => {
+      if (request.slot === SLOT) {
+        const result = collectedFor(request, "partial");
+        return Promise.resolve({
+          ...result,
+          worker_health: {
+            [ART]: {
+              ...(result.worker_health[ART] as object),
+              counts: { discovered: 2, observed: 1, omitted: 1 },
+              inventories: {
+                active: { pages: 1, status: "complete" },
+                archived: { diagnostics: ["prior_inventory_only"], pages: 0, status: "partial" },
+              },
+              previously_listed: [uuid(1100)],
+              progress,
+              unvisited_child_ids: [uuid(1100)],
+            },
+          },
+        });
+      }
+      return Promise.resolve({
+        collection_budget: {},
+        history: {},
+        question_state: {},
+        worker_health: {},
+      });
+    });
+    const options = { ...TEST_CONTEXT, collect, env: {} };
+    await deliverReview(options, layout, game, SLOT);
+    expect(showBrief(TEST_CONTEXT, layout, { slot: SLOT }).native.workers).toContainEqual(
+      expect.objectContaining({
+        inventory: {
+          active: { pages: 1, reason: null, status: "complete" },
+          archived: { pages: 0, reason: "prior_inventory_only", status: "partial" },
+          discovered: 2,
+          observed: 1,
+          omitted: 1,
+          previouslyListedChildIds: [uuid(1100)],
+          unvisitedChildIds: [uuid(1100)],
+        },
+        role: ART_ROLE,
+      }),
+    );
+    await deliverReview(options, layout, game, NEXT);
+    expect(collect.mock.calls[1]?.[0].workerProgress).toEqual({ [ART]: progress });
+    expect(showBrief(TEST_CONTEXT, layout, { slot: NEXT }).native.workers).toContainEqual(
+      expect.objectContaining({
+        coverage: "unavailable",
+        failures: [],
+        lineage: null,
+        previouslyVerified: [observed],
+        progress,
+        role: ART_ROLE,
+      }),
+    );
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.roles[ART_ROLE]!.conversations.codex = uuid(1010);
+    });
+    await deliverReview(options, layout, game, LATER);
+    expect(collect.mock.calls[2]?.[0].workerProgress).toBeUndefined();
+  });
+
   it("reports a pending Codex question every slot and a failed worker once", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
@@ -801,6 +878,7 @@ describe("native checks in the stored brief", () => {
     const second = brief(layout, NEXT);
     expect(second).toContain("- question-pending archies-dog-walks/art");
     expect(second).not.toContain("- worker-failed");
+    expect(second).toContain("1 failed children (0 newly reported)");
     // A repeated slot is answered from the store without another native read.
     await deliverReview({ ...TEST_CONTEXT, ...options }, layout, game, NEXT);
     expect(collect).toHaveBeenCalledTimes(2);

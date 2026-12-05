@@ -3,6 +3,7 @@ import { performance } from "node:perf_hooks";
 
 import { channelResolution } from "../adapters/claude/channelStatus.ts";
 import { collectAll, unavailableCollected } from "../adapters/codex/collect.ts";
+import { type WorkerProgress, workerProgress } from "../adapters/codex/collectors/childHealth.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import {
   decisionDirectory,
@@ -92,6 +93,19 @@ export interface NativeWorker {
   readonly coverage?: "complete" | "partial" | "unavailable";
   /** Ordering only, never current worker evidence. */
   readonly cursor?: { readonly afterChildId: string; readonly parentNativeId: string };
+  /** Bounded same-parent continuation. Cached observations are ordering evidence only. */
+  readonly progress?: WorkerProgress;
+  /** Earlier observations, never counted as current coverage or current lineage. */
+  readonly previouslyVerified?: WorkerProgress["observations"];
+  readonly inventory?: {
+    readonly active: NativeInventory | null;
+    readonly archived: NativeInventory | null;
+    readonly discovered: number;
+    readonly observed: number;
+    readonly omitted: number;
+    readonly previouslyListedChildIds: readonly string[];
+    readonly unvisitedChildIds: readonly string[];
+  };
   /** Verified latest failed child turns: [child, turn, error code]. */
   readonly failures: readonly (readonly [string, string, string])[];
   readonly unavailableChildren: readonly { readonly id: string; readonly reason: string }[];
@@ -100,6 +114,12 @@ export interface NativeWorker {
     readonly parentNativeId: string;
     readonly workerNativeIds: readonly string[];
   } | null;
+  readonly reason: string | null;
+}
+
+interface NativeInventory {
+  readonly status: "complete" | "partial" | "unavailable";
+  readonly pages: number;
   readonly reason: string | null;
 }
 
@@ -279,15 +299,57 @@ function resumeAfter(previous: NativeWorker | undefined, parent: string): string
     : undefined;
 }
 
+function inventoryPage(value: unknown): NativeInventory | null {
+  const entry = rec(value);
+  const { pages, status } = entry;
+  return (status === "complete" || status === "partial" || status === "unavailable") &&
+    typeof pages === "number" &&
+    Number.isSafeInteger(pages) &&
+    pages >= 0
+    ? { pages, reason: status === "complete" ? null : reasonOf(entry), status }
+    : null;
+}
+
+function workerInventory(health: Json): NativeWorker["inventory"] {
+  const { discovered, observed, omitted } = rec(health.counts);
+  if (
+    typeof discovered !== "number" ||
+    typeof observed !== "number" ||
+    typeof omitted !== "number" ||
+    observed < 0 ||
+    omitted < 0 ||
+    !Number.isSafeInteger(observed) ||
+    !Number.isSafeInteger(omitted) ||
+    discovered !== observed + omitted
+  ) {
+    return undefined;
+  }
+  const { active, archived } = rec(health.inventories);
+  return {
+    active: inventoryPage(active),
+    archived: inventoryPage(archived),
+    discovered,
+    observed,
+    omitted,
+    previouslyListedChildIds: [...new Set(list(health.previously_listed).filter(isCanonicalUuid))],
+    unvisitedChildIds: [...new Set(list(health.unvisited_child_ids).filter(isCanonicalUuid))],
+  };
+}
+
 function workerStatus(
   role: string,
   conversation: string | null,
   unavailable: string | null,
   value: unknown,
   priorCursor: string | undefined,
+  priorProgress: WorkerProgress | undefined,
 ): NativeWorker {
   const health = rec(value);
   const children = list(health.children).map(rec);
+  const trusted =
+    unavailable === null &&
+    isCanonicalUuid(conversation) &&
+    health.provenance === "native_protocol";
   const verified =
     conversation === null
       ? []
@@ -314,6 +376,18 @@ function workerStatus(
       failures.set(JSON.stringify(failure), failure);
     }
   }
+  if (trusted) {
+    for (const child of children) {
+      if (
+        child.parent_id === conversation &&
+        child.lineage_verified !== true &&
+        isCanonicalUuid(child.child_id) &&
+        child.child_id !== conversation
+      ) {
+        unavailableChildren.push({ id: child.child_id, reason: reasonOf(child) });
+      }
+    }
+  }
   const readable =
     health.status === "complete" &&
     health.complete === true &&
@@ -321,26 +395,25 @@ function workerStatus(
     Array.isArray(health.children) &&
     children.length === verified.length &&
     verified.every((child) => isCanonicalUuid(child.child_id) && child.complete === true);
-  const lineage =
-    unavailable === null && isCanonicalUuid(conversation) && health.provenance === "native_protocol"
-      ? {
-          parentNativeId: conversation,
-          workerNativeIds: [
-            ...new Set(
-              verified
-                .filter(
-                  (child) =>
-                    child.provenance === "native_protocol" &&
-                    child.status === "complete" &&
-                    child.complete === true &&
-                    isCanonicalUuid(child.child_id) &&
-                    child.child_id !== conversation,
-                )
-                .map((child) => child.child_id as string),
-            ),
-          ].sort(),
-        }
-      : null;
+  const lineage = trusted
+    ? {
+        parentNativeId: conversation,
+        workerNativeIds: [
+          ...new Set(
+            verified
+              .filter(
+                (child) =>
+                  child.provenance === "native_protocol" &&
+                  child.status === "complete" &&
+                  child.complete === true &&
+                  isCanonicalUuid(child.child_id) &&
+                  child.child_id !== conversation,
+              )
+              .map((child) => child.child_id as string),
+          ),
+        ].sort(),
+      }
+    : null;
   const attempted = health.next_child_after;
   const afterChildId =
     health.provenance === "native_protocol" &&
@@ -349,6 +422,22 @@ function workerStatus(
     children.some((child) => child.parent_id === conversation && child.child_id === attempted)
       ? attempted
       : priorCursor;
+  const progress = trusted
+    ? (workerProgress(health.progress, conversation) ?? priorProgress)
+    : priorProgress;
+  const previous = trusted
+    ? workerProgress(
+        {
+          observations: health.previously_observed,
+          parentNativeId: conversation,
+          schema: 1,
+        },
+        conversation,
+      )?.observations
+    : priorProgress?.observations;
+  const currentIds = new Set(lineage?.workerNativeIds ?? []);
+  const previouslyVerified = previous?.filter(({ childId }) => !currentIds.has(childId));
+  const inventory = trusted ? workerInventory(health) : undefined;
   return {
     coverage: readable
       ? "complete"
@@ -358,6 +447,9 @@ function workerStatus(
     ...(conversation === null || afterChildId === undefined
       ? {}
       : { cursor: { afterChildId, parentNativeId: conversation } }),
+    ...(progress === undefined ? {} : { progress }),
+    ...(previouslyVerified === undefined ? {} : { previouslyVerified }),
+    ...(inventory === undefined ? {} : { inventory }),
     failures: [...failures.keys()].sort().map((key) => failures.get(key)!),
     lineage,
     reason: readable
@@ -439,6 +531,7 @@ export async function surveyNative(
 
   const recipients = targets.flatMap(({ recipient }) => (recipient === null ? [] : [recipient]));
   const workerCursors = new Map<string, string>();
+  const workerProgressByParent = new Map<string, WorkerProgress>();
   for (const { recipient, role } of targets) {
     if (recipient === null) {
       continue;
@@ -447,6 +540,11 @@ export async function surveyNative(
     const cursor = previous.length === 1 ? resumeAfter(previous[0], recipient) : undefined;
     if (cursor !== undefined) {
       workerCursors.set(recipient, cursor);
+    }
+    const progress =
+      previous.length === 1 ? workerProgress(previous[0]?.progress, recipient) : undefined;
+    if (progress !== undefined) {
+      workerProgressByParent.set(recipient, progress);
     }
   }
   const request: CollectRequest = {
@@ -459,6 +557,9 @@ export async function surveyNative(
     recipients,
     slot,
     ...(workerCursors.size === 0 ? {} : { workerCursors: Object.fromEntries(workerCursors) }),
+    ...(workerProgressByParent.size === 0
+      ? {}
+      : { workerProgress: Object.fromEntries(workerProgressByParent) }),
   };
   const collected =
     recipients.length === 0
@@ -486,6 +587,7 @@ export async function surveyNative(
         reason,
         recipient === null ? undefined : collected.worker_health[recipient],
         recipient === null ? undefined : workerCursors.get(recipient),
+        recipient === null ? undefined : workerProgressByParent.get(recipient),
       ),
     ),
   };
