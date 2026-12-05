@@ -75,3 +75,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0106 | Archive an exact cohort of legacy message bodies               | [ck-0106.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0106.md) |
 | ck-0107 | Qualify historical worker routes for legacy archival           | [ck-0107.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0107.md) |
 | ck-0108 | Verify historical review open-list references for archival     | [ck-0108.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0108.md) |
+| ck-0109 | Verify terminal message declines for archival                  | [ck-0109.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0109.md) |

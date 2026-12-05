@@ -195,8 +195,8 @@ describe("zero closed message history", () => {
     ]);
   });
 
-  it("excepts only an audited historical review open position with a closed request", () => {
-    const { append, source } = fixture();
+  it("excepts only audited historical review and decision references with a closed request", () => {
+    const { append, events, source } = fixture();
     const anchor = append("store.migrated", RECIPIENT, {});
     const id = "00000000-0000-4000-8000-000000000003";
     append(
@@ -218,6 +218,8 @@ describe("zero closed message history", () => {
       `msg.imported:${id}`,
     );
     const review = append("review.brief", DELIVERY_KIT_ACTOR, { open: [id] });
+    const prompt = append("msg.decision", RECIPIENT, { id, status: "pending" });
+    const reply = append("msg.decision", RECIPIENT, { id, status: "declined" });
     append(
       "request.imported",
       SENDER,
@@ -231,7 +233,14 @@ describe("zero closed message history", () => {
     );
     const archiveScope = { ...SCOPE, legacyArchiveMessageIds: new Set([id]) };
     const cohort = new Map([
-      [id, { archiveReviewOpen: [{ index: 0, seq: review.seq }], legacyArchive: true as const }],
+      [
+        id,
+        {
+          archiveDecline: { promptSeq: prompt.seq, replySeq: reply.seq },
+          archiveReviewOpen: [{ index: 0, seq: review.seq }],
+          legacyArchive: true as const,
+        },
+      ],
     ]);
     expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).selected).toEqual([]);
     append(
@@ -242,6 +251,11 @@ describe("zero closed message history", () => {
     );
     expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).selected).toEqual([id]);
     append("review.brief", DELIVERY_KIT_ACTOR, { exceptions: [{ id }], open: [] });
+    expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).excluded).toEqual([
+      expect.objectContaining({ id, reason: "canonical-message-reference" }),
+    ]);
+    events.pop();
+    append("msg.decision", RECIPIENT, { id: "other-decision", scope: id });
     expect(qualifyClosedHistory(source(), archiveScope, anchor, cohort).excluded).toEqual([
       expect.objectContaining({ id, reason: "canonical-message-reference" }),
     ]);

@@ -401,6 +401,13 @@ those conditions again at activation. The cohort leaves the historical arrays
 intact. Unlisted positions, current open lists, other review fields and
 operational references retain their protections.
 
+An `archiveDecline` entry can also bind the exact `promptSeq` and `replySeq`
+of a recipient-attested decline recorded before the authenticated close. The
+planner validates both decision receipts against the original ID and body
+digest. It preserves the prompt and reply events and scopes the exception to
+their original-ID fields. Other decision fields and references retain their
+protections.
+
 An archived body leaves its original ID, digest, links, and disposition in active
 replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
 An import-only record supplies no new evidence of a historical owner close.

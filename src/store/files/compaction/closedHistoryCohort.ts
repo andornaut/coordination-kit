@@ -12,6 +12,7 @@ import { isAbsolute, resolve } from "node:path";
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { REF, sha256 } from "../../eventCodec.ts";
+import { messageDecision } from "../../messages/decisions.ts";
 import { ensure, GENESIS, ROLE, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead } from "./checkpoint.ts";
 import {
@@ -35,6 +36,7 @@ const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
 
 export interface ClosedHistoryOriginalApproval {
   readonly legacyArchive?: true;
+  readonly archiveDecline?: DeclineReference;
   readonly archiveReviewOpen?: readonly ReviewOpenReference[];
   readonly closedRequestReferences?: readonly ClosedRequestReference[];
   readonly legacyCompleteToken?: true;
@@ -63,6 +65,11 @@ interface ArchiveWorkerRoute {
 interface ReviewOpenReference {
   readonly index: number;
   readonly seq: number;
+}
+
+interface DeclineReference {
+  readonly promptSeq: number;
+  readonly replySeq: number;
 }
 
 export interface ClosedHistoryCohort {
@@ -182,6 +189,21 @@ function readReviewOpenReferences(
   });
 }
 
+function readDeclineReference(value: unknown): DeclineReference | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  ensure(
+    isRecord(value) &&
+      exactKeys(value, "promptSeq,replySeq") &&
+      integer(value.promptSeq) &&
+      integer(value.replySeq) &&
+      value.promptSeq < value.replySeq,
+    INVALID,
+  );
+  return { promptSeq: value.promptSeq, replySeq: value.replySeq };
+}
+
 /** The exact routing link on a legacy import already terminal at its original sequence. */
 export function importedWorkerTarget(event: StoredEvent): string | undefined {
   return event.payload.state === "superseded" ? archiveWorkerTarget(event) : undefined;
@@ -269,6 +291,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
     ensure(isRecord(entry), INVALID);
+    const decline = readDeclineReference(entry.archiveDecline);
     const reviewOpen = readReviewOpenReferences(entry.archiveReviewOpen, head.seq);
     const archiveRoute = readArchiveWorkerRoute(entry.archiveWorkerRoute);
     const requests = entry.closedRequestReferences;
@@ -292,6 +315,15 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     );
     ensure(reviewOpen === undefined || legacyArchive, INVALID);
     ensure(
+      decline === undefined ||
+        (legacyArchive &&
+          integer(entry.originalSeq) &&
+          integer(entry.closeSeq) &&
+          entry.originalSeq < decline.promptSeq &&
+          decline.replySeq < entry.closeSeq),
+      INVALID,
+    );
+    ensure(
       duplicate === undefined ||
         (!legacy &&
           value.count === 1 &&
@@ -302,6 +334,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       INVALID,
     );
     const keys = [
+      ...(decline === undefined ? [] : ["archiveDecline"]),
       ...(reviewOpen === undefined ? [] : ["archiveReviewOpen"]),
       ...(archiveRoute === undefined ? [] : ["archiveWorkerRoute"]),
       "bodySha256",
@@ -343,6 +376,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     sequences.add(entry.closeSeq);
     const closedRequestReferences = readRequestReferences(requests, entry.originalSeq, head.seq);
     originals.push({
+      ...(decline === undefined ? {} : { archiveDecline: decline }),
       ...(reviewOpen === undefined ? {} : { archiveReviewOpen: reviewOpen }),
       ...(archiveRoute === undefined ? {} : { archiveWorkerRoute: archiveRoute }),
       bodySha256: entry.bodySha256,
@@ -457,6 +491,42 @@ function verifiedHistoricalReviewOpen(
       !current.open.includes(entry.id)
     );
   });
+}
+
+/** Use the message-decision reader to verify the exact original, prompt and terminal decline. */
+function verifiedTerminalDecline(
+  events: readonly StoredEvent[],
+  original: StoredEvent,
+  entry: CohortOriginal,
+  { promptSeq, replySeq }: DeclineReference,
+): boolean {
+  const { from } = original.payload;
+  const prompt = events[promptSeq - 1];
+  const reply = events[replySeq - 1];
+  if (typeof from !== "string" || prompt?.payload.status !== "pending" || reply === undefined) {
+    return false;
+  }
+  const receipts = new Map([
+    [prompt.key, prompt],
+    [reply.key, reply],
+  ]);
+  const decision = messageDecision(
+    { event: (key) => receipts.get(key) },
+    {
+      bodySha256: entry.bodySha256,
+      from,
+      id: entry.id,
+      open: false,
+      sentSeq: original.seq,
+      to: entry.owner,
+    },
+    true,
+  );
+  return (
+    decision?.status === "declined" &&
+    decision.userReply !== undefined &&
+    decision.userReply !== decision.promptRef
+  );
 }
 
 function archiveClosure(
@@ -579,7 +649,9 @@ export function verifyClosedHistoryCohort(
             (entry.archiveWorkerRoute === undefined ||
               verifiedArchiveWorkerRoute(events, original, entry, entry.archiveWorkerRoute)) &&
             (entry.archiveReviewOpen === undefined ||
-              verifiedHistoricalReviewOpen(events, latest, entry, entry.archiveReviewOpen))
+              verifiedHistoricalReviewOpen(events, latest, entry, entry.archiveReviewOpen)) &&
+            (entry.archiveDecline === undefined ||
+              verifiedTerminalDecline(events, original, entry, entry.archiveDecline))
           : legacyHandledDuplicate !== undefined
             ? close === original &&
               verifiedLegacyHandledDuplicate(events, original, legacyHandledDuplicate)
@@ -613,6 +685,7 @@ export function verifyClosedHistoryCohort(
   return new Map(
     cohort.originals.map(
       ({
+        archiveDecline,
         archiveReviewOpen,
         archiveWorkerRoute,
         closedRequestReferences,
@@ -624,6 +697,7 @@ export function verifyClosedHistoryCohort(
         id,
         {
           ...(cohort.legacyArchive === true ? { legacyArchive: true } : {}),
+          ...(archiveDecline === undefined ? {} : { archiveDecline }),
           ...(archiveReviewOpen === undefined ? {} : { archiveReviewOpen }),
           ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
           ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),

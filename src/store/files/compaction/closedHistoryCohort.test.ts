@@ -82,6 +82,61 @@ function fixture(legacy?: StoredEvent["payload"]) {
 }
 
 describe("closed history cohort evidence", () => {
+  it("binds the recipient-attested decline before the terminal close", () => {
+    const { append, events, path, record, save } = fixture({
+      from: SENDER,
+      legacy: { source: "transport", state: "retained" },
+      links: [],
+      state: "retained",
+    });
+    const promptId = `q-msg-${sha256(`${ID}:${BODY_SHA}`)}`;
+    const metadata = { bodySha256: BODY_SHA, id: ID, promptId };
+    append(
+      "msg.decision",
+      OWNER,
+      { ...metadata, promptRef: "evidence:prompt", status: "pending" },
+      true,
+      `msg.decision.prompt:${ID}`,
+    );
+    append(
+      "msg.decision",
+      OWNER,
+      { ...metadata, status: "declined", userReply: "evidence:reply" },
+      true,
+      `msg.decision.answer:${ID}`,
+    );
+    append("msg.closed", OWNER, { id: ID, state: "handled" }, true);
+    const { hash, seq } = events.at(-1)!;
+    const archiveDecline = { promptSeq: 2, replySeq: 3 };
+    const original = {
+      archiveDecline,
+      bodySha256: BODY_SHA,
+      closeSeq: seq,
+      disposition: "handled",
+      id: ID,
+      originalSeq: 1,
+      owner: OWNER,
+    };
+    const proposal = { ...record, head: { hash, seq }, legacyArchive: true, originals: [original] };
+    const cohort = readClosedHistoryCohort(path, save(proposal));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { archiveDecline, legacyArchive: true }]]),
+    );
+    const answer = events[2]!;
+    const replaced = [
+      { payload: { ...answer.payload, status: "approved" } },
+      { payload: { ...answer.payload, bodySha256: GENESIS } },
+      { actor: { ...answer.actor, role: SENDER } },
+    ];
+    for (const replacement of replaced) {
+      const changed = [...events];
+      changed[2] = { ...answer, ...replacement };
+      expect(() => verifyClosedHistoryCohort(cohort, changed, 17)).toThrow(
+        "closed-history-cohort-entry-mismatch",
+      );
+    }
+  });
+
   it("verifies the exact position and requires a newer observation without the original", () => {
     const { append, events, path, record, save } = fixture({
       legacy: { source: "transport", state: "handled" },

@@ -352,24 +352,29 @@ function referenceField(path: readonly string[] | undefined): RequestReferenceFi
   return undefined;
 }
 
-function historicalReviewOpenExceptions(
+function historicalArchiveExceptions(
   approved: ClosedHistoryCohortRule | undefined,
   requestClosed: ReadonlySet<string>,
-): ReadonlyMap<number, ReadonlyMap<number, string>> {
-  const positions = new Map<number, Map<number, string>>();
+) {
+  const declineIds = new Map<number, string>();
+  const reviewPositions = new Map<number, Map<number, string>>();
   if (approved !== undefined && typeof approved !== "function") {
-    for (const [id, { archiveReviewOpen, legacyArchive }] of approved) {
-      if (legacyArchive !== true || archiveReviewOpen === undefined || !requestClosed.has(id)) {
+    for (const [id, { archiveDecline, archiveReviewOpen, legacyArchive }] of approved) {
+      if (legacyArchive !== true || !requestClosed.has(id)) {
         continue;
       }
-      for (const { index, seq } of archiveReviewOpen) {
-        const fields = positions.get(seq) ?? new Map<number, string>();
+      if (archiveDecline !== undefined) {
+        declineIds.set(archiveDecline.promptSeq, id);
+        declineIds.set(archiveDecline.replySeq, id);
+      }
+      for (const { index, seq } of archiveReviewOpen ?? []) {
+        const fields = reviewPositions.get(seq) ?? new Map<number, string>();
         fields.set(index, id);
-        positions.set(seq, fields);
+        reviewPositions.set(seq, fields);
       }
     }
   }
-  return positions;
+  return { declineIds, reviewPositions };
 }
 
 /** Match complete tokens and common message-reference spellings, including in evidence text. */
@@ -380,7 +385,7 @@ function retainCanonicalReferences(
   { exceptedOriginals, fieldsBySequence }: ReturnType<typeof requestReferenceExceptions>,
   approved: ClosedHistoryCohortRule | undefined,
 ): void {
-  const reviewPositions = historicalReviewOpenExceptions(approved, exceptedOriginals);
+  const { declineIds, reviewPositions } = historicalArchiveExceptions(approved, exceptedOriginals);
   for (const { kind, payload, seq } of events) {
     const operational = OPERATIONAL_EVENT.test(kind) || kind === "msg.decision";
     // Delivery records can name the legacy message reused as the canonical COMPLETE.
@@ -410,9 +415,10 @@ function retainCanonicalReferences(
       }
     };
     const requestFields = fieldsBySequence.get(seq);
+    const declineId = kind === "msg.decision" ? declineIds.get(seq) : undefined;
     const openExceptions = kind === "review.brief" ? reviewPositions.get(seq) : undefined;
     const fields: { value: Json; path?: readonly string[] }[] = [
-      requestFields === undefined && openExceptions === undefined
+      requestFields === undefined && openExceptions === undefined && declineId === undefined
         ? { value: payload }
         : { path: [], value: payload },
     ];
@@ -432,6 +438,14 @@ function retainCanonicalReferences(
         }
       } else if (value !== null && typeof value === "object") {
         for (const [key, child] of Object.entries(value)) {
+          if (
+            path?.length === 0 &&
+            key === "id" &&
+            declineId !== undefined &&
+            child === declineId
+          ) {
+            continue;
+          }
           if (
             path?.length === 0 &&
             key === "open" &&
