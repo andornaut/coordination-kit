@@ -84,8 +84,13 @@ suite("events ingest", () => {
     expect(last.body).toBe(
       `Fixture bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_disabled (skipped); work: ck-0017`,
     );
+    const eventLinks = [3, 4, 6, 8]
+      .map((index) => (JSON.parse(lines[index]!) as { id: string }).id)
+      .sort()
+      .map((ref) => ({ kind: "event", ref }));
     expect(last.links).toEqual([
       { kind: "commit", ref: SHA },
+      ...eventLinks,
       { kind: "work", ref: "ck-0017" },
     ]);
 
