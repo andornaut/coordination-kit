@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { readJson, writeDurable } from "../../../core/files/durable.ts";
+import { holdLock } from "../../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
@@ -28,10 +29,19 @@ import {
   type CheckpointReceipt,
   type CheckpointSelection,
   type CompactionCheckpoint,
+  isGenerationResetCheckpoint,
   prepareCompactionCheckpoint,
   verifyCompactionCheckpoint,
 } from "./checkpoint.ts";
 import type { CompactionScope } from "./plan.ts";
+import {
+  assertHistoryRetirementFiles,
+  assertHistoryRetirementManifest,
+  type FileHistoryRetirementManifest,
+  historyRetirementManifest,
+  type RetiredGeneration,
+  unlinkHistoryRetirementFiles,
+} from "./retirement.ts";
 
 const ACTIVE = "active-checkpoint.json";
 const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
@@ -206,6 +216,9 @@ function archivedDigests(root: string, previous?: CheckpointPredecessor): string
   let current = previous;
   while (current !== undefined) {
     const { checkpoint, selection } = current;
+    if (isGenerationResetCheckpoint(checkpoint)) {
+      break;
+    }
     if (ids.has(selection.id)) {
       throw new StoreError("checkpoint-predecessor-invalid");
     }
@@ -258,6 +271,9 @@ export function readCommittedFileCheckpoint(
       }
       assertCurrentJournal(currentTail);
       return checkpoint;
+    }
+    if (isGenerationResetCheckpoint(checkpoint)) {
+      break;
     }
     selection = predecessor(checkpoint);
   }
@@ -365,6 +381,39 @@ export interface PreparedFileCheckpoint {
   readonly restoreDigest: string;
 }
 
+/** The exact pre-boundary restore and its separately reviewable physical retirement inventory. */
+export interface PreparedFileHistoryReset extends PreparedFileCheckpoint {
+  readonly checkpointDigest: string;
+  readonly retirement: FileHistoryRetirementManifest;
+}
+
+function retirementFromRestore(
+  restored: string,
+  source: FileCheckpointSource,
+  reset: CompactionCheckpoint,
+): FileHistoryRetirementManifest {
+  const generations: RetiredGeneration[] = [];
+  let previous = source.previous;
+  let snapshot = source.tail;
+  while (true) {
+    generations.push({
+      ...(previous === undefined
+        ? {}
+        : { checkpoint: join("journal", `checkpoint-${previous.selection.id}.json`) }),
+      prefix: relative(restored, tailPath(restored, previous?.selection)),
+      snapshot,
+    });
+    if (previous === undefined || isGenerationResetCheckpoint(previous.checkpoint)) {
+      break;
+    }
+    const fence = previous.selection;
+    previous = generation(restored, predecessor(previous.checkpoint));
+    const { baseline, path } = journalFor(restored, previous);
+    snapshot = retiredFileJournalSnapshot(path, fence, baseline);
+  }
+  return historyRetirementManifest(restored, reset, generations);
+}
+
 /** Read an independent restore and verify the complete commitment of a prepared receipt. */
 export function readVerifiedFileCheckpointRestore(
   root: string,
@@ -413,6 +462,15 @@ export function prepareFileCheckpoint(
   restored: string,
   qualify: FileCheckpointQualifier,
 ): PreparedFileCheckpoint {
+  return prepareCheckpoint(root, restored, qualify, false).prepared;
+}
+
+function prepareCheckpoint(
+  root: string,
+  restored: string,
+  qualify: FileCheckpointQualifier,
+  reset: boolean,
+) {
   const restoredSource = separateRestore(root, restored);
   const restoreDigest = sourceDigest(restoredSource);
   const previous = generation(root, activeSelection(root));
@@ -423,14 +481,51 @@ export function prepareFileCheckpoint(
   assertCurrentJournal(journal.path);
   const baseHead = sourceHead(restoredSource);
   const archives = archivedDigests(root, previous);
-  assertRestorePrefix(restoreDigest, baseHead, { archives, previous }, journal);
-  const { checkpoint } = qualify(restoredSource);
+  if (reset) {
+    const tail = fileJournalSourceSnapshot(journal.path, journal.baseline);
+    if (
+      !sameHead(sourceHead({ previous, tail }), baseHead) ||
+      sourceDigest({ archives, previous, tail }) !== restoreDigest ||
+      !sameSelection(previous?.selection, activeSelection(root))
+    ) {
+      throw new StoreError("checkpoint-source-head-changed");
+    }
+    assertCurrentJournal(journal.path);
+  } else {
+    assertRestorePrefix(restoreDigest, baseHead, { archives, previous }, journal);
+  }
+  const { checkpoint, receipt } = qualify(restoredSource);
+  if (isGenerationResetCheckpoint(checkpoint) !== reset) {
+    throw new StoreError("history-reset-candidate-mismatch");
+  }
   return {
-    baseHead,
-    id: randomUUID(),
-    registryRevision: checkpoint.registryRevision,
-    restoreDigest,
+    checkpoint,
+    prepared: {
+      baseHead,
+      id: randomUUID(),
+      registryRevision: checkpoint.registryRevision,
+      restoreDigest,
+    },
+    receipt,
+    restoredSource,
   };
+}
+
+/** Prepare a reset only while the selected live source exactly matches the independent restore. */
+export function prepareFileHistoryReset(
+  root: string,
+  restored: string,
+  qualify: FileCheckpointQualifier,
+): PreparedFileHistoryReset {
+  const { checkpoint, prepared, receipt, restoredSource } = prepareCheckpoint(
+    root,
+    restored,
+    qualify,
+    true,
+  );
+  const retirement = retirementFromRestore(restored, restoredSource, checkpoint);
+  assertHistoryRetirementFiles(root, retirement);
+  return { ...prepared, checkpointDigest: receipt.digest, retirement };
 }
 
 /** Activation leaves no reservation behind when it refuses before the fence. */
@@ -470,7 +565,28 @@ export function selectFileCheckpoint(
   prepared: PreparedFileCheckpoint,
   qualify: FileCheckpointQualifier,
 ): CheckpointSelection {
+  return selectCheckpoint(root, restored, prepared, qualify);
+}
+
+/** Select the exact approved reset. A later journal append requires a new restore and receipt. */
+export function selectFileHistoryReset(
+  root: string,
+  restored: string,
+  prepared: PreparedFileHistoryReset,
+  qualify: FileCheckpointQualifier,
+): CheckpointSelection {
+  return selectCheckpoint(root, restored, prepared, qualify, prepared);
+}
+
+function selectCheckpoint(
+  root: string,
+  restored: string,
+  prepared: PreparedFileCheckpoint,
+  qualify: FileCheckpointQualifier,
+  reset?: PreparedFileHistoryReset,
+): CheckpointSelection {
   const { baseHead, id, registryRevision, restoreDigest } = prepared;
+  const retirement = reset?.retirement;
   const directory = metadata(root);
   const activePath = join(directory, ACTIVE);
   const checkpointPath = join(directory, `checkpoint-${id}.json`);
@@ -485,8 +601,29 @@ export function selectFileCheckpoint(
     }
     return active;
   }
-  mustBeSourceOrSelected();
-  qualify(restoredSource);
+  const active = mustBeSourceOrSelected();
+  const restoredCandidate = qualify(restoredSource);
+  if (
+    isGenerationResetCheckpoint(restoredCandidate.checkpoint) !== (reset !== undefined) ||
+    (reset !== undefined && restoredCandidate.receipt.digest !== reset.checkpointDigest)
+  ) {
+    throw new StoreError("history-reset-candidate-mismatch");
+  }
+  if (retirement !== undefined) {
+    assertHistoryRetirementManifest(
+      retirement,
+      retirementFromRestore(restored, restoredSource, restoredCandidate.checkpoint),
+    );
+    const selected = { ...restoredCandidate.receipt, id };
+    if (
+      sameSelection(active, selected) &&
+      readFileJournalReservation(tailPath(root, previousSelection)) === undefined
+    ) {
+      readCommittedFileCheckpoint(root, selected);
+      return selected;
+    }
+    assertHistoryRetirementFiles(root, retirement);
+  }
   const previous = generation(root, previousSelection);
   const archives = archivedDigests(root, previous);
   const journal = journalFor(root, previous);
@@ -504,7 +641,11 @@ export function selectFileCheckpoint(
   }
   try {
     const tail = fileJournalSourceSnapshot(path, baseline);
-    if (reservation !== undefined && !sameHead(reservation.head, sourceHead({ previous, tail }))) {
+    const head = sourceHead({ previous, tail });
+    if (
+      (reservation !== undefined && !sameHead(reservation.head, head)) ||
+      (retirement !== undefined && !sameHead(baseHead, head))
+    ) {
       throw new StoreError("checkpoint-source-head-changed");
     }
     assertRestorePrefix(restoreDigest, baseHead, { archives, previous }, journal);
@@ -513,6 +654,12 @@ export function selectFileCheckpoint(
       ...tail.events,
     ];
     const { checkpoint, receipt } = requalify(qualify, { archives, events, previous, tail });
+    if (
+      isGenerationResetCheckpoint(checkpoint) !== (retirement !== undefined) ||
+      (retirement !== undefined && receipt.digest !== restoredCandidate.receipt.digest)
+    ) {
+      throw new StoreError("history-reset-candidate-mismatch");
+    }
     if (
       checkpoint.entries.some(
         ({ event, reducedDigest }) => reducedDigest !== undefined && event.seq > baseHead.seq,
@@ -552,6 +699,70 @@ export function selectFileCheckpoint(
       releaseAfterRefusal(path, reservation!, baseline);
     }
     throw error;
+  }
+}
+
+/** Recheck the selected reset and full independent restore before an operator approves deletion. */
+export function verifyFileHistoryRetirement(
+  root: string,
+  restored: string,
+  prepared: PreparedFileHistoryReset,
+  selection: CheckpointSelection,
+) {
+  const restoredSource = readVerifiedFileCheckpointRestore(root, restored, prepared);
+  const preview = readFileCheckpointPreview(root);
+  const reset = preview.source.previous;
+  if (
+    reset === undefined ||
+    !sameSelection(reset.selection, selection) ||
+    selection.id !== prepared.id ||
+    selection.digest !== prepared.checkpointDigest ||
+    !sameHead(selection.head, prepared.baseHead) ||
+    reset.checkpoint.registryRevision !== prepared.registryRevision ||
+    !isGenerationResetCheckpoint(reset.checkpoint) ||
+    !sameSelection(predecessor(reset.checkpoint), restoredSource.previous?.selection)
+  ) {
+    throw new StoreError("history-retirement-custody-changed");
+  }
+  const manifest = retirementFromRestore(restored, restoredSource, reset.checkpoint);
+  assertHistoryRetirementManifest(prepared.retirement, manifest);
+  assertHistoryRetirementFiles(root, manifest, selection);
+  preview.assertCurrent();
+  return { head: sourceHead(preview.source), manifestDigest: manifest.digest, selection };
+}
+
+/** Delete only the verified pre-reset allowlist, after explicit operator approval. */
+export function retireFileHistoryPaths(
+  root: string,
+  restored: string,
+  prepared: PreparedFileHistoryReset,
+  approved: ReturnType<typeof verifyFileHistoryRetirement>,
+) {
+  const active = activeSelection(root);
+  if (!sameSelection(active, approved.selection)) {
+    throw new StoreError("history-retirement-custody-changed");
+  }
+  const reset = generation(root, active)?.checkpoint;
+  if (reset === undefined || !isGenerationResetCheckpoint(reset)) {
+    throw new StoreError("history-retirement-custody-changed");
+  }
+  const lockPath = join(tailPath(root, predecessor(reset)), "journal", "writer.lock");
+  const lockFile = lstatSync(lockPath, { throwIfNoEntry: false });
+  if (lockFile === undefined || !lockFile.isFile() || lockFile.nlink !== 1) {
+    throw new StoreError("history-retirement-path-invalid");
+  }
+  const lock = holdLock(lockPath, { readOnly: true, timeoutSeconds: 5 });
+  try {
+    const current = verifyFileHistoryRetirement(root, restored, prepared, approved.selection);
+    if (
+      current.manifestDigest !== approved.manifestDigest ||
+      !sameHead(current.head, approved.head)
+    ) {
+      throw new StoreError("history-retirement-custody-changed");
+    }
+    return unlinkHistoryRetirementFiles(root, prepared.retirement, current.selection);
+  } finally {
+    lock.release();
   }
 }
 
