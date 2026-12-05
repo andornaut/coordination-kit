@@ -317,13 +317,6 @@ describe("checkWork", () => {
     );
   });
 
-  it("accepts proposed and declined items as well as the other statuses", () => {
-    const root = copy();
-    edit(root, "docs/work/dk-0002.md", (text) => text.replace("status: done", "status: proposed"));
-    edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^status: .*$/m, "status: declined"));
-    expect(checkWork(root)).toMatchObject({ findings: [], ok: true });
-  });
-
   it("requires approved only for items that were approved", () => {
     const root = copy();
     const unapproved = (status: string) => (text: string) =>

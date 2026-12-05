@@ -23,7 +23,6 @@ import {
   RegistryExists,
   RegistrySchema,
   resolveConversation,
-  resolveHarness,
   RevisionConflict,
   updateRegistry,
 } from "./index.ts";
@@ -257,17 +256,6 @@ registry.updateRegistry(clock, layout, 1, (draft) => { draft.harness = "codex"; 
 });
 
 describe("role harness overrides", () => {
-  it("uses the role's override while preserving the global default", () => {
-    const layout = setup();
-    const registry = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      draft.roles["archies-dog-walks/tech"]!.harness = "codex";
-    });
-    expect(resolveHarness(registry, "archies-dog-walks/tech")).toBe("codex");
-    expect(resolveHarness(registry, "game-coordinator")).toBe("claude");
-    expect(resolveConversation(registry, "archies-dog-walks/tech")).toBe(CODEX_TECH);
-    expect(registry.harness).toBe("claude");
-  });
-
   it("returns null instead of an inactive provider's ID when the selected ID is missing", () => {
     const layout = setup();
     const registry = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {

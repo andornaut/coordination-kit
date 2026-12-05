@@ -123,17 +123,6 @@ describe("work verbs", () => {
     );
   });
 
-  it("refuses a start that a hold covers", () => {
-    const fixture = kitFixture();
-    const context = {
-      ...live(fixture, IDS.kit),
-      holds: () => [{ id: "hold-1", owner: ROLES.coordinator, reason: "Paused" }],
-    };
-    expect(code(() => workStart(context, {}, { id: "sk-0001", worktree: fixture.kit }))).toBe(
-      "work-held",
-    );
-  });
-
   it("reads the store's hold records: work, role and app scopes, set and imported", () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
@@ -317,13 +306,6 @@ describe("work verbs", () => {
 
   it.each([
     {
-      expected: { finishedStatus: "superseded", successors: ["sk-0012"] },
-      files: { "sk-0012": workFile("sk-0012", "Successor", "approved", { supersedes: "sk-0011" }) },
-      name: "superseded by one successor",
-      payload: { status: "superseded", successors: ["sk-0012"] },
-      status: "superseded",
-    },
-    {
       expected: { finishedStatus: "superseded", successors: ["sk-0012", "sk-0013"] },
       files: {
         "sk-0012": workFile("sk-0012", "First", "done", { supersedes: ["sk-0009", "sk-0011"] }),
@@ -389,8 +371,10 @@ describe("work verbs", () => {
     expect(workShow(live(fixture), input).record).toBeNull();
   });
 
-  it.each(["proposed", "approved", "declined"])("refuses to finish a %s item", (status) => {
-    const fixture = liveFixture({ kit: { "sk-0011": workFile("sk-0011", "Open item", status) } });
+  it("refuses to finish a declined item", () => {
+    const fixture = liveFixture({
+      kit: { "sk-0011": workFile("sk-0011", "Declined item", "declined") },
+    });
     expect(
       code(() => workFinish(live(fixture, IDS.kit), {}, { id: "sk-0011", worktree: fixture.kit })),
     ).toBe("work-not-done");

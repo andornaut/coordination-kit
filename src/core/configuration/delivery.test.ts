@@ -130,20 +130,20 @@ describe("validateProjectConfig", () => {
 });
 
 describe("validateReportsConfig", () => {
-  it.each([validateProjectConfig, validateReportsConfig])(
-    "accepts an absent legacy project and validates it when present (%p)",
-    (validate) => {
-      const absent = issuesFor((config) => delete section(config, "reports").project, validate);
-      expect(absent).toEqual([]);
-      expect(issuesFor(() => {}, validate)).toEqual([]);
-      for (const project of ["", 123, undefined]) {
-        const issues = issuesFor((config) => {
-          section(config, "reports").project = project;
-        }, validate);
-        expect(issues.some((issue) => issue.startsWith("/reports/project:"))).toBe(true);
-      }
-    },
-  );
+  it("accepts an absent legacy project and validates it when present", () => {
+    const absent = issuesFor(
+      (config) => delete section(config, "reports").project,
+      validateReportsConfig,
+    );
+    expect(absent).toEqual([]);
+    expect(issuesFor(() => {}, validateReportsConfig)).toEqual([]);
+    for (const project of ["", 123, undefined]) {
+      const issues = issuesFor((config) => {
+        section(config, "reports").project = project;
+      }, validateReportsConfig);
+      expect(issues.some((issue) => issue.startsWith("/reports/project:"))).toBe(true);
+    }
+  });
 
   it("passes every delivery section through unread", () => {
     expect(

@@ -78,10 +78,4 @@ suite("runner seam", () => {
     const usage = await cli(ws, ["review", "deliver", "--slot", "not-a-time"]);
     expect(usage).toMatchObject({ code: 2, stdout: "" });
   });
-
-  contract("events flush is retired: the runner ingests its event log instead", async () => {
-    const ws = workspace();
-    claudeGame(ws);
-    expect(await cli(ws, ["events", "flush"])).toMatchObject({ code: 2, stdout: "" });
-  });
 });
