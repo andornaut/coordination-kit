@@ -1,5 +1,8 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
-import type { Json, StoredEvent } from "../../types.ts";
+import { isCanonicalUuid } from "../../../core/ids.ts";
+import { handoffHoldId } from "../../projections/handoffs.ts";
+import { HANDOFF_TRANSITIONS, type HandoffState } from "../../sessions/handoffs.ts";
+import { type Json, ROLE, type StoredEvent } from "../../types.ts";
 import {
   type CheckpointHead,
   messageReductionRefusal,
@@ -75,7 +78,124 @@ function text(value: Json | undefined): string | null {
   return typeof value === "string" ? value : null;
 }
 
-function operationalStates(events: readonly StoredEvent[]) {
+interface HandoffLifecycle {
+  readonly operator: string;
+  readonly roles: ReadonlySet<string>;
+  readonly ready: Set<string>;
+  readonly active: Set<string>;
+  state: HandoffState;
+}
+
+function openHandoffRecord(
+  event: StoredEvent,
+  id: string,
+  operator: string,
+): HandoffLifecycle | null {
+  const { from, roles, to } = event.payload;
+  if (
+    event.key !== `handoff.opened:${id}` ||
+    !/^[a-z0-9][a-z0-9-]{0,63}$/.test(id) ||
+    (to !== "claude" && to !== "codex") ||
+    !Array.isArray(roles) ||
+    roles.length === 0
+  ) {
+    return null;
+  }
+  const source = to === "claude" ? "codex" : "claude";
+  const scope = new Set<string>();
+  for (const role of roles) {
+    if (
+      !isRecord(role) ||
+      role.from !== source ||
+      typeof role.role !== "string" ||
+      !ROLE.test(role.role) ||
+      scope.has(role.role)
+    ) {
+      return null;
+    }
+    scope.add(role.role);
+  }
+  return from === source
+    ? { active: new Set(), operator, ready: new Set(), roles: scope, state: "preparing" }
+    : null;
+}
+
+function advanceHandoff(
+  event: StoredEvent,
+  id: string,
+  role: string,
+  record: HandoffLifecycle,
+): boolean {
+  const { key, kind, payload } = event;
+  if (kind === "handoff.state") {
+    const { from, state } = payload;
+    if (
+      (state !== "prepared" &&
+        state !== "sent" &&
+        state !== "completed" &&
+        state !== "cancelled") ||
+      role !== record.operator ||
+      key !== `handoff.state:${id}:${state}` ||
+      from !== record.state ||
+      !HANDOFF_TRANSITIONS[state]?.includes(record.state) ||
+      (state === "prepared" && record.ready.size !== record.roles.size) ||
+      (state === "completed" && record.active.size !== record.roles.size)
+    ) {
+      return false;
+    }
+    record.state = state;
+    return true;
+  }
+  const ready = kind === "handoff.ready";
+  if (
+    (!ready && kind !== "handoff.active") ||
+    key !== `${kind}:${id}:${role}` ||
+    role !== payload.role ||
+    !record.roles.has(role) ||
+    record.state !== (ready ? "preparing" : "sent") ||
+    (ready && payload.hold !== handoffHoldId(id, role))
+  ) {
+    return false;
+  }
+  const marks = ready ? record.ready : record.active;
+  if (marks.has(role)) {
+    return false;
+  }
+  marks.add(role);
+  return true;
+}
+
+/** Check only structured handoff links against their independently verified journal history. */
+function terminalHandoffs(events: readonly StoredEvent[]): ReadonlySet<string> {
+  const records = new Map<string, HandoffLifecycle | null>();
+  for (const event of events) {
+    const { actor, kind, payload } = event;
+    const id = text(payload.id);
+    if (!kind.startsWith("handoff.") || id === null) {
+      continue;
+    }
+    const { nativeId, role, worker } = actor;
+    if (role === null || !ROLE.test(role) || !isCanonicalUuid(nativeId) || worker !== undefined) {
+      records.set(id, null);
+      continue;
+    }
+    if (kind === "handoff.opened" && !records.has(id)) {
+      records.set(id, openHandoffRecord(event, id, role));
+      continue;
+    }
+    const record = records.get(id);
+    if (record == null || !advanceHandoff(event, id, role, record)) {
+      records.set(id, null);
+    }
+  }
+  return new Set(
+    [...records]
+      .filter(([, record]) => record?.state === "completed" || record?.state === "cancelled")
+      .map(([id]) => id),
+  );
+}
+
+function operationalStates(events: readonly StoredEvent[], proveHandoffs: boolean) {
   const works = new Map<string, Map<string, ScopeState>>();
   const questions = new Map<string, { owner: string; state: ScopeState }>();
   for (const { actor, kind, payload } of events) {
@@ -133,6 +253,7 @@ function operationalStates(events: readonly StoredEvent[]) {
   }
   return {
     question: (id: string): ScopeState => questions.get(id)?.state ?? "unknown",
+    terminalHandoffs: proveHandoffs ? terminalHandoffs(events) : new Set<string>(),
     work: (ref: string): ScopeState => {
       const [value, id, ...rest] = ref.split(":");
       if (value === undefined || rest.length > 0) {
@@ -287,7 +408,9 @@ function linkRefusal(
     ) {
       continue;
     }
-    // A handoff has no closed state here, so it stays an unknown reference.
+    if (kind === "handoff" && states.terminalHandoffs.has(ref)) {
+      continue;
+    }
     const state = kind === "work" || kind === "question" ? states[kind](ref) : "unknown";
     if (state === "open") {
       return `open-${kind as string}-reference`;
@@ -422,7 +545,7 @@ export function qualifyClosedHistory(
       }
     },
   );
-  const states = operationalStates(events);
+  const states = operationalStates(events, messageWindow === 0);
   const exceptions = requestReferenceExceptions(events, originals, states, approved);
   retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions);
   for (const original of all) {

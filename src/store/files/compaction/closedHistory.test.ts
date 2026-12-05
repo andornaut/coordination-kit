@@ -266,6 +266,68 @@ describe("zero closed message history", () => {
       selected: [],
     });
   });
+
+  it("uses exact terminal handoff links while protecting incomplete paths and canonical references", () => {
+    const { append, close, collect, send, source } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const addHandoff = (
+      id: string,
+      proof: "complete" | "cancel" | "open" | "missing-activation" | "wrong-operator",
+    ) => {
+      const note = `note-${id}`;
+      send(note, [{ kind: "handoff", ref: id }]);
+      collect([note]);
+      close(note);
+      append(
+        "handoff.opened",
+        SENDER,
+        { from: "codex", id, roles: [{ from: "codex", role: RECIPIENT.role }], to: "claude" },
+        `handoff.opened:${id}`,
+      );
+      const stage = (from: string, state: string, actor: StoredEvent["actor"] = SENDER) =>
+        append("handoff.state", actor, { from, id, state }, `handoff.state:${id}:${state}`);
+      if (proof === "cancel") {
+        stage("preparing", "cancelled");
+        return;
+      }
+      append(
+        "handoff.ready",
+        RECIPIENT,
+        { hold: `handoff-${id}-sample-app-tech`, id, role: RECIPIENT.role },
+        `handoff.ready:${id}:${RECIPIENT.role}`,
+      );
+      stage("preparing", "prepared");
+      stage("prepared", "sent");
+      if (proof === "open") {
+        return;
+      }
+      if (proof !== "missing-activation") {
+        append(
+          "handoff.active",
+          RECIPIENT,
+          { id, role: RECIPIENT.role },
+          `handoff.active:${id}:${RECIPIENT.role}`,
+        );
+      }
+      stage("sent", "completed", proof === "wrong-operator" ? RECIPIENT : SENDER);
+    };
+    addHandoff("complete", "complete");
+    addHandoff("cancel", "cancel");
+    addHandoff("open", "open");
+    addHandoff("missing", "missing-activation");
+    addHandoff("wrong", "wrong-operator");
+    addHandoff("canonical", "complete");
+    append("work.evidence", SENDER, { ref: "message:note-canonical" });
+    const result = qualifyClosedHistory(source(), scope, anchor);
+    expect(result.selected).toEqual(["note-complete", "note-cancel"]);
+    expect(result.excluded.map(({ id, reason }) => [id, reason])).toEqual([
+      ["note-open", "unknown-operational-reference"],
+      ["note-missing", "unknown-operational-reference"],
+      ["note-wrong", "unknown-operational-reference"],
+      ["note-canonical", "canonical-message-reference"],
+    ]);
+    expect(qualifyClosedHistory(source(), SCOPE, anchor).selected).toEqual([]);
+  });
 });
 
 describe("one-time closed message history", () => {
