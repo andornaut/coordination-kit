@@ -7,7 +7,8 @@ description: Start or resume implementation from an ordinary-language request in
 
 Use the project's pinned Coordination Kit CLI. Run standalone commands from the primary checkout
 or pass its path with `--root`. In a shared workspace use its coordinator and repository roots.
-The installed package's `docs/standalone.md` and `docs/store.md` cover the two workflows.
+The installed package's `docs/guides/standalone.md` and `docs/reference/store.md` cover the two
+workflows.
 
 ## Resolve the work
 
@@ -30,6 +31,10 @@ revision and keep following it through verification.
 
 Follow the [work-file format](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md#work-item-structure)
 when planning verification and recording evidence.
+
+When creating or consuming a temporary artifact, link it to the existing work or task. Follow
+[Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
+in the pinned package's `docs/reference/store.md`.
 
 ## Standalone project
 

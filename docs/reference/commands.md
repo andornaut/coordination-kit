@@ -245,6 +245,18 @@ refuse with `compaction-policy-missing`, `compaction-policy-revoked` or `compact
 unless the revision active at the restore head is still active in the live journal.
 See the [standing policy runbook](store.md#standing-closed-history-policy).
 
+## Temporary artifact commands
+
+- `artifact track --path ABSOLUTE (--work REPO:ID | --task ID | --operation ID) --purpose TEXT --expires TEXT`
+  records the exact disposable payload, its owner, and its existing workflow record.
+- `artifact close --path ABSOLUTE --tracked-seq SEQ --evidence REF` records the owner's release
+  and evidence reference for that tracking sequence.
+- `artifact list [--owner ROLE] [--under ABSOLUTE_DIR]...` lists the latest ownership record per
+  path, whether open or closed. Each supplied scratch parent also reports orphan candidates and
+  unavailable paths separately.
+
+See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
+
 ## Command semantics
 
 - In a standalone project with [GitHub Issues task storage](../guides/standalone.md#use-github-issues-for-active-tasks),

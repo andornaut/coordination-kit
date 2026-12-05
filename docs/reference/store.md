@@ -68,6 +68,34 @@ writer recovers uncommitted preparation. Use the CLI to read and change coordina
 Keep the journal, companion records and authority metadata out of Git, and retain independent
 backups outside the checkout. See [configuration and Git boundaries](configuration.md#state).
 
+## Temporary artifacts
+
+Use the store to record ownership of disposable files or directories, such as a check log,
+review image, or handoff bundle. Each exact path has one registry-bound owner and links to its
+existing work, task, or operation.
+
+1. On creation, the owner or responsible parent runs `artifact track` with the exact absolute
+   payload path, the existing `--work REPO:ID`, `--task ID`, or `--operation ID`, a purpose, and
+   a concrete expiry or release boundary.
+2. Before relying on the payload, confirm its owner and purpose with `artifact list`. Use the
+   existing work, task, or operation to make the consumer and its release visible to the owner.
+   If a report, decision, or later check still needs the artifact, keep that dependency visible.
+3. When the last consumer releases the artifact, verify that no live work, hold, job, handoff,
+   or other dependency still needs it. Preserve the small durable evidence needed to verify the
+   result. The recorded owner removes the exact disposable payload under the workspace's cleanup
+   authority while the ownership record is open. Then run
+   `artifact close --path ABSOLUTE --tracked-seq SEQ --evidence REF` using `trackedSeq` from the
+   receipt or list. The sequence distinguishes later reuse of the same path.
+
+Expiry is a review boundary. The recorded owner remains responsible until explicit release,
+including after the linked work closes. Tracking and closing change store records only. Canonical
+design, required recovery copies, and durable evidence follow their own retention rules.
+
+For cleanup, pass the known scratch parents explicitly to `artifact list --under ABSOLUTE_DIR`
+to audit their immediate entries. Check reported orphan candidates independently for ownership
+and live dependencies before removal. Resolve any separately reported unavailable paths before
+making a cleanup decision about them.
+
 ## Compaction planning
 
 The read-only filesystem plan counts up to 100 recent closed originals per recipient by

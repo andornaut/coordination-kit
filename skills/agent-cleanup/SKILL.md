@@ -15,6 +15,10 @@ separately from the owner's confirmation. Audit your own resources at the same b
 Inventory exact paths, refs and commit SHAs, container or job IDs, and session identifiers.
 Resolve provenance and current consumers before any stop or removal.
 
+When checking ownership and recording release for Coordination Kit scratch, follow
+[Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
+in the pinned package's `docs/reference/store.md`.
+
 - **Attributable work.** Confirm the owner and work ID, integration at the exact commit, and that
   the published ref contains that commit when publication applies. Verify durable evidence,
   including applicable review and delivery, and confirm actual owner release and absence of

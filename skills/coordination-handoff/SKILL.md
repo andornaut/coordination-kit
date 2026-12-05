@@ -10,6 +10,10 @@ Use the pinned Coordination Kit CLI with the shared coordinator as `--root`. The
 supported legacy authority. Use the project's existing procedures for native session operations.
 For resuming a role on its current harness, use coordination-recovery.
 
+Link disposable artifacts to the existing handoff operation. When creating or consuming them, follow
+[Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
+in the pinned package's `docs/reference/store.md`.
+
 ## Prepare and accept
 
 1. Resolve the authorized roles and exact source and target bindings in the registry. Preserve
