@@ -249,6 +249,33 @@ new deadline for the same dependency reuses the key stored in the review
 record independently of the packet. The packet keeps the original open and
 uses the recipient's existing wake guards.
 
+## Forward-only message history reset
+
+Use this operator sequence after adopting the lifecycle fixes and draining
+affected writers. The restore must be an independent copy at the exact
+journal head. Keep its active companion files and external runner cursors.
+
+1. Run `store history-reset-plan --restore ABSOLUTE_DIR`. It replays the
+   proposed reset in memory and prints its inventory, digest and file manifest.
+2. Run `store history-reset-prepare --restore ABSOLUTE_DIR --plan-sha256 SHA256
+--receipt ABSOLUTE_FILE`. It verifies the plan and writes an external
+   receipt. Save the returned receipt digest.
+3. With explicit activation approval, run `store history-reset-activate
+--restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE --receipt-sha256 SHA256
+--approval REF`. Save its JSON output as the selection receipt. Reopen
+   the selected journal and verify its first subsequent write.
+4. Run `store history-reset-retire --restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE
+--receipt-sha256 SHA256 --selection ABSOLUTE_FILE` for the deletion preview.
+   Review the exact paths. Supply `--apply --retirement-sha256 SHA256
+--approval REF` only after separate physical-retirement approval.
+
+Activation requires the same head, registry and cursor snapshot. Retirement
+leaves the selected journal, active evidence, runner cursors and old writer
+fence in place. The manifest excludes unknown paths. Keep the independent
+restore until the operator's retention decision. Adopt a compatible reader
+on every live path before selection. Older readers cannot open the reset
+checkpoint format.
+
 ## One-time closed-history compaction
 
 Use this form only for an explicitly approved one-time reduction of aged closed message bodies.

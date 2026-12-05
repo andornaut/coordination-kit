@@ -884,6 +884,11 @@ async function wakeBrief(
   if (matchingBrief(store, (row) => row.game === game && Number(row.slot) > slot) !== undefined) {
     return;
   }
+  const boundary = store.generationResetHead();
+  const recordedSeq = Number(store.index.get("review_briefs", [game, slot])?.seq);
+  if (boundary !== undefined && recordedSeq <= boundary.seq) {
+    return;
+  }
   // A review ignores pending questions in the store, while role and policy holds still apply.
   const wake = {
     env: context.env,

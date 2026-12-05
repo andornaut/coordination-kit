@@ -33,6 +33,12 @@ import {
   COMPACTION_RESERVATION_OPTIONS,
 } from "./store/compaction.ts";
 import {
+  HISTORY_RESET_ACTIVATE_OPTIONS,
+  HISTORY_RESET_PLAN_OPTIONS,
+  HISTORY_RESET_PREPARE_OPTIONS,
+  HISTORY_RESET_RETIRE_OPTIONS,
+} from "./store/historyReset.ts";
+import {
   STORE_COMPACTION_PLAN_OPTIONS,
   STORE_EXPORT_OPTIONS,
   STORE_IMPORT_OPTIONS,
@@ -517,6 +523,58 @@ export const SPECS = {
     options: COMPACTION_ARCHIVE_READ_OPTIONS,
     summary: "verify and read one body from the independent restore bound to an activated archive",
     values: { id: "MESSAGE_ID", receipt: "ABSOLUTE_FILE" },
+  },
+  "store history-reset-plan": {
+    forms: [["restore", "native-id?"]],
+    group: "store",
+    options: HISTORY_RESET_PLAN_OPTIONS,
+    summary: "replay the proposed forward-only message reset from an independent restore",
+    values: { restore: "ABSOLUTE_DIR" },
+  },
+  "store history-reset-prepare": {
+    forms: [["restore", "plan-sha256", "receipt", "native-id?"]],
+    group: "store",
+    options: HISTORY_RESET_PREPARE_OPTIONS,
+    summary: "write an external receipt for the exact reviewed reset plan",
+    values: { "plan-sha256": "SHA256", receipt: "ABSOLUTE_FILE", restore: "ABSOLUTE_DIR" },
+  },
+  "store history-reset-activate": {
+    forms: [["restore", "receipt", "receipt-sha256", "approval", "native-id?"]],
+    group: "store",
+    options: HISTORY_RESET_ACTIVATE_OPTIONS,
+    summary: "select the approved reset generation at the exact prepared head",
+    values: {
+      approval: "REF",
+      receipt: "ABSOLUTE_FILE",
+      "receipt-sha256": "SHA256",
+      restore: "ABSOLUTE_DIR",
+    },
+  },
+  "store history-reset-retire": {
+    forms: [
+      ["restore", "receipt", "receipt-sha256", "selection", "native-id?"],
+      [
+        "restore",
+        "receipt",
+        "receipt-sha256",
+        "selection",
+        "apply",
+        "retirement-sha256",
+        "approval",
+        "native-id?",
+      ],
+    ],
+    group: "store",
+    options: HISTORY_RESET_RETIRE_OPTIONS,
+    summary: "verify retired history paths, or remove an explicitly approved exact manifest",
+    values: {
+      approval: "REF",
+      receipt: "ABSOLUTE_FILE",
+      "receipt-sha256": "SHA256",
+      restore: "ABSOLUTE_DIR",
+      "retirement-sha256": "SHA256",
+      selection: "ABSOLUTE_FILE",
+    },
   },
   "store retire": {
     forms: [["dry-run?"], ["apply", "native-id?", "worker?"]],

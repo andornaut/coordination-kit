@@ -135,14 +135,14 @@ function contains(parent: string, child: string): boolean {
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 }
 
-function canonicalPath(path: string, parent = path): string {
+export function canonicalPath(path: string, parent = path): string {
   if (!isAbsolute(path) || resolve(path) !== path || realpathSync(parent) !== parent) {
     throw new StoreError("compaction-path-invalid");
   }
   return path;
 }
 
-function externalPath(path: string, ...roots: string[]): string {
+export function externalPath(path: string, ...roots: string[]): string {
   if (roots.some((root) => contains(root, path) || contains(path, root))) {
     throw new StoreError("compaction-path-overlap");
   }
@@ -162,7 +162,7 @@ function independentRestore(path: string): void {
   }
 }
 
-function regularJson(path: string): unknown {
+export function regularJson(path: string): unknown {
   const file = lstatSync(path, { throwIfNoEntry: false });
   if (!file?.isFile() || file.nlink !== 1 || realpathSync(path) !== path) {
     throw new StoreError("compaction-record-path-invalid");
@@ -170,7 +170,7 @@ function regularJson(path: string): unknown {
   return readJson(path);
 }
 
-function writeReceipt(path: string, value: unknown): void {
+export function writeReceipt(path: string, value: unknown): void {
   let fd: number;
   try {
     fd = openSync(path, "wx", 0o600);
@@ -280,7 +280,7 @@ function files(context: StoreServiceContext) {
   return source;
 }
 
-function maintenanceLock<T>(
+export function maintenanceLock<T>(
   context: StoreServiceContext,
   values: Values,
   action: (roles: ReturnType<typeof maintainer>) => T,
@@ -395,7 +395,7 @@ export const compactionPolicyList: Handler = storeVerb(
     }),
 );
 
-function restoreSource(context: StoreServiceContext, values: Values) {
+export function restorePath(context: StoreServiceContext, values: Values) {
   const { layout } = context;
   const source = files(context);
   const { path, receipt: cutover } = source;
@@ -408,8 +408,12 @@ function restoreSource(context: StoreServiceContext, values: Values) {
   ) {
     throw new StoreError("compaction-restore-reserved");
   }
-  const restoredSource = readFileCheckpointSource(restored);
-  return { cutover, excluded, path, restored, restoredSource };
+  return { cutover, excluded, path, restored };
+}
+
+function restoreSource(context: StoreServiceContext, values: Values) {
+  const location = restorePath(context, values);
+  return { ...location, restoredSource: readFileCheckpointSource(location.restored) };
 }
 
 function registeredScope(context: StoreServiceContext): CompactionScope {

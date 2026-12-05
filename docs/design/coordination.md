@@ -120,3 +120,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0111 | Verify exact completed-work citations for message archives     | [ck-0111.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0111.md) |
 | ck-0112 | Transfer unresolved messages to canonical work                 | [ck-0112.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0112.md) |
 | ck-0113 | Preserve collection and overdue routing across history reset   | [ck-0113.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0113.md) |
+| ck-0114 | Write and verify a forward-only message history reset          | [ck-0114.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0114.md) |

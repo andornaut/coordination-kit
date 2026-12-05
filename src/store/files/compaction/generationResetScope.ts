@@ -363,6 +363,7 @@ export function generationResetScope(store: Reader): GenerationResetScope {
   for (let offset = 0; offset < needed.length; offset++) {
     const id = needed[offset]!;
     const row = store.index.get("messages", [id]);
+    visitReferences(row?.body, add);
     for (const cell of [
       row?.links,
       row?.evidence,

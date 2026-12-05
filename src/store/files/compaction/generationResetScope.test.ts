@@ -35,6 +35,8 @@ it("keeps direct and transitive live references without protecting terminal hist
     original(store, "uncertain", { unconfirmed: true });
     original(store, "work-source", { links: [{ kind: "message", ref: "transitive" }] });
     original(store, "transitive");
+    original(store, "body-source");
+    original(store, "body-reference", { body: "See message:body-source.", state: "delivered" });
     original(store, "question-source");
     original(store, "hold-source");
     original(store, "request-source");
@@ -79,6 +81,8 @@ it("keeps direct and transitive live references without protecting terminal hist
     const scope = generationResetScope(store);
     expect(scope.keepMessageIds).toEqual(
       new Set([
+        "body-reference",
+        "body-source",
         "expired-live-source",
         "hold-source",
         "question-source",

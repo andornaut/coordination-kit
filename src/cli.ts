@@ -41,6 +41,12 @@ import {
   compactionReserve,
 } from "./commands/store/compaction.ts";
 import {
+  historyResetActivate,
+  historyResetPlan,
+  historyResetPrepare,
+  historyResetRetire,
+} from "./commands/store/historyReset.ts";
+import {
   storeCompactionPlanCommand,
   storeExportCommand,
   storeImportCommand,
@@ -192,6 +198,10 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "store compaction-prepare": compactionPrepare,
   "store compaction-reserve": compactionReserve,
   "store export": storeExportCommand,
+  "store history-reset-activate": historyResetActivate,
+  "store history-reset-plan": historyResetPlan,
+  "store history-reset-prepare": historyResetPrepare,
+  "store history-reset-retire": historyResetRetire,
   "store import": storeImportCommand,
   "store rebuild": storeRebuildCommand,
   "store retire": storeRetireCommand,
