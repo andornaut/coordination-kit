@@ -346,25 +346,36 @@ automatic activation are outside this procedure.
 ## Standing closed-history policy
 
 A standing policy replaces the cohort file and the per-run activation approval for recurring
-closed-history compaction. The user approves the policy once. Each run derives its cohort from the
-policy with the same planner and protections as the
-[one-time procedure](#one-time-closed-history-compaction) and cites the policy as its approval. The
-independent restore, evidence, receipt, replay and writer-custody checks are unchanged.
+closed-history compaction. The user approves the policy once. Each run derives its cohort from
+the policy and cites the policy as its approval. The
+[one-time procedure](#one-time-closed-history-compaction) describes the shared protections.
+Both forms require an independent restore, evidence, a receipt, and replay and writer-custody
+checks.
 
-Record the policy as the active workspace `store:maintain` operator with the reference to the
-user's explicit approval:
+Keep the active policy and deployed versions in place until the upgrade is qualified. Upgrade
+the binaries used to record, plan, prepare and activate a zero-window policy. Its journal event
+carries a compatibility window of 100 per recipient and `zeroFloor: true`. Earlier readers can
+replay the event with that floor. Qualifying the zero-window selection requires a reader that
+understands the marker. See [upgrading Coordination Kit](../guides/upgrading.md).
+
+As the active workspace `store:maintain` operator, use the user's explicit approval to record a
+policy such as the following.
 
 ```sh
 coordination-kit --root "$workspace" store compaction-policy-set \
-  --id "$policy" --scope all --window 100 --min-age-days 30 --approval "$user_ref"
+  --id "$policy" --scope all --window 0 --min-age-days 0 --approval "$user_ref"
 ```
 
 - `--scope` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
   configured app, read at each run. It covers originals addressed to those recipients.
-- `--window` keeps at least that many recent closed originals per recipient, 100 or more.
-- `--min-age-days` requires the original's close, or the original itself when it has no close, to
-  be at least that many days older than the restore's head event. A handled or superseded legacy
-  import closes at its import, so it needs no `msg.closed` event.
+- `--window 0 --min-age-days 0` applies no count or age floor. Eligible handled and verified
+  superseded bodies, including eligible generated review summaries, can expire on the next
+  completed pass. The explicit policy approval covers each eligible body without a separate
+  allowance for that original.
+- A positive `--window` keeps that many recent closed originals per recipient and must be at
+  least 100. In that mode, `--min-age-days` measures from the original's close, or from the
+  original itself if it has no close, to the restore's head event. A handled or superseded legacy
+  import closes at its import.
 - Set appends `compaction.policy-set` with `id`, `issuer`, `scope`, `window`, `minAgeDays`,
   `approval` and `revision`. Repeating identical terms is a no-op. Different terms for an active
   policy record the next revision, and receipts prepared under the previous revision refuse with
@@ -374,6 +385,18 @@ coordination-kit --root "$workspace" store compaction-policy-set \
   refuse with `compaction-policy-revoked`, and the ID cannot be set again.
 - `store compaction-policy-list` prints `{schema, policies}` with each policy's terms, state,
   revision, issuer and approval references.
+
+Zero-window qualification requires a verified recipient close. An imported disposition alone
+leaves the body protected. A handled original needs proof of handling, which can come from the
+durable structured records of a generated review. A superseded original needs a verified
+successor.
+
+Open or retained bodies, unresolved delivery, unverified dispositions, active dependencies and
+still-needed sole evidence stay protected. In zero-window mode, closed messages outside the
+policy scope protect linked bodies only when an independent protection applies. A live dependency
+still protects its target through closed or already-expired messages. Expiring a body preserves
+the original ID, disposition, links and deduplication information. Review the reported protection
+reasons to identify bodies that still need an owner action or independently verified evidence.
 
 Run each step from the primary workspace checkout. Take the independent restore after the policy
 was recorded, as in the [runbook](#filesystem-compaction-runbook).

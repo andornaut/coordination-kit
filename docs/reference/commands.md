@@ -219,7 +219,9 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
 - `store compaction-policy-set --id POLICY_ID --scope all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
   records a policy, or amends an active one as its next revision, and prints
-  `{schema, duplicate, policy}`. `--window` is at least 100.
+  `{schema, duplicate, policy}`. Set `--window 0 --min-age-days 0` to opt in to expiring eligible
+  bodies without a count or age floor. Positive windows must be at least 100. A zero window
+  requires a zero minimum age.
 - `store compaction-policy-revoke --id POLICY_ID --approval USER_APPROVAL_REF` revokes it
   permanently.
 - `store compaction-policy-list` prints `{schema, policies}` and takes no caller.
