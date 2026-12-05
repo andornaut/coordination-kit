@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { eventHash, sha256 } from "../../eventCodec.ts";
 import { GENESIS, type JsonObject, type StoredEvent } from "../../types.ts";
+import { prepareCompactionCheckpoint } from "./checkpoint.ts";
 import { qualifyClosedHistory } from "./closedHistory.ts";
 import {
   activeClosedHistoryPolicy,
@@ -212,5 +213,56 @@ describe("standing closed-history policy", () => {
     expect(qualifyClosedHistory(source(), SCOPE, anchor, all).excluded).toContainEqual(
       expect.objectContaining({ id: "other-recipient", reason: "within-window" }),
     );
+  });
+  it("distinguishes minimum age from scope omission for expired roots", () => {
+    const { append, closed, events, setAt } = fixture();
+    const anchor = append("store.migrated", MAINTAINER, {});
+    closed("scope-target");
+    closed("age-target");
+    closed("aged-other-root", OTHER, { links: [{ kind: "message", ref: "scope-target" }] });
+    setAt("2026-02-25T00:00:00.000Z");
+    closed("recent-other-root", OTHER, { links: [{ kind: "message", ref: "age-target" }] });
+    setAt(NOW);
+    for (let index = 0; index < 100; index += 1) {
+      closed(`recent-main-${index}`);
+      closed(`recent-other-${index}`, OTHER);
+    }
+    const terminal = events.at(-1)!;
+    const head = { hash: terminal.hash, seq: terminal.seq };
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(
+      events,
+      {
+        ...SCOPE,
+        verifiedEvidence: {
+          head,
+          messageIds: new Set(["aged-other-root", "recent-other-root"]),
+          registryRevision: SCOPE.registryRevision,
+          routineEventSequences: new Set(),
+        },
+      },
+      anchor,
+    );
+    const source = {
+      archives: [],
+      events: checkpoint.entries.map(({ event }) => event),
+      previous: { checkpoint, selection: { ...receipt, id: "fixture-policy-previous" } },
+      tail: { events: [], records: [] },
+    };
+    const policy = closedHistoryPolicyCohort(TERMS, new Set([RECIPIENT.role]), NOW);
+    const result = qualifyClosedHistory(source, SCOPE, anchor, policy);
+    expect(result.selected).toEqual(["scope-target"]);
+    expect(result.excluded).toContainEqual(
+      expect.objectContaining({ id: "age-target", reason: "protected-message-reference" }),
+    );
+    const exact = qualifyClosedHistory(
+      source,
+      SCOPE,
+      anchor,
+      new Map([
+        ["scope-target", {}],
+        ["age-target", {}],
+      ]),
+    );
+    expect(exact.selected).toEqual(["scope-target", "age-target"]);
   });
 });

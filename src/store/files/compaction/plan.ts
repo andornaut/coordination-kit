@@ -61,7 +61,8 @@ type Reason =
 export type MessageCompactionObserver = (
   event: StoredEvent,
   reason: Reason | null,
-  close?: StoredEvent,
+  close: StoredEvent | undefined,
+  reasonBeforeReduction: Reason | null,
 ) => void;
 
 interface Stream {
@@ -426,9 +427,7 @@ export function planFileCompaction(
     const aged =
       close !== undefined && !invalidClose && ownershipKnown && outside("messages", source);
     let reason: Reason | null = null;
-    if (alreadyReduced.has(original.seq)) {
-      reason = "already-compacted";
-    } else if (!ownershipKnown) {
+    if (!ownershipKnown) {
       reason = "ownership-unverified";
     } else if (invalidClose) {
       reason = "close-sequence-unavailable";
@@ -454,8 +453,9 @@ export function planFileCompaction(
     } else if (verification?.messageIds.has(id) !== true) {
       reason = "replacement-unverified";
     }
-    report("messages", source, original, aged, reason);
-    observeMessage?.(original, reason, close);
+    const displayed = alreadyReduced.has(original.seq) ? "already-compacted" : reason;
+    report("messages", source, original, aged, displayed);
+    observeMessage?.(original, displayed, close, reason);
   }
 
   for (const event of [...events].reverse()) {
@@ -463,7 +463,7 @@ export function planFileCompaction(
     if (event.kind === "msg.sent" || event.kind === "msg.imported") {
       if (id === null) {
         report("messages", "unknown", event, false, "ownership-unverified");
-        observeMessage?.(event, "ownership-unverified");
+        observeMessage?.(event, "ownership-unverified", undefined, "ownership-unverified");
       }
       continue;
     }

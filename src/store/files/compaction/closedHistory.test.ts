@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
 import { GENESIS, type JsonObject, type MessageLink, type StoredEvent } from "../../types.ts";
-import { prepareCompactionCheckpoint } from "./checkpoint.ts";
+import { type CheckpointHead, prepareCompactionCheckpoint } from "./checkpoint.ts";
 import { qualifyClosedHistory } from "./closedHistory.ts";
+import { verifyClosedHistoryReplay } from "./closedHistoryReplay.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-000000000001", role: "sample-kit" };
 const RECIPIENT = { nativeId: "00000000-0000-4000-8000-000000000002", role: "sample-app/tech" };
@@ -65,6 +66,39 @@ function fixture() {
     tail: { events, records: [] },
   });
   return { append, close, closed, events, head, send, source, window };
+}
+
+function selectedScope(head: CheckpointHead, ids: readonly string[]) {
+  return {
+    ...SCOPE,
+    verifiedEvidence: {
+      head,
+      messageIds: new Set(ids),
+      registryRevision: SCOPE.registryRevision,
+      routineEventSequences: new Set<number>(),
+    },
+  };
+}
+
+/** Capture one independently verified predecessor. Later appends remain in the source tail. */
+function archive(events: readonly StoredEvent[], anchor: CheckpointHead, ids: readonly string[]) {
+  const head = events.at(-1)!;
+  const { checkpoint, receipt } = prepareCompactionCheckpoint(
+    events,
+    selectedScope(head, ids),
+    anchor,
+  );
+  const previous = { checkpoint, selection: { ...receipt, id: "fixture-previous" } };
+  const prefix = checkpoint.entries.map(({ event }) => event);
+  return () => {
+    const tail = events.slice(head.seq);
+    return {
+      archives: [],
+      events: [...prefix, ...tail],
+      previous,
+      tail: { events: tail, records: [] },
+    };
+  };
 }
 
 describe("one-time closed message history", () => {
@@ -353,39 +387,125 @@ describe("one-time closed message history", () => {
     expect(() => qualifyClosedHistory(source(), SCOPE, anchor)).toThrow("checkpoint-source-chain");
   });
 
-  it("keeps an existing reduction in the selected predecessor", () => {
-    const { append, closed, events, head, window } = fixture();
+  it("does not root archive-only cycles and preserves prior reduction evidence in replay", () => {
+    const { append, closed, events, window } = fixture();
     const anchor = append("store.migrated", RECIPIENT, {});
-    const old = closed("previously-expired");
-    closed("newly-qualified");
+    const archiveOne = closed("archive-one", [{ kind: "message", ref: "archive-two" }]);
+    const archiveTwo = closed("archive-two", [
+      { kind: "message", ref: "archive-one" },
+      { kind: "reply", ref: "newly-qualified" },
+    ]);
+    const newlyQualified = closed("newly-qualified");
     window();
-    const { checkpoint, receipt } = prepareCompactionCheckpoint(
-      events,
-      {
-        ...SCOPE,
-        verifiedEvidence: {
-          head: head(),
-          messageIds: new Set(["previously-expired"]),
-          registryRevision: SCOPE.registryRevision,
-          routineEventSequences: new Set(),
-        },
-      },
-      anchor,
-    );
+    const readArchived = archive(events, anchor, ["archive-one", "archive-two"]);
     const later = append("registry.changed", RECIPIENT, {});
-    const source = {
-      archives: [],
-      events: [...checkpoint.entries.map(({ event }) => event), later],
-      previous: { checkpoint, selection: { ...receipt, id: "fixture-previous" } },
-      tail: { events: [later], records: [] },
-    };
+    const source = readArchived();
     const result = qualifyClosedHistory(source, SCOPE, anchor);
     expect(result.head).toEqual({ hash: later.hash, seq: later.seq });
     expect(result.selected).toEqual(["newly-qualified"]);
-    expect(result.excluded[0]).toEqual({
-      id: "previously-expired",
-      reason: "already-compacted",
-      seq: old.seq,
+    expect(result.excluded.slice(0, 2)).toEqual([
+      { id: "archive-one", reason: "already-compacted", seq: archiveOne.seq },
+      { id: "archive-two", reason: "already-compacted", seq: archiveTwo.seq },
+    ]);
+    const exact = qualifyClosedHistory(source, SCOPE, anchor, new Map([["newly-qualified", {}]]));
+    expect(exact.selected).toEqual(result.selected);
+    expect(exact.excluded).toEqual([]);
+
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(
+      source.tail.events,
+      selectedScope(result.head, result.selected),
+      anchor,
+      source.previous,
+    );
+    for (const { seq } of [archiveOne, archiveTwo]) {
+      expect(checkpoint.entries[seq - 1]).toEqual(source.previous.checkpoint.entries[seq - 1]);
+    }
+    expect(checkpoint.entries[newlyQualified.seq - 1]?.event.payload.body).toBeUndefined();
+    expect(verifyClosedHistoryReplay(source, checkpoint, receipt, result.selected)).toMatchObject({
+      head: result.head,
+      removedBodies: 1,
+      stateEquivalent: true,
+    });
+  });
+
+  it.each(["active", "canonical", "bus", "unresolved", "review"] as const)(
+    "propagates a late %s root through expired close evidence while leaving an archive-only peer eligible",
+    (kind) => {
+      const { append, closed, events, send, window } = fixture();
+      const anchor = append("store.migrated", RECIPIENT, {});
+      const expired = send("archived-bridge");
+      // The graph must traverse the archived close evidence, not just the original's links.
+      append("msg.closed", RECIPIENT, {
+        evidence: ["message:linked-target"],
+        id: "archived-bridge",
+        state: "handled",
+      });
+      const target = closed("linked-target");
+      closed("archive-peer", [{ kind: "message", ref: "archive-only-target" }]);
+      closed("archive-only-target");
+      window();
+      const readArchived = archive(events, anchor, ["archived-bridge", "archive-peer"]);
+      expect(qualifyClosedHistory(readArchived(), SCOPE, anchor).selected).toEqual([
+        "linked-target",
+        "archive-only-target",
+      ]);
+
+      if (kind === "active") {
+        send("open-source", [{ kind: "message", ref: "archived-bridge" }]);
+      } else if (kind === "canonical") {
+        append("work.evidence", RECIPIENT, { ref: "message:archived-bridge" });
+      } else if (kind === "bus") {
+        append("bus.complete", RECIPIENT, { messageId: "archived-bridge" });
+      } else if (kind === "review") {
+        append("review.brief", RECIPIENT, { messageId: "archived-bridge" });
+      } else {
+        append("wake.claimed", RECIPIENT, {
+          harness: "codex",
+          messages: ["archived-bridge"],
+          role: RECIPIENT.role,
+          wake: "late-wake",
+        });
+      }
+      const result = qualifyClosedHistory(readArchived(), SCOPE, anchor);
+      expect(result.selected).toEqual(["archive-only-target"]);
+      expect(result.excluded).toContainEqual({
+        id: "archived-bridge",
+        reason: "already-compacted",
+        seq: expired.seq,
+      });
+      expect(result.excluded).toContainEqual({
+        id: "linked-target",
+        reason: "protected-message-reference",
+        seq: target.seq,
+      });
+    },
+  );
+
+  it("retains descendants of an expired message still protected by the window or an unknown link", () => {
+    const { append, closed, events, window } = fixture();
+    const anchor = append("store.migrated", RECIPIENT, {});
+    const windowTarget = closed("window-target");
+    const unknownTarget = closed("unknown-target");
+    closed("unknown-source", [
+      { kind: "message", ref: "unknown-target" },
+      { kind: "work", ref: "missing-work" },
+    ]);
+    closed("window-source", [{ kind: "message", ref: "window-target" }]);
+    window();
+    const readArchived = archive(events, anchor, ["unknown-source", "window-source"]);
+    const baseline = qualifyClosedHistory(readArchived(), SCOPE, anchor);
+    expect(baseline.selected).toEqual(["window-target"]);
+    expect(baseline.excluded).toContainEqual({
+      id: "unknown-target",
+      reason: "protected-message-reference",
+      seq: unknownTarget.seq,
+    });
+    const wider = qualifyClosedHistory(readArchived(), { ...SCOPE, messageWindow: 101 }, anchor);
+    expect(wider.selected).toEqual([]);
+    expect(wider.excluded).toContainEqual({
+      id: "window-target",
+      reason: "protected-message-reference",
+      seq: windowTarget.seq,
     });
   });
 });

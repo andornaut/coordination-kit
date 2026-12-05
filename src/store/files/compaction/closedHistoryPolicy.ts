@@ -199,11 +199,10 @@ export function closedHistoryPolicyCohort(
   return (original, close) => {
     const to = original.payload.to;
     const at = Date.parse((close ?? original).at);
-    return (
-      typeof to === "string" &&
-      (roles === null || roles.has(to)) &&
-      Number.isFinite(at) &&
-      at <= cutoff
-    );
+    const withinAge = !Number.isFinite(at) || at > cutoff;
+    return {
+      member: typeof to === "string" && (roles === null || roles.has(to)) && !withinAge,
+      withinAge,
+    };
   };
 }

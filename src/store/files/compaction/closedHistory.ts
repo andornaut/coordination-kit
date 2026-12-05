@@ -19,21 +19,28 @@ import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./
 type ScopeState = "open" | "closed" | "unknown";
 interface Original {
   readonly event: StoredEvent;
+  readonly expired: boolean;
   readonly id: string | null;
   readonly importClose: boolean;
   readonly links: readonly unknown[];
   readonly member: boolean;
   readonly legacyWorkerTarget: string | undefined;
+  readonly withinPolicyAge: boolean;
   reason: string | null;
+  retentionRoot: boolean;
 }
 
 /**
  * The approved cohort: exact audited IDs and optional legacy exceptions, or a rule over each
- * original and its planner close. Only members are selected or listed.
+ * original and its planner close. Only members are selected or listed. Age protects separately
+ * from scope because exclusion from a cohort alone cannot retain an already-reduced body.
  */
 export type ClosedHistoryCohortRule =
   | ReadonlyMap<string, ClosedHistoryOriginalApproval>
-  | ((original: StoredEvent, close: StoredEvent | undefined) => boolean);
+  | ((
+      original: StoredEvent,
+      close: StoredEvent | undefined,
+    ) => { readonly member: boolean; readonly withinAge: boolean });
 
 export interface ClosedHistoryQualification {
   readonly head: CheckpointHead;
@@ -207,20 +214,25 @@ function retainCanonicalReferences(
     const legacyDeliveryReference =
       (legacyCompleteTokenMessageIds !== undefined || exceptedOriginals.size > 0) &&
       /^(?:bus|review)\./.test(kind);
-    if (!operational && !legacyDeliveryReference) {
+    const completeId = kind === "bus.complete" ? text(payload.messageId) : null;
+    const expiredComplete =
+      completeId !== null && originals.get(completeId)?.expired === true ? completeId : null;
+    if (!operational && !legacyDeliveryReference && expiredComplete === null) {
       continue;
     }
     const retain = (id: string) => {
       if (
         !operational &&
+        id !== expiredComplete &&
         legacyCompleteTokenMessageIds?.has(id) !== true &&
         !exceptedOriginals.has(id)
       ) {
         return;
       }
       const original = originals.get(id);
-      if (original !== undefined && original.reason === null) {
-        original.reason = "canonical-message-reference";
+      if (original !== undefined) {
+        original.reason ??= "canonical-message-reference";
+        original.retentionRoot = true;
       }
     };
     const requestFields = fieldsBySequence.get(seq);
@@ -315,14 +327,16 @@ function messageLinks(
 }
 
 function retainLinkedMessages(originals: ReadonlyMap<string, Original>, all: readonly Original[]) {
-  const pending = all.filter(({ reason }) => reason !== null);
+  const pending = all.filter(({ retentionRoot }) => retentionRoot);
+  const visited = new Set(pending);
   while (pending.length > 0) {
     const { links } = pending.pop()!;
     for (const link of links) {
       if (isRecord(link) && MESSAGE_LINK_KINDS.has(link.kind) && typeof link.ref === "string") {
         const target = originals.get(link.ref);
-        if (target !== undefined && target.reason === null) {
-          target.reason = "protected-message-reference";
+        if (target !== undefined && !visited.has(target)) {
+          visited.add(target);
+          target.reason ??= "protected-message-reference";
           pending.push(target);
         }
       }
@@ -368,14 +382,16 @@ export function qualifyClosedHistory(
       ...(legacyCompleteTokenMessageIds === undefined ? {} : { legacyCompleteTokenMessageIds }),
     },
     reduced,
-    (event, planned, close) => {
+    (event, planned, close, reasonBeforeReduction) => {
       const id = text(event.payload.id);
+      const policy = typeof approved === "function" ? approved(event, close) : undefined;
       const auditedTarget =
         id !== null && approved !== undefined && typeof approved !== "function"
           ? approved.get(id)?.legacyWorkerTarget
           : undefined;
       const original = {
         event,
+        expired: planned === "already-compacted",
         id,
         importClose: close === event,
         legacyWorkerTarget:
@@ -386,14 +402,16 @@ export function qualifyClosedHistory(
             : undefined,
         links: messageLinks(ids, event, close),
         member:
-          approved === undefined ||
-          (typeof approved === "function"
-            ? approved(event, close)
-            : id !== null && approved.has(id)),
+          policy?.member ??
+          (approved === undefined ||
+            (typeof approved !== "function" && id !== null && approved.has(id))),
         reason:
           planned === "replacement-unverified"
             ? null
             : (planned ?? "replacement-selection-not-allowed"),
+        retentionRoot:
+          reasonBeforeReduction !== null && reasonBeforeReduction !== "replacement-unverified",
+        withinPolicyAge: policy?.withinAge === true,
       };
       all.push(original);
       if (id !== null) {
@@ -405,12 +423,20 @@ export function qualifyClosedHistory(
   const exceptions = requestReferenceExceptions(events, originals, states, approved);
   retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions);
   for (const original of all) {
+    if (original.expired) {
+      // A verified reduction lacks its original body. Judge the independent protection from
+      // preserved metadata and links without trying to reduce it or applying cohort omission.
+      original.retentionRoot ||=
+        original.withinPolicyAge || linkRefusal(original, originals, states) !== null;
+      continue;
+    }
     if (original.reason === null) {
       original.reason = original.member
         ? (messageReductionRefusal(original.event, anchor.seq || first.seq) ??
           linkRefusal(original, originals, states))
         : "outside-approved-cohort";
     }
+    original.retentionRoot ||= original.reason !== null;
   }
   retainLinkedMessages(originals, all);
   all.sort((a, b) => a.event.seq - b.event.seq);
