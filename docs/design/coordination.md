@@ -123,3 +123,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0114 | Write and verify a forward-only message history reset          | [ck-0114.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0114.md) |
 | ck-0115 | Prune closed message history without a backup                  | [ck-0115.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0115.md) |
 | ck-0116 | Separate journal reads, restore selection and pruning          | [ck-0116.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0116.md) |
+| ck-0117 | Track scratch ownership in the work lifecycle                  | [ck-0117.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0117.md) |
