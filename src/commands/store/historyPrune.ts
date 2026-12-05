@@ -1,4 +1,5 @@
 import type { Handler } from "../../core/cli/io.ts";
+import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import {
   applyFileHistoryPrune,
@@ -40,11 +41,23 @@ export const historyPrune: Handler = storeVerb(
       : [];
     return maintenanceLock(context, values, ({ revision }) => {
       const { layout } = context;
-      const { path, receipt } = compactionFileAuthority(context);
-      const capture = () =>
-        sha256(canonicalJson({ accounts: paths, cursors: cursorDigest(layout) }));
-      const custody = capture();
-      const assertCustody = () => ensure(capture() === custody, "generation-reset-cursors-changed");
+      const authority = compactionFileAuthority(context);
+      const { path, receipt } = authority;
+      const capture = (current: typeof authority) =>
+        sha256(
+          canonicalJson({
+            accounts: paths,
+            authority: current,
+            cursors: cursorDigest(layout),
+            stateRoot: storeRoot(layout),
+          }),
+        );
+      const custody = capture(authority);
+      const assertCustody = () =>
+        ensure(
+          capture(compactionFileAuthority(context)) === custody,
+          "history-prune-custody-changed",
+        );
       const qualify = (source: FileCheckpointSource) =>
         qualifyGenerationReset(receipt.head, revision, source);
       const budget = (bytes: number) => historyPruneBudget(layout, path, bytes, paths);
