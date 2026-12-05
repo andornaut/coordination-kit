@@ -1,5 +1,17 @@
 # Upgrading
 
+## Coordination Kit 10.6
+
+A standing closed-history policy can use `--window 0 --min-age-days 0` to expire
+eligible bodies on the first compaction pass after their last use. Explicit cohort
+runs and existing positive-window policies retain their current rules. See
+[standing closed-history compaction](../reference/store.md#standing-closed-history-policy).
+
+Upgrade the compaction operator before recording or running a zero-floor policy.
+Earlier readers replay the policy with a conservative 100-body floor. Use the
+qualified version for every stage of zero-floor planning, preparation and
+activation. Verify the body reductions on an independent restore before adoption.
+
 ## Coordination Kit 10.5
 
 Scheduled review briefs add same-parent worker progress, per-stream inventory and earlier
