@@ -22,6 +22,7 @@ import { writeDurable } from "../core/files/durable.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import { Store, type StoreContext } from "./db.ts";
 import { REF } from "./eventCodec.ts";
+import { matchesLegacyCompletion } from "./legacyArchive.ts";
 import {
   busEventId,
   clean,
@@ -432,13 +433,17 @@ function deriveComplete(
         row.legacy !== null &&
         row.to_role === to &&
         typeof row.body === "string" &&
-        row.body.includes(sha) &&
-        /complete/i.test(row.body),
+        matchesLegacyCompletion(row.body, sha),
     )
     .sort((a, b) => Number(a.sent_seq) - Number(b.sent_seq))[0];
-  let messageId = (previous?.id as string | undefined) ?? null;
+  const archived = store.archivedLegacyCompletion(to, sha);
+  const legacyMessageId =
+    archived !== undefined && (previous === undefined || archived.seq < Number(previous.sent_seq))
+      ? archived.id
+      : (previous?.id as string | undefined);
+  let messageId = legacyMessageId ?? null;
   let stored = false;
-  if (previous === undefined) {
+  if (legacyMessageId === undefined) {
     messageId = derivedId("complete", game.id, sha);
     const sources = legacy === undefined ? [gate!, push!, ci!, deploy!] : [legacy];
     // Some older projected events have no runner ID. Only record a complete set of source links.
@@ -474,7 +479,7 @@ function deriveComplete(
       messageId,
       sha,
       source:
-        previous !== undefined
+        legacyMessageId !== undefined
           ? "legacy-message"
           : legacy !== undefined
             ? "legacy-line"

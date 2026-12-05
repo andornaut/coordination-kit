@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../../db.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
+import { buildLegacyArchiveMetadata, legacyArchiveCloses } from "../../legacyArchive.ts";
 import { messageStatus } from "../../messages/messages.ts";
 import { PROJECTIONS } from "../../projections.ts";
 import { ensure, type StoredEvent, StoreError } from "../../types.ts";
@@ -44,11 +45,13 @@ function removedBodyBytes(
   source: FileCheckpointSource,
   checkpoint: CompactionCheckpoint,
   selected: ReadonlySet<string>,
+  archiveIds: ReadonlySet<string> | undefined,
 ): number {
   const prefix = source.previous?.checkpoint.entries ?? [];
   const tail = source.tail.events;
   ensure(checkpoint.entries.length === prefix.length + tail.length, MISMATCH);
   const removed = new Set<string>();
+  const archiveCloses = legacyArchiveCloses(source.events, archiveIds);
   let bytes = 0;
   for (const [index, entry] of checkpoint.entries.entries()) {
     const prior = prefix[index] ?? { event: tail[index - prefix.length]! };
@@ -60,12 +63,18 @@ function removedBodyBytes(
       selected.has(id)
     ) {
       const { body, ...payload } = event.payload;
+      const archive = archiveIds?.has(id) === true;
       ensure(
         typeof body === "string" &&
           reducedDigest === undefined &&
           entry.reducedDigest !== undefined &&
           !removed.has(id) &&
-          canonicalJson(entry.event) === canonicalJson({ ...event, payload }),
+          canonicalJson(entry.event) === canonicalJson({ ...event, payload }) &&
+          (archive
+            ? entry.legacyArchive !== undefined &&
+              canonicalJson(entry.legacyArchive) ===
+                canonicalJson(buildLegacyArchiveMetadata(event, archiveCloses))
+            : entry.legacyArchive === undefined),
         MISMATCH,
       );
       removed.add(id);
@@ -103,6 +112,7 @@ export function verifyClosedHistoryReplay(
   checkpoint: CompactionCheckpoint,
   receipt: CheckpointReceipt,
   selected: readonly string[],
+  archiveIds?: ReadonlySet<string>,
 ): ClosedHistoryReplayProof {
   const ids = new Set(selected);
   ensure(ids.size === selected.length, MISMATCH);
@@ -117,7 +127,7 @@ export function verifyClosedHistoryReplay(
     after = replay([], { receipt, value: checkpoint });
     const head = before.head();
     ensure(canonicalJson(head) === canonicalJson(after.head()), MISMATCH);
-    const bytes = removedBodyBytes(source, checkpoint, ids);
+    const bytes = removedBodyBytes(source, checkpoint, ids, archiveIds);
     for (const id of ids) {
       const original = messageStatus(before, id, true);
       const compacted = messageStatus(after, id, true);

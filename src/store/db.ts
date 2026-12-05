@@ -14,6 +14,7 @@ import {
 } from "./files/compaction/checkpoint.ts";
 import { openFileJournal } from "./files/journal.ts";
 import { fileLayoutProjection } from "./files/runtime.ts";
+import { type LegacyArchiveMetadata, legacyCompletionFingerprint } from "./legacyArchive.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
 import { PROJECTIONS } from "./projections.ts";
 import {
@@ -85,6 +86,8 @@ export class Store {
   readonly #kinds = new Map<string, StoredEvent[]>();
   readonly #checkpointHead: CompactionCheckpoint["head"] | undefined;
   readonly #reducedDigests = new Map<number, string>();
+  readonly #archiveMetadata = new Map<number, LegacyArchiveMetadata>();
+  readonly #archivedCompletions = new Map<string, { readonly id: string; readonly seq: number }>();
   #index = new ProjectionIndex();
   #writing = false;
   #closed = false;
@@ -99,9 +102,46 @@ export class Store {
     this.#clock = clock;
     this.#files = files;
     this.#checkpointHead = checkpoint?.head;
-    for (const { event, reducedDigest } of checkpoint?.entries ?? []) {
+    for (const { event, legacyArchive, reducedDigest } of checkpoint?.entries ?? []) {
       if (reducedDigest !== undefined) {
         this.#reducedDigests.set(event.seq, reducedDigest);
+      }
+      if (legacyArchive !== undefined) {
+        const { id, to } = event.payload;
+        const { completionFingerprints, provenance } = legacyArchive;
+        if (
+          reducedDigest === undefined ||
+          (event.kind !== "msg.imported" && event.kind !== "msg.sent") ||
+          event.payload.body !== undefined ||
+          typeof id !== "string" ||
+          typeof to !== "string" ||
+          (provenance !== "recipient-closed" && provenance !== "import-only") ||
+          !Array.isArray(completionFingerprints) ||
+          completionFingerprints.some(
+            (value, index) =>
+              typeof value !== "string" ||
+              !/^[0-9a-f]{64}$/.test(value) ||
+              (index > 0 && completionFingerprints[index - 1]! >= value),
+          ) ||
+          (event.kind === "msg.sent" &&
+            (completionFingerprints.length !== 0 || provenance === "import-only"))
+        ) {
+          throw new StoreError("checkpoint-legacy-archive-invalid");
+        }
+        this.#archiveMetadata.set(
+          event.seq,
+          Object.freeze({
+            completionFingerprints: Object.freeze([...completionFingerprints]),
+            provenance,
+          }),
+        );
+        for (const fingerprint of completionFingerprints) {
+          const key = JSON.stringify([to, fingerprint]);
+          // Checkpoint entries are in the original journal order.
+          if (!this.#archivedCompletions.has(key)) {
+            this.#archivedCompletions.set(key, Object.freeze({ id, seq: event.seq }));
+          }
+        }
       }
     }
   }
@@ -180,6 +220,19 @@ export class Store {
 
   compactedEventSequences(): ReadonlySet<number> {
     return new Set(this.#reducedDigests.keys());
+  }
+
+  legacyArchiveMetadata(seq: number): LegacyArchiveMetadata | undefined {
+    this.#ensureOpen();
+    return this.#archiveMetadata.get(seq);
+  }
+
+  archivedLegacyCompletion(
+    to: string,
+    sha: string,
+  ): { readonly id: string; readonly seq: number } | undefined {
+    this.#ensureOpen();
+    return this.#archivedCompletions.get(JSON.stringify([to, legacyCompletionFingerprint(sha)]));
   }
 
   close(): void {

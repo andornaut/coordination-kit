@@ -1,6 +1,12 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { canonicalJson, eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
 import {
+  buildLegacyArchiveMetadata,
+  legacyArchiveCloses,
+  type LegacyArchiveMetadata,
+  type LegacyArchiveScope,
+} from "../../legacyArchive.ts";
+import {
   GENESIS,
   type JsonObject,
   type MessageLink,
@@ -18,10 +24,11 @@ interface CheckpointEntry {
   /** The original envelope and key. A reduced entry keeps the original event hash. */
   readonly event: StoredEvent;
   readonly reducedDigest?: string;
+  readonly legacyArchive?: LegacyArchiveMetadata;
 }
 
 export interface CompactionCheckpoint {
-  readonly schema: 2;
+  readonly schema: 2 | 3;
   readonly anchor: CheckpointHead;
   readonly head: CheckpointHead;
   readonly registryRevision: number;
@@ -197,7 +204,7 @@ export function messageReductionRefusal(event: StoredEvent, anchorSequence: numb
 /** Build a deterministic candidate from the complete, independently adjudicated source. */
 export function prepareCompactionCheckpoint(
   tail: readonly StoredEvent[],
-  scope: CompactionScope,
+  scope: CompactionScope & LegacyArchiveScope,
   cutoverAnchor?: CheckpointHead,
   previous?: CheckpointPredecessor,
 ): { readonly checkpoint: CompactionCheckpoint; readonly receipt: CheckpointReceipt } {
@@ -221,6 +228,8 @@ export function prepareCompactionCheckpoint(
     throw new StoreError("checkpoint-selection-unqualified");
   }
 
+  const archiveIds = scope.legacyArchiveMessageIds;
+  const archiveCloses = legacyArchiveCloses(events, archiveIds);
   const entries: CheckpointEntry[] = [];
   for (const event of events) {
     const id = event.payload.id;
@@ -232,7 +241,12 @@ export function prepareCompactionCheckpoint(
     if (reduced.has(event.seq)) {
       entries.push(prefix!.entries[event.seq - 1]!);
     } else if (message || routine) {
-      entries.push(reduceAtAnchor(event, anchor.seq || first.seq));
+      const entry = reduceAtAnchor(event, anchor.seq || first.seq);
+      entries.push(
+        message && archiveIds?.has(id)
+          ? { ...entry, legacyArchive: buildLegacyArchiveMetadata(event, archiveCloses) }
+          : entry,
+      );
     } else {
       entries.push({ event });
     }
@@ -244,7 +258,10 @@ export function prepareCompactionCheckpoint(
     head,
     ...(previous === undefined ? {} : { predecessor: previous.selection }),
     registryRevision: scope.registryRevision,
-    schema: 2,
+    schema:
+      prefix?.schema === 3 || entries.some(({ legacyArchive }) => legacyArchive !== undefined)
+        ? 3
+        : 2,
   };
   return { checkpoint, receipt: { digest: digest(checkpoint), head } };
 }
@@ -254,7 +271,7 @@ export function verifyCompactionSource(
   checkpoint: unknown,
   receipt: CheckpointReceipt,
   events: readonly StoredEvent[],
-  scope: CompactionScope,
+  scope: CompactionScope & LegacyArchiveScope,
   cutoverAnchor?: CheckpointHead,
   previous?: CheckpointPredecessor,
 ): CompactionCheckpoint {
@@ -273,12 +290,18 @@ export function verifyCompactionCheckpoint(
   value: unknown,
   receipt: CheckpointReceipt,
 ): CompactionCheckpoint {
-  if (!isRecord(value) || value.schema !== 2 || digest(value) !== receipt.digest) {
+  if (
+    !isRecord(value) ||
+    (value.schema !== 2 && value.schema !== 3) ||
+    !Array.isArray(value.entries) ||
+    digest(value) !== receipt.digest
+  ) {
     throw new StoreError("checkpoint-digest-mismatch");
   }
   // Qualification validated every entry against the source, and the trusted digest binds them.
   const checkpoint = value as unknown as CompactionCheckpoint;
-  if (!sameHead(checkpoint.head, receipt.head)) {
+  const hasArchive = checkpoint.entries.some((entry) => entry.legacyArchive !== undefined);
+  if (hasArchive !== (checkpoint.schema === 3) || !sameHead(checkpoint.head, receipt.head)) {
     throw new StoreError("checkpoint-proof-mismatch");
   }
   return checkpoint;

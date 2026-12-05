@@ -14,8 +14,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { type GameLayout, gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT } from "../core/testFixtures.ts";
-import { Store } from "./db.ts";
-import { normalizeLinks } from "./eventCodec.ts";
+import { MEMORY, Store } from "./db.ts";
+import { canonicalJson, normalizeLinks, sha256 } from "./eventCodec.ts";
+import type { FileProjection } from "./fileProjection.ts";
+import {
+  prepareCompactionCheckpoint,
+  verifyCompactionCheckpoint,
+} from "./files/compaction/checkpoint.ts";
+import { verifyClosedHistoryReplay } from "./files/compaction/closedHistoryReplay.ts";
 import {
   busEventId,
   CURSOR_FILE,
@@ -28,6 +34,7 @@ import {
 } from "./ingest.ts";
 import { derivedId } from "./messages/notices.ts";
 import { GAME, storeFixture } from "./testStore.ts";
+import type { StoredEvent } from "./types.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const SHA2 = "89abcdef0123456789abcdef0123456789abcdef";
@@ -617,5 +624,104 @@ describe("events ingest", () => {
         store.index.rows("bus_completes").map(({ message_id, source }) => ({ message_id, source })),
       ),
     ).toEqual([{ message_id: "legacy-complete-1", source: "legacy-message" }]);
+  });
+
+  it("keeps the earliest legacy COMPLETE identity after archiving its body", async () => {
+    const test = setup();
+    const seed = Store.open(TEST_CONTEXT.clock, MEMORY);
+    const sha64 = `dddd${SHA}${"e".repeat(20)}`;
+    const importMessage = (id: string, body: string, to = "game-coordinator") =>
+      seed.append({
+        actor: { nativeId: null, role: null },
+        key: `msg.imported:${id}`,
+        kind: "msg.imported",
+        payload: {
+          body,
+          bodySha256: sha256(body),
+          createdAt: AT,
+          from: "delivery-kit",
+          id,
+          intent: "queue",
+          links: [],
+          state: "handled",
+          to,
+        },
+      });
+    importMessage("different-recipient", `COMPLETE ${SHA}`, "other-role");
+    importMessage("archive-first", `Incomplete ${sha64}`);
+    importMessage("full-later", `COMPLETE ${SHA} and ${sha64}`);
+    for (let index = 0; index < 100; index++) {
+      importMessage(`recent-${index}`, `Recent history ${index}`);
+    }
+    const events = seed.events();
+    const scope = {
+      legacyArchiveMessageIds: new Set(["archive-first"]),
+      registeredGames: new Set([GAME]),
+      registeredRoles: new Set(["delivery-kit", "game-coordinator"]),
+      registryRevision: 1,
+      verifiedEvidence: {
+        head: seed.head(),
+        messageIds: new Set(["archive-first"]),
+        registryRevision: 1,
+        routineEventSequences: new Set<number>(),
+      },
+    };
+    seed.close();
+    const { checkpoint, receipt } = prepareCompactionCheckpoint(events, scope);
+    expect(checkpoint.schema).toBe(3);
+    expect(checkpoint.entries[1]?.event.payload.body).toBeUndefined();
+    expect(
+      verifyClosedHistoryReplay(
+        { archives: [], events, previous: undefined, tail: { events, records: [] } },
+        checkpoint,
+        receipt,
+        ["archive-first"],
+        scope.legacyArchiveMessageIds,
+      ).removedBodies,
+    ).toBe(1);
+    const invalid = { ...checkpoint, schema: 2 };
+    expect(() =>
+      verifyCompactionCheckpoint(invalid, { ...receipt, digest: sha256(canonicalJson(invalid)) }),
+    ).toThrow("checkpoint-proof-mismatch");
+
+    const tail: StoredEvent[] = [];
+    const read = (afterSeq = 0) => tail.filter(({ seq }) => seq > afterSeq);
+    const projection: FileProjection = {
+      checkpoint: { value: checkpoint, receipt },
+      journal: {
+        events: read,
+        withWriter: (write) =>
+          write({
+            events: read,
+            commit: (committed) => {
+              tail.push(...committed);
+            },
+          }),
+      },
+      records: () => [],
+    };
+    const open = () => Store.openFileProjection(test.context.clock, MEMORY, projection);
+    vi.spyOn(Store, "forLayout").mockImplementation(open);
+    writeFileSync(
+      test.log,
+      text(...[SHA, sha64].map((sha) => line("complete", sha, "runner", "ok", { sha }))),
+    );
+    expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
+    const store = open();
+    try {
+      expect(store.legacyArchiveMetadata(2)?.provenance).toBe("import-only");
+      expect(store.archivedLegacyCompletion("other-role", SHA)).toBeUndefined();
+      expect(
+        store.index.rows("bus_completes").map(({ message_id, source }) => ({
+          message_id,
+          source,
+        })),
+      ).toEqual([
+        { message_id: "archive-first", source: "legacy-message" },
+        { message_id: "archive-first", source: "legacy-message" },
+      ]);
+    } finally {
+      store.close();
+    }
   });
 });
