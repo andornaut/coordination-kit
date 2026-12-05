@@ -121,3 +121,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0112 | Transfer unresolved messages to canonical work                 | [ck-0112.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0112.md) |
 | ck-0113 | Preserve collection and overdue routing across history reset   | [ck-0113.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0113.md) |
 | ck-0114 | Write and verify a forward-only message history reset          | [ck-0114.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0114.md) |
+| ck-0115 | Prune closed message history without a backup                  | [ck-0115.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0115.md) |

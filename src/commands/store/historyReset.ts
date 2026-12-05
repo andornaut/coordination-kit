@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   closeSync,
   constants,
@@ -5,7 +6,7 @@ import {
   lstatSync,
   openSync,
   readdirSync,
-  readFileSync,
+  readSync,
   realpathSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -89,25 +90,31 @@ function digestFile(path: string): string | null {
       opened.ino === prior.ino && opened.dev === prior.dev && opened.nlink === 1,
       "reset-artifact-changed",
     );
-    const bytes = readFileSync(fd);
+    const digest = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let size = 0;
+    for (let count = readSync(fd, buffer); count > 0; count = readSync(fd, buffer)) {
+      size += count;
+      digest.update(buffer.subarray(0, count));
+    }
     const after = fstatSync(fd);
     const named = lstatSync(path, { throwIfNoEntry: false });
     ensure(
       named?.ino === after.ino &&
         named.dev === after.dev &&
-        after.size === bytes.length &&
+        after.size === size &&
         after.mtimeMs === opened.mtimeMs &&
         after.ctimeMs === opened.ctimeMs,
       "reset-artifact-changed",
     );
-    return sha256(bytes);
+    return digest.digest("hex");
   } finally {
     closeSync(fd);
   }
 }
 
 /** These runner-owned files remain in place. Bind their read-only state at each operation. */
-function cursorDigest(layout: Layout): string {
+export function cursorDigest(layout: Layout): string {
   return hash(
     Object.keys(layout.config.games)
       .sort()
@@ -139,7 +146,7 @@ function assertCursors(layout: Layout, expected: string): void {
   ensure(cursorDigest(layout) === expected, "generation-reset-cursors-changed");
 }
 
-function approval(values: Values): string {
+export function approval(values: Values): string {
   const ref = required(values, "approval");
   if (!REF.test(ref)) {
     throw new Usage();
@@ -147,7 +154,7 @@ function approval(values: Values): string {
   return ref;
 }
 
-function expectedHash(values: Values, key: string): string {
+export function expectedHash(values: Values, key: string): string {
   const value = required(values, key);
   if (!HASH.test(value)) {
     throw new Usage();

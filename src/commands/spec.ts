@@ -32,6 +32,7 @@ import {
   COMPACTION_PREPARE_OPTIONS,
   COMPACTION_RESERVATION_OPTIONS,
 } from "./store/compaction.ts";
+import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
 import {
   HISTORY_RESET_ACTIVATE_OPTIONS,
   HISTORY_RESET_PLAN_OPTIONS,
@@ -523,6 +524,16 @@ export const SPECS = {
     options: COMPACTION_ARCHIVE_READ_OPTIONS,
     summary: "verify and read one body from the independent restore bound to an activated archive",
     values: { id: "MESSAGE_ID", receipt: "ABSOLUTE_FILE" },
+  },
+  "store history-prune": {
+    forms: [
+      ["account-path?", "native-id?"],
+      ["apply", "plan-sha256", "approval", "account-path?", "native-id?"],
+    ],
+    group: "store",
+    options: HISTORY_PRUNE_OPTIONS,
+    summary: "preview or apply an exact forward-only history prune without making a copy",
+    values: { "account-path": "ABSOLUTE_PATH", approval: "REF", "plan-sha256": "SHA256" },
   },
   "store history-reset-plan": {
     forms: [["restore", "native-id?"]],

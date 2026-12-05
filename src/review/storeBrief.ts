@@ -886,9 +886,16 @@ async function wakeBrief(
   }
   const boundary = store.generationResetHead();
   const recordedSeq = Number(store.index.get("review_briefs", [game, slot])?.seq);
-  if (boundary !== undefined && recordedSeq <= boundary.seq) {
-    return;
-  }
+  // A pre-reset brief may finish proven unattempted wakes for its own still-unread originals.
+  // It cannot rearm recipients of messages that arrived after the brief was saved.
+  const eligibleBeforeReset =
+    boundary !== undefined && recordedSeq <= boundary.seq
+      ? new Set(
+          messageRows(store, null, ["sent"])
+            .filter((row) => Number(row.sent_seq) <= recordedSeq)
+            .map((row) => row.to_role),
+        )
+      : undefined;
   // A review ignores pending questions in the store, while role and policy holds still apply.
   const wake = {
     env: context.env,
@@ -896,6 +903,9 @@ async function wakeBrief(
     store,
   };
   for (const { outstanding, respectQuestions, role } of wakePlan) {
+    if (eligibleBeforeReset !== undefined && !eligibleBeforeReset.has(role)) {
+      continue;
+    }
     const attempt = { key: `wake.rearmed:review:${messageId}:${role}`, outstanding };
     if (rearmWake(store, DELIVERY_KIT_ACTOR, role, `review ${game} ${slot}`, attempt)) {
       // eslint-disable-next-line no-await-in-loop

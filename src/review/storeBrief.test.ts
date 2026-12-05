@@ -11,9 +11,10 @@ import { main } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
 import { gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { stateRoot } from "../core/configuration/stateRoot.ts";
+import { systemGit } from "../core/git.ts";
 import { clockAt, TEST_CLOCK, TEST_CONTEXT, TEST_HOST, TEST_NOW } from "../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
-import { Store } from "../store/db.ts";
+import { legacyStorePath, Store } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   openQuestion,
@@ -21,11 +22,15 @@ import {
   releaseHold,
   setHold,
 } from "../store/decisions/questions.ts";
+import { fileAuthority } from "../store/files/authority.ts";
 import {
+  applyFileHistoryPrune,
   fileCheckpointQualifier,
+  planFileHistoryPrune,
   prepareFileCheckpoint,
   selectFileCheckpoint,
 } from "../store/files/compaction/generation.ts";
+import { qualifyGenerationReset } from "../store/files/compaction/generationResetProof.ts";
 import {
   closeMessage,
   messageStatus,
@@ -229,56 +234,78 @@ describe("stored review brief", () => {
     expect(wake()).toBe(2);
   });
 
-  it("resumes an unattempted role without replaying completed or unconfirmed wakes", async () => {
-    const { layout } = await storeModeFixture();
-    const game = gameLayout(layout, GAME);
-    const codex = fakeCodex(ART);
-    const ports = { connect: () => Promise.resolve(codex.client) };
-    await send(layout, 1);
-    await storeSend(
-      { clock: TEST_CLOCK, env: SENDER, layout, ports },
-      {},
-      { body: "Art review task.", id: uuid(901), to: ART_ROLE },
-    );
-
-    const options = { ...TEST_CONTEXT, env: {}, wakePorts: ports };
-    const append = Store.prototype.append;
-    const interrupted = vi.spyOn(Store.prototype, "append").mockImplementation(function (
-      this: Store,
-      input,
-    ) {
-      if (input.kind === "wake.completed" && input.payload.role === ART_ROLE) {
-        throw new Error("Interrupted after the native wake.");
-      }
-      return append.call(this, input);
-    });
-    try {
-      await expect(deliverReview(options, layout, game, SLOT)).rejects.toThrow(
-        "Interrupted after the native wake.",
+  it.each([false, true])(
+    "resumes an unattempted role without replaying completed or unconfirmed wakes (pruned: %s)",
+    async (pruned) => {
+      const { layout } = await storeModeFixture();
+      const game = gameLayout(layout, GAME);
+      const codex = fakeCodex(ART);
+      const ports = { connect: () => Promise.resolve(codex.client) };
+      await send(layout, 1);
+      await storeSend(
+        { clock: TEST_CLOCK, env: SENDER, layout, ports },
+        {},
+        { body: "Art review task.", id: uuid(901), to: ART_ROLE },
       );
-    } finally {
-      interrupted.mockRestore();
-    }
-    const wakes = () => [
-      wakeSeq(wakeFilePath(layout, "game-coordinator")),
-      codex.adds().length,
-      wakeSeq(wakeFilePath(layout, TECH_ROLE)),
-    ];
-    expect(existsSync(deliverRecord(game, SLOT))).toBe(false);
-    const recorded = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
-    expect(recorded.wakePlan?.map(({ role }) => role)).toEqual([
-      "game-coordinator",
-      ART_ROLE,
-      TECH_ROLE,
-    ]);
-    expect(wakes()).toEqual([1, 2, 1]);
 
-    expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
-    expect(wakes()).toEqual([1, 2, 2]);
-    expect(briefs(layout)).toHaveLength(1);
-    expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
-    expect(wakes()).toEqual([1, 2, 2]);
-  });
+      const options = { ...TEST_CONTEXT, env: {}, wakePorts: ports };
+      const append = Store.prototype.append;
+      const interrupted = vi.spyOn(Store.prototype, "append").mockImplementation(function (
+        this: Store,
+        input,
+      ) {
+        if (input.kind === "wake.completed" && input.payload.role === ART_ROLE) {
+          throw new Error("Interrupted after the native wake.");
+        }
+        return append.call(this, input);
+      });
+      try {
+        await expect(deliverReview(options, layout, game, SLOT)).rejects.toThrow(
+          "Interrupted after the native wake.",
+        );
+      } finally {
+        interrupted.mockRestore();
+      }
+      const wakes = () => [
+        wakeSeq(wakeFilePath(layout, "game-coordinator")),
+        codex.adds().length,
+        wakeSeq(wakeFilePath(layout, TECH_ROLE)),
+      ];
+      expect(existsSync(deliverRecord(game, SLOT))).toBe(false);
+      const recorded = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
+      expect(recorded.wakePlan?.map(({ role }) => role)).toEqual([
+        "game-coordinator",
+        ART_ROLE,
+        TECH_ROLE,
+      ]);
+      expect(wakes()).toEqual([1, 2, 1]);
+
+      if (pruned) {
+        const { path, receipt } = fileAuthority(
+          systemGit(TEST_CONTEXT.env),
+          layout,
+          legacyStorePath(layout),
+        )!;
+        const { revision } = readRegistry(layout);
+        const qualify = (source: Parameters<typeof qualifyGenerationReset>[2]) =>
+          qualifyGenerationReset(receipt.head, revision, source);
+        const custody = "a".repeat(64);
+        const plan = planFileHistoryPrune(path, qualify, custody);
+        applyFileHistoryPrune(path, qualify, {
+          approval: "test-prune",
+          checkBudget: () => {},
+          custody,
+          planDigest: plan.digest,
+        });
+      }
+
+      expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
+      expect(wakes()).toEqual([1, 2, 2]);
+      expect(briefs(layout)).toHaveLength(1);
+      expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
+      expect(wakes()).toEqual([1, 2, 2]);
+    },
+  );
 
   it("does not infer unattempted wakes from a legacy brief without a plan", async () => {
     const { layout } = await storeModeFixture();

@@ -271,7 +271,7 @@ function maintainer(context: StoreServiceContext, values: Values) {
   return maintainingActor(context, values).roles;
 }
 
-function files(context: StoreServiceContext) {
+export function compactionFileAuthority(context: StoreServiceContext) {
   const { layout } = context;
   const source = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
   if (source === null) {
@@ -319,7 +319,7 @@ function reservationCommand(cancel: boolean): Handler {
     (context, values) =>
       maintenanceLock(context, values, ({ revision }) => {
         const reservation = expectedReservation(values);
-        const { baseline, path } = fileCheckpointJournal(files(context).path);
+        const { baseline, path } = fileCheckpointJournal(compactionFileAuthority(context).path);
         if (cancel) {
           const nonce = required(values, "nonce");
           const acquired = { ...reservation, nonce };
@@ -397,7 +397,7 @@ export const compactionPolicyList: Handler = storeVerb(
 
 export function restorePath(context: StoreServiceContext, values: Values) {
   const { layout } = context;
-  const source = files(context);
+  const source = compactionFileAuthority(context);
   const { path, receipt: cutover } = source;
   const excluded = [layout.root, storeRoot(layout)];
   const restored = externalPath(canonicalPath(required(values, "restore")), ...excluded);
@@ -540,7 +540,7 @@ function previewClosedHistory(
   mode: Extract<ClosedHistoryMode, { kind: "policy" }>,
 ) {
   const registered = registeredScope(context);
-  const authority = files(context);
+  const authority = compactionFileAuthority(context);
   const { assertCurrent, source } = readFileCheckpointPreview(authority.path);
   const { plan, policy } = qualifyHistory(
     context,
@@ -550,7 +550,7 @@ function previewClosedHistory(
     mode,
   );
   assertCurrent();
-  const current = files(context);
+  const current = compactionFileAuthority(context);
   if (
     current.path !== authority.path ||
     canonicalJson(current.receipt) !== canonicalJson(authority.receipt)
@@ -573,7 +573,7 @@ function reviewedClosedHistory(
   context: StoreServiceContext,
   restoredSource: FileCheckpointSource,
   registered: CompactionScope,
-  cutover: ReturnType<typeof files>["receipt"],
+  cutover: ReturnType<typeof compactionFileAuthority>["receipt"],
   mode: ClosedHistoryMode,
 ) {
   const { approved, plan, policy, scope } = qualifyHistory(
@@ -929,7 +929,7 @@ export const compactionArchiveRead: Handler = storeVerb(
   COMPACTION_ARCHIVE_READ_OPTIONS,
   (context, values) => {
     const { revision } = maintainer(context, values);
-    const authority = files(context);
+    const authority = compactionFileAuthority(context);
     const excluded = [context.layout.root, storeRoot(context.layout)];
     const receiptPath = externalPath(canonicalPath(required(values, "receipt")), ...excluded);
     const id = required(values, "id");

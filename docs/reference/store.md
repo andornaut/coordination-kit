@@ -249,6 +249,39 @@ new deadline for the same dependency reuses the key stored in the review
 record independently of the packet. The packet keeps the original open and
 uses the recipient's existing wake guards.
 
+## Prune closed message history without a copy
+
+Use `store history-prune` for routine pruning in a file-backed workspace.
+Preview reads the selected journal and replays the reduced checkpoint in memory.
+It reports the current head, active-state verification, eligible counts, proposed
+retirement digest and peak storage estimate. It creates no files.
+
+The storage check counts allocated blocks across the coordinator's runtime and
+handoff paths, the external state root, the runner state and the journal. Add
+`--account-path ABSOLUTE_PATH` for each workspace bookkeeping location outside
+those roots, including any existing temporary copies. The check includes the
+checkpoint and transaction metadata that can exist before old files are removed.
+An operation can proceed only if its staging fits below the 10 GB bookkeeping
+ceiling and on the filesystem that holds the journal.
+
+Adopt a checkpoint schema 4 reader on every affected path and drain affected
+writers and delivery observers before applying. Run the preview, review its
+scope and storage figures, then use
+`store history-prune --apply --plan-sha256 SHA256 --approval REF` with the
+same accounting paths. Apply verifies the head, registry and delivery cursor
+snapshot before selection. The command keeps the runner cursors in place,
+fences the old writer and removes verified eligible history files. It writes
+the selected checkpoint, a
+temporary path-and-digest inventory for recovery and a compact result receipt.
+
+If interrupted, rerun apply with the exact plan, approval and accounting paths.
+Once selection is committed, retirement can resume even if the new journal has
+accepted writes. Hold or question state, current deduplication, unresolved
+originals and the exact bodies referenced by live work remain in the
+selected journal. The recorded keys for attempted review wakes survive.
+Unknown files and copies outside the verified allowlist stay
+under their current owners.
+
 ## Forward-only message history reset
 
 Use this operator sequence after adopting the lifecycle fixes and draining
