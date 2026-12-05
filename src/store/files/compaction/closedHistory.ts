@@ -6,6 +6,13 @@ import {
   verifyCheckpointInput,
 } from "./checkpoint.ts";
 import { type ClosedHistoryOriginalApproval, importedWorkerTarget } from "./closedHistoryCohort.ts";
+import {
+  authenticatedRequestClosures,
+  historicalRequestReference,
+  messageReferenceTokens,
+  prospectiveRequestReferences,
+  type RequestReferenceField,
+} from "./closedHistoryRequestReferences.ts";
 import type { FileCheckpointSource } from "./generation.ts";
 import { type CompactionScope, MESSAGE_LINK_KINDS, planFileCompaction } from "./plan.ts";
 
@@ -13,6 +20,7 @@ type ScopeState = "open" | "closed" | "unknown";
 interface Original {
   readonly event: StoredEvent;
   readonly id: string | null;
+  readonly importClose: boolean;
   readonly links: readonly unknown[];
   readonly member: boolean;
   readonly legacyWorkerTarget: string | undefined;
@@ -131,22 +139,83 @@ function operationalStates(events: readonly StoredEvent[]) {
   };
 }
 
+function requestReferenceExceptions(
+  events: readonly StoredEvent[],
+  originals: ReadonlyMap<string, Original>,
+  states: ReturnType<typeof operationalStates>,
+  approved: ClosedHistoryCohortRule | undefined,
+) {
+  const closures = authenticatedRequestClosures(events);
+  const fieldsBySequence = new Map<number, Map<RequestReferenceField, Set<string>>>();
+  const exceptedOriginals = new Set<string>();
+  const allow = (seq: number, field: RequestReferenceField, id: string) => {
+    const fields = fieldsBySequence.get(seq) ?? new Map<RequestReferenceField, Set<string>>();
+    const ids = fields.get(field) ?? new Set<string>();
+    ids.add(id);
+    fields.set(field, ids);
+    fieldsBySequence.set(seq, fields);
+    exceptedOriginals.add(id);
+  };
+  if (approved !== undefined && typeof approved !== "function") {
+    const head = events.at(-1)?.seq ?? 0;
+    for (const [id, { closedRequestReferences }] of approved) {
+      if (closedRequestReferences === undefined || originals.get(id)?.importClose !== true) {
+        continue;
+      }
+      for (const reference of closedRequestReferences) {
+        const field = historicalRequestReference(closures, id, reference, head);
+        if (field !== undefined) {
+          allow(reference.seq, field, id);
+        }
+      }
+    }
+  }
+  for (const { closeSeq, id, importSeq } of prospectiveRequestReferences(
+    closures,
+    events,
+    (question) => states.question(question) === "closed",
+  )) {
+    allow(importSeq, "source.reference", id);
+    allow(closeSeq, "sourceMessage.id", id);
+  }
+  return { exceptedOriginals, fieldsBySequence };
+}
+
+function referenceField(path: readonly string[] | undefined): RequestReferenceField | undefined {
+  if (path?.length === 1 && path[0] === "reason") {
+    return "reason";
+  }
+  if (path?.length === 2 && path[0] === "source" && path[1] === "reference") {
+    return "source.reference";
+  }
+  if (path?.length === 2 && path[0] === "sourceMessage" && path[1] === "id") {
+    return "sourceMessage.id";
+  }
+  return undefined;
+}
+
 /** Match complete tokens and common message-reference spellings, including in evidence text. */
 function retainCanonicalReferences(
   events: readonly StoredEvent[],
   originals: Map<string, Original>,
   legacyCompleteTokenMessageIds: ReadonlySet<string> | undefined,
+  { exceptedOriginals, fieldsBySequence }: ReturnType<typeof requestReferenceExceptions>,
 ): void {
-  for (const { kind, payload } of events) {
+  for (const { kind, payload, seq } of events) {
     const operational = OPERATIONAL_EVENT.test(kind) || kind === "msg.decision";
     // Delivery records can name the legacy message reused as the canonical COMPLETE.
     const legacyDeliveryReference =
-      legacyCompleteTokenMessageIds !== undefined && /^(?:bus|review)\./.test(kind);
+      (legacyCompleteTokenMessageIds !== undefined || exceptedOriginals.size > 0) &&
+      /^(?:bus|review)\./.test(kind);
     if (!operational && !legacyDeliveryReference) {
       continue;
     }
     const retain = (id: string) => {
-      if (!operational && legacyCompleteTokenMessageIds?.has(id) !== true) {
+      if (
+        !operational &&
+        legacyCompleteTokenMessageIds?.has(id) !== true &&
+        !exceptedOriginals.has(id)
+      ) {
         return;
       }
       const original = originals.get(id);
@@ -154,34 +223,30 @@ function retainCanonicalReferences(
         original.reason = "canonical-message-reference";
       }
     };
-    const fields: Json[] = [payload];
+    const requestFields = fieldsBySequence.get(seq);
+    const fields: { value: Json; path?: readonly string[] }[] = [
+      requestFields === undefined ? { value: payload } : { path: [], value: payload },
+    ];
     while (fields.length > 0) {
-      const field = fields.pop();
-      if (typeof field === "string") {
-        retain(field);
-        for (const token of field.matchAll(/[A-Za-z0-9][A-Za-z0-9._:-]*/g)) {
-          const ref = token[0].replace(/[.:]+$/, "");
-          // Preserve the full token and any exact target after a namespace separator.
-          for (let start = 0; start < ref.length;) {
-            const part = ref.slice(start);
-            retain(part);
-            if (part.endsWith(".json")) {
-              retain(part.slice(0, -5));
-            }
-            const separator = ref.indexOf(":", start);
-            if (separator === -1) {
-              break;
-            }
-            start = separator + 1;
+      const { path, value } = fields.pop()!;
+      if (typeof value === "string") {
+        const requestField = referenceField(path);
+        const excepted = requestField === undefined ? undefined : requestFields?.get(requestField);
+        for (const id of messageReferenceTokens(value)) {
+          if (excepted?.has(id) !== true) {
+            retain(id);
           }
         }
-      } else if (Array.isArray(field)) {
-        for (const value of field) {
-          fields.push(value);
+      } else if (Array.isArray(value)) {
+        for (const child of value) {
+          fields.push({ value: child });
         }
-      } else if (field !== null && field !== undefined && typeof field === "object") {
-        for (const [key, value] of Object.entries(field)) {
-          fields.push(key, value);
+      } else if (value !== null && typeof value === "object") {
+        for (const [key, child] of Object.entries(value)) {
+          fields.push(
+            { value: key },
+            path === undefined ? { value: child } : { path: [...path, key], value: child },
+          );
         }
       }
     }
@@ -312,6 +377,7 @@ export function qualifyClosedHistory(
       const original = {
         event,
         id,
+        importClose: close === event,
         legacyWorkerTarget:
           auditedTarget !== undefined &&
           close === event &&
@@ -336,7 +402,8 @@ export function qualifyClosedHistory(
     },
   );
   const states = operationalStates(events);
-  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds);
+  const exceptions = requestReferenceExceptions(events, originals, states, approved);
+  retainCanonicalReferences(events, originals, legacyCompleteTokenMessageIds, exceptions);
   for (const original of all) {
     if (original.reason === null) {
       original.reason = original.member

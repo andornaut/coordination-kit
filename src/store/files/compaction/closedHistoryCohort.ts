@@ -14,6 +14,11 @@ import { isCanonicalUuid } from "../../../core/ids.ts";
 import { REF, sha256 } from "../../eventCodec.ts";
 import { ensure, GENESIS, ROLE, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead } from "./checkpoint.ts";
+import {
+  authenticatedRequestClosures,
+  type ClosedRequestReference,
+  historicalRequestReference,
+} from "./closedHistoryRequestReferences.ts";
 import { hasLegacyCompleteToken } from "./plan.ts";
 
 const HEX = /^[a-f0-9]{64}$/;
@@ -25,6 +30,7 @@ const BASELINE_MISMATCH = "closed-history-cohort-baseline-mismatch";
 const ENTRY_MISMATCH = "closed-history-cohort-entry-mismatch";
 
 export interface ClosedHistoryOriginalApproval {
+  readonly closedRequestReferences?: readonly ClosedRequestReference[];
   readonly legacyCompleteToken?: true;
   readonly legacyWorkerTarget?: string;
 }
@@ -59,6 +65,32 @@ function integer(value: unknown, minimum = 1): value is number {
 
 function digest(value: unknown): value is string {
   return typeof value === "string" && HEX.test(value);
+}
+
+function readRequestReferences(
+  value: unknown,
+  originalSeq: number,
+  headSeq: number,
+): readonly ClosedRequestReference[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  ensure(Array.isArray(value) && value.length > 0, INVALID);
+  let previous = originalSeq;
+  return (value as unknown[]).map((entry) => {
+    ensure(
+      isRecord(entry) &&
+        exactKeys(entry, "request,seq") &&
+        typeof entry.request === "string" &&
+        REF.test(entry.request) &&
+        integer(entry.seq) &&
+        entry.seq > previous &&
+        entry.seq <= headSeq,
+      INVALID,
+    );
+    previous = entry.seq;
+    return { request: entry.request, seq: entry.seq };
+  });
 }
 
 /** The exact routing link on a legacy import already terminal at its original sequence. */
@@ -137,14 +169,16 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
     ensure(isRecord(entry), INVALID);
+    const requests = entry.closedRequestReferences;
     const token = entry.legacyCompleteToken;
     const target = entry.legacyWorkerTarget;
     ensure(token === undefined || token === true, INVALID);
     ensure(target === undefined || isCanonicalUuid(target), INVALID);
-    const legacy = token === true || target !== undefined;
+    const legacy = requests !== undefined || token === true || target !== undefined;
     const keys = [
       "bodySha256",
       "closeSeq",
+      ...(requests === undefined ? [] : ["closedRequestReferences"]),
       "disposition",
       "id",
       ...(token === true ? ["legacyCompleteToken"] : []),
@@ -174,9 +208,11 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     ids.add(entry.id);
     sequences.add(entry.originalSeq);
     sequences.add(entry.closeSeq);
+    const closedRequestReferences = readRequestReferences(requests, entry.originalSeq, head.seq);
     originals.push({
       bodySha256: entry.bodySha256,
       closeSeq: entry.closeSeq,
+      ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
       disposition: entry.disposition,
       id: entry.id,
       originalSeq: entry.originalSeq,
@@ -210,6 +246,11 @@ export function verifyClosedHistoryCohort(
     BASELINE_MISMATCH,
   );
   const originals = new Map(cohort.originals.map((entry) => [entry.id, entry]));
+  const requestClosures = cohort.originals.some(
+    ({ closedRequestReferences }) => closedRequestReferences !== undefined,
+  )
+    ? authenticatedRequestClosures(events)
+    : new Map();
   let previous = GENESIS;
   for (const [index, event] of events.entries()) {
     ensure(
@@ -232,8 +273,11 @@ export function verifyClosedHistoryCohort(
     const original = events[entry.originalSeq - 1];
     const close = events[entry.closeSeq - 1];
     const body = original?.payload.body;
-    const { legacyCompleteToken, legacyWorkerTarget } = entry;
-    const legacy = legacyCompleteToken === true || legacyWorkerTarget !== undefined;
+    const { closedRequestReferences, legacyCompleteToken, legacyWorkerTarget } = entry;
+    const legacy =
+      closedRequestReferences !== undefined ||
+      legacyCompleteToken === true ||
+      legacyWorkerTarget !== undefined;
     ensure(
       (original?.kind === "msg.sent" || original?.kind === "msg.imported") &&
         original.payload.id === entry.id &&
@@ -245,6 +289,17 @@ export function verifyClosedHistoryCohort(
             original.kind === "msg.imported" &&
             entry.disposition === "superseded" &&
             original.payload.state === "superseded" &&
+            (closedRequestReferences === undefined ||
+              (typeof body === "string" &&
+                closedRequestReferences.every(
+                  (reference) =>
+                    historicalRequestReference(
+                      requestClosures,
+                      entry.id,
+                      reference,
+                      cohort.head.seq,
+                    ) !== undefined,
+                ))) &&
             (!legacyCompleteToken ||
               (isRecord(original.payload.legacy) && hasLegacyCompleteToken(original))) &&
             (legacyWorkerTarget === undefined ||
@@ -257,12 +312,15 @@ export function verifyClosedHistoryCohort(
     );
   }
   return new Map(
-    cohort.originals.map(({ id, legacyCompleteToken, legacyWorkerTarget }) => [
-      id,
-      {
-        ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
-        ...(legacyWorkerTarget === undefined ? {} : { legacyWorkerTarget }),
-      },
-    ]),
+    cohort.originals.map(
+      ({ closedRequestReferences, id, legacyCompleteToken, legacyWorkerTarget }) => [
+        id,
+        {
+          ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
+          ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
+          ...(legacyWorkerTarget === undefined ? {} : { legacyWorkerTarget }),
+        },
+      ],
+    ),
   );
 }

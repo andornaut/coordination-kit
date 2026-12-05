@@ -18,12 +18,12 @@ const AT = "2026-11-20T00:00:00.000Z";
 
 function fixture(legacy?: StoredEvent["payload"]) {
   const events: StoredEvent[] = [];
-  function append(kind: string, role: string, payload: StoredEvent["payload"]) {
+  function append(kind: string, role: string, payload: StoredEvent["payload"], bound = false) {
     const seq = events.length + 1;
     const event = {
-      actor: { nativeId: null, role },
+      actor: { nativeId: bound ? WORKER : null, role },
       at: AT,
-      key: `${kind}:${seq}`,
+      key: `${kind}:${bound ? String(payload.id) : String(seq)}`,
       kind,
       payload,
       prevHash: events.at(-1)?.hash ?? GENESIS,
@@ -245,5 +245,88 @@ describe("closed history cohort evidence", () => {
         "closed-history-cohort-entry-mismatch",
       );
     }
+  });
+
+  it("binds exact request fields and closes to an intact historical original", () => {
+    const request = "historical-intake";
+    const { append, events, path, record, save } = fixture({});
+    append(
+      "request.imported",
+      SENDER,
+      {
+        id: request,
+        owner: OWNER,
+        question: null,
+        source: { reference: `message:${ID}` },
+      },
+      true,
+    );
+    append("request.closed", OWNER, { id: request, reason: `Resolved message:${ID}` }, true);
+    const closedRequestReferences = [
+      { request, seq: 2 },
+      { request, seq: 3 },
+    ];
+    const entry = { ...record.originals[0]!, closedRequestReferences };
+    const { hash, seq } = events.at(-1)!;
+    const audited = { ...record, head: { hash, seq }, originals: [entry] };
+    const cohort = readClosedHistoryCohort(path, save(audited));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { closedRequestReferences, legacyWorkerTarget: WORKER }]]),
+    );
+
+    for (const references of [
+      [],
+      [{ request, seq: 1 }],
+      [{ request, seq: 4 }],
+      [
+        { request, seq: 2 },
+        { request, seq: 2 },
+      ],
+    ]) {
+      expect(() =>
+        readClosedHistoryCohort(
+          path,
+          save({
+            ...audited,
+            originals: [{ ...entry, closedRequestReferences: references }],
+          }),
+        ),
+      ).toThrow("closed-history-cohort-invalid");
+    }
+    const wrongRequest = readClosedHistoryCohort(
+      path,
+      save({
+        ...audited,
+        originals: [{ ...entry, closedRequestReferences: [{ request: "different", seq: 2 }] }],
+      }),
+    );
+    expect(() => verifyClosedHistoryCohort(wrongRequest, events, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+
+    const wrongField = [...events];
+    wrongField[2] = { ...wrongField[2]!, payload: { id: request, reason: "Resolved", work: ID } };
+    expect(() => verifyClosedHistoryCohort(cohort, wrongField, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+    const wrongOwner = [...events];
+    wrongOwner[2] = { ...wrongOwner[2]!, actor: { nativeId: WORKER, role: SENDER } };
+    expect(() => verifyClosedHistoryCohort(cohort, wrongOwner, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+    const withoutBody = [...events];
+    withoutBody[0] = {
+      ...withoutBody[0]!,
+      payload: {
+        bodySha256: BODY_SHA,
+        id: ID,
+        links: [{ kind: "worker-target", ref: WORKER }],
+        state: "superseded",
+        to: OWNER,
+      },
+    };
+    expect(() => verifyClosedHistoryCohort(cohort, withoutBody, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
   });
 });

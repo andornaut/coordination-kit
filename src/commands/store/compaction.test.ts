@@ -44,6 +44,7 @@ import {
 } from "../../store/messages/messages.ts";
 import { recordSession } from "../../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import { closeRequest, importRequest } from "../../store/work-records/requests.ts";
 
 // These command cases exercise real registry and journal lock processes.
 vi.setConfig({ testTimeout: 15_000 });
@@ -193,7 +194,7 @@ function activation(id: string, args: readonly string[], ...mode: string[]): str
 
 function closedHistory(
   { base, head, selectors, target }: Fixture,
-  selection: "standard" | "worker-target" | "complete-token" = "standard",
+  selection: "standard" | "worker-target" | "complete-token" | "historical-request" = "standard",
 ) {
   const original = openFileJournal(target).snapshot();
   const cohortPath = join(base, "cohort.json");
@@ -203,7 +204,9 @@ function closedHistory(
       ? [ID]
       : selection === "worker-target"
         ? [LEGACY_WORKER_ID]
-        : [LEGACY_COMPLETE_ID, LEGACY_OVERLAP_ID];
+        : selection === "historical-request"
+          ? [LEGACY_COMPLETE_ID]
+          : [LEGACY_COMPLETE_ID, LEGACY_OVERLAP_ID];
   const originals = ids.map((id) => {
     const event = original.events.find(
       ({ kind, payload }) => kind === (legacy ? "msg.imported" : "msg.sent") && payload.id === id,
@@ -218,7 +221,19 @@ function closedHistory(
       ...(id === LEGACY_WORKER_ID || id === LEGACY_OVERLAP_ID
         ? { legacyWorkerTarget: WORKER_TARGET }
         : {}),
-      ...(selection === "complete-token" ? { legacyCompleteToken: true } : {}),
+      ...(selection === "complete-token" || selection === "historical-request"
+        ? { legacyCompleteToken: true }
+        : {}),
+      ...(selection === "historical-request"
+        ? {
+            closedRequestReferences: original.events
+              .filter(
+                ({ kind, payload }) =>
+                  kind.startsWith("request.") && payload.id === HISTORICAL_REQUEST,
+              )
+              .map(({ seq }) => ({ request: HISTORICAL_REQUEST, seq })),
+          }
+        : {}),
     };
   });
   const cohort = JSON.stringify({
@@ -254,6 +269,8 @@ const WORKER_TARGET = "00000000-0000-4000-8002-000000000007";
 const LEGACY_COMPLETE_ID = "00000000-0000-4000-8002-000000000008";
 const LEGACY_OVERLAP_ID = "00000000-0000-4000-8002-000000000009";
 const LEGACY_COMPLETE_BODY = "The historical note says Complete.";
+const HISTORICAL_REQUEST = "legacy-intake";
+const PROSPECTIVE_REQUEST = "exact-source-intake";
 const OPEN_ID = "00000000-0000-4000-8002-000000000002";
 const RETAINED_ID = "00000000-0000-4000-8002-000000000003";
 const REFERENCED_ID = "00000000-0000-4000-8002-000000000004";
@@ -320,6 +337,40 @@ function protectedHistory(store: Store): void {
   send(REFERENCED_ID);
   closeMessage(store, OWNER, REFERENCED_ID, { evidence: [] });
   send(LINKER_ID, [{ kind: "message", ref: REFERENCED_ID }]);
+}
+
+function request(
+  store: Store,
+  id: string,
+  reference: string,
+  question: string | null = null,
+): void {
+  importRequest(store, SENDER, {
+    id,
+    kind: "request",
+    owner: OWNER.role,
+    question,
+    reason: null,
+    requiredOwner: null,
+    source: { origin: "relay", reference },
+    state: "open",
+    summary: "Take a look",
+    updatedAt: TEST_CLOCK().toISOString(),
+    work: [],
+  });
+}
+
+function historicalRequestHistory(store: Store): void {
+  protectedHistory(store);
+  request(
+    store,
+    HISTORICAL_REQUEST,
+    `message:${JSON.stringify([LEGACY_COMPLETE_ID, SENDER.role, OWNER.role])}`,
+  );
+  closeRequest(store, OWNER, {
+    id: HISTORICAL_REQUEST,
+    reason: `Historical evidence (message:${LEGACY_COMPLETE_ID})`,
+  });
 }
 
 /** Record a standing policy, then take the independent restore a run uses. */
@@ -463,10 +514,18 @@ it.each([
     ids: [LEGACY_COMPLETE_ID, LEGACY_OVERLAP_ID],
     expectedBody: LEGACY_COMPLETE_BODY,
   },
+  {
+    selection: "historical-request",
+    ids: [LEGACY_COMPLETE_ID],
+    expectedBody: LEGACY_COMPLETE_BODY,
+  },
 ] as const)(
   "activates a digest-bound legacy $selection cohort without changing its event envelopes",
   async ({ expectedBody, ids, selection }) => {
-    const current = fixture(false, protectedHistory);
+    const current = fixture(
+      false,
+      selection === "historical-request" ? historicalRequestHistory : protectedHistory,
+    );
     const { common, layout, run, target, writeEvidence } = current;
     const { mode, original } = closedHistory(current, selection);
     const plan = await planClosedHistory(current, mode);
@@ -548,6 +607,25 @@ it("refuses a legacy COMPLETE token cohort after the bus records a selected mess
         work: [],
       },
     });
+  });
+  const before = storeState(target);
+  expect(await run(activation(id, common, ...mode))).toMatchObject({
+    code: EXIT_INVALID,
+    err: "coordination-kit: compaction-selection-changed\n",
+  });
+  expect(storeState(target)).toEqual(before);
+});
+
+it("preserves an additional request reference written after preparing historical cleanup", async () => {
+  const current = fixture(false, historicalRequestHistory);
+  const { common, layout, run, target, writeEvidence } = current;
+  const { mode } = closedHistory(current, "historical-request");
+  writeEvidence((await planClosedHistory(current, mode)).evidence);
+  const prepared = await run(["compaction-prepare", ...mode, ...common]);
+  expect(prepared.code, prepared.err).toBe(EXIT_OK);
+  const { id } = JSON.parse(prepared.out) as { id: string };
+  write(layout, (store) => {
+    request(store, "late-open-request", `message:${LEGACY_COMPLETE_ID}`);
   });
   const before = storeState(target);
   expect(await run(activation(id, common, ...mode))).toMatchObject({
@@ -1254,6 +1332,53 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   }
   expect(body(LEGACY_COMPLETE_ID)).toBe(LEGACY_COMPLETE_BODY);
   expect(body(LEGACY_OVERLAP_ID)).toBe(LEGACY_COMPLETE_BODY);
+});
+
+it("qualifies typed request closure evidence while preserving open, question and free-text references", async () => {
+  const closedQuestion = recentId(501);
+  const pendingQuestion = recentId(502);
+  const freeText = recentId(503);
+  const openSibling = recentId(504);
+  const current = fixture(false, (store) => {
+    request(store, PROSPECTIVE_REQUEST, `message:${OUTSIDE_ID}`);
+    closeRequest(store, OWNER, { id: PROSPECTIVE_REQUEST, reason: "Resolved" });
+    for (const id of [closedQuestion, pendingQuestion, freeText, openSibling]) {
+      sendMessage(store, SENDER, { body: BODY, id, intent: "queue", to: OWNER.role });
+      closeMessage(store, OWNER, id, { evidence: [] });
+    }
+    for (const id of ["question-closed", "question-pending"]) {
+      store.append({
+        actor: OWNER,
+        key: `question.opened:${id}`,
+        kind: "question.opened",
+        payload: { id, role: OWNER.role },
+      });
+    }
+    store.append({
+      actor: OWNER,
+      key: "question.cancelled:question-closed",
+      kind: "question.cancelled",
+      payload: { id: "question-closed", role: OWNER.role },
+    });
+    request(store, "closed-question-request", `message:${closedQuestion}`, "question-closed");
+    closeRequest(store, OWNER, { id: "closed-question-request", reason: "Resolved" });
+    request(store, "pending-question-request", `message:${pendingQuestion}`, "question-pending");
+    closeRequest(store, OWNER, { id: "pending-question-request", reason: "Resolved" });
+    request(store, "free-text-request", `message:${freeText}`);
+    closeRequest(store, OWNER, { id: "free-text-request", reason: `Evidence message:${freeText}` });
+    request(store, "derived-sibling", `message:${openSibling}`);
+    closeRequest(store, OWNER, { id: "derived-sibling", reason: "Resolved" });
+    request(store, "still-open-sibling", `message:${openSibling}`);
+  });
+  const { restore } = await policyRestore(current);
+  const plan = await planPolicy(current, restore);
+  expect(plan.selected).toEqual([ID, OUTSIDE_ID, closedQuestion]);
+  for (const id of [pendingQuestion, freeText, openSibling]) {
+    expect(plan.excluded).toContainEqual(
+      expect.objectContaining({ id, reason: "canonical-message-reference" }),
+    );
+  }
+  expect(plan.replay).toMatchObject({ removedBodies: 3, stateEquivalent: true });
 });
 
 it("refuses later runs after the policy is revoked or amended", async () => {
