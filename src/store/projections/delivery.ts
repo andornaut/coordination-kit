@@ -1,7 +1,8 @@
 // Runner events, COMPLETE records, recorded work IDs and stored review briefs.
+import { isRecord } from "../../core/encoding/pyjson.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
-import type { Projection, StoredEvent } from "../types.ts";
+import { type Projection, ROLE, type StoredEvent } from "../types.ts";
 
 const busEvent = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
@@ -79,6 +80,29 @@ const reviewBrief = (index: ProjectionIndex, event: StoredEvent): void => {
       seq: event.seq,
       slot,
     });
+    if (
+      event.actor.role === "delivery-kit" &&
+      event.actor.nativeId === null &&
+      event.actor.worker === undefined &&
+      Array.isArray(p.retentionRoutes)
+    ) {
+      for (const route of p.retentionRoutes) {
+        if (
+          isRecord(route) &&
+          typeof route.id === "string" &&
+          typeof route.owner === "string" &&
+          ROLE.test(route.owner) &&
+          typeof route.episode === "string" &&
+          /^[a-f0-9]{64}$/.test(route.episode)
+        ) {
+          index.put("review_retention_routes", [route.id], {
+            episode: route.episode,
+            id: route.id,
+            owner: route.owner,
+          });
+        }
+      }
+    }
   }
 };
 
@@ -89,5 +113,12 @@ export const DELIVERY_PROJECTION: Projection = {
     "bus.event": busEvent,
     "review.brief": reviewBrief,
   },
-  tables: ["bus_events", "bus_event_keys", "bus_completes", "bus_work", "review_briefs"],
+  tables: [
+    "bus_events",
+    "bus_event_keys",
+    "bus_completes",
+    "bus_work",
+    "review_briefs",
+    "review_retention_routes",
+  ],
 };

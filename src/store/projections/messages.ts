@@ -1,4 +1,5 @@
 // Messages, the per-role wake state and the wake attempts.
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
@@ -61,19 +62,45 @@ function updateMessage(
   });
 }
 
+function collect(index: ProjectionIndex, event: StoredEvent, id: string, role: string): void {
+  const row = index.get("messages", [id]);
+  if (
+    row?.to_role === role &&
+    (row.state === "sent" || row.state === "retained" || row.state === "delivered")
+  ) {
+    updateMessage(index, event, id, row, {
+      collected_seq: event.seq,
+      delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),
+      state: row.state === "sent" ? "delivered" : row.state,
+    });
+  }
+}
+
 function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
   const role = text(event.payload, "role")!;
   for (const id of (event.payload.delivered as readonly string[] | undefined) ?? []) {
-    const row = index.get("messages", [id]);
-    if (row?.to_role === role && (row.state === "sent" || row.state === "retained")) {
-      updateMessage(index, event, id, row, {
-        collected_seq: event.seq,
-        delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),
-        state: row.state === "sent" ? "delivered" : "retained",
-      });
-    }
+    collect(index, event, id, role);
   }
   index.put("wake_state", [role], { outstanding: null, pending: 0, role });
+}
+
+function collected(index: ProjectionIndex, event: StoredEvent): void {
+  const id = text(event.payload, "id");
+  const role = text(event.payload, "role");
+  if (
+    id === null ||
+    role === null ||
+    event.key !== `msg.collected:${id}` ||
+    event.actor.role !== role ||
+    !isCanonicalUuid(event.actor.nativeId) ||
+    event.actor.worker !== undefined
+  ) {
+    return;
+  }
+  collect(index, event, id, role);
+  if (!index.rows("messages").some((row) => row.to_role === role && row.state === "sent")) {
+    index.put("wake_state", [role], { outstanding: null, pending: 0, role });
+  }
 }
 
 function closed(index: ProjectionIndex, event: StoredEvent): void {
@@ -181,6 +208,7 @@ export const MESSAGES_PROJECTION: Projection = {
   apply: {
     "inbox.read": inboxRead,
     "msg.closed": closed,
+    "msg.collected": collected,
     "msg.imported": original,
     "msg.retained": retained,
     "msg.sent": original,

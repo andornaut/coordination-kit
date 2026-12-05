@@ -219,6 +219,15 @@ The retained journals and restored copy contain the original bodies. There is no
 
 ## Transferring an unresolved message
 
+An authenticated recipient's `msg done` or `msg retain` records collection for
+the exact original in the same transaction if closure or retention comes
+before an inbox pull. Other uncollected originals keep their delivery and
+wake state. Retrying a terminal disposition does not create a new receipt.
+A worker-attributed disposition uses an existing collection from the bound
+role owner.
+Exact disposition collection has its own event. It leaves bulk inbox reads
+and their wake-clearing behaviour unchanged during rollout.
+
 Use `msg transfer ID --to TARGET --evidence REF` once the original is collected
 and the remaining action has a canonical home. A target is approved and
 started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
@@ -236,8 +245,9 @@ originals retained with a named owner and a concrete required action.
 
 The scheduled review queues overdue dependencies in one packet per owner.
 The original, owner and required action identify the dependency. A retry or
-new deadline for the same dependency reuses its routing history. The packet
-keeps the original open and uses the recipient's existing wake guards.
+new deadline for the same dependency reuses the key stored in the review
+record independently of the packet. The packet keeps the original open and
+uses the recipient's existing wake guards.
 
 ## One-time closed-history compaction
 

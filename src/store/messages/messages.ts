@@ -218,7 +218,13 @@ export function readInbox(
     const rows = messageRows(store, role, options.all === true ? undefined : OPEN);
     const undelivered = rows.filter((row) => row.state === "sent").map((row) => row.id as string);
     const collected = rows
-      .filter((row) => row.state === "retained" && row.collected_seq == null)
+      .filter(
+        (row) =>
+          (row.state === "retained" || row.state === "delivered") &&
+          isCanonicalUuid(actor.nativeId) &&
+          actor.worker === undefined &&
+          !collectedBy(store, row, role),
+      )
       .map((row) => row.id as string);
     const wake = store.index.get("wake_state", [role]);
     let at: string | null = null;
@@ -280,7 +286,7 @@ function evidenceRefs(input: readonly string[]): string[] {
 }
 
 /**
- * Close the caller's own message in one write: `superseded` with `supersededBy`, else `handled`.
+ * Atomically collect and close: `superseded` with `supersededBy`, else `handled`.
  * Repeating the same close is a no-op; any other change to a closed message is `already-closed`.
  */
 export function closeMessage(
@@ -328,6 +334,7 @@ export function closeMessage(
         "invalid-superseded-by",
       );
     }
+    collectOriginal(store, actor, row);
     store.append({ actor, key: `msg.closed:${id}`, kind: "msg.closed", payload });
     return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
   });
@@ -474,11 +481,32 @@ export function transferMessage(
 function collectedBy(store: Store, row: Row, role: string): boolean {
   const event = store.eventAt(Number(row.collected_seq));
   return (
-    event?.kind === "inbox.read" &&
-    event.actor.role === role &&
+    event?.actor.role === role &&
+    event.payload.role === role &&
+    ((event.kind === "inbox.read" &&
+      Array.isArray(event.payload.delivered) &&
+      event.payload.delivered.includes(row.id)) ||
+      (event.kind === "msg.collected" && event.payload.id === row.id)) &&
     isCanonicalUuid(event.actor.nativeId) &&
     event.actor.worker === undefined
   );
+}
+
+/** Collect only this addressed original in the disposition's transaction. */
+function collectOriginal(store: Store, actor: Actor, row: Row): boolean {
+  const role = actor.role!;
+  if (collectedBy(store, row, role)) {
+    return false;
+  }
+  ensure(isCanonicalUuid(actor.nativeId) && actor.worker === undefined, "message-collect-required");
+  const { duplicate } = store.append({
+    actor,
+    key: `msg.collected:${row.id!}`,
+    kind: "msg.collected",
+    payload: { id: row.id!, role },
+  });
+  ensure(!duplicate, "message-collect-required");
+  return true;
 }
 
 function verifyTransferAcceptance(
@@ -525,7 +553,10 @@ export function decideMessage(
 ): WriteResult {
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
-    ensure(row.state !== "sent", "message-collect-required");
+    ensure(
+      row.state === "handled" || row.state === "superseded" || collectedBy(store, row, actor.role!),
+      "message-collect-required",
+    );
     const duplicate = recordMessageDecision(store, actor, originalOf(row), input);
     if (!duplicate && input.status === "declined") {
       // The existing close state is kept for readers predating decisions. The attached decision
@@ -568,6 +599,7 @@ export function retainMessage(
     const row = recipientRow(store, actor, id);
     ensure(row.state !== "handled" && row.state !== "superseded", "already-closed");
     const current = row.retention == null ? null : parse<Retention>(row.retention);
+    const collected = collectOriginal(store, actor, row);
     if (
       row.state === "retained" &&
       current?.owner === input.owner &&
@@ -576,7 +608,7 @@ export function retainMessage(
       (evidence === undefined ||
         canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence))
     ) {
-      return { duplicate: true, message: rowView(store, row, false) };
+      return { duplicate: !collected, message: rowView(store, messageRow(store, id)!, false) };
     }
     store.append({
       actor,
@@ -630,6 +662,7 @@ export const MESSAGE_KINDS = [
   "msg.imported",
   "inbox.read",
   "msg.closed",
+  "msg.collected",
   "msg.decision",
   "msg.retained",
 ];

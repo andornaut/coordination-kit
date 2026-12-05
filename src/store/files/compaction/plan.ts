@@ -477,6 +477,17 @@ export function planFileCompaction(
     if (found === undefined) {
       continue;
     }
+    if (
+      zeroWindow &&
+      kind === "msg.collected" &&
+      id !== null &&
+      event.key === `msg.collected:${id}` &&
+      boundRole(event, payload.role) &&
+      found.close === undefined &&
+      found.original.payload.to === payload.role
+    ) {
+      found.collected = true;
+    }
     const importedClose = found.close === found.original;
     if (kind === "msg.retained") {
       found.retained = true;

@@ -52,15 +52,15 @@ it("moves a retained original to authenticated live work once and keeps the cano
     ref: "archies-dog-walks:adw-0020",
   };
   send(store);
+  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+    "message-collect-required",
+  );
   retainMessage(store, TECH, ID, {
     nextBoundary: "Next scheduled review",
     owner: ART.role,
     reason: "Waiting for capture",
   });
   startWork(store, ART, { owner: ART.role, parent: null, ref });
-  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
-    "message-collect-required",
-  );
   readInbox(store, TECH, { includeBody: true });
   expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
     "message-transfer-acceptance-required",
@@ -249,9 +249,22 @@ describe("message lifecycle", () => {
     expect(messageStatus(store, ID).state).toBe("sent");
   });
 
-  it("closes in one write, repeats identically as a no-op and refuses any other change", () => {
+  it("collects only the exact original when closing and repeats its disposition as a no-op", () => {
     const store = open();
     send(store);
+    send(store, OTHER);
+    store.append({
+      actor: COORDINATOR,
+      key: "wake.claimed:fixture",
+      kind: "wake.claimed",
+      payload: {
+        conversation: TECH.nativeId,
+        count: 2,
+        harness: "codex",
+        role: TECH.role,
+        wake: "fixture-wake",
+      },
+    });
     const closed = closeMessage(store, TECH, ID, {
       evidence: ["commit:abc123", "commit:abc123"],
       work: "ck-0017",
@@ -265,9 +278,22 @@ describe("message lifecycle", () => {
     });
     expect(closed.message.deliveredAt).not.toBeNull();
     expect(closed.message.closedAt).not.toBeNull();
+    expect(messageStatus(store, OTHER)).toMatchObject({ deliveredAt: null, state: "sent" });
+    expect(store.index.get("wake_state", [TECH.role])).toMatchObject({
+      outstanding: "fixture-wake",
+      pending: 1,
+    });
+    const receipt = store.events().at(-2);
+    expect(receipt).toMatchObject({
+      actor: TECH,
+      kind: "msg.collected",
+      payload: { id: ID, role: TECH.role },
+    });
+    const head = store.head();
     expect(
       closeMessage(store, TECH, ID, { evidence: ["commit:abc123"], work: "ck-0017" }).duplicate,
     ).toBe(true);
+    expect(store.head()).toEqual(head);
     expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
     expect(() =>
       retainMessage(store, TECH, ID, {
@@ -277,6 +303,21 @@ describe("message lifecycle", () => {
       }),
     ).toThrow("already-closed");
     expect(store.events().filter((event) => event.kind === "msg.closed")).toHaveLength(1);
+  });
+
+  it("recollects a worker-attributed read without changing the delivery state", () => {
+    const store = open();
+    send(store);
+    const worker = { ...TECH, worker: "fixture-worker" };
+    readInbox(store, worker);
+    expect(() => closeMessage(store, worker, ID)).toThrow("message-collect-required");
+    expect(readInbox(store, TECH).messages[0]).toMatchObject({
+      retention: null,
+      state: "delivered",
+    });
+    expect(messageStatus(store, ID)).toMatchObject({ retention: null, state: "delivered" });
+    expect(closeMessage(store, worker, ID).message.state).toBe("handled");
+    store.close();
   });
 
   it("supersedes only with an existing other message", () => {
@@ -309,6 +350,11 @@ describe("message lifecycle", () => {
       nextBoundary: retention.nextBoundary,
       owner: ART.role,
       reason: "needs art",
+    });
+    expect(store.events().at(-2)).toMatchObject({
+      actor: TECH,
+      kind: "msg.collected",
+      payload: { id: ID, role: TECH.role },
     });
     expect(retainMessage(store, TECH, ID, retention).duplicate).toBe(true);
     expect(

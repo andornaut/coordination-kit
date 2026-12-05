@@ -62,7 +62,12 @@ function recentId(index: number): string {
   return `00000000-0000-4000-8001-${String(index).padStart(12, "0")}`;
 }
 
-function fixture(hasReplacement = true, early?: (store: Store) => void, recentCount = 100) {
+function fixture(
+  hasReplacement = true,
+  early?: (store: Store) => void,
+  recentCount = 100,
+  initialClose: "current" | "legacy-uncollected" = "current",
+) {
   const { base, layout, root } = storeFixture();
   execFileSync("git", ["-C", root, "init", "-q", "--initial-branch=main"]);
   writeFileSync(join(root, ".gitignore"), "/var/\n");
@@ -72,16 +77,28 @@ function fixture(hasReplacement = true, early?: (store: Store) => void, recentCo
     JSON.stringify({ schema: 2, stateRoot: outside }),
   );
   const store = Store.forLayout(TEST_CONTEXT, layout);
+  const closeInitial = (id: string, evidence: readonly string[]) => {
+    if (initialClose === "legacy-uncollected") {
+      store.append({
+        actor: OWNER,
+        key: `msg.closed:${id}`,
+        kind: "msg.closed",
+        payload: { evidence, id, state: "handled", supersededBy: null, work: null },
+      });
+    } else {
+      closeMessage(store, OWNER, id, { evidence });
+    }
+  };
   const start = (key: string) =>
     recordSession(store, OWNER, { cwd: "/fixture", harness: "claude", key, version: "3.4.4" });
   start("anchor");
   const routine = start("historical");
   sendMessage(store, SENDER, { body: BODY, id: ID, intent: "queue", to: OWNER.role });
-  closeMessage(store, OWNER, ID, { evidence: hasReplacement ? [REPLACEMENT] : [] });
+  closeInitial(ID, hasReplacement ? [REPLACEMENT] : []);
   const closeSeq = store.head().seq;
   if (!hasReplacement) {
     sendMessage(store, SENDER, { body: BODY, id: OUTSIDE_ID, intent: "queue", to: OWNER.role });
-    closeMessage(store, OWNER, OUTSIDE_ID, { evidence: [] });
+    closeInitial(OUTSIDE_ID, []);
   }
   early?.(store);
   store.transaction(() => {
@@ -1389,7 +1406,7 @@ it("previews the exact standing-policy selection without writes or reusable acti
 });
 
 it("reports an empty preview and refuses other modes or a changed registry", async () => {
-  const current = fixture(false, undefined, 0);
+  const current = fixture(false, undefined, 0, "legacy-uncollected");
   const { layout, run, target } = current;
   const { common, restore } = await policyRestore(current, policyTerms("0"));
   const args = ["compaction-plan", ...POLICY, "--preview"];
@@ -1442,7 +1459,7 @@ it("reports an empty preview and refuses other modes or a changed registry", asy
 });
 
 it("binds the exact zero-floor receipt, resumes its activation, and clears later closes in another run", async () => {
-  const current = fixture(false, undefined, 0);
+  const current = fixture(false, undefined, 0, "legacy-uncollected");
   const { base, layout, receipt, run, target, writeEvidence } = current;
   const { busDir } = gameLayout(layout, GAME);
   mkdirSync(busDir, { recursive: true });

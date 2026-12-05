@@ -43,6 +43,9 @@ still addressed by ID using their minimal resolution, owner, disposition,
 successor and required deduplication facts. Qualify obsolete transport-only
 events as tombstones where no current reader needs their payload. Retired
 body reads must report retirement once archive recovery is unavailable.
+Carry the latest overdue routing key for each live retained original in the
+reset projection even when its earlier notice, wake or full review record
+is retired.
 
 Reuse the writer reservation, staged checkpoint, prior writer fence and
 atomic selector. The new generation must open and accept new writes with
@@ -116,3 +119,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0110 | Recognize durable question answers in message retention        | [ck-0110.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0110.md) |
 | ck-0111 | Verify exact completed-work citations for message archives     | [ck-0111.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0111.md) |
 | ck-0112 | Transfer unresolved messages to canonical work                 | [ck-0112.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0112.md) |
+| ck-0113 | Preserve collection and overdue routing across history reset   | [ck-0113.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0113.md) |

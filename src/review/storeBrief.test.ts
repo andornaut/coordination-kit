@@ -26,7 +26,12 @@ import {
   prepareFileCheckpoint,
   selectFileCheckpoint,
 } from "../store/files/compaction/generation.ts";
-import { messageStatus, retainMessage, sendMessage } from "../store/messages/messages.ts";
+import {
+  closeMessage,
+  messageStatus,
+  retainMessage,
+  sendMessage,
+} from "../store/messages/messages.ts";
 import { derivedId, storeNotice } from "../store/messages/notices.ts";
 import { storeSend } from "../store/messages/service.ts";
 import { recordSession } from "../store/sessions/handoffs.ts";
@@ -631,6 +636,93 @@ describe("stored review brief", () => {
     } finally {
       store.close();
     }
+  });
+
+  it("keeps overdue routing after the closed packet and its wakes are absent from the restored view", async () => {
+    const { layout } = await storeModeFixture();
+    const { layout: restored } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const restoredGame = gameLayout(restored, GAME);
+    const recipient = { nativeId: TECH, role: TECH_ROLE };
+    const owner = { nativeId: ART, role: ART_ROLE };
+    const original = uuid(1);
+    const retention = {
+      nextBoundary: "Next scheduled review",
+      owner: owner.role,
+      reason: "Waiting for capture",
+    };
+    await send(layout, 1);
+    const context = { ...TEST_CONTEXT, clock: clockAt("2026-11-18T15:00:00.000Z") };
+    const first = Store.forLayout(context, layout);
+    try {
+      retainMessage(first, recipient, original, retention);
+    } finally {
+      first.close();
+    }
+    await deliverReview(TEST_CONTEXT, layout, game, SLOT);
+    await deliverReview(TEST_CONTEXT, layout, game, NEXT);
+    const before = Store.forLayout(context, layout);
+    const after = Store.forLayout(context, restored);
+    try {
+      const packet = before
+        .events({ kinds: ["msg.sent"] })
+        .find(
+          ({ payload }) =>
+            payload.to === owner.role &&
+            JSON.stringify(payload.links).includes("review-retention-overdue"),
+        );
+      expect(packet).toBeDefined();
+      const packetId = packet!.payload.id as string;
+      closeMessage(before, owner, packetId);
+      expect(messageStatus(before, packetId).state).toBe("handled");
+      expect(before.index.get("review_retention_routes", [original])?.owner).toBe(owner.role);
+      const kept = before
+        .events()
+        .filter(
+          ({ kind, payload }) =>
+            kind === "review.brief" ||
+            ((kind === "msg.sent" || kind === "msg.retained" || kind === "msg.collected") &&
+              payload.id === original) ||
+            (kind === "inbox.read" &&
+              Array.isArray(payload.delivered) &&
+              payload.delivered.includes(original)),
+        );
+      for (const { actor, at, key, kind, payload } of kept) {
+        after.append({ actor, at, key, kind, payload });
+      }
+      expect(after.index.get("messages", [packetId])).toBeUndefined();
+      expect(after.index.rows("wakes")).toHaveLength(0);
+    } finally {
+      before.close();
+      after.close();
+    }
+    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER);
+    const reread = Store.forLayout(
+      { ...TEST_CONTEXT, clock: clockAt("2026-11-18T17:45:00.000Z") },
+      restored,
+    );
+    try {
+      expect(messageStatus(reread, original).state).toBe("retained");
+      const review = reread.event(`review.brief:${GAME}:${LATER}`)!;
+      expect(review.payload.exceptions).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: original, kind: "retention-overdue" }),
+        ]),
+      );
+      expect(review.payload.wakePlan).not.toEqual(
+        expect.arrayContaining([expect.objectContaining({ role: owner.role })]),
+      );
+      expect(reread.index.rows("messages").some((row) => row.to_role === owner.role)).toBe(false);
+      retainMessage(reread, recipient, original, {
+        ...retention,
+        reason: "Waiting for verified build",
+      });
+    } finally {
+      reread.close();
+    }
+    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER + 3600);
+    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER + 7200);
+    expect(briefs(restored).filter((packet) => packet.to_role === owner.role)).toHaveLength(1);
   });
 
   it("reports a newly stalled ID while an earlier original remains stalled", async () => {

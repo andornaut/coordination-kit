@@ -154,6 +154,7 @@ export interface BriefRecord {
     readonly respectQuestions?: true;
   }[];
   readonly result: ReviewResult;
+  readonly retentionRoutes?: readonly RetentionRoute[];
   /** Store-recorded questions and decisions, with no claim about native visibility. */
   readonly decisions: RecordedDecisions;
   /** The native question and child health checks as this slot read them. */
@@ -347,6 +348,12 @@ function retentionEpisode(exception: BriefException): string {
 
 const RETENTION_NOTICE = "review-retention-overdue";
 
+interface RetentionRoute {
+  readonly episode: string;
+  readonly id: string;
+  readonly owner: string;
+}
+
 function noticeLinks(row: ProjectionRow): readonly MessageLink[] {
   return row.from_role === "delivery-kit"
     ? ((JSON.parse(row.links as string) as MessageLink[] | null) ?? [])
@@ -357,12 +364,13 @@ function retentionNotice(links: readonly MessageLink[]): boolean {
   return links.some(({ kind, ref }) => kind === "event-kind" && ref === RETENTION_NOTICE);
 }
 
-/** Store one packet per owner with durable per-dependency keys, including after a packet closes. */
+/** Queue one packet per owner and record its keys independently of the packet. */
 function routeOverdue(
   store: Store,
   registeredRoles: ReadonlySet<string>,
+  slot: number,
   exceptions: readonly BriefException[],
-): ReadonlySet<string> {
+): readonly RetentionRoute[] {
   const already = new Set<string>();
   for (const row of messageRows(store, null)) {
     const links = noticeLinks(row);
@@ -376,9 +384,18 @@ function routeOverdue(
   }
   const due = exceptions
     .filter(({ kind, reviewGenerated }) => kind === "retention-overdue" && reviewGenerated !== true)
-    .map((item) => ({ episode: retentionEpisode(item), item, owner: item.retention!.owner }))
-    .filter(({ episode, owner }) => !already.has(episode) && registeredRoles.has(owner));
-  for (const [owner, entries] of Map.groupBy(due, ({ owner }) => owner)) {
+    .map((item) => ({
+      episode: retentionEpisode(item),
+      id: item.id!,
+      item,
+      owner: item.retention!.owner,
+      prior: store.index.get("review_retention_routes", [item.id!]),
+    }))
+    .filter(
+      ({ episode, owner, prior }) => prior?.episode !== episode && registeredRoles.has(owner),
+    );
+  const unrouted = due.filter(({ episode, prior }) => prior !== undefined || !already.has(episode));
+  for (const [owner, entries] of Map.groupBy(unrouted, ({ owner }) => owner)) {
     const episodes = entries.map(({ episode }) => episode).sort();
     const count = `${entries.length} overdue coordination dependencies need your action.`;
     const header = `${count} Use the exact originals and the scheduled review record.`;
@@ -391,7 +408,7 @@ function routeOverdue(
     storeNotice(store, {
       body: [header, ...body].join("\n"),
       fallback: header,
-      id: derivedId(RETENTION_NOTICE, owner, sha256(canonicalJson(episodes))),
+      id: derivedId(RETENTION_NOTICE, owner, slot, sha256(canonicalJson(episodes))),
       links: [
         { kind: "event-kind", ref: RETENTION_NOTICE },
         ...entries.flatMap(({ episode, item }) => [
@@ -402,6 +419,10 @@ function routeOverdue(
       to: owner,
     });
   }
+  return due.map(({ episode, id, owner }) => ({ episode, id, owner }));
+}
+
+function retentionWakeRecipients(store: Store): ReadonlySet<string> {
   return new Set(
     messageRows(store, null, ["sent"])
       .filter((row) => retentionNotice(noticeLinks(row)))
@@ -949,7 +970,8 @@ export async function storeReview(
         id: messageId,
         to: recipient,
       });
-      const retentionRecipients = routeOverdue(store, registeredRoles, surveyed.exceptions);
+      const retentionRoutes = routeOverdue(store, registeredRoles, slot, surveyed.exceptions);
+      const retentionRecipients = retentionWakeRecipients(store);
       const result: ReviewResult = {
         detail:
           `brief ${messageId} stored for ${recipient}: ${String(surveyed.counts.open)} open, ` +
@@ -962,6 +984,7 @@ export async function storeReview(
         game: game.id,
         messageId,
         recipient,
+        ...(retentionRoutes.length === 0 ? {} : { retentionRoutes }),
         result,
         slot,
         wakePlan: pendingWakeRoles(store)

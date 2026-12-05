@@ -245,7 +245,8 @@ function inboxRead(
   event: StoredEvent,
 ): FileRecord[] {
   const role = actorOwner(context, event, text(event.payload, "role"));
-  const { delivered } = event.payload;
+  const exact = event.kind === "msg.collected";
+  const delivered = exact ? [event.payload.id ?? null] : event.payload.delivered;
   if (role === null || !Array.isArray(delivered)) {
     return [quarantine(event, "inbox-recipient-unverified")];
   }
@@ -271,6 +272,7 @@ function inboxRead(
   records.push(
     roleRecord(context, event, role, `inbox/reads/${event.seq}.json`, {
       delivered: [...confirmed],
+      ...(exact ? { partial: true } : {}),
       role,
     }),
   );
@@ -393,7 +395,7 @@ function eventRecords(
   const id = text(payload, "id");
   const pathId = recordId(id);
   const sequence = `${event.seq}.json`;
-  if (kind === "inbox.read") {
+  if (kind === "inbox.read" || kind === "msg.collected") {
     return inboxRead(context, owners, event);
   }
   if (kind === "session.started" || WAKE_EVENTS.has(kind)) {
