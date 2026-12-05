@@ -1,4 +1,4 @@
-import {
+import fs, {
   closeSync,
   ftruncateSync,
   linkSync,
@@ -8,9 +8,10 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { gameLayout, loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, stateRootFixture } from "../../core/testFixtures.ts";
@@ -90,18 +91,34 @@ it("uses separate aggregate-budget and journal-filesystem bounds", () => {
   const { root } = makeFixture();
   const layout = loadLayout(root);
   const journal = directory(join(layout.varDir, "coordination"));
-  const baseline = historyPruneBudget(layout, journal, 0);
-  expect(baseline).toMatchObject({
-    admitted: true,
-    headroomBytes: LIMIT_BYTES - baseline.allocatedBytes,
-    limitBytes: LIMIT_BYTES,
-  });
-  const requested = Math.min(baseline.headroomBytes, baseline.availableBytes);
-  expect(historyPruneBudget(layout, journal, requested)).toMatchObject({ admitted: true });
-  expect(historyPruneBudget(layout, journal, requested + 1)).toMatchObject({ admitted: false });
-  expect(historyPruneBudget(layout, journal, LIMIT_BYTES + 1)).toMatchObject({ admitted: false });
-  expect(() => historyPruneBudget(layout, journal, -1)).toThrow("history-prune-budget-invalid");
-  expect(() => historyPruneBudget(layout, journal, 0.5)).toThrow("history-prune-budget-invalid");
+  const filesystem = fs.statfsSync(journal, { bigint: true });
+  const statfs = vi.spyOn(fs, "statfsSync");
+  syncBuiltinESMExports();
+  try {
+    statfs.mockReturnValue({ ...filesystem, bavail: 20_000_000n, bsize: 4096n });
+    const baseline = historyPruneBudget(layout, journal, 0);
+    const headroom = LIMIT_BYTES - baseline.allocatedBytes;
+    expect(baseline).toMatchObject({
+      admitted: true,
+      availableBytes: 81_920_000_000,
+      headroomBytes: headroom,
+      limitBytes: LIMIT_BYTES,
+    });
+    expect(historyPruneBudget(layout, journal, headroom)).toMatchObject({ admitted: true });
+    expect(historyPruneBudget(layout, journal, headroom + 1)).toMatchObject({ admitted: false });
+
+    statfs.mockReturnValue({ ...filesystem, bavail: 2n, bsize: 4096n });
+    expect(historyPruneBudget(layout, journal, 8192)).toMatchObject({
+      admitted: true,
+      availableBytes: 8192,
+    });
+    expect(historyPruneBudget(layout, journal, 8193)).toMatchObject({ admitted: false });
+    expect(() => historyPruneBudget(layout, journal, -1)).toThrow("history-prune-budget-invalid");
+    expect(() => historyPruneBudget(layout, journal, 0.5)).toThrow("history-prune-budget-invalid");
+  } finally {
+    statfs.mockRestore();
+    syncBuiltinESMExports();
+  }
 });
 
 it("rejects explicit aliases, absent paths and source checkout scope without reading their contents", () => {
