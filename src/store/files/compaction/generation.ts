@@ -236,6 +236,34 @@ export function readFileCheckpointSource(root: string): FileCheckpointSource {
   return { ...source, archives: archivedDigests(root, previous) };
 }
 
+/** Read an exact generation only if the active selector commits to it. */
+export function readCommittedFileCheckpoint(
+  root: string,
+  expected: CheckpointSelection,
+): CompactionCheckpoint {
+  const active = activeSelection(root);
+  const currentTail = tailPath(root, active);
+  assertCurrentJournal(currentTail);
+  const visited = new Set<string>();
+  let selection = active;
+  while (selection !== undefined && !visited.has(selection.id)) {
+    visited.add(selection.id);
+    const { checkpoint } = generation(root, selection)!;
+    if (selection.id === expected.id) {
+      if (!sameSelection(selection, expected)) {
+        throw new StoreError("checkpoint-proof-mismatch");
+      }
+      if (!sameSelection(active, activeSelection(root))) {
+        throw new StoreError("checkpoint-source-head-changed");
+      }
+      assertCurrentJournal(currentTail);
+      return checkpoint;
+    }
+    selection = predecessor(checkpoint);
+  }
+  throw new StoreError("checkpoint-generation-unavailable");
+}
+
 /** Read the selected checkpoint and active tail for a preview, without reading retired batches. */
 export function readFileCheckpointPreview(root: string) {
   const selection = activeSelection(root);
@@ -337,6 +365,19 @@ export interface PreparedFileCheckpoint {
   readonly restoreDigest: string;
 }
 
+/** Read an independent restore and verify the complete commitment of a prepared receipt. */
+export function readVerifiedFileCheckpointRestore(
+  root: string,
+  restored: string,
+  { baseHead, restoreDigest }: Pick<PreparedFileCheckpoint, "baseHead" | "restoreDigest">,
+): FileCheckpointSource {
+  const source = separateRestore(root, restored);
+  if (sourceDigest(source) !== restoreDigest || !sameHead(sourceHead(source), baseHead)) {
+    throw new StoreError("checkpoint-restore-mismatch");
+  }
+  return source;
+}
+
 function sameHead(left: CheckpointHead, right: CheckpointHead): boolean {
   return left.seq === right.seq && left.hash === right.hash;
 }
@@ -433,13 +474,7 @@ export function selectFileCheckpoint(
   const directory = metadata(root);
   const activePath = join(directory, ACTIVE);
   const checkpointPath = join(directory, `checkpoint-${id}.json`);
-  const restoredSource = separateRestore(root, restored);
-  if (
-    sourceDigest(restoredSource) !== restoreDigest ||
-    !sameHead(sourceHead(restoredSource), baseHead)
-  ) {
-    throw new StoreError("checkpoint-restore-mismatch");
-  }
+  const restoredSource = readVerifiedFileCheckpointRestore(root, restored, prepared);
   const previousSelection = restoredSource.previous?.selection;
   let target: CheckpointSelection | undefined;
   function mustBeSourceOrSelected() {
