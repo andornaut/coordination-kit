@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { clockAt, TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { NativeTimeout, type RpcClient } from "../rpc.ts";
-import { workerHealth } from "./childHealth.ts";
+import { workerHealth, type WorkerProgress, workerProgress } from "./childHealth.ts";
 
 type Row = Record<string, unknown>;
 type Call = [string, Row];
@@ -16,8 +16,12 @@ type Health = {
   diagnostics: string[];
   inventories: Record<string, Row>;
   next_child_after?: string;
+  previously_listed?: string[];
+  previously_observed?: WorkerProgress["observations"];
+  progress?: WorkerProgress;
   schema_status: string;
   status: string;
+  unvisited_child_ids?: string[];
 };
 
 function uuid(group: string, n: number): string {
@@ -129,6 +133,7 @@ class Native implements RpcClient {
 }
 
 class ScopedNative implements RpcClient {
+  readonly archivedChildren: Record<string, string[]> = {};
   readonly calls: Call[] = [];
   readonly children: Record<string, string[]> = {};
   readonly parents: string[];
@@ -163,7 +168,7 @@ class ScopedNative implements RpcClient {
       if (listed === undefined || json(request.sourceKinds) !== SOURCE_KINDS) {
         throw new Error("unexpected inventory request");
       }
-      const children = request.archived ? [] : listed;
+      const children = request.archived ? (this.archivedChildren[parent] ?? []) : listed;
       const start = Number(request.cursor ?? 0);
       const end = start + (request.limit as number);
       return {
@@ -310,6 +315,20 @@ describe("workerHealth", () => {
     expect(result.complete).toBe(true);
     expect(result.children).toHaveLength(1);
     expect(result.inventories.active?.pages).toBe(2);
+  });
+
+  it("does not store an archive census when a later active page contradicts its metadata", async () => {
+    const native = new Native();
+    native.listPages.active = [
+      { data: [], nextCursor: "1" },
+      { data: [{ ...row(), updatedAt: 2 }], nextCursor: null },
+    ];
+    native.listPages.archived = [{ data: [row()], nextCursor: null }];
+    const result = await snapshot(native);
+    expect(result.progress?.archived).toBeUndefined();
+    expect(result.progress?.observations).toEqual([]);
+    expect(result.children[0]?.complete).toBe(false);
+    expect(result.diagnostics).toContain("inventory_observation_changed");
   });
 
   it("never searches older history for a failure behind a partial latest turn", async () => {
@@ -560,6 +579,7 @@ describe("workerHealth", () => {
     ]!;
 
     expect(first.children.map((row) => row.child_id)).toEqual(ids.slice(0, 100));
+    expect(first.unvisited_child_ids).toEqual(ids.slice(100));
     expect(first.next_child_after).toBe(ids[99]);
     expect(second.children.map((row) => row.child_id)).toEqual([
       ...ids.slice(100),
@@ -596,6 +616,157 @@ describe("workerHealth", () => {
         .filter(([method]) => method === "thread/turns/list")
         .map(([, params]) => params.threadId),
     ).toEqual([ids[3]]);
+  });
+
+  it("covers a 14-parent census across bounded reviews without redoing a recent archive pass", async () => {
+    const sizes = [30, 12, 37, 14, 9, 48, 73, 15, 17, 35, 26, 52, 40, 28];
+    const native = Object.assign(new ScopedNative(sizes), { maxCalls: 96 });
+    const total = new Map<string, Set<string>>();
+    for (const parent of native.parents) {
+      const rows = native.children[parent]!;
+      native.archivedChildren[parent] = rows.slice(5);
+      native.children[parent] = rows.slice(0, 5);
+      total.set(parent, new Set());
+    }
+    let cursors: Record<string, string> = {};
+    let progress: Record<string, WorkerProgress> = {};
+    for (let slot = 0; slot < 15; slot += 1) {
+      const before = native.calls.length;
+      const at = new Date(Date.UTC(2026, 11, 5, slot)).toISOString();
+      // eslint-disable-next-line no-await-in-loop
+      const result = (await workerHealth(
+        clockAt(at),
+        native,
+        native.parents,
+        cursors,
+        progress,
+      )) as Record<string, Health>;
+      const calls = native.calls.slice(before);
+      expect(calls.length).toBeLessThanOrEqual(96);
+      if (slot % 4 !== 0) {
+        expect(
+          calls.filter(([method, params]) => method === "thread/list" && params.archived),
+        ).toHaveLength(0);
+      }
+      for (const parent of native.parents) {
+        const health = result[parent]!;
+        const observed = health.children.filter((child) => child.complete === true);
+        expect(observed.length).toBeGreaterThan(0);
+        expect(health.progress?.parentNativeId).toBe(parent);
+        for (const child of observed) {
+          expect(child.parent_id).toBe(parent);
+          expect(child.lineage_verified).toBe(true);
+          total.get(parent)!.add(child.child_id as string);
+        }
+        for (const child of health.previously_observed ?? []) {
+          expect(observed.some((entry) => entry.child_id === child.childId)).toBe(false);
+        }
+      }
+      cursors = Object.fromEntries(
+        Object.entries(result).flatMap(([id, row]) =>
+          row.next_child_after === undefined ? [] : [[id, row.next_child_after]],
+        ),
+      );
+      progress = Object.fromEntries(Object.entries(result).map(([id, row]) => [id, row.progress!]));
+    }
+    expect(native.parents.map((parent) => total.get(parent)!.size)).toEqual(sizes);
+  });
+
+  it("resumes a bounded archive cursor and restarts a rejected continuation", async () => {
+    const native = Object.assign(new ScopedNative([120]), { maxCalls: 3 });
+    const parent = native.parents[0]!;
+    native.archivedChildren[parent] = native.children[parent]!;
+    native.children[parent] = [];
+    const first = (await collect(native, [parent]))[parent]!;
+    expect(first.progress?.archived).toMatchObject({ complete: false, cursor: "50" });
+    expect(first.progress?.archived?.children).toHaveLength(50);
+
+    const second = (
+      await workerHealth(
+        clockAt("2026-11-25T13:00:00Z"),
+        native,
+        [parent],
+        {},
+        { [parent]: first.progress! },
+      )
+    )[parent] as Health;
+    expect(second.progress?.archived).toMatchObject({ complete: false, cursor: "100" });
+    expect(second.progress?.archived?.children).toHaveLength(100);
+    expect(second.previously_listed).toHaveLength(50);
+    expect(second.inventories.archived?.complete).toBe(false);
+
+    native.maxCalls = 8;
+    const callsBefore = native.calls.length;
+    const original = native.call.bind(native);
+    native.call = async (method, params) => {
+      const request = params as Row;
+      if (method === "thread/list" && request.cursor === "100") {
+        throw new Error("expired cursor");
+      }
+      return original(method, params);
+    };
+    const restarted = (
+      await workerHealth(
+        clockAt("2026-11-25T14:00:00Z"),
+        native,
+        [parent],
+        {},
+        { [parent]: second.progress! },
+      )
+    )[parent] as Health;
+    expect(
+      native.calls
+        .slice(callsBefore)
+        .some(
+          ([method, params]) =>
+            method === "thread/list" && params.archived === true && params.cursor === undefined,
+        ),
+    ).toBe(true);
+    expect(restarted.progress?.archived?.at).toBe("2026-11-25T14:00:00+00:00");
+  });
+
+  it("requires fresh lineage before reading a stale archive child and strips foreign progress", async () => {
+    const native = new ScopedNative([1]);
+    const parent = native.parents[0]!;
+    const child = native.children[parent]![0]!;
+    native.archivedChildren[parent] = [child];
+    native.children[parent] = [];
+    const first = (await collect(native, [parent]))[parent]!;
+    const original = first.progress!;
+    expect(workerProgress(original, N)).toBeUndefined();
+    expect(
+      workerProgress(
+        {
+          ...original,
+          archived: { ...original.archived, complete: false, cursor: " private value " },
+        },
+        parent,
+      )?.archived,
+    ).toBeUndefined();
+
+    native.rows[child] = row(child, N);
+    const before = native.calls.length;
+    const second = (
+      await workerHealth(
+        TEST_CLOCK,
+        native,
+        [parent],
+        {},
+        { [parent]: { ...original, observations: [] } },
+      )
+    )[parent] as Health;
+    expect(native.calls.slice(before).map(([method]) => method)).toEqual([
+      "thread/list",
+      "thread/read",
+    ]);
+    expect(second.children[0]).toMatchObject({
+      child_id: child,
+      complete: false,
+      diagnostics: ["thread_lineage_or_schema_unavailable"],
+      lineage_verified: false,
+      requires_parent_action: false,
+    });
+    expect(second.progress?.archived?.children).toEqual([]);
   });
 
   it("never validates a failure from invalid inventory metadata", async () => {

@@ -7,6 +7,21 @@ import type { Clock } from "../../../core/clock.ts";
 import { isRecord, sameJson } from "../../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../../core/ids.ts";
 import { NativeTimeout, type RpcClient } from "../rpc.ts";
+import {
+  ARCHIVE_FRESH_MS,
+  archiveCursor,
+  MAX_ARCHIVE_CHILDREN,
+  MAX_OBSERVATIONS,
+  OBSERVATION_FRESH_MS,
+  recent,
+  THREAD_STATUSES,
+  type WorkerObservation,
+  type WorkerProgress,
+  workerProgress,
+  type WorkerProgressChild,
+} from "./childHealthProgress.ts";
+
+export { type WorkerProgress, workerProgress } from "./childHealthProgress.ts";
 
 const ERROR_CLASSES: Readonly<Record<string, string>> = {
   contextWindowExceeded: "context_exhaustion",
@@ -18,12 +33,6 @@ const ERROR_CLASSES: Readonly<Record<string, string>> = {
   sessionBudgetExceeded: "session_budget_exhaustion",
   usageLimitExceeded: "usage_limit",
 };
-const THREAD_STATUSES: ReadonlySet<string> = new Set([
-  "active",
-  "idle",
-  "notLoaded",
-  "systemError",
-]);
 const TURN_STATUSES: ReadonlySet<string> = new Set([
   "completed",
   "failed",
@@ -78,16 +87,29 @@ type ParentHealth = {
   inventories: Record<string, Inventory>;
   next_child_after?: string;
   observed_at: string;
+  previously_listed?: string[];
+  previously_observed?: WorkerObservation[];
+  progress?: WorkerProgress;
   provenance: string;
   schema_status: string;
   status: string;
+  unvisited_child_ids?: string[];
 };
 
 type ParentState = {
+  archive: ArchiveRound;
   children: Map<string, Metadata | null>;
   health: ParentHealth;
+  observations: Map<string, WorkerObservation>;
   parent: string;
   rejected: Set<string>;
+};
+type ArchiveRound = {
+  at: string;
+  children: Map<string, Metadata>;
+  complete: boolean;
+  cursor: string | null;
+  reusable: boolean;
 };
 
 type Stream = {
@@ -235,7 +257,7 @@ function statusOf(row: Record<string, unknown>): string | null {
 function metadataOf(row: Record<string, unknown>): Metadata | null {
   const status = statusOf(row);
   const stamp = row.updatedAt;
-  if (status === null || typeof stamp !== "number" || !Number.isInteger(stamp)) {
+  if (status === null || typeof stamp !== "number" || !Number.isSafeInteger(stamp)) {
     return null;
   }
   return { status: { type: status }, updatedAt: stamp };
@@ -278,20 +300,19 @@ async function latestTurn(budget: Budget, child: string): Promise<[Turn | null, 
   return [{ error_code: known ? code : null, id: turn.id, status: turn.status }, null];
 }
 
-async function childHealth(
-  budget: Budget,
+function childResult(
   observed: string,
   parent: string,
   child: string,
-  row: Metadata | null,
-): Promise<[ChildHealth, boolean]> {
-  const result: ChildHealth = {
+  lineageVerified: boolean,
+): ChildHealth {
+  return {
     child_id: child,
     classification: "unknown",
     complete: false,
     diagnostics: [],
     error_code: null,
-    lineage_verified: true,
+    lineage_verified: lineageVerified,
     observed_at: observed,
     parent_id: parent,
     provenance: "native_protocol",
@@ -301,17 +322,37 @@ async function childHealth(
     turn_id: null,
     turn_status: null,
   };
+}
+
+async function childHealth(
+  budget: Budget,
+  observed: string,
+  parent: string,
+  child: string,
+  listed: Metadata | null,
+  lineageVerified: boolean,
+): Promise<[ChildHealth, boolean, Metadata | null]> {
+  const result = childResult(observed, parent, child, lineageVerified);
+  let row = listed;
   let observedTurn = false;
   try {
+    if (!lineageVerified) {
+      row = await readThread(budget, parent, child);
+      if (row === null) {
+        result.diagnostics.push("thread_lineage_or_schema_unavailable");
+        return [result, false, null];
+      }
+      result.lineage_verified = true;
+    }
     if (row === null) {
       result.diagnostics.push("thread_schema_unavailable");
-      return [result, false];
+      return [result, false, null];
     }
     result.thread_status = statusOf(row);
     const [turn, diagnostic] = await latestTurn(budget, child);
     if (diagnostic !== null) {
       result.diagnostics.push(diagnostic);
-      return [result, false];
+      return [result, false, row];
     }
     observedTurn = true;
     if (turn !== null) {
@@ -328,7 +369,7 @@ async function childHealth(
     ) {
       result.status = "complete";
       result.complete = true;
-      return [result, observedTurn];
+      return [result, observedTurn, row];
     }
     // Only a typed failed candidate needs fresh lineage and resumption checks.
     const fresh = await readThread(budget, parent, child);
@@ -348,7 +389,7 @@ async function childHealth(
         result.turn_status = latest.status;
         result.error_code = latest.error_code;
       }
-      return [result, observedTurn];
+      return [result, observedTurn, fresh];
     }
     result.status = "complete";
     result.complete = true;
@@ -360,7 +401,7 @@ async function childHealth(
       error instanceof BudgetExhausted ? error.reason : "native_read_unavailable",
     ];
   }
-  return [result, observedTurn];
+  return [result, observedTurn, row];
 }
 
 function requestPage(budget: Budget, stream: Stream, cutoff: number): Promise<unknown> {
@@ -405,6 +446,14 @@ function applyPage(stream: Stream, page: unknown): boolean {
     } else {
       state.children.set(child, metadata);
     }
+    if (stream.archived && metadata !== null) {
+      const archive = state.archive.children;
+      if (archive.has(child) || archive.size < MAX_ARCHIVE_CHILDREN) {
+        archive.set(child, metadata);
+      } else {
+        inventory.diagnostics.push("archive_progress_bound_reached");
+      }
+    }
   }
   const cursor = page.nextCursor;
   if (cursor == null) {
@@ -419,6 +468,67 @@ function applyPage(stream: Stream, page: unknown): boolean {
   return true;
 }
 
+function archiveRound(prior: WorkerProgress | undefined, at: string, now: number): ArchiveRound {
+  const archive = prior?.archived;
+  if (
+    archive === undefined ||
+    !recent(archive.at, now, ARCHIVE_FRESH_MS) ||
+    (!archive.complete && archive.cursor === undefined)
+  ) {
+    return { at, children: new Map(), complete: false, cursor: null, reusable: false };
+  }
+  return {
+    at: archive.at,
+    children: new Map(
+      archive.children.map(({ childId, threadStatus, updatedAt }) => [
+        childId,
+        { status: { type: threadStatus }, updatedAt },
+      ]),
+    ),
+    complete: archive.complete,
+    cursor: archive.cursor ?? null,
+    reusable: true,
+  };
+}
+
+function finishArchivePage(stream: Stream, continuing: boolean): void {
+  const { archive } = stream.state;
+  if (stream.inventory.diagnostics.some((diagnostic) => diagnostic !== "prior_inventory_only")) {
+    archive.reusable = false;
+    return;
+  }
+  archive.complete = !continuing;
+  archive.cursor = continuing ? stream.cursor : null;
+  archive.reusable = !continuing || archiveCursor(archive.cursor);
+}
+
+function progressChild(child: string, metadata: Metadata): WorkerProgressChild {
+  return { childId: child, threadStatus: metadata.status.type, updatedAt: metadata.updatedAt };
+}
+
+function finishProgress(state: ParentState): WorkerProgress {
+  const { archive, observations, parent } = state;
+  const chosen = [...observations.values()]
+    .reverse()
+    .sort((left, right) => Date.parse(right.observedAt) - Date.parse(left.observedAt))
+    .slice(0, MAX_OBSERVATIONS);
+  return {
+    ...(archive.reusable
+      ? {
+          archived: {
+            at: archive.at,
+            children: [...archive.children].map(([id, metadata]) => progressChild(id, metadata)),
+            complete: archive.complete,
+            ...(archive.cursor === null ? {} : { cursor: archive.cursor }),
+          },
+        }
+      : {}),
+    observations: chosen,
+    parentNativeId: parent,
+    schema: 1,
+  };
+}
+
 /**
  * Safe worker health keyed by canonical exact parent UUID.
  *
@@ -431,40 +541,54 @@ function applyPage(stream: Stream, page: unknown): boolean {
  * optional deadline. Inventory yields calls and time to turn reads. A per-request timeout
  * affects that read alone while the shared bounds still admit other requests.
  *
- * counts.discovered counts unique verified listed IDs, excluding conflicting lineage; it never
- * counts unknown unlisted children. counts.observed counts successful newest-turn observations,
- * including empty turns. counts.validated counts actionable matched candidates only. omitted =
- * discovered - observed. Completeness covers these bounded observations, never full historical
- * turns, decision clearance, recovery or handling. The caller owns slot/delivery dedup by
- * parent_id, child_id, turn_id and error_code. No state is persisted here.
+ * Successful archived pages can be resumed or reused for four hours. An unchanged, inactive
+ * child's successful turn observation is prior coverage for at most 24 hours, reported separately
+ * from current health. A cached archive child needs fresh native lineage before any turn read.
+ *
+ * counts.discovered counts known current and explicitly prior archive IDs, excluding lineage
+ * conflicts. counts.observed counts only successful current newest-turn reads, including empty
+ * turns. counts.validated counts actionable matched candidates only. omitted = discovered -
+ * observed. Completeness covers these bounded observations. The caller owns progress persistence
+ * and slot/delivery dedup by parent_id, child_id, turn_id and error_code.
  */
 async function collectChildHealth(
   clock: Clock,
   client: RpcClient,
   parents: readonly string[],
   cursors: Readonly<Record<string, string>>,
+  progress: Readonly<Record<string, WorkerProgress>>,
 ): Promise<Record<string, Record<string, unknown>>> {
   if (!Array.isArray(parents) || !parents.every((parent) => isCanonicalUuid(parent))) {
     throw new Error("invalid_parent_scope");
   }
-  const observed = isoformat(clock());
+  const now = clock();
+  const observed = isoformat(now);
   const budget = new Budget(client);
-  const states: ParentState[] = [...new Set(parents)].map((parent) => ({
-    children: new Map(),
-    health: {
-      children: [],
-      complete: true,
-      counts: { discovered: 0, observed: 0, omitted: 0, validated: 0 },
-      diagnostics: [],
-      inventories: {},
-      observed_at: observed,
-      provenance: "native_protocol",
-      schema_status: "available",
-      status: "complete",
-    },
-    parent,
-    rejected: new Set(),
-  }));
+  const states: ParentState[] = [...new Set(parents)].map((parent) => {
+    const prior = workerProgress(progress[parent], parent);
+    return {
+      archive: archiveRound(prior, observed, now.getTime()),
+      children: new Map(),
+      health: {
+        children: [],
+        complete: true,
+        counts: { discovered: 0, observed: 0, omitted: 0, validated: 0 },
+        diagnostics: [],
+        inventories: {},
+        observed_at: observed,
+        provenance: "native_protocol",
+        schema_status: "available",
+        status: "complete",
+      },
+      observations: new Map(
+        (prior?.observations ?? [])
+          .filter(({ observedAt }) => recent(observedAt, now.getTime(), OBSERVATION_FRESH_MS))
+          .map((entry) => [entry.childId, entry]),
+      ),
+      parent,
+      rejected: new Set(),
+    };
+  });
   const streams: Stream[] = [];
   for (const archived of [false, true]) {
     for (const state of states) {
@@ -475,7 +599,19 @@ async function collectChildHealth(
         status: "complete",
       };
       state.health.inventories[archived ? "archived" : "active"] = inventory;
-      streams.push({ archived, cursor: null, cursors: new Set(), inventory, state });
+      if (archived && state.archive.reusable) {
+        inventory.diagnostics.push("prior_inventory_only");
+      }
+      if (!archived || !state.archive.complete) {
+        const cursor = archived ? state.archive.cursor : null;
+        streams.push({
+          archived,
+          cursor,
+          cursors: cursor === null ? new Set() : new Set([cursor]),
+          inventory,
+          state,
+        });
+      }
     }
   }
   // Prefer a first page for every stream to continuations. Keep the last quarter of
@@ -493,7 +629,11 @@ async function collectChildHealth(
       }
       // eslint-disable-next-line no-await-in-loop
       const page = await requestPage(budget, stream, inventoryCutoff);
-      if (applyPage(stream, page)) {
+      const continuing = applyPage(stream, page);
+      if (stream.archived) {
+        finishArchivePage(stream, continuing);
+      }
+      if (continuing) {
         if (stream.inventory.pages < MAX_PAGES) {
           streams.push(stream);
         } else {
@@ -501,6 +641,21 @@ async function collectChildHealth(
         }
       }
     } catch (error) {
+      if (stream.archived && !(error instanceof BudgetExhausted)) {
+        const { archive } = stream.state;
+        archive.reusable = false;
+        if (stream.cursor !== null && stream.inventory.pages === 0) {
+          // A rejected continuation starts a fresh bounded pass behind the other parents.
+          archive.at = observed;
+          archive.children.clear();
+          archive.cursor = null;
+          stream.cursor = null;
+          stream.cursors.clear();
+          stream.inventory.diagnostics = [];
+          streams.push(stream);
+          continue;
+        }
+      }
       stream.inventory.diagnostics.push(
         error instanceof BudgetExhausted ? error.reason : "native_inventory_unavailable",
       );
@@ -509,9 +664,22 @@ async function collectChildHealth(
   const visits: [ParentState, Iterator<string>][] = [];
   for (const state of states) {
     for (const child of state.rejected) {
+      state.archive.children.delete(child);
       state.children.delete(child);
+      state.observations.delete(child);
     }
-    const children = [...state.children.keys()].sort();
+    for (const [child, metadata] of state.children) {
+      if (metadata === null && state.archive.children.delete(child)) {
+        state.archive.reusable = false;
+      }
+    }
+    const previouslyListed = [...state.archive.children.keys()]
+      .filter((child) => !state.children.has(child))
+      .sort();
+    if (previouslyListed.length > 0) {
+      state.health.previously_listed = previouslyListed;
+    }
+    const children = [...state.children.keys(), ...previouslyListed].sort();
     state.health.counts.discovered = children.length;
     if (children.length > MAX_CHILDREN) {
       state.health.diagnostics.push("child_bound_exceeded");
@@ -524,7 +692,46 @@ async function collectChildHealth(
           : 0;
       const ordered =
         start > 0 ? [...children.slice(start), ...children.slice(0, start)] : children;
-      visits.push([state, ordered.slice(0, MAX_CHILDREN).values()]);
+      const fresh: string[] = [];
+      const previous: WorkerObservation[] = [];
+      for (const child of ordered) {
+        const row = state.children.has(child)
+          ? state.children.get(child)
+          : state.archive.children.get(child);
+        const prior = state.observations.get(child);
+        if (
+          row != null &&
+          row.status.type !== "active" &&
+          prior?.updatedAt === row.updatedAt &&
+          prior.threadStatus === row.status.type
+        ) {
+          previous.push(prior);
+        } else {
+          state.observations.delete(child);
+          fresh.push(child);
+        }
+      }
+      // A fully covered parent still gets one refreshed turn so current observations do not stall.
+      if (fresh.length === 0) {
+        fresh.push(previous.shift()!.childId);
+      }
+      if (previous.length > 0) {
+        state.health.previously_observed = previous;
+        for (const { childId, observedAt } of previous) {
+          const result = childResult(
+            observedAt,
+            state.parent,
+            childId,
+            state.children.has(childId),
+          );
+          result.diagnostics.push("prior_observation_only");
+          state.health.children.push(result);
+        }
+      }
+      if (fresh.length > MAX_CHILDREN) {
+        state.health.unvisited_child_ids = fresh.slice(MAX_CHILDREN, MAX_CHILDREN * 2);
+      }
+      visits.push([state, fresh.slice(0, MAX_CHILDREN).values()]);
     }
   }
   for (let visit = visits.shift(); visit !== undefined; visit = visits.shift()) {
@@ -537,12 +744,13 @@ async function collectChildHealth(
     const requestsBefore = budget.requestsStarted;
     // Child visits alternate between parents one at a time under the shared call budget.
     // eslint-disable-next-line no-await-in-loop
-    const [health, observedTurn] = await childHealth(
+    const [health, observedTurn, metadata] = await childHealth(
       budget,
       observed,
       state.parent,
       child,
-      state.children.get(child) ?? null,
+      state.children.has(child) ? (state.children.get(child) ?? null) : null,
+      state.children.has(child),
     );
     state.health.children.push(health);
     if (budget.requestsStarted > requestsBefore) {
@@ -550,14 +758,29 @@ async function collectChildHealth(
     }
     state.health.counts.observed += observedTurn ? 1 : 0;
     state.health.counts.validated += health.requires_parent_action ? 1 : 0;
+    if (health.complete && health.lineage_verified && metadata !== null) {
+      // Reinsert so equal timestamps still favour children observed in the current collection.
+      state.observations.delete(child);
+      state.observations.set(child, { ...progressChild(child, metadata), observedAt: observed });
+    } else if (
+      !health.lineage_verified &&
+      !health.diagnostics.some((code) => code.startsWith("native_"))
+    ) {
+      state.archive.children.delete(child);
+      state.observations.delete(child);
+    }
     visits.push(visit);
   }
-  for (const { health } of states) {
+  for (const state of states) {
+    const { health } = state;
     const inventories = Object.values(health.inventories);
     for (const inventory of inventories) {
       inventory.diagnostics = uniqueSorted(inventory.diagnostics);
       if (inventory.diagnostics.length > 0) {
-        inventory.status = inventory.pages > 0 ? "partial" : "unavailable";
+        inventory.status =
+          inventory.pages > 0 || inventory.diagnostics.includes("prior_inventory_only")
+            ? "partial"
+            : "unavailable";
         inventory.complete = false;
       }
     }
@@ -580,6 +803,7 @@ async function collectChildHealth(
       health.schema_status = "unknown";
     }
     health.budget = budget.metadata();
+    health.progress = finishProgress(state);
   }
   return Object.fromEntries(states.map((state) => [state.parent, state.health]));
 }
@@ -610,6 +834,7 @@ export async function workerHealth(
   client: RpcClient,
   parents: readonly string[],
   cursors: Readonly<Record<string, string>> = {},
+  progress: Readonly<Record<string, WorkerProgress>> = {},
 ): Promise<Record<string, Record<string, unknown>>> {
   if (parents.length === 0) {
     return {};
@@ -617,7 +842,7 @@ export async function workerHealth(
   let reasonCode = "collector_unavailable";
   let result: Record<string, unknown> = {};
   try {
-    const collected: unknown = await collectChildHealth(clock, client, parents, cursors);
+    const collected: unknown = await collectChildHealth(clock, client, parents, cursors, progress);
     if (!isRecord(collected)) {
       throw new Error("invalid collector result");
     }
