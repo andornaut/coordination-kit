@@ -8,7 +8,11 @@ import {
   messageReductionRefusal,
   verifyCheckpointInput,
 } from "./checkpoint.ts";
-import { type ClosedHistoryOriginalApproval, importedWorkerTarget } from "./closedHistoryCohort.ts";
+import {
+  archiveWorkerTarget,
+  type ClosedHistoryOriginalApproval,
+  importedWorkerTarget,
+} from "./closedHistoryCohort.ts";
 import {
   authenticatedRequestClosures,
   historicalRequestReference,
@@ -551,16 +555,18 @@ export function qualifyClosedHistory(
         id !== null && approved !== undefined && typeof approved !== "function"
           ? approved.get(id)?.legacyWorkerTarget
           : undefined;
+      const legacyArchive = id !== null && legacyArchiveMessageIds?.has(id) === true;
       const original = {
         event,
         expired: planned === "already-compacted",
         id,
         importClose: close === event,
-        legacyArchive: id !== null && legacyArchiveMessageIds?.has(id) === true,
+        legacyArchive,
         legacyWorkerTarget:
           auditedTarget !== undefined &&
-          close === event &&
-          auditedTarget === importedWorkerTarget(event)
+          (legacyArchive
+            ? auditedTarget === archiveWorkerTarget(event)
+            : close === event && auditedTarget === importedWorkerTarget(event))
             ? auditedTarget
             : undefined,
         links: messageLinks(ids, event, close),

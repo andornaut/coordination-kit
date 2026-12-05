@@ -73,3 +73,4 @@ Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](.
 | ck-0104 | Preview standing message retention without a restore           | [ck-0104.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0104.md) |
 | ck-0105 | Qualify one attested legacy message duplicate                  | [ck-0105.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0105.md) |
 | ck-0106 | Archive an exact cohort of legacy message bodies               | [ck-0106.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0106.md) |
+| ck-0107 | Qualify historical worker routes for legacy archival           | [ck-0107.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0107.md) |

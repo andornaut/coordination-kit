@@ -48,6 +48,15 @@ interface CohortOriginal extends ClosedHistoryOriginalApproval {
   readonly closeSeq: number;
   readonly disposition: "handled" | "superseded";
   readonly bodySha256: string;
+  readonly archiveWorkerRoute?: ArchiveWorkerRoute;
+}
+
+interface ArchiveWorkerRoute {
+  readonly evidence: string;
+  readonly evidenceSha256: string;
+  readonly parentReceiptId: string;
+  readonly parentReceiptSeq: number;
+  readonly target: string;
 }
 
 export interface ClosedHistoryCohort {
@@ -119,10 +128,39 @@ function readLegacyHandledDuplicate(value: unknown): LegacyHandledDuplicate | un
   };
 }
 
+function readArchiveWorkerRoute(value: unknown): ArchiveWorkerRoute | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  ensure(
+    isRecord(value) &&
+      exactKeys(value, "evidence,evidenceSha256,parentReceiptId,parentReceiptSeq,target") &&
+      typeof value.evidence === "string" &&
+      REF.test(value.evidence) &&
+      digest(value.evidenceSha256) &&
+      isCanonicalUuid(value.parentReceiptId) &&
+      integer(value.parentReceiptSeq) &&
+      isCanonicalUuid(value.target),
+    INVALID,
+  );
+  return {
+    evidence: value.evidence,
+    evidenceSha256: value.evidenceSha256,
+    parentReceiptId: value.parentReceiptId,
+    parentReceiptSeq: value.parentReceiptSeq,
+    target: value.target,
+  };
+}
+
 /** The exact routing link on a legacy import already terminal at its original sequence. */
 export function importedWorkerTarget(event: StoredEvent): string | undefined {
-  const { links, state } = event.payload;
-  if (event.kind !== "msg.imported" || state !== "superseded" || !Array.isArray(links)) {
+  return event.payload.state === "superseded" ? archiveWorkerTarget(event) : undefined;
+}
+
+/** Read an import's single recorded route without asserting delivery to the target. */
+export function archiveWorkerTarget(event: StoredEvent): string | undefined {
+  const { links } = event.payload;
+  if (event.kind !== "msg.imported" || !Array.isArray(links)) {
     return undefined;
   }
   const [link] = links;
@@ -201,6 +239,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
   const sequences = new Set<number>();
   for (const entry of value.originals as unknown[]) {
     ensure(isRecord(entry), INVALID);
+    const archiveRoute = readArchiveWorkerRoute(entry.archiveWorkerRoute);
     const requests = entry.closedRequestReferences;
     const token = entry.legacyCompleteToken;
     const target = entry.legacyWorkerTarget;
@@ -210,6 +249,14 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     const legacy = requests !== undefined || token === true || target !== undefined;
     ensure(
       !legacyArchive || (!legacy && duplicate === undefined && isCanonicalUuid(entry.id)),
+      INVALID,
+    );
+    ensure(
+      archiveRoute === undefined ||
+        (legacyArchive &&
+          integer(entry.closeSeq) &&
+          archiveRoute.parentReceiptSeq > entry.closeSeq &&
+          archiveRoute.parentReceiptSeq <= head.seq),
       INVALID,
     );
     ensure(
@@ -223,6 +270,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
       INVALID,
     );
     const keys = [
+      ...(archiveRoute === undefined ? [] : ["archiveWorkerRoute"]),
       "bodySha256",
       "closeSeq",
       ...(requests === undefined ? [] : ["closedRequestReferences"]),
@@ -262,6 +310,7 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     sequences.add(entry.closeSeq);
     const closedRequestReferences = readRequestReferences(requests, entry.originalSeq, head.seq);
     originals.push({
+      ...(archiveRoute === undefined ? {} : { archiveWorkerRoute: archiveRoute }),
       bodySha256: entry.bodySha256,
       closeSeq: entry.closeSeq,
       ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
@@ -285,6 +334,33 @@ export function readClosedHistoryCohort(path: string, expectedSha256: string): C
     state: STATE,
     window: WINDOW,
   };
+}
+
+/** Check the parent owner's exact route custody receipt. Its evidence is part of cohort approval. */
+function verifiedArchiveWorkerRoute(
+  events: readonly StoredEvent[],
+  original: StoredEvent,
+  entry: CohortOriginal,
+  route: ArchiveWorkerRoute,
+): boolean {
+  const receipt = events[route.parentReceiptSeq - 1];
+  const payload = receipt?.payload;
+  return (
+    archiveWorkerTarget(original) === route.target &&
+    receipt?.kind === "msg.sent" &&
+    receipt.key === `msg.sent:${route.parentReceiptId}` &&
+    receipt.actor.role === entry.owner &&
+    isCanonicalUuid(receipt.actor.nativeId) &&
+    receipt.actor.worker === undefined &&
+    payload?.id === route.parentReceiptId &&
+    payload.from === entry.owner &&
+    typeof payload.body === "string" &&
+    payload.bodySha256 === sha256(payload.body) &&
+    Array.isArray(payload.links) &&
+    payload.links.some(
+      (link) => isRecord(link) && link.kind === "evidence" && link.ref === route.evidence,
+    )
+  );
 }
 
 function archiveClosure(
@@ -399,7 +475,10 @@ export function verifyClosedHistoryCohort(
         original.payload.bodySha256 === entry.bodySha256 &&
         (body === undefined || (typeof body === "string" && sha256(body) === entry.bodySha256)) &&
         (cohort.legacyArchive === true
-          ? typeof body === "string" && archiveClosure(events, original, close, entry)
+          ? typeof body === "string" &&
+            archiveClosure(events, original, close, entry) &&
+            (entry.archiveWorkerRoute === undefined ||
+              verifiedArchiveWorkerRoute(events, original, entry, entry.archiveWorkerRoute))
           : legacyHandledDuplicate !== undefined
             ? close === original &&
               verifiedLegacyHandledDuplicate(events, original, legacyHandledDuplicate)
@@ -433,6 +512,7 @@ export function verifyClosedHistoryCohort(
   return new Map(
     cohort.originals.map(
       ({
+        archiveWorkerRoute,
         closedRequestReferences,
         id,
         legacyCompleteToken,
@@ -445,7 +525,11 @@ export function verifyClosedHistoryCohort(
           ...(closedRequestReferences === undefined ? {} : { closedRequestReferences }),
           ...(legacyCompleteToken === true ? { legacyCompleteToken } : {}),
           ...(legacyHandledDuplicate === undefined ? {} : { legacyHandledDuplicate }),
-          ...(legacyWorkerTarget === undefined ? {} : { legacyWorkerTarget }),
+          ...(archiveWorkerRoute === undefined
+            ? legacyWorkerTarget === undefined
+              ? {}
+              : { legacyWorkerTarget }
+            : { legacyWorkerTarget: archiveWorkerRoute.target }),
         },
       ],
     ),

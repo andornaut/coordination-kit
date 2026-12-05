@@ -76,6 +76,70 @@ function fixture(legacy?: StoredEvent["payload"]) {
 }
 
 describe("closed history cohort evidence", () => {
+  it("accepts an exact parent route receipt for a legacy archive without claiming a worker close", () => {
+    const { append, events, path, record, save } = fixture({
+      legacy: { source: "transport", state: "handled" },
+      state: "handled",
+    });
+    const parentReceiptId = "00000000-0000-4000-8000-000000000003";
+    const evidence = "artifact:synthetic-routes";
+    append(
+      "msg.sent",
+      OWNER,
+      {
+        body: BODY,
+        bodySha256: BODY_SHA,
+        from: OWNER,
+        id: parentReceiptId,
+        links: [{ kind: "evidence", ref: evidence }],
+        to: SENDER,
+      },
+      true,
+    );
+    const { hash, seq } = events.at(-1)!;
+    const archiveWorkerRoute = {
+      evidence,
+      evidenceSha256: sha256("Audited parent evidence"),
+      parentReceiptId,
+      parentReceiptSeq: seq,
+      target: WORKER,
+    };
+    const original = {
+      archiveWorkerRoute,
+      bodySha256: BODY_SHA,
+      closeSeq: 1,
+      disposition: "handled",
+      id: ID,
+      originalSeq: 1,
+      owner: OWNER,
+    };
+    const proposal = {
+      ...record,
+      head: { hash, seq },
+      legacyArchive: true,
+      originals: [original],
+    };
+    const cohort = readClosedHistoryCohort(path, save(proposal));
+    expect(verifyClosedHistoryCohort(cohort, events, 17)).toEqual(
+      new Map([[ID, { legacyArchive: true, legacyWorkerTarget: WORKER }]]),
+    );
+    for (const patch of [{ evidence: "artifact:other" }, { target: parentReceiptId }]) {
+      const forged = { ...original, archiveWorkerRoute: { ...archiveWorkerRoute, ...patch } };
+      const audited = readClosedHistoryCohort(path, save({ ...proposal, originals: [forged] }));
+      expect(() => verifyClosedHistoryCohort(audited, events, 17)).toThrow(
+        "closed-history-cohort-entry-mismatch",
+      );
+    }
+    const wrongRole = [...events];
+    wrongRole[1] = { ...wrongRole[1]!, actor: { nativeId: WORKER, role: SENDER } };
+    expect(() => verifyClosedHistoryCohort(cohort, wrongRole, 17)).toThrow(
+      "closed-history-cohort-entry-mismatch",
+    );
+    expect(() =>
+      readClosedHistoryCohort(path, save({ ...proposal, legacyArchive: false })),
+    ).toThrow("closed-history-cohort-invalid");
+  });
+
   it("qualifies an attested handled duplicate while refusing a new structured reference", () => {
     const { append, events, path, record, save } = fixture();
     const survivorId = "00000000-0000-4000-8000-000000000003";

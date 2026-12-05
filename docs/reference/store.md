@@ -384,6 +384,14 @@ original. A plan with any excluded original has no preparation evidence.
 Review the exact eligible set and obtain approval for the cohort digest before
 preparation. Activation requires the existing separate approval for the receipt.
 
+A historical worker route requires an explicit `archiveWorkerRoute` on the exact
+cohort entry. Record `target`, `parentReceiptId`, `parentReceiptSeq`, `evidence`
+and `evidenceSha256`. Review the original ID, owner, body digest and route against
+the exact parent evidence before approving the cohort. The planner checks the
+recipient parent's native receipt and its evidence link against the restored
+journal. The archive preserves the recorded route, import provenance and other
+protections. It supplies no worker delivery or handling evidence.
+
 An archived body leaves its original ID, digest, links, and disposition in active
 replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
 An import-only record supplies no new evidence of a historical owner close.
