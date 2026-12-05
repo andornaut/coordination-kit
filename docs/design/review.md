@@ -21,3 +21,5 @@ Reference: [review](../reference/review.md), [commands](../reference/commands.md
 | ck-0025 | Reserve review capacity for worker evidence           | [ck-0025.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0025.md) |
 | ck-0026 | Consolidate routine departure notices                 | [ck-0026.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0026.md) |
 | ck-0061 | Restore bounded native worker visibility in reviews   | [ck-0061.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0061.md) |
+| ck-0097 | Continue bounded native worker coverage across slots  | [ck-0097.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0097.md) |
+| ck-0098 | Report exact question evidence during reviews         | [ck-0098.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0098.md) |
