@@ -3,9 +3,10 @@ import { dirname, join } from "node:path";
 
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, writeDurable } from "../../../core/files/durable.ts";
-import { canonicalJson, sha256 } from "../../eventCodec.ts";
-import { ensure } from "../../types.ts";
+import { canonicalJson, eventHash, payloadText, sha256 } from "../../eventCodec.ts";
+import { ensure, type JsonObject, ROLE, type StoredEvent } from "../../types.ts";
 import type { FileJournal } from "../journal.ts";
+import { fileRecordId } from "../records.ts";
 import type { CheckpointSelection, CompactionCheckpoint } from "./checkpoint.ts";
 
 export interface FileHistoryRetirementManifest {
@@ -19,11 +20,17 @@ export interface RetiredGeneration {
   readonly checkpoint?: string;
 }
 
+export interface RetiredFenceRange {
+  readonly prefix: string;
+  readonly after: number;
+  readonly through: number;
+}
+
 const SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
 const BATCH = /^\d{16}\.json$/;
 
 /** Only read single-link files beneath real directories in the already authenticated store root. */
-function fileBytes(root: string, path: string): Buffer | undefined {
+function fileBytes(root: string, path: string, optional = false): Buffer | undefined {
   const parts = path.split("/");
   ensure(
     parts.every((part) => SEGMENT.test(part) && !part.startsWith(".")),
@@ -33,15 +40,56 @@ function fileBytes(root: string, path: string): Buffer | undefined {
   for (const part of parts.slice(0, -1)) {
     next = join(next, part);
     const info = lstatSync(next, { throwIfNoEntry: false });
+    if (optional && !info?.isDirectory()) {
+      return undefined;
+    }
     ensure(info?.isDirectory(), "history-retirement-path-invalid");
   }
   const fullPath = join(next, parts.at(-1)!);
   const info = lstatSync(fullPath, { throwIfNoEntry: false });
-  if (info === undefined) {
+  if (info === undefined || (optional && (!info.isFile() || info.nlink !== 1))) {
     return undefined;
   }
   ensure(info.isFile() && info.nlink === 1, "history-retirement-path-invalid");
   return readFileSync(fullPath);
+}
+
+function companionPaths(event: StoredEvent, message: boolean): string[] {
+  const role = message
+    ? payloadText(event.payload, "from")
+    : (payloadText(event.payload, "role") ?? event.actor.role);
+  const id = message ? fileRecordId(payloadText(event.payload, "id")) : null;
+  const paths = [`legacy/quarantine/${event.seq}.json`];
+  if (role !== null && ROLE.test(role) && (!message || id !== null)) {
+    const suffix = message ? `messages/originals/${id!}.json` : `inbox/wakes/${event.seq}.json`;
+    paths.push(`roles/${encodeURIComponent(role)}/${suffix}`);
+  }
+  return paths;
+}
+
+function authenticatedCompanion(bytes: Buffer, event: StoredEvent): unknown {
+  try {
+    const value: unknown = JSON.parse(bytes.toString("utf8"));
+    const { actor, at, hash, key, kind, prevHash, seq } = event;
+    if (
+      isRecord(value) &&
+      isRecord(value.payload) &&
+      value.at === at &&
+      value.hash === hash &&
+      value.key === key &&
+      value.kind === kind &&
+      value.prevHash === prevHash &&
+      value.seq === seq &&
+      canonicalJson(value.actor) === canonicalJson(actor) &&
+      eventHash({ actor, at, key, kind, payload: value.payload as JsonObject, prevHash, seq }) ===
+        hash
+    ) {
+      return value;
+    }
+  } catch {
+    // An unrecognised historical sidecar remains in place.
+  }
+  return undefined;
 }
 
 function requiredBytes(root: string, path: string): Buffer {
@@ -85,6 +133,10 @@ export function historyRetirementManifest(
   restored: string,
   checkpoint: CompactionCheckpoint,
   generations: readonly RetiredGeneration[],
+  historical?: {
+    readonly events: readonly StoredEvent[];
+    readonly ranges: readonly RetiredFenceRange[];
+  },
 ): FileHistoryRetirementManifest {
   const files = new Map<string, string>();
   const add = (path: string, bytes = requiredBytes(restored, path)) => {
@@ -112,6 +164,34 @@ export function historyRetirementManifest(
       ensure(sha256(bytes) === record.sha256, "history-retirement-files-changed");
       if (retiredCompanion(checkpoint, JSON.parse(bytes.toString("utf8")) as unknown)) {
         add(path, bytes);
+      }
+    }
+  }
+  if (historical !== undefined) {
+    for (const { after, prefix, through } of historical.ranges) {
+      for (let position = after; position < through; position += 1) {
+        const entry = checkpoint.entries[position]!;
+        const event = historical.events[position]!;
+        const message = event.kind === "msg.sent" || event.kind === "msg.imported";
+        if (
+          entry.transportRetired !== true &&
+          (!message || entry.reducedDigest === undefined || entry.event.payload.body !== undefined)
+        ) {
+          continue;
+        }
+        for (const relativePath of companionPaths(event, message)) {
+          const path = join(prefix, relativePath);
+          if (files.has(path)) {
+            continue;
+          }
+          const bytes = fileBytes(restored, path, true);
+          if (
+            bytes !== undefined &&
+            retiredCompanion(checkpoint, authenticatedCompanion(bytes, event))
+          ) {
+            add(path, bytes);
+          }
+        }
       }
     }
   }
@@ -150,6 +230,19 @@ function retirementStarted(
   const found = fileBytes(root, marker.path);
   ensure(found === undefined || found.equals(marker.bytes), "history-retirement-custody-changed");
   return found !== undefined;
+}
+
+/** A completed no-copy receipt replaces the resumable unlink marker. */
+export function clearHistoryRetirementMarker(
+  root: string,
+  selection: CheckpointSelection,
+  manifest: FileHistoryRetirementManifest,
+): void {
+  if (retirementStarted(root, selection, manifest)) {
+    const path = join(root, markerFor(selection, manifest).path);
+    unlinkSync(path);
+    fsyncDirectory(dirname(path));
+  }
 }
 
 export function assertHistoryRetirementFiles(

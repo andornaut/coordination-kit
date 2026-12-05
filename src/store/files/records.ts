@@ -90,6 +90,8 @@ function recordId(id: string | null): string | null {
   return ["%7E", ...segments].join("/");
 }
 
+export { recordId as fileRecordId };
+
 function registered(context: FileRecordContext | undefined, input: string | null): string | null {
   return input !== null && ROLE.test(input) && context?.registeredRoles.has(input) === true
     ? input

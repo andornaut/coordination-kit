@@ -1,4 +1,13 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, unlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,9 +16,17 @@ import { expect, it } from "vitest";
 import { TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { Store } from "../../db.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
-import { openFileJournal, readFileJournalFence } from "../journal.ts";
 import {
+  fenceFileJournal,
+  openFileJournal,
+  readFileJournalFence,
+  readFileJournalReservation,
+  reserveFileJournal,
+} from "../journal.ts";
+import {
+  applyFileHistoryPrune,
   type FileCheckpointQualifier,
+  planFileHistoryPrune,
   prepareFileHistoryReset,
   readFileCheckpointSource,
   retireFileHistoryPaths,
@@ -21,13 +38,13 @@ import {
 import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 
 const ACTOR = { nativeId: "00000000-0000-4000-8000-000000000001", role: "tester" };
-const CLOSED_PATH = "roles/tester/messages/closed.json";
-const OPEN_PATH = "roles/tester/messages/open.json";
+const CLOSED_PATH = "roles/tester/messages/originals/closed.json";
+const OPEN_PATH = "roles/tester/messages/originals/open.json";
 const DISPOSITION = "roles/tester/messages/disposition.json";
 const UNKNOWN = "roles/tester/unknown.json";
 const BODY = "Message to retire in the synthetic journal.";
 
-function fixture() {
+function fixture(copy = true) {
   const directory = mkdtempSync(join(tmpdir(), "coordination-history-retirement-"));
   const root = join(directory, "source");
   const restored = join(directory, "restore");
@@ -39,8 +56,8 @@ function fixture() {
         if (event.kind !== "msg.sent") {
           return [];
         }
-        const { hash, kind, payload, seq } = event;
-        const data = { hash, kind, payload, seq };
+        const { actor, at, hash, key, kind, payload, prevHash, seq } = event;
+        const data = { actor: { ...actor }, at, hash, key, kind, payload, prevHash, seq };
         return event.payload.id === "closed"
           ? [
               { data, path: CLOSED_PATH },
@@ -83,7 +100,9 @@ function fixture() {
   store.close();
   mkdirSync(join(root, "roles", "tester"), { recursive: true });
   writeFileSync(join(root, UNKNOWN), "unrelated file\n");
-  cpSync(root, restored, { recursive: true });
+  if (copy) {
+    cpSync(root, restored, { recursive: true });
+  }
   const qualify: FileCheckpointQualifier = ({ previous, tail }) =>
     prepareGenerationResetCheckpoint(
       tail.events,
@@ -152,6 +171,242 @@ it("retires only the reset's exact manifest and resumes a partial unlink while t
   expect(() => retireFileHistoryPaths(root, restored, prepared, approved)).toThrow(
     "history-retirement-custody-changed",
   );
+});
+
+const CUSTODY = "1".repeat(64);
+const APPROVAL = "operator:synthetic-approval";
+
+it("plans read-only, checks the peak budget and keeps only a compact no-copy receipt", () => {
+  const { head, journal, qualify, restored, root } = fixture(false);
+  const directory = join(root, "journal");
+  const before = readdirSync(directory).sort();
+  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
+  expect(planFileHistoryPrune(root, qualify, CUSTODY)).toEqual(plan);
+  expect(plan.baseHead).toEqual(head);
+  expect(plan.stagingBytes).toBeGreaterThan(plan.checkpointBytes);
+  expect(planFileHistoryPrune(root, qualify, "2".repeat(64)).digest).not.toBe(plan.digest);
+  const options = {
+    approval: APPROVAL,
+    checkBudget: () => {},
+    custody: CUSTODY,
+    planDigest: plan.digest,
+  };
+  expect(() =>
+    applyFileHistoryPrune(root, qualify, {
+      ...options,
+      checkBudget: (bytes) => {
+        expect(bytes).toBe(plan.stagingBytes);
+        throw new Error("budget refused");
+      },
+    }),
+  ).toThrow("budget refused");
+  expect(readdirSync(directory).sort()).toEqual(before);
+  expect(readFileJournalFence(root)).toBeUndefined();
+
+  const receipt = applyFileHistoryPrune(root, qualify, options);
+  expect(receipt).toMatchObject({
+    alreadyAbsent: 0,
+    approval: APPROVAL,
+    plan,
+    removed: plan.retirementFiles,
+  });
+  expect(receipt.selection.id).toBe(plan.selectionId);
+  expect(existsSync(restored)).toBe(false);
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
+  expect(existsSync(join(root, OPEN_PATH))).toBe(true);
+  const receiptPath = join(directory, `history-prune-receipt-${plan.digest}.json`);
+  expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toEqual(receipt);
+  expect(readdirSync(directory)).not.toContain("history-prune-intent.json");
+  expect(readdirSync(directory)).not.toContain(`history-retirement-${plan.selectionId}.json`);
+  expect(() => journal.events()).toThrow("journal-corrupt");
+  expect(applyFileHistoryPrune(root, qualify, options)).toEqual(receipt);
+  expect(() => applyFileHistoryPrune(root, qualify, { ...options, approval: "other" })).toThrow(
+    "history-prune-approval-invalid",
+  );
+});
+
+it("drops an unfenced stale intent and leaves accepted later writes and files intact", () => {
+  const { journal, qualify, root } = fixture(false);
+  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
+  const options = {
+    approval: APPROVAL,
+    checkBudget: () => {},
+    custody: CUSTODY,
+    planDigest: plan.digest,
+  };
+  expect(() =>
+    applyFileHistoryPrune(root, qualify, {
+      ...options,
+      checkBudget: (bytes) => {
+        if (bytes < plan.stagingBytes) {
+          throw new Error("interrupted before stage");
+        }
+      },
+    }),
+  ).toThrow("interrupted before stage");
+  expect(planFileHistoryPrune(root, qualify, CUSTODY)).toEqual(plan);
+  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
+  const { event } = writer.append({
+    actor: ACTOR,
+    key: "accepted-after-intent",
+    kind: "fixture.append",
+    payload: {},
+  });
+  writer.close();
+  expect(() => applyFileHistoryPrune(root, qualify, options)).toThrow(
+    "checkpoint-source-head-changed",
+  );
+  expect(existsSync(join(root, "journal", "history-prune-intent.json"))).toBe(false);
+  expect(journal.events().at(-1)).toEqual(event);
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(true);
+  expect(readFileJournalFence(root)).toBeUndefined();
+});
+
+it("releases an exact stale owned stage and reservation before a fence", () => {
+  const { qualify, root } = fixture(false);
+  const directory = join(root, "journal");
+  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
+  const options = {
+    approval: APPROVAL,
+    checkBudget: (bytes: number) => {
+      if (bytes < plan.stagingBytes) {
+        throw new Error("interrupted before stage");
+      }
+    },
+    custody: CUSTODY,
+    planDigest: plan.digest,
+  };
+  expect(() => applyFileHistoryPrune(root, qualify, options)).toThrow("interrupted before stage");
+  const { checkpoint } = qualify(readFileCheckpointSource(root));
+  reserveFileJournal(root, { head: plan.baseHead, id: plan.selectionId, registryRevision: 1 });
+  const basename = `checkpoint-${plan.selectionId}.json`;
+  const staged = join(directory, basename);
+  const orphan = join(directory, `.${basename}.42.0123456789ab.tmp`);
+  writeFileSync(staged, `${canonicalJson(checkpoint)}\n`);
+  writeFileSync(orphan, "partial durable write");
+  expect(() =>
+    applyFileHistoryPrune(root, qualify, { ...options, custody: "2".repeat(64) }),
+  ).toThrow("history-prune-custody-changed");
+  for (const path of [staged, orphan, join(directory, "history-prune-intent.json")]) {
+    expect(existsSync(path)).toBe(false);
+  }
+  expect(readFileJournalReservation(root)).toBeUndefined();
+  expect(readFileJournalFence(root)).toBeUndefined();
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(true);
+});
+
+it("retires an authenticated companion from a previously pruned tail after late closure", () => {
+  const { qualify, root } = fixture(false);
+  const first = planFileHistoryPrune(root, qualify, CUSTODY);
+  const options = {
+    approval: APPROVAL,
+    checkBudget: () => {},
+    custody: CUSTODY,
+    planDigest: first.digest,
+  };
+  const { selection: prior } = applyFileHistoryPrune(root, qualify, options);
+  expect(existsSync(join(root, OPEN_PATH))).toBe(true);
+  const writer = Store.openFileProjection(TEST_CLOCK, root, {
+    ...selectedFileCheckpoint(root)!,
+    records: () => [],
+  });
+  writer.append({
+    actor: ACTOR,
+    key: "msg.closed:open",
+    kind: "msg.closed",
+    payload: { id: "open", state: "handled" },
+  });
+  writer.close();
+  const secondQualifier: FileCheckpointQualifier = (source) =>
+    prepareGenerationResetCheckpoint(
+      source.tail.events,
+      {
+        head: sourceHead(source),
+        messageIds: new Set(["open"]),
+        registryRevision: 1,
+        wakeEventSequences: new Set(),
+      },
+      source.events[0],
+      source.previous,
+    );
+  const plan = planFileHistoryPrune(root, secondQualifier, CUSTODY);
+  const second = applyFileHistoryPrune(root, secondQualifier, {
+    ...options,
+    planDigest: plan.digest,
+  });
+  expect(second.removed).toBe(plan.retirementFiles);
+  expect(existsSync(join(root, OPEN_PATH))).toBe(false);
+  expect(readFileJournalFence(root)).toBeDefined();
+  expect(readFileJournalFence(join(root, "journal", `tail-${prior.id}`))).toBeDefined();
+  expect(sourceHead(readFileCheckpointSource(root))).toEqual(second.selection.head);
+  expect(existsSync(join(root, DISPOSITION))).toBe(true);
+});
+
+it("resumes the exact selected intent after a fresh write and partial retirement", () => {
+  const { qualify, root } = fixture(false);
+  const directory = join(root, "journal");
+  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
+  const options = {
+    approval: APPROVAL,
+    checkBudget: () => {},
+    custody: CUSTODY,
+    planDigest: plan.digest,
+  };
+  expect(() =>
+    applyFileHistoryPrune(root, qualify, {
+      ...options,
+      checkBudget: (bytes) => {
+        if (bytes < plan.stagingBytes) {
+          throw new Error("interrupted before stage");
+        }
+      },
+    }),
+  ).toThrow("interrupted before stage");
+  const { checkpoint, receipt } = qualify(readFileCheckpointSource(root));
+  const selection = { ...receipt, id: plan.selectionId };
+  fenceFileJournal(
+    root,
+    selection,
+    () =>
+      writeFileSync(
+        join(directory, `checkpoint-${selection.id}.json`),
+        `${canonicalJson(checkpoint)}\n`,
+      ),
+    () =>
+      writeFileSync(
+        join(directory, "active-checkpoint.json"),
+        `${canonicalJson({ ...selection, schema: 2 })}\n`,
+      ),
+  );
+  const writer = Store.openFileProjection(TEST_CLOCK, root, {
+    ...selectedFileCheckpoint(root)!,
+    records: () => [],
+  });
+  const { event } = writer.append({
+    actor: ACTOR,
+    key: "fresh-write",
+    kind: "fixture.append",
+    payload: {},
+  });
+  writer.close();
+  writeFileSync(
+    join(directory, `history-retirement-${selection.id}.json`),
+    `${canonicalJson({ manifestDigest: plan.retirementDigest, schema: 1, selection })}\n`,
+  );
+  unlinkSync(join(root, CLOSED_PATH));
+  const finished = applyFileHistoryPrune(root, qualify, {
+    ...options,
+    assertCustody: () => {
+      throw new Error("must not recheck moved external cursor after selection");
+    },
+    custody: "2".repeat(64),
+  });
+  expect(finished).toMatchObject({
+    alreadyAbsent: 1,
+    removed: plan.retirementFiles - 1,
+    selection,
+  });
+  expect(sourceHead(readFileCheckpointSource(root))).toEqual({ hash: event.hash, seq: event.seq });
 });
 
 it("rejects a changed source head and refuses a replaced allowlist before fencing", () => {
