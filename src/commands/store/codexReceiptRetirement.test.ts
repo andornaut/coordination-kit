@@ -9,6 +9,7 @@ import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storeRoot } from "../../store/db.ts";
 import { closeMessage, readInbox, sendMessage } from "../../store/messages/messages.ts";
 import { wakeRecipient } from "../../store/messages/wake.ts";
+import { recordSession } from "../../store/sessions/handoffs.ts";
 import { ART, COORDINATOR, fakeCodex, GAME, storeFixture } from "../../store/testStore.ts";
 
 it("retires an exact terminal Codex receipt only after the proof is checkpointed", async () => {
@@ -21,6 +22,12 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   const store = Store.forLayout(TEST_CONTEXT, layout);
   try {
     const codex = fakeCodex(ART);
+    recordSession(store, coordinator, {
+      cwd: root,
+      harness: "claude",
+      key: "retirement-fixture",
+      version: "fixture",
+    });
     sendMessage(store, coordinator, {
       body: "A fixture original",
       id,

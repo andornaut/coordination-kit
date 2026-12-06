@@ -127,8 +127,9 @@ export function retireCodexWakeReceipt(
       ensure(apply.planDigest === planSha256, "codex-receipt-plan-changed");
       if (present !== undefined) {
         unlinkSync(path);
-        fsyncDirectory(directory);
       }
+      // A prior apply may have stopped after unlinking and before syncing.
+      fsyncDirectory(directory);
       return {
         ...result,
         alreadyAbsent: present === undefined,
