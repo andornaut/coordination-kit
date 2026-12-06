@@ -297,12 +297,29 @@ checkpoint and transaction metadata that can exist before old files are removed.
 An operation can proceed only if its staging fits below the 10 GB bookkeeping
 ceiling and on the filesystem that holds the journal.
 
+Pass `--target-bytes BYTES` to measure progress toward a one-time target for the
+same accounted roots. For 1 GB, use `1000000000`. Preview subtracts verified
+single-link retirement files and adds the retained checkpoint and metadata allowance.
+It reports whether the plan reduces allocated storage and reaches the target.
+The target is informational. Peak staging and free-space admission still govern
+apply, and an already selected prune can finish under its original approval.
+
+Use `--retire-projections` to include derived files in the retired source generations.
+The plan qualifies only recognized role and coordinator projections that match the
+complete event or a reproducible inbox or message projection from the verified replacement
+checkpoint. Files named by journal evidence,
+files with extra provenance, and unknown or altered files stay in place. Apply retains
+the authority fences and leaves independent restores and runner cursors untouched.
+Before approving, verify that no pinned restore, archive receipt, or direct consumer
+requires those projections or the pre-selection ancestry.
+
 Adopt a checkpoint schema 4 reader on every affected path and drain affected
 writers and delivery observers before applying. Run the preview, review its
 scope and storage figures, then use
 `store history-prune --apply --plan-sha256 SHA256 --approval REF` with the
-same accounting paths. Apply verifies the head, registry and delivery cursor
-snapshot before selection. The command keeps the runner cursors in place,
+same accounting paths and measurement options. Apply verifies the head, registry and delivery cursor
+snapshot before selection. A file-change refusal identifies the failed check and the first 16 hex
+digits of the SHA-256 of its journal-relative path. Diagnose the changed path before planning again. The command keeps the runner cursors in place,
 fences the old writer and removes verified eligible history files. It writes
 the selected checkpoint, a
 temporary path-and-digest inventory for recovery and a compact result receipt.

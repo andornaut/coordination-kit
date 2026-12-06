@@ -15,7 +15,7 @@ import { expect, it, vi } from "vitest";
 
 import { gameLayout, loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, stateRootFixture } from "../../core/testFixtures.ts";
-import { historyPruneBudget } from "./historyPruneBudget.ts";
+import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
 
 const LIMIT_BYTES = 10_000_000_000;
 
@@ -143,4 +143,20 @@ it("rejects explicit aliases, absent paths and source checkout scope without rea
   directory(dirname(stateDir));
   symlinkSync(otherCheckout, stateDir);
   expect(() => historyPruneBudget(layout, journal, 0)).toThrow(code);
+});
+
+it("reports target attainment separately from a reduction that remains above target", () => {
+  const target = 1_000_000_000;
+  const projected = (allocatedBytes: number, reclaimableBytes: number, retainedBytes: number) =>
+    historyPruneStorageTarget(allocatedBytes, target, { reclaimableBytes, retainedBytes });
+  expect(projected(target - 10, 1, 11)).toMatchObject({
+    meetsTarget: true,
+    projectedBytes: target,
+    reducesStorage: false,
+  });
+  expect(projected(target + 10, 7, 6)).toMatchObject({
+    meetsTarget: false,
+    projectedBytes: target + 9,
+    reducesStorage: true,
+  });
 });

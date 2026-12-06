@@ -165,8 +165,10 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 
 ## Filesystem compaction commands
 
-- `store history-prune` previews exact no-copy pruning and its peak storage use. See the
-  [pruning procedure](store.md#prune-closed-message-history-without-a-copy) for apply and recovery.
+- `store history-prune` previews exact no-copy pruning and its peak storage use.
+  `--retire-projections` adds verified obsolete projections. `--target-bytes BYTES` reports
+  one-time cleanup progress. See the [pruning procedure](store.md#prune-closed-message-history-without-a-copy)
+  for apply and recovery.
 - `store compaction-plan` reports history windows, measured bytes and protected reasons at the
   selected journal head. It writes nothing.
 - `store compaction-reserve --id REQUEST_UUID --head-seq SEQ --head-hash SHA256 --registry-revision REVISION`

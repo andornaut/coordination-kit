@@ -11,7 +11,7 @@ import { ensure } from "../../store/types.ts";
 import { text, Usage } from "../args.ts";
 import { canonicalPath, compactionFileAuthority, maintenanceLock } from "./compaction.ts";
 import { storeVerb } from "./context.ts";
-import { historyPruneBudget } from "./historyPruneBudget.ts";
+import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
 import { approval, cursorDigest, expectedHash } from "./historyReset.ts";
 
 export const HISTORY_PRUNE_OPTIONS = {
@@ -20,6 +20,8 @@ export const HISTORY_PRUNE_OPTIONS = {
   approval: { type: "string" },
   "native-id": { type: "string" },
   "plan-sha256": { type: "string" },
+  "retire-projections": { type: "boolean" },
+  "target-bytes": { type: "string" },
 } as const;
 
 export const historyPrune: Handler = storeVerb(
@@ -36,6 +38,19 @@ export const historyPrune: Handler = storeVerb(
     const authorization = apply ? approval(values) : undefined;
     const planDigest = apply ? expectedHash(values, "plan-sha256") : undefined;
     const accounts = values["account-path"];
+    const targetText = text(values, "target-bytes");
+    const targetBytes = targetText === undefined ? undefined : Number(targetText);
+    ensure(
+      targetBytes === undefined ||
+        (Number.isSafeInteger(targetBytes) &&
+          targetBytes > 0 &&
+          String(targetBytes) === targetText),
+      "history-prune-budget-invalid",
+    );
+    const policy = {
+      measureStorage: targetBytes !== undefined || values["retire-projections"] === true,
+      retireProjections: values["retire-projections"] === true,
+    };
     const paths = Array.isArray(accounts)
       ? [...new Set(accounts.map((path) => canonicalPath(path)))].sort()
       : [];
@@ -49,6 +64,8 @@ export const historyPrune: Handler = storeVerb(
             accounts: paths,
             authority: current,
             cursors: cursorDigest(layout),
+            ...(policy.measureStorage ? { measureStorage: true } : {}),
+            ...(policy.retireProjections ? { retireProjections: true } : {}),
             stateRoot: storeRoot(layout),
           }),
         );
@@ -64,11 +81,24 @@ export const historyPrune: Handler = storeVerb(
       const kind = "file-history-prune";
       const schema = 1;
       if (planDigest === undefined || authorization === undefined) {
-        const plan = planFileHistoryPrune(path, qualify, custody);
+        const plan = planFileHistoryPrune(path, qualify, custody, policy);
         assertCustody();
-        return { budget: budget(plan.stagingBytes), kind, plan, planSha256: plan.digest, schema };
+        const peak = budget(plan.stagingBytes);
+        return {
+          budget: peak,
+          kind,
+          plan,
+          planSha256: plan.digest,
+          schema,
+          ...(targetBytes === undefined || plan.storage === undefined
+            ? {}
+            : {
+                target: historyPruneStorageTarget(peak.allocatedBytes, targetBytes, plan.storage),
+              }),
+        };
       }
       const result = applyFileHistoryPrune(path, qualify, {
+        ...policy,
         approval: authorization,
         assertCustody,
         checkBudget: (bytes) => ensure(budget(bytes).admitted, "history-prune-storage-limit"),

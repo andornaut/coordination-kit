@@ -53,6 +53,7 @@ import {
   type FileHistoryRetirementManifest,
   historyRetirementManifest,
   type RetiredFenceRange,
+  retirementAllocatedBytes,
   unlinkHistoryRetirementFiles,
 } from "./retirement.ts";
 
@@ -94,6 +95,10 @@ export interface FileHistoryPrunePlan {
   readonly registryRevision: number;
   readonly retirementDigest: string;
   readonly retirementFiles: number;
+  readonly storage?: {
+    readonly reclaimableBytes: number;
+    readonly retainedBytes: number;
+  };
   readonly selectionId: string;
   readonly sourceSelection: CheckpointSelection | null;
   readonly stagingBytes: number;
@@ -218,10 +223,16 @@ function retiredFenceRanges(
   return ranges;
 }
 
+interface FileHistoryPrunePolicy {
+  readonly retireProjections?: boolean;
+  readonly measureStorage?: boolean;
+}
+
 function pruneCandidate(
   root: string,
   qualify: FileHistoryPruneQualifier,
   custody: string,
+  policy: FileHistoryPrunePolicy,
   expected?: FileHistoryPrunePlan,
 ) {
   ensure(HEX.test(custody), "history-prune-custody-invalid");
@@ -261,6 +272,7 @@ function pruneCandidate(
   const retirement = historyRetirementManifest(root, checkpoint, generations, {
     events: source.events,
     ranges: retiredFenceRanges(root, source),
+    ...(policy.retireProjections === true ? { retireProjections: true } : {}),
   });
   const checkpointBytes = Buffer.byteLength(canonicalJson(checkpoint)) + 1;
   const summary = {
@@ -286,6 +298,14 @@ function pruneCandidate(
     retirementFiles: retirement.files.length,
     selectionId: derivedId("history-prune", receipt.digest, retirement.digest, custody),
     sourceSelection: selected ?? null,
+    ...(policy.measureStorage === true
+      ? {
+          storage: {
+            reclaimableBytes: retirementAllocatedBytes(root, retirement),
+            retainedBytes: checkpointBytes + PRUNE_METADATA_BYTES,
+          },
+        }
+      : {}),
     stagingBytes:
       checkpointBytes + Buffer.byteLength(canonicalJson(retirement)) + PRUNE_METADATA_BYTES,
   };
@@ -309,13 +329,14 @@ export function planFileHistoryPrune(
   root: string,
   qualify: FileHistoryPruneQualifier,
   custody: string,
+  policy: FileHistoryPrunePolicy = {},
 ): FileHistoryPrunePlan {
   const directory = metadata(root);
   const intent = parsePruneIntent(readRegular(join(directory, PRUNE_INTENT)));
   if (intent !== undefined && readPruneReceipt(directory, intent.plan.digest) === undefined) {
     return intent.plan;
   }
-  return pruneCandidate(root, qualify, custody).plan;
+  return pruneCandidate(root, qualify, custody, policy).plan;
 }
 
 function discardPruneIntent(directory: string): void {
@@ -375,7 +396,7 @@ function abandonUnfencedPrune(root: string, directory: string, intent: PruneInte
   discardPruneIntent(directory);
 }
 
-interface FileHistoryPruneOptions {
+interface FileHistoryPruneOptions extends FileHistoryPrunePolicy {
   readonly approval: string;
   readonly assertCustody?: () => void;
   readonly checkBudget: (additionalBytes: number) => void;
@@ -523,7 +544,7 @@ export function applyFileHistoryPrune(
     }
     if (intent === undefined) {
       options.assertCustody?.();
-      const candidate = pruneCandidate(root, qualify, options.custody);
+      const candidate = pruneCandidate(root, qualify, options.custody, options);
       ensure(candidate.plan.digest === options.planDigest, "history-prune-plan-changed");
       options.checkBudget(candidate.plan.stagingBytes);
       intent = {
@@ -543,7 +564,7 @@ export function applyFileHistoryPrune(
         try {
           ensure(options.custody === intent.plan.custody, "history-prune-custody-changed");
           options.assertCustody?.();
-          const candidate = pruneCandidate(root, qualify, options.custody, intent.plan);
+          const candidate = pruneCandidate(root, qualify, options.custody, options, intent.plan);
           selectPruneCandidate(root, directory, intent, candidate, options);
         } catch (error) {
           if (

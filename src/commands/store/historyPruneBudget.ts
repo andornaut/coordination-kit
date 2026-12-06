@@ -281,3 +281,28 @@ export function historyPruneBudget(
     throw new StoreError(UNVERIFIED);
   }
 }
+
+/** Forecast one pass without changing the operating and staging admission rules. */
+export function historyPruneStorageTarget(
+  allocatedBytes: number,
+  targetBytes: number,
+  storage: { readonly reclaimableBytes: number; readonly retainedBytes: number },
+) {
+  ensure(
+    Number.isSafeInteger(targetBytes) &&
+      targetBytes > 0 &&
+      storage.reclaimableBytes <= allocatedBytes,
+    "history-prune-budget-invalid",
+  );
+  const projectedBytes = allocatedBytes - storage.reclaimableBytes + storage.retainedBytes;
+  ensure(Number.isSafeInteger(projectedBytes), "history-prune-budget-invalid");
+  return {
+    allocatedBytes,
+    meetsTarget: projectedBytes <= targetBytes,
+    projectedBytes,
+    reclaimableBytes: storage.reclaimableBytes,
+    reducesStorage: projectedBytes < allocatedBytes,
+    retainedBytes: storage.retainedBytes,
+    targetBytes,
+  };
+}

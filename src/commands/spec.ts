@@ -563,13 +563,26 @@ export const SPECS = {
   },
   "store history-prune": {
     forms: [
-      ["account-path?", "native-id?"],
-      ["apply", "plan-sha256", "approval", "account-path?", "native-id?"],
+      ["account-path?", "retire-projections?", "target-bytes?", "native-id?"],
+      [
+        "apply",
+        "plan-sha256",
+        "approval",
+        "account-path?",
+        "retire-projections?",
+        "target-bytes?",
+        "native-id?",
+      ],
     ],
     group: "store",
     options: HISTORY_PRUNE_OPTIONS,
     summary: "preview or apply an exact forward-only history prune without making a copy",
-    values: { "account-path": "ABSOLUTE_PATH", approval: "REF", "plan-sha256": "SHA256" },
+    values: {
+      "account-path": "ABSOLUTE_PATH",
+      approval: "REF",
+      "plan-sha256": "SHA256",
+      "target-bytes": "BYTES",
+    },
   },
   "store history-reset-plan": {
     forms: [["restore", "native-id?"]],

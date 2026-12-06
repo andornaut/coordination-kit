@@ -4,7 +4,13 @@ import { dirname, join } from "node:path";
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, writeDurable } from "../../../core/files/durable.ts";
 import { canonicalJson, eventHash, payloadText, sha256 } from "../../eventCodec.ts";
-import { ensure, type JsonObject, ROLE, type StoredEvent } from "../../types.ts";
+import {
+  ensure,
+  type JsonObject,
+  ReasonedStoreError,
+  ROLE,
+  type StoredEvent,
+} from "../../types.ts";
 import type { FileJournal } from "../journal.ts";
 import { fileRecordId } from "../records.ts";
 import type { CheckpointSelection, CompactionCheckpoint } from "./checkpoint.ts";
@@ -29,8 +35,188 @@ export interface RetiredFenceRange {
 const SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
 const BATCH = /^\d{16}\.json$/;
 
+const ROLE_PROJECTIONS = new Set([
+  "artifacts",
+  "decisions",
+  "holds",
+  "inbox",
+  "messages",
+  "project-tasks",
+  "questions",
+  "requests",
+  "sessions",
+  "work",
+]);
+const COORDINATOR_PROJECTIONS = new Set([
+  "compaction-policies",
+  "cutover",
+  "delivery",
+  "handoffs",
+  "holds",
+  "reminders",
+  "reviews",
+]);
+
+function projectionPath(path: string): boolean {
+  const [scope, owner, ...parts] = path.split("/");
+  if (scope === "coordinator") {
+    return owner !== undefined && COORDINATOR_PROJECTIONS.has(owner) && parts.length > 0;
+  }
+  if (scope !== "roles" || owner === undefined || !/^[a-z0-9-]+(?:%2F[a-z0-9-]+)?$/.test(owner)) {
+    return false;
+  }
+  return parts.length > 1 && parts[0] !== undefined && ROLE_PROJECTIONS.has(parts[0]);
+}
+
+function* projectionFiles(root: string, path: string): Generator<string> {
+  const dir = join(root, path);
+  if (!lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
+    return;
+  }
+  for (const name of readdirSync(dir, { withFileTypes: true })) {
+    if (!SEGMENT.test(name.name) || name.name.startsWith(".")) {
+      continue;
+    }
+    const child = join(path, name.name);
+    if (name.isDirectory()) {
+      yield* projectionFiles(root, child);
+    } else if (name.isFile() && name.name.endsWith(".json")) {
+      yield child;
+    }
+  }
+}
+
+/** Record literal paths already named in durable payloads, including paths embedded in prose. */
+function referencedProjectionPaths(events: readonly StoredEvent[]): ReadonlySet<string> {
+  const references = new Set<string>();
+  const pattern = /(?:journal\/tail-[a-f0-9-]+\/)?(?:roles|coordinator)\/[A-Za-z0-9_~.%/-]+\.json/g;
+  function visit(value: unknown): void {
+    if (typeof value === "string") {
+      for (const [path] of value.matchAll(pattern)) {
+        references.add(path!);
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (isRecord(value)) {
+      Object.values(value).forEach(visit);
+    }
+  }
+  for (const { payload } of events) {
+    visit(payload);
+  }
+  return references;
+}
+
+function messageRecipients(events: readonly StoredEvent[]): ReadonlyMap<string, string> {
+  const recipients = new Map<string, string>();
+  for (const { kind, payload } of events) {
+    const id = payloadText(payload, "id");
+    const recipient = payloadText(payload, "to");
+    if (
+      (kind === "msg.sent" || kind === "msg.imported") &&
+      id !== null &&
+      recipient !== null &&
+      ROLE.test(recipient)
+    ) {
+      recipients.set(id, recipient);
+    }
+  }
+  return recipients;
+}
+
+function projectedMessagePayload(
+  event: StoredEvent,
+  path: string,
+  value: Record<string, unknown>,
+  recipients: ReadonlyMap<string, string>,
+): JsonObject | undefined {
+  const { kind, payload, seq } = event;
+  if (kind === "msg.sent" || kind === "msg.imported") {
+    const id = payloadText(payload, "id");
+    const key = fileRecordId(id);
+    const to = id === null ? undefined : recipients.get(id);
+    if (key === null || to === undefined) {
+      return undefined;
+    }
+    if (path !== `roles/${encodeURIComponent(to)}/messages/dispositions/${key}/${seq}.json`) {
+      return undefined;
+    }
+    if (kind === "msg.sent") {
+      return { from: payloadText(payload, "from"), id, state: "sent", to };
+    }
+    const projection = { ...payload };
+    delete projection.body;
+    return projection;
+  }
+  if (kind !== "msg.collected" && kind !== "inbox.read") {
+    return undefined;
+  }
+  const role = payloadText(payload, "role");
+  const exact = kind === "msg.collected";
+  const delivered = exact ? [payload.id] : payload.delivered;
+  if (role === null || event.actor.role !== role || !Array.isArray(delivered)) {
+    return undefined;
+  }
+  const confirmed = [
+    ...new Set(
+      delivered.filter(
+        (id): id is string =>
+          typeof id === "string" && fileRecordId(id) !== null && recipients.get(id) === role,
+      ),
+    ),
+  ];
+  const rolePath = `roles/${encodeURIComponent(role)}`;
+  if (path === `${rolePath}/inbox/reads/${seq}.json`) {
+    return { delivered: confirmed, ...(exact ? { partial: true } : {}), role };
+  }
+  const id = isRecord(value.payload) ? value.payload.id : undefined;
+  if (
+    typeof id === "string" &&
+    confirmed.includes(id) &&
+    path === `${rolePath}/messages/dispositions/${fileRecordId(id)}/${seq}.json`
+  ) {
+    return { id, state: "delivered" };
+  }
+  return undefined;
+}
+
+function duplicatesCheckpointEvent(
+  checkpoint: CompactionCheckpoint,
+  recipients: ReadonlyMap<string, string>,
+  path: string,
+  bytes: Buffer,
+  after: number,
+  through: number,
+): boolean {
+  try {
+    const value: unknown = JSON.parse(bytes.toString("utf8"));
+    if (
+      !isRecord(value) ||
+      typeof value.seq !== "number" ||
+      !Number.isSafeInteger(value.seq) ||
+      value.seq <= after ||
+      value.seq > through
+    ) {
+      return false;
+    }
+    const event = checkpoint.entries[value.seq - 1]?.event;
+    if (event === undefined) {
+      return false;
+    }
+    const encoded = canonicalJson(value);
+    if (canonicalJson(event) === encoded) {
+      return true;
+    }
+    const payload = projectedMessagePayload(event, path, value, recipients);
+    // Retain unknown transforms and any extra provenance.
+    return payload !== undefined && canonicalJson({ ...event, payload }) === encoded;
+  } catch {
+    return false;
+  }
+}
+
 /** Only read single-link files beneath real directories in the already authenticated store root. */
-function fileBytes(root: string, path: string, optional = false): Buffer | undefined {
+function retirementLeaf(root: string, path: string, optional = false) {
   const parts = path.split("/");
   ensure(
     parts.every((part) => SEGMENT.test(part) && !part.startsWith(".")),
@@ -51,7 +237,12 @@ function fileBytes(root: string, path: string, optional = false): Buffer | undef
     return undefined;
   }
   ensure(info.isFile() && info.nlink === 1, "history-retirement-path-invalid");
-  return readFileSync(fullPath);
+  return { fullPath, info };
+}
+
+function fileBytes(root: string, path: string, optional = false): Buffer | undefined {
+  const leaf = retirementLeaf(root, path, optional);
+  return leaf === undefined ? undefined : readFileSync(leaf.fullPath);
 }
 
 function companionPaths(event: StoredEvent, message: boolean): string[] {
@@ -92,10 +283,17 @@ function authenticatedCompanion(bytes: Buffer, event: StoredEvent): unknown {
   return undefined;
 }
 
+function changedFile(path: string, reason: string): never {
+  // Report an exact path fingerprint without putting artifact names in user-visible errors.
+  throw new ReasonedStoreError(
+    "history-retirement-files-changed",
+    `${reason} path ${sha256(path).slice(0, 16)}`,
+  );
+}
+
 function requiredBytes(root: string, path: string): Buffer {
   const bytes = fileBytes(root, path);
-  ensure(bytes !== undefined, "history-retirement-files-changed");
-  return bytes;
+  return bytes ?? changedFile(path, "planned file missing");
 }
 
 function retiredCompanion(checkpoint: CompactionCheckpoint, original: unknown): boolean {
@@ -136,9 +334,14 @@ export function historyRetirementManifest(
   historical?: {
     readonly events: readonly StoredEvent[];
     readonly ranges: readonly RetiredFenceRange[];
+    readonly retireProjections?: boolean;
   },
 ): FileHistoryRetirementManifest {
   const files = new Map<string, string>();
+  const references = historical?.retireProjections
+    ? referencedProjectionPaths(historical.events)
+    : undefined;
+  const recipients = references === undefined ? undefined : messageRecipients(historical!.events);
   const add = (path: string, bytes = requiredBytes(restored, path)) => {
     ensure(!files.has(path), "history-retirement-manifest-invalid");
     files.set(path, sha256(bytes));
@@ -151,8 +354,11 @@ export function historyRetirementManifest(
       const batches = join(prefix, "journal", "batches");
       const sequences = new Set(snapshot.events.map(({ seq }) => seq));
       for (const name of readdirSync(join(restored, batches)).filter((name) => BATCH.test(name))) {
-        ensure(sequences.has(Number(name.slice(0, 16))), "history-retirement-files-changed");
-        add(join(batches, name));
+        const path = join(batches, name);
+        if (!sequences.has(Number(name.slice(0, 16)))) {
+          changedFile(path, "unqualified batch");
+        }
+        add(path);
       }
       for (const { key } of snapshot.events) {
         add(join(prefix, "journal", "keys", `${sha256(key)}.json`));
@@ -161,14 +367,53 @@ export function historyRetirementManifest(
     for (const record of snapshot.records) {
       const path = join(prefix, record.path);
       const bytes = requiredBytes(restored, path);
-      ensure(sha256(bytes) === record.sha256, "history-retirement-files-changed");
-      if (retiredCompanion(checkpoint, JSON.parse(bytes.toString("utf8")) as unknown)) {
+      if (sha256(bytes) !== record.sha256) {
+        changedFile(path, "companion digest mismatch");
+      }
+      if (
+        retiredCompanion(checkpoint, JSON.parse(bytes.toString("utf8")) as unknown) ||
+        (references !== undefined &&
+          recipients !== undefined &&
+          !references.has(path) &&
+          !references.has(record.path) &&
+          projectionPath(record.path) &&
+          duplicatesCheckpointEvent(
+            checkpoint,
+            recipients,
+            record.path,
+            bytes,
+            0,
+            checkpoint.head.seq,
+          ))
+      ) {
         add(path, bytes);
       }
     }
   }
   if (historical !== undefined) {
     for (const { after, prefix, through } of historical.ranges) {
+      if (references !== undefined && recipients !== undefined) {
+        for (const directory of ["coordinator", "roles"]) {
+          for (const path of projectionFiles(restored, join(prefix, directory))) {
+            const relativePath = prefix === "" ? path : path.slice(prefix.length + 1);
+            if (
+              files.has(path) ||
+              references.has(path) ||
+              references.has(relativePath) ||
+              !projectionPath(relativePath)
+            ) {
+              continue;
+            }
+            const bytes = fileBytes(restored, path, true);
+            if (
+              bytes !== undefined &&
+              duplicatesCheckpointEvent(checkpoint, recipients, relativePath, bytes, after, through)
+            ) {
+              add(path, bytes);
+            }
+          }
+        }
+      }
       for (let position = after; position < through; position += 1) {
         const entry = checkpoint.entries[position]!;
         const event = historical.events[position]!;
@@ -199,6 +444,20 @@ export function historyRetirementManifest(
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([path, hash]) => ({ path, sha256: hash }));
   return { digest: sha256(canonicalJson(ordered)), files: ordered };
+}
+
+/** Count only verified single-link files in this exact retirement plan. */
+export function retirementAllocatedBytes(
+  root: string,
+  manifest: FileHistoryRetirementManifest,
+): number {
+  let bytes = 0;
+  for (const { path } of manifest.files) {
+    const leaf = retirementLeaf(root, path) ?? changedFile(path, "measured file missing");
+    bytes += leaf.info.blocks * 512;
+    ensure(Number.isSafeInteger(bytes), "history-prune-budget-invalid");
+  }
+  return bytes;
 }
 
 export function assertHistoryRetirementManifest(
@@ -253,10 +512,12 @@ export function assertHistoryRetirementFiles(
   const started = selection !== undefined && retirementStarted(root, selection, manifest);
   for (const { path, sha256: expected } of manifest.files) {
     const bytes = fileBytes(root, path);
-    ensure(
-      bytes === undefined ? started : sha256(bytes) === expected,
-      "history-retirement-files-changed",
-    );
+    if (bytes === undefined ? !started : sha256(bytes) !== expected) {
+      changedFile(
+        path,
+        bytes === undefined ? "planned file missing" : "retirement digest mismatch",
+      );
+    }
   }
 }
 
@@ -281,7 +542,9 @@ export function unlinkHistoryRetirementFiles(
       if (bytes === undefined) {
         alreadyAbsent += 1;
       } else {
-        ensure(sha256(bytes) === expected, "history-retirement-files-changed");
+        if (sha256(bytes) !== expected) {
+          changedFile(path, "unlink digest mismatch");
+        }
         unlinkSync(fullPath);
         removed += 1;
       }

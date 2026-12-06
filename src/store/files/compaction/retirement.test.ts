@@ -226,6 +226,81 @@ it("plans read-only, checks the peak budget and keeps only a compact no-copy rec
   );
 });
 
+it("retires an exact fenced projection and preserves direct evidence and altered copies", () => {
+  const { journal, root } = fixture(false);
+  const anchor = journal.events()[0]!;
+  const qualify: FileCheckpointQualifier = (source) =>
+    prepareGenerationResetCheckpoint(
+      source.tail.events,
+      {
+        head: sourceHead(source),
+        messageIds: source.previous === undefined ? new Set(["closed"]) : new Set(),
+        registryRevision: 1,
+        wakeEventSequences: new Set(),
+      },
+      anchor,
+      source.previous,
+    );
+  const original = journal.events().find(({ key }) => key === "msg.sent:open")!;
+  const unreferenced = "roles/tester/work/sample/open.json";
+  const referenced = "roles/tester/work/sample/referenced.json";
+  const enriched = "roles/tester/work/sample/enriched.json";
+  const disposition = `roles/tester/messages/dispositions/open/${original.seq}.json`;
+  const append = Store.openFileProjection(TEST_CLOCK, root, {
+    journal,
+    records: (_index, _previous, events) =>
+      events.map((event) => ({ data: { ...event, actor: { ...event.actor } }, path: referenced })),
+  });
+  try {
+    append.append({
+      actor: ACTOR,
+      key: "synthetic-projection-reference",
+      kind: "fixture.evidence",
+      payload: { ref: referenced },
+    });
+  } finally {
+    append.close();
+  }
+  // Simulate exact old sidecars left behind by a completed legacy history prune.
+  const old = planFileHistoryPrune(root, qualify, CUSTODY);
+  applyFileHistoryPrune(root, qualify, {
+    approval: APPROVAL,
+    checkBudget: () => {},
+    custody: CUSTODY,
+    planDigest: old.digest,
+  });
+  writeFileSync(join(root, unreferenced), canonicalJson(original));
+  writeFileSync(join(root, enriched), canonicalJson({ ...original, annotation: "unique" }));
+  mkdirSync(join(root, "roles/tester/messages/dispositions/open"), { recursive: true });
+  writeFileSync(
+    join(root, disposition),
+    canonicalJson({
+      ...original,
+      payload: { from: "tester", id: "open", state: "sent", to: "tester" },
+    }),
+  );
+  const options = { measureStorage: true, retireProjections: true };
+  const plan = planFileHistoryPrune(root, qualify, CUSTODY, options);
+  expect(plan.storage?.reclaimableBytes).toBeGreaterThan(0);
+  expect(
+    applyFileHistoryPrune(root, qualify, {
+      ...options,
+      approval: APPROVAL,
+      checkBudget: () => {},
+      custody: CUSTODY,
+      planDigest: plan.digest,
+    }).removed,
+  ).toBe(plan.retirementFiles);
+  expect(existsSync(join(root, unreferenced))).toBe(false);
+  expect(existsSync(join(root, disposition))).toBe(false);
+  expect(existsSync(join(root, referenced))).toBe(true);
+  expect(existsSync(join(root, enriched))).toBe(true);
+  expect(readFileJournalFence(root)).toBeDefined();
+  expect(readFileCheckpointSource(root).events.find(({ key }) => key === original.key)).toEqual(
+    original,
+  );
+});
+
 it("drops an unfenced stale intent and leaves accepted later writes and files intact", () => {
   const { journal, qualify, root } = fixture(false);
   const plan = planFileHistoryPrune(root, qualify, CUSTODY);
