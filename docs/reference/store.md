@@ -946,8 +946,7 @@ can recover the accepted queue ID or the refusal from that proof after a receipt
 
 To preview retirement of one inactive, checkpointed receipt, use
 `store history-prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
-`--apply --plan-sha256 SHA256 --approval REF`, after all affected readers support journal
-proofs. The command verifies the receipt bytes and the selected proof under the existing
+`--apply --plan-sha256 SHA256 --approval REF`, after all affected readers and maintenance writers support journal proofs. The command verifies the receipt bytes and the selected proof under the existing
 UUID lock. It keeps the lock, and a repeated apply against the same selection reports
 the file already absent. Journal pruning preserves definitive proofs. Sending, ambiguous
 and legacy receipts without a definitive journal proof remain in place.

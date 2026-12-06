@@ -73,7 +73,10 @@ export function retireCodexWakeReceipt(
   const path = join(directory, `${wake}.json`);
   const lockPath = `${path}.lock`;
   const lockFile = lstatSync(lockPath, { throwIfNoEntry: false });
-  ensure(lockFile?.isFile() && lockFile.nlink === 1, "codex-receipt-lock-unverified");
+  ensure(
+    lockFile !== undefined && lockFile.isFile() && lockFile.nlink === 1,
+    "codex-receipt-lock-unverified",
+  );
   let lock;
   try {
     lock = holdLock(lockPath, { nonBlocking: true, readOnly: true });
