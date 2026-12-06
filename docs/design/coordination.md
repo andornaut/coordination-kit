@@ -124,3 +124,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0115 | Prune closed message history without a backup                  | [ck-0115.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0115.md) |
 | ck-0116 | Separate journal reads, restore selection and pruning          | [ck-0116.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0116.md) |
 | ck-0117 | Track scratch ownership in the work lifecycle                  | [ck-0117.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0117.md) |
+| ck-0118 | Retain package inspection evidence by reference                | [ck-0118.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0118.md) |
