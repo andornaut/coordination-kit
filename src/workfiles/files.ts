@@ -18,9 +18,15 @@ export const STATUSES = [
   "superseded",
 ] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status", "approved", "design"] as const;
-export const OPTIONAL_FIELDS = ["related", "supersedes", "owner"] as const;
+export const OPTIONAL_FIELDS = ["related", "supersedes", "owner", "shipment"] as const;
+export const SHIPMENT_PATHS = ["source", "release", "deployment"] as const;
+export type ShipmentPath = (typeof SHIPMENT_PATHS)[number];
 
 export type FrontMatterValue = string | readonly string[];
+
+export function shipmentPath(value: FrontMatterValue | undefined): ShipmentPath | null {
+  return SHIPMENT_PATHS.find((path) => path === value) ?? null;
+}
 
 interface FrontMatter {
   readonly fields: Readonly<Record<string, FrontMatterValue>>;

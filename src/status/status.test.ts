@@ -28,13 +28,14 @@ import {
   TEST_CLOCK,
   TEST_CONTEXT,
 } from "../core/testFixtures.ts";
-import { createRegistry, type Registry } from "../registry/index.ts";
+import { createRegistry, type Registry, updateRegistry } from "../registry/index.ts";
 import { Store } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
 import { importRequest, type RequestImport } from "../store/work-records/requests.ts";
-import { startWork } from "../store/work-records/work.ts";
+import { recordEvidence, startWork } from "../store/work-records/work.ts";
+import type { ShipmentPath } from "../workfiles/files.ts";
 import { collectStatus, type StatusItem, type StatusReport } from "./collect.ts";
 
 type StatusOptions = Parameters<typeof collectStatus>[2];
@@ -111,7 +112,13 @@ function work(
   id: string,
   title: string,
   status: string,
-  extra: { approved?: string; design?: string; owner?: string; supersedes?: string } = {},
+  extra: {
+    approved?: string;
+    design?: string;
+    owner?: string;
+    shipment?: ShipmentPath;
+    supersedes?: string;
+  } = {},
 ): string {
   return [
     "---",
@@ -122,6 +129,7 @@ function work(
     `design: ${extra.design ?? "tech"}`,
     ...(extra.owner === undefined ? [] : [`owner: ${extra.owner}`]),
     ...(extra.supersedes === undefined ? [] : [`supersedes: ${extra.supersedes}`]),
+    ...(extra.shipment === undefined ? [] : [`shipment: ${extra.shipment}`]),
     "---",
     "",
     "## Scope",
@@ -455,6 +463,203 @@ describe("status", () => {
     expect(JSON.parse(result.out).repositories).toMatchObject([
       { kind: "game", name: GAME, path: missing.game, status: "unavailable" },
     ]);
+  });
+
+  it("reports configured apps and kits unavailable until a role registers", async () => {
+    const unregistered = await buildFixture();
+    const layout = loadLayout(unregistered.root);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      delete draft.roles[`${GAME}/art`];
+      delete draft.roles[TECH_ROLE];
+      delete draft.roles[KIT];
+    });
+    const scopes = [
+      [`app:${GAME}`, "game", GAME, unregistered.game],
+      [`kit:${KIT}`, "kit", KIT, join(unregistered.base, KIT)],
+    ] as const;
+    const results = await Promise.all(scopes.map(([scope]) => cli(unregistered, "--scope", scope)));
+    for (const [index, result] of results.entries()) {
+      const [, kind, name, path] = scopes[index]!;
+      expect(result.code).toBe(EXIT_INVALID);
+      expect(JSON.parse(result.out).repositories).toMatchObject([
+        {
+          kind,
+          name,
+          path,
+          reason: "repository-role-unregistered",
+          roles: [],
+          status: "unavailable",
+        },
+      ]);
+      expect(
+        JSON.parse(result.out).items.every((entry: StatusItem) => entry.workFile === null),
+      ).toBe(true);
+    }
+    updateRegistry(TEST_CLOCK, layout, 2, (draft) => {
+      draft.roles[KIT] = { conversations: {}, ownership: "active", worktree: `../${KIT}` };
+    });
+    const registered = await cli(unregistered, "--scope", `kit:${KIT}`);
+    expect(registered.code).toBe(EXIT_OK);
+    expect(JSON.parse(registered.out).repositories).toMatchObject([
+      { name: KIT, roles: [KIT], status: "available" },
+    ]);
+  });
+
+  it("attributes each shipment path to the exact merged revision, even when closure comes later", async () => {
+    const shipped = await buildFixture();
+    const kit = join(shipped.base, KIT);
+    const layout = loadLayout(shipped.root);
+    const definitions = [
+      { id: "sk-0010", shipment: "release", title: "Release after merge" },
+      { id: "sk-0011", shipment: "source", title: "Publish source" },
+      { id: "sk-0012", shipment: "source", title: "Verify the wrong source revision" },
+      { id: "sk-0013", shipment: "deployment", title: "Require actual deployment" },
+      { id: "sk-0014", shipment: "source", title: "Keep verified work local" },
+      { id: "sk-0015", shipment: null, title: "Keep an unresolved merge unverified" },
+      {
+        id: "sk-0016",
+        shipment: "release",
+        title: "Require exact integration for release evidence",
+      },
+    ] as const;
+    const files = (status: string) =>
+      Object.fromEntries(
+        definitions.map(({ id, shipment, title }) => [
+          `docs/work/${id}.md`,
+          work(id, title, status, shipment === null ? {} : { shipment }),
+        ]),
+      );
+    commit(kit, "Approve shipment paths", files("approved"));
+    const merged = commit(kit, "Merge the exact implementation", { "src/feature.ts": "feature\n" });
+    const release = commit(kit, "Prepare release", { VERSION: "2.0.0\n" });
+    git(kit, "tag", "v2.0.0");
+    const local = commit(kit, "Keep one revision local", { "src/local.ts": "local\n" });
+    const closed = commit(kit, "Close completed work in a later commit", files("done"));
+    git(kit, "tag", "v2.0.1");
+    git(kit, "update-ref", "refs/remotes/origin/main", release);
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const actor = { nativeId: CLAUDE_TECH, role: KIT };
+    try {
+      for (const { id } of definitions.filter(({ id }) => id !== "sk-0016")) {
+        const sha =
+          id === "sk-0015" ? "f".repeat(40) : id === "sk-0014" ? local : merged.slice(0, 12);
+        recordEvidence(store, actor, { ref: { id, repository: KIT }, sha, stage: "merged" });
+      }
+      for (const id of ["sk-0013", "sk-0015", "sk-0016"]) {
+        recordEvidence(store, actor, {
+          ref: { id, repository: KIT },
+          sha: release,
+          stage: "published",
+        });
+      }
+      recordEvidence(store, actor, {
+        ref: { id: "sk-0011", repository: KIT },
+        sha: merged,
+        stage: "verified",
+      });
+      recordEvidence(store, actor, {
+        ref: { id: "sk-0012", repository: KIT },
+        sha: closed,
+        stage: "verified",
+      });
+      recordEvidence(store, actor, {
+        ref: { id: "sk-0014", repository: KIT },
+        sha: local,
+        stage: "verified",
+      });
+    } finally {
+      store.close();
+    }
+    const result = run(shipped, { scope: `kit:${KIT}`, verifySince: AT });
+    expect(item(result, "sk-0010")).toMatchObject({
+      delivery: {
+        deployed: { sha: release, tag: "v2.0.0" },
+        landing: { rule: "recorded-merge", sha: merged },
+        onOrigin: true,
+      },
+      deliveryVerified: true,
+      workFile: { commit: closed, shipment: "release" },
+    });
+    expect(item(result, "sk-0011")).toMatchObject({
+      delivery: { deployed: null, landing: { sha: merged }, onOrigin: true },
+      deliveryEvidence: "source",
+      deliveryVerified: true,
+      status: "done",
+      workFile: { shipment: "source" },
+    });
+    expect(
+      result.items.filter(({ id }) => ["sk-0012", "sk-0013", "sk-0014"].includes(id)),
+    ).toMatchObject([
+      { deliveryVerified: false, id: "sk-0012" },
+      { deliveryVerified: false, id: "sk-0013" },
+      { deliveryVerified: false, id: "sk-0014" },
+    ]);
+    for (const id of ["sk-0015", "sk-0016"]) {
+      expect(item(result, id)).toMatchObject({
+        delivery: { deployed: null, landing: null },
+        deliveryVerified: false,
+      });
+    }
+  });
+
+  it("checks the deployment commit's ancestry instead of adopting an unrelated COMPLETE work list", async () => {
+    const shipped = await buildFixture();
+    const layout = loadLayout(shipped.root);
+    const bus = join(shipped.root, "var", "games", GAME, "bus");
+    const files = (status: string) =>
+      Object.fromEntries(
+        ["sg-0020", "sg-0021"].map((id) => [
+          `docs/work/${id}.md`,
+          work(id, `Deploy ${id}`, status, { shipment: "deployment" }),
+        ]),
+      );
+    commit(shipped.game, "Approve both deployments", files("approved"));
+    const merged = commit(shipped.game, "Merge the first deployment", {
+      "src/new-first.ts": "first\n",
+    });
+    const deployed = commit(shipped.game, "Prepare the delivery", { VERSION: "2.0.0\n" });
+    const laterMerge = commit(shipped.game, "Merge work after the delivery", {
+      "src/new-second.ts": "second\n",
+    });
+    commit(shipped.game, "Close both work files", files("done"));
+    writeFileSync(join(bus, "last-deploy.sha"), `${deployed}\n`);
+    writeFileSync(
+      join(bus, "events", "misleading-list.json"),
+      `{"created": 1793549400000000000, "key": "${shipped.sha.sg8}", "kind": "complete", ` +
+        '"work": ["sg-0020", "sg-0021"]}\n',
+    );
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const actor = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
+    try {
+      recordEvidence(store, actor, {
+        ref: { id: "sg-0020", repository: GAME },
+        sha: merged,
+        stage: "merged",
+      });
+      recordEvidence(store, actor, {
+        ref: { id: "sg-0021", repository: GAME },
+        sha: laterMerge,
+        stage: "merged",
+      });
+      recordEvidence(store, actor, {
+        ref: { id: "sg-0021", repository: GAME },
+        sha: deployed,
+        stage: "deployed",
+      });
+    } finally {
+      store.close();
+    }
+    const result = run(shipped, { scope: `app:${GAME}` });
+    expect(item(result, "sg-0020")).toMatchObject({
+      delivery: { deployed: { matched: "landing", sha: deployed }, landing: { sha: merged } },
+      deliverySource: { deployment: "git", landing: "store" },
+      deliveryVerified: true,
+    });
+    expect(item(result, "sg-0021")).toMatchObject({
+      delivery: { deployed: null, landing: { sha: laterMerge } },
+      deliverySource: { deployment: null, landing: "store" },
+      deliveryVerified: false,
+    });
   });
 
   it("derives each status by precedence", () => {

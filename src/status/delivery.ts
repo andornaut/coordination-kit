@@ -11,12 +11,12 @@ const DESIGN_PREFIX = "docs/design/";
 const ID_TOKEN = /(?<![\w-])([a-z][a-z0-9]*-\d{4,})(?!\w)/g;
 const SHA = /^[0-9a-f]{40}$/;
 
-type LandingRule = "done-flip" | "id" | "title";
+type LandingRule = "recorded-merge" | "done-flip" | "id" | "title";
 
 export interface Landing {
   readonly sha: string;
   readonly at: string;
-  /** Which rule matched: the commit setting `status: done`, the ID in the message, or the title. */
+  /** The recorded merge, historical status change, or a commit ID/title citation. */
   readonly rule: LandingRule;
 }
 
@@ -25,6 +25,8 @@ interface LandingItem {
   /** Repository-relative work file path. */
   readonly path: string;
   readonly title: string | null;
+  /** Explicit outcome paths do not treat a later bookkeeping commit as the implementation. */
+  readonly legacyDoneFlip?: boolean;
 }
 
 interface Landings {
@@ -114,7 +116,7 @@ export function findLandings(
     }
   }
   for (const item of items) {
-    const flip = doneAt.get(item.path);
+    const flip = item.legacyDoneFlip === false ? undefined : doneAt.get(item.path);
     if (flip !== undefined) {
       landing.set(item.id, { at: flip.at, rule: "done-flip", sha: flip.sha });
     }

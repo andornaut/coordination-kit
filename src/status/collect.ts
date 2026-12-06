@@ -21,7 +21,13 @@ import type { QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
 import type { WorkRecord } from "../store/work-records/work.ts";
-import { CONVENTION_FILE, fieldIds, parseFrontMatter } from "../workfiles/files.ts";
+import {
+  CONVENTION_FILE,
+  fieldIds,
+  parseFrontMatter,
+  type ShipmentPath,
+  shipmentPath,
+} from "../workfiles/files.ts";
 import { type RepositoryKind, workOwner } from "../workfiles/owner.ts";
 import {
   deploymentMarks,
@@ -128,7 +134,7 @@ export interface StatusItem {
   readonly waitingOnUser: boolean;
   readonly userOriginated: boolean;
   readonly deliveryVerified: boolean | null;
-  readonly deliveryEvidence: "deployed" | "assumed" | null;
+  readonly deliveryEvidence: ReturnType<typeof deriveWorkFile>["deliveryEvidence"];
   readonly latestEvidenceAt: string | null;
   readonly completedAt: string | null;
   readonly workFile: {
@@ -136,6 +142,7 @@ export interface StatusItem {
     readonly status: string | null;
     readonly approved: string | null;
     readonly design: string | null;
+    readonly shipment: ShipmentPath | null;
     /** The IDs the work file's `supersedes` names: one ID or a list. */
     readonly supersedes: readonly string[];
     readonly addedIn: string | null;
@@ -217,13 +224,26 @@ export function repositories(
   registry: Registry,
 ): Repository[] {
   const known = new Map<string, { name: string; kind: RepositoryKind }>();
+  const unregistered: Repository[] = [];
+  const addConfigured = (
+    kind: "game" | "kit",
+    name: string,
+    configured: string,
+    roles: readonly string[],
+  ) => {
+    const location = resolve(layout.root, configured);
+    const path = real(location) ?? location;
+    if (roles.some((role) => Object.hasOwn(registry.roles, role))) {
+      known.set(path, { kind, name });
+    } else {
+      unregistered.push({ kind, name, path, reason: "repository-role-unregistered", roles: [] });
+    }
+  };
   for (const [id, entry] of Object.entries(layout.config.apps)) {
-    const path = resolve(layout.root, entry.path);
-    known.set(real(path) ?? path, { kind: "game", name: id });
+    addConfigured("game", id, entry.path, entry.roles);
   }
   for (const [id, entry] of Object.entries(layout.config.kits)) {
-    const path = resolve(layout.root, entry.path);
-    known.set(real(path) ?? path, { kind: "kit", name: id });
+    addConfigured("kit", id, entry.path, [id]);
   }
   const coordinator = real(layout.root);
   if (coordinator !== null) {
@@ -264,7 +284,7 @@ export function repositories(
       roles: [role],
     });
   }
-  return [...found.values()].sort((left, right) =>
+  return [...found.values(), ...unregistered].sort((left, right) =>
     left.name === right.name
       ? left.path.localeCompare(right.path)
       : left.name < right.name
@@ -367,6 +387,7 @@ function workFileEntries(files: MainFiles["files"]) {
         fields,
         file,
         id: text(fields.id) ?? basename(file.path, ".md"),
+        shipment: shipmentPath(fields.shipment),
         status: text(fields.status),
         supersedes: fieldIds(fields.supersedes),
         title: text(fields.title),
@@ -393,10 +414,30 @@ function repositoryItems(
   const marks = deploymentMarks(history, reachablePoints);
   const listed = workListings(reachablePoints);
   const workFiles = workFileEntries(files);
+  const releaseMarks =
+    channel === "release-tag"
+      ? marks
+      : workFiles.some(({ shipment }) => shipment === "release")
+        ? deploymentMarks(history, releasePoints(history))
+        : new Map<string, DeployPoint>();
+  const revisions = new Map(history.commits.map((commit) => [commit.sha, commit]));
+  const exactRevision = (sha: string) => {
+    const full = revisions.get(sha);
+    if (full !== undefined) {
+      return full;
+    }
+    const matches = history.commits.filter((commit) => commit.sha.startsWith(sha));
+    return matches.length === 1 ? matches[0] : undefined;
+  };
   const { addedIn, landing } = findLandings(
     history,
     onMain,
-    workFiles.map((work) => ({ id: work.id, path: work.file.path, title: work.title })),
+    workFiles.map((work) => ({
+      id: work.id,
+      legacyDoneFlip: work.shipment === null,
+      path: work.file.path,
+      title: work.title,
+    })),
     doneAt,
   );
   const supersededBy = new Map<string, string>();
@@ -435,11 +476,52 @@ function repositoryItems(
     ) {
       continue;
     }
-    const land = landing.get(work.id) ?? null;
-    const covering = land === null ? undefined : marks.get(land.sha);
-    const confirmedLanding = land?.rule === "done-flip";
+    const evidence = record?.evidence ?? [];
+    const merged = evidence.findLast(({ stage }) => stage === "merged");
+    const mergedCommit = merged === undefined ? undefined : exactRevision(merged.sha);
+    const recordedLanding: Landing | null =
+      mergedCommit === undefined
+        ? null
+        : { at: mergedCommit.at, rule: "recorded-merge", sha: mergedCommit.sha };
+    const land = merged === undefined ? (landing.get(work.id) ?? null) : recordedLanding;
+    const confirmedLanding = land?.rule === "recorded-merge" || land?.rule === "done-flip";
+    const coversLanding = (sha: string): boolean => {
+      const deliveryCommit = exactRevision(sha);
+      return (
+        deliveryCommit !== undefined &&
+        mergedCommit !== undefined &&
+        (deliveryCommit.sha === mergedCommit.sha ||
+          reachable(history, deliveryCommit.sha).has(mergedCommit.sha))
+      );
+    };
+    const explicit = work.shipment !== null;
+    const legacyFallback = !explicit && merged === undefined;
+    const storeDeployed =
+      work.shipment !== "source" &&
+      evidence.some(({ sha, stage }) => {
+        const expected =
+          work.shipment === "release"
+            ? stage === "published"
+            : stage === "deployed" ||
+              (!explicit && channel === "release-tag" && stage === "published");
+        return expected && (legacyFallback || coversLanding(sha));
+      });
+    const publishedSource =
+      work.shipment === "source" &&
+      mergedCommit !== undefined &&
+      onOrigin?.has(mergedCommit.sha) === true &&
+      evidence.some(
+        ({ sha, stage }) => stage === "verified" && exactRevision(sha)?.sha === mergedCommit.sha,
+      );
+    const effectiveMarks = work.shipment === "release" ? releaseMarks : marks;
+    const covering =
+      land === null ||
+      work.shipment === "source" ||
+      (work.shipment === "deployment" && channel !== "bus")
+        ? undefined
+        : effectiveMarks.get(land.sha);
     const confirmedCoverage = confirmedLanding ? covering : undefined;
-    const listing = listed.get(work.id);
+    const listing = legacyFallback ? listed.get(work.id) : undefined;
     const deployed =
       listing !== undefined &&
       (confirmedCoverage === undefined || listing.order < confirmedCoverage.order)
@@ -449,19 +531,15 @@ function repositoryItems(
           : gitDeployment(confirmedCoverage, "landing");
     const heuristicDeployment =
       confirmedLanding || covering === undefined ? null : gitDeployment(covering, "landing");
-    const storeLanded = record?.evidence.some((item) => item.stage === "merged") === true;
-    const storeDeployed =
-      record?.evidence.some(
-        (item) =>
-          item.stage === "deployed" || (channel === "release-tag" && item.stage === "published"),
-      ) === true;
     const replacement = supersededBy.get(work.id) ?? null;
     const derived = deriveWorkFile({
       channel,
       deployed: storeDeployed || deployed !== null,
       doneAt: doneAt.get(work.file.path)?.at ?? work.file.at,
       frontMatter: work.status,
-      landed: storeLanded || confirmedLanding,
+      landed: merged !== undefined || confirmedLanding,
+      publishedSource,
+      shipment: work.shipment,
       started:
         record?.startedAt != null ||
         requests.some((request) => ACTIVE_LEDGER_STATES.has(request.state as never)),
@@ -494,7 +572,7 @@ function repositoryItems(
       deliveryEvidence: derived.deliveryEvidence,
       deliverySource: {
         deployment: storeDeployed ? "store" : deployed === null ? null : "git",
-        landing: storeLanded ? "store" : confirmedLanding ? "git" : null,
+        landing: merged !== undefined ? "store" : confirmedLanding ? "git" : null,
       },
       deliveryVerified: derived.deliveryVerified,
       id: work.id,
@@ -527,6 +605,7 @@ function repositoryItems(
         committedAt: work.file.at,
         design: work.design,
         path: work.file.path,
+        shipment: work.shipment,
         status: work.status,
         supersedes: work.supersedes,
       },

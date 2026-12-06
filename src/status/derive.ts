@@ -1,6 +1,8 @@
 // One derived status per item, by documented precedence over front matter, store records,
 // imported request state and delivery evidence. Pure; see docs/reference/commands.md#status.
 
+import type { ShipmentPath } from "../workfiles/files.ts";
+
 const DERIVED_STATUSES = [
   "requested",
   "proposed",
@@ -29,6 +31,8 @@ interface WorkFileEvidence {
   readonly landed: boolean;
   readonly deployed: boolean;
   readonly channel: DeploymentChannel;
+  readonly shipment: ShipmentPath | null;
+  readonly publishedSource: boolean;
   /** A store start or a linked imported request in an active state exists. */
   readonly started: boolean;
   /** The commit that set `status: done`, else the work file's latest commit; ISO 8601. */
@@ -42,16 +46,22 @@ interface Derived {
   readonly replacement: string | null;
   /** True with deployment evidence; false for `done` without it after the cutoff; else null. */
   readonly deliveryVerified: boolean | null;
-  /** `deployed` with deployment evidence, `assumed` for `done` before the cutoff, else null. */
-  readonly deliveryEvidence: "deployed" | "assumed" | null;
+  /** The verified boundary, a legacy assumed delivery, or no claim. */
+  readonly deliveryEvidence: "deployed" | "source" | "assumed" | null;
 }
 
 function verification(
   evidence: WorkFileEvidence,
   status: DerivedStatus,
 ): Pick<Derived, "deliveryEvidence" | "deliveryVerified"> {
+  if (evidence.publishedSource) {
+    return { deliveryEvidence: "source", deliveryVerified: true };
+  }
   if (evidence.deployed) {
     return { deliveryEvidence: "deployed", deliveryVerified: true };
+  }
+  if (evidence.shipment !== null) {
+    return { deliveryEvidence: null, deliveryVerified: status === "done" ? false : null };
   }
   if (status !== "done" || evidence.channel === "none") {
     return { deliveryEvidence: null, deliveryVerified: null };

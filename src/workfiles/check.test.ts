@@ -271,6 +271,28 @@ describe("checkWork", () => {
     ]);
   });
 
+  it("accepts the three shipment paths and rejects unknown or list values", () => {
+    const root = copy();
+    for (const [id, shipment] of Object.entries({
+      "dk-0001": "source",
+      "dk-0002": "release",
+      "dk-0003": "deployment",
+      "dk-0004": "staging",
+      "dk-0005": "[release]",
+    })) {
+      edit(root, `docs/work/${id}.md`, (text) =>
+        text.replace(/^---\n/, `---\nshipment: ${shipment}\n`),
+      );
+    }
+    expect(checkWork(root).findings).toEqual(
+      ["dk-0004", "dk-0005"].map((id) => ({
+        code: "field-invalid",
+        message: "shipment must be one of source, release, deployment",
+        path: `docs/work/${id}.md`,
+      })),
+    );
+  });
+
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>

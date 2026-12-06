@@ -14,6 +14,8 @@ import {
   readAreaIndexes,
   readWorkFiles,
   REQUIRED_FIELDS,
+  SHIPMENT_PATHS,
+  shipmentPath,
   STATUSES,
   UNAPPROVED_STATUSES,
   WORK_DIR,
@@ -114,6 +116,13 @@ function frontMatterFindings(file: WorkFile): Finding[] {
   const owner = fields.owner;
   if (owner !== undefined && (typeof owner !== "string" || !ROLE_NAME.test(owner))) {
     findings.push({ code: "field-invalid", message: "owner must be one registry role name", path });
+  }
+  if (fields.shipment !== undefined && shipmentPath(fields.shipment) === null) {
+    findings.push({
+      code: "field-invalid",
+      message: `shipment must be one of ${SHIPMENT_PATHS.join(", ")}`,
+      path,
+    });
   }
   for (const problem of parseDecisions(file.text).problems) {
     findings.push({ code: "decision-invalid", line: problem.line, message: problem.reason, path });

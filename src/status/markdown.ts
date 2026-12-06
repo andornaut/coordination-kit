@@ -45,12 +45,18 @@ function line(item: StatusItem): string {
   }
   if (item.delivery.landing !== null) {
     const { rule, sha } = item.delivery.landing;
-    details.push(rule === "done-flip" ? `landed ${short(sha)}` : `${rule} citation ${short(sha)}`);
+    details.push(
+      rule === "done-flip" || rule === "recorded-merge"
+        ? `landed ${short(sha)}`
+        : `${rule} citation ${short(sha)}`,
+    );
   }
   if (item.delivery.deployed !== null) {
     const { deployed } = item.delivery;
     const how = deployed.via === "release" ? `released ${deployed.tag ?? ""}` : "deployed";
     details.push(deployed.at === null ? how : `${how} ${deployed.at}`);
+  } else if (item.deliveryEvidence === "source") {
+    details.push("source published and verified");
   } else if (item.deliveryEvidence === "assumed") {
     details.push("delivery assumed");
   }

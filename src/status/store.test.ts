@@ -18,8 +18,6 @@ import {
 import { commit, GAME, IDS, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { collectStatus, type StatusItem } from "./collect.ts";
 
-const SHA = "abcdef0123456789abcdef0123456789abcdef01";
-
 function status(root: string, scope = KIT) {
   const env = { PATH: process.env.PATH };
   return collectStatus({ git: systemGit(env), io: { env } }, root, {
@@ -44,6 +42,7 @@ describe("status with store work records", () => {
       },
     });
     commit(fixture.kit, "Implement sk-0002", { "src/a.ts": "a\n" });
+    const merged = commit(fixture.kit, "Implement the other change", { "src/b.ts": "b\n" });
     const before = status(fixture.root);
     expect(before.coordinator.store).toEqual({ status: "absent" });
     expect(item(fixture.root, "sk-0001")).toMatchObject({
@@ -73,13 +72,13 @@ describe("status with store work records", () => {
       owner: "game-coordinator",
     });
     workUnblock(kit, {}, input);
-    workEvidence(kit, {}, { ...input, sha: SHA, stage: "merged" });
+    workEvidence(kit, {}, { ...input, sha: merged, stage: "merged" });
     expect(item(fixture.root, "sk-0001")).toMatchObject({
       blocked: false,
       deliverySource: { deployment: null, landing: "store" },
       status: "landed",
     });
-    workEvidence(kit, {}, { ...input, ref: "release:v9.9.9", sha: SHA, stage: "published" });
+    workEvidence(kit, {}, { ...input, ref: "release:v9.9.9", sha: merged, stage: "published" });
     const published = item(fixture.root, "sk-0001");
     expect(published).toMatchObject({
       deliveryEvidence: "deployed",
@@ -87,7 +86,7 @@ describe("status with store work records", () => {
       deliveryVerified: true,
       status: "deployed",
     });
-    expect(published.delivery.landing).toBeNull();
+    expect(published.delivery.landing).toMatchObject({ rule: "recorded-merge", sha: merged });
     expect(published.store?.evidence.map((entry) => entry.stage)).toEqual(["merged", "published"]);
   });
 

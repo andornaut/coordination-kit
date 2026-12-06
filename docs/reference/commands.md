@@ -389,6 +389,7 @@ commands.
   `app:ID` for an app, `kit:ID` for a kit or `role:KEY` for work and records owned by that role.
   Unambiguous bare app IDs, kit IDs and role keys still work. When names collide, choose
   the explicit scope in the error. Use a prefix for app, kit or role IDs named `all` or `workspace`.
+  A configured app or kit without a registered role reports `repository-role-unregistered`.
   The work commands and status both use the explicit `owner` if
   given, then the repository's only role, then the game's registered `design` role with Tech
   as the fallback.
@@ -405,15 +406,12 @@ commands.
 
 ### Delivery evidence
 
-- **Landing:** integration sets `status: done` in the merge, so the primary rule (`done-flip`) is
-  the first commit on `main` (first parent) whose change sets the item's work file front matter to
-  `status: done`, by adding it as `done` or changing it from another status. Without one, the
-  secondary rules take the oldest commit reachable from local `main` that is not bookkeeping and
-  whose message names the ID as a whole token (`id`) or whose subject equals the item's title
-  (`title`). Bookkeeping is a commit that changes only `docs/work/` and `docs/design/`, or that
-  adds the item's work file (its proposal or approval, reported as `workFile.addedIn`).
-  `delivery.landing.rule` names the rule that matched. The `id` and `title` rules preserve
-  heuristic lineage. Only a `done-flip` or explicit store stage evidence establishes a landing.
+- **Landing:** the latest `merged` work evidence supplies the exact integration revision when it
+  resolves uniquely in the history of `main` or `origin/main` (`recorded-merge`). Work files
+  without a [shipment path](work-files.md#close-on-shipment) or a recorded merge may use the first
+  status change to `done` on the first parent of `main` (`done-flip`). An ID or exact title in a source commit
+  supplies heuristic lineage (`id` or `title`). This ignores commits that only change `docs/work/`
+  and `docs/design/` or add the item. An ID or title citation alone does not establish a landing.
 - **On origin:** whether `origin/main` contains the landing commit; null without a landing or
   without a local `origin/main`.
 - **Deployment:** the earliest deployment point that contains the landing commit.
@@ -422,20 +420,26 @@ commands.
     read from the store or legacy outbox. The runner's last deployed SHA
     (`last-deploy.sha` in the [app's bus directory](configuration.md#state)) is timed by the epoch seconds in `last-deploy`, or has a
     null time when that file is missing.
-  - A successful deploy or legacy COMPLETE event can list work IDs. A listed ID has deployment
-    evidence even without a landing match (`deployed.matched` is `work-list`, otherwise `landing`).
+  - For work without a `shipment` field or recorded merge, a successful deploy or legacy COMPLETE
+    work list can supply historical evidence (`deployed.matched` is `work-list`). When a merge is
+    recorded, delivery must contain its resolved revision.
   - A deployment containing an ID or title citation is shown in
     `delivery.heuristicDeployment`. An ID or title citation does not establish that the item shipped.
   - A kit's points are its release tags (`vMAJOR.MINOR.PATCH`), each timed by its commit's
     committer date.
   - A SHA outside the history of `main` and `origin/main` counts for nothing.
-- **Store evidence:** store stage evidence is preferred to Git. A `merged` record counts as a
-  landing and a `deployed` record (or `published`, for a kit) as a deployment, even without a Git
-  landing or deployment point. `deliverySource.landing` and `deliverySource.deployment` name which
-  evidence set each (`store`, `git` or null); `delivery` keeps the Git evidence as before.
-- **Verification:** an item with deployment evidence has `deliveryVerified: true` and
-  `deliveryEvidence: "deployed"`. A `done` item without evidence is checked against its done
-  commit (the `done-flip` commit, else the work file's latest commit) and the cutoff, which
+- **Shipment path:** `source` requires the exact merged revision on `origin/main` and `verified`
+  evidence for that same revision (`deliveryEvidence: "source"`). `release` uses a release tag or
+  `published` evidence. `deployment` uses a runner deployment or `deployed` evidence. Both require
+  that evidence to cover the recorded merge. A done item with an explicit shipment path remains
+  unverified until its exact evidence is available.
+- **Store evidence:** store stage evidence is preferred to Git. When a work file omits `shipment`,
+  `deployed` counts as deployment, as does `published` for a kit. If a recorded merge cannot resolve,
+  status leaves delivery unverified. `deliverySource.landing` and
+  `deliverySource.deployment` name the source (`store`, `git` or null).
+- **Verification:** an item with release or deployment evidence has `deliveryVerified: true` and
+  `deliveryEvidence: "deployed"`. A historical `done` item without a shipment path or evidence is
+  checked against its done commit (the `done-flip` commit, else the work file's latest commit) and the cutoff, which
   `--verify-since ISO_TIMESTAMP` sets and which defaults to 2026-11-19T02:00:00Z, the instant the
   user decided that items marked done before it are done. Before the cutoff it reads
   `deliveryVerified: null` and `deliveryEvidence: "assumed"`; at or after it, it reads
@@ -489,8 +493,9 @@ recentActivity    [{repository, id, at}]
 recentCompletions [{repository, id, at}]
 items         [{repository, id, title, status, replacement, blocked, blocker, owner,
                 waitingOnUser, userOriginated, deliveryVerified: true | false | null,
-                deliveryEvidence: deployed | assumed | null, latestEvidenceAt, completedAt,
-                workFile: {path, status, approved, design, supersedes: [ID], addedIn, commit,
+                deliveryEvidence: deployed | source | assumed | null, latestEvidenceAt, completedAt,
+                workFile: {path, status, approved, design, shipment: source | release | deployment | null,
+                           supersedes: [ID], addedIn, commit,
                            committedAt} | null,
                 requests: [{id, kind, state, owner, question, requiredOwner, reason,
                             updatedAt, userSource}],
@@ -498,7 +503,7 @@ items         [{repository, id, title, status, replacement, blocked, blocker, ow
                         finishedAt, finishedStatus, successors, block, evidence,
                         retained, updatedAt} | null,
                 deliverySource: {landing: store | git | null, deployment: store | git | null},
-                delivery: {landing: {sha, at, rule: done-flip | id | title} | null,
+                delivery: {landing: {sha, at, rule: recorded-merge | done-flip | id | title} | null,
                            onOrigin, deployed and heuristicDeployment:
                                                {sha, at, via: complete | deploy-event | last-deploy | release,
                                                 tag, matched: landing | work-list} | null}}]
@@ -514,5 +519,6 @@ precedence), each item once. An unverified done item carries the marker `(unveri
 title.
 
 The command exits 0, or 1 when the store is unavailable, a selected
-repository or a game's bus cannot be read, or a bus event file is unreadable; the output is still
+repository lacks a registered role, a selected repository or a game's bus cannot be read,
+or a bus event file is unreadable; the output is still
 printed. A usage error, including an unknown `--scope` or `--state`, exits 2.
