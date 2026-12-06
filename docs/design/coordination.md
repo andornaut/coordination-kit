@@ -128,3 +128,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0119 | Pilot journal references for scheduled review results          | [ck-0119.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0119.md) |
 | ck-0120 | Use journal-backed review receipts by default                  | [ck-0120.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0120.md) |
 | ck-0121 | Retire verified old projections toward a storage target        | [ck-0121.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0121.md) |
+| ck-0122 | Retire exact Codex wake receipts using journal proof           | [ck-0122.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0122.md) |
