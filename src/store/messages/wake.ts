@@ -12,9 +12,11 @@ import {
   QueueInventoryError,
 } from "../../adapters/codex/inventory.ts";
 import {
+  type CodexQueueProof,
   codexQueueTransport,
   inputUnavailable,
   type QueueClearance,
+  queueTextSha256,
   type TransportReceipt,
 } from "../../adapters/codex/queue.ts";
 import {
@@ -44,6 +46,7 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
+import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
 
@@ -94,6 +97,7 @@ interface WakeClaim {
 }
 
 interface Delivery {
+  readonly codexReceipt?: CodexQueueProof;
   readonly outcome: WakeOutcome;
   readonly detail: string | null;
   readonly blocker: WakeBlocker | null;
@@ -334,17 +338,38 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
         return { status: locallyClear() ? "clear" : "blocked" };
       },
     },
+    readTerminalProof: (id) => {
+      context.store.refresh();
+      const event = context.store.event(`wake.completed:${id}`);
+      const proof = codexWakeProof(event);
+      if (proof === undefined && event !== undefined) {
+        throw new StoreError("wake-proof-unavailable");
+      }
+      return proof;
+    },
   });
+  const text = wakeText({ count: wake.count, role, seq: 1 });
   const receipt = await transport.send(
     join(storeRoot(layout), "wake", "codex", `${wake.id}.json`),
     {
       recipient,
       requestId: wake.id,
-      text: wakeText({ count: wake.count, role, seq: 1 }),
+      text,
     },
   );
   const outcome = codexOutcome(receipt);
+  let codexReceipt: CodexQueueProof | undefined;
+  const { queueId, receiptSha256, status } = receipt;
+  if (receiptSha256 !== undefined) {
+    const binding = { receiptSha256, recipient, textSha256: queueTextSha256(text) };
+    if (status === "accepted" && queueId !== undefined) {
+      codexReceipt = { ...binding, queueId, status };
+    } else if (status === "rejected" || status === "unsupported") {
+      codexReceipt = { ...binding, status };
+    }
+  }
   return {
+    ...(codexReceipt === undefined ? {} : { codexReceipt }),
     blocker: safeWakeBlocker(refused?.blocker, role),
     detail:
       outcome === "accepted"
@@ -453,6 +478,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     kind: "wake.completed",
     payload: {
       blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
+      ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
       detail: delivery.detail,
       outcome: delivery.outcome,
       role,

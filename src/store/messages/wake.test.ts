@@ -1,4 +1,6 @@
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -6,10 +8,11 @@ import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { Store } from "../db.ts";
+import { Store, storeRoot } from "../db.ts";
 import { setPolicyHold } from "../decisions/policyHolds.ts";
 import { openQuestion } from "../decisions/questions.ts";
 import { ART, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
 import { rearmWake, type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
@@ -134,8 +137,25 @@ describe("Claude wakes", () => {
 describe("Codex wakes", () => {
   it("queues one wake with no payload and needs no decision marker", async () => {
     const codex = fakeCodex(ART);
-    const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_ROLE)).toMatchObject({ status: "accepted" });
+    const { layout, send, store } = setup({ connect: () => Promise.resolve(codex.client) });
+    const accepted = await send(ART_ROLE);
+    expect(accepted).toMatchObject({ status: "accepted" });
+    const completion = store.event(`wake.completed:${accepted.wake}`);
+    const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
+    expect(codexWakeProof(completion)).toEqual({
+      queueId: `queue-${accepted.wake}`,
+      receiptSha256: createHash("sha256").update(readFileSync(receiptPath)).digest("hex"),
+      recipient: ART,
+      status: "accepted",
+      textSha256: createHash("sha256")
+        .update("1 new messages for archies-dog-walks/art: run coordination-kit inbox")
+        .digest("hex"),
+    });
+    expect(JSON.stringify(completion)).not.toContain(SECRET_BODY.trim());
+    expect(codexWakeProof({ ...completion!, key: `wake.completed:${uuid(99)}` })).toBeUndefined();
+    expect(
+      codexWakeProof({ ...completion!, payload: { ...completion!.payload, outcome: "failed" } }),
+    ).toBeUndefined();
     expect(await send(ART_ROLE)).toMatchObject({ status: "coalesced" });
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
@@ -222,10 +242,27 @@ describe("Codex wakes", () => {
       throw new RpcError({ code: -32600, message: "refused" }, "thread/queue/add");
     });
     const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_ROLE)).toMatchObject({ status: "failed" });
+    const classified = await send(ART_ROLE);
+    expect(classified).toMatchObject({ status: "failed" });
+    expect(codexWakeProof(store.event(`wake.completed:${classified.wake}`))).toMatchObject({
+      recipient: ART,
+      status: "rejected",
+    });
     expect(wakeState(store, ART_ROLE).outstanding).not.toBeNull();
     expect(rearmWake(store, SENDER, ART_ROLE, "review")).toBe(true);
     expect(wakeState(store, ART_ROLE)).toEqual({ outstanding: null, pending: true });
+  });
+
+  it("keeps an ambiguous native send outside terminal proof", async () => {
+    const codex = fakeCodex(ART, () => {
+      throw new NativeTimeout("unknown outcome");
+    });
+    const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
+    const { status, wake } = await send(ART_ROLE);
+    expect(status).toBe("ambiguous");
+    const completion = store.event(`wake.completed:${wake}`);
+    expect(completion?.payload).not.toHaveProperty("codexReceipt");
+    expect(codexWakeProof(completion)).toBeUndefined();
   });
 
   it("guards without connecting while the recipient has a pending store question", async () => {

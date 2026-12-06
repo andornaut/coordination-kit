@@ -1,8 +1,9 @@
-import { mkdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 
 import { isRecord } from "../../core/encoding/pyjson.ts";
-import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
+import { writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { holdLockAsync } from "../../core/files/lock.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { type DeliveryDiagnostic, safeDeliveryDiagnostic } from "../types.ts";
@@ -19,6 +20,7 @@ interface NativeMessage {
 export interface TransportReceipt {
   readonly diagnostic?: DeliveryDiagnostic;
   readonly requestId: string;
+  readonly receiptSha256?: string;
   readonly status:
     | "accepted"
     | "queued"
@@ -31,6 +33,21 @@ export interface TransportReceipt {
     | "unavailable";
   readonly reason?: string;
   readonly queueId?: string;
+}
+
+export type CodexQueueProof = {
+  readonly receiptSha256: string;
+  readonly recipient: string;
+  readonly textSha256: string;
+} & (
+  | { readonly status: "accepted"; readonly queueId: string }
+  | { readonly status: "rejected" | "unsupported"; readonly queueId?: never }
+);
+
+type ReadTerminalProof = (requestId: string) => CodexQueueProof | undefined;
+
+export function queueTextSha256(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
 /** Queue add may wake a loaded idle thread. Unknown clearance never permits native mutation. */
@@ -145,6 +162,7 @@ function result(
   reason?: string,
   queueId?: string,
   diagnostic?: unknown,
+  receiptSha256?: string,
 ): TransportReceipt {
   const safe = safeDeliveryDiagnostic(diagnostic);
   return {
@@ -153,7 +171,28 @@ function result(
     status,
     ...(reason === undefined ? {} : { reason }),
     ...(queueId === undefined ? {} : { queueId }),
+    ...(receiptSha256 === undefined ? {} : { receiptSha256 }),
   };
+}
+
+function receiptBytes(path: string): Buffer | undefined {
+  try {
+    return readFileSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    return undefined;
+  }
+}
+
+function writeTerminalReceipt(path: string, receipt: Record<string, unknown>): string {
+  const bytes = Buffer.from(`${JSON.stringify(receipt, null, 2)}\n`, "utf8");
+  writeDurable(path, bytes);
+  if (!receiptBytes(path)?.equals(bytes)) {
+    throw new Error("terminal receipt changed");
+  }
+  return createHash("sha256").update(bytes).digest("hex");
 }
 
 function rejected(error: unknown): TransportReceipt["status"] {
@@ -179,8 +218,12 @@ async function reconcile(
   const matches = entries.filter((entry) => entry.clientUserMessageId === message.requestId);
   const entry = matches[0];
   if (matches.length === 1 && exact(entry, message)) {
-    writeJsonDurable(path, { ...state, queueId: entry.id, status: "accepted" });
-    return result(message, "accepted", undefined, entry.id);
+    const receiptSha256 = writeTerminalReceipt(path, {
+      ...state,
+      queueId: entry.id,
+      status: "accepted",
+    });
+    return result(message, "accepted", undefined, entry.id, undefined, receiptSha256);
   }
   writeJsonDurable(path, { ...state, status: "ambiguous" });
   return result(
@@ -198,6 +241,7 @@ async function operate(
   path: string,
   message: NativeMessage,
   guards?: QueueGuards,
+  readTerminalProof?: ReadTerminalProof,
 ): Promise<TransportReceipt> {
   if (!valid(message)) {
     return result(message, "blocked", "invalid message binding");
@@ -205,16 +249,44 @@ async function operate(
   mkdirSync(dirname(path), { mode: 0o700, recursive: true });
   const lock = await holdLockAsync(`${path}.lock`);
   try {
-    const previous = readJsonIfExists(path);
+    const bytes = receiptBytes(path);
+    const previous: unknown = bytes === undefined ? undefined : JSON.parse(bytes.toString("utf8"));
+    if (bytes === undefined) {
+      const proof = readTerminalProof?.(message.requestId);
+      if (proof !== undefined) {
+        if (
+          proof.recipient !== message.recipient ||
+          proof.textSha256 !== queueTextSha256(message.text)
+        ) {
+          return result(message, "ambiguous", "durable receipt binding mismatch; do not resend");
+        }
+        return result(
+          message,
+          proof.status,
+          undefined,
+          proof.queueId,
+          undefined,
+          proof.receiptSha256,
+        );
+      }
+    }
     if (previous !== undefined && !bound(previous, message)) {
       return result(message, "blocked", "receipt binding or payload mismatch");
     }
     if (
       isRecord(previous) &&
       previous.status === "accepted" &&
-      typeof previous.queueId === "string"
+      typeof previous.queueId === "string" &&
+      previous.queueId !== ""
     ) {
-      return result(message, "accepted", undefined, previous.queueId);
+      return result(
+        message,
+        "accepted",
+        undefined,
+        previous.queueId,
+        undefined,
+        bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"),
+      );
     }
     const uncertain =
       isRecord(previous) && (previous.status === "sending" || previous.status === "ambiguous");
@@ -248,13 +320,17 @@ async function operate(
             }),
       );
     if (isRecord(previous) && !uncertain) {
-      return result(
-        message,
-        previous.status === "unsupported" ? "unsupported" : "rejected",
-        "previous native refusal; do not resend",
-        undefined,
-        previous.diagnostic,
-      );
+      const status = previous.status;
+      return status === "unsupported" || status === "rejected"
+        ? result(
+            message,
+            status,
+            "previous native refusal; do not resend",
+            undefined,
+            previous.diagnostic,
+            bytes === undefined ? undefined : createHash("sha256").update(bytes).digest("hex"),
+          )
+        : result(message, "ambiguous", "receipt status unavailable; do not resend");
     }
     if (guards === undefined || client === null) {
       return guarded("blocked", "explicit queue clearance required; keep queued locally");
@@ -347,7 +423,13 @@ async function operate(
               method: "thread/queue/add",
               stage: "native-send",
             };
-      writeJsonDurable(path, { ...state, diagnostic, status });
+      const terminal = { ...state, diagnostic, status };
+      let receiptSha256: string | undefined;
+      if (status === "ambiguous") {
+        writeJsonDurable(path, terminal);
+      } else {
+        receiptSha256 = writeTerminalReceipt(path, terminal);
+      }
       return result(
         message,
         status,
@@ -356,6 +438,7 @@ async function operate(
           : "native queue request refused",
         undefined,
         diagnostic,
+        receiptSha256,
       );
     }
     const entry = isRecord(response) ? response.queuedSubmission : undefined;
@@ -367,8 +450,12 @@ async function operate(
         "queue response binding or payload mismatch; do not resend",
       );
     }
-    writeJsonDurable(path, { ...state, queueId: entry.id, status: "accepted" });
-    return result(message, "accepted", undefined, entry.id);
+    const receiptSha256 = writeTerminalReceipt(path, {
+      ...state,
+      queueId: entry.id,
+      status: "accepted",
+    });
+    return result(message, "accepted", undefined, entry.id, undefined, receiptSha256);
   } finally {
     lock.release();
   }
@@ -379,9 +466,10 @@ function queueMessage(
   path: string,
   message: NativeMessage,
   guards?: QueueGuards,
+  readTerminalProof?: ReadTerminalProof,
 ): Promise<TransportReceipt> {
   const admission = { started: true };
-  return operate(admission, client, path, message, guards).catch(() =>
+  return operate(admission, client, path, message, guards, readTerminalProof).catch(() =>
     result(
       message,
       admission.started ? "ambiguous" : "unavailable",
@@ -396,6 +484,8 @@ function queueMessage(
 export function codexQueueTransport(ports: {
   readonly connect: () => Promise<RpcClient>;
   readonly guards?: QueueGuards;
+  /** Reads the durable terminal outcome under the receipt lock if the loose copy is absent. */
+  readonly readTerminalProof?: ReadTerminalProof;
   /** Local registry and store guard check before connecting. No native probes here. */
   readonly canConnect?: (message: NativeMessage) => boolean;
 }): {
@@ -413,13 +503,19 @@ export function codexQueueTransport(ports: {
         // Unknown owner or HOLD state leaves the message local.
       }
       if (!locallyClear) {
-        return queueMessage(null, path, message);
+        return queueMessage(null, path, message, undefined, ports.readTerminalProof);
       }
       let client: RpcClient;
       try {
         client = await ports.connect();
       } catch (error) {
-        const previous = await queueMessage(null, path, message);
+        const previous = await queueMessage(
+          null,
+          path,
+          message,
+          undefined,
+          ports.readTerminalProof,
+        );
         return previous.status === "blocked"
           ? {
               diagnostic:
@@ -437,7 +533,7 @@ export function codexQueueTransport(ports: {
           : previous;
       }
       try {
-        return await queueMessage(client, path, message, ports.guards);
+        return await queueMessage(client, path, message, ports.guards, ports.readTerminalProof);
       } finally {
         client.close();
       }

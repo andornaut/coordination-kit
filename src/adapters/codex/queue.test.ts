@@ -1,11 +1,12 @@
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import * as durable from "../../core/files/durable.ts";
-import { codexQueueTransport } from "./queue.ts";
+import { type CodexQueueProof, codexQueueTransport, queueTextSha256 } from "./queue.ts";
 import { type RpcClient, RpcError } from "./rpc.ts";
 
 type NativeMessage = Parameters<ReturnType<typeof codexQueueTransport>["send"]>[1];
@@ -154,6 +155,114 @@ describe("guarded native queue transport", () => {
     );
     expect((await send(f.client, f.path, message, clear)).status).toBe("accepted");
     expect(f.calls).toEqual(["thread/read", "thread/queue/add"]);
+  });
+
+  it.each(["accepted", "rejected", "unsupported"] as const)(
+    "uses the exact %s proof for the same request after the loose receipt disappears",
+    async (status) => {
+      const f = fixture(
+        status === "accepted"
+          ? undefined
+          : () => {
+              throw new RpcError({
+                code: status === "unsupported" ? -32601 : -32000,
+                message: "refused",
+              });
+            },
+      );
+      const first = await send(f.client, f.path, message, clear);
+      const receiptSha256 = createHash("sha256").update(readFileSync(f.path)).digest("hex");
+      expect(first).toMatchObject({ receiptSha256, status });
+      const binding = {
+        receiptSha256,
+        recipient: message.recipient,
+        textSha256: queueTextSha256(message.text),
+      };
+      const proof: CodexQueueProof =
+        status === "accepted"
+          ? { ...binding, queueId: "native-queue-id", status }
+          : { ...binding, status };
+      unlinkSync(f.path);
+      const readTerminalProof = vi.fn(() => proof);
+      const transport = codexQueueTransport({
+        canConnect: () => true,
+        connect: async () => f.client,
+        guards: clear,
+        readTerminalProof,
+      });
+      const before = [...f.calls];
+      expect(await transport.send(f.path, message)).toEqual({
+        receiptSha256,
+        requestId: message.requestId,
+        status,
+        ...(status === "accepted" ? { queueId: "native-queue-id" } : {}),
+      });
+      expect(readTerminalProof).toHaveBeenCalledExactlyOnceWith(message.requestId);
+      expect(existsSync(f.path)).toBe(false);
+      expect(f.calls).toEqual(before);
+    },
+  );
+
+  it("withholds add when terminal proof lookup fails or the exact binding differs", async () => {
+    const f = fixture();
+    const proof: CodexQueueProof = {
+      receiptSha256: "0".repeat(64),
+      recipient: message.recipient,
+      status: "rejected",
+      textSha256: queueTextSha256(message.text),
+    };
+    const readTerminalProof = vi.fn(() => proof);
+    const transport = codexQueueTransport({
+      canConnect: () => true,
+      connect: async () => f.client,
+      guards: clear,
+      readTerminalProof,
+    });
+    expect((await transport.send(f.path, { ...message, text: "changed" })).status).toBe(
+      "ambiguous",
+    );
+    expect(
+      (
+        await transport.send(f.path, {
+          ...message,
+          recipient: "00000000-0000-4000-8000-000000000002",
+        })
+      ).status,
+    ).toBe("ambiguous");
+    readTerminalProof.mockImplementation(() => {
+      throw new Error("journal read unavailable");
+    });
+    expect((await transport.send(f.path, message)).status).toBe("ambiguous");
+    expect(f.calls).toEqual([]);
+    expect(existsSync(f.path)).toBe(false);
+  });
+
+  it("hashes an existing terminal receipt as written and fails closed when a new receipt drifts", async () => {
+    const f = fixture();
+    const copy = `  ${JSON.stringify({
+      clientUserMessageId: message.requestId,
+      recipient: message.recipient,
+      status: "unsupported",
+      text: message.text,
+    })}`;
+    writeFileSync(f.path, copy);
+    expect(await send(f.client, f.path, message, clear)).toMatchObject({
+      receiptSha256: createHash("sha256").update(copy).digest("hex"),
+      status: "unsupported",
+    });
+    expect(f.calls).toEqual([]);
+    unlinkSync(f.path);
+    const write = durable.writeDurable;
+    const spy = vi.spyOn(durable, "writeDurable").mockImplementation((path, bytes) => {
+      write(path, bytes);
+      writeFileSync(path, "changed");
+    });
+    try {
+      expect((await send(f.client, f.path, message, clear)).status).toBe("ambiguous");
+      expect(f.calls.filter((method) => method === "thread/queue/add")).toHaveLength(1);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("reconciles a lost reply by client ID and exact input without adding twice", async () => {
