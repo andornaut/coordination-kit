@@ -2,6 +2,7 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import type { Store } from "../../db.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
+import { codexWakeProof } from "../../messages/codexWakeProof.ts";
 import { messageDecision } from "../../messages/decisions.ts";
 import type { ProjectionIndex, ProjectionRow } from "../../projectionIndex.ts";
 import type { StoredEvent } from "../../types.ts";
@@ -309,7 +310,12 @@ function supplyTransport(
       event.seq > (lastClaim.get(role)?.seq ?? Infinity);
     const legacyBoundary =
       event.kind.startsWith("notice.") && wake !== undefined && legacyReminders.has(wake);
-    if (!laterRearm && !legacyBoundary && (wake === undefined || !keepWakeIds.has(wake))) {
+    if (
+      !laterRearm &&
+      !legacyBoundary &&
+      codexWakeProof(event) === undefined &&
+      (wake === undefined || !keepWakeIds.has(wake))
+    ) {
       retireWakeSequences.add(event.seq);
     }
   }

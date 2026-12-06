@@ -1,6 +1,7 @@
 import type { Handler } from "../../core/cli/io.ts";
 import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
+import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
 import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
 import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
 import {
@@ -21,6 +22,7 @@ export const HISTORY_PRUNE_OPTIONS = {
   "native-id": { type: "string" },
   "plan-sha256": { type: "string" },
   "retire-projections": { type: "boolean" },
+  "retire-wake-receipt": { type: "string" },
   "target-bytes": { type: "string" },
 } as const;
 
@@ -39,6 +41,13 @@ export const historyPrune: Handler = storeVerb(
     const planDigest = apply ? expectedHash(values, "plan-sha256") : undefined;
     const accounts = values["account-path"];
     const targetText = text(values, "target-bytes");
+    const wake = text(values, "retire-wake-receipt");
+    if (
+      wake !== undefined &&
+      (accounts !== undefined || targetText !== undefined || values["retire-projections"] === true)
+    ) {
+      throw new Usage();
+    }
     const targetBytes = targetText === undefined ? undefined : Number(targetText);
     ensure(
       targetBytes === undefined ||
@@ -58,6 +67,17 @@ export const historyPrune: Handler = storeVerb(
       const { layout } = context;
       const authority = compactionFileAuthority(context);
       const { path, receipt } = authority;
+      if (wake !== undefined) {
+        return retireCodexWakeReceipt(
+          context,
+          layout,
+          path,
+          wake,
+          planDigest === undefined || authorization === undefined
+            ? undefined
+            : { approval: authorization, planDigest },
+        );
+      }
       const capture = (current: typeof authority) =>
         sha256(
           canonicalJson({

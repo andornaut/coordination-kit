@@ -1,0 +1,141 @@
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+} from "node:fs";
+import { join } from "node:path";
+
+import type { Layout } from "../../../core/configuration/layout.ts";
+import { fsyncDirectory } from "../../../core/files/durable.ts";
+import { holdLock, LockBusy } from "../../../core/files/lock.ts";
+import { isCanonicalUuid } from "../../../core/ids.ts";
+import { Store, type StoreContext, storeRoot } from "../../db.ts";
+import { sha256 } from "../../eventCodec.ts";
+import { codexWakeProof } from "../../messages/codexWakeProof.ts";
+import { ensure, StoreError } from "../../types.ts";
+import { generationResetScope } from "./generationResetScope.ts";
+import {
+  activeSelection,
+  digest,
+  readCommittedFileCheckpoint,
+  sameSelection,
+} from "./generationSource.ts";
+
+function fileDigest(path: string): string | undefined {
+  const before = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  if (before === undefined) {
+    return undefined;
+  }
+  ensure(before.isFile() && before.nlink === 1n, "codex-receipt-path-invalid");
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const bytes = readFileSync(fd);
+    const after = fstatSync(fd, { bigint: true });
+    const named = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    ensure(
+      named?.dev === before.dev &&
+        named.ino === before.ino &&
+        after.dev === before.dev &&
+        after.ino === before.ino &&
+        after.mtimeNs === before.mtimeNs &&
+        after.ctimeNs === before.ctimeNs &&
+        after.nlink === 1n &&
+        named.ctimeNs === after.ctimeNs,
+      "codex-receipt-changed",
+    );
+    return sha256(bytes);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Preview or apply the retirement of one checkpointed, inactive UUID under its existing lock. */
+export function retireCodexWakeReceipt(
+  context: Pick<StoreContext, "env">,
+  layout: Layout,
+  journalRoot: string,
+  wake: string,
+  apply?: { readonly approval: string; readonly planDigest: string },
+) {
+  ensure(isCanonicalUuid(wake), "invalid-codex-wake-id");
+  const root = storeRoot(layout);
+  const directory = join(root, "wake", "codex");
+  ensure(
+    lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() &&
+      realpathSync(directory) === directory,
+    "codex-receipt-path-invalid",
+  );
+  const path = join(directory, `${wake}.json`);
+  const lockPath = `${path}.lock`;
+  const lockFile = lstatSync(lockPath, { throwIfNoEntry: false });
+  ensure(lockFile?.isFile() && lockFile.nlink === 1, "codex-receipt-lock-unverified");
+  let lock;
+  try {
+    lock = holdLock(lockPath, { nonBlocking: true, readOnly: true });
+  } catch (error) {
+    if (error instanceof LockBusy) {
+      throw new StoreError("codex-receipt-lock-busy");
+    }
+    throw error;
+  }
+  try {
+    const liveLock = lstatSync(lockPath, { throwIfNoEntry: false });
+    ensure(
+      liveLock?.dev === lockFile.dev && liveLock.ino === lockFile.ino && liveLock.nlink === 1,
+      "codex-receipt-lock-unverified",
+    );
+    const selection = activeSelection(journalRoot);
+    ensure(selection !== undefined, "codex-receipt-proof-not-checkpointed");
+    const checkpoint = readCommittedFileCheckpoint(journalRoot, selection);
+    const store = Store.readLayout(context, layout);
+    ensure(store !== null, "codex-receipt-journal-unavailable");
+    try {
+      const event = store.eventByKey(`wake.completed:${wake}`);
+      const proof = codexWakeProof(event);
+      ensure(event !== undefined && proof !== undefined, "codex-receipt-proof-required");
+      const entry = checkpoint.entries[event.seq - 1];
+      ensure(
+        entry?.event.hash === event.hash && entry.transportRetired !== true,
+        "codex-receipt-proof-not-checkpointed",
+      );
+      ensure(!generationResetScope(store).keepWakeIds.has(wake), "codex-receipt-still-live");
+      const plan = {
+        completionHash: event.hash,
+        receiptSha256: proof.receiptSha256,
+        selection,
+        wake,
+      };
+      const planSha256 = digest({ ...plan, journalRoot, stateRoot: root });
+      const present = fileDigest(path);
+      ensure(present === undefined || present === proof.receiptSha256, "codex-receipt-changed");
+      ensure(
+        sameSelection(activeSelection(journalRoot), selection),
+        "checkpoint-source-head-changed",
+      );
+      const result = { kind: "codex-wake-receipt-retirement", plan, planSha256, schema: 1 };
+      if (apply === undefined) {
+        return { ...result, present: present !== undefined };
+      }
+      ensure(apply.planDigest === planSha256, "codex-receipt-plan-changed");
+      if (present !== undefined) {
+        unlinkSync(path);
+        fsyncDirectory(directory);
+      }
+      return {
+        ...result,
+        alreadyAbsent: present === undefined,
+        approval: apply.approval,
+        removed: present !== undefined,
+      };
+    } finally {
+      store.close();
+    }
+  } finally {
+    lock.release();
+  }
+}

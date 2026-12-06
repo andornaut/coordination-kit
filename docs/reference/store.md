@@ -941,6 +941,17 @@ role's current binding:
 - Codex: one control-socket `thread/queue/add` through the guarded queue path, with a receipt at
   `wake/codex/<wake-id>.json` beside the store.
 
+Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
+can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
+
+To preview retirement of one inactive, checkpointed receipt, use
+`store history-prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
+`--apply --plan-sha256 SHA256 --approval REF`, after all affected readers support journal
+proofs. The command verifies the receipt bytes and the selected proof under the existing
+UUID lock. It keeps the lock, and a repeated apply against the same selection reports
+the file already absent. Journal pruning preserves definitive proofs. Sending, ambiguous
+and legacy receipts without a definitive journal proof remain in place.
+
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
 outstanding wake for its current binding. Before claiming it, the store checks the registry: an
 unregistered, unbound or held recipient (`ownership` not `active`, or `phase` `held` or

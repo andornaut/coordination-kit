@@ -1,5 +1,6 @@
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { buildLegacyArchiveMetadata, legacyArchiveCloses } from "../../legacyArchive.ts";
+import { codexWakeProof } from "../../messages/codexWakeProof.ts";
 import { type Json, type StoredEvent, StoreError } from "../../types.ts";
 import {
   type CheckpointEntry,
@@ -108,6 +109,7 @@ export function prepareGenerationResetCheckpoint(
       if (
         event.seq === anchorSeq ||
         reduced.has(event.seq) ||
+        codexWakeProof(event) !== undefined ||
         !isRetirableTransportEvent(event.kind)
       ) {
         throw new StoreError("checkpoint-reset-selection-unqualified");

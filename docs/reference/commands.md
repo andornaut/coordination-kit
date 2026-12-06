@@ -167,7 +167,8 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 
 - `store history-prune` previews exact no-copy pruning and its peak storage use.
   `--retire-projections` adds verified obsolete projections. `--target-bytes BYTES` reports
-  one-time cleanup progress. See the [pruning procedure](store.md#prune-closed-message-history-without-a-copy)
+  one-time cleanup progress. `--retire-wake-receipt UUID` handles one checkpointed Codex receipt
+  as a separate exact plan. See the [pruning procedure](store.md#prune-closed-message-history-without-a-copy)
   for apply and recovery.
 - `store compaction-plan` reports history windows, measured bytes and protected reasons at the
   selected journal head. It writes nothing.

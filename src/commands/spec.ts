@@ -564,6 +564,8 @@ export const SPECS = {
   "store history-prune": {
     forms: [
       ["account-path?", "retire-projections?", "target-bytes?", "native-id?"],
+      ["retire-wake-receipt", "native-id?"],
+      ["apply", "plan-sha256", "approval", "retire-wake-receipt", "native-id?"],
       [
         "apply",
         "plan-sha256",
@@ -581,6 +583,7 @@ export const SPECS = {
       "account-path": "ABSOLUTE_PATH",
       approval: "REF",
       "plan-sha256": "SHA256",
+      "retire-wake-receipt": "UUID",
       "target-bytes": "BYTES",
     },
   },
