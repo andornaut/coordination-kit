@@ -71,6 +71,19 @@ The blank-name and valid-retry cases passed on commit `0123456789abcdef012345678
 Evidence is recorded at `ci:run-42/input-checks`.
 ```
 
+## Close on shipment
+
+The owner sets `status: done` on `main` and runs `work finish ID` at the first safe
+boundary after the approved outcome ships. Source-only work ships when the exact
+change is on the published branch and its required checks pass. Work that includes
+a release or deployment ships at that approved release or deployment boundary.
+
+Keep the exact shipped revision, a compact outcome, and links to the existing
+required checks and delivery record where applicable. That evidence is sufficient
+to close the item. Finish even if a separate adoption, acceptance, or follow-up
+still has work to do. Give each such follow-up its own record when needed. Any
+later evidence for the shipped item can be added with `work evidence` after finish.
+
 ## work check
 
 ```sh

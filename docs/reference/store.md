@@ -1405,7 +1405,8 @@ be registered (`repository-unregistered`) and hold the parent's work file on its
 
 ### Finish
 
-`work finish` records the work file's terminal status. A `superseded` item finishes only when a
+`work finish` records the work file's terminal status. Follow
+[close on shipment](work-files.md#close-on-shipment) for done work. A `superseded` item finishes only when a
 work file on the repository's `main` names it in `supersedes` (one ID or a list);
 `successor-missing` refuses it otherwise. The `work.finished` payload is
 `{repository, id, owner}` for `done`, adds `status` for `cancelled`, and adds `status` and
