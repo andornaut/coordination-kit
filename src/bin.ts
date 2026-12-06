@@ -4,6 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { main } from "./cli.ts";
 
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+  if (error.code !== "EPIPE") {
+    throw error;
+  }
+});
+
 process.exitCode = await main(
   {
     cwd: process.cwd(),

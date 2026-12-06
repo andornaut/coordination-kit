@@ -73,6 +73,12 @@ describe("dispatcher", () => {
     });
   });
 
+  it("prints the shared usage hint for an unknown status flag", async () => {
+    const result = await dispatch("status", "--formt", "json");
+    expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(result.err).toContain("Run coordination-kit status --help for accepted syntax.");
+  });
+
   it("prints scoped help before reading configuration or running the command", async () => {
     const help = await run("/nonexistent", "msg", "send", "--help");
     expect(help).toMatchObject({ code: EXIT_OK, err: "" });

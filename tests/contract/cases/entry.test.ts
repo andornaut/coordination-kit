@@ -42,6 +42,12 @@ suite("entry", () => {
       expect(result.stderr).toBe("");
     }
     expect(tree(ws.root)).toEqual(before);
+    const help = commands[0]!;
+    const closedOutput = await execute({
+      ...help,
+      argv: ["bash", "-o", "pipefail", "-c", '"$@" | :', "coordination-kit", ...help.argv],
+    });
+    expect(closedOutput).toMatchObject({ code: 0, stderr: "" });
     for (const command of [
       impl.bare(ws, ["invalid"]),
       impl.bare(ws, ["run", "--game", ws.game]),

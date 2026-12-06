@@ -18,21 +18,28 @@ your project guides, requirements and work records easy to find.
 
 ## Get the CLI
 
-You need Node 24.21.0 or later, Git and `flock`. Download the archive and its verification files
-from the same [10.5.1 release][release]. Use a directory outside any repository.
+You need Node 24.21.0 or later, Git and `flock`. Set the release variables below for either
+setup. Download the archive and verification files from the same [public release][release].
 
 ```sh
-kit_dir="$HOME/.local/share/coordination-kit/10.5.1"
-kit_release="https://github.com/andornaut/coordination-kit/releases/download/v10.5.1"
+kit_version=10.15.0
+kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
+kit_archive="coordination-kit-$kit_version.tgz"
+```
+
+For standalone use, extract the verified archive outside any repository.
+
+```sh
+kit_dir="$HOME/.local/share/coordination-kit/$kit_version"
 mkdir -p "$kit_dir"
 (
   set -e
   cd "$kit_dir"
-  for asset in coordination-kit-10.5.1.tgz SOURCE_COMMIT SHA256SUMS; do
+  for asset in "$kit_archive" SOURCE_COMMIT SHA256SUMS; do
     curl -fLO "$kit_release/$asset"
   done
   sha256sum -c SHA256SUMS
-  tar -xzf coordination-kit-10.5.1.tgz
+  tar -xzf "$kit_archive"
   cmp SOURCE_COMMIT package/SOURCE_COMMIT
 )
 ck() { node "$kit_dir/package/dist/cli.js" "$@"; }
@@ -40,7 +47,7 @@ ck --version
 ```
 
 Both checksum lines should say `OK`, the two `SOURCE_COMMIT` files should match, and the version
-should be `10.5.1`. Keep the `ck` function in the shell where you run the standalone example.
+should match `kit_version`. Keep the `ck` function in the shell where you run the standalone example.
 A shared workspace can [pin the same release with npm](#set-up-an-app-workspace).
 Delivery Kit's runner uses that workspace pin for reviews and event ingests. Its bundled
 libraries have a [separate compatibility range](upgrading.md#coordination-kit-78).
@@ -49,15 +56,15 @@ libraries have a [separate compatibility range](upgrading.md#coordination-kit-78
 
 Use this path in an existing Git repository. It needs no npm project, shared coordinator,
 or Delivery Kit. Start from the primary checkout in the Codex session you want to register.
-Set `native_project_id` to the actual project ID from your harness and `conversation_id` to
-that session's Codex conversation ID. With Claude, use its actual session ID and
+Set `conversation_id` to that session's Codex conversation ID. Registration uses the project's
+configured ID by default. With Claude, use its actual session ID and
 `--harness claude` when registering.
 
 ```sh
 primary="$(pwd -P)"
 ck --root "$primary" init --project example --role maintainer --review chat
 ck --root "$primary" project register --role maintainer --harness codex \
-  --native-id "${conversation_id:?}" --native-project-id "${native_project_id:?}"
+  --native-id "${conversation_id:?}"
 ck --root "$primary" session start
 ```
 
@@ -155,12 +162,12 @@ configured role keys in the registry. You can start with coordination and inboxe
 add Delivery Kit when you need a runner.
 
 In the primary workspace, create `package.json` with `npm init -y` if it is absent.
-Install the checked release, commit `package.json` and `package-lock.json`, and use
+Set the [release variables](#get-the-cli), install the checked release, commit
+`package.json` and `package-lock.json`, and use
 `npm ci` in subsequent checkouts. Ignore `/node_modules/` and `/.coordination-kit/`.
 
 ```sh
-npm install --save-dev \
-  https://github.com/andornaut/coordination-kit/releases/download/v10.5.1/coordination-kit-10.5.1.tgz
+npm install --save-dev "$kit_release/$kit_archive"
 workspace="$(pwd -P)"
 ck() { node "$workspace/node_modules/@andornaut/coordination-kit/dist/cli.js" --root "$workspace" "$@"; }
 ck --version
@@ -327,4 +334,4 @@ within scope unless there is a verified, specific retention reason beyond their 
 See the [command reference](../reference/commands.md) for syntax and the [documentation index](../README.md)
 for the remaining guides.
 
-[release]: https://github.com/andornaut/coordination-kit/releases/tag/v10.5.1
+[release]: https://github.com/andornaut/coordination-kit/releases

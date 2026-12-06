@@ -6,7 +6,7 @@ import { localGit } from "../core/git.ts";
 import { collectStatus, incomplete, StatusUsageError } from "../status/collect.ts";
 import { DEFAULT_VERIFY_SINCE, STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
-import { errorMessage, parseOptions } from "./args.ts";
+import { errorMessage, parseOptions, usageHint } from "./args.ts";
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
@@ -48,8 +48,10 @@ export const status: Handler = (io, root, args) => {
   let values;
   try {
     ({ values } = parseOptions(STATUS_OPTIONS, args));
-  } catch {
-    return usage(io);
+  } catch (error) {
+    const code = usage(io);
+    io.err(usageHint("status", STATUS_OPTIONS, error));
+    return code;
   }
   const format = values.format ?? "json";
   const states = values.state ?? [];
