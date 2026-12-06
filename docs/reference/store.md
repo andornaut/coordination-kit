@@ -75,9 +75,9 @@ review image, or handoff bundle. Each exact path has one registry-bound owner an
 existing work, task, or operation.
 
 1. On creation, the owner or responsible parent runs `artifact track` with the exact absolute
-   payload path, the existing `--work REPO:ID`, `--task ID`, or `--operation ID`, a purpose, and
-   a concrete expiry or release boundary. For a message, use `--operation message:UUID` from
-   the sender or recipient role.
+   payload path, an existing `--work REPO:ID`, `--task ID`, or `--operation message:UUID`, a purpose,
+   and a concrete expiry or release boundary. An operation must name a stored message, and the
+   role recording it must be its sender or recipient.
 2. Before relying on the payload, confirm its owner and purpose with `artifact list`. Use the
    existing work, task, or operation to make the consumer and its release visible to the owner.
    If a report, decision, or later check still needs the artifact, keep that dependency visible.

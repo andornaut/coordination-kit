@@ -87,16 +87,15 @@ function remoteTask(
 }
 
 function checkOperation(store: Store, role: string, ref: string): void {
-  if (ref.startsWith("message:")) {
-    const id = ref.slice("message:".length);
-    ensure(isCanonicalUuid(id), "invalid-artifact-original");
-    const original = messageRow(store, id);
-    ensure(original !== undefined, "artifact-original-missing");
-    ensure(
-      original.from_role === role || original.to_role === role,
-      "artifact-original-party-required",
-    );
-  }
+  ensure(ref.startsWith("message:"), "unsupported-artifact-operation");
+  const id = ref.slice("message:".length);
+  ensure(isCanonicalUuid(id), "invalid-artifact-original");
+  const original = messageRow(store, id);
+  ensure(original !== undefined, "artifact-original-missing");
+  ensure(
+    original.from_role === role || original.to_role === role,
+    "artifact-original-party-required",
+  );
 }
 
 export const artifactTrack: Handler = storeVerb(

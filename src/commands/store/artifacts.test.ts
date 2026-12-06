@@ -56,6 +56,41 @@ it("binds a message operation to an exact original and a party to it", async () 
   });
 });
 
+it("keeps scratch visible as an orphan when an operation cannot be verified", async () => {
+  const { base, root } = storeFixture();
+  const scratch = join(base, "temporary-artifacts");
+  const path = join(scratch, "unverified-output");
+  mkdirSync(scratch);
+  writeFileSync(path, "unverified output\n");
+
+  const run = cli(root);
+  const rejected = async (ref: string, error: string) => {
+    expect(
+      await run(
+        "artifact",
+        "track",
+        "--path",
+        path,
+        "--operation",
+        ref,
+        "--purpose",
+        PURPOSE,
+        "--expires",
+        EXPIRY,
+        "--native-id",
+        TECH,
+      ),
+    ).toMatchObject({ code: EXIT_INVALID, err: `coordination-kit: ${error}\n`, out: "" });
+  };
+  await rejected("review:invented", "unsupported-artifact-operation");
+  await rejected("message:invented", "invalid-artifact-original");
+  await rejected("message:00000000-0000-4000-8000-000000000124", "artifact-original-missing");
+  expect(parsed(await run("artifact", "list", "--under", scratch))).toMatchObject({
+    artifacts: [],
+    orphans: [path],
+  });
+});
+
 function cli(root: string, env: NodeJS.ProcessEnv = {}) {
   return async (...args: string[]) => {
     let out = "";

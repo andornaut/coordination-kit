@@ -175,7 +175,7 @@ export const SPECS = {
     summary: "record the owner and expiry boundary for an exact disposable payload",
     values: {
       expires: "TEXT",
-      operation: "REF",
+      operation: "message:UUID",
       path: "ABSOLUTE_PATH",
       purpose: "TEXT",
       work: "REPO:ID",

@@ -247,7 +247,7 @@ See the [standing policy runbook](store.md#standing-closed-history-policy).
 
 ## Temporary artifact commands
 
-- `artifact track --path ABSOLUTE (--work REPO:ID | --task ID | --operation ID) --purpose TEXT --expires TEXT`
+- `artifact track --path ABSOLUTE (--work REPO:ID | --task ID | --operation message:UUID) --purpose TEXT --expires TEXT`
   records the exact disposable payload, its owner, and its existing workflow record.
 - `artifact close --path ABSOLUTE --tracked-seq SEQ --evidence REF` records the owner's release
   and evidence reference for that tracking sequence.
