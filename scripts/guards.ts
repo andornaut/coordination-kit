@@ -3,7 +3,7 @@
 import { spawnSync, type SpawnSyncOptions } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
 /** The uid and gid every container runs as; nothing on the host is owned by them. */
 export const CONTAINER_ID = 19001;
@@ -99,10 +99,16 @@ export function sourceList(root: string): string[] {
       },
     );
   }
-  return names.filter((name) => present(join(root, name)));
+  return names.filter((name) => present(resolve(root, name)));
 }
 
 const CREDENTIAL_SHAPED = /\/(\.env|\.env\..*|\.ssh|\.private)\//;
+
+export function requireSourcePaths(names: readonly string[]): void {
+  if (names.some((name) => CREDENTIAL_SHAPED.test(`/${name}/`))) {
+    throw new GuardError("refusing a credential-shaped path in the source snapshot");
+  }
+}
 
 /**
  * Digest of Git status plus the name, mode and content of every listed file. A source snapshot
@@ -133,9 +139,7 @@ export function sourceFingerprint(root: string): string {
     throw new GuardError("checks require a checkout or identified source snapshot");
   }
   const sorted = [...new Set(names)].sort();
-  if (sorted.some((name) => CREDENTIAL_SHAPED.test(`/${name}/`))) {
-    throw new GuardError("refusing a credential-shaped path in the source fingerprint");
-  }
+  requireSourcePaths(sorted);
   for (const name of sorted) {
     const path = join(root, name);
     hash.update(`${name}\0`);

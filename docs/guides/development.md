@@ -10,12 +10,13 @@
 | `make build`         | Build, then package inspection                                                                                             |
 
 Every target runs in stock images: the Node version pinned in `.nvmrc` and
-`koalaman/shellcheck:v0.11.0`. No image is built. Each container binds the checkout read-only,
-runs as the host user with four CPUs and a fixed 4 GiB memory ceiling, a read-only root
-filesystem and no capabilities. The Node container copies the source without `.git`,
-dependencies or build output into tmpfs, installs the root and contract dependencies with
-`npm ci`, then runs the native npm checks. ShellCheck reads the bound source directly with no
-network.
+`koalaman/shellcheck:v0.11.0`. A supported Node version on the host creates a temporary working-tree
+snapshot from tracked files and untracked files Git does not ignore. It includes staged and
+unstaged edits and omits deleted files. Each container mounts that snapshot read-only and runs
+as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-only root filesystem and
+no capabilities. The Node container copies the snapshot into tmpfs, installs the root and
+contract dependencies with `npm ci`, then runs the native npm checks. ShellCheck reads the
+snapshot directly with no network.
 
 Native npm commands run directly wherever they are invoked. Local prerequisites are the pinned
 Node version, root and contract dependencies, and ShellCheck 0.11.0. Install dependencies with

@@ -4,6 +4,8 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  readlinkSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -14,6 +16,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import { copyCheckSource } from "./check-source.ts";
 import {
   discardReason,
   GuardError,
@@ -104,6 +107,30 @@ describe("Git fingerprints and source lists", () => {
     const first = sourceFingerprint(root);
     writeFileSync(join(root, "new.txt"), "n\n");
     expect(sourceFingerprint(root)).not.toBe(first);
+  });
+
+  it("copies working files using Git ignores and keeps symlinks without following them", () => {
+    mkdirSync(join(root, "former"));
+    writeFileSync(join(root, "former", "file"), "tracked\n");
+    git("add", "former");
+    writeFileSync(join(root, "tracked.txt"), "edited\n");
+    unlinkSync(join(root, "gone.txt"));
+    writeFileSync(join(root, "new\nfile"), "new\n");
+    mkdirSync(join(root, "ignored"));
+    writeFileSync(join(root, "ignored", "file"), "ignored\n");
+    rmSync(join(root, "former"), { recursive: true });
+    symlinkSync("ignored", join(root, "former"));
+    git("add", "tracked.txt");
+    writeFileSync(join(root, "tracked.txt"), "working bytes\n");
+
+    const destination = mkdtempSync(join(root, "ignored", "check-"));
+    copyCheckSource(root, destination);
+    expect(readFileSync(join(destination, "tracked.txt"), "utf8")).toBe("working bytes\n");
+    expect(readFileSync(join(destination, "new\nfile"), "utf8")).toBe("new\n");
+    expect(readlinkSync(join(destination, "former"))).toBe("ignored");
+    for (const missing of [".git", "gone.txt", "ignored", "former/file"]) {
+      expect(() => readFileSync(join(destination, missing))).toThrow(/ENOENT/);
+    }
   });
 });
 
