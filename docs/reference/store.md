@@ -70,9 +70,13 @@ backups outside the checkout. See [configuration and Git boundaries](configurati
 
 ## Temporary artifacts
 
-Use the store to record ownership of disposable files or directories, such as a check log,
-review image, or handoff bundle. Each exact path has one registry-bound owner and links to its
-existing work, task, or operation.
+Record a verified reference in the existing work, task, or message when consumers can resolve
+it for as long as needed. Examples include a commit and path, a published asset and checksum,
+or an existing evidence record. Verify the match and consumer access before releasing a copy.
+
+Keep a disposable payload only for a current need that a reference cannot serve. Record the
+consumer and reason in its purpose. Each exact path has one registry-bound owner and links to
+its existing work, task, or operation.
 
 1. On creation, the owner or responsible parent runs `artifact track` with the exact absolute
    payload path, an existing `--work REPO:ID`, `--task ID`, or `--operation message:UUID`, a purpose,
