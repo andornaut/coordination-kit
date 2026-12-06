@@ -1,5 +1,8 @@
 # Coordination Kit
 
+[![CI](https://github.com/andornaut/coordination-kit/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/andornaut/coordination-kit/actions/workflows/ci.yml)
+[![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
+
 `@andornaut/coordination-kit` provides durable task tracking, messaging and session coordination
 for standalone repositories and shared app, game and kit workspaces.
 
