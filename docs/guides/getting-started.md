@@ -310,10 +310,9 @@ omit `--root .` because that function already supplies the workspace root.
 
 Ask for `agent-cleanup` by name when authorizing a cleanup of agent-owned resources. Before removal,
 verify the exact resource ID or path, its owner and whether a task or session still needs it.
-Reuse existing evidence and backups by default. Remove bundles within scope unless there is a
-verified, specific retention reason beyond their absence from `main`. Honour the retention rules
-for release artifacts and existing backups. Report what was removed, retained or left for owner
-review.
+Follow the [post-shipment artifact rules](../reference/store.md#after-shipment). Remove bundles
+within scope unless there is a verified, specific retention reason beyond their absence from
+`main`. Report what was removed, retained or left for owner review.
 
 ## Troubleshooting
 

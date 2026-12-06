@@ -42,7 +42,8 @@ cases where relevant. Match the plan to the change. For a docs-only task, checki
 links or validating the affected command example can be enough.
 
 Record what actually passed on the exact revision and identify any failed, skipped or pending
-checks in Outcome. Link durable evidence and keep the detailed logs at those references.
+checks in Outcome. Link to the relevant check and delivery records. Follow the
+[post-shipment artifact rules](store.md#after-shipment) for generated evidence and logs.
 Standalone tasks also record actual results through [task evidence](../guides/standalone.md#approve-and-build).
 Existing finished items keep their original record.
 

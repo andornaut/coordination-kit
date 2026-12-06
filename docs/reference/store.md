@@ -93,8 +93,18 @@ its existing work, task, or operation.
    receipt or list. The sequence distinguishes later reuse of the same path.
 
 Expiry is a review boundary. The recorded owner remains responsible until explicit release,
-including after the linked work closes. Tracking and closing change store records only. Canonical
-design, required recovery copies, and durable evidence follow their own retention rules.
+including after the linked work closes. Tracking and closing change store records only.
+
+### After shipment
+
+Record the work ID, repository, exact shipped Git revision, compact outcome, and relevant
+check and delivery IDs in the [work record](work-files.md#verification). Use the shipped
+source to trace the change. Retire generated proof files, logs, screenshots, input snapshots,
+and build outputs once their current use ends. Historical proof bundles need no byte-for-byte
+reconstruction. Keep published distribution assets, required recovery copies, and payloads
+with a current consumer, open decision, or explicit hold. Record the owner, reason, and
+release boundary for each retained payload. Live operational data follows its own controls,
+including the [wake receipt retirement rules](#wakes).
 
 For cleanup, pass the known scratch parents explicitly to `artifact list --under ABSOLUTE_DIR`
 to audit their immediate entries. A present path with a matching closed receipt is reported
