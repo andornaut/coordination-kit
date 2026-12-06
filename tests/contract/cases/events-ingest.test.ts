@@ -82,7 +82,8 @@ suite("events ingest", () => {
     expect(messages[0]!.body).toContain("Fixture bus: runner.started");
     const last = messages.at(-1)!;
     expect(last.body).toBe(
-      `Fixture bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_disabled (skipped); work: ck-0017`,
+      `Fixture bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_disabled (skipped); ` +
+        "work files marked done: ck-0017",
     );
     const eventLinks = [3, 4, 6, 8]
       .map((index) => (JSON.parse(lines[index]!) as { id: string }).id)

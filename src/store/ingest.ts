@@ -451,16 +451,17 @@ function deriveComplete(
       typeof id === "string" && /^[0-9a-f]{64}$/.test(id) ? [{ kind: "event", ref: id }] : [],
     );
     const workText = work === null ? "unknown" : work.length === 0 ? "none" : work.join(", ");
+    const workSummary = `work files marked done: ${workText}`;
     const head =
       legacy !== undefined
         ? `${game.name} bus: COMPLETE ${sha}`
         : `${game.name} bus: COMPLETE ${sha}: gate ${gate!.status}, push ok, ci ok, ` +
           `deploy ${deploy!.type} (${deploy!.status})`;
     const legacyDetail = legacy === undefined ? null : (details.get(legacy.id as string) ?? null);
-    const body = `${head}${legacyDetail ? `; ${clean(legacyDetail)}` : ""}; work: ${workText}`;
+    const body = `${head}${legacyDetail ? `; ${clean(legacyDetail)}` : ""}; ${workSummary}`;
     stored = storeNotice(store, {
       body,
-      fallback: `${head}; work: ${workText}`,
+      fallback: `${head}; ${workSummary}`,
       id: messageId,
       links: [
         ...(sourceLinks.length === sources.length ? sourceLinks : []),

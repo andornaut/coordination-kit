@@ -382,7 +382,9 @@ describe("events ingest", () => {
       derivedId("complete", GAME, third),
     ]);
     expect(stored[0]).toMatchObject({
-      body: `Archie bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_success (ok); work: ck-0001`,
+      body:
+        `Archie bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_success (ok); ` +
+        "work files marked done: ck-0001",
       from_role: "delivery-kit",
       to_role: "game-coordinator",
     });
@@ -396,8 +398,12 @@ describe("events ingest", () => {
         { kind: "work", ref: "ck-0001" },
       ]),
     );
-    expect(stored[1]!.body).toContain("deploy deploy_skipped (skipped); work: ck-0002");
-    expect(stored[2]!.body).toContain("deploy deploy_disabled (skipped); work: none");
+    expect(stored[1]!.body).toContain(
+      "deploy deploy_skipped (skipped); work files marked done: ck-0002",
+    );
+    expect(stored[2]!.body).toContain(
+      "deploy deploy_disabled (skipped); work files marked done: none",
+    );
     renameSync(join(test.game.busDir, CURSOR_FILE), join(test.game.busDir, "lost"));
     expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
     expect(completes(test.layout)).toHaveLength(3);
@@ -436,8 +442,8 @@ describe("events ingest", () => {
     );
     await ingestEvents(test.context, test.game);
     const [first, second] = completes(test.layout);
-    expect(first!.body).toMatch(/work: ck-0001$/);
-    expect(second!.body).toMatch(/work: ck-0002$/);
+    expect(first!.body).toMatch(/work files marked done: ck-0001$/);
+    expect(second!.body).toMatch(/work files marked done: ck-0002$/);
     expect(
       withStore(test.layout, (store) =>
         store.index
@@ -478,7 +484,8 @@ describe("events ingest", () => {
     ]);
     const bodies = messages(test.layout).map((message) => message.body);
     expect(bodies).toEqual([
-      `Archie bus: COMPLETE ${SHA}: gate skipped, push ok, ci ok, deploy deploy_success (ok); work: none`,
+      `Archie bus: COMPLETE ${SHA}: gate skipped, push ok, ci ok, deploy deploy_success (ok); ` +
+        "work files marked done: none",
     ]);
   });
 
@@ -574,7 +581,9 @@ describe("events ingest", () => {
     expect((await ingestEvents(test.context, test.game)).completed).toBe(1);
     const stored = completes(test.layout);
     expect(stored).toHaveLength(1);
-    expect(stored[0]!.body).toBe(`Archie bus: COMPLETE ${SHA}; shipped; work: ck-0003`);
+    expect(stored[0]!.body).toBe(
+      `Archie bus: COMPLETE ${SHA}; shipped; work files marked done: ck-0003`,
+    );
     expect(JSON.parse(stored[0]!.links)).toEqual([
       { kind: "commit", ref: SHA },
       { kind: "event", ref: busEventId(GAME, "complete", SHA) },

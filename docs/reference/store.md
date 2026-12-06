@@ -1300,7 +1300,9 @@ the game's delivery configuration.
 
 - `work` comes from the passing deploy event: the IDs whose work file became `status: done` since
   the previous COMPLETE, `[]` for none and `null` for unknown. Each work ID is recorded once per
-  game; the first COMPLETE that lists it keeps it, and later ones leave it out.
+  game; the first COMPLETE that lists it keeps it, and later ones leave it out. The notice labels
+  this list `work files marked done`. Use [work delivery evidence](commands.md#delivery-evidence)
+  to verify the revision that shipped each item.
 - An imported legacy `complete` line (type `complete`, kind `runner`, status `ok`) is that sha's
   COMPLETE, with its own detail and `work`, and sends no separate event message.
 - A COMPLETE already delivered under 1.x, an imported legacy message to the recipient that names
