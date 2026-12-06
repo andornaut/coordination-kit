@@ -226,6 +226,30 @@ it("plans read-only, checks the peak budget and keeps only a compact no-copy rec
   );
 });
 
+it("classifies an append during preview as a changed active head", () => {
+  const { journal, qualify, root } = fixture(false);
+  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
+  const racingQualifier: FileCheckpointQualifier = (source) => {
+    const candidate = qualify(source);
+    writer.append({
+      actor: ACTOR,
+      key: "append-after-snapshot",
+      kind: "fixture.append",
+      payload: {},
+    });
+    return candidate;
+  };
+  try {
+    expect(() => planFileHistoryPrune(root, racingQualifier, CUSTODY)).toThrow(
+      "checkpoint-source-head-changed: new batch after snapshot",
+    );
+    expect(readFileJournalFence(root)).toBeUndefined();
+    expect(journal.events().at(-1)?.key).toBe("append-after-snapshot");
+  } finally {
+    writer.close();
+  }
+});
+
 it("retires an exact fenced projection and preserves direct evidence and altered copies", () => {
   const { journal, root } = fixture(false);
   const anchor = journal.events()[0]!;

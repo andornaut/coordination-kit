@@ -319,7 +319,8 @@ scope and storage figures, then use
 `store history-prune --apply --plan-sha256 SHA256 --approval REF` with the
 same accounting paths and measurement options. Apply verifies the head, registry and delivery cursor
 snapshot before selection. A file-change refusal identifies the failed check and the first 16 hex
-digits of the SHA-256 of its journal-relative path. Diagnose the changed path before planning again. The command keeps the runner cursors in place,
+digits of the SHA-256 of its journal-relative path. A new batch beyond the captured live head
+makes the preview stale. Capture a fresh preview at a quiet boundary. The command keeps the runner cursors in place,
 fences the old writer and removes verified eligible history files. It writes
 the selected checkpoint, a
 temporary path-and-digest inventory for recovery and a compact result receipt.

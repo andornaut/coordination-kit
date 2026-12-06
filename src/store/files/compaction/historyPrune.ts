@@ -271,6 +271,7 @@ function pruneCandidate(
   verifyCompactionCheckpoint(checkpoint, receipt);
   const retirement = historyRetirementManifest(root, checkpoint, generations, {
     events: source.events,
+    ...(fenced ? {} : { liveTailPrefix: relative(root, journal.path) }),
     ranges: retiredFenceRanges(root, source),
     ...(policy.retireProjections === true ? { retireProjections: true } : {}),
   });

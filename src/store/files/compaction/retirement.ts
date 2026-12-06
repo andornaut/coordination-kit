@@ -333,6 +333,7 @@ export function historyRetirementManifest(
   generations: readonly RetiredGeneration[],
   historical?: {
     readonly events: readonly StoredEvent[];
+    readonly liveTailPrefix?: string;
     readonly ranges: readonly RetiredFenceRange[];
     readonly retireProjections?: boolean;
   },
@@ -355,7 +356,14 @@ export function historyRetirementManifest(
       const sequences = new Set(snapshot.events.map(({ seq }) => seq));
       for (const name of readdirSync(join(restored, batches)).filter((name) => BATCH.test(name))) {
         const path = join(batches, name);
-        if (!sequences.has(Number(name.slice(0, 16)))) {
+        const first = Number(name.slice(0, 16));
+        if (!sequences.has(first)) {
+          if (prefix === historical?.liveTailPrefix && first > snapshot.events.at(-1)!.seq) {
+            throw new ReasonedStoreError(
+              "checkpoint-source-head-changed",
+              `new batch after snapshot path ${sha256(path).slice(0, 16)}`,
+            );
+          }
           changedFile(path, "unqualified batch");
         }
         add(path);
