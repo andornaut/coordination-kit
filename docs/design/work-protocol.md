@@ -32,3 +32,4 @@ state is in the Phase 4 archive ([retirement](../reference/store.md#retirement))
 | ck-0066 | Close standalone tasks and replace cancelled dependencies  | [ck-0066.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0066.md) |
 | ck-0067 | Audit current documentation and plan reviewable compaction | [ck-0067.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0067.md) |
 | ck-0087 | Let a verified worker start its parent's approved work     | [ck-0087.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0087.md) |
+| ck-0127 | Close work when it ships                                   | [ck-0127.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0127.md) |
