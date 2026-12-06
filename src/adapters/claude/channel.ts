@@ -73,7 +73,7 @@ export function serve(
         const wake = options.wake?.poll();
         if (wake !== undefined) {
           try {
-            write(`${JSON.stringify(wakeNotification(wakeText(wake), wake.seq))}\n`);
+            write(`${JSON.stringify(wakeNotification(wakeText(wake.role), wake.seq))}\n`);
           } catch {
             finish(1);
           }

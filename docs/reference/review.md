@@ -296,8 +296,10 @@ selected workspace state directory. A game role's file is `<game>/<role>.json` u
 { "schema": 1, "seq": 3, "role": "game-coordinator", "count": 2 }
 ```
 
-`seq` increases by one per write; `count` is the number of new messages. `writeWakeFile` replaces
-the file atomically under a per-role lock and refuses a torn file, whose seq is unknown.
+`seq` increases by one per write. The compatible file format keeps the unread
+`count`, while the channel notification gives the inbox command without a count.
+`writeWakeFile` replaces the file atomically under a per-role lock and refuses a
+torn file, whose seq is unknown.
 `msg send` writes it for a Claude recipient, at most once per outstanding wake, and the
 scheduled review writes it once per review while originals stay unread
 ([store wakes](store.md#wakes)). Because the file is keyed by role, a rebind changes nothing for
@@ -329,7 +331,8 @@ several, or a fork or resume lineage leaves it unresolved; it never guesses. Whi
 checks the binding on every poll and scans the lineage at most once a minute. Once resolved, the
 role stays fixed when `session start` later rebinds it, so the running channel keeps announcing
 the role's wakes. Each seq increase emits one channel notification with the fixed text
-`N new messages for ROLE: run coordination-kit inbox` and `meta` `{"kind":"wake","seq":"N"}`.
+`Coordination Kit notice for ROLE: run coordination-kit inbox` and
+`meta` `{"kind":"wake","seq":"N"}`.
 Increases between two polls coalesce into one notification, a seq is never announced twice and a
 lower seq is never announced. A wake present when the channel starts is announced once, because it
 may have been written while no channel was watching, and an absent file counts as seq 0. A

@@ -31,8 +31,8 @@ describe("wake files", () => {
       schema: 1,
       seq: 2,
     });
-    expect(wakeText({ count: 3, role: "game-coordinator", seq: 2 })).toBe(
-      "3 new messages for game-coordinator: run coordination-kit inbox",
+    expect(wakeText(ROLE)).toBe(
+      "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
     );
   });
 

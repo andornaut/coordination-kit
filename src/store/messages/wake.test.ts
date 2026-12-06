@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { codexQueueTransport, queueTextSha256 } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -14,12 +15,21 @@ import { openQuestion } from "../decisions/questions.ts";
 import { ART, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
-import { rearmWake, type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
+import {
+  claimedCodexWakeText,
+  rearmWake,
+  type WakePorts,
+  wakeRecipient,
+  wakeState,
+} from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
 const TECH_ROLE = "archies-dog-walks/tech";
 const ART_ROLE = "archies-dog-walks/art";
+const NEUTRAL_ART_NOTICE =
+  "Coordination Kit notice for archies-dog-walks/art: run coordination-kit inbox";
+const LEGACY_ART_NOTICE = "1 new messages for archies-dog-walks/art: run coordination-kit inbox";
 const SECRET_BODY = "Private body that must never reach a native transport.\n";
 
 /** The wake file's parsed contents. */
@@ -140,6 +150,8 @@ describe("Codex wakes", () => {
     const { layout, send, store } = setup({ connect: () => Promise.resolve(codex.client) });
     const accepted = await send(ART_ROLE);
     expect(accepted).toMatchObject({ status: "accepted" });
+    const claim = store.event(`wake.claimed:${accepted.wake}`);
+    expect(claim?.payload).toMatchObject({ count: 1, messages: [uuid(1)], textFormat: "neutral" });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
     expect(codexWakeProof(completion)).toEqual({
@@ -147,9 +159,7 @@ describe("Codex wakes", () => {
       receiptSha256: createHash("sha256").update(readFileSync(receiptPath)).digest("hex"),
       recipient: ART,
       status: "accepted",
-      textSha256: createHash("sha256")
-        .update("1 new messages for archies-dog-walks/art: run coordination-kit inbox")
-        .digest("hex"),
+      textSha256: queueTextSha256(NEUTRAL_ART_NOTICE),
     });
     expect(JSON.stringify(completion)).not.toContain(SECRET_BODY.trim());
     expect(codexWakeProof({ ...completion!, key: `wake.completed:${uuid(99)}` })).toBeUndefined();
@@ -160,7 +170,7 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
       {
-        text: "1 new messages for archies-dog-walks/art: run coordination-kit inbox",
+        text: NEUTRAL_ART_NOTICE,
         text_elements: [],
         type: "text",
       },
@@ -168,6 +178,62 @@ describe("Codex wakes", () => {
     expect(JSON.stringify(codex.calls)).not.toContain("Private body");
     expect(codex.calls.map(({ method }) => method)).not.toContain("thread/items/list");
     expect(wakeState(store, ART_ROLE).outstanding).not.toBeNull();
+  });
+
+  it("replays an old counted claim with its exact durable Codex proof", async () => {
+    const { layout, store } = setup();
+    const id = uuid(50);
+    const actor = { nativeId: null, role: null };
+    store.append({
+      actor,
+      key: `wake.claimed:${id}`,
+      kind: "wake.claimed",
+      payload: { conversation: ART, count: 1, harness: "codex", role: ART_ROLE, wake: id },
+    });
+    const receiptSha256 = "a".repeat(64);
+    store.append({
+      actor,
+      key: `wake.completed:${id}`,
+      kind: "wake.completed",
+      payload: {
+        codexReceipt: {
+          queueId: "legacy-queue",
+          receiptSha256,
+          recipient: ART,
+          status: "accepted",
+          textSha256: queueTextSha256(LEGACY_ART_NOTICE),
+        },
+        outcome: "accepted",
+        role: ART_ROLE,
+        wake: id,
+      },
+    });
+    store.close();
+    const restored = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      const text = claimedCodexWakeText(restored.event(`wake.claimed:${id}`));
+      expect(text).toBe(LEGACY_ART_NOTICE);
+      const codex = fakeCodex(ART);
+      const transport = codexQueueTransport({
+        connect: () => Promise.resolve(codex.client),
+        readTerminalProof: (requestId) =>
+          codexWakeProof(restored.event(`wake.completed:${requestId}`)),
+      });
+      const path = join(storeRoot(layout), "wake", "codex", `${id}.json`);
+      const request = { recipient: ART, requestId: id };
+      expect(await transport.send(path, { ...request, text })).toMatchObject({
+        queueId: "legacy-queue",
+        receiptSha256,
+        status: "accepted",
+      });
+      expect(await transport.send(path, { ...request, text: NEUTRAL_ART_NOTICE })).toMatchObject({
+        status: "ambiguous",
+      });
+      expect(codex.calls).toEqual([]);
+      expect(existsSync(path)).toBe(false);
+    } finally {
+      restored.close();
+    }
   });
 
   it.each([
@@ -209,33 +275,36 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it("recognizes a queued wake that arrives after the first clear queue read", async () => {
-    const codex = fakeCodex(ART);
-    const entry = {
-      clientUserMessageId: "earlier",
-      id: "queue-earlier",
-      input: [
-        {
-          text: "1 new messages for archies-dog-walks/art: run coordination-kit inbox",
-          type: "text",
-        },
-      ],
-    };
-    const call = codex.client.call.bind(codex.client);
-    let reads = 0;
-    codex.client.call = (method, params) =>
-      method === "thread/queue/list"
-        ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
-        : call(method, params);
-    const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
-    expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });
-    expect(messageWake(store, uuid(1), ART_ROLE, "sent")).toMatchObject({
-      nextAction: "collect-at-safe-boundary",
-      outcome: "guarded",
-      reason: "native-notice-already-queued",
-    });
-    expect(codex.adds()).toHaveLength(0);
-  });
+  it.each([LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE])(
+    "recognizes a queued wake that arrives after the first clear queue read: %s",
+    async (text) => {
+      const codex = fakeCodex(ART);
+      const entry = {
+        clientUserMessageId: "earlier",
+        id: "queue-earlier",
+        input: [
+          {
+            text,
+            type: "text",
+          },
+        ],
+      };
+      const call = codex.client.call.bind(codex.client);
+      let reads = 0;
+      codex.client.call = (method, params) =>
+        method === "thread/queue/list"
+          ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
+          : call(method, params);
+      const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
+      expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });
+      expect(messageWake(store, uuid(1), ART_ROLE, "sent")).toMatchObject({
+        nextAction: "collect-at-safe-boundary",
+        outcome: "guarded",
+        reason: "native-notice-already-queued",
+      });
+      expect(codex.adds()).toHaveLength(0);
+    },
+  );
 
   it("logs a native refusal as failed and keeps it outstanding until the review rearms it", async () => {
     const codex = fakeCodex(ART, () => {

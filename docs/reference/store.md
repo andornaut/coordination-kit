@@ -940,9 +940,10 @@ checks for that app ID. A workspace-only check requires a workspace grant.
 
 ## Wakes
 
-A wake carries no payload. Its only text is `N new messages for ROLE: run coordination-kit inbox`,
-where `N` counts the recipient's `sent` messages. One adapter per harness delivers it to the
-role's current binding:
+A wake carries no payload. Its text is
+`Coordination Kit notice for ROLE: run coordination-kit inbox`. The store keeps
+the unread count and exact IDs as internal evidence. One adapter per harness
+delivers the notice to the role's current binding:
 
 - Claude: the store writes the role's [wake file](review.md#wake-files) through `writeWakeFile`,
   which advances `seq` by one. The file is keyed by role, so the channel serving the role
@@ -953,6 +954,8 @@ role's current binding:
 
 Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
 can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
+Codex claims record the notice format. Older claims keep their original counted text for
+exact receipt verification, and Codex recognises either form in the native queue.
 
 To preview retirement of one inactive, checkpointed receipt, use
 `store history-prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,

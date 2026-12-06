@@ -28,6 +28,7 @@ import {
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -41,6 +42,8 @@ import {
 } from "../projections/messageWake.ts";
 import {
   type Actor,
+  ROLE,
+  type StoredEvent,
   StoreError,
   type WakeBlocker,
   type WakeGuard,
@@ -264,7 +267,42 @@ function wakeConnection(context: WakeContext): Promise<RpcClient> {
   );
 }
 
-const QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
+const NEUTRAL_NOTICE_FORMAT = "neutral";
+const LEGACY_QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
+
+/** A claim pins the text used to bind native queue entries and definitive receipts. */
+export function claimedCodexWakeText(event: StoredEvent | undefined): string {
+  if (
+    event?.kind !== "wake.claimed" ||
+    event.actor.role !== null ||
+    event.actor.nativeId !== null ||
+    event.actor.worker !== undefined
+  ) {
+    throw new StoreError("wake-claim-unavailable");
+  }
+  const { count, harness, role, textFormat, wake } = event.payload;
+  if (
+    harness !== "codex" ||
+    !isCanonicalUuid(wake) ||
+    event.key !== `wake.claimed:${wake}` ||
+    typeof role !== "string" ||
+    !ROLE.test(role)
+  ) {
+    throw new StoreError("wake-claim-unavailable");
+  }
+  if (textFormat === NEUTRAL_NOTICE_FORMAT) {
+    return wakeText(role);
+  }
+  if (
+    textFormat === undefined &&
+    typeof count === "number" &&
+    Number.isSafeInteger(count) &&
+    count > 0
+  ) {
+    return `${count} new messages for ${role}: run coordination-kit inbox`;
+  }
+  throw new StoreError("wake-claim-unavailable");
+}
 
 function queuedWake(entry: QueueEntry, role: string): boolean {
   return entry.input.some(
@@ -272,7 +310,7 @@ function queuedWake(entry: QueueEntry, role: string): boolean {
       isRecord(item) &&
       item.type === "text" &&
       typeof item.text === "string" &&
-      QUEUED_WAKE.exec(item.text)?.[1] === role,
+      (item.text === wakeText(role) || LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
   );
 }
 
@@ -348,7 +386,11 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
       return proof;
     },
   });
-  const text = wakeText({ count: wake.count, role, seq: 1 });
+  const claim = context.store.event(`wake.claimed:${wake.id}`);
+  if (claim?.payload.conversation !== recipient || claim.payload.role !== role) {
+    throw new StoreError("wake-claim-unavailable");
+  }
+  const text = claimedCodexWakeText(claim);
   const receipt = await transport.send(
     join(storeRoot(layout), "wake", "codex", `${wake.id}.json`),
     {
@@ -450,6 +492,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
+        ...(target.harness === "codex" ? { textFormat: NEUTRAL_NOTICE_FORMAT } : {}),
         wake,
       },
     });

@@ -178,7 +178,7 @@ suite("store messages", () => {
       expect(adds.map((call) => call.params.input)).toEqual([
         [
           {
-            text: `1 new messages for ${ws.game}/art: run coordination-kit inbox`,
+            text: `Coordination Kit notice for ${ws.game}/art: run coordination-kit inbox`,
             text_elements: [],
             type: "text",
           },

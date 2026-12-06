@@ -59,7 +59,7 @@ function readWakeFile(path: string): Wake | "absent" | "invalid" {
 }
 
 /**
- * Announce `count` new messages for `role`: replace its wake file atomically with the next `seq`,
+ * Record a wake for `role`: replace its wake file atomically with the next `seq`,
  * under a per-role lock. Returns the new seq. A torn or malformed file is refused, because its
  * seq is unknown.
  */
@@ -92,8 +92,8 @@ export function writeWakeFile(
 }
 
 /** The fixed notification text of a wake. */
-export function wakeText(wake: Wake): string {
-  return `${wake.count} new messages for ${wake.role}: run coordination-kit inbox`;
+export function wakeText(role: string): string {
+  return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
 }
 
 /**

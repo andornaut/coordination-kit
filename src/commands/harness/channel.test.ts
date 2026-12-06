@@ -130,11 +130,11 @@ describe("claude channel options", () => {
     }
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
-        content: "2 new messages for game-coordinator: run coordination-kit inbox",
+        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
         meta: { kind: "wake", seq: "1" },
       },
       {
-        content: "4 new messages for game-coordinator: run coordination-kit inbox",
+        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
         meta: { kind: "wake", seq: "3" },
       },
     ]);

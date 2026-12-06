@@ -54,15 +54,15 @@ suite("claude channel server", () => {
     await channel.waitFor(() => channel.channel().length === 3);
     expect(channel.channel().map((message) => message.params)).toEqual([
       {
-        content: "2 new messages for game-coordinator: run coordination-kit inbox",
+        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
         meta: { kind: "wake", seq: "1" },
       },
       {
-        content: "3 new messages for game-coordinator: run coordination-kit inbox",
+        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
         meta: { kind: "wake", seq: "2" },
       },
       {
-        content: "1 new messages for game-coordinator: run coordination-kit inbox",
+        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
         meta: { kind: "wake", seq: "3" },
       },
     ]);
