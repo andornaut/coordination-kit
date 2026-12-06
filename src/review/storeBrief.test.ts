@@ -61,9 +61,9 @@ const SLOT = Date.parse("2026-11-18T15:30:00Z") / 1000;
 const NEXT = SLOT + 3600;
 const LATER = NEXT + 3600;
 const SENDER = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
-const REFERENCE_CONTEXT = {
+const FULL_RECEIPT_CONTEXT = {
   ...TEST_CONTEXT,
-  env: { COORDINATION_KIT_REVIEW_RESULT_REFERENCES: "1" },
+  env: { COORDINATION_KIT_REVIEW_RESULT_REFERENCES: "0" },
 };
 const ACTOR = { nativeId: null, role: "game-coordinator" };
 
@@ -231,10 +231,10 @@ describe("stored review brief", () => {
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
     expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
-      ...result,
-      schema: 1,
+      briefHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+      schema: 2,
     });
-    expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT)).toEqual(result);
+    expect(await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, SLOT)).toEqual(result);
     expect(wake()).toBe(2);
     // Without the per-slot receipt the store still answers: no second message.
     rmSync(deliverRecord(game, SLOT));
@@ -242,12 +242,17 @@ describe("stored review brief", () => {
     expect(existsSync(deliverRecord(game, SLOT))).toBe(true);
     expect(briefs(layout)).toHaveLength(1);
     expect(wake()).toBe(2);
+    const nextResult = await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, NEXT);
+    expect(JSON.parse(readFileSync(deliverRecord(game, NEXT), "utf8"))).toMatchObject({
+      ...nextResult,
+      schema: 1,
+    });
   });
 
   it("fails closed when a recorded reference names different journal bytes", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
-    const result = await deliverReview(REFERENCE_CONTEXT, layout, game, SLOT);
+    const result = await deliverReview(TEST_CONTEXT, layout, game, SLOT);
     const path = deliverRecord(game, SLOT);
     const reference = JSON.parse(readFileSync(path, "utf8"));
     const selected = Store.readLayout(TEST_CONTEXT, layout)!;
@@ -267,7 +272,7 @@ describe("stored review brief", () => {
     const wake = wakeFilePath(layout, "game-coordinator");
     const wakeBefore = wakeSeq(wake);
     writeFileSync(path, JSON.stringify({ ...reference, briefHash: "0".repeat(64) }));
-    await expect(deliverReview(REFERENCE_CONTEXT, layout, game, SLOT)).rejects.toThrow(
+    await expect(deliverReview(TEST_CONTEXT, layout, game, SLOT)).rejects.toThrow(
       "recorded review result reference could not be verified",
     );
     expect(wakeSeq(wake)).toBe(wakeBefore);
@@ -287,7 +292,7 @@ describe("stored review brief", () => {
         { body: "Art review task.", id: uuid(901), to: ART_ROLE },
       );
 
-      const options = { ...REFERENCE_CONTEXT, wakePorts: ports };
+      const options = { ...TEST_CONTEXT, wakePorts: ports };
       const append = Store.prototype.append;
       const interrupted = vi.spyOn(Store.prototype, "append").mockImplementation(function (
         this: Store,
@@ -817,13 +822,13 @@ describe("stored review brief", () => {
   it("skips a game that does not host the route without storing anything", async () => {
     const { layout } = await storeModeFixture();
     const other = gameLayout(layout, "chibis-way-home");
-    const result = await deliverReview(REFERENCE_CONTEXT, layout, other, SLOT);
+    const result = await deliverReview(TEST_CONTEXT, layout, other, SLOT);
     expect(result).toMatchObject({ reason: "nothing-due", status: "skipped" });
     expect(JSON.parse(readFileSync(deliverRecord(other, SLOT), "utf8"))).toMatchObject({
       ...result,
       schema: 1,
     });
-    expect(await deliverReview(REFERENCE_CONTEXT, layout, other, SLOT)).toEqual(result);
+    expect(await deliverReview(TEST_CONTEXT, layout, other, SLOT)).toEqual(result);
     expect(briefs(layout)).toEqual([]);
   });
 });

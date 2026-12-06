@@ -126,4 +126,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0117 | Track scratch ownership in the work lifecycle                  | [ck-0117.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0117.md) |
 | ck-0118 | Retain package inspection evidence by reference                | [ck-0118.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0118.md) |
 | ck-0119 | Pilot journal references for scheduled review results          | [ck-0119.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0119.md) |
-| ck-0120 | Use journal-backed review receipts by default                 | [ck-0120.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0120.md) |
+| ck-0120 | Use journal-backed review receipts by default                  | [ck-0120.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0120.md) |

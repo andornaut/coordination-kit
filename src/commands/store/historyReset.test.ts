@@ -168,13 +168,7 @@ async function fixture({ copyRestore = true } = {}) {
     })}\n`,
   );
   expect(await ingestEvents(context, game)).toMatchObject({ delivered: 1, ingested: 1 });
-  const review = (slot: number) =>
-    deliverReview(
-      { ...context, env: { COORDINATION_KIT_REVIEW_RESULT_REFERENCES: "1" } },
-      layout,
-      game,
-      slot,
-    );
+  const review = (slot: number) => deliverReview(context, layout, game, slot);
   await review(START);
   await review(START + 3600);
   use((store) => {

@@ -93,19 +93,18 @@ The call holds that directory's `deliver.lock`. A repeated call for the same app
 returns the recorded `status`, `reason` and `detail` with the current `cli` identity. Contention on another call's `deliver.lock` is `deferred`
 with `recipient-busy` and is not recorded. An unreadable record is an internal failure.
 
-For a pilot runner, set `COORDINATION_KIT_REVIEW_RESULT_REFERENCES=1` in its existing
-environment after upgrading its Coordination Kit reader. A successful review writes a schema 2
-receipt with the exact journal brief hash after wake processing finishes. The receipt proves that
+A successful review writes a schema 2 receipt with the exact journal brief hash after wake
+processing finishes. The receipt proves that
 the call finished processing its wake plan. Message handling is tracked by the inbox. A retry
 verifies the hash against the selected journal and returns the original result without another
 wake. An absent or mismatched brief behind a recorded reference is an internal failure.
 
-Full schema 1 receipts remain the default and cover results without a verified brief. The flag
-affects new writes only. Clearing it stops new references, and the current reader still resolves
-existing references. Keep a compatible reader for all pilot receipts. Before rolling back to a
-reader that only knows schema 1, restore the affected receipts as full results from the verified
-journal briefs at a drained boundary with no prepared history reset. History reset binds the
-existing receipt bytes.
+Results without a verified brief use full schema 1 receipts. To revert new writes to that
+format, set `COORDINATION_KIT_REVIEW_RESULT_REFERENCES=0` in the existing runner environment.
+This setting keeps existing references readable. Keep a compatible reader for all reference
+receipts. Before rolling back to a reader that only knows schema 1, restore the affected receipts
+as full results from the verified journal briefs at a drained boundary with no prepared history
+reset. History reset binds the existing receipt bytes.
 
 A write refused with `compaction-reserved` leaves the refusal out of the recorded review
 results. The CLI can retry that exact slot after the reservation ends. Compatible Delivery Kit

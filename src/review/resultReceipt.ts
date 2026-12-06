@@ -115,7 +115,7 @@ export function writeReviewResult(
   const path = recordPath(game, slot);
   const identity = { game: game.id, kind: "review-deliver", slot };
   if (
-    context.env.COORDINATION_KIT_REVIEW_RESULT_REFERENCES === "1" &&
+    context.env.COORDINATION_KIT_REVIEW_RESULT_REFERENCES !== "0" &&
     result.status === "delivered"
   ) {
     const brief = verifiedBrief(context, layout, game.id, slot);
