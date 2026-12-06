@@ -38,4 +38,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0082 | Organize documentation into guides and reference                 | [ck-0082.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0082.md) |
 | ck-0099 | Audit the Coordination Kit 10.5 documentation                    | [ck-0099.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0099.md) |
 | ck-0101 | Reduce routinely executed tests                                  | [ck-0101.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0101.md) |
-| ck-0124 | Qualify markdownlint-cli2 0.24.2                                  | [ck-0124.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0124.md) |
+| ck-0124 | Qualify markdownlint-cli2 0.24.2                                 | [ck-0124.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0124.md) |
