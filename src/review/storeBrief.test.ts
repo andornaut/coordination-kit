@@ -61,6 +61,10 @@ const SLOT = Date.parse("2026-11-18T15:30:00Z") / 1000;
 const NEXT = SLOT + 3600;
 const LATER = NEXT + 3600;
 const SENDER = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
+const REFERENCE_CONTEXT = {
+  ...TEST_CONTEXT,
+  env: { COORDINATION_KIT_REVIEW_RESULT_REFERENCES: "1" },
+};
 const ACTOR = { nativeId: null, role: "game-coordinator" };
 
 /** The seq of the wake file at `path`, or "absent". */
@@ -226,6 +230,10 @@ describe("stored review brief", () => {
     expect(briefs(layout)[0]!.body).toContain("Open messages: 2 (sent 2, delivered 0, retained 0)");
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
+    expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
+      ...result,
+      schema: 1,
+    });
     expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT)).toEqual(result);
     expect(wake()).toBe(2);
     // Without the per-slot receipt the store still answers: no second message.
@@ -234,6 +242,35 @@ describe("stored review brief", () => {
     expect(existsSync(deliverRecord(game, SLOT))).toBe(true);
     expect(briefs(layout)).toHaveLength(1);
     expect(wake()).toBe(2);
+  });
+
+  it("fails closed when a recorded reference names different journal bytes", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const result = await deliverReview(REFERENCE_CONTEXT, layout, game, SLOT);
+    const path = deliverRecord(game, SLOT);
+    const reference = JSON.parse(readFileSync(path, "utf8"));
+    const selected = Store.readLayout(TEST_CONTEXT, layout)!;
+    try {
+      expect(reference).toEqual({
+        briefHash: selected.event(`review.brief:${GAME}:${SLOT}`)?.hash,
+        game: GAME,
+        kind: "review-deliver",
+        schema: 2,
+        slot: SLOT,
+      });
+    } finally {
+      selected.close();
+    }
+
+    expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toEqual(result);
+    const wake = wakeFilePath(layout, "game-coordinator");
+    const wakeBefore = wakeSeq(wake);
+    writeFileSync(path, JSON.stringify({ ...reference, briefHash: "0".repeat(64) }));
+    await expect(deliverReview(REFERENCE_CONTEXT, layout, game, SLOT)).rejects.toThrow(
+      "recorded review result reference could not be verified",
+    );
+    expect(wakeSeq(wake)).toBe(wakeBefore);
   });
 
   it.each([false, true])(
@@ -250,7 +287,7 @@ describe("stored review brief", () => {
         { body: "Art review task.", id: uuid(901), to: ART_ROLE },
       );
 
-      const options = { ...TEST_CONTEXT, env: {}, wakePorts: ports };
+      const options = { ...REFERENCE_CONTEXT, wakePorts: ports };
       const append = Store.prototype.append;
       const interrupted = vi.spyOn(Store.prototype, "append").mockImplementation(function (
         this: Store,
@@ -304,6 +341,10 @@ describe("stored review brief", () => {
       expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
       expect(wakes()).toEqual([1, 2, 2]);
       expect(briefs(layout)).toHaveLength(1);
+      expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
+        briefHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+        schema: 2,
+      });
       expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
       expect(wakes()).toEqual([1, 2, 2]);
     },
@@ -776,10 +817,13 @@ describe("stored review brief", () => {
   it("skips a game that does not host the route without storing anything", async () => {
     const { layout } = await storeModeFixture();
     const other = gameLayout(layout, "chibis-way-home");
-    expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, other, SLOT)).toMatchObject({
-      reason: "nothing-due",
-      status: "skipped",
+    const result = await deliverReview(REFERENCE_CONTEXT, layout, other, SLOT);
+    expect(result).toMatchObject({ reason: "nothing-due", status: "skipped" });
+    expect(JSON.parse(readFileSync(deliverRecord(other, SLOT), "utf8"))).toMatchObject({
+      ...result,
+      schema: 1,
     });
+    expect(await deliverReview(REFERENCE_CONTEXT, layout, other, SLOT)).toEqual(result);
     expect(briefs(layout)).toEqual([]);
   });
 });

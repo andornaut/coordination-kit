@@ -34,6 +34,7 @@ import {
 } from "../store/types.ts";
 import { readReadyHandoffs, type ReadyHandoff } from "./ready.ts";
 import { type RecordedDecisions, recordedDecisions } from "./recordedDecisions.ts";
+import { reviewBriefKey } from "./resultReceipt.ts";
 import {
   type NativeCollect,
   type NativeSurvey,
@@ -1014,7 +1015,7 @@ export async function storeReview(
       };
       store.append({
         actor: DELIVERY_KIT_ACTOR,
-        key: `review.brief:${game.id}:${slot}`,
+        key: reviewBriefKey(game.id, slot),
         kind: "review.brief",
         payload: record as unknown as JsonObject,
       });

@@ -4,20 +4,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import {
-  type CliIdentity,
-  cliMember,
-  REASON_TOKENS,
-  type ReasonToken,
-  type ReviewResult,
-  type SeamStatus,
-} from "../core/cli/outcome.ts";
+import { type CliIdentity, cliMember, type ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
-import { isRecord } from "../core/encoding/pyjson.ts";
-import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import type { StoreContext } from "../store/db.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
+import { readReviewResult, reviewResultsDir, writeReviewResult } from "./resultReceipt.ts";
 import { storeReview } from "./storeBrief.ts";
 import type { NativeCollect } from "./storeNative.ts";
 
@@ -26,54 +18,6 @@ export interface ReviewOptions extends StoreContext {
   readonly wakePorts?: WakePorts;
   /** Test hook: replaces the native connection and collectors. */
   readonly collect?: NativeCollect;
-}
-
-const STATUSES: ReadonlySet<string> = new Set(["delivered", "deferred", "skipped"]);
-
-/** `<bus>/unblock/review-deliver/`: one recorded result per slot and the per-game call lock. */
-function reviewResultsDir(game: GameLayout): string {
-  return join(game.busDir, "unblock", "review-deliver");
-}
-
-function recordPath(game: GameLayout, slot: number): string {
-  return join(reviewResultsDir(game), `${slot}.json`);
-}
-
-function recorded(game: GameLayout, slot: number): ReviewResult | undefined {
-  const value = readJsonIfExists(recordPath(game, slot));
-  if (value === undefined) {
-    return undefined;
-  }
-  if (
-    !isRecord(value) ||
-    value.schema !== 1 ||
-    value.kind !== "review-deliver" ||
-    value.game !== game.id ||
-    value.slot !== slot ||
-    typeof value.status !== "string" ||
-    !STATUSES.has(value.status) ||
-    !(value.reason === null || (REASON_TOKENS as readonly unknown[]).includes(value.reason)) ||
-    typeof value.detail !== "string"
-  ) {
-    throw new Error(`recorded review result is invalid: ${recordPath(game, slot)}`);
-  }
-  return {
-    detail: value.detail,
-    reason: value.reason as ReasonToken | null,
-    status: value.status as SeamStatus,
-  };
-}
-
-function record(game: GameLayout, slot: number, result: ReviewResult): void {
-  writeJsonDurable(recordPath(game, slot), {
-    detail: result.detail,
-    game: game.id,
-    kind: "review-deliver",
-    reason: result.reason,
-    schema: 1,
-    slot,
-    status: result.status,
-  });
 }
 
 const CALL_BUSY: ReviewResult = {
@@ -105,7 +49,7 @@ export async function deliverReview(
     throw error;
   }
   try {
-    const previous = recorded(game, slot);
+    const previous = readReviewResult(options, layout, game, slot);
     if (previous !== undefined) {
       return previous;
     }
@@ -123,7 +67,7 @@ export async function deliverReview(
       game,
       slot,
     );
-    record(game, slot, stored);
+    writeReviewResult(options, layout, game, slot, stored);
     return stored;
   } finally {
     lock.release();

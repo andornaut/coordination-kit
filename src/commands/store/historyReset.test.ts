@@ -168,7 +168,13 @@ async function fixture({ copyRestore = true } = {}) {
     })}\n`,
   );
   expect(await ingestEvents(context, game)).toMatchObject({ delivered: 1, ingested: 1 });
-  const review = (slot: number) => deliverReview(context, layout, game, slot);
+  const review = (slot: number) =>
+    deliverReview(
+      { ...context, env: { COORDINATION_KIT_REVIEW_RESULT_REFERENCES: "1" } },
+      layout,
+      game,
+      slot,
+    );
   await review(START);
   await review(START + 3600);
   use((store) => {
@@ -274,6 +280,10 @@ it("resumes a selected reset and verifies live state after physical retirement",
     expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
     const cursorBefore = readFileSync(test.cursor);
     const logBefore = readFileSync(test.log);
+    const reviewPath = join(test.game.busDir, "unblock", "review-deliver", `${START}.json`);
+    const reviewBefore = readFileSync(reviewPath);
+    expect(JSON.parse(reviewBefore.toString("utf8"))).toMatchObject({ schema: 2 });
+    const previousReview = await test.review(START);
     const plan = await test.plan();
     expect(plan.proof).toMatchObject({ head: original.head(), stateEquivalent: true });
     expect(plan.retirement.files.some(({ path }) => path.includes("journal/batches/"))).toBe(true);
@@ -340,6 +350,8 @@ it("resumes a selected reset and verifies live state after physical retirement",
     }
     expect(readFileSync(test.cursor)).toEqual(cursorBefore);
     expect(readFileSync(test.log)).toEqual(logBefore);
+    expect(await test.review(START)).toEqual(previousReview);
+    expect(readFileSync(reviewPath)).toEqual(reviewBefore);
 
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
