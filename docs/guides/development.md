@@ -54,8 +54,10 @@ URLs for work history under `docs/work/`.
 
 Package inspection always reports `immutableCommitClaim: false`. Snapshot metadata retains
 `CHECK_REVISION`, `CHECK_SOURCE_SHA256` and `CHECK_SOURCE_DIRTY` when supplied; native inspection
-without that metadata invents no commit or source hash. Inspection writes its archive and
-`CHECK_CONTEXT.json` to a fresh temporary directory and prints that location.
+without that metadata invents no commit or source hash. Inspection prints one JSON receipt
+with the archive digest and check results, and removes the temporary archive and fixtures on
+exit. Cite the exact CI run and its digest for inspection evidence. Use the published archive and
+its checksums when a consumer needs the verified release bytes.
 
 The thin wrappers `scripts/check.sh`, `scripts/pack.sh` and `tests/contract/run.sh` invoke
 native Node helpers. The separately invoked

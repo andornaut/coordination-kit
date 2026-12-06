@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   mkdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -52,16 +53,31 @@ export function inspectPackage(
   root: string,
 ): void {
   const context = inspectionContext(env);
-  const proof = mkdtempSync(join(tmpdir(), "coordination-kit-package-check-"));
+  const scratch = mkdtempSync(join(tmpdir(), "coordination-kit-package-check-"));
+  let result: ReturnType<typeof checkPackage>;
+  try {
+    result = checkPackage(env, root, context, scratch);
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+  console.log(JSON.stringify(result));
+}
+
+function checkPackage(
+  env: Readonly<Record<string, string | undefined>>,
+  root: string,
+  context: ReturnType<typeof inspectionContext>,
+  scratch: string,
+) {
   const packed = spawnSync(
     "npm",
-    ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", proof],
+    ["pack", "--offline", "--ignore-scripts", "--json", "--pack-destination", scratch],
     { cwd: root, encoding: "utf8" },
   );
   if (packed.status !== 0) throw new Error("package inspection failed: " + packed.stderr);
   const [metadata] = JSON.parse(packed.stdout) as [{ filename: string }];
-  const archive = join(proof, metadata.filename),
-    extracted = join(proof, "unpacked");
+  const archive = join(scratch, metadata.filename),
+    extracted = join(scratch, "unpacked");
   mkdirSync(extracted);
   run(root, "tar", ["-xzf", archive, "-C", extracted]);
   const pkg = join(extracted, "package");
@@ -79,7 +95,7 @@ export function inspectPackage(
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  const skillsProject = join(proof, "skills-project");
+  const skillsProject = join(scratch, "skills-project");
   mkdirSync(skillsProject);
   run(skillsProject, "git", ["init", "--quiet", "--initial-branch=main"]);
   for (const [skill, harness, base, name] of [
@@ -161,7 +177,7 @@ export function inspectPackage(
       "if (![deliverReview, readRoleRoute, routeRecipient, storeReview, Store, storeRetire, closeRequest, readRequests]" +
       ".every(value => typeof value === 'function')) process.exit(1);",
   ]);
-  const consumer = join(proof, "consumer");
+  const consumer = join(scratch, "consumer");
   const scope = join(consumer, "node_modules", "@andornaut");
   mkdirSync(scope, { recursive: true });
   symlinkSync(pkg, join(scope, "coordination-kit"), "dir");
@@ -212,7 +228,7 @@ export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict
     join(root, "node_modules/@types"),
     source,
   ]);
-  const result = {
+  return {
     version: 1,
     ...context,
     packageVersion: manifest.version,
@@ -227,8 +243,6 @@ export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict
     },
     SOURCE_DATE_EPOCH: env.SOURCE_DATE_EPOCH ?? null,
   };
-  writeFileSync(join(proof, "CHECK_CONTEXT.json"), JSON.stringify(result, null, 2) + "\n");
-  console.log(JSON.stringify({ ...result, inspectionDirectory: proof }));
 }
 
 if (isMain(import.meta.url)) {
