@@ -42,3 +42,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0125 | Qualify Node 24.23.0 for source checks                           | [ck-0125.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0125.md) |
 | ck-0126 | Update setup-node to v7.2.0                                      | [ck-0126.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0126.md) |
 | ck-0128 | Patch minimatch in source checks                                 | [ck-0128.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0128.md) |
+| ck-0129 | Patch all minimatch resolutions in source checks                 | [ck-0129.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0129.md) |
