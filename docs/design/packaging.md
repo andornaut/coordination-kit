@@ -39,3 +39,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0099 | Audit the Coordination Kit 10.5 documentation                    | [ck-0099.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0099.md) |
 | ck-0101 | Reduce routinely executed tests                                  | [ck-0101.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0101.md) |
 | ck-0124 | Qualify markdownlint-cli2 0.24.2                                 | [ck-0124.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0124.md) |
+| ck-0125 | Qualify Node 24.23.0 for source checks                            | [ck-0125.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0125.md) |
