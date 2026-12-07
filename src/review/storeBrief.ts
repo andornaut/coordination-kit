@@ -326,6 +326,21 @@ function nativeExceptions(
   };
 }
 
+/** Queue records are native observations. They do not count as unread durable originals. */
+function nativeQueueCounts(queues: NativeSurvey["queues"]) {
+  if (queues === undefined) {
+    return undefined;
+  }
+  const counts = { complete: 0, partial: 0, queued: 0, unavailable: 0 };
+  for (const { parent, workers } of queues) {
+    for (const item of [parent, ...Object.values(workers)]) {
+      counts[item.status] += 1;
+      counts.queued += item.count ?? 0;
+    }
+  }
+  return counts;
+}
+
 function retentionDeadline(retention: Retention): number | null {
   return retentionInstant(retention.nextBoundary.trim().replace(/^next scheduled review,\s*/i, ""));
 }
@@ -641,6 +656,7 @@ function survey(
       ? 0
       : Number(store.index.get("review_briefs", [previous.game, previous.slot])?.seq ?? 0);
   const unread = unreadMessages(store, null);
+  const queues = nativeQueueCounts(native.queues);
   const runnerEvents = store.events({ afterSeq, kinds: ["bus.event", "bus.complete"] });
   const completes = runnerEvents.filter(({ kind }) => kind === "bus.complete").length;
   return {
@@ -653,6 +669,7 @@ function survey(
         recordedAnswers: decisions.answers?.length ?? 0,
       },
       native: checked.counts,
+      ...(queues === undefined ? {} : { nativeQueues: queues }),
       open: rows.length,
       policyHolds: policyHolds.length,
       readyHandoffs: readyHandoffs.length,
@@ -772,6 +789,8 @@ export function composeBrief(
   };
   const states = counts.states as Record<string, number>;
   const wakes = counts.wakes as Record<string, number>;
+  const nativeQueues = counts.nativeQueues as
+    { complete: number; partial: number; queued: number; unavailable: number } | undefined;
   const decisions = counts.decisions as Record<string, number>;
   const byRole = counts.byRole as Record<string, Record<string, number>>;
   const partialWorkers = native.workers.partial ?? 0;
@@ -801,6 +820,13 @@ export function composeBrief(
           `Unread originals: ${String(counts.unread)}. Use inbox --peek for current recipient status.`,
         ]
       : []),
+    ...(nativeQueues === undefined
+      ? []
+      : [
+          "Native queues: " +
+            `${nativeQueues.complete} complete, ${nativeQueues.partial} partial, ` +
+            `${nativeQueues.unavailable} unavailable; ${nativeQueues.queued} queued in complete reads.`,
+        ]),
     `Wakes: ${wakes.outstanding} outstanding, ${wakes.failed} failed, ${wakes.ambiguous} ambiguous, ` +
       `${wakes.guarded} guarded${questionGuarded}`,
     `Runner since the previous brief: ${String(counts.runnerEvents)} events, ` +

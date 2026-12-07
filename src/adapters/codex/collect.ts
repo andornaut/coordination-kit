@@ -6,6 +6,7 @@ import type { Clock } from "../../core/clock.ts";
 import { isRecord, unicodeDumps } from "../../core/encoding/pyjson.ts";
 import type { Collected, CollectRequest } from "../types.ts";
 import { workerHealth } from "./collectors/childHealth.ts";
+import { collectNativeQueues } from "./collectors/nativeQueues.ts";
 import { collectQuestionState } from "./collectors/questionState.ts";
 import { NativeTimeout, type RpcClient } from "./rpc.ts";
 
@@ -160,6 +161,15 @@ export async function collectAll(
         request.workerProgress,
       )
     : {};
+  const queues =
+    request.nativeQueues === true
+      ? await collectNativeQueues(
+          client,
+          Math.min(deadline, performance.now() + CONNECTION_RESERVE_MS),
+          recipients,
+          workers,
+        )
+      : undefined;
   return {
     collection_budget: {
       calls_used: questionsBudget.callsUsed + workerBudget.callsUsed,
@@ -167,6 +177,7 @@ export async function collectAll(
       reason_code: questionsBudget.reasonCode ?? workerBudget.reasonCode,
     },
     history: {},
+    ...(queues === undefined ? {} : { native_queues: queues }),
     question_state: questions,
     worker_health: workers,
   };

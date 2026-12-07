@@ -292,6 +292,18 @@ leaves current coverage unresolved.
 (`omitted`). `previouslyListedChildIds` identifies children known only from the archive census.
 `unvisitedChildIds` lists up to 100 known candidates beyond the per-parent visit cap.
 
+`native.queues` records per-role native queue metadata separately from the
+durable `unread` originals. Codex uses the read-only `thread/queue/list` request
+for each eligible parent and its freshly verified live workers. Each target
+reports complete, partial or unavailable coverage, with an exact count only
+for complete reads. Partial reads retain the number seen on verified pages
+and the reason coverage stopped. Refusals include the request method and a
+known RPC code when available. The bounded queue phase leaves the question
+and worker collection budgets intact. Claude reports queue inventory
+unavailable because its supported session and channel reads expose no queue.
+The brief never records native queue text or changes delivery, collection
+or handling based on these reads. Earlier briefs may omit queue metadata.
+
 `native.channels` lists each active Claude role's channel `status`
 (`current`, `stale`, `missing` or `unreadable`), its `binding`, the recorded `conversation`,
 `pid`, `startedAt` and `version`, and `counts.native.channels` counts each status. The `unread`

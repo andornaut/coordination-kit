@@ -4,6 +4,10 @@ import { performance } from "node:perf_hooks";
 import { channelResolution } from "../adapters/claude/channelStatus.ts";
 import { collectAll, unavailableCollected } from "../adapters/codex/collect.ts";
 import { type WorkerProgress, workerProgress } from "../adapters/codex/collectors/childHealth.ts";
+import {
+  type ParentQueueInventory,
+  unavailableQueue,
+} from "../adapters/codex/collectors/nativeQueues.ts";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import {
   decisionDirectory,
@@ -147,6 +151,14 @@ export interface NativeSurvey {
   readonly claudeRoles: readonly string[];
   /** Each active Claude role's channel status; briefs recorded before 6.4.0 omit it. */
   readonly channels?: readonly NativeChannel[];
+  /** Queue metadata at this slot, independent of durable message delivery and handling. */
+  readonly queues?: readonly NativeRoleQueue[];
+}
+
+interface NativeRoleQueue extends ParentQueueInventory {
+  readonly conversation: string | null;
+  readonly harness: Harness;
+  readonly role: string;
 }
 
 /** The collectors' entry point; the default connects and runs `collectAll`. */
@@ -529,7 +541,7 @@ export async function surveyNative(
     const directory = recipient === null ? null : decisionDirectory(layout, role);
     const marker =
       directory === null || recipient === null ? null : inspectDecisionMarker(directory, recipient);
-    return { marker, reason, recipient, role };
+    return { conversation, harness, marker, reason, recipient, role };
   });
 
   const recipients = targets.flatMap(({ recipient }) => (recipient === null ? [] : [recipient]));
@@ -556,6 +568,7 @@ export async function surveyNative(
         recipient === null ? [] : [[recipient, marker?.record ?? null]],
       ),
     ),
+    nativeQueues: true,
     parents: recipients,
     recipients,
     slot,
@@ -568,6 +581,11 @@ export async function surveyNative(
     recipients.length === 0
       ? unavailableCollected("recipient_unavailable", request)
       : await (context.collect ?? defaultCollect(context))(request);
+  const collectorReason = collected.collection_budget.reason_code;
+  const queueUnavailable =
+    collectorReason === "control_unavailable" || collectorReason === "collector_unavailable"
+      ? collectorReason
+      : "native_queue_collector_unavailable";
   return {
     channels: roles
       .filter(({ harness, record }) => harness === "claude" && active(record))
@@ -582,6 +600,22 @@ export async function surveyNative(
         recipient === null ? undefined : collected.question_state[recipient],
       ),
     ),
+    queues: targets.map(({ conversation, harness, reason, recipient, role }) => {
+      const inventory = recipient === null ? undefined : collected.native_queues?.[recipient];
+      return {
+        conversation,
+        harness,
+        role,
+        ...(inventory ?? {
+          parent: unavailableQueue(
+            reason === "native_harness_unsupported"
+              ? "native_queue_harness_unsupported"
+              : (reason ?? queueUnavailable),
+          ),
+          workers: {},
+        }),
+      };
+    }),
     registryRevision: registry.revision,
     workers: targets.map(({ reason, recipient, role }) =>
       workerStatus(

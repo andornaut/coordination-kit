@@ -144,10 +144,24 @@ it("surveys registered recipients and parents using each exact decision record",
       [CHIBI_ART]: { state: "pending", thread_id: CHIBI_ART },
       [SHARED]: { state: "clear", thread_id: SHARED },
     },
+    nativeQueues: true,
     parents: [ART, SHARED, CHIBI_ART],
     recipients: [ART, SHARED, CHIBI_ART],
     slot: 1,
   });
+  expect(survey.queues).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        harness: "claude",
+        parent: expect.objectContaining({ reason: "recipient_held", status: "unavailable" }),
+        role: `${GAME}/gameplay`,
+      }),
+      expect.objectContaining({
+        parent: expect.objectContaining({ reason: "recipient_unbound", status: "unavailable" }),
+        role: "delivery-kit",
+      }),
+    ]),
+  );
   expect(survey.questions).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
@@ -303,5 +317,6 @@ it("reports exact recorded replies as historical proof while visibility stays un
     "thread/items/list",
     "thread/list",
     "thread/list",
+    "thread/queue/list",
   ]);
 });

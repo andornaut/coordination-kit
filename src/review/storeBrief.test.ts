@@ -213,6 +213,42 @@ it("reopens selected authority when compaction activates during the native surve
 });
 
 describe("stored review brief", () => {
+  it("keeps native queue observations separate from durable originals in the stored result", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const parent = { count: 2, observed: 2, pages: 1, reason: null, status: "complete" } as const;
+    const collect = vi.fn((request: CollectRequest) =>
+      Promise.resolve({
+        ...collectedFor(request),
+        native_queues: { [ART]: { parent, workers: {} } },
+      }),
+    );
+    const context = { ...TEST_CONTEXT, collect, env: {} };
+    await send(layout, 1);
+    const first = await deliverReview(context, layout, game, SLOT);
+    expect(await deliverReview(context, layout, game, SLOT)).toEqual(first);
+    expect(collect).toHaveBeenCalledTimes(1);
+    const record = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
+    expect(record.native.queues).toEqual(
+      expect.arrayContaining([
+        { conversation: ART, harness: "codex", parent, role: ART_ROLE, workers: {} },
+        expect.objectContaining({
+          harness: "claude",
+          parent: expect.objectContaining({
+            count: null,
+            reason: "native_queue_harness_unsupported",
+            status: "unavailable",
+          }),
+          role: TECH_ROLE,
+        }),
+      ]),
+    );
+    expect(record.unread).toEqual([expect.objectContaining({ id: uuid(1), to: TECH_ROLE })]);
+    expect(record.counts).toMatchObject({ nativeQueues: { complete: 1, queued: 2 }, unread: 1 });
+    expect(record.body).toContain("2 queued in complete reads");
+    expect(record.body).toContain("Unread originals: 1");
+  });
+
   it("stores one brief per (game, slot) and a repeated call returns the recorded result", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);

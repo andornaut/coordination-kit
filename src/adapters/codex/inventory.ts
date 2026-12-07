@@ -11,23 +11,22 @@ export interface QueueEntry {
 
 export class QueueInventoryError extends Error {
   readonly reason: "incomplete" | "pagination-unverified";
+  readonly partial: boolean;
 
-  constructor(reason: QueueInventoryError["reason"], message: string) {
+  constructor(reason: QueueInventoryError["reason"], message: string, partial = false) {
     super(message);
     this.name = "QueueInventoryError";
     this.reason = reason;
+    this.partial = partial;
   }
 }
 
 function queuePage(page: unknown, entries: Map<string, QueueEntry>): unknown {
-  if (
-    !isRecord(page) ||
-    !Array.isArray(page.data) ||
-    page.data.length > 100 ||
-    page.truncated ||
-    page.hasMore
-  ) {
+  if (!isRecord(page) || !Array.isArray(page.data) || page.data.length > 100) {
     throw new QueueInventoryError("incomplete", "queue inventory incomplete");
+  }
+  if (page.truncated || page.hasMore) {
+    throw new QueueInventoryError("incomplete", "queue inventory incomplete", true);
   }
   for (const entry of page.data as unknown[]) {
     if (
@@ -54,6 +53,7 @@ export async function queueEntries(
   client: RpcClient,
   recipient: string,
   maxPages = Infinity,
+  observedPage?: (entries: number) => void,
 ): Promise<QueueEntry[]> {
   const entries = new Map<string, QueueEntry>();
   const cursors = new Set<string>();
@@ -66,6 +66,7 @@ export async function queueEntries(
     // Pages follow their cursor in order.
     // eslint-disable-next-line no-await-in-loop
     const next = queuePage(await client.call("thread/queue/list", params), entries);
+    observedPage?.(entries.size);
     if (next === null) {
       return [...entries.values()];
     }

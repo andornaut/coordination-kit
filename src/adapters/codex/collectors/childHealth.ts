@@ -85,6 +85,7 @@ type ParentHealth = {
   counts: { discovered: number; observed: number; omitted: number; validated: number };
   diagnostics: string[];
   inventories: Record<string, Inventory>;
+  live_children?: string[];
   next_child_after?: string;
   observed_at: string;
   previously_listed?: string[];
@@ -97,6 +98,7 @@ type ParentHealth = {
 };
 
 type ParentState = {
+  activeChildren: Set<string>;
   archive: ArchiveRound;
   children: Map<string, Metadata | null>;
   health: ParentHealth;
@@ -446,6 +448,11 @@ function applyPage(stream: Stream, page: unknown): boolean {
     } else {
       state.children.set(child, metadata);
     }
+    if (!stream.archived && metadata !== null) {
+      if (metadata.status.type === "active" || metadata.status.type === "idle") {
+        state.activeChildren.add(child);
+      }
+    }
     if (stream.archived && metadata !== null) {
       const archive = state.archive.children;
       if (archive.has(child) || archive.size < MAX_ARCHIVE_CHILDREN) {
@@ -567,6 +574,7 @@ async function collectChildHealth(
   const states: ParentState[] = [...new Set(parents)].map((parent) => {
     const prior = workerProgress(progress[parent], parent);
     return {
+      activeChildren: new Set(),
       archive: archiveRound(prior, observed, now.getTime()),
       children: new Map(),
       health: {
@@ -673,6 +681,9 @@ async function collectChildHealth(
         state.archive.reusable = false;
       }
     }
+    state.health.live_children = [...state.activeChildren]
+      .filter((child) => state.children.get(child) != null)
+      .sort();
     const previouslyListed = [...state.archive.children.keys()]
       .filter((child) => !state.children.has(child))
       .sort();

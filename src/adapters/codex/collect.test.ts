@@ -4,11 +4,124 @@ import { expect, it, vi } from "vitest";
 
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { collectAll } from "./collect.ts";
-import { NativeTimeout, type RpcClient } from "./rpc.ts";
+import { NativeTimeout, type RpcClient, RpcError } from "./rpc.ts";
 
 function recipient(index: number): string {
   return `00000000-0000-4000-8000-${String(index).padStart(12, "0")}`;
 }
+
+it("reads each parent and freshly verified live worker without exposing native inputs", async () => {
+  const first = recipient(1);
+  const second = recipient(2);
+  const live = recipient(3);
+  const changed = recipient(4);
+  const archived = recipient(5);
+  const child = (id: string, parentThreadId = first) => ({
+    id,
+    parentThreadId,
+    status: { type: "active" },
+    updatedAt: 1,
+  });
+  const queued = {
+    clientUserMessageId: "native-request",
+    id: "native-entry",
+    input: [{ text: "Synthetic private native input", type: "text" }],
+  };
+  const call = vi.fn<RpcClient["call"]>((method, value) => {
+    const params = value as {
+      parentThreadId?: string;
+      threadId?: string;
+      archived?: boolean;
+      cursor?: string;
+    };
+    if (method === "thread/list" && params.parentThreadId === first) {
+      return Promise.resolve({
+        data: params.archived ? [child(archived)] : [child(live), child(changed)],
+      });
+    }
+    if (method === "thread/read") {
+      return Promise.resolve({
+        thread: params.threadId === live ? child(live) : child(changed, second),
+      });
+    }
+    if (method !== "thread/queue/list") {
+      return Promise.resolve({ data: [] });
+    }
+    if (params.threadId === first && params.cursor === undefined) {
+      return Promise.resolve({ data: [queued], nextCursor: "later" });
+    }
+    if (params.threadId === first || params.threadId === second) {
+      return Promise.reject(
+        new RpcError({ code: params.threadId === first ? -32602 : -32601 }, method),
+      );
+    }
+    return Promise.resolve({ data: [queued] });
+  });
+  const result = await collectAll(TEST_CLOCK, { call, close() {} }, performance.now() + 25_000, {
+    decisionRecords: {},
+    nativeQueues: true,
+    parents: [first, second],
+    recipients: [first, second],
+    slot: 1,
+  });
+  expect(result.native_queues).toEqual({
+    [first]: {
+      parent: {
+        count: null,
+        method: "thread/queue/list",
+        observed: 1,
+        pages: 1,
+        reason: "native_queue_refused",
+        rpcCode: -32602,
+        status: "partial",
+      },
+      workers: {
+        [live]: { count: 1, observed: 1, pages: 1, reason: null, status: "complete" },
+        [changed]: {
+          count: null,
+          observed: 0,
+          pages: 0,
+          reason: "native_queue_worker_lineage_unverified",
+          status: "unavailable",
+        },
+      },
+    },
+    [second]: {
+      parent: {
+        count: null,
+        method: "thread/queue/list",
+        observed: 0,
+        pages: 0,
+        reason: "native_queue_method_unsupported",
+        rpcCode: -32601,
+        status: "unavailable",
+      },
+      workers: {},
+    },
+  });
+  expect(
+    call.mock.calls
+      .filter(([method]) => method === "thread/queue/list")
+      .map(([, params]) => params),
+  ).toEqual([
+    { limit: 100, threadId: first },
+    { cursor: "later", limit: 100, threadId: first },
+    { limit: 100, threadId: second },
+    { limit: 100, threadId: live },
+  ]);
+  expect(
+    call.mock.calls.every(([method]) =>
+      [
+        "thread/items/list",
+        "thread/list",
+        "thread/turns/list",
+        "thread/read",
+        "thread/queue/list",
+      ].includes(method),
+    ),
+  ).toBe(true);
+  expect(JSON.stringify(result.native_queues)).not.toContain("Synthetic private native input");
+});
 
 it("reserves worker calls when question history exhausts its share", async () => {
   const deadline = performance.now() + 25_000;
