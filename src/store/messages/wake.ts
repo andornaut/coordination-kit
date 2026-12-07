@@ -163,8 +163,29 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
 
 const SYSTEM: Actor = { nativeId: null, role: null };
 
+/** Older automatic review snapshots stay readable without keeping the role wakeable on their own. */
+function actionableUnread(store: Store, role: string | null) {
+  const unread = messageRows(store, role, ["sent"]);
+  const systemIds = new Set(
+    unread.filter(({ from_role }) => from_role === "delivery-kit").map(({ id }) => id),
+  );
+  if (systemIds.size === 0) {
+    return unread;
+  }
+  const passive = new Set(
+    store.index
+      .rows("review_briefs")
+      .filter(
+        ({ message_id, seq }) =>
+          systemIds.has(message_id) && store.eventAt(Number(seq))?.payload.eventDriven !== true,
+      )
+      .map(({ message_id }) => message_id),
+  );
+  return unread.filter(({ id }) => !passive.has(id));
+}
+
 function undeliveredIds(store: Store, role: string): string[] {
-  return messageRows(store, role, ["sent"]).map(({ id }) => id as string);
+  return actionableUnread(store, role).map(({ id }) => id as string);
 }
 
 /** One recipient's wake state: pending since a send, and the outstanding wake if any. */
@@ -178,7 +199,7 @@ export function wakeState(
 
 /** Recipients with unread originals since their last pull. A review seam read. */
 export function pendingWakeRoles(store: Store): string[] {
-  const recipients = new Set(messageRows(store, null, ["sent"]).map(({ to_role }) => to_role));
+  const recipients = new Set(actionableUnread(store, null).map(({ to_role }) => to_role));
   return store.index
     .rows("wake_state")
     .filter(({ pending, role }) => pending === 1 && recipients.has(role))
@@ -196,14 +217,21 @@ export function rearmWake(
   actor: Actor,
   role: string,
   reason: string,
-  attempt?: { readonly key: string; readonly outstanding: string | null },
+  attempt?: {
+    readonly key: string;
+    readonly outstanding: string | null;
+    readonly throughSeq?: number;
+  },
 ): boolean {
   return store.transaction(() => {
     const { outstanding } = wakeState(store, role);
     if (
       attempt === undefined
         ? outstanding === null
-        : outstanding !== null && outstanding !== attempt.outstanding
+        : (outstanding !== null && outstanding !== attempt.outstanding) ||
+          !actionableUnread(store, role).some(
+            ({ sent_seq }) => Number(sent_seq) <= (attempt.throughSeq ?? Infinity),
+          )
     ) {
       return false;
     }

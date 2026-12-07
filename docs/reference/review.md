@@ -194,11 +194,13 @@ The review reads ready handoffs from existing store work records. Each ready ite
 recorded owner and exact linked parent, including a parent whose work record is still unavailable.
 Blocked and finished work do not appear as ready handoffs.
 
-The review composes the brief and stores it as one message from `delivery-kit` to the route
-recipient, in one transaction with a `review.brief` record of the slot. The message ID
-derives from (game, slot), so a repeated call, even without the per-slot result file, stores
-nothing and returns the recorded result: `delivered`, with a detail naming the message, the open
-count and the exception count.
+The review stores one canonical `review.brief` record per (game, slot). Its stable ID
+derives from (game, slot). A repeated call uses the recorded `delivered` result, including
+the brief ID, open count and exception count, even without the per-slot result file.
+Read routine review results with `review show`. A new actionable exception with no
+registered direct owner sends the route recipient a short notice linking to the exact
+original or work item and the review record. Idle reviews create only the review record.
+Earlier inbox messages containing full review briefs remain readable.
 
 The brief is at most one page, 60 lines and 4096 bytes: open message counts by state and by
 recipient, unconfirmed messages, outstanding, failed, ambiguous and guarded wakes, runner events
@@ -255,8 +257,8 @@ outstanding wake, or a `wake-question-guarded` role. `counts.wakes.questionGuard
 
 The existing brief includes the counts of newly stalled originals and newly overdue retention
 boundaries. Continuing cases and exact original IDs stay visible in the detailed review.
-The brief commits the proposed wake recipients and their outstanding wakes, with the route
-recipient first. For each role the review commits an idempotent wake rearm before calling its
+The brief commits the proposed wake recipients with actionable unread originals and their
+outstanding wakes. For each role the review commits an idempotent wake rearm before calling its
 harness adapter, as for [store wakes](store.md#wakes). A newer outstanding wake stays in place.
 A pending question does not withhold this wake. Role holds, policy holds and the Codex native
 input check still do, and a Codex wake still queued from earlier is not duplicated. A

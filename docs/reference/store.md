@@ -986,9 +986,10 @@ behind an outstanding wake records `wake.coalesced` with its own ID and the prio
 A rebind leaves the earlier binding's outstanding wake unmatched, so the next send wakes the new
 binding once.
 
-The scheduled review is the one rearm path. After storing its brief, it clears the outstanding
-wake of every recipient with unread originals and sends each one wake through its adapter. A
-pending question withholds send-time wakes only: the review's wake pass skips the question check
+The scheduled review is the rearm backstop. After storing its brief, it can rearm the wake of
+each recipient with actionable unread originals and send one wake through its adapter.
+Generic inbox copies of earlier scheduled briefs remain readable and are passive.
+A pending question withholds send-time wakes only: the review's wake pass skips the question check
 and keeps the hold and policy hold checks, so a pending question delays a wake by at most one
 review slot and cannot silence its role. The guard applies to `--intent unblock` messages too. A
 wake never answers or clears a prompt or hold. When the owner answers or cancels its question or

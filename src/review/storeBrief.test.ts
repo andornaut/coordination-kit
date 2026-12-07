@@ -206,13 +206,38 @@ it("reopens selected authority when compaction activates during the native surve
       messageId: id,
       result,
     });
-    expect(briefs(layout)).toEqual([expect.objectContaining({ id })]);
+    expect(briefs(layout)).toEqual([]);
   } finally {
     old.close();
   }
 });
 
 describe("stored review brief", () => {
+  it("records idle slots without a durable notification or native wake on either harness", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const codex = fakeCodex(ART);
+    const options = {
+      ...TEST_CONTEXT,
+      wakePorts: { connect: () => Promise.resolve(codex.client) },
+    };
+    const first = await deliverReview(options, layout, game, SLOT);
+    expect(await deliverReview(options, layout, game, SLOT)).toEqual(first);
+    await deliverReview(options, layout, game, NEXT);
+
+    expect(briefs(layout)).toEqual([]);
+    expect(codex.adds()).toHaveLength(0);
+    expect(wakeSeq(wakeFilePath(layout, "game-coordinator"))).toBe("absent");
+    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe("absent");
+    for (const slot of [SLOT, NEXT]) {
+      expect(showBrief(TEST_CONTEXT, layout, { game: GAME, slot })).toMatchObject({
+        messageId: derivedId("review-brief", GAME, slot),
+        unread: [],
+        wakePlan: [],
+      });
+    }
+  });
+
   it("keeps native queue observations separate from durable originals in the stored result", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
@@ -260,10 +285,7 @@ describe("stored review brief", () => {
       reason: null,
       status: "delivered",
     });
-    expect(briefs(layout)).toEqual([
-      expect.objectContaining({ from_role: "delivery-kit", id, to_role: "game-coordinator" }),
-    ]);
-    expect(briefs(layout)[0]!.body).toContain("Open messages: 2 (sent 2, delivered 0, retained 0)");
+    expect(brief(layout, SLOT)).toContain("Open messages: 2 (sent 2, delivered 0, retained 0)");
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
     expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
@@ -272,11 +294,11 @@ describe("stored review brief", () => {
     });
     expect(await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, SLOT)).toEqual(result);
     expect(wake()).toBe(2);
-    // Without the per-slot receipt the store still answers: no second message.
+    // Without the per-slot receipt the journal still answers.
     rmSync(deliverRecord(game, SLOT));
     expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT)).toEqual(result);
     expect(existsSync(deliverRecord(game, SLOT))).toBe(true);
-    expect(briefs(layout)).toHaveLength(1);
+    expect(briefs(layout)).toEqual([]);
     expect(wake()).toBe(2);
     const nextResult = await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, NEXT);
     expect(JSON.parse(readFileSync(deliverRecord(game, NEXT), "utf8"))).toMatchObject({
@@ -353,12 +375,8 @@ describe("stored review brief", () => {
       ];
       expect(existsSync(deliverRecord(game, SLOT))).toBe(false);
       const recorded = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
-      expect(recorded.wakePlan?.map(({ role }) => role)).toEqual([
-        "game-coordinator",
-        ART_ROLE,
-        TECH_ROLE,
-      ]);
-      expect(wakes()).toEqual([1, 2, 1]);
+      expect(recorded.wakePlan?.map(({ role }) => role)).toEqual([ART_ROLE, TECH_ROLE]);
+      expect(wakes()).toEqual(["absent", 2, 1]);
 
       if (pruned) {
         const { path, receipt } = fileAuthority(
@@ -380,14 +398,14 @@ describe("stored review brief", () => {
       }
 
       expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
-      expect(wakes()).toEqual([1, 2, 2]);
-      expect(briefs(layout)).toHaveLength(1);
+      expect(wakes()).toEqual(["absent", 2, 2]);
+      expect(briefs(layout)).toEqual([]);
       expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
         briefHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         schema: 2,
       });
       expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
-      expect(wakes()).toEqual([1, 2, 2]);
+      expect(wakes()).toEqual(["absent", 2, 2]);
     },
   );
 
@@ -409,15 +427,17 @@ describe("stored review brief", () => {
         actor: DELIVERY_KIT_ACTOR,
         key: `review.brief:${GAME}:${SLOT}`,
         kind: "review.brief",
-        payload: { game: GAME, messageId, recipient, result, slot: SLOT },
+        payload: { exceptions: [], game: GAME, messageId, open: [], recipient, result, slot: SLOT },
       });
     } finally {
       store.close();
     }
 
     expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT)).toEqual(result);
+    await deliverReview(TEST_CONTEXT, layout, game, NEXT);
     expect(wakeSeq(wakeFilePath(layout, recipient))).toBe("absent");
     expect(briefs(layout)).toHaveLength(1);
+    expect(brief(layout, SLOT)).toBe(result.detail);
   });
 
   it("records exact user policy hold evidence in the stored review", async () => {
@@ -442,7 +462,7 @@ describe("stored review brief", () => {
         { id: "policy-tech", policy: { approval: "request-1", target: { role: TECH_ROLE } } },
       ],
     });
-    expect(briefs(layout)[0]!.body).toContain("Active user policy holds: 1");
+    expect(brief(layout, SLOT)).toContain("Active user policy holds: 1");
   });
 
   it("sends one wake per recipient with unread originals through each harness adapter", async () => {
@@ -454,7 +474,7 @@ describe("stored review brief", () => {
     for (const n of [1, 2]) {
       // eslint-disable-next-line no-await-in-loop
       await storeSend(
-        { clock: TEST_CLOCK, env: SENDER, layout, ports },
+        { clock: TEST_CLOCK, env: n === 1 ? {} : SENDER, layout, ports },
         {},
         { body: `Art ${n}.`, id: uuid(800 + n), to: ART_ROLE },
       );
@@ -467,12 +487,29 @@ describe("stored review brief", () => {
     const seq = (role: string) => wakeSeq(wakeFilePath(layout, role));
     expect([seq(TECH_ROLE), codex.adds().length]).toEqual([1, 1]);
     await deliverReview({ ...TEST_CONTEXT, env: {}, wakePorts: ports }, layout, game, SLOT);
-    // Exactly one more wake each, the brief's recipient included; the held role gets none.
-    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([2, 2, 1]);
+    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([
+      2,
+      2,
+      "absent",
+    ]);
     expect(seq(`${GAME}/gameplay`)).toBe("absent");
     await deliverReview({ ...TEST_CONTEXT, env: {}, wakePorts: ports }, layout, game, NEXT);
-    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([3, 3, 2]);
+    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([
+      3,
+      3,
+      "absent",
+    ]);
     expect(seq(`${GAME}/gameplay`)).toBe("absent");
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(messageStatus(store, uuid(801), true)).toMatchObject({
+        body: "Art 1.",
+        from: "[unbound]",
+        to: ART_ROLE,
+      });
+    } finally {
+      store.close();
+    }
   });
 
   it("wakes past a pending question at the review boundary but not past a role hold", async () => {
@@ -572,11 +609,14 @@ describe("stored review brief", () => {
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT);
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, LATER);
-    const stored = briefs(layout);
-    expect(stored.map(({ id }) => id)).toEqual(
+    const stored = [SLOT, NEXT, LATER].map((slot) =>
+      showBrief(TEST_CONTEXT, layout, { game: GAME, slot }),
+    );
+    expect(stored.map(({ messageId }) => messageId)).toEqual(
       [SLOT, NEXT, LATER].map((slot) => derivedId("review-brief", GAME, slot)),
     );
-    const next = stored.find((message) => message.id === derivedId("review-brief", GAME, NEXT))!;
+    expect(briefs(layout)).toEqual([]);
+    const next = stored[1]!;
     expect(next.body.split("\n").length).toBeLessThanOrEqual(BRIEF_MAX_LINES);
     expect(Buffer.byteLength(next.body, "utf8")).toBeLessThanOrEqual(BRIEF_MAX_BYTES);
     expect(next.body).toContain("Exceptions: 102");
@@ -852,7 +892,7 @@ describe("stored review brief", () => {
     expect(last).not.toContain(uuid(2));
     expect(brief(layout, NEXT)).toContain("1 newly stalled");
     expect(last).toContain("1 newly stalled");
-    expect(briefs(layout)).toHaveLength(3);
+    expect(briefs(layout)).toEqual([]);
   });
 
   it("skips a game that does not host the route without storing anything", async () => {
@@ -948,8 +988,7 @@ function collectedFor(
 }
 
 function brief(layout: Layout, slot: number): string {
-  return briefs(layout).find((message) => message.id === derivedId("review-brief", GAME, slot))!
-    .body;
+  return showBrief(TEST_CONTEXT, layout, { game: GAME, slot }).body;
 }
 
 describe("native checks in the stored brief", () => {
@@ -1373,6 +1412,24 @@ it("shows ready work under its exact recorded parent without reopening finished 
   expect(record.body).toContain(
     `- work-ready art-kit:work-0102 from art-kit: parent ${GAME}:work-0101, owner ${TECH_ROLE}`,
   );
+  const noticeId = derivedId("review-brief", GAME, SLOT);
+  const messages = Store.forLayout(TEST_CONTEXT, layout);
+  try {
+    expect(messageStatus(messages, noticeId, true)).toMatchObject({
+      body: expect.stringContaining("review show"),
+      links: expect.arrayContaining([{ kind: "work", ref: "art-kit:work-0103" }]),
+      to: "game-coordinator",
+    });
+    expect(messageStatus(messages, noticeId, true).body).not.toContain("work-0102");
+    closeMessage(messages, { ...ACTOR, nativeId: COORDINATOR }, noticeId);
+  } finally {
+    messages.close();
+  }
+  const wake = wakeFilePath(layout, "game-coordinator");
+  expect(wakeSeq(wake)).toBe(1);
+  await deliverReview(TEST_CONTEXT, layout, gameLayout(layout, GAME), NEXT);
+  expect(briefs(layout)).toEqual([expect.objectContaining({ id: noticeId })]);
+  expect(wakeSeq(wake)).toBe(1);
   let out = "";
   const io = { cwd: base, env: {}, err: () => {}, out: (value: string) => (out += value) };
   expect(await main(io, ["--root", root, "review", "show"])).toBe(EXIT_OK);

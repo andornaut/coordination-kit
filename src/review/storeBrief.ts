@@ -1,7 +1,6 @@
-// The scheduled review brief in store mode: one stored message from delivery-kit to the route
-// recipient per (game, slot), capped at one page (60 lines, 4096 bytes) of counts and exceptions.
-// `review show` prints the full record. The message ID derives from (game, slot), so a repeated
-// call reuses the stored brief and may continue unattempted wakes. Native transports only wake.
+// Store one canonical review record per (game, slot), with scoped notices for actionable exceptions.
+// `review show` prints the full record and renders its bounded summary (60 lines, 4096 bytes).
+// The stable brief ID derives from (game, slot). Retries may continue unattempted wakes.
 import { readRoleRoute, RouteError, routeRecipient } from "../adapters/shared/route.ts";
 import type { ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
@@ -23,6 +22,7 @@ import {
 } from "../store/messages/wake.ts";
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import type { ProjectionRow } from "../store/projectionIndex.ts";
+import { secretShape } from "../store/secrets.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 import {
   type Json,
@@ -140,16 +140,20 @@ export interface BriefException {
 
 export interface BriefRecord {
   readonly game: string;
+  readonly gameName?: string;
   readonly slot: number;
   readonly recipient: string;
   readonly messageId: string;
+  /** New reviews store the snapshot only. The message ID is used for an actionable notice, if any. */
+  readonly eventDriven?: true;
+  readonly newlyOverdue?: number;
   readonly counts: JsonObject;
   readonly exceptions: readonly BriefException[];
   /** Open (sent, delivered or retained) message IDs at this slot, for the next slot's ages. */
   readonly open: readonly string[];
   /** The unread snapshot at this slot, before any wake attempt. Older briefs omit it. */
   readonly unread?: readonly UnreadMessage[];
-  /** The recipients eligible to wake at commit, including the new brief's recipient. */
+  /** The recipients with actionable unread originals at commit. */
   readonly wakePlan?: readonly {
     readonly role: string;
     readonly outstanding: string | null;
@@ -447,6 +451,41 @@ function retentionWakeRecipients(store: Store): ReadonlySet<string> {
       .filter((row) => retentionNotice(noticeLinks(row)))
       .map((row) => row.to_role as string),
   );
+}
+
+/** Keep the coordinator backstop for a new action without a registered direct owner. */
+function unassignedReviewActions(
+  current: Pick<BriefRecord, "exceptions" | "readyHandoffs">,
+  previous: BriefRecord | undefined,
+  registeredRoles: ReadonlySet<string>,
+): MessageLink[] {
+  const priorRetentions = new Set(
+    previous?.exceptions.filter(({ kind }) => kind === "retention-overdue").map(retentionEpisode),
+  );
+  const messages = current.exceptions
+    .filter(
+      (item) =>
+        item.reviewGenerated !== true &&
+        ((item.kind === "stalled" &&
+          item.newlyStalled === true &&
+          !registeredRoles.has(item.role)) ||
+          (item.kind === "retention-overdue" &&
+            !registeredRoles.has(item.retention!.owner) &&
+            !priorRetentions.has(retentionEpisode(item)))),
+    )
+    .map(({ id }) => ({ kind: "message", ref: id! }));
+  const workKey = (item: ReadyHandoff) =>
+    canonicalJson([item.repository, item.id, item.readyAt, item.parent?.owner ?? null]);
+  const priorReady = new Set(previous?.readyHandoffs?.map(workKey));
+  const work = (current.readyHandoffs ?? [])
+    .filter(
+      (item) =>
+        item.parent !== null &&
+        (item.parent.owner === null || !registeredRoles.has(item.parent.owner)) &&
+        !priorReady.has(workKey(item)),
+    )
+    .map(({ id, repository }) => ({ kind: "work", ref: `${repository}:${id}` }));
+  return [...messages, ...work];
 }
 
 /**
@@ -768,7 +807,7 @@ function exceptionLines(
 
 /** The one-page brief: counts, then exceptions while the page has room, then the detail command. */
 export function composeBrief(
-  game: GameLayout,
+  game: Pick<GameLayout, "id" | "name">,
   slot: number,
   record: Pick<BriefRecord, "counts" | "exceptions">,
   options: { readonly newlyOverdue?: number; readonly titles?: boolean } = {},
@@ -918,14 +957,8 @@ async function wakeBrief(
   const recordedSeq = Number(store.index.get("review_briefs", [game, slot])?.seq);
   // A pre-reset brief may finish proven unattempted wakes for its own still-unread originals.
   // It cannot rearm recipients of messages that arrived after the brief was saved.
-  const eligibleBeforeReset =
-    boundary !== undefined && recordedSeq <= boundary.seq
-      ? new Set(
-          messageRows(store, null, ["sent"])
-            .filter((row) => Number(row.sent_seq) <= recordedSeq)
-            .map((row) => row.to_role),
-        )
-      : undefined;
+  const throughSeq =
+    boundary !== undefined && recordedSeq <= boundary.seq ? recordedSeq : undefined;
   // A review ignores pending questions in the store, while role and policy holds still apply.
   const wake = {
     env: context.env,
@@ -933,10 +966,11 @@ async function wakeBrief(
     store,
   };
   for (const { outstanding, respectQuestions, role } of wakePlan) {
-    if (eligibleBeforeReset !== undefined && !eligibleBeforeReset.has(role)) {
-      continue;
-    }
-    const attempt = { key: `wake.rearmed:review:${messageId}:${role}`, outstanding };
+    const attempt = {
+      key: `wake.rearmed:review:${messageId}:${role}`,
+      outstanding,
+      ...(throughSeq === undefined ? {} : { throughSeq }),
+    };
     if (rearmWake(store, DELIVERY_KIT_ACTOR, role, `review ${game} ${slot}`, attempt)) {
       // eslint-disable-next-line no-await-in-loop
       await wakeRecipient(
@@ -1009,12 +1043,13 @@ export async function storeReview(
           item.reviewGenerated !== true &&
           !priorRetentions.has(retentionEpisode(item)),
       ).length;
-      storeNotice(store, {
-        body: composeBrief(game, slot, surveyed, { newlyOverdue }),
-        fallback: composeBrief(game, slot, surveyed, { newlyOverdue, titles: false }),
-        id: messageId,
-        to: recipient,
-      });
+      const actions = unassignedReviewActions(surveyed, previous, registeredRoles);
+      if (actions.length > 0) {
+        const body =
+          "These review references need a registered owner. " +
+          `Run coordination-kit review show --app ${game.id} --slot ${new Date(slot * 1000).toISOString()}.`;
+        storeNotice(store, { body, fallback: body, id: messageId, links: actions, to: recipient });
+      }
       const retentionRoutes = routeOverdue(store, registeredRoles, slot, surveyed.exceptions);
       const retentionRecipients = retentionWakeRecipients(store);
       const result: ReviewResult = {
@@ -1026,8 +1061,11 @@ export async function storeReview(
       };
       const record: BriefRecord = {
         ...surveyed,
+        eventDriven: true,
         game: game.id,
+        gameName: game.name,
         messageId,
+        ...(newlyOverdue === 0 ? {} : { newlyOverdue }),
         recipient,
         ...(retentionRoutes.length === 0 ? {} : { retentionRoutes }),
         result,
@@ -1078,11 +1116,22 @@ export function showBrief(
     if (event === undefined) {
       throw new StoreError("brief-missing");
     }
-    const body = messageRow(store, event.payload.messageId as string)?.body;
+    const record = event.payload as unknown as BriefRecord;
+    let body: string;
+    if (record.eventDriven === true) {
+      const game = { id: record.game, name: record.gameName ?? record.game };
+      const options = { newlyOverdue: record.newlyOverdue ?? 0 };
+      body = composeBrief(game, record.slot, record, options);
+      if (secretShape(body) !== null) {
+        body = composeBrief(game, record.slot, record, { ...options, titles: false });
+      }
+    } else {
+      body = (messageRow(store, record.messageId)?.body as string | null) ?? "";
+    }
     return {
-      ...(event.payload as unknown as BriefRecord),
+      ...record,
       at: event.at,
-      body: (body as string | null) ?? "",
+      body,
     };
   } finally {
     store.close();
