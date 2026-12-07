@@ -12,6 +12,20 @@ explicitly unknown and are never reported as an empty queue or as clearance.
 
 Reference: [review](../reference/review.md), [commands](../reference/commands.md#command-semantics).
 
+## Native provider capabilities
+
+| Provider         | Read-only queue inventory                                                                                                                                                   | Live question display and answers                                                                                                                                                                 |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Codex app-server | `thread/queue/list` can inspect an exact registered conversation or a worker with current parent lineage. A bounded or refused read leaves coverage partial or unavailable. | The owning client receives `item/tool/requestUserInput`. `serverRequest/resolved` also occurs on cleanup. A separate observer lacks the owning client's display and explicit response provenance. |
+| Claude Code      | The Coordination Kit channel reports its binding and wakes. It exposes no read-only conversation queue inventory.                                                           | `AskUserQuestion` hooks expose invocation and results. A hook can supply answers directly, so a successful result alone cannot establish native display or human provenance.                      |
+
+Durable inbox counts and owner-bound questions are available on both harnesses. Report them
+alongside the native observations independently of whether the provider exposes live visibility.
+Use a question's exact ID, options, and explicit user reply when recording a decision.
+
+Protocol references are the [Codex app-server events](https://learn.chatgpt.com/docs/app-server)
+and [Claude Code hooks](https://code.claude.com/docs/en/hooks#tools-that-require-user-interaction).
+
 ## Work items
 
 | ID      | Title                                                 | Link                                                                                       |
