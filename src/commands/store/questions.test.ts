@@ -205,6 +205,42 @@ describe("question commands", () => {
     });
   });
 
+  it("keeps a Claude question pending until its owner records an explicit user answer", async () => {
+    const { reader, tech } = setup();
+    const id = "q-claude";
+    const title = "Choose the palette.\nWhich option should ship?";
+    const question = {
+      id,
+      options: [{ label: "Warm" }, { label: "Cool" }],
+      role: TECH_ROLE,
+      state: "pending",
+      title,
+    };
+    const opened = await tech(
+      "question",
+      "open",
+      "--id",
+      id,
+      "--title",
+      title,
+      "--option",
+      "Warm",
+      "--option",
+      "Cool",
+    );
+    expect(opened.code, opened.err).toBe(EXIT_OK);
+    expect(opened.json).toMatchObject({ question });
+    const answer = ["question", "answer", "--id", id, "--text", "Warm"];
+    const refused = await tech(...answer, "--by", TECH_ROLE);
+    expect(refused.err).toBe(`coordination-kit: invalid-by\n${pendingHint(id)}`);
+    expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
+      questions: [question],
+    });
+    expect((await tech(...answer)).json).toMatchObject({
+      question: { ...question, answer: { by: "user", text: "Warm" }, state: "answered" },
+    });
+  });
+
   it("rejects question attach, reask and reconcile as unknown commands", async () => {
     const { art } = setup();
     expect((await art("question", "open", "--id", "q-gone", "--title", "Gone?")).code).toBe(

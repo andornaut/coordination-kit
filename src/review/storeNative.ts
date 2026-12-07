@@ -215,6 +215,7 @@ function answeredProven(recipient: string, question: Json): boolean {
 }
 
 export const NO_PROMPT_VISIBILITY = "exact_unresolved_request_unavailable";
+export const NO_CLAUDE_PROMPT_VISIBILITY = "claude_client_prompt_visibility_unavailable";
 
 function publicDecisionMarker(marker: DecisionMarkerInspection): DecisionMarkerDiagnostic {
   if (marker.state === "invalid") {
@@ -248,8 +249,10 @@ function questionStatus(
       : state.status === "partial"
         ? "partial"
         : "unavailable";
-  const visibilityReason =
+  const reason =
     unavailable ?? (history === "unavailable" ? reasonOf(state) : NO_PROMPT_VISIBILITY);
+  const visibilityReason =
+    reason === "native_harness_unsupported" ? NO_CLAUDE_PROMPT_VISIBILITY : reason;
   const decision = marker?.state;
   return {
     decisionMarker: marker === null ? null : publicDecisionMarker(marker),
@@ -270,7 +273,7 @@ function questionStatus(
           : null,
       turn: String(question.turn_id),
     })),
-    reason: status === "pending" ? null : visibilityReason,
+    reason: status === "pending" ? null : reason,
     role,
     status,
     visibility: "unknown",

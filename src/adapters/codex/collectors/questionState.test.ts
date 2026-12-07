@@ -335,6 +335,27 @@ describe("collectQuestionState", () => {
     expect(first(await collect(prose, owner)).state).toBe("unknown");
   });
 
+  it("keeps answers unknown when a history marker does not identify a question within its item", async () => {
+    const prompts = [
+      { options: ["MIT", "Apache"], title: "Choose a licence" },
+      { options: ["Yes", "No"], title: "Ship now?" },
+    ];
+    const owner = record({ resolutions: [resolution()], state: "clear" }, false);
+    const ambiguous = await collect(
+      new Native([reply(), question("question", "current", prompts)]),
+      owner,
+    );
+    expect(ambiguous.complete).toBe(true);
+    expect(ambiguous.questions.map(({ state }) => state)).toEqual(["unknown", "unknown"]);
+    expect(ambiguous.diagnostics).toContain("owner_resolution_proof_unavailable");
+    const exact = await collect(
+      new Native([reply(), question("question", "current", prompts.slice(0, 1))]),
+      owner,
+    );
+    expect(first(exact).state).toBe("answered");
+    expect(exact.ui_visibility).toBe("unknown");
+  });
+
   it("binds cross-turn resolution order across pages to the recipient", async () => {
     const native = new Native();
     native.pages = [
@@ -476,10 +497,18 @@ describe("collectQuestionState", () => {
   });
 
   it("never proves lifecycle from cancellation, a request ID or tool acceptance", async () => {
-    const owner = record({ cancelled: true, request_id: "unverified" }, false);
+    const owner = record(
+      {
+        cancelled: true,
+        request_id: "unverified",
+        resolved: { method: "serverRequest/resolved", requestId: "unverified", threadId: P },
+      },
+      false,
+    );
     const result = await collect(undefined, owner);
     expect(first(result).state).toBe("unknown");
     expect(result.cancelled_status).toBe("unavailable");
+    expect(result.ui_visibility).toBe("unknown");
   });
 
   it("stays safe and read-only on failure, timeout, deadline and budget", async () => {

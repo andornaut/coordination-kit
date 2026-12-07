@@ -173,7 +173,12 @@ it("surveys registered recipients and parents using each exact decision record",
       }),
       expect.objectContaining({ reason: "recipient_held", role: `${GAME}/gameplay` }),
       expect.objectContaining({ reason: "recipient_unbound", role: "delivery-kit" }),
-      expect.objectContaining({ reason: "native_harness_unsupported", role: "game-coordinator" }),
+      expect.objectContaining({
+        reason: "native_harness_unsupported",
+        role: "game-coordinator",
+        visibility: "unknown",
+        visibilityReason: "claude_client_prompt_visibility_unavailable",
+      }),
     ]),
   );
   expect(survey.workers).toEqual(

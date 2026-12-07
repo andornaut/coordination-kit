@@ -307,9 +307,8 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - `question close-legacy` closes only a pending question opened under a Codex binding and cites
   the explicit user approval in `--approval`. It is temporary, for questions left pending from the
   Codex period.
-- For Codex, record exact prompt wording, ordered `--option LABEL` or `--option-json JSON`,
-  and repeated `--depends-on REPOSITORY:WORK_ID` through `question open` before presentation.
-  See [Codex question recovery](store.md#codex-question-recovery).
+- In either harness, use `question open` before presenting the form and record the user's explicit
+  answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
 - `hold policy-set` and `hold policy-release` require an active `policy:manage` binding and the
   exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
   target as `role:ROLE`, `app:APP` or `work:REPOSITORY:WORK_ID`. Release names its exact policy

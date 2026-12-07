@@ -38,6 +38,7 @@ import { reviewBriefKey } from "./resultReceipt.ts";
 import {
   type NativeCollect,
   type NativeSurvey,
+  NO_CLAUDE_PROMPT_VISIBILITY,
   NO_PROMPT_VISIBILITY,
   surveyNative,
 } from "./storeNative.ts";
@@ -203,6 +204,7 @@ function recordedBrief(store: Store, game: string, slot: number): BriefRecord | 
 
 /** Roles the native collector never read: their prompt visibility has no supported survey. */
 const UNSURVEYED: ReadonlySet<string> = new Set([
+  NO_CLAUDE_PROMPT_VISIBILITY,
   "native_harness_unsupported",
   "recipient_binding_ambiguous",
   "recipient_binding_invalid",

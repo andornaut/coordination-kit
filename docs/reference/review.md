@@ -159,9 +159,23 @@ markers, native history and current prompt visibility. `decisions.answers` conta
 durable answer reference per owner, including answers waiting for a work item. It includes no
 answer text. The native collector can verify an exact owner-attested question and reply that
 both survived in the newest retained history after compaction. That evidence leaves overall
-history partial. The Codex API delivers blocking question requests to their owning client.
-Read-only methods provide history and coarse thread state, so current prompt visibility
-remains unknown. The brief counts the shared visibility limitation once. The exact
+history partial. A marker without a question index can prove an answer only to an item that
+contains a single question.
+
+The Codex App Server delivers `item/tool/requestUserInput` to the client. Its
+`serverRequest/resolved` event can follow a response or turn cleanup, and timeouts can trigger
+automatic resolution. The read-only review methods expose history and coarse thread state.
+Exact display and explicit user response require evidence from the client handling that request.
+[Codex App Server reference](https://learn.chatgpt.com/docs/app-server#toolrequestuserinput)
+
+Claude Code `AskUserQuestion` hooks observe invocation and completion. A hook can also supply
+answers programmatically. Exact display and explicit user response require evidence from the
+interactive client or the SDK host presenting the question.
+[Claude Code hooks reference](https://code.claude.com/docs/en/hooks#tools-that-require-user-interaction)
+
+Current prompt visibility remains unknown without that client evidence. Follow the
+[owner-bound prompt workflow](store.md#native-prompt-presentation-and-recovery) to recover a
+specific question. The brief counts the shared visibility limitation once. The exact
 per-role reasons and history remain in `review show`. In new `review show` records, `native.questions[].decisionMarker`
 reports the local marker's structural state. Invalid markers include a reason and, for incomplete
 resolution references, the invalid required field names. The diagnostic contains no marker

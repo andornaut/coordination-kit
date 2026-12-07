@@ -268,8 +268,9 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
   const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
-  const title = codex === undefined ? storeText(input.title, 500, "invalid-title") : input.title;
-  if (codex !== undefined) {
+  const nativePrompt = input.harness !== undefined || codex !== undefined;
+  const title = nativePrompt ? input.title : storeText(input.title, 500, "invalid-title");
+  if (nativePrompt) {
     ensure(
       title.trim() !== "" &&
         title.isWellFormed() &&
@@ -403,6 +404,21 @@ function linkedDecision(store: Store, question: Row): Row | undefined {
   return question.decision == null ? undefined : store.index.get("decisions", [question.decision]);
 }
 
+/** Explicit answers to native prompts come from the user. Leave older unscoped records readable. */
+function validatePromptRespondent(store: Store, row: Row, by: string): void {
+  if (row.state !== "pending" || by === "user") {
+    return;
+  }
+  const opening = store.eventAt(Number(row.opened_seq));
+  const harness = opening?.payload.harness;
+  ensure(
+    harness !== "claude" &&
+      harness !== "codex" &&
+      readCodexQuestion(store, row.id as string) === undefined,
+    "invalid-by",
+  );
+}
+
 /** Return the caller's numbered decision when it has already been allocated. */
 export function getQuestionDecision(store: Store, actor: Actor, id: string): DecisionRow | null {
   const row = linkedDecision(store, ownQuestion(store, actor, id));
@@ -451,10 +467,7 @@ export function recordQuestionAnswer(
         appendAnswerWork(store, actor, id, answer.work);
       }
     } else {
-      ensure(
-        duplicate || readCodexQuestion(store, id) === undefined || answer.by === "user",
-        "invalid-by",
-      );
+      validatePromptRespondent(store, row, answer.by);
       store.append({
         actor,
         key: `question.answer-recorded:${id}`,
@@ -505,10 +518,7 @@ function numberDecision(
   fileNumbers: readonly number[],
 ): AnswerResult {
   const row = ownQuestion(store, actor, id);
-  ensure(
-    row.state !== "pending" || readCodexQuestion(store, id) === undefined || answer.by === "user",
-    "invalid-by",
-  );
+  validatePromptRespondent(store, row, answer.by);
   ensure(row.work == null || row.work === answer.work, "work-mismatch");
   const receipt = recordedAnswer(row);
   const recorded = linkedDecision(store, row);

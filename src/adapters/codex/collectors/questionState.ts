@@ -721,11 +721,9 @@ function applyResolutions(
     return;
   }
   const counts = new Map<string, number>();
-  if (!result.complete) {
-    for (const question of result.questions) {
-      const identity = identityKey(question.turn_id, question.item_id);
-      counts.set(identity, (counts.get(identity) ?? 0) + 1);
-    }
+  for (const question of result.questions) {
+    const identity = identityKey(question.turn_id, question.item_id);
+    counts.set(identity, (counts.get(identity) ?? 0) + 1);
   }
   for (const question of result.questions) {
     if (question.kind !== "rendered_prompt" || question.title === null) {
@@ -745,7 +743,8 @@ function applyResolutions(
         answer.kind === "userMessage" &&
         answer.position < asked.position &&
         asked.position < boundary &&
-        (result.complete || counts.get(identity) === 1)
+        // Old owner markers have no question index within the rendered item.
+        counts.get(identity) === 1
       ) {
         question.state = "answered";
         question.proof_refs = [

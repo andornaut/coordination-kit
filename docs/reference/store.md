@@ -1059,24 +1059,31 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
 - `--depends-on REPOSITORY:WORK_ID` on `question open` fences that exact work item at start, ready
   and finish on either harness. New `question.opened` events record the opener's `harness`.
 
-Titles, reasons and options are single lines with no secret shape. Decision text also goes into a
-public work file, so it is one line of at most 1000 characters with no secret shape,
+Reasons and options are single lines with no secret shape. Native prompt titles preserve line
+breaks and allow up to 4096 UTF-8 bytes. Decision text also goes into a public work file,
+so it is one line of at most 1000 characters with no secret shape,
 home-directory path, UUID or this machine's host name (`text-not-public`); the host name is read
 at run time and never stored.
 
-### Codex question recovery
+<a id="codex-question-recovery"></a>
 
-Before opening a Codex form in the owning conversation, use `question open` to record its exact
-wording, ordered options and every dependent `--depends-on REPOSITORY:WORK_ID`. Repeated
+### Native prompt presentation and recovery
+
+Before presenting a Codex or Claude form in the owning conversation, use `question open` to
+record its exact wording, ordered options and every dependent `--depends-on REPOSITORY:WORK_ID`.
+Keep the returned question ID with the form. Repeated
 `--option LABEL` takes ordered labels. Repeated `--option-json JSON` takes objects with a
 `label` and optional `description`. `--work` separately names the decision Markdown target.
-The durable record includes the thread that opened it.
+The journal records the opening conversation and harness.
 
-- `question answer` records the user's explicit answer, and `question cancel` the owner's reason,
-  with or without a recorded native identity. The caller supplies the public decision text
-  explicitly, and the answer of a question with a Codex record is `--by user`.
-- No command records a native identity. Replay keeps one that an existing store or journal holds
-  on the question's `codex.native` and `codex.attempt` and on the pending-question wake blocker.
+- Record an explicit user answer with `question answer --id ID --text TEXT`. For a native prompt,
+  `--by` must be `user`, its default. An accepted request, a default option, a timeout and an
+  interrupted or undisplayed form provide no answer. The question stays pending. The owner can
+  separately record an explicit cancellation and its reason with `question cancel`.
+- When visibility is unknown, check the exact question in its owning conversation. If the
+  owner needs to present it again, reuse the same record and options. The CLI records no live
+  native request identity. Replay retains a historical Codex identity in `codex.native` and
+  `codex.attempt` and on the pending-question wake blocker.
 
 `question list`, session startup and reviews expose the recorded question independently of
 native prompt visibility. Session startup includes the owning role's unread count. Messages
