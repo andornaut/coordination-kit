@@ -1,8 +1,9 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
@@ -18,8 +19,11 @@ import {
   releaseHold,
   setHold,
 } from "../store/decisions/questions.ts";
+import { readInbox } from "../store/messages/messages.ts";
+import { fakeCodex } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import {
+  wakeWorkNotice,
   workBlock,
   workEvidence,
   workFinish,
@@ -69,6 +73,87 @@ function kitFixture() {
 }
 
 describe("work verbs", () => {
+  it.each(["claude", "codex"] as const)(
+    "wakes only the %s role that can act on new work",
+    async (harness) => {
+      const fixture = liveFixture(
+        {
+          game: { "sg-0001": workFile("sg-0001", "Parent", "approved") },
+          kit: { "sk-0001": workFile("sk-0001", "Child", "approved") },
+        },
+        (roles) => {
+          roles[ROLES.tech]!.harness = harness;
+          roles[ROLES.tech]!.conversations = { [harness]: IDS.tech };
+        },
+      );
+      const native = fakeCodex(IDS.tech);
+      const kit = { ...live(fixture, IDS.kit), wakePorts: { connect: async () => native.client } };
+      const layout = loadLayout(fixture.root);
+      const wakePath = wakeFilePath(layout, ROLES.tech);
+      const input = { id: "sk-0001", worktree: fixture.kit };
+      const recipient = { nativeId: IDS.tech, role: ROLES.tech };
+      const blocked = { ...input, owner: ROLES.tech, reason: "Private blocker details" };
+      const work = { kind: "work", ref: `${KIT}:sk-0001` };
+      const collect = () => {
+        const store = Store.forLayout(TEST_CONTEXT, layout);
+        try {
+          return readInbox(store, recipient, { includeBody: true }).messages;
+        } finally {
+          store.close();
+        }
+      };
+      const wakeCount = () =>
+        harness === "codex"
+          ? native.adds().length
+          : existsSync(wakePath)
+            ? JSON.parse(readFileSync(wakePath, "utf8")).seq
+            : 0;
+
+      workStart(kit, {}, { ...input, parent: `${GAME}:sg-0001` });
+      await wakeWorkNotice(kit, workBlock(kit, {}, { ...input, reason: "Local check" }));
+      expect(wakeCount()).toBe(0);
+      const result = await wakeWorkNotice(kit, workBlock(kit, {}, blocked));
+      expect(result.notice).toMatchObject({ recipient: ROLES.tech });
+      const beforeRetry = Store.forLayout(TEST_CONTEXT, layout);
+      const head = beforeRetry.head();
+      beforeRetry.close();
+      const repeated = await wakeWorkNotice(kit, workBlock(kit, {}, blocked));
+      expect(repeated.duplicate).toBe(true);
+      expect(repeated.notice).toBeUndefined();
+      const afterRetry = Store.forLayout(TEST_CONTEXT, layout);
+      expect(afterRetry.head()).toEqual(head);
+      afterRetry.close();
+      expect(wakeCount()).toBe(1);
+      expect(collect()).toMatchObject([
+        { body: `Help clear the blocker on ${KIT}:sk-0001.`, id: result.notice?.id, links: [work] },
+      ]);
+      workUnblock(kit, {}, input);
+      const ready = await wakeWorkNotice(kit, workReady(kit, {}, input));
+      expect(ready.notice).toMatchObject({ recipient: ROLES.tech });
+      expect((await wakeWorkNotice(kit, workReady(kit, {}, input))).duplicate).toBe(true);
+      expect(wakeCount()).toBe(2);
+      expect(collect()).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            body: `Review ready work ${KIT}:sk-0001.`,
+            id: ready.notice?.id,
+            links: [work],
+          }),
+        ]),
+      );
+      const guarded = Store.forLayout(TEST_CONTEXT, layout);
+      openQuestion(guarded, recipient, { title: "Hold for this answer" });
+      guarded.close();
+      const later = await wakeWorkNotice(
+        kit,
+        workBlock(kit, {}, { ...blocked, reason: "New cause" }),
+      );
+      expect(later.notice?.recipient).toBe(ROLES.tech);
+      expect(wakeCount()).toBe(2);
+      expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
+    },
+  );
+
   it("lets only the owner of the work file's repository write", () => {
     const fixture = kitFixture();
     const input = { id: "sk-0001", worktree: fixture.kit };

@@ -15,6 +15,7 @@ import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import {
   type LiveContext,
   unrecordedDecisions,
+  wakeWorkNotice,
   withCodexSpawn,
   workBlock as blockService,
   workEvidence as evidenceService,
@@ -170,12 +171,13 @@ export const workEvidence = verb(
 
 export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values, id) => {
   const owner = text(values, "owner");
-  return blockService(context, callerOf(values), {
+  const written = blockService(context, callerOf(values), {
     id,
     reason: required(values, "reason"),
     worktree: context.worktree,
     ...(owner === undefined ? {} : { owner }),
   });
+  return wakeWorkNotice(context, written);
 });
 
 export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, values, id) =>
@@ -184,10 +186,12 @@ export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, va
 
 export const workReady = verb("work ready", WORK_WRITE_OPTIONS, async (context, values, id) => {
   const caller = callerOf(values);
-  return readyService(await withCodexSpawn(context, caller), caller, {
+  const live = await withCodexSpawn(context, caller);
+  const written = readyService(live, caller, {
     id,
     worktree: context.worktree,
   });
+  return wakeWorkNotice(live, written);
 });
 
 export const workFinish = verb("work finish", WORK_WRITE_OPTIONS, (context, values, id) =>

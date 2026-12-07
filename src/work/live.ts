@@ -15,6 +15,7 @@ import { resolveConversation } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository } from "../status/collect.ts";
+import { withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
 import {
@@ -24,8 +25,12 @@ import {
   listDecisions,
   storeHolds,
 } from "../store/decisions/questions.ts";
+import { wakeOwner } from "../store/decisions/questionService.ts";
 import { fileWorkerCaller } from "../store/files/workerAccess.ts";
 import { verifiedSpawnCaller } from "../store/files/workerProof.ts";
+import { sendMessage } from "../store/messages/messages.ts";
+import { derivedId } from "../store/messages/notices.ts";
+import type { WakePorts } from "../store/messages/wake.ts";
 import {
   type CallerOptions,
   NATIVE_ID_VARIABLES,
@@ -73,6 +78,7 @@ export interface LiveContext extends StoreContext {
   readonly holds?: HoldLookup;
   /** The Codex app-server's spawn record for the caller's own thread, read by `withCodexSpawn`. */
   readonly codexSpawn?: CodexSpawn | null;
+  readonly wakePorts?: WakePorts;
 }
 
 const SPAWN_MS = 5000;
@@ -336,6 +342,7 @@ interface WorkOutput {
   readonly workFile: { readonly path: string; readonly status: string | null };
   readonly duplicate: boolean;
   readonly record: WorkRecord;
+  readonly notice?: { readonly id: string; readonly recipient: string };
 }
 
 function output(at: Target, written: WorkWrite): WorkOutput {
@@ -348,6 +355,55 @@ function output(at: Target, written: WorkWrite): WorkOutput {
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
   };
+}
+
+function workActionNotice(
+  store: Store,
+  at: Target,
+  actor: Actor,
+  written: WorkWrite,
+  action: "blocked" | "ready",
+  recipient: string | null,
+): WorkOutput {
+  const result = output(at, written);
+  if (
+    written.duplicate ||
+    recipient === null ||
+    (recipient === actor.role && actor.worker === undefined) ||
+    !Object.hasOwn(at.coordinator.registry.roles, recipient)
+  ) {
+    return result;
+  }
+  const { id, repository } = at.ref;
+  const ref = `${repository}:${id}`;
+  // The transition and its original commit together. A replay can never generate a second notice.
+  const message = derivedId("work-action", repository, id, action, store.head().seq);
+  sendMessage(store, actor, {
+    body: action === "ready" ? `Review ready work ${ref}.` : `Help clear the blocker on ${ref}.`,
+    id: message,
+    intent: "unblock",
+    links: [{ kind: "work", ref }],
+    to: recipient,
+  });
+  return { ...result, notice: { id: message, recipient } };
+}
+
+/** The transition and its notice are durable before the existing transport attempts a wake. */
+export async function wakeWorkNotice(
+  context: LiveContext,
+  result: WorkOutput,
+): Promise<WorkOutput> {
+  const { notice } = result;
+  if (notice === undefined || context.coordinatorRoot === undefined) {
+    return result;
+  }
+  const service = {
+    ...context,
+    layout: loadLayout(context.coordinatorRoot),
+    ...(context.wakePorts === undefined ? {} : { ports: context.wakePorts }),
+  };
+  await withStoreService(service, (store) => wakeOwner(service, store, notice.recipient));
+  return result;
 }
 
 function requireStatus(at: Target, statuses: readonly string[], code: string): void {
@@ -447,10 +503,11 @@ export function workBlock(
     throw new StoreError("owner-unregistered");
   }
   return withStore(context, at.coordinator.layout, (store) =>
-    output(
-      at,
-      blockWork(store, actor, { owner: input.owner ?? null, reason: input.reason, ref: at.ref }),
-    ),
+    store.transaction(() => {
+      const owner = input.owner ?? null;
+      const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
+      return workActionNotice(store, at, actor, written, "blocked", owner);
+    }),
   );
 }
 
@@ -476,7 +533,23 @@ export function workReady(
   return withStore(context, at.coordinator.layout, (store) =>
     store.transaction(() => {
       requireAnsweredDependencies(store, at.ref);
-      return output(at, readyWork(store, actor, { ref: at.ref }));
+      const written = readyWork(store, actor, { ref: at.ref });
+      const parent = written.record.parent;
+      if (written.duplicate || parent === null) {
+        return output(at, written);
+      }
+      const repository = at.coordinator.repositories.find(
+        (item) => item.name === parent.repository,
+      );
+      const file =
+        repository === undefined || repository.reason !== null
+          ? null
+          : readMainWorkFile(context.git, repository, parent.id);
+      const owner =
+        repository !== undefined && file?.status === "approved"
+          ? workOwner(repository, file.fields)
+          : null;
+      return workActionNotice(store, at, actor, written, "ready", owner);
     }),
   );
 }
