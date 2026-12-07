@@ -22,7 +22,7 @@ You need Node 24.21.0 or later, Git and `flock`. Set the release variables below
 setup. Download the archive and verification files from the same [public release][release].
 
 ```sh
-kit_version=10.16.0
+kit_version=10.17.0
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 ```
