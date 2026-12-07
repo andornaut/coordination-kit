@@ -155,12 +155,18 @@ unreadable roles retain an explicit coverage reason. The read-only
 review host bus for shared roles.
 
 The review records store decisions and pending store questions separately from local decision
-markers, native history and current prompt visibility. `decisions.answers` contains the latest
-durable answer reference per owner, including answers waiting for a work item. It includes no
-answer text. The native collector can verify an exact owner-attested question and reply that
+markers, native history and current prompt visibility. `decisions.pending` lists the canonical
+question ID, owner and linked work. Use `question list` for the question's wording and options.
+`decisions.answers` contains the latest durable answer reference per owner, including legacy
+numbered answers and answers waiting for a work item. The answer text stays with the question.
+Compaction preserves the question and answer events with their exact actors and contents.
+
+The native collector can verify an exact owner-attested question and reply that
 both survived in the newest retained history after compaction. That evidence leaves overall
 history partial. A marker without a question index can prove an answer only to an item that
-contains a single question.
+contains a single question. Native pending references retain the turn, item and question index
+and identify their source as `owner_pending_attestation`. Current display remains a separate
+observation.
 
 The Codex App Server delivers `item/tool/requestUserInput` to the client. Its
 `serverRequest/resolved` event can follow a response or turn cleanup, and timeouts can trigger
@@ -205,7 +211,7 @@ the full details, including every exact ID.
 
 - `store-question-pending`: a question still pending in the store, with its exact ID and owner;
 - `question-pending`: an owner-attested pending question in a Codex role's latest-turn history,
-  with its title (at most 80 characters), turn, item and question index;
+  with its turn, item and question index. Confirm it in the owning conversation;
 - `question-unknown`: an unresolved native question or prompt-visibility check, with its reason
   code. Routine held and unsupported roles appear in the detailed coverage;
 - `work-ready`: a ready store work item with its owner and linked parent, when recorded;

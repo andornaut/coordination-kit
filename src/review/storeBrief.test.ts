@@ -1088,8 +1088,10 @@ describe("native checks in the stored brief", () => {
     );
     expect(first).toContain("Worker parents: 1 complete, 0 partial, 3 unknown, 1 failed children");
     expect(first).toContain(
-      '- question-pending archies-dog-walks/art: "Ship the new map?", turn turn-9 item item-9',
+      "- question-pending archies-dog-walks/art: owner-attested turn turn-9 item item-9",
     );
+    const stored = JSON.stringify(showBrief(TEST_CONTEXT, layout, { slot: SLOT }));
+    expect(stored).not.toContain("Ship the new map?");
     expect(first).toContain(
       `- worker-failed archies-dog-walks/art: child ${uuid(1001)} turn ${uuid(1002)} failed (tool_failed)`,
     );

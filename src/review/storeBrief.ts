@@ -130,7 +130,7 @@ export interface BriefException {
   readonly newlyStalled?: true;
   /** Automatic review messages remain visible and are excluded from new episode counts. */
   readonly reviewGenerated?: true;
-  /** A pending question's title, at most 80 characters; left out of a secret-shaped fallback. */
+  /** Copied prompt title in older briefs. */
   readonly title?: string;
   /** When a stalled, overdue or oldest question-guarded original was sent; older briefs omit it. */
   readonly sentAt?: string;
@@ -252,10 +252,11 @@ function nativeExceptions(
     questions.historyComplete += Number(question.history.status === "complete");
     for (const pending of question.pending) {
       exceptions.push({
-        detail: `turn ${pending.turn} item ${pending.item}, question ${pending.index}; confirm in its conversation`,
+        detail:
+          `owner-attested turn ${pending.turn} item ${pending.item}, question ${pending.index}; ` +
+          "confirm in its conversation",
         kind: "question-pending",
         role: question.role,
-        ...(pending.title === null ? {} : { title: pending.title }),
       });
     }
     if (

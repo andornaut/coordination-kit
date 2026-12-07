@@ -1,12 +1,13 @@
 import type { Store } from "../store/db.ts";
 import type { CodexQuestion } from "../store/decisions/codexQuestions.ts";
-import { listQuestions, type QuestionOption } from "../store/decisions/questions.ts";
+import type { QuestionOption } from "../store/decisions/questions.ts";
 
 export interface RecordedDecisions {
   readonly pending: readonly {
     readonly id: string;
     readonly role: string;
     readonly work: string | null;
+    /** Older reviews copied this data. Read the canonical question for its current details. */
     readonly codex?: CodexQuestion;
     readonly title?: string;
     readonly options?: readonly QuestionOption[] | null;
@@ -31,29 +32,42 @@ export interface RecordedDecisions {
 
 /** Store references only. A local record carries no assertion about the recipient's visible UI. */
 export function recordedDecisions(store: Store): RecordedDecisions {
-  const pending = listQuestions(store, { states: ["pending"] })
-    .map(({ codex, id, options, role, title, work }) => ({
-      ...(codex === undefined ? {} : { codex, options, title }),
-      id,
-      role,
-      work,
+  const questions = store.index.rows("questions");
+  const pending = questions
+    .filter(({ state }) => state === "pending")
+    .sort((left, right) => Number(left.opened_seq) - Number(right.opened_seq))
+    .map(({ id, role, work }) => ({
+      id: id as string,
+      role: role as string,
+      work: (work as string | null) ?? null,
     }))
     .sort((left, right) => left.role.localeCompare(right.role));
-  const answers = new Map<string, NonNullable<RecordedDecisions["answers"]>[number]>();
-  const byAnswerSequence = [...store.index.rows("question_answers")].sort(
-    (left, right) => Number(left.seq) - Number(right.seq),
-  );
-  for (const { at, id, work } of byAnswerSequence) {
-    if (typeof id !== "string" || typeof at !== "string") {
+  const answers = new Map<
+    string,
+    { seq: number; reference: NonNullable<RecordedDecisions["answers"]>[number] }
+  >();
+  for (const { decision, id, role, state } of questions) {
+    if (state !== "answered" || typeof id !== "string" || typeof role !== "string") {
       continue;
     }
-    const question = store.index.get("questions", [id]);
-    if (question?.state === "answered" && typeof question.role === "string") {
-      answers.set(question.role, {
-        at,
-        id,
-        role: question.role,
-        work: typeof work === "string" ? work : null,
+    const numbered =
+      typeof decision === "string" ? store.index.get("decisions", [decision]) : undefined;
+    const answer = store.index.get("question_answers", [id]) ?? numbered;
+    if (answer === undefined || typeof answer.at !== "string") {
+      continue;
+    }
+    // Numbering and legacy backfill can arrive after another answer. Use the first answer event.
+    const seq = Math.min(Number(answer.seq), Number(numbered?.seq ?? Infinity));
+    if (seq > (answers.get(role)?.seq ?? 0)) {
+      const work = answer.work ?? numbered?.work;
+      answers.set(role, {
+        reference: {
+          at: answer.at,
+          id,
+          role,
+          work: typeof work === "string" ? work : null,
+        },
+        seq,
       });
     }
   }
@@ -79,7 +93,9 @@ export function recordedDecisions(store: Store): RecordedDecisions {
     ...(answers.size === 0
       ? {}
       : {
-          answers: [...answers.values()].sort((left, right) => left.role.localeCompare(right.role)),
+          answers: [...answers.values()]
+            .map(({ reference }) => reference)
+            .sort((left, right) => left.role.localeCompare(right.role)),
         }),
     pending,
     recorded: [...byRole.keys()].sort().map((role) => {

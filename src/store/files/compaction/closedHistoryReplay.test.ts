@@ -1,13 +1,14 @@
 import { expect, it } from "vitest";
 
-import { TEST_CLOCK } from "../../../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_HOST } from "../../../core/testFixtures.ts";
 import { MEMORY, Store } from "../../db.ts";
+import { openQuestion, recordQuestionAnswer } from "../../decisions/questions.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
-import { closeMessage, sendMessage } from "../../messages/messages.ts";
+import { closeMessage, readInbox, sendMessage } from "../../messages/messages.ts";
 import { PROJECTIONS } from "../../projections.ts";
 import { recordSession } from "../../sessions/handoffs.ts";
 import type { StoredEvent } from "../../types.ts";
-import type { CompactionCheckpoint } from "./checkpoint.ts";
+import { type CompactionCheckpoint, prepareCompactionCheckpoint } from "./checkpoint.ts";
 import { verifyClosedHistoryReplay } from "./closedHistoryReplay.ts";
 import type { FileCheckpointSource } from "./generationSource.ts";
 
@@ -17,6 +18,7 @@ const PRIOR = "00000000-0000-4000-8000-000000000103";
 const SELECTED = "00000000-0000-4000-8000-000000000104";
 const OPEN = "00000000-0000-4000-8000-000000000105";
 const BODY = "A handled body with café text.";
+const QUESTION = "q-replay";
 type Entry = CompactionCheckpoint["entries"][number];
 
 function reduced(event: StoredEvent, omit: string): Entry {
@@ -40,6 +42,12 @@ function fixture() {
       key: "anchor",
       version: "0.0.0-test",
     });
+    openQuestion(store, RECIPIENT, {
+      harness: "claude",
+      id: QUESTION,
+      options: [{ label: "Warm" }, { label: "Cool" }],
+      title: "Which option should ship?",
+    });
     sendMessage(store, SENDER, {
       body: "Previously expired.",
       id: PRIOR,
@@ -58,8 +66,16 @@ function fixture() {
       schema: 2,
     };
     const selection = { ...receipt(previous), id: "00000000-0000-4000-8000-000000000106" };
-    sendMessage(store, SENDER, { body: BODY, id: SELECTED, intent: "queue", to: RECIPIENT.role });
+    sendMessage(store, SENDER, {
+      body: BODY,
+      id: SELECTED,
+      intent: "queue",
+      links: [{ kind: "question", ref: QUESTION }],
+      to: RECIPIENT.role,
+    });
+    readInbox(store, RECIPIENT);
     closeMessage(store, RECIPIENT, SELECTED, {});
+    recordQuestionAnswer(TEST_HOST, store, RECIPIENT, QUESTION, { text: "Warm" });
     sendMessage(store, SENDER, {
       body: "Leave this open.",
       id: OPEN,
@@ -109,12 +125,32 @@ function compact(candidate: CompactionCheckpoint, ids: readonly string[]): Compa
 
 it("compares every projection from a restored prior generation and its tail", () => {
   const { candidate, source } = fixture();
-  const compacted = compact(candidate, [SELECTED]);
-  const proof = verifyClosedHistoryReplay(source, compacted, receipt(compacted), [SELECTED]);
+  const { checkpoint, receipt } = prepareCompactionCheckpoint(
+    source.tail.events,
+    {
+      messageWindow: 0,
+      registeredGames: new Set(),
+      registeredRoles: new Set([RECIPIENT.role, SENDER.role]),
+      registryRevision: 1,
+      verifiedEvidence: {
+        head: candidate.head,
+        messageIds: new Set([SELECTED]),
+        registryRevision: 1,
+        routineEventSequences: new Set(),
+      },
+    },
+    candidate.anchor,
+    source.previous,
+  );
+  const proof = verifyClosedHistoryReplay(source, checkpoint, receipt, [SELECTED]);
   expect(proof).toMatchObject({
     events: source.events.length,
     head: candidate.head,
-    projections: { messages: { rows: 3, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) } },
+    projections: {
+      messages: { rows: 3, sha256: expect.stringMatching(/^[a-f0-9]{64}$/) },
+      question_answers: { rows: 1 },
+      questions: { rows: 1 },
+    },
     removedBodies: 1,
     removedBodyBytes: Buffer.byteLength(BODY),
     stateEquivalent: true,
@@ -123,6 +159,14 @@ it("compares every projection from a restored prior generation and its tail", ()
     PROJECTIONS.flatMap(({ tables }) => tables).sort(),
   );
   expect(JSON.stringify(proof)).not.toContain(BODY);
+  const durableQuestion = source.events.filter(({ kind }) => kind.startsWith("question."));
+  expect(durableQuestion.map(({ kind }) => kind)).toEqual([
+    "question.opened",
+    "question.answer-recorded",
+  ]);
+  expect(checkpoint.entries.filter(({ event }) => event.kind.startsWith("question."))).toEqual(
+    durableQuestion.map((event) => ({ event })),
+  );
 });
 
 it("rejects a missing removal, extra expiry and a previously expired selection", () => {

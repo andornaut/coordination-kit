@@ -24,7 +24,6 @@ import { isCanonicalUuid } from "../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, RoleRecord } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { secretShape } from "../store/secrets.ts";
 
 type Json = Record<string, unknown>;
 
@@ -62,7 +61,6 @@ function pendingProven(owner: string, question: Json): boolean {
 
 /** The review's connection budget; the collectors reserve five seconds of it. */
 const CONNECT_MS = 25_000;
-const TITLE_CHARS = 80;
 
 type QuestionStatus = "pending" | "clear" | "unknown";
 
@@ -85,7 +83,9 @@ export interface NativeQuestion {
     readonly turn: string;
     readonly item: string;
     readonly index: number;
-    readonly title: string | null;
+    /** Older briefs imply this source and may contain a copied title. */
+    readonly source?: "owner_pending_attestation";
+    readonly title?: string | null;
   }[];
   readonly reason: string | null;
 }
@@ -279,10 +279,7 @@ function questionStatus(
     pending: pending.map((question) => ({
       index: Number(question.question_index),
       item: String(question.item_id),
-      title:
-        typeof question.title === "string" && secretShape(question.title) === null
-          ? Array.from(question.title).slice(0, TITLE_CHARS).join("")
-          : null,
+      source: "owner_pending_attestation",
       turn: String(question.turn_id),
     })),
     reason: status === "pending" ? null : reason,

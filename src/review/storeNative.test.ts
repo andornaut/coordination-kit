@@ -165,7 +165,7 @@ it("surveys registered recipients and parents using each exact decision record",
   expect(survey.questions).toEqual(
     expect.arrayContaining([
       expect.objectContaining({
-        pending: [{ index: 0, item: "item-1", title: "Choose an option", turn: TURN }],
+        pending: [{ index: 0, item: "item-1", source: "owner_pending_attestation", turn: TURN }],
         role: `${GAME}/art`,
         status: "pending",
         visibility: "unknown",
