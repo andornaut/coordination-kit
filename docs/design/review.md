@@ -38,3 +38,4 @@ and [Claude Code hooks](https://code.claude.com/docs/en/hooks#tools-that-require
 | ck-0097 | Continue bounded native worker coverage across slots  | [ck-0097.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0097.md) |
 | ck-0098 | Report exact question evidence during reviews         | [ck-0098.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0098.md) |
 | ck-0133 | Qualify native review queue and question evidence     | [ck-0133.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0133.md) |
+| ck-0134 | Route coordination notices from actionable transitions | [ck-0134.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0134.md) |
