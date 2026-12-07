@@ -28,9 +28,8 @@ import {
 import { wakeOwner } from "../store/decisions/questionService.ts";
 import { fileWorkerCaller } from "../store/files/workerAccess.ts";
 import { verifiedSpawnCaller } from "../store/files/workerProof.ts";
-import { sendMessage } from "../store/messages/messages.ts";
-import { derivedId } from "../store/messages/notices.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
+import { sendWorkAction, type WorkAction } from "../store/messages/workActions.ts";
 import {
   type CallerOptions,
   NATIVE_ID_VARIABLES,
@@ -362,7 +361,7 @@ function workActionNotice(
   at: Target,
   actor: Actor,
   written: WorkWrite,
-  action: "blocked" | "ready",
+  action: WorkAction,
   recipient: string | null,
 ): WorkOutput {
   const result = output(at, written);
@@ -374,17 +373,8 @@ function workActionNotice(
   ) {
     return result;
   }
-  const { id, repository } = at.ref;
-  const ref = `${repository}:${id}`;
   // The transition and its original commit together. A replay can never generate a second notice.
-  const message = derivedId("work-action", repository, id, action, store.head().seq);
-  sendMessage(store, actor, {
-    body: action === "ready" ? `Review ready work ${ref}.` : `Help clear the blocker on ${ref}.`,
-    id: message,
-    intent: "unblock",
-    links: [{ kind: "work", ref }],
-    to: recipient,
-  });
+  const message = sendWorkAction(store, actor, at.ref, action, recipient);
   return { ...result, notice: { id: message, recipient } };
 }
 

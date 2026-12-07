@@ -13,6 +13,7 @@ import { Store } from "../store/db.ts";
 import { releasePolicyHold, setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   answerQuestion,
+  cancelQuestion,
   listDecisions,
   openQuestion,
   recordQuestionAnswer,
@@ -20,6 +21,7 @@ import {
   setHold,
 } from "../store/decisions/questions.ts";
 import { readInbox } from "../store/messages/messages.ts";
+import { pendingWakeRoles } from "../store/messages/wake.ts";
 import { fakeCodex } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import {
@@ -125,7 +127,11 @@ describe("work verbs", () => {
       afterRetry.close();
       expect(wakeCount()).toBe(1);
       expect(collect()).toMatchObject([
-        { body: `Help clear the blocker on ${KIT}:sk-0001.`, id: result.notice?.id, links: [work] },
+        {
+          body: `Help clear the blocker on ${KIT}:sk-0001.`,
+          id: result.notice?.id,
+          links: expect.arrayContaining([work]),
+        },
       ]);
       workUnblock(kit, {}, input);
       const ready = await wakeWorkNotice(kit, workReady(kit, {}, input));
@@ -137,18 +143,25 @@ describe("work verbs", () => {
           expect.objectContaining({
             body: `Review ready work ${KIT}:sk-0001.`,
             id: ready.notice?.id,
-            links: [work],
+            links: expect.arrayContaining([work]),
           }),
         ]),
       );
       const guarded = Store.forLayout(TEST_CONTEXT, layout);
-      openQuestion(guarded, recipient, { title: "Hold for this answer" });
+      const { question } = openQuestion(guarded, recipient, { title: "Hold for this answer" });
       guarded.close();
       const later = await wakeWorkNotice(
         kit,
         workBlock(kit, {}, { ...blocked, reason: "New cause" }),
       );
       expect(later.notice?.recipient).toBe(ROLES.tech);
+      expect(wakeCount()).toBe(2);
+      workUnblock(kit, {}, input);
+      const clear = Store.forLayout(TEST_CONTEXT, layout);
+      cancelQuestion(clear, recipient, question.id, "No decision needed");
+      expect(pendingWakeRoles(clear)).not.toContain(ROLES.tech);
+      clear.close();
+      await wakeWorkNotice(kit, later);
       expect(wakeCount()).toBe(2);
       expect(collect().some(({ id }) => id === later.notice?.id)).toBe(true);
     },

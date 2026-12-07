@@ -52,6 +52,7 @@ import {
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
+import { isCurrentWorkAction } from "./workActions.ts";
 
 /**
  * The store question and hold check, run after the registry checks. The default,
@@ -163,9 +164,11 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
 
 const SYSTEM: Actor = { nativeId: null, role: null };
 
-/** Older automatic review snapshots stay readable without keeping the role wakeable on their own. */
+/** Keep expired work notices and older automatic review snapshots readable in the inbox. */
 function actionableUnread(store: Store, role: string | null) {
-  const unread = messageRows(store, role, ["sent"]);
+  const unread = messageRows(store, role, ["sent"]).filter((row) =>
+    isCurrentWorkAction(store, row),
+  );
   const systemIds = new Set(
     unread.filter(({ from_role }) => from_role === "delivery-kit").map(({ id }) => id),
   );

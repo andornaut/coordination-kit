@@ -1416,6 +1416,13 @@ lower-case hex digits (upper case is folded). Reasons and references are one lin
 be registered (`repository-unregistered`) and hold the parent's work file on its `main`
 (`parent-missing`). The child stays owned by its own role.
 
+A new block with a named role addresses a notice to the role that can clear it. A child becoming
+ready addresses its approved parent work's registered owner. The transition and its notice commit
+together. Its [guarded wake](#wakes) uses the existing inbox and coalesces with an outstanding
+notice. The message carries a work reference so the recipient can read the current record for
+details. An unchanged transition writes nothing. A notice whose action has ended stays readable
+in the inbox, and wake planning skips it.
+
 ### Finish
 
 `work finish` records the work file's terminal status. Follow
