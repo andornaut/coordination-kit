@@ -71,6 +71,19 @@ fallback. The controller retains the source epoch and copies the exact revision'
 and `SHA256SUMS` out with the archive. CI fills the cache volume from the lockfile, then invokes
 this controller after the checks.
 
+A local release fills the volume the same way before `npm run pack`, after any lockfile change.
+The container user reads the group-readable manifests through the host group:
+
+```sh
+docker run --rm --cpus 4 --memory 4g --user 19001:19001 \
+  --group-add "$(stat -c %g package.json)" --env HOME=/tmp \
+  --mount type=volume,src=coordination-kit-npm-check,dst=/var/tmp \
+  --mount type=bind,src="$PWD/package.json",dst=/source/package.json,readonly \
+  --mount type=bind,src="$PWD/package-lock.json",dst=/source/package-lock.json,readonly \
+  "node:$(sed 's/^v//' .nvmrc)" sh -ec \
+  'cp /source/package.json /source/package-lock.json /tmp && cd /tmp && npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+```
+
 ## Source layout
 
 `src/` is layered, lowest first. A module imports only from its own layer or a lower one, type-only
