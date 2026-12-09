@@ -1165,8 +1165,9 @@ contains numbered decisions. An absent store reads as empty.
 `session start` runs at a role's startup or resume. It resolves the caller through the fence,
 appends `session.started` with the role, harness, native ID, CLI version and cwd, and prints the
 role, harness and bound conversation, the registry revision, phase and ownership, the checkpoint
-`handoffs/<scope>/current.md` under the selected state directory (`games/<game>/<role>`,
-`kits/<kit>` or `game-coordinator` in a workspace using `games`),
+`handoffs/<role key>/current.md` under the selected state directory (in a legacy `games`
+layout, `handoffs/<scope>/current.md` with scope `games/<game>/<role>`, `kits/<kit>` or
+`game-coordinator`),
 counts of pending questions, active holds (including user policy holds for the role or game),
 and open inbox messages (`sent`, `delivered` and `retained`), and each open handoff that
 includes the role. A role whose phase is `held` or `source-held` is refused `session-held` with

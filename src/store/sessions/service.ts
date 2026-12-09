@@ -36,7 +36,7 @@ import {
 import { type CallerOptions, NATIVE_ID_VARIABLES, resolveCaller } from "./identity.ts";
 import { requirePermission } from "./permissions.ts";
 
-/** The checkpoint for a role: `games/<game>/<role>`, `kits/<kit>` or `game-coordinator`. */
+/** Legacy-layout checkpoint scope: `games/<game>/<role>`, `kits/<kit>` or `game-coordinator`. */
 function checkpointScope(role: string): string {
   const [game, name] = role.split("/");
   return name !== undefined
