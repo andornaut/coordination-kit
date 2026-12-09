@@ -100,6 +100,11 @@ describe("validateProjectConfig", () => {
       ],
       ["invalid deploy modes", (c: Json) => (section(c, "deploy").mode = "rsync"), "/deploy/mode"],
       [
+        "the retired wrangler deploy mode",
+        (c: Json) => (section(c, "deploy").mode = "wrangler"),
+        "/deploy/mode",
+      ],
+      [
         "invalid skip patterns",
         (c: Json) => (section(c, "deploy").skipPattern = "("),
         "/deploy/skipPattern",

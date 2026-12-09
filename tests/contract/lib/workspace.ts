@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const KIT_ROOT = join(HERE, "..", "..", "..");
-const FAKE_TOOLS = ["claude", "docker", "gh", "git", "wrangler"] as const;
+const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 export type FakeTool = (typeof FAKE_TOOLS)[number];
 
 /** The committed game `delivery-kit.json` (plan schema 1). Values are passed through as given. */
@@ -74,7 +74,7 @@ function defaultConfig(): GameConfig {
     },
     resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
     ci: { requiredNames: ["Test"] },
-    deploy: { mode: "wrangler", skipPattern: "(\\.md$|^art/|^gameplay/)" },
+    deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
     reports: {},
   };
 }

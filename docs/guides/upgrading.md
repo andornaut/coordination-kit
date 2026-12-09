@@ -1,5 +1,19 @@
 # Upgrading
 
+## Coordination Kit 11.0
+
+`loadProjectConfig` and `validateProjectConfig` accept `deploy.mode` `cloudflare` or `none`
+and reject the retired `wrangler` value. This kit's own readers validate only `reports`, so
+commands, scheduled reviews and event ingest accept either value.
+
+Upgrade in this order:
+
+1. Publish a Delivery Kit release that reads `cloudflare` and accepts Coordination Kit 11.
+2. In each app, adopt that release and change `delivery-kit.json` to `cloudflare` in the same
+   step.
+3. Move the coordinator's Coordination Kit pin to 11.0 once every runner runs that release.
+   An older runner that does not accept 11 defers reviews and event delivery.
+
 ## Coordination Kit 10.8
 
 An explicitly approved one-time archive cohort can move eligible legacy bodies

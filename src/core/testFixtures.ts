@@ -51,7 +51,7 @@ export function coordinatorConfig(): Record<string, unknown> {
 export function projectConfig(project: string): Record<string, unknown> {
   return {
     ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
-    deploy: { mode: "wrangler", skipPattern: "\\.md$" },
+    deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
     gate: {
       image: "node:24.21.0",
       install: "npm ci",

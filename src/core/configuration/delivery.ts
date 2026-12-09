@@ -20,7 +20,7 @@ export interface GateStep {
   readonly run: string;
 }
 
-export type DeployMode = "none" | "wrangler";
+export type DeployMode = "cloudflare" | "none";
 
 export interface ProjectConfig {
   readonly schema: 1;
@@ -189,7 +189,7 @@ function checkDeploy(issues: Issues, value: unknown): void {
   if (!checkObject(issues, "/deploy", { optional: ["skipPattern"], required: ["mode"] }, value)) {
     return;
   }
-  checkEnum(issues, "/deploy/mode", ["wrangler", "none"], value.mode);
+  checkEnum(issues, "/deploy/mode", ["cloudflare", "none"], value.mode);
   if (
     value.skipPattern !== undefined &&
     checkString(issues, "/deploy/skipPattern", null, value.skipPattern)

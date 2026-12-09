@@ -65,7 +65,8 @@ The top-level shape is an object holding exactly `schema` (1), the six delivery 
 `reports`, with no secret-like key. This kit's readers (`loadReportsConfig`) pass the delivery
 sections through unread, so a new delivery-kit setting does not refuse a
 scheduled review or an event ingest. `loadProjectConfig` and `validateProjectConfig` keep the full
-rules that delivery-kit loads its configuration with ([libraries](libraries.md)).
+rules that delivery-kit loads its configuration with ([libraries](libraries.md)). They accept
+`deploy.mode` `cloudflare`, for the hosted Cloudflare deployment route, or `none`.
 
 This kit uses only `reports`:
 
