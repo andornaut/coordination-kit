@@ -853,7 +853,7 @@ export function composeBrief(
     ),
     ...(Number(counts.unread) > 0
       ? [
-          `Unread originals: ${String(counts.unread)}. Use inbox --peek for current recipient status.`,
+          `Unread originals: ${String(counts.unread)}. Use msg inbox --peek for current recipient status.`,
         ]
       : []),
     ...(nativeQueues === undefined

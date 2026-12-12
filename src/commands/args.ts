@@ -78,6 +78,9 @@ function usageAdvice(options: Options, problem: UsageProblem | undefined): strin
   if (!Object.hasOwn(options, name) || !/^[a-z][a-z0-9-]*$/.test(name)) {
     return "";
   }
+  if (name === "id") {
+    return "Give one nonblank ID after the command. ";
+  }
   switch (kind) {
     case "repeated":
       return `Give --${name} only once. `;
@@ -90,10 +93,16 @@ function usageAdvice(options: Options, problem: UsageProblem | undefined): strin
   }
 }
 
+/** Use the same maintenance path in help and recovery hints. */
+export function preferredPath(command: string): string {
+  return command.startsWith("store ") ? command.replaceAll("-", " ") : command;
+}
+
 /** Use a registered command name and curated guidance, without rendering the error's message. */
 export function usageHint(command: string, options: Options, error: unknown): string {
   const advice = usageAdvice(options, error instanceof Usage ? error.problem : undefined);
-  return `Hint: ${advice}Run coordination-kit ${command} --help for accepted syntax.\n`;
+  const path = command === "inbox" ? "msg inbox" : preferredPath(command);
+  return `Hint: ${advice}Run coordination-kit ${path} --help for accepted syntax.\n`;
 }
 
 /** The wall clock the command layer passes down to library code. */

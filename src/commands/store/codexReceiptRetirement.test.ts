@@ -79,7 +79,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
         err: (line) => (err += line),
         out: (line) => (out += line),
       },
-      ["--root", root, "store", "history-prune", ...args],
+      ["--root", root, "store", "history", "prune", ...args],
     );
     return { code, err, out };
   };

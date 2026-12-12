@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "./cli.ts";
+import { parseOptions, Usage } from "./commands/args.ts";
 import { SPECS } from "./commands/spec.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
@@ -132,6 +133,28 @@ describe("dispatcher", () => {
     expect(await dispatch("store", "compaction", "policy", "-h")).toEqual(policy);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
+  });
+
+  it("accepts positional IDs and both 12.x flag forms on every ID command", () => {
+    const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
+    expect(commands).toHaveLength(22);
+    for (const [name, { options }] of commands) {
+      const rest = name === "handoff state" ? ["prepared"] : [];
+      const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
+      expect(parse("item")).toEqual({ positionals: rest, values: { id: "item" } });
+      expect(parse("--id", "item")).toEqual(parse("item"));
+      expect(parse("--id=-item")).toEqual(parse("--", "-item"));
+      expect(() => parse("item", "--id=item")).toThrow(Usage);
+    }
+  });
+
+  it("directs invalid legacy calls to canonical help", async () => {
+    expect((await dispatch("inbox", "--unknown")).err).toContain(
+      "coordination-kit msg inbox --help",
+    );
+    const invalid = await dispatch("store", "compaction-policy-set", "one", "--id=two");
+    expect(invalid.err).toContain("Give one nonblank ID after the command.");
+    expect(invalid.err).toContain("coordination-kit store compaction policy set --help");
   });
 
   it.each([

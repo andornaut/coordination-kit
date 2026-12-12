@@ -91,7 +91,7 @@ function setup() {
 describe("session start", () => {
   it("records the session and prints binding, checkpoint and counts, repeatably", async () => {
     const { coordinator, kit } = setup();
-    await kit("hold", "set", "--id", "k-1", "--scope", "role", "--reason", "Paused");
+    await kit("hold", "set", "k-1", "--scope", "role", "--reason", "Paused");
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
     const first = await kit("session", "start");
@@ -143,22 +143,13 @@ describe("session start", () => {
     });
     store.close();
     const set = (id: string, scope: string) =>
-      coordinator("hold", "set", "--id", id, "--scope", scope, "--reason", "New hold.");
+      coordinator("hold", "set", id, "--scope", scope, "--reason", "New hold.");
     expect((await set("new-app", `app:${GAME}`)).code).toBe(EXIT_OK);
     expect((await set("old-alias", `game:${GAME}`)).err).toContain("invalid-scope");
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 3 } });
-    expect((await coordinator("hold", "release", "--id", "historical")).code).toBe(EXIT_OK);
+    expect((await coordinator("hold", "release", "historical")).code).toBe(EXIT_OK);
     expect(
-      (
-        await coordinator(
-          "hold",
-          "policy-release",
-          "--id",
-          "policy-historical",
-          "--approval",
-          "new",
-        )
-      ).code,
+      (await coordinator("hold", "policy-release", "policy-historical", "--approval", "new")).code,
     ).toBe(EXIT_OK);
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
   });
@@ -408,15 +399,15 @@ describe("handoff", () => {
     });
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: false });
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: true });
-    expect((await coordinator("handoff", "state", "prepared", "--id", "h-1")).err).toBe(
+    expect((await coordinator("handoff", "state", "h-1", "prepared")).err).toBe(
       "coordination-kit: handoff-not-ready\n",
     );
-    await tech("handoff", "ready", "--id", "h-1");
+    await tech("handoff", "ready", "h-1");
     expect((await kit("session", "start")).json).toMatchObject({
       counts: { holds: 1 },
       handoffs: [{ id: "h-1", state: "preparing", to: "codex" }],
     });
-    expect((await coordinator("handoff", "state", "prepared", "--id", "h-1")).code).toBe(EXIT_OK);
+    expect((await coordinator("handoff", "state", "h-1", "prepared")).code).toBe(EXIT_OK);
     expect((await coordinator("handoff", "state", "h-1", "sent")).code).toBe(EXIT_OK);
     // The target binding is not effective before select.
     expect((await kitTarget("handoff", "active")).err).toBe("coordination-kit: caller-unbound\n");
@@ -429,13 +420,13 @@ describe("handoff", () => {
       harness: "codex",
     });
     expect((await kitTarget("handoff", "active")).json).toMatchObject({ duplicate: false });
-    expect((await coordinator("handoff", "state", "completed", "--id", "h-1")).err).toBe(
+    expect((await coordinator("handoff", "state", "h-1", "completed")).err).toBe(
       "coordination-kit: handoff-not-active\n",
     );
     await techTarget("handoff", "active");
-    const completed = await coordinator("handoff", "state", "completed", "--id", "h-1");
+    const completed = await coordinator("handoff", "state", "h-1", "completed");
     expect(completed.json).toMatchObject({ handoff: { state: "completed" } });
-    const shown = await reader("handoff", "show", "--id", "h-1");
+    const shown = await reader("handoff", "show", "h-1");
     expect(await reader("handoff", "show", "h-1")).toEqual(shown);
     expect(shown.json).toMatchObject({
       handoff: {
@@ -468,40 +459,36 @@ describe("handoff", () => {
         .err,
     ).toBe("coordination-kit: handoff-conflict\n");
     expect((await tech("handoff", "ready")).err).toBe("coordination-kit: not-in-handoff\n");
-    expect((await tech("handoff", "ready", "--id", "h-1")).err).toBe(
-      "coordination-kit: not-in-handoff\n",
-    );
-    expect((await kit("handoff", "state", "prepared", "--id", "h-1")).err).toBe(
+    expect((await tech("handoff", "ready", "h-1")).err).toBe("coordination-kit: not-in-handoff\n");
+    expect((await kit("handoff", "state", "h-1", "prepared")).err).toBe(
       "coordination-kit: handoff-not-ready\n",
     );
-    expect((await coordinator("handoff", "state", "sent", "--id", "h-1")).err).toBe(
+    expect((await coordinator("handoff", "state", "h-1", "sent")).err).toBe(
       "coordination-kit: invalid-transition\n",
     );
-    expect((await coordinator("handoff", "state", "completed", "--id", "h-1")).err).toBe(
+    expect((await coordinator("handoff", "state", "h-1", "completed")).err).toBe(
       "coordination-kit: invalid-transition\n",
     );
-    expect((await coordinator("handoff", "state", "preparing", "--id", "h-1")).code).toBe(
-      EXIT_USAGE,
-    );
-    expect((await reader("handoff", "show", "--id", "h-9")).err).toBe(
+    expect((await coordinator("handoff", "state", "h-1", "preparing")).code).toBe(EXIT_USAGE);
+    expect((await reader("handoff", "show", "h-9")).err).toBe(
       "coordination-kit: handoff-missing\n",
     );
   });
 
   it("cancels from an open state and releases the handoff holds", async () => {
     const { coordinator, kit, reader, tech } = setup();
-    await coordinator("handoff", "open", "--scope", "all", "--to", "codex", "--id", "kit-move");
+    await coordinator("handoff", "open", "--scope", "all", "--to", "codex", "kit-move");
     await kit("handoff", "ready");
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
       holds: [{ id: "handoff-kit-move-art-kit", role: KIT }],
     });
-    const cancelled = await reader("handoff", "state", "cancelled", "--id", "kit-move");
+    const cancelled = await reader("handoff", "state", "kit-move", "cancelled");
     expect(cancelled.json).toMatchObject({ handoff: { state: "cancelled" }, released: [KIT] });
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({ holds: [] });
-    expect((await tech("handoff", "ready", "--id", "kit-move")).err).toBe(
+    expect((await tech("handoff", "ready", "kit-move")).err).toBe(
       "coordination-kit: handoff-not-preparing\n",
     );
-    expect((await coordinator("handoff", "state", "sent", "--id", "kit-move")).err).toBe(
+    expect((await coordinator("handoff", "state", "kit-move", "sent")).err).toBe(
       "coordination-kit: invalid-transition\n",
     );
     // A cancelled handoff no longer conflicts.
@@ -515,15 +502,15 @@ describe("handoff", () => {
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "Before.")).json).toMatchObject(
       { wake: { status: "accepted" } },
     );
-    await kit("inbox");
+    await kit("msg", "inbox");
     await coordinator("handoff", "open", "--scope", KIT, "--to", "codex");
     await kit("handoff", "ready");
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "During.")).json).toMatchObject(
       { wake: { status: "guarded" } },
     );
-    const cancelled = await coordinator("handoff", "state", "cancelled", "--id", "h-1");
+    const cancelled = await coordinator("handoff", "state", "h-1", "cancelled");
     expect(cancelled.json).toMatchObject({ released: [KIT] });
-    await kit("inbox");
+    await kit("msg", "inbox");
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "After.")).json).toMatchObject({
       wake: { status: "accepted" },
     });
@@ -533,8 +520,8 @@ describe("handoff", () => {
     const { coordinator, kit, layout, select } = setup();
     await coordinator("handoff", "open", "--scope", KIT, "--to", "codex");
     await kit("handoff", "ready");
-    await coordinator("handoff", "state", "prepared", "--id", "h-1");
-    await coordinator("handoff", "state", "sent", "--id", "h-1");
+    await coordinator("handoff", "state", "h-1", "prepared");
+    await coordinator("handoff", "state", "h-1", "sent");
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "Source.")).json).toMatchObject(
       { wake: { status: "guarded" } },
     );

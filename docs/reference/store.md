@@ -1,6 +1,6 @@
 # Coordination store
 
-The coordination store behind the `msg`, `inbox`, `work`, `graph`, `question`, `hold`, `decision`,
+The coordination store behind the `msg`, `work`, `graph`, `question`, `hold`, `decision`,
 `session` and `handoff` commands: its schema, the library API, the writer fence, wakes, questions, holds and decisions,
 runner event ingest, work records, the decision graph and imported requests.
 
@@ -178,7 +178,7 @@ conditions, reporter backlog and reservation-aware version before activation.
 The activation command separately proves custody with the registry lock, exact
 journal reservation and generation fence.
 
-1. Run `store compaction-plan` and record the exact head and registry revision. Confirm the
+1. Run `store compaction plan` and record the exact head and registry revision. Confirm the
    decisions, approvals, open or retained messages and other material evidence that must remain
    accessible. Restore a separate full copy of the selected compactable filesystem authority
    from backup. Include its selector, checkpoint files, selected tail, permanently fenced
@@ -247,7 +247,7 @@ journal reservation and generation fence.
    Keep the restored backup and all loose copies until the operator separately authorizes
    cleanup.
 
-`store compaction-reserve` parks reservation-aware writers at an exact head without preparing a
+`store compaction reserve` parks reservation-aware writers at an exact head without preparing a
 checkpoint. The reservation file is `coordination/compaction-reservation.json` under the
 [state directory](configuration.md#state) for the initial journal, or the root of the selected
 tail. While it is held, activation refuses with `compaction-custody-changed: writer`.
@@ -300,7 +300,7 @@ uses the recipient's existing wake guards.
 
 ## Prune closed message history without a copy
 
-Use `store history-prune` for routine pruning in a file-backed workspace.
+Use `store history prune` for routine pruning in a file-backed workspace.
 Preview reads the selected journal and replays the reduced checkpoint in memory.
 It reports the current head, active-state verification, eligible counts, proposed
 retirement digest and peak storage estimate. It creates no files.
@@ -332,7 +332,7 @@ requires those projections or the pre-selection ancestry.
 Adopt a checkpoint schema 4 reader on every affected path and drain affected
 writers and delivery observers before applying. Run the preview, review its
 scope and storage figures, then use
-`store history-prune --apply --plan-sha256 SHA256 --approval REF` with the
+`store history prune --apply --plan-sha256 SHA256 --approval REF` with the
 same accounting paths and measurement options. Apply verifies the head, registry and delivery cursor
 snapshot before selection. A file-change refusal identifies the failed check and the first 16 hex
 digits of the SHA-256 of its journal-relative path. A new batch beyond the captured live head
@@ -364,16 +364,16 @@ Use this operator sequence after adopting the lifecycle fixes and draining
 affected writers. The restore must be an independent copy at the exact
 journal head. Keep its active companion files and external runner cursors.
 
-1. Run `store history-reset-plan --restore ABSOLUTE_DIR`. It replays the
+1. Run `store history reset plan --restore ABSOLUTE_DIR`. It replays the
    proposed reset in memory and prints its inventory, digest and file manifest.
-2. Run `store history-reset-prepare --restore ABSOLUTE_DIR --plan-sha256 SHA256
+2. Run `store history reset prepare --restore ABSOLUTE_DIR --plan-sha256 SHA256
 --receipt ABSOLUTE_FILE`. It verifies the plan and writes an external
    receipt. Save the returned receipt digest.
-3. With explicit activation approval, run `store history-reset-activate
+3. With explicit activation approval, run `store history reset activate
 --restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE --receipt-sha256 SHA256
 --approval REF`. Save its JSON output as the selection receipt. Reopen
    the selected journal and verify its first subsequent write.
-4. Run `store history-reset-retire --restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE
+4. Run `store history reset retire --restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE
 --receipt-sha256 SHA256 --selection ABSOLUTE_FILE` for the deletion preview.
    Review the exact paths. Supply `--apply --retirement-sha256 SHA256
 --approval REF` only after separate physical-retirement approval.
@@ -488,7 +488,7 @@ Keep the file byte-identical through activation.
    count and byte size of removed bodies.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-plan \
+   coordination-kit --root "$workspace" store compaction plan \
      --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
      --restore "$restore" > "$plan"
    ```
@@ -507,7 +507,7 @@ Keep the file byte-identical through activation.
    Prepare takes no reservation.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-prepare \
+   coordination-kit --root "$workspace" store compaction prepare \
      --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
      --restore "$restore" --evidence "$evidence" --receipt "$receipt"
    ```
@@ -519,10 +519,10 @@ Keep the file byte-identical through activation.
    selected original.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-activate \
+   coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
      --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
      --restore "$restore" --evidence "$evidence" \
-     --receipt "$receipt" --id "$receipt_id" --approval "$activation_ref"
+     --receipt "$receipt" --approval "$activation_ref"
    ```
 
 4. Verify that the selected checkpoint serves the expected metadata and reports `bodyExpired: true`
@@ -602,7 +602,7 @@ on every active writer and ingest path before activation.
 Keep the independently verified restore and a copy of the **activation output**
 in evidence custody. That receipt binds the exact restored source. The
 workspace maintainer can check and recover one original body using
-`store compaction-archive-read --receipt ABSOLUTE_FILE --id MESSAGE_ID`. The
+`store compaction archive read MESSAGE_ID --receipt ABSOLUTE_FILE`. The
 command verifies the selected checkpoint's lineage, restore commitment, and
 original identity and digest. Reuse of the pinned restore directory would
 break recovery for that receipt.
@@ -630,8 +630,8 @@ understands the marker. See [upgrading Coordination Kit](../guides/upgrading.md)
 Use the user's explicit approval to record a policy such as the following.
 
 ```sh
-coordination-kit --root "$workspace" store compaction-policy-set \
-  --id "$policy" --scope all --window 0 --min-age-days 0 --approval "$user_ref"
+coordination-kit --root "$workspace" store compaction policy set "$policy" \
+  --scope all --window 0 --min-age-days 0 --approval "$user_ref"
 ```
 
 - `--scope` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
@@ -651,10 +651,10 @@ coordination-kit --root "$workspace" store compaction-policy-set \
   `approval` and `revision`. Repeating identical terms is a no-op. Different terms for an active
   policy record the next revision, and receipts prepared under the previous revision refuse with
   `compaction-policy-changed`.
-- `store compaction-policy-revoke --id ID --approval REF` appends `compaction.policy-revoked` with
+- `store compaction policy revoke ID --approval REF` appends `compaction.policy-revoked` with
   `id`, `issuer` and `approval`. Revocation is final: later plans, preparations and activations
   refuse with `compaction-policy-revoked`, and the ID cannot be set again.
-- `store compaction-policy-list` prints `{schema, policies}` with each policy's terms, state,
+- `store compaction policy list` prints `{schema, policies}` with each policy's terms, state,
   revision, issuer and approval references.
 
 Zero-window qualification requires a verified recipient close. An imported disposition alone
@@ -674,7 +674,7 @@ reasons to identify bodies that still need an owner action or independently veri
 Check whether the active policy has eligible bodies before making backup or restore copies.
 
 ```sh
-coordination-kit --root "$workspace" store compaction-plan --policy "$policy" --preview
+coordination-kit --root "$workspace" store compaction plan --policy "$policy" --preview
 ```
 
 The preview applies the same eligibility rules to the selected checkpoint and active committed
@@ -696,7 +696,7 @@ was recorded, as in the [runbook](#filesystem-compaction-runbook).
 1. Plan with the policy instead of a cohort, review the output and extract the evidence.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-plan \
+   coordination-kit --root "$workspace" store compaction plan \
      --policy "$policy" --restore "$restore" > "$plan"
    jq -e '.evidence' "$plan" > "$evidence"
    ```
@@ -716,7 +716,7 @@ was recorded, as in the [runbook](#filesystem-compaction-runbook).
    The schema 2 receipt adds `policy` (`id`, `revision`, `seq` and `hash`) and `cohort`.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-prepare \
+   coordination-kit --root "$workspace" store compaction prepare \
      --policy "$policy" --restore "$restore" --evidence "$evidence" --receipt "$receipt"
    ```
 
@@ -727,9 +727,9 @@ was recorded, as in the [runbook](#filesystem-compaction-runbook).
    policy's approval reference.
 
    ```sh
-   coordination-kit --root "$workspace" store compaction-activate \
+   coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
      --policy "$policy" --restore "$restore" --evidence "$evidence" \
-     --receipt "$receipt" --id "$receipt_id"
+     --receipt "$receipt"
    ```
 
 4. Verify the result and keep the restore as in step 4 of the one-time procedure.
@@ -821,7 +821,7 @@ replays the committed events into fresh in-memory maps. `Store.verify()` checks 
 1. `msg send` commits the original (ID, sender, recipient, intent, body, body hash, links) as
    `msg.sent` and marks the recipient wake-pending. Nothing native happens before that commit.
 2. It then attempts at most one wake (below). The wake outcome never changes message state.
-3. The recipient's own `inbox` records every listed `sent` message as `delivered` in one
+3. The recipient's own `msg inbox` records every listed `sent` message as `delivered` in one
    `inbox.read` event, which also clears its pending and outstanding wake. A read with nothing
    new and no wake state writes nothing.
 4. The recipient records one disposition with `msg done ID` (`handled`, or `superseded` with
@@ -836,8 +836,8 @@ with evidence replaces them with the supplied set.
 
 Only the recipient can deliver, close or retain its own messages (`not-recipient`). Repeating a
 send with the same ID and identical content, or the same close, is a no-op reported with
-`duplicate: true`; any other reuse is `id-conflict` or `already-closed`. A send without `--id`
-gets a fresh UUID, so a retry that must not duplicate passes `--id`.
+`duplicate: true`; any other reuse is `id-conflict` or `already-closed`. A send without an ID
+gets a fresh UUID. Use `msg send UUID` with the same UUID on every retry.
 
 ### Unverified originals
 
@@ -966,7 +966,7 @@ wake for the same role in the native queue. Older clients cannot reconstruct
 `action-v1` proofs. Upgrade queue readers before mixing versions.
 
 To preview retirement of one inactive, checkpointed receipt, use
-`store history-prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
+`store history prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
 `--apply --plan-sha256 SHA256 --approval REF`, after all affected readers and maintenance writers support journal proofs. The command verifies the receipt bytes and the selected proof under the existing
 UUID lock. It keeps the lock, and a repeated apply against the same selection reports
 the file already absent. Journal pruning preserves definitive proofs. Sending, ambiguous
@@ -1012,7 +1012,7 @@ role whose own pending question withheld send-time wakes for originals still unr
 
 Wake claims and refusals record the exact unread original IDs. `message_wakes` is an additive
 projection rebuilt from those events. Older events without original IDs yield unknown evidence,
-even when the recipient has other wake records. `msg status`, `inbox --peek` and the scheduled
+even when the recipient has other wake records. `msg status`, `msg inbox --peek` and the scheduled
 brief expose reason codes and safe references without native payloads. Peek and review leave
 delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
 `decision-marker-absent`, stay readable.
@@ -1033,12 +1033,12 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
 
 ### Questions
 
-- `question open --title TEXT` records a pending question owned by the caller. Without `--id` it
+- `question open --title TEXT` records a pending question owned by the caller. Without an ID it
   gets the next role-scoped ID `q-<role>-<n>`, with `/` in a game role written as `-`
   (`q-archies-dog-walks-tech-3`), one above the highest such ID in the store. A retry that must
-  not open a second question passes `--id`; repeating it with the same owner, title, work and
+  not open a second question uses `question open Q` with the original ID; repeating it with the same owner, title, work and
   options is a no-op (`duplicate: true`), and any other reuse is `id-conflict`.
-- `question answer --id Q [--work W] --text T [--by user] [--supersedes Dk]` closes the caller's
+- `question answer Q [--work W] --text T [--by user] [--supersedes Dk]` closes the caller's
   pending question and durably records the exact answer in a `question.answer-recorded` event before
   Markdown projection. The recorded work ID is the default. An explicit ID must agree with the
   recorded link (`work-mismatch`). `--by` defaults to `user`.
@@ -1047,7 +1047,7 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
   is numbered: the output has `decision: null` and `workFile.reason` `question-work-required`.
   `--supersedes` names a decision of one work item, so it needs a work ID (a usage error without
   one).
-- `question project --id Q [--work W]` retries the caller's stored answer without re-entering it.
+- `question project Q [--work W]` retries the caller's stored answer without re-entering it.
   For an answer recorded without work, `--work` supplies the item in a `question.answer-work` event,
   then numbers and writes the decision into it. Without `--work` such an answer is
   `question-work-required`. Repeating the same work ID is a no-op, and a different one once the
@@ -1057,10 +1057,10 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
   to an answer recorded without one supplies the work item as `question project --work` does. A
   different work ID from the recorded one is `work-mismatch`. Both verbs use the active owner
   binding.
-- `question cancel --id Q --reason R` cancels the caller's pending question. Answering or
+- `question cancel Q --reason R` cancels the caller's pending question. Answering or
   cancelling a closed question is a no-op when it repeats the recorded close, else
   `already-closed`. Neither requires native evidence.
-- `question close-legacy --id Q --reason R --approval REF` closes the caller's pending question
+- `question close-legacy Q --reason R --approval REF` closes the caller's pending question
   opened under a Codex binding, citing the explicit user approval for the close as policy holds
   do. It appends `question.cancelled` with the reason and `approval`. A question opened on Claude
   is `legacy-question-required`; repeating the same close is a no-op.
@@ -1084,7 +1084,7 @@ Keep the returned question ID with the form. Repeated
 `label` and optional `description`. `--work` separately names the decision Markdown target.
 The journal records the opening conversation and harness.
 
-- Record an explicit user answer with `question answer --id ID --text TEXT`. For a native prompt,
+- Record an explicit user answer with `question answer ID --text TEXT`. For a native prompt,
   `--by` must be `user`, its default. An accepted request, a default option, a timeout and an
   interrupted or undisplayed form provide no answer. The question stays pending. The owner can
   separately record an explicit cancellation and its reason with `question cancel`.
@@ -1128,16 +1128,16 @@ opened by the updated CLI. Use that CLI for a rebuild after recording an answer 
 
 ### Holds
 
-`hold set --id H --scope work:W|role|app:A --reason R` records an active hold owned by the
+`hold set H --scope work:W|role|app:A --reason R` records an active hold owned by the
 caller; `role` scopes it to the owner itself. Repeating it with the same owner, scope and reason
 while active is a no-op; any other reuse of the ID, including after release, is `id-conflict`.
-`hold release --id H` releases the caller's own hold, including an imported
+`hold release H` releases the caller's own hold, including an imported
 `approval-ledger:<id>` hold it owns; a repeated release is a no-op. Holds also gate `work start`
 ([hold seam](#hold-seam)). Historical `game:G` holds retain their effect and can be released.
 
 ### User policy holds
 
-Use `hold policy-set --id H --scope S --reason R --approval REF` to record an explicit user
+Use `hold policy-set H --scope S --reason R --approval REF` to record an explicit user
 instruction. `REF` cites that instruction. `H` is a distinct `policy-` ID.
 Set appends `hold.policy-set` with the ID, issuer, scope, reason and approval reference.
 
@@ -1147,7 +1147,7 @@ Set appends `hold.policy-set` with the ID, issuer, scope, reason and approval re
 | `app:APP`                 | Items in the configured app         | Its registered roles |
 | `work:REPOSITORY:WORK_ID` | That exact repository and work item | None                 |
 
-`hold policy-release --id H --approval REF` appends `hold.policy-released` for the exact policy
+`hold policy-release H --approval REF` appends `hold.policy-released` for the exact policy
 hold. Release keeps independent questions and holds intact. It attempts existing guarded wakes
 for the affected registered roles. Matching retries are idempotent. Released IDs stay in history.
 
@@ -1206,21 +1206,21 @@ A handoff moves a scope of roles from their current harness to `--to`.
 The operator opens the handoff and records its state transitions. Each participating role records
 its own readiness and activation.
 
-| Command                    | Caller                    | From state                      | To state    | Requires                                  |
-| -------------------------- | ------------------------- | ------------------------------- | ----------- | ----------------------------------------- |
-| `handoff open --scope ...` | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
-| `handoff ready`            | each role, source binding | `preparing`                     | unchanged   | Sets the hold `handoff-<id>-<role>`.      |
-| `handoff state prepared`   | Operator                  | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
-| `handoff state sent`       | Operator                  | `prepared`                      | `sent`      |                                           |
-| `handoff active`           | each role, target binding | `sent`                          | unchanged   | Releases the role's handoff hold.         |
-| `handoff state completed`  | Operator                  | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
-| `handoff state cancelled`  | Operator                  | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
+| Command                      | Caller                    | From state                      | To state    | Requires                                  |
+| ---------------------------- | ------------------------- | ------------------------------- | ----------- | ----------------------------------------- |
+| `handoff open --scope ...`   | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
+| `handoff ready`              | each role, source binding | `preparing`                     | unchanged   | Sets the hold `handoff-<id>-<role>`.      |
+| `handoff state ID prepared`  | Operator                  | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
+| `handoff state ID sent`      | Operator                  | `prepared`                      | `sent`      |                                           |
+| `handoff active`             | each role, target binding | `sent`                          | unchanged   | Releases the role's handoff hold.         |
+| `handoff state ID completed` | Operator                  | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
+| `handoff state ID cancelled` | Operator                  | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
 
 - `--scope all` takes every registered role not already on the target harness; a named role
-  already on it is `already-on-target`. Without `--id` the ID is `h-<n>`. Repeating `open` with
+  already on it is `already-on-target`. The default ID is `h-<n>`. Repeating `open` with
   the same ID, scope and target, `ready`, `active` or the current state is a no-op; any other
   order is `invalid-transition`, `handoff-not-preparing` or `handoff-not-sent`.
-- `handoff ready` and `handoff active` take the caller's open handoff, or `--id`; a role outside it
+- `handoff ready` and `handoff active` accept an ID or use the caller's open handoff; a role outside it
   is `not-in-handoff`. `ready` requires the caller's effective harness to be the role's source
   (`not-source`) and `active` the target (`not-target`).
 - The handoff hold is a `role` hold owned by the role, so the [wake guard](#wakes) withholds wakes
@@ -1232,7 +1232,7 @@ its own readiness and activation.
   for the scope, then each target session runs `session start` and `handoff active`, then the operator sets
   `completed`. The fence admits a target session only after select, which also fences out the
   source sessions (`caller-unbound`).
-- `handoff show [--id ID]` prints the handoff, else the latest, with per-role ready and active
+- `handoff show [ID]` prints the handoff, else the latest, with per-role ready and active
   times and its holds.
 
 ## Runner events
@@ -1614,7 +1614,7 @@ own ID and its target IDs that have the work-ID shape (`<prefix>-<4 digits>`). `
 open imported request as a `requested` item of its owner's repository until a work file names it
 or its owner closes it, and as one of the `requests` of each work item it names.
 
-`request close --id R --reason TEXT [--work W]` records `request.closed`; only the owner's
+`request close R --reason TEXT [--work W]` records `request.closed`; only the owner's
 binding can (`not-owner`). `--work` names the work item that now carries the request, which then
 lists it with state `closed`. The same close again is a no-op (`duplicate: true`); another
 reason or work is `already-closed`. Reasons are one line of at most 1000 characters with no

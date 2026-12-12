@@ -281,7 +281,7 @@ describe("stored review brief", () => {
     expect(record.unread).toEqual([expect.objectContaining({ id: uuid(1), to: TECH_ROLE })]);
     expect(record.counts).toMatchObject({ nativeQueues: { complete: 1, queued: 2 }, unread: 1 });
     expect(record.body).toContain("2 queued in complete reads");
-    expect(record.body).toContain("Unread originals: 1");
+    expect(record.body).toContain("Unread originals: 1. Use msg inbox --peek");
   });
 
   it("stores one brief per (game, slot) and a repeated call returns the recorded result", async () => {

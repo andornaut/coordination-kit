@@ -218,10 +218,12 @@ async function fixture({ copyRestore = true } = {}) {
       cursors: string;
       proof: { head: CheckpointHead; stateEquivalent: boolean };
       retirement: { digest: string; files: { path: string; sha256: string }[] };
-    }>("history-reset-plan", ...restoreArgs);
+    }>("history", "reset", "plan", ...restoreArgs);
   const prepare = (planSha256: string) =>
     json<{ receiptSha256: string }>(
-      "history-reset-prepare",
+      "history",
+      "reset",
+      "prepare",
       ...restoreArgs,
       "--plan-sha256",
       planSha256,
@@ -231,7 +233,9 @@ async function fixture({ copyRestore = true } = {}) {
 
   return {
     activate: (digest: string) => [
-      "history-reset-activate",
+      "history",
+      "reset",
+      "activate",
       ...restoreArgs,
       "--receipt",
       receipt,
@@ -254,7 +258,9 @@ async function fixture({ copyRestore = true } = {}) {
     target,
     use,
     retire: (digest: string) => [
-      "history-reset-retire",
+      "history",
+      "reset",
+      "retire",
       ...restoreArgs,
       "--receipt",
       receipt,
@@ -506,7 +512,8 @@ it("prunes without a restore copy and resumes the same approval after partial re
     });
     expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
     const plan = await test.json<{ plan: { retirementFiles: number }; planSha256: string }>(
-      "history-prune",
+      "history",
+      "prune",
     );
     expect(plan).toMatchObject({
       budget: { admitted: true, limitBytes: 10_000_000_000 },
@@ -524,7 +531,7 @@ it("prunes without a restore copy and resumes the same approval after partial re
     expect(fileInventory(test.base)).toEqual(before);
     expect(existsSync(test.restore)).toBe(false);
 
-    const apply = ["history-prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
+    const apply = ["history", "prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
     expect(await test.run(...apply.slice(0, -1), "0".repeat(64))).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("history-prune-plan-changed"),
@@ -566,7 +573,8 @@ it("prunes without a restore copy and resumes the same approval after partial re
     });
     expect(
       await test.run(
-        "history-prune",
+        "history",
+        "prune",
         "--apply",
         "--approval",
         "decision-other",
@@ -616,9 +624,9 @@ it("prunes without a restore copy and resumes the same approval after partial re
     });
 
     test.use((store) => closeMessage(store, OWNER, RETIRED_LATER));
-    const later = await test.json<{ planSha256: string }>("history-prune");
+    const later = await test.json<{ planSha256: string }>("history", "prune");
     expect(later.planSha256).not.toBe(plan.planSha256);
-    await test.json("history-prune", "--apply", ...APPROVAL, "--plan-sha256", later.planSha256);
+    await test.json("history", "prune", "--apply", ...APPROVAL, "--plan-sha256", later.planSha256);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
       for (const id of [RETIRED, RETIRED_LATER]) {
@@ -684,7 +692,7 @@ it("retires only an exact legacy body while preserving the live work retention",
     return { event, work: readWorkRecord(store, WORK) };
   });
   const spec = `${id}:${digest}:${proof.event.seq}:${proof.event.hash}`;
-  const args = ["history-prune", "--retire-retained-body", spec];
+  const args = ["history", "prune", "--retire-retained-body", spec];
   const wrongHash = `${spec.slice(0, -64)}${"0".repeat(64)}`;
   expect(await test.run(...args.slice(0, -1), wrongHash)).toMatchObject({
     code: EXIT_INVALID,
@@ -720,8 +728,8 @@ it("retires only an exact legacy body while preserving the live work retention",
 
 it("refuses an in-place prune before staging when storage is full or its plan is stale", async () => {
   const test = await fixture({ copyRestore: false });
-  const plan = await test.json<{ planSha256: string }>("history-prune");
-  const apply = ["history-prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
+  const plan = await test.json<{ planSha256: string }>("history", "prune");
+  const apply = ["history", "prune", "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256];
   const before = fileInventory(test.base);
   const available = fs.statfsSync(test.target, { bigint: true });
   const full = vi.spyOn(fs, "statfsSync").mockReturnValueOnce({ ...available, bavail: 0n });

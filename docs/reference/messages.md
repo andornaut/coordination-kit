@@ -1,6 +1,6 @@
 # Common messages
 
-Role messages in the coordination store (`msg` and `inbox`).
+Use `msg send` and `msg inbox` for role messages in the coordination store.
 
 ## Store messages
 
@@ -58,7 +58,7 @@ alphanumeric character. Keep the proof in a dated file under the configured arti
 and reference it as `artifact:OWNER/ITEM/receipt.json`. A live `current.md` is a navigation
 checkpoint and changes as work progresses.
 
-- States are `sent`, `delivered` (the recipient's own `inbox` read), then `handled`, `superseded`
+- States are `sent`, `delivered` (the recipient's own `msg inbox` read), then `handled`, `superseded`
   or `retained`. The recipient alone closes an original.
 - `msg send` stores the original, marks the recipient wake-pending and attempts at most one
   guarded wake, which carries no payload. Repeating the same original returns its recorded

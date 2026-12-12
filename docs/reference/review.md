@@ -348,7 +348,7 @@ or handling based on these reads. Earlier briefs may omit queue metadata.
 `pid`, `startedAt` and `version`, and `counts.native.channels` counts each status. The `unread`
 list preserves the slot's exact passive snapshot with the recipient, original ID and wake
 evidence. Recipients can read current unread status with
-`inbox --peek`. Earlier briefs retain their original survey scope and may lack these fields.
+`msg inbox --peek`. Earlier briefs retain their original survey scope and may lack these fields.
 A missing brief exits 1 with `brief-missing`.
 
 ## Wake files

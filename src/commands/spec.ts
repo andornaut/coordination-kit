@@ -1,7 +1,7 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
-import { CALLER } from "./args.ts";
+import { CALLER, preferredPath } from "./args.ts";
 import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
 import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { DOCTOR_OPTIONS } from "./harness/doctor.ts";
@@ -977,10 +977,7 @@ export const SPECS = {
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */
 export type Command = keyof typeof SPECS;
-/** Nested maintenance paths share the original command's options and handler. */
-export function preferredPath(command: Command): string {
-  return command.startsWith("store ") ? command.replaceAll("-", " ") : command;
-}
+export { preferredPath };
 
 /** Topic help uses nested paths and positional IDs. */
 export function preferredSynopsis(command: Command): string[] {

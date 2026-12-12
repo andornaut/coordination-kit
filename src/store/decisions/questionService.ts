@@ -75,7 +75,7 @@ interface AnswerProjectionOutput extends QuestionOutput {
 interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the originals, the caller can pull them when safe. */
-  readonly inboxPending?: { readonly count: number; readonly command: "inbox --include-body" };
+  readonly inboxPending?: { readonly count: number; readonly command: "msg inbox --include-body" };
 }
 
 export interface AnswerOutput extends AnswerProjectionOutput {
@@ -106,7 +106,7 @@ export async function wakeOwner(
   const deferred = wake.status !== "accepted" && wake.status !== "none";
   const count = deferred ? messageRows(store, role, ["sent"]).length : 0;
   return {
-    ...(count > 0 ? { inboxPending: { command: "inbox --include-body" as const, count } } : {}),
+    ...(count > 0 ? { inboxPending: { command: "msg inbox --include-body" as const, count } } : {}),
     status: wake.status,
   };
 }

@@ -1,5 +1,28 @@
 # Upgrading
 
+## Prepare scripts for the command migration
+
+Migrate callers on 12.7 before changing the major version. Check shell commands, argument
+arrays, generated briefs and scheduled jobs. The [command reference](../reference/commands.md#ids-and-store-paths)
+lists the accepted 12.x spellings. Preserve roots, options and retry IDs.
+
+| Existing syntax                 | Preferred syntax                                                                            |
+| ------------------------------- | ------------------------------------------------------------------------------------------- |
+| `inbox`                         | `msg inbox`                                                                                 |
+| `store compaction-VERB`         | `store compaction VERB` for plan, reserve, cancel, prepare and activate                     |
+| `store compaction-policy-VERB`  | `store compaction policy VERB` for set, revoke and list                                     |
+| `store compaction-archive-read` | `store compaction archive read`                                                             |
+| `store history-prune`           | `store history prune`                                                                       |
+| `store history-reset-VERB`      | `store history reset VERB` for plan, prepare, activate and retire                           |
+| `--id ID` or `--id=ID`          | Put the ID immediately after the command, before any state, as in `handoff state h-1 sent`. |
+
+This ID rule covers `msg send`, compaction reserve, cancel, activate, archive read and policy
+set or revoke, question open, answer, project, cancel and close-legacy, hold set, release,
+policy-set and policy-release, every handoff command and `request close`. Leave optional IDs
+omitted where the caller previously used the default. Keep named options such as
+`--native-id` and Delivery Kit's own `request --id`. A historical wake notice can still say
+`coordination-kit inbox`. Collect it with `coordination-kit msg inbox` without changing the notice.
+
 ## Upgrade a shared workspace
 
 1. Qualify the exact Coordination Kit CLI and Delivery Kit runner versions against a restore.

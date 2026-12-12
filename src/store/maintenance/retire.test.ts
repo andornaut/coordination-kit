@@ -238,7 +238,7 @@ describe("request close", () => {
     const { cli } = setup();
     await cli(COORDINATOR_ENV, "store", "retire", "--apply");
     const close = (env: NodeJS.ProcessEnv, ...extra: string[]) =>
-      cli(env, "request", "close", "--id", "request-open", ...extra);
+      cli(env, "request", "close", "request-open", ...extra);
     expect(await close(COORDINATOR_ENV, "--reason", "Not mine")).toMatchObject({
       code: EXIT_INVALID,
       err: "coordination-kit: not-owner\n",
@@ -267,11 +267,12 @@ describe("request close", () => {
       err: "coordination-kit: already-closed\n",
     });
     expect(
-      await cli(TECH_ENV, "request", "close", "--id", "request-missing", "--reason", "Gone"),
+      await cli(TECH_ENV, "request", "close", "request-missing", "--reason", "Gone"),
     ).toMatchObject({ code: EXIT_INVALID, err: "coordination-kit: missing\n" });
-    expect((await cli(TECH_ENV, "request", "close", "--id", "request-open")).code).toBe(EXIT_USAGE);
-    expect(
-      await cli({}, "request", "close", "--id", "request-open", "--reason", "x"),
-    ).toMatchObject({ code: EXIT_INVALID, err: "coordination-kit: caller-unidentified\n" });
+    expect((await cli(TECH_ENV, "request", "close", "request-open")).code).toBe(EXIT_USAGE);
+    expect(await cli({}, "request", "close", "request-open", "--reason", "x")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: caller-unidentified\n",
+    });
   });
 });
