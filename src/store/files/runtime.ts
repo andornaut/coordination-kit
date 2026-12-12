@@ -24,13 +24,21 @@ export function fileLayoutProjection(
   mode?: "inspect",
 ): FileProjection {
   // A pending cutover can precede the journal fence after a crash.
-  const registry = readRegular(layout.registryFile);
-  ensure(!isRecord(registry) || registry.schema !== 2, "cutover-reader-required");
+  function assertLegacy() {
+    const registry = readRegular(layout.registryFile);
+    ensure(!isRecord(registry) || registry.schema !== 2, "cutover-reader-required");
+  }
+  assertLegacy();
+  const projection = selectedFileCheckpoint(target, mode) ?? {
+    assertCurrent: () => assertCurrentJournal(target),
+    journal: openFileJournal(target, undefined, mode),
+  };
   return {
-    ...(selectedFileCheckpoint(target, mode) ?? {
-      assertCurrent: () => assertCurrentJournal(target),
-      journal: openFileJournal(target, undefined, mode),
-    }),
+    ...projection,
+    assertCurrent() {
+      assertLegacy();
+      projection.assertCurrent?.();
+    },
     records: recordWriter(layout, () => readRegistry(layout)),
   };
 }

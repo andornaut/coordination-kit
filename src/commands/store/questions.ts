@@ -256,9 +256,6 @@ export const questionList: Handler = storeVerb(
   QUESTION_LIST_OPTIONS,
   (context, values) => {
     const states = state<QuestionState>(values, QUESTION_STATES);
-    if (context.selected) {
-      return context.selected.questions(text(values, "role"), states);
-    }
     return storeQuestionList(context, {
       ...optional("role", text(values, "role")),
       ...(states === undefined ? {} : { states }),
@@ -304,9 +301,6 @@ export const policyHoldRelease: Handler = storeVerb(
 
 export const holdList: Handler = storeVerb("hold list", HOLD_LIST_OPTIONS, (context, values) => {
   const states = state<HoldState>(values, HOLD_STATES);
-  if (context.selected) {
-    return context.selected.holds(text(values, "role"), states);
-  }
   return storeHoldList(context, {
     ...optional("role", text(values, "role")),
     ...(states === undefined ? {} : { states }),
@@ -317,10 +311,8 @@ export const decisionList: Handler = storeVerb(
   "decision list",
   DECISION_LIST_OPTIONS,
   (context, values) =>
-    context.selected
-      ? context.selected.decisions(text(values, "role"), text(values, "work"))
-      : storeDecisionList(context, {
-          ...optional("role", text(values, "role")),
-          ...optional("work", text(values, "work")),
-        }),
+    storeDecisionList(context, {
+      ...optional("role", text(values, "role")),
+      ...optional("work", text(values, "work")),
+    }),
 );

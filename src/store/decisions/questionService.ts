@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
-import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import { registry, roleFilter, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
@@ -350,13 +350,59 @@ export async function storeQuestionCloseLegacy(
   });
 }
 
+function displayAuthor(context: StoreServiceContext, by: string) {
+  return context.generation && by !== "user" ? context.generation.identity.publicName(by) : by;
+}
+
+function displayQuestion(context: StoreServiceContext, row: QuestionView): QuestionView {
+  if (!context.generation) {
+    return row;
+  }
+  return {
+    ...row,
+    role: context.generation.identity.publicName(row.role),
+    ...(row.answer ? { answer: { ...row.answer, by: displayAuthor(context, row.answer.by) } } : {}),
+  };
+}
+
+function displayHold(context: StoreServiceContext, value: HoldView): HoldView {
+  if (!context.generation) {
+    return value;
+  }
+  const { publicName } = context.generation.identity;
+  const role = value.role === null ? null : publicName(value.role);
+  const { policy } = value;
+  if (!policy) {
+    return { ...value, role };
+  }
+  const target =
+    policy.target.kind === "role"
+      ? { ...policy.target, role: publicName(policy.target.role) }
+      : policy.target;
+  return {
+    ...value,
+    policy: {
+      ...policy,
+      issuer: policy.issuer === null ? null : publicName(policy.issuer),
+      target,
+    },
+    role,
+    scope: target.kind === "role" ? `role:${target.role}` : value.scope,
+  };
+}
+
 export async function storeQuestionList(
   context: StoreServiceContext,
   filter: { readonly role?: string; readonly states?: readonly QuestionState[] },
 ): Promise<{ readonly schema: 1; readonly questions: readonly QuestionView[] }> {
   return withStore(
     context,
-    (store) => ({ questions: listQuestions(store, filter), schema: 1 as const }),
+    (store) => ({
+      questions: listQuestions(store, roleFilter(context, filter)).map((row) =>
+        displayQuestion(context, row),
+      ),
+      schema: 1 as const,
+    }),
     { createMissing: false },
   );
 }
@@ -446,7 +492,12 @@ export async function storeHoldList(
 ): Promise<{ readonly schema: 1; readonly holds: readonly HoldView[] }> {
   return withStore(
     context,
-    (store) => ({ holds: listHolds(store, filter, context.layout), schema: 1 as const }),
+    (store) => ({
+      holds: listHolds(store, roleFilter(context, filter), context.layout).map((row) =>
+        displayHold(context, row),
+      ),
+      schema: 1 as const,
+    }),
     {
       createMissing: false,
     },
@@ -459,7 +510,18 @@ export async function storeDecisionList(
 ): Promise<{ readonly schema: 1; readonly decisions: readonly DecisionRow[] }> {
   return withStore(
     context,
-    (store) => ({ decisions: listDecisions(store, filter), schema: 1 as const }),
+    (store) => ({
+      decisions: listDecisions(store, roleFilter(context, filter)).map((row) =>
+        context.generation
+          ? {
+              ...row,
+              by: displayAuthor(context, row.by),
+              role: context.generation.identity.publicName(row.role),
+            }
+          : row,
+      ),
+      schema: 1 as const,
+    }),
     { createMissing: false },
   );
 }

@@ -113,7 +113,7 @@ approved `head`, `selection`, `storedRole`, `publicRole`, `authorityDigest`,
 latter binds nonzero lowercase SHA-256 digests for `coordinationKit`,
 `appCoordinator` and `deliveryKit`. A digest cannot establish authorization.
 The trusted owner must validate the decision and hold a continuous writer
-fence. Its synchronous `lease.current()` must attest the approval file digest
+fence. Its synchronous `lease.current()` must return `schema: 1` and attest the approval file digest
 as `approvalSha256`, the same authority, original registry digest, mapping
 digest and consumer pins, `unknowns: []` and either `phase: "drained"` at
 source revision N or `phase: "selected"` at N+1. Pending recovery retains
@@ -148,7 +148,12 @@ via `--coordinator-root` or `--root`. It reopens the pinned plan and registry,
 checks the immutable predecessor, and inspects the continuation read-only.
 A prepared continuation blocks the read without sync or recovery. CK rechecks
 the authority, checkpoint, selector, lease and head before emitting JSON.
-A changed head requires a fresh invocation. The CLI process never obtains
+A changed head requires a fresh invocation. The dispatcher owns a single
+read-only store through output. The context supplies that same store and an
+isolated registry view at the selected revision with the original stored keys.
+The versioned lease attests generation ownership. It grants no caller identity.
+A pending registry also fences preopened legacy stores on refresh.
+The CLI process never obtains
 this port from arguments, environment variables or a receipt.
 
 - `question list`, `hold list` and `decision list` resolve public `--role`

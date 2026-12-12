@@ -86,7 +86,7 @@ import {
   questionProject,
 } from "./commands/store/questions.ts";
 import { requestClose } from "./commands/store/requests.ts";
-import { type SelectedAccess, selectedCommand } from "./commands/store/selected.ts";
+import { type SelectedAccess, withCommandGeneration } from "./commands/store/selected.ts";
 import {
   handoffActive,
   handoffOpen,
@@ -435,21 +435,17 @@ export async function main(
   }
   try {
     const resolved = resolveRoots(io, roots, found.command);
-    if (selected) {
-      if (roots["--coordinator-root"] === undefined && roots["--root"] === undefined) {
-        io.err("coordination-kit: cutover-root\n");
-        return EXIT_INVALID;
-      }
-      return await selectedCommand(
-        resolved.io,
-        selected,
-        HANDLERS[found.command],
-        resolved.root,
-        found.command,
-        found.rest,
-      );
+    if (selected && roots["--coordinator-root"] === undefined && roots["--root"] === undefined) {
+      io.err("coordination-kit: cutover-root\n");
+      return EXIT_INVALID;
     }
-    return await HANDLERS[found.command](resolved.io, resolved.root, found.rest);
+    return await withCommandGeneration(
+      resolved.io,
+      selected,
+      resolved.root,
+      found.command,
+      (scoped) => HANDLERS[found.command](scoped, resolved.root, found.rest),
+    );
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;

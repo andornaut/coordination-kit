@@ -1,13 +1,6 @@
 // Internal command port. The process entry point supplies no lease or activation flags.
-import { EXIT_INVALID, type Handler, type Io } from "../../core/cli/io.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
-import type { HoldState, HoldView } from "../../store/decisions/policyHolds.ts";
-import {
-  listDecisions,
-  listHolds,
-  listQuestions,
-  type QuestionState,
-} from "../../store/decisions/questions.ts";
+import { EXIT_INVALID, type Io } from "../../core/cli/io.ts";
+import type { StoreGeneration } from "../../store/context.ts";
 import { messageStatus } from "../../store/messages/messages.ts";
 import {
   firstMessageWake,
@@ -35,60 +28,25 @@ const READS = new Set<Command>([
   "msg status",
   "inbox",
 ]);
-const READER = Symbol("selected reader");
-export type ReaderIo = Io & { readonly [READER]?: ReturnType<typeof selectedReads> };
-export function selectedReader(io: ReaderIo) {
-  return io[READER];
+const GENERATION = Symbol("store generation");
+type ReaderIo = Io & { readonly [GENERATION]?: StoreGeneration };
+export function selectedGeneration(io: ReaderIo) {
+  return io[GENERATION];
 }
-
-function selectedReads(
-  io: Io,
-  root: string,
-  { identity, store }: ReturnType<typeof openRoleContinuation>,
-) {
-  const layout = loadLayout(root);
-  const { publicName, storedRole } = identity;
-  const roleFilter = (role?: string) => (role === undefined ? {} : { role: storedRole(role) });
+export function selectedReader(io: ReaderIo) {
+  const view = selectedGeneration(io);
+  if (!view) {
+    return undefined;
+  }
+  const { identity, store } = view;
+  const { publicName } = identity;
   const nullable = (role: string | null) => (role === null ? null : publicName(role));
   const sender = (role: string) => (role === UNBOUND_MESSAGE_SENDER ? role : publicName(role));
-  const by = (role: string) => (role === "user" ? role : publicName(role));
-  function hold(value: HoldView) {
-    const role = nullable(value.role);
-    const policy = value.policy;
-    if (!policy) {
-      return { ...value, role };
-    }
-    const target =
-      policy.target.kind === "role"
-        ? { ...policy.target, role: publicName(policy.target.role) }
-        : policy.target;
-    return {
-      ...value,
-      policy: { ...policy, issuer: nullable(policy.issuer), target },
-      role,
-      scope: target.kind === "role" ? `role:${target.role}` : value.scope,
-    };
-  }
   function wake(value: Omit<MessageWakeView, "nextAction">) {
     const { blocker } = value;
     return { ...value, blocker: blocker && { ...blocker, owner: nullable(blocker.owner) } };
   }
   return {
-    decisions(role?: string, work?: string) {
-      const decisions = listDecisions(store, {
-        ...roleFilter(role),
-        ...(work ? { work } : {}),
-      }).map((row) => ({ ...row, by: by(row.by), role: publicName(row.role) }));
-      return { decisions, schema: 1 };
-    },
-    holds(role?: string, states?: readonly HoldState[]) {
-      return {
-        holds: listHolds(store, { ...roleFilter(role), ...(states ? { states } : {}) }, layout).map(
-          hold,
-        ),
-        schema: 1,
-      };
-    },
     peek() {
       const actor = identity.caller(io.env);
       const unread = unreadMessages(store, actor.storedRole).map((row) => ({
@@ -98,17 +56,6 @@ function selectedReads(
         wake: wake(row.wake),
       }));
       return { count: unread.length, role: actor.publicName, schema: 1, unread };
-    },
-    questions(role?: string, states?: readonly QuestionState[]) {
-      const questions = listQuestions(store, {
-        ...roleFilter(role),
-        ...(states ? { states } : {}),
-      }).map((row) => ({
-        ...row,
-        role: publicName(row.role),
-        ...(row.answer ? { answer: { ...row.answer, by: by(row.answer.by) } } : {}),
-      }));
-      return { questions, schema: 1 };
     },
     status(id: string) {
       const message = messageStatus(store, id);
@@ -130,14 +77,16 @@ function selectedReads(
   };
 }
 
-export async function selectedCommand(
+export async function withCommandGeneration(
   io: Io,
-  access: SelectedAccess,
-  handler: Handler,
+  access: SelectedAccess | undefined,
   root: string,
   command: Command,
-  args: string[],
+  run: (io: Io) => number | Promise<number>,
 ) {
+  if (!access) {
+    return run(io);
+  }
   try {
     ensure(READS.has(command), "cutover-command-unsupported");
     ensure(!io.inheritedWorkspaceRoot && root === access.request.root, "cutover-root");
@@ -150,10 +99,10 @@ export async function selectedCommand(
     try {
       const scoped: ReaderIo = {
         ...io,
-        [READER]: selectedReads(io, root, view),
+        [GENERATION]: view,
         out: (text) => view.publish(() => io.out(text)),
       };
-      return await handler(scoped, root, args);
+      return await run(scoped);
     } finally {
       view.store.close();
     }

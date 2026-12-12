@@ -43,6 +43,7 @@ export interface CutoverRequest {
 // Reacquire the same epoch after restart. A stored receipt alone cannot implement this port.
 export interface CutoverLease {
   current(): {
+    readonly schema: 1;
     readonly phase: "drained" | "selected";
     readonly approvalSha256: string;
     readonly mappingSha256: string;
@@ -136,6 +137,7 @@ function qualify(
     approvalSha256: approval.expected,
     phase,
     registryRevision: registryRevision + (phase === "selected" ? 1 : 0),
+    schema: 1,
     unknowns: [],
   };
   function guard() {
@@ -442,21 +444,29 @@ export function openRoleContinuation(
       try {
         state.assertSelector();
         store.verify();
+        const openedHead = store.head();
+        function assertSnapshot() {
+          ensure(mode === "inspect", "cutover-reader-required");
+          store.refresh();
+          ensure(equal(openedHead, store.head()), "cutover-read-changed");
+        }
         function publish(output: () => void) {
           withLock(
             layout.registryLock,
             () => {
               state.authority();
               generation(state.path, selection);
-              const before = store.head();
-              store.refresh();
-              ensure(equal(before, store.head()), "cutover-read-changed");
+              assertSnapshot();
               output();
             },
             shared,
           );
         }
-        return { identity, publish, store };
+        function readRegistry() {
+          assertSnapshot();
+          return structuredClone({ ...registry, revision: state.selected.revision });
+        }
+        return { assertSnapshot, identity, layout, publish, readRegistry, store };
       } catch (error) {
         store.close();
         throw error;

@@ -22,6 +22,7 @@ import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { recoverRoleIdentity } from "../store.ts";
+import { registry as serviceRegistry, withStore } from "../store/context.ts";
 import { Store, storePath } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
@@ -1301,6 +1302,7 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
   };
   const drained = {
     ...binding,
+    schema: 1 as const,
     phase: "drained" as const,
     approvalSha256: request.approval.expected,
     unknowns: [],
@@ -1360,6 +1362,7 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
     }
   }
   interrupt("pending");
+  expect(() => stale.refresh()).toThrow("cutover-reader-required");
   expect((await run(["--root", layout.root, "question", "list"])).code).toBe(1);
   const pending = durable.readJson(layout.registryFile) as Record<string, unknown>;
   writeFixtureJson(layout.registryFile, { ...pending, mappingSha256: digest("other") });
@@ -1683,6 +1686,61 @@ it("denies unsupported selected paths, mismatched roots, stale leases and unboun
     ).toMatchObject({ code: 1, out: "", err: expect.stringContaining("cutover-lease") });
   } finally {
     spy.mockRestore();
+  }
+  expect(inventory(layout.varDir)).toEqual(before);
+});
+
+it("binds one selected registry and read-only store to the versioned generation", async () => {
+  const { active, drained, invoke, layout, registry, request, select } = await commandFixture();
+  const read = ["question", "list", "--role", target];
+  expect(await invoke(read)).toMatchObject({ code: 1, out: "" });
+  select();
+  const before = inventory(layout.varDir);
+  for (const witness of [
+    drained,
+    { ...active, schema: 2 },
+    { ...active, schema: undefined },
+    { ...active, registryRevision: 68 },
+  ]) {
+    expect(() =>
+      openRoleContinuation(
+        TEST_CONTEXT,
+        { current: () => witness } as CutoverLease,
+        request,
+        "inspect",
+      ),
+    ).toThrow("cutover-lease");
+  }
+  let revoked = false;
+  const generation = openRoleContinuation(
+    TEST_CONTEXT,
+    { current: () => (revoked ? { ...active, unknowns: ["expired"] } : active) },
+    request,
+    "inspect",
+  );
+  const context = { ...TEST_CONTEXT, generation, layout: generation.layout };
+  try {
+    expect(serviceRegistry(context)).toEqual({ ...registry, revision: 69 });
+    expect(serviceRegistry(context).roles[target]).toBeUndefined();
+    await expect(
+      withStore(context, (store) => store.head(), { createMissing: false }),
+    ).resolves.toEqual(generation.store.head());
+    await expect(withStore(context, () => true)).rejects.toThrow("cutover-command-unsupported");
+    await expect(
+      withStore(context, (store) => store.transaction(() => true), { createMissing: false }),
+    ).rejects.toThrow("store-read-only");
+    await expect(
+      withStore({ ...context, layout: loadLayout(request.plan.directory) }, () => true, {
+        createMissing: false,
+      }),
+    ).rejects.toThrow("cutover-root");
+    revoked = true;
+    expect(() => serviceRegistry(context)).toThrow("cutover-lease");
+    await expect(withStore(context, () => true, { createMissing: false })).rejects.toThrow(
+      "cutover-lease",
+    );
+  } finally {
+    generation.store.close();
   }
   expect(inventory(layout.varDir)).toEqual(before);
 });
