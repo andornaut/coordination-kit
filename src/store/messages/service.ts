@@ -37,6 +37,7 @@ import {
   sendMessage,
   type TransferInput,
   transferMessage,
+  type WriteResult,
 } from "./messages.ts";
 import { wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake, unreadMessages } from "./wakeEvidence.ts";
@@ -234,11 +235,22 @@ export async function storeDone(
   options: MessageCallerOptions,
   id: string,
   input: CloseInput,
-): Promise<WriteOutput> {
+  additional: readonly string[] = [],
+): Promise<WriteOutput | { readonly schema: 1; readonly results: readonly WriteResult[] }> {
   const actor = messageActor(context, registry(context), options);
   return withStore(context, (store) =>
     store.transaction(() => {
-      return { ...closeMessage(store, actor, id, input), schema: 1 as const };
+      if (additional.length === 0) {
+        return { ...closeMessage(store, actor, id, input), schema: 1 as const };
+      }
+      const originals = [id, ...additional];
+      if (input.supersededBy === undefined || new Set(originals).size !== originals.length) {
+        throw new StoreError("invalid-supersession-batch");
+      }
+      return {
+        results: originals.map((original) => closeMessage(store, actor, original, input)),
+        schema: 1 as const,
+      };
     }),
   );
 }

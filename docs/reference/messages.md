@@ -11,6 +11,12 @@ attribution. The recipient can handle either kind of original. Work approval and
 acceptance still come from the applicable work and decision records.
 [Recorded sender decisions](store.md#unverified-originals) remain available as evidence.
 
+For a cross-project handoff, send through the shared coordinator root with an explicit
+`--role ROLE` when native attribution is unavailable. Link the canonical work record and
+include the exact approval or decision reference in the message. The recipient can start
+steps already covered by that approval and ask about any remaining decision that blocks a
+dependent step.
+
 ```bash
 coordination-kit msg send --to archies-dog-walks/tech --body-file note.md --link work=ck-0017
 coordination-kit msg status 00000000-0000-4000-8000-000000000001 --include-body
@@ -22,6 +28,19 @@ coordination-kit msg retain 00000000-0000-4000-8000-000000000002 --reason "waits
 coordination-kit msg retain 00000000-0000-4000-8000-000000000003 --reason "check after integration" \
   --until 2026-11-22T18:30:00Z
 ```
+
+To supersede several originals with one successor, pass each additional original using
+`--also ID` and attach the same evidence reference with `--evidence REF`. For example:
+
+```bash
+coordination-kit msg done "$first" --also "$second" --also "$third" \
+  --superseded-by "$successor" --evidence "$decision"
+```
+
+The kit records the same successor and evidence on every listed original in one journal
+transaction. If any original cannot be closed, the batch writes nothing. A batch returns
+`{schema, results}` in input order, with the usual `message` and `duplicate` fields on each
+result. Retrying the same disposition is safe.
 
 Use `--role ROLE` on send, inbox, done, retain, transfer and exact body reads to select an address
 without a native ID. Set a repository-local default, shared by linked worktrees, with

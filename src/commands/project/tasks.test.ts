@@ -378,6 +378,23 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
         "old-prerequisite",
       );
       await setup("task", "approve", "dependent", "--approval", "chat:dependent-build");
+      expect(
+        await invoke(
+          MAINTAINER,
+          "task",
+          "close",
+          "old-prerequisite",
+          "--as",
+          "cancelled",
+          "--reason",
+          "Superseded scope",
+          "--approval",
+          "chat:decline",
+        ),
+      ).toMatchObject({
+        code: 1,
+        err: expect.stringContaining("project-task-not-cancellable: use --as declined"),
+      });
       await setup(
         "task",
         "close",

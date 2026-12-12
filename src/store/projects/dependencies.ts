@@ -1,5 +1,5 @@
 import type { Store } from "../db.ts";
-import { type Actor, ensure } from "../types.ts";
+import { type Actor, ensure, ReasonedStoreError } from "../types.ts";
 import { workText } from "../work-records/work.ts";
 import {
   appendProjectTaskTransition,
@@ -51,6 +51,9 @@ export function closeProjectTask(store: Store, actor: Actor, id: string, input: 
     if (input.state === "declined") {
       ensure(task.state === "proposed", "project-task-not-proposed");
     } else {
+      if (task.state === "proposed") {
+        throw new ReasonedStoreError("project-task-not-cancellable", "use --as declined");
+      }
       ensure(
         task.mergedSha === null &&
           (task.state === "approved" || task.state === "in-progress" || task.state === "ready"),

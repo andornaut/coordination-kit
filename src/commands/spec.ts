@@ -98,6 +98,7 @@ import { WORK_FIND_OPTIONS } from "./workFind.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
+  also: "ID",
   app: "ID",
   approval: "REF",
   at: "ISO_TIMESTAMP",
@@ -379,7 +380,10 @@ export const SPECS = {
     values: { "body-sha256": "HASH", prompt: "REF", scope: "TEXT", "user-reply": "REF" },
   },
   "msg done": {
-    forms: [["ID", "work?", "superseded-by?", "evidence?", "role?", "native-id?", "worker?"]],
+    forms: [
+      ["ID", "work?", "superseded-by?", "evidence?", "role?", "native-id?", "worker?"],
+      ["ID", "superseded-by", "also", "work?", "evidence?", "role?", "native-id?", "worker?"],
+    ],
     group: "msg",
     options: MSG_DONE_OPTIONS,
     summary: "close your own message as handled, or superseded with --superseded-by, in one write",

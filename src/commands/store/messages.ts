@@ -34,6 +34,7 @@ export const MSG_SEND_OPTIONS = {
 
 export const MSG_DONE_OPTIONS = {
   ...CALLER,
+  also: { multiple: true, type: "string" },
   evidence: { multiple: true, type: "string" },
   role: { type: "string" },
   "superseded-by": { type: "string" },
@@ -147,11 +148,21 @@ export const msgDone: Handler = storeVerb(
   (context, values, [id]) => {
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
-    return storeDone(context, messageCaller(values), id!, {
-      evidence: (values.evidence as string[] | undefined) ?? [],
-      ...(supersededBy === undefined ? {} : { supersededBy }),
-      ...(work === undefined ? {} : { work }),
-    });
+    const additional = (values.also as string[] | undefined) ?? [];
+    if (additional.length > 0 && supersededBy === undefined) {
+      throw new Usage(undefined, { kind: "missing", name: "superseded-by" });
+    }
+    return storeDone(
+      context,
+      messageCaller(values),
+      id!,
+      {
+        evidence: (values.evidence as string[] | undefined) ?? [],
+        ...(supersededBy === undefined ? {} : { supersededBy }),
+        ...(work === undefined ? {} : { work }),
+      },
+      additional,
+    );
   },
   1,
 );

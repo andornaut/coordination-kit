@@ -307,6 +307,56 @@ describe("store message commands", () => {
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
 
+  it("atomically supersedes exact originals with shared evidence and supports safe retries", async () => {
+    const { base, layout, root } = storeFixture();
+    Store.forLayout(TEST_CONTEXT, layout).close();
+    const command = cli(root, base, {});
+    const other = "00000000-0000-4000-8000-0000000000f1";
+    const successor = "00000000-0000-4000-8000-0000000000f2";
+    const missing = "00000000-0000-4000-8000-0000000000f3";
+    for (const id of [ID, other, successor]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await command("msg", "send", id, "--to", TECH_ROLE, "--body", id)).toMatchObject({
+        code: EXIT_OK,
+      });
+    }
+    const done = [
+      "msg",
+      "done",
+      ID,
+      "--role",
+      TECH_ROLE,
+      "--superseded-by",
+      successor,
+      "--evidence",
+      "decision:batch-approval",
+      "--also",
+      other,
+    ];
+    expect((await command(...done, "--also", missing)).code).not.toBe(EXIT_OK);
+    expect((await command("msg", "status", ID)).json).toMatchObject({
+      message: { state: "sent" },
+    });
+    expect((await command("msg", "status", other)).json).toMatchObject({
+      message: { state: "sent" },
+    });
+    expect((await command(...done)).json).toMatchObject({
+      schema: 1,
+      results: [ID, other].map((id) => ({
+        duplicate: false,
+        message: {
+          id,
+          state: "superseded",
+          supersededBy: successor,
+          evidence: ["decision:batch-approval"],
+        },
+      })),
+    });
+    expect((await command(...done)).json).toMatchObject({
+      results: [{ duplicate: true }, { duplicate: true }],
+    });
+  });
+
   it("preserves optional decision receipts for an unbound original across filesystem rebuilds", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
