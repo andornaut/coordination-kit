@@ -20,8 +20,8 @@ dependent step.
 ```bash
 coordination-kit msg send --to archies-dog-walks/tech --body-file note.md --link work=ck-0017
 coordination-kit msg status 00000000-0000-4000-8000-000000000001 --include-body
-coordination-kit inbox --peek
-coordination-kit inbox --include-body
+coordination-kit msg inbox --peek
+coordination-kit msg inbox --include-body
 coordination-kit msg done 00000000-0000-4000-8000-000000000001 --work ck-0017
 coordination-kit msg retain 00000000-0000-4000-8000-000000000002 --reason "waits on art" \
   --next-review --evidence artifacts/art-review.json
@@ -67,8 +67,10 @@ checkpoint and changes as work progresses.
   scheduled review, which wakes it once per review while they stay unread
   ([store wakes](store.md#wakes)). `--intent unblock` marks urgency for the recipient; it
   creates no coordinator notice.
-- Native session messages and channel notifications are wakes only; `msg send` is the one payload
-  path between roles.
+- On a wake, collect the durable originals with
+  `coordination-kit msg inbox --role ROLE --include-body`. Act now within existing authority.
+  Prompt the user only if an action requires their decision. Preserve existing holds.
+  A single wake can cover several originals. Collection records delivery only.
 - Output is one JSON object, identical for Claude and Codex callers. `msg status ID` and
   `msg history` show metadata by default. `msg status ID --include-body` reads one exact original
   without recording delivery. `msg history --include-body` includes available bodies in
@@ -84,7 +86,7 @@ checkpoint and changes as work progresses.
   `native-notice-queue-unverified` for an unclassified read failure. Earlier events can use
   `native-notice-queue-unverified` for both a match and a read failure. Both outcomes keep
   the original unread and withhold another native wake. Use the next safe inbox pull.
-- `inbox --peek` shows the current role's unread originals and wake metadata without recording
+- `msg inbox --peek` shows the current role's unread originals and wake metadata without recording
   delivery, clearing a guard or sending native input. The scheduled review preserves the same
   metadata for its review slot. Use the store surfaces while a question or unknown state is
   guarded.

@@ -35,7 +35,8 @@ export function initializeResult(params: unknown): Record<string, unknown> {
     capabilities: { experimental: { "claude/channel": {} } },
     instructions:
       "Wakes for stored messages arrive as channel events. " +
-      "Run coordination-kit inbox to read them; delivery is not handling.",
+      "Follow each notice to collect the durable inbox with coordination-kit msg inbox. " +
+      "Collection records delivery. Handling is separate.",
     protocolVersion,
     serverInfo: { name: SERVER_NAME, version: "1" },
   };

@@ -1,7 +1,8 @@
 # Messages
 
 Messages live in the coordination store: `msg send` commits the original before anything native
-happens, and the recipient pulls it with `inbox`. A wake only asks the recipient to pull. One
+happens, and the recipient pulls it with `msg inbox`. The payload-free notice asks the recipient
+to act now within existing authority and prompt only for a required user decision. One
 adapter per harness delivers it to the role's current binding: a per-role wake file that the
 Claude channel announces, so it follows a `/clear` rebind, or one guarded Codex control-socket
 queue add. Registry state and role and policy holds guard every wake. The scheduled review

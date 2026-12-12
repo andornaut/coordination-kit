@@ -27,6 +27,11 @@ import { messageWake } from "./wakeEvidence.ts";
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
 const TECH_ROLE = "archies-dog-walks/tech";
 const ART_ROLE = "archies-dog-walks/art";
+const ACTION_ART_NOTICE =
+  "Coordination Kit notice. Collect your durable inbox with " +
+  "`coordination-kit msg inbox --role archies-dog-walks/art --include-body`. " +
+  "Act now on requests already within your authority. " +
+  "Prompt the user only if an action requires their decision.";
 const NEUTRAL_ART_NOTICE =
   "Coordination Kit notice for archies-dog-walks/art: run coordination-kit inbox";
 const LEGACY_ART_NOTICE = "1 new messages for archies-dog-walks/art: run coordination-kit inbox";
@@ -151,7 +156,11 @@ describe("Codex wakes", () => {
     const accepted = await send(ART_ROLE);
     expect(accepted).toMatchObject({ status: "accepted" });
     const claim = store.event(`wake.claimed:${accepted.wake}`);
-    expect(claim?.payload).toMatchObject({ count: 1, messages: [uuid(1)], textFormat: "neutral" });
+    expect(claim?.payload).toMatchObject({
+      count: 1,
+      messages: [uuid(1)],
+      textFormat: "action-v1",
+    });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
     expect(codexWakeProof(completion)).toEqual({
@@ -159,7 +168,7 @@ describe("Codex wakes", () => {
       receiptSha256: createHash("sha256").update(readFileSync(receiptPath)).digest("hex"),
       recipient: ART,
       status: "accepted",
-      textSha256: queueTextSha256(NEUTRAL_ART_NOTICE),
+      textSha256: queueTextSha256(ACTION_ART_NOTICE),
     });
     expect(JSON.stringify(completion)).not.toContain(SECRET_BODY.trim());
     expect(codexWakeProof({ ...completion!, key: `wake.completed:${uuid(99)}` })).toBeUndefined();
@@ -170,7 +179,7 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
     expect(codex.adds()[0]?.input).toEqual([
       {
-        text: NEUTRAL_ART_NOTICE,
+        text: ACTION_ART_NOTICE,
         text_elements: [],
         type: "text",
       },
@@ -180,7 +189,11 @@ describe("Codex wakes", () => {
     expect(wakeState(store, ART_ROLE).outstanding).not.toBeNull();
   });
 
-  it("replays an old counted claim with its exact durable Codex proof", async () => {
+  it.each([
+    [undefined, LEGACY_ART_NOTICE],
+    ["neutral", NEUTRAL_ART_NOTICE],
+    ["action-v1", ACTION_ART_NOTICE],
+  ] as const)("replays the exact durable Codex proof for format %s", async (format, expected) => {
     const { layout, store } = setup();
     const id = uuid(50);
     const actor = { nativeId: null, role: null };
@@ -188,7 +201,14 @@ describe("Codex wakes", () => {
       actor,
       key: `wake.claimed:${id}`,
       kind: "wake.claimed",
-      payload: { conversation: ART, count: 1, harness: "codex", role: ART_ROLE, wake: id },
+      payload: {
+        conversation: ART,
+        count: 1,
+        harness: "codex",
+        role: ART_ROLE,
+        ...(format ? { textFormat: format } : {}),
+        wake: id,
+      },
     });
     const receiptSha256 = "a".repeat(64);
     store.append({
@@ -201,7 +221,7 @@ describe("Codex wakes", () => {
           receiptSha256,
           recipient: ART,
           status: "accepted",
-          textSha256: queueTextSha256(LEGACY_ART_NOTICE),
+          textSha256: queueTextSha256(expected),
         },
         outcome: "accepted",
         role: ART_ROLE,
@@ -212,7 +232,20 @@ describe("Codex wakes", () => {
     const restored = Store.forLayout(TEST_CONTEXT, layout);
     try {
       const text = claimedCodexWakeText(restored.event(`wake.claimed:${id}`));
-      expect(text).toBe(LEGACY_ART_NOTICE);
+      expect(text).toBe(expected);
+      const claim = restored.event(`wake.claimed:${id}`)!;
+      expect(() => claimedCodexWakeText({ ...claim, key: "wake.claimed:other" })).toThrow(
+        "wake-claim-unavailable",
+      );
+      const recounted = { ...claim, payload: { ...claim.payload, count: 17 } };
+      expect(claimedCodexWakeText(recounted)).toBe(
+        format === undefined
+          ? "17 new messages for archies-dog-walks/art: run coordination-kit inbox"
+          : expected,
+      );
+      expect(() =>
+        claimedCodexWakeText({ ...claim, payload: { ...claim.payload, textFormat: "unknown" } }),
+      ).toThrow("wake-claim-unavailable");
       const codex = fakeCodex(ART);
       const transport = codexQueueTransport({
         connect: () => Promise.resolve(codex.client),
@@ -226,8 +259,35 @@ describe("Codex wakes", () => {
         receiptSha256,
         status: "accepted",
       });
-      expect(await transport.send(path, { ...request, text: NEUTRAL_ART_NOTICE })).toMatchObject({
+      expect(
+        await transport.send(path, {
+          ...request,
+          text: format === "action-v1" ? NEUTRAL_ART_NOTICE : ACTION_ART_NOTICE,
+        }),
+      ).toMatchObject({
         status: "ambiguous",
+      });
+      const later = uuid(51);
+      sendMessage(restored, SENDER, {
+        id: later,
+        body: SECRET_BODY,
+        to: ART_ROLE,
+        intent: "queue",
+      });
+      expect(
+        await wakeRecipient(
+          {
+            env: {},
+            layout,
+            store: restored,
+            ports: { connect: () => Promise.resolve(codex.client) },
+          },
+          ART_ROLE,
+        ),
+      ).toEqual({ status: "coalesced", wake: id });
+      expect(messageWake(restored, later, ART_ROLE, "sent")).toMatchObject({
+        outcome: "coalesced",
+        wake: id,
       });
       expect(codex.calls).toEqual([]);
       expect(existsSync(path)).toBe(false);
@@ -275,7 +335,7 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it.each([LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE])(
+  it.each([LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE, ACTION_ART_NOTICE])(
     "recognizes a queued wake that arrives after the first clear queue read: %s",
     async (text) => {
       const codex = fakeCodex(ART);
@@ -305,6 +365,28 @@ describe("Codex wakes", () => {
       expect(codex.adds()).toHaveLength(0);
     },
   );
+
+  it("does not coalesce other roles or edited notices", async () => {
+    const codex = fakeCodex(ART);
+    const call = codex.client.call.bind(codex.client);
+    const texts = [LEGACY_ART_NOTICE, NEUTRAL_ART_NOTICE, ACTION_ART_NOTICE].flatMap((text) => [
+      text.replace(ART_ROLE, TECH_ROLE),
+      `${text} extra`,
+    ]);
+    codex.client.call = async (method, params) =>
+      method === "thread/queue/list"
+        ? {
+            data: texts.map((text, index) => ({
+              clientUserMessageId: `other-${index}`,
+              id: `queue-${index}`,
+              input: [{ text, type: "text" }],
+            })),
+          }
+        : call(method, params);
+    const { send } = setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_ROLE)).toMatchObject({ status: "accepted" });
+    expect(codex.adds()).toHaveLength(1);
+  });
 
   it("logs a native refusal as failed and keeps it outstanding until the review rearms it", async () => {
     const codex = fakeCodex(ART, () => {

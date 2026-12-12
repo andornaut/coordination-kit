@@ -73,7 +73,7 @@ async function lifecycle(
       "--link",
       "work=ck-0017",
     ]),
-    await run(ws, recipient, ["inbox", "--include-body"]),
+    await run(ws, recipient, ["msg", "inbox", "--role", role, "--include-body"]),
     await run(ws, recipient, ["inbox"]),
     await run(ws, recipient, [
       "msg",
@@ -178,7 +178,11 @@ suite("store messages", () => {
       expect(adds.map((call) => call.params.input)).toEqual([
         [
           {
-            text: `Coordination Kit notice for ${ws.game}/art: run coordination-kit inbox`,
+            text:
+              "Coordination Kit notice. Collect your durable inbox with " +
+              `\`coordination-kit msg inbox --role ${ws.game}/art --include-body\`. ` +
+              "Act now on requests already within your authority. " +
+              "Prompt the user only if an action requires their decision.",
             text_elements: [],
             type: "text",
           },

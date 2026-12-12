@@ -6,7 +6,7 @@ import { PassThrough } from "node:stream";
 import { describe, expect, it, vi } from "vitest";
 
 import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
-import { wakeFilePath, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { projectConfig, TEST_CLOCK, writeFixtureJson } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -128,13 +128,14 @@ describe("claude channel options", () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
     }
+    const content = wakeText("game-coordinator");
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
-        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
+        content,
         meta: { kind: "wake", seq: "1" },
       },
       {
-        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
+        content,
         meta: { kind: "wake", seq: "3" },
       },
     ]);

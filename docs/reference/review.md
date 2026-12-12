@@ -395,14 +395,15 @@ otherwise it follows that descendant's own successor, for at most 16 steps. No d
 several, or a fork or resume lineage leaves it unresolved; it never guesses. While unresolved it
 checks the binding on every poll and scans the lineage at most once a minute. Once resolved, the
 role stays fixed when `session start` later rebinds it, so the running channel keeps announcing
-the role's wakes. Each seq increase emits one channel notification with the fixed text
-`Coordination Kit notice for ROLE: run coordination-kit inbox` and
+the role's wakes. Each seq increase emits one channel notification with the
+[fixed inbox notice](store.md#wakes) and
 `meta` `{"kind":"wake","seq":"N"}`.
 Increases between two polls coalesce into one notification, a seq is never announced twice and a
 lower seq is never announced. A wake present when the channel starts is announced once, because it
 may have been written while no channel was watching, and an absent file counts as seq 0. A
 missing, torn or malformed file is skipped until a later poll. The server carries no message
-payload: the recipient reads its messages with `coordination-kit inbox`.
+payload. The recipient collects the originals with
+`coordination-kit msg inbox --role ROLE --include-body`.
 
 `CLAUDE_BIN` overrides the `claude` executable that `claude ready` and `harness doctor` list.
 

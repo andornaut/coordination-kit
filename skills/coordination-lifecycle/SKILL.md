@@ -1,6 +1,6 @@
 ---
 name: coordination-lifecycle
-description: Start or resume implementation from an ordinary-language request in a Coordination Kit project or shared workspace. Resolve the recorded work and owner, then follow approved work through review, integration, exact-commit checks, and any applicable delivery.
+description: Handle durable inbox wakes and start or resume implementation from an ordinary-language request in a Coordination Kit project or shared workspace. Resolve the recorded work and owner, then follow approved work through review, integration, exact-commit checks, and any applicable delivery.
 ---
 
 # Coordination lifecycle
@@ -9,6 +9,22 @@ Use the project's pinned Coordination Kit CLI. Run standalone commands from the 
 or pass its path with `--root`. In a shared workspace use its coordinator and repository roots.
 The installed package's `docs/guides/standalone.md` and `docs/reference/store.md` cover the two
 workflows.
+
+## Handle an inbox wake
+
+Collect the durable originals with `coordination-kit msg inbox --role ROLE --include-body`
+for the role named in the notice. On older pins without `msg inbox`, use
+`coordination-kit inbox --include-body` from the recipient's bound session.
+One notice can cover several originals. Collection records delivery only.
+
+Read each original and check its linked work, approvals and holds. Act now on requests
+already within your authority. Prompt the user only if an action requires their decision.
+Keep existing questions and holds in force and continue independent work. A wake supplies
+no new authority.
+
+After verifying handling or supersession, record `msg done ID` against the exact original
+with evidence. For deferred work, use `msg retain ID` with the owner, reason and next
+boundary. Use the same recipient role for each disposition.
 
 ## Resolve the work
 

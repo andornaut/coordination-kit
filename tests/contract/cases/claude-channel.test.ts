@@ -52,17 +52,22 @@ suite("claude channel server", () => {
     });
     wake(ws, 3, 1);
     await channel.waitFor(() => channel.channel().length === 3);
+    const content =
+      "Coordination Kit notice. Collect your durable inbox with " +
+      "`coordination-kit msg inbox --role game-coordinator --include-body`. " +
+      "Act now on requests already within your authority. " +
+      "Prompt the user only if an action requires their decision.";
     expect(channel.channel().map((message) => message.params)).toEqual([
       {
-        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
+        content,
         meta: { kind: "wake", seq: "1" },
       },
       {
-        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
+        content,
         meta: { kind: "wake", seq: "2" },
       },
       {
-        content: "Coordination Kit notice for game-coordinator: run coordination-kit inbox",
+        content,
         meta: { kind: "wake", seq: "3" },
       },
     ]);

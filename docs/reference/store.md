@@ -940,9 +940,14 @@ store and its backups for the people and processes trusted to operate the worksp
 
 ## Wakes
 
-A wake carries no payload. Its text is
-`Coordination Kit notice for ROLE: run coordination-kit inbox`. The store keeps
-the unread count and exact IDs as internal evidence. One adapter per harness
+A wake carries no message payload. Both harnesses use the same wording.
+
+> Coordination Kit notice. Collect your durable inbox with
+> `coordination-kit msg inbox --role ROLE --include-body`. Act now on requests
+> already within your authority. Prompt the user only if an action requires their decision.
+
+The role is the only substitution. A wake grants no additional authority.
+The store keeps the unread count and exact IDs as internal evidence. One adapter per harness
 delivers the notice to the role's current binding:
 
 - Claude: the store writes the role's [wake file](review.md#wake-files) through `writeWakeFile`,
@@ -954,8 +959,11 @@ delivers the notice to the role's current binding:
 
 Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
 can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
-Codex claims record the notice format. Older claims keep their original counted text for
-exact receipt verification, and Codex recognises either form in the native queue.
+New Codex claims record `textFormat: "action-v1"`. Replay preserves the original
+bytes of `neutral` notices and the original count on older claims without a format.
+An unknown format cannot reconstruct a receipt. All three forms suppress another
+wake for the same role in the native queue. Older clients cannot reconstruct
+`action-v1` proofs. Upgrade queue readers before mixing versions.
 
 To preview retirement of one inactive, checkpointed receipt, use
 `store history-prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
@@ -977,7 +985,8 @@ The guard is checked when claiming a wake and again before native delivery.
 For Codex the queue path also checks, on one control connection, that the thread takes direct
 input, waits on no question or approval (`state-unavailable` otherwise) and has a completed or
 in-progress latest turn, and that no earlier wake for the role is still queued
-(`native-notice-queue-unverified` when the queue cannot be read or holds one). A guard refusal is
+(`native-notice-already-queued` on a match). An [unverified queue read](messages.md#store-messages)
+also withholds the wake. A guard refusal is
 logged as `guarded` and leaves nothing outstanding. An identical send returns the original's
 recorded evidence without a native attempt.
 

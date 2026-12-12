@@ -91,9 +91,15 @@ export function writeWakeFile(
   });
 }
 
-/** The fixed notification text of a wake. */
+/** Fixed action-v1 bytes. Codex receipts bind the exact text for each format. */
+export const WAKE_TEXT_FORMAT = "action-v1";
 export function wakeText(role: string): string {
-  return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
+  return (
+    "Coordination Kit notice. Collect your durable inbox with " +
+    `\`coordination-kit msg inbox --role ${role} --include-body\`. ` +
+    "Act now on requests already within your authority. " +
+    "Prompt the user only if an action requires their decision."
+  );
 }
 
 /**

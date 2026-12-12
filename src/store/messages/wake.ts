@@ -1,11 +1,11 @@
-// A durable send may wake its recipient using only the inbox command. One adapter per harness
+// A durable send may wake its recipient with a fixed inbox notice. One adapter per harness
 // delivers the wake to the role's current binding: Claude through the role's wake file, which its
 // channel announces, and Codex through one guarded control-socket queue add.
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import { WAKE_TEXT_FORMAT, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import {
   queueEntries,
   type QueueEntry,
@@ -298,7 +298,10 @@ function wakeConnection(context: WakeContext): Promise<RpcClient> {
   );
 }
 
-const NEUTRAL_NOTICE_FORMAT = "neutral";
+// Historical neutral claims must keep their original bytes even when the default changes.
+function neutralWakeText(role: string): string {
+  return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
+}
 const LEGACY_QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
 
 /** A claim pins the text used to bind native queue entries and definitive receipts. */
@@ -321,8 +324,11 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  if (textFormat === NEUTRAL_NOTICE_FORMAT) {
+  if (textFormat === WAKE_TEXT_FORMAT) {
     return wakeText(role);
+  }
+  if (textFormat === "neutral") {
+    return neutralWakeText(role);
   }
   if (
     textFormat === undefined &&
@@ -341,7 +347,9 @@ function queuedWake(entry: QueueEntry, role: string): boolean {
       isRecord(item) &&
       item.type === "text" &&
       typeof item.text === "string" &&
-      (item.text === wakeText(role) || LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
+      (item.text === wakeText(role) ||
+        item.text === neutralWakeText(role) ||
+        LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
   );
 }
 
@@ -523,7 +531,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
-        ...(target.harness === "codex" ? { textFormat: NEUTRAL_NOTICE_FORMAT } : {}),
+        ...(target.harness === "codex" ? { textFormat: WAKE_TEXT_FORMAT } : {}),
         wake,
       },
     });
