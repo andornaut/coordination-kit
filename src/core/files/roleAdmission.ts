@@ -66,7 +66,26 @@ function load(directory: string) {
   );
   const { epoch, lockId, phase } = value;
   const base = { consumers: builds as Record<Consumer, string>, epoch, lockId, phase, schema: 1 };
-  if (phase === "open") {
+  const replacement = value.replacement;
+  if (phase === "open" && replacement !== undefined) {
+    requireState(
+      isRecord(replacement) &&
+        pin(replacement.previousOpenSha256) &&
+        pin(replacement.approvalSha256) &&
+        isCanonicalUuid(replacement.cutoverEpoch) &&
+        equal(value, {
+          ...base,
+          replacement: {
+            approvalSha256: replacement.approvalSha256,
+            cutoverEpoch: replacement.cutoverEpoch,
+            previousOpenSha256: replacement.previousOpenSha256,
+          },
+        }),
+    );
+    checkStop(directory, replacement.previousOpenSha256, replacement.cutoverEpoch);
+    checkIntent(directory, replacement.previousOpenSha256, value);
+    requireState(bytes.equals(readFileSync(intentFile(directory, replacement.previousOpenSha256))));
+  } else if (phase === "open") {
     requireState(equal(value, base));
   } else {
     requireState(
@@ -75,7 +94,7 @@ function load(directory: string) {
         equal(value, { ...base, openSha256: value.openSha256 }),
     );
   }
-  return { ...base, file, openSha256: value.openSha256, sha256: digest(bytes) };
+  return { ...base, file, openSha256: value.openSha256, replacement, sha256: digest(bytes) };
 }
 
 function stopFile(directory: string, openSha256: string) {
@@ -215,6 +234,129 @@ export async function withClosedAdmission<T>(
         LOCK,
       );
     },
+    LOCK,
+  );
+}
+
+interface Replacement {
+  readonly approvalSha256: string;
+  readonly cutoverEpoch: string;
+  readonly previousOpenSha256: string;
+}
+interface Deployment {
+  readonly epoch: string;
+  readonly consumers: Record<Consumer, string>;
+  readonly replacement: Replacement;
+}
+
+function intentFile(directory: string, previous: string) {
+  return join(directory, `replacement-${previous}.json`);
+}
+function checkIntent(directory: string, previous: string, expected: unknown) {
+  const file = intentFile(directory, previous);
+  const stat = lstatSync(file);
+  requireState(
+    stat.isFile() && stat.nlink === 1 && equal(JSON.parse(readFileSync(file, "utf8")), expected),
+  );
+}
+
+export function checkDeployment(directory: string, deployment: Deployment, openSha256: string) {
+  const current = load(directory);
+  requireState(
+    current.phase === "open" &&
+      current.sha256 === openSha256 &&
+      current.epoch === deployment.epoch &&
+      equal(current.replacement, deployment.replacement) &&
+      equal(current.consumers, deployment.consumers) &&
+      !lstatSync(stopFile(directory, openSha256), { throwIfNoEntry: false }),
+  );
+}
+
+// Both the immutable intent and the publication are atomic under the same controller.
+// Never consume a different approval on retry, even after a crash between the two.
+export function replaceAdmission(
+  directory: string,
+  deployment: Deployment,
+  heldSha256: string,
+  previous: unknown,
+  verify: (check: () => void, stage: () => void, publish: () => void) => void,
+) {
+  const lockId = roleAdmissionLockIdV1(directory);
+  const { consumers: builds, epoch, replacement } = deployment;
+  const { approvalSha256, cutoverEpoch, previousOpenSha256 } = replacement;
+  requireState(
+    pin(previousOpenSha256) &&
+      pin(approvalSha256) &&
+      isCanonicalUuid(epoch) &&
+      epoch !== cutoverEpoch &&
+      isCanonicalUuid(cutoverEpoch) &&
+      isRecord(previous) &&
+      isCanonicalUuid(previous.epoch) &&
+      previous.epoch !== epoch &&
+      previous.epoch !== cutoverEpoch,
+  );
+  requireState(
+    equal(Object.keys(builds).sort(), consumers) && consumers.every((key) => pin(builds[key])),
+  );
+  const previousEpoch = previous.epoch;
+  const next = { consumers: builds, epoch, lockId, phase: "open", replacement, schema: 1 };
+  const intent = intentFile(directory, previousOpenSha256);
+  return withLock(
+    join(directory, "control.lock"),
+    () =>
+      withLock(
+        join(directory, "admission.lock"),
+        () => {
+          const initial = load(directory);
+          function check() {
+            const current = load(directory);
+            requireState(current.lockId === lockId && current.sha256 === initial.sha256);
+            checkStop(directory, previousOpenSha256, cutoverEpoch);
+            if (initial.phase === "open") {
+              checkDeployment(directory, deployment, initial.sha256);
+            } else {
+              requireState(
+                initial.phase === "held" &&
+                  initial.sha256 === heldSha256 &&
+                  initial.epoch === cutoverEpoch &&
+                  initial.openSha256 === previousOpenSha256 &&
+                  equal(previous, {
+                    consumers: initial.consumers,
+                    epoch: previousEpoch,
+                    lockId,
+                    phase: "open",
+                    schema: 1,
+                  }),
+              );
+            }
+          }
+          check();
+          verify(
+            check,
+            () => {
+              check();
+              if (!lstatSync(intent, { throwIfNoEntry: false })) {
+                writeJsonDurable(intent, next);
+              }
+              checkIntent(directory, previousOpenSha256, next);
+            },
+            () => {
+              check();
+              checkIntent(directory, previousOpenSha256, next);
+              const retired = stopFile(directory, digest(readFileSync(intent)));
+              requireState(!lstatSync(retired, { throwIfNoEntry: false }));
+              if (initial.phase === "held") {
+                writeJsonDurable(initial.file, next);
+              }
+            },
+          );
+          fsyncDirectory(directory);
+          const openSha256 = load(directory).sha256;
+          checkDeployment(directory, deployment, openSha256);
+          return { approvalSha256, epoch, openSha256, schema: 1 as const };
+        },
+        LOCK,
+      ),
     LOCK,
   );
 }

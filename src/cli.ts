@@ -444,6 +444,7 @@ export async function main(
       selected,
       resolved.root,
       found.command,
+      found.rest,
       (scoped) => HANDLERS[found.command](scoped, resolved.root, found.rest),
     );
   } catch (error) {

@@ -25,7 +25,12 @@ import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { closeRoleAdmissionV1, roleAdmissionLockIdV1 } from "../shared.ts";
-import { recoverRoleIdentity, runRoleCutoverV1 } from "../store.ts";
+import {
+  openRoleSuccessorV1,
+  recoverRoleIdentity,
+  runRoleCutoverV1,
+  runRoleSuccessorV1,
+} from "../store.ts";
 import { registry as serviceRegistry, withStore } from "../store/context.ts";
 import { Store, storePath } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
@@ -1300,6 +1305,9 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
     phase: "open",
     schema: 1,
   });
+  const predecessorFile = join(gate, "predecessor.json");
+  cpSync(admission, predecessorFile);
+  const predecessor = { file: predecessorFile, expected: sha256(readFileSync(predecessorFile)) };
   const { admissionSha256 } = closeRoleAdmissionV1({
     directory: gate,
     epoch,
@@ -1366,6 +1374,8 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
   return {
     active,
     approval,
+    predecessor,
+    gate,
     drained,
     existing,
     layout,
@@ -2187,6 +2197,257 @@ describe("owner-controlled role cutover v1", () => {
     ).toMatchObject({
       head,
       result: { questions: [{ id: "q1" }, { id: "q-restart", role: target }] },
+    });
+  });
+});
+
+async function successorFixture() {
+  const { active, approval, drained, gate, predecessor, request } = await selectorFixture();
+  const selected = await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
+  const consumers = {
+    appCoordinator: digest("app2"),
+    coordinationKit: digest("ck2"),
+    deliveryKit: digest("dk2"),
+  };
+  const epoch = "00000000-0000-4000-8000-000000000112";
+  const file = join(gate, "replacement.json");
+  const record = {
+    schema: 1,
+    action: "open-role-successor",
+    decision: "q-replace",
+    consumers,
+    epoch,
+    previousOpenSha256: predecessor.expected,
+    selection: approval.selection,
+    selected,
+    evidenceSha256: digest("owner verification"),
+    unknowns: [],
+  };
+  function prepare(value = record) {
+    writeFixtureJson(file, value);
+    const expected = sha256(readFileSync(file));
+    const input = {
+      schema: 1 as const,
+      cutover: request,
+      predecessor,
+      approval: { file, expected },
+    };
+    const witness = {
+      consumers: value.consumers,
+      epoch: value.epoch,
+      replacementSha256: expected,
+      schema: 1 as const,
+      selected: active,
+      unknowns: [],
+    };
+    const opening = { current: () => ({ ...witness, phase: "opening" as const }) };
+    const provider = { current: () => ({ ...witness, phase: "open" as const }) };
+    const activate = () => openRoleSuccessorV1(opening, input);
+    return { activate, input, opening, provider };
+  }
+  const prepared = prepare();
+  const start = () => {
+    const receipt = prepared.activate();
+    const binding = {
+      directory: gate,
+      epoch,
+      openSha256: receipt.openSha256,
+      consumer: "coordinationKit" as const,
+      buildSha256: consumers.coordinationKit,
+    };
+    const invoke = (...args: string[]) =>
+      runRoleSuccessorV1(prepared.provider, prepared.input, binding, args);
+    return { binding, invoke, receipt };
+  };
+  return { ...prepared, gate, record, prepare, start, active, request };
+}
+
+describe("successor admission and dispatcher", () => {
+  it("opens only the approved replacement and retains the old stop across retries", async () => {
+    const { active, gate, input, opening, prepare, record, request } = await successorFixture();
+    const stop = join(gate, `closed-${input.predecessor.expected}.json`);
+    const original = readFileSync(stop);
+    const file = join(gate, "admission.json");
+    const held = readFileSync(file);
+    expect(() =>
+      openRoleSuccessorV1(
+        { current: () => ({ ...opening.current(), unknowns: ["native"] }) },
+        input,
+      ),
+    ).toThrow("replacement-lease");
+    expect(prepare({ ...record, epoch: "00000000-0000-4000-8000-000000000110" }).activate).toThrow(
+      "role-admission-refused",
+    );
+    expect(prepare({ ...record, epoch: active.epoch }).activate).toThrow("role-admission-refused");
+    expect(prepare({ ...record, decision: "q-current-carry" }).activate).toThrow(
+      "replacement-approval",
+    );
+    expect(prepare({ ...record, decision: "q-select" }).activate).toThrow("replacement-approval");
+    expect(
+      prepare({ ...record, selected: { ...record.selected, selectorSha256: digest("other") } })
+        .activate,
+    ).toThrow("replacement-approval");
+    expect(
+      prepare({ ...record, selection: { ...record.selection, digest: digest("other") } }).activate,
+    ).toThrow("replacement-approval");
+    expect(readFileSync(file)).toEqual(held);
+    const { activate } = prepare();
+    const real = durable.writeJsonDurable;
+    const crash = vi
+      .spyOn(durable, "writeJsonDurable")
+      .mockImplementation((path, value, options) => {
+        if (path === file) {
+          throw new Error("before publication");
+        }
+        real(path, value, options);
+      });
+    try {
+      expect(activate).toThrow("before publication");
+    } finally {
+      crash.mockRestore();
+    }
+    expect(readFileSync(file)).toEqual(held);
+    expect(
+      prepare({ ...record, consumers: { ...record.consumers, deliveryKit: digest("changed") } })
+        .activate,
+    ).toThrow("role-admission-refused");
+    const retry = prepare();
+    const receipt = retry.activate();
+    expect(retry.activate()).toEqual(receipt);
+    expect(readFileSync(stop)).toEqual(original);
+    await expect(
+      runRoleCutoverV1({ current: () => active }, request, { kind: "verify" }),
+    ).rejects.toThrow("role-admission-refused");
+    expect(
+      closeRoleAdmissionV1({
+        directory: gate,
+        epoch: "00000000-0000-4000-8000-000000000113",
+        openSha256: receipt.openSha256,
+      }),
+    ).toMatchObject({ epoch: "00000000-0000-4000-8000-000000000113" });
+    expect(retry.activate).toThrow("role-admission-refused");
+  });
+
+  it("rechecks custody after the durable intent and before opening", async () => {
+    const { activate, gate, input, opening } = await successorFixture();
+    const interrupted = {
+      current: () => ({
+        ...opening.current(),
+        unknowns: existsSync(join(gate, `replacement-${input.predecessor.expected}.json`))
+          ? ["lost"]
+          : [],
+      }),
+    };
+    expect(() => openRoleSuccessorV1(interrupted, input)).toThrow("replacement-lease");
+    expect(durable.readJson(join(gate, "admission.json"))).toMatchObject({ phase: "held" });
+    expect(activate().schema).toBe(1);
+  });
+
+  it("dispatches inbox collection, retention, completion and status after a process restart", async () => {
+    const { input, provider, start } = await successorFixture();
+    const { binding, invoke } = start();
+    const role = ["--role", target];
+    const peek = await invoke("msg", "inbox", "--peek", ...role);
+    expect(peek.code, peek.stderr).toBe(0);
+    expect(JSON.parse(peek.stdout)).toMatchObject({ count: 1, role: target });
+    const inbox = await invoke("msg", "inbox", "--include-body", ...role);
+    expect(inbox.code, inbox.stderr).toBe(0);
+    expect(JSON.parse(inbox.stdout)).toMatchObject({
+      role: target,
+      delivered: 1,
+      messages: [{ id: "prior-msg", from: target, to: target, body: "Original" }],
+    });
+    const retained = await invoke(
+      "msg",
+      "retain",
+      "prior-msg",
+      ...role,
+      "--owner",
+      target,
+      "--reason",
+      source,
+      "--next-boundary",
+      "review",
+    );
+    expect(retained.code, retained.stderr).toBe(0);
+    expect(JSON.parse(retained.stdout)).toMatchObject({
+      message: { retention: { owner: target, reason: source } },
+    });
+    const entry = existsSync("dist/store.js")
+      ? "@andornaut/coordination-kit/build/store"
+      : "./src/store.ts";
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+ import {readFileSync} from "node:fs";
+ const {entry,input,binding,witness,args}=JSON.parse(readFileSync(0,"utf8"));
+ const {runRoleSuccessorV1}=await import(entry);
+ const result=await runRoleSuccessorV1({current:()=>witness},input,binding,args);
+ process.stderr.write(result.stderr);
+ process.stdout.write(result.stdout);
+ process.exitCode=result.code;`,
+      ],
+      {
+        env: {},
+        encoding: "utf8",
+        input: JSON.stringify({
+          entry,
+          input,
+          binding,
+          witness: provider.current(),
+          args: ["msg", "done", "prior-msg", ...role],
+        }),
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(child.stdout)).toMatchObject({
+      duplicate: false,
+      message: { state: "handled", to: target },
+    });
+    expect(JSON.parse((await invoke("msg", "done", "prior-msg", ...role)).stdout)).toMatchObject({
+      duplicate: true,
+    });
+    expect(JSON.parse((await invoke("msg", "status", "prior-msg")).stdout)).toMatchObject({
+      message: { state: "handled", to: target },
+    });
+  });
+
+  it("blocks old pins, retired names, unsupported native actions and lost owner qualification", async () => {
+    const { input, provider, start } = await successorFixture();
+    const { binding, invoke } = start();
+    const args = ["msg", "inbox", "--role", target];
+    await expect(
+      runRoleSuccessorV1(
+        provider,
+        input,
+        {
+          ...binding,
+          openSha256: input.predecessor.expected,
+          epoch: "00000000-0000-4000-8000-000000000110",
+        },
+        args,
+      ),
+    ).rejects.toThrow("role-admission-refused");
+    await expect(
+      runRoleSuccessorV1(provider, input, { ...binding, buildSha256: digest("wrong") }, args),
+    ).rejects.toThrow("role-admission-refused");
+    expect((await invoke("msg", "inbox", "--role", source)).code).toBe(1);
+    expect((await invoke("msg", "send", "--to", target, "--body", "stop")).code).toBe(1);
+    expect(
+      (
+        await runRoleSuccessorV1(
+          { current: () => ({ ...provider.current(), unknowns: ["lost"] }) },
+          input,
+          binding,
+          args,
+        )
+      ).code,
+    ).toBe(1);
+    expect(JSON.parse((await invoke("inbox", "--peek", "--role", target)).stdout)).toMatchObject({
+      count: 1,
     });
   });
 });

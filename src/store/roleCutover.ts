@@ -332,6 +332,7 @@ function qualify(
       sourceHead: head,
     },
     authority,
+    dispositionDecision: disposition?.decision,
     fence,
     head,
     initialise,
@@ -422,7 +423,7 @@ export function openRoleContinuation(
   context: StoreContext,
   lease: CutoverLease,
   request: CutoverRequest,
-  mode?: "inspect",
+  mode?: "inspect" | "command",
 ) {
   const state = qualify(context, lease, request, "selected");
   const { fence, layout, previous, registry, selection, successor, tail } = state;
@@ -434,7 +435,11 @@ export function openRoleContinuation(
       const frozen = retiredFileJournalSnapshot(tail.path, fence, tail.baseline).events;
       state.verifyPrefix(frozen);
       const keys = new Set([...tail.baseline!.keys, ...frozen.map((event) => event.key)]);
-      const next = openFileJournal(successor, { head: fence.head, keys }, mode);
+      const next = openFileJournal(
+        successor,
+        { head: fence.head, keys },
+        mode === "inspect" ? mode : undefined,
+      );
       const identity = identityLookup(layout, registry, state.storedRole, state.publicRole);
       function checked<T extends readonly StoredEvent[]>(events: T): T {
         ensure(
@@ -495,9 +500,10 @@ export function openRoleContinuation(
         store.verify();
         const openedHead = store.head();
         function assertSnapshot() {
-          ensure(mode === "inspect", "cutover-reader-required");
+          ensure(mode !== undefined, "cutover-reader-required");
+          const expected = mode === "command" ? store.head() : openedHead;
           store.refresh();
-          ensure(equal(openedHead, store.head()), "cutover-read-changed");
+          ensure(equal(expected, store.head()), "cutover-read-changed");
         }
         function publish<T>(output: () => T): T {
           return withLock(
@@ -518,11 +524,14 @@ export function openRoleContinuation(
         return {
           assertSnapshot,
           audit: state.audit,
+          dispositionDecision: state.dispositionDecision,
           identity,
           layout,
           publish,
           readRegistry,
+          selection,
           store,
+          writable: mode === "command",
         };
       } catch (error) {
         store.close();

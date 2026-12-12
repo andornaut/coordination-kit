@@ -38,7 +38,7 @@ export interface CutoverReceipt {
   readonly schema: 1;
 }
 
-interface ActiveFileAuthority {
+export interface ActiveFileAuthority {
   readonly kind: "files";
   readonly path: string;
   readonly receipt: CutoverReceipt;

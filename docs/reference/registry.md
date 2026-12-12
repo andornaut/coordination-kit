@@ -173,7 +173,8 @@ Before first use, with all paths stopped, the controller creates the following
 `admission.json` once using `writeJsonDurable` with exclusive creation.
 Use a fresh canonical UUID for `openEpoch` and the exact qualified build
 digests for all three consumers. Distribute its raw SHA-256 as `openSha256`
-and the epoch independently. Bind the actual installed artifact at launch.
+and the epoch independently. Preserve the exact open file bytes for a future
+[successor deployment](#open-a-qualified-successor). Bind the actual installed artifact at launch.
 Never adopt pins by reading the current record on restart.
 
 ```ts
@@ -221,7 +222,7 @@ reconcile native and external effects that could outlive a holder.
 
 Selection, recovery and selected reads take controller then exclusive admission
 before CK locks. Both locks release between calls. Durable closure remains in
-force through route publication and recovery. No reopen operation is supplied.
+force through route publication and recovery. The predecessor stays retired.
 Do not restore an open file or remove a stop record. A successor deployment
 requires separate authority and qualified routes.
 
@@ -356,6 +357,114 @@ back this way. With a confirmed selected witness use `verify` on restart.
 On broken continuity, incompatible pins or corruption stop for owner recovery.
 Never clear a fence, substitute a new approval or roll back the registry alone.
 See [cutover and recovery](../design/registry.md#cutover-and-recovery-boundary).
+
+### Open a qualified successor
+
+This optional owner operation enables only the routes below. Keep every
+unsupported entry disabled. Earlier admission clients reject the extended
+open record. Qualify all three replacement builds before proceeding. Require
+external custody and an independent decision for this exact replacement.
+Keep the original open file bytes outside both checkouts before the initial
+drain. A digest alone cannot recover the retired deployment epoch.
+
+Use the **select** receipt exactly as returned, including its source head,
+selector and held admission digest. Use the original checkpoint `selection`.
+The successor must still be at the source head. Supply a new canonical UUID,
+distinct from both previous epochs. Use the following exact approval record.
+
+```ts
+const replacement = {
+  schema: 1,
+  action: "open-role-successor",
+  decision,
+  epoch,
+  consumers: { appCoordinator, coordinationKit, deliveryKit },
+  evidenceSha256,
+  previousOpenSha256: predecessor.expected,
+  selected,
+  selection,
+  unknowns: [],
+};
+```
+
+Use a separate `q-...` decision from selection and transfer disposition.
+The owner authenticates the evidence digest, build digests, permitted routes,
+disabled legacy paths and absence of unresolved custody. Keep the approval
+outside both checkouts. Pin its raw file bytes independently. The synchronous
+`provider.current()` must verify those facts every time and return this shape.
+
+```ts
+const witness = {
+  schema: 1,
+  phase,
+  epoch,
+  consumers: replacement.consumers,
+  replacementSha256: approval.expected,
+  selected: selectedWitness,
+  unknowns: [],
+};
+```
+
+Here `selectedWitness` is the original N+1 selected witness with the original
+cutover pins. It attests the selected generation. The enclosing witness binds
+the new deployment. Use `phase: "opening"` through publication and exact
+lost-reply recovery. Preserve continuous exclusion until the owner confirms
+the returned receipt and explicitly authorises the qualified paths.
+
+```ts
+import {
+  openRoleSuccessorV1,
+  runRoleSuccessorV1,
+  type RoleSuccessorRequestV1,
+} from "@andornaut/coordination-kit/build/store";
+
+const input: RoleSuccessorRequestV1 = {
+  schema: 1,
+  cutover: request,
+  predecessor: { file: archivedOpenFile, expected: originalOpenSha256 },
+  approval: { file: replacementFile, expected: replacementSha256 },
+};
+const receipt = openRoleSuccessorV1(provider, input);
+```
+
+The result contains `schema: 1`, `approvalSha256`, `epoch` and `openSha256`.
+Under both exclusive locks CK persists `replacement-<previousOpenSha256>.json`
+and rechecks the generation and custody before atomically publishing the
+same record as `admission.json`. The new open format adds `replacement` with
+`approvalSha256`, `cutoverEpoch` and `previousOpenSha256`. Preserve the intent,
+predecessor stop, selected registry, both journal generations and all evidence.
+Retry only the identical approval after interruption. An already open deployment
+with later writes must use its existing pins. Closing this deployment is
+supported. A further rotation or rollback is unavailable.
+
+After confirmation switch to `phase: "open"`. Distribute the exact pins to
+the qualified builds. Use the CK binding and ordinary command arguments
+without a root flag. CK supplies the pinned root and an empty environment.
+
+```ts
+const result = await runRoleSuccessorV1(
+  provider,
+  input,
+  {
+    directory,
+    consumer: "coordinationKit",
+    buildSha256: coordinationKit,
+    epoch: receipt.epoch,
+    openSha256: receipt.openSha256,
+  },
+  ["msg", "inbox", "--role", publicRole, "--include-body"],
+);
+```
+
+The owner entry returns `{ code, stdout, stderr }` from the normal dispatcher.
+Admission and evidence errors may throw. Treat lost output as ambiguous.
+Check status before retrying. The selected command set includes the metadata
+readers above, `msg inbox` (also `inbox`), `msg retain` and `msg done`,
+including existing batch options. Collection records delivery. Use `--peek`
+for read-only inspection. Stored IDs remain authoritative in events. Public
+names appear in typed outputs. Native sends, transfers, decisions, session
+changes, maintenance and registry updates remain excluded. No CLI flag or
+environment variable enables this owner port.
 
 ## Send-time resolution
 

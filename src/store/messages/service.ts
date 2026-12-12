@@ -205,8 +205,10 @@ export async function storeInbox(
       return {
         count: inbox.messages.length,
         delivered: inbox.delivered,
-        messages: inbox.messages,
-        role: inbox.role,
+        messages: context.generation
+          ? inbox.messages.map((message) => displayMessage(context, message))
+          : inbox.messages,
+        role: displayRole(context, inbox.role),
         schema: 1,
       };
     }),
@@ -281,6 +283,9 @@ interface WriteOutput {
   readonly duplicate: boolean;
 }
 
+function displayWrite(context: StoreServiceContext, result: WriteResult) {
+  return { ...result, message: displayMessage(context, result.message) };
+}
 export async function storeDone(
   context: StoreServiceContext,
   options: MessageCallerOptions,
@@ -292,14 +297,19 @@ export async function storeDone(
   return withStore(context, (store) =>
     store.transaction(() => {
       if (additional.length === 0) {
-        return { ...closeMessage(store, actor, id, input), schema: 1 as const };
+        return {
+          ...displayWrite(context, closeMessage(store, actor, id, input)),
+          schema: 1 as const,
+        };
       }
       const originals = [id, ...additional];
       if (input.supersededBy === undefined || new Set(originals).size !== originals.length) {
         throw new StoreError("invalid-supersession-batch");
       }
       return {
-        results: originals.map((original) => closeMessage(store, actor, original, input)),
+        results: originals.map((original) =>
+          displayWrite(context, closeMessage(store, actor, original, input)),
+        ),
         schema: 1 as const,
       };
     }),
@@ -351,11 +361,17 @@ export async function storeRetain(
 ): Promise<WriteOutput> {
   const roles = registry(context);
   const actor = messageActor(context, roles, options);
-  const owner = registered(roles, input.owner ?? actor.role, "owner-unregistered");
+  const owner = registered(
+    roles,
+    input.owner === undefined
+      ? actor.role
+      : (context.generation?.identity.storedRole(input.owner) ?? input.owner),
+    "owner-unregistered",
+  );
   return withStore(context, (store) =>
     store.transaction(() => {
       const result = retainMessage(store, actor, id, { ...input, owner });
-      return { ...result, schema: 1 as const };
+      return { ...displayWrite(context, result), schema: 1 as const };
     }),
   );
 }

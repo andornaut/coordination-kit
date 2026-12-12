@@ -6,6 +6,12 @@ export {
   type RoleCutoverResultV1,
   runRoleCutoverV1,
 } from "./commands/roleControl.ts";
+export {
+  openRoleSuccessorV1,
+  type RoleSuccessorProviderV1,
+  type RoleSuccessorRequestV1,
+  runRoleSuccessorV1,
+} from "./roleSuccessor.ts";
 export type { StoreServiceContext } from "./store/context.ts";
 export type { AppendResult, VerifyResult } from "./store/db.ts";
 export { Store, type StoreContext, storePath, storeRoot } from "./store/db.ts";

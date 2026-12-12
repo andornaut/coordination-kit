@@ -50,7 +50,7 @@ const READERS = new Map<string, Handler>([
   ["question list", questionList],
 ]);
 
-function validate(request: CutoverRequest, operation: RoleCutoverOperationV1) {
+export function validateCutover(request: CutoverRequest, operation: RoleCutoverOperationV1) {
   const issues = new Issues();
   checkObject(
     issues,
@@ -113,16 +113,7 @@ async function read(view: ReturnType<typeof openRoleContinuation>, argv: readonl
   return result as JsonObject;
 }
 
-/** The owner holds admission across calls and crashes. This lock serializes individual calls. */
-export async function runRoleCutoverV1(
-  provider: CutoverLease,
-  input: CutoverRequest,
-  action: RoleCutoverOperationV1,
-): Promise<RoleCutoverResultV1> {
-  const request = structuredClone(input);
-  const operation = structuredClone(action);
-  validate(request, operation);
-  ensure(typeof provider?.current === "function", "cutover-lease");
+export function cutoverDirectory(request: CutoverRequest) {
   const directory = dirname(request.lockFile);
   ensure(
     join(directory, "control.lock") === request.lockFile &&
@@ -131,6 +122,20 @@ export async function runRoleCutoverV1(
       ),
     "cutover-lock",
   );
+  return directory;
+}
+
+/** The owner holds admission across calls and crashes. This lock serializes individual calls. */
+export async function runRoleCutoverV1(
+  provider: CutoverLease,
+  input: CutoverRequest,
+  action: RoleCutoverOperationV1,
+): Promise<RoleCutoverResultV1> {
+  const request = structuredClone(input);
+  const operation = structuredClone(action);
+  validateCutover(request, operation);
+  ensure(typeof provider?.current === "function", "cutover-lease");
+  const directory = cutoverDirectory(request);
   return withClosedAdmission(directory, async (check): Promise<RoleCutoverResultV1> => {
     const drain = pinnedEvidence(request.plan.directory, request.root, "drain", request.drain);
     const lease: CutoverLease = {

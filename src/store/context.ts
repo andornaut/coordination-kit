@@ -23,7 +23,10 @@ export async function withStore<T>(
   if (context.generation) {
     const { layout, store } = context.generation;
     ensure(context.layout === layout, "cutover-root");
-    ensure(options.createMissing === false, "cutover-command-unsupported");
+    ensure(
+      context.generation.writable || options.createMissing === false,
+      "cutover-command-unsupported",
+    );
     context.generation.assertSnapshot();
     const result = await body(store);
     context.generation.assertSnapshot();

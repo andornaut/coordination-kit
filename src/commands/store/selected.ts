@@ -10,6 +10,7 @@ import { ensure } from "../../store/types.ts";
 import { refusalCode, systemClock } from "../args.ts";
 
 export interface SelectedAccess {
+  readonly successor?: (view: StoreGeneration) => void;
   readonly lease: CutoverLease;
   readonly request: CutoverRequest;
 }
@@ -22,6 +23,7 @@ const READS = new Set<string>([
   "msg inbox",
   "inbox",
 ]);
+const WRITES = new Set(["inbox", "msg inbox", "msg retain", "msg done"]);
 const GENERATION = Symbol("store generation");
 type ReaderIo = Io & { readonly [GENERATION]?: StoreGeneration };
 export function selectedGeneration(io: ReaderIo) {
@@ -41,21 +43,24 @@ export async function withCommandGeneration(
   access: SelectedAccess | undefined,
   root: string,
   command: string,
+  args: readonly string[],
   run: (io: Io) => number | Promise<number>,
 ) {
   if (!access) {
     return run(io);
   }
   try {
-    ensure(READS.has(command), "cutover-command-unsupported");
+    const write = access.successor !== undefined && WRITES.has(command) && !args.includes("--peek");
+    ensure(READS.has(command) || write, "cutover-command-unsupported");
     ensure(!io.inheritedWorkspaceRoot && root === access.request.root, "cutover-root");
     const view = openRoleContinuation(
       { clock: systemClock, env: io.env },
       access.lease,
       access.request,
-      "inspect",
+      write ? "command" : "inspect",
     );
     try {
+      access.successor?.(view);
       return await run(generationIo(io, view));
     } finally {
       view.store.close();

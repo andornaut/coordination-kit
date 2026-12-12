@@ -134,7 +134,7 @@ reconcile external effects before resuming. No such loss is authorised here.
 Operational publication still requires qualified owners.
 
 - CK must qualify the remaining commands, including session and worker
-  verification, review, wake, ingest and all mutating paths. This
+  verification, review, wake, ingest and remaining mutating paths. This
   contract freezes registry changes, binding rotation and maintenance. Existing
   clients reject schema 2. The returned store is a trusted storage interface
   and does not authorize command callers.
@@ -176,7 +176,16 @@ role fields. Record IDs, prose, evidence, links and journal bytes stay unchanged
 A retired input name, unsupported command, unqualified reader or lost lease
 returns exit 1 with no result. Parser usage errors return exit 2. Ordinary
 clients cannot use the pending registry before the journal fence or open the
-selected continuation. No selected command writes, wakes or acknowledges.
+selected continuation. These inspection commands never write, wake or acknowledge.
+
+The [successor deployment](../reference/registry.md#open-a-qualified-successor)
+uses the same dispatcher and generation context. Its extra authority covers
+inbox collection, retention and completion. The registry, checkpoint and
+selector pins remain fixed while the successor tail advances. Each transaction
+checks the deployment and owner witness under shared admission, then rechecks
+the selector before commit. Publication checks the resulting head. A lost
+reply can follow a durable commit. Preserve receipts and reconcile by ID.
+No native submission or resident service is enabled.
 
 App Coordinator must provide continuous exclusion across resident clients and
 external effects. CK's registry and journal locks cover local storage only.

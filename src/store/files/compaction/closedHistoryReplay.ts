@@ -18,7 +18,7 @@ interface ProjectionDigest {
   readonly sha256: string;
 }
 
-interface ClosedHistoryReplayProof {
+export interface ClosedHistoryReplayProof {
   readonly stateEquivalent: true;
   readonly head: CheckpointHead;
   readonly events: number;

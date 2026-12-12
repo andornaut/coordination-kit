@@ -83,7 +83,7 @@ interface CandidateReceipt {
   readonly candidateRevision: string;
 }
 
-interface TaskWrite {
+export interface TaskWrite {
   readonly task: ProjectTask;
   readonly duplicate: boolean;
 }
