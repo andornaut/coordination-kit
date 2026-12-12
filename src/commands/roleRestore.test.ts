@@ -2320,7 +2320,9 @@ describe("successor admission and dispatcher", () => {
   });
 
   it("replays selected harness revisions and requires the newly effective target session", async () => {
-    const { active, layout, registry, request, start } = await successorFixture({ dual: "distinct" });
+    const { active, layout, registry, request, start } = await successorFixture({
+      dual: "distinct",
+    });
     const { binding, invoke } = start();
     const selector = readFileSync(layout.registryFile);
     const from = ["--native-id", registry.roles[source]!.conversations.codex!];
