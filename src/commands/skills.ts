@@ -26,7 +26,11 @@ export const SKILLS_SYNC_OPTIONS = {
   ...SKILLS_INSTALL_OPTIONS,
 } as const;
 
-const SKILLS = new Map([["agent-cleanup", "agent-cleanup"], ...Object.entries(MANAGED_SKILLS)]);
+const SKILLS = new Map([
+  ["agent-cleanup", "agent-cleanup"],
+  ["session", "coordination-session"],
+  ...Object.entries(MANAGED_SKILLS),
+]);
 
 export const skillsInstall: Handler = (io, root, args) => {
   try {

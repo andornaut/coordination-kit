@@ -328,6 +328,14 @@ function sync(
   const updates: SkillUpdate[] = [];
   const conflicts: Conflict[] = [];
   for (const skill of SKILLS) {
+    // Keep managing existing 12.5 entries and honour explicit adoption on upgrades.
+    if (
+      (skill === "handoff" || skill === "recovery") &&
+      current.skills[skill] === undefined &&
+      !approvals.has(skill)
+    ) {
+      continue;
+    }
     try {
       updates.push(planSkill(io, checkout, base, current, approvals, skill));
     } catch (error) {

@@ -238,8 +238,7 @@ export const SPECS = {
     forms: [["SKILL", "harness", "scope?"]],
     group: "project",
     options: SKILLS_INSTALL_OPTIONS,
-    summary:
-      "install agent-cleanup, handoff, lifecycle, recovery or status in the primary checkout",
+    summary: "install lifecycle, status, session, agent-cleanup or legacy handoff and recovery",
     values: { harness: "codex|claude", scope: "project" },
   },
   "skills sync": {

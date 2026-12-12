@@ -102,6 +102,10 @@ function checkPackage(
     ["agent-cleanup", "codex", ".agents", "agent-cleanup"],
     ["agent-cleanup", "claude", ".claude", "agent-cleanup"],
     ["lifecycle", "codex", ".agents", "coordination-lifecycle"],
+    ["session", "claude", ".claude", "coordination-session"],
+    ["session", "codex", ".agents", "coordination-session"],
+    ["handoff", "claude", ".claude", "coordination-handoff"],
+    ["recovery", "codex", ".agents", "coordination-recovery"],
     ["status", "claude", ".claude", "coordination-status"],
   ] as const) {
     const path = join(base, "skills", name, "SKILL.md");

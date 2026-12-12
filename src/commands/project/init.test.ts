@@ -158,12 +158,15 @@ describe("standalone init", () => {
         code: EXIT_OK,
         json: { harness, skillSync: { status: "synced" } },
       });
-      for (const skill of ["handoff", "lifecycle", "recovery", "status"]) {
+      for (const skill of ["lifecycle", "status"]) {
         expect(
           existsSync(join(root, installed, "skills", `coordination-${skill}`, "SKILL.md")),
         ).toBe(true);
       }
       expect(existsSync(join(root, installed, "skills", ".coordination-kit.json"))).toBe(true);
+      for (const skill of ["session", "handoff", "recovery"]) {
+        expect(existsSync(join(root, installed, "skills", `coordination-${skill}`))).toBe(false);
+      }
       expect(existsSync(join(root, installed, "skills", "agent-cleanup"))).toBe(false);
       expect(existsSync(join(root, other, "skills"))).toBe(false);
     },

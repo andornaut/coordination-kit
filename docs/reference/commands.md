@@ -426,11 +426,15 @@ confirm approval and ownership before acting.
 ## Skills sync
 
 `skills sync --harness codex|claude [--scope project] [--adopt SKILL=SHA256]...` installs or
-updates the lifecycle, status, handoff and recovery skills from the running CLI release.
+updates lifecycle and status from the running CLI release.
 Choose a harness with `--harness`. Scope defaults to `project`, the only supported value.
 Use the project's primary checkout as `--root`.
-Standalone `project register` syncs this same set for the registered harness. The cleanup skill
-uses the individual installer.
+Standalone `project register` syncs the same set for the registered harness. Install session
+and agent-cleanup individually when needed.
+
+Existing manifests keep managing handoff and recovery, including interrupted updates.
+Fresh syncs skip these legacy entries unless explicitly adopted. Installing session leaves
+both legacy files and their manifest entries intact.
 
 The manifest records the managed files. Track `.agents/skills/.coordination-kit.json` for Codex
 or `.claude/skills/.coordination-kit.json` for Claude with the installed skills.
@@ -444,10 +448,6 @@ Each conflict includes its path and reason, and may also include its skill alias
 Registration reports sync in `skillSync`. A conflict or unavailable sync produces a warning
 while preserving the registered binding. Resolve it with explicit sync.
 
-The handoff and recovery skills use the existing binding and authorization controls. A handoff
-transfers ownership across harnesses. Recovery reuses the exact registered binding. Game-specific
-wrappers belong in their game workspaces.
-
 ## Skills install
 
 `skills install SKILL --harness codex|claude [--scope project]` installs one skill bundled with
@@ -458,9 +458,15 @@ Use `--root DIR` to select the project explicitly.
 | --------------- | ------------------------ | ------------------------------------------------------ |
 | `lifecycle`     | `coordination-lifecycle` | Approved standalone tasks through verified landing.    |
 | `status`        | `coordination-status`    | Read-only status in standalone and shared workspaces.  |
-| `handoff`       | `coordination-handoff`   | Transfer to another harness using exact role bindings. |
-| `recovery`      | `coordination-recovery`  | Resume an existing role using its registered session.  |
+| `session`       | `coordination-session`   | Recovery and separately authorized harness transfers.  |
+| `handoff`       | `coordination-handoff`   | Legacy entry for cross-harness transfers.              |
+| `recovery`      | `coordination-recovery`  | Legacy entry for exact-session recovery.               |
 | `agent-cleanup` | `agent-cleanup`          | Explicitly requested cleanup of agent-owned resources. |
+
+Use `skills install session --harness claude` or substitute `codex`. Recovery reuses the
+exact registered conversation. A replacement needs separate approval. Cross-harness handoff
+requires a shared workspace, explicit scope, target acceptance, revision-checked selection
+and activation. Workspace launch procedures stay with the consuming project.
 
 Codex skills go under `.agents/skills/` and Claude skills go under `.claude/skills/`, relative
 to the Git root. Each skill folder holds its `SKILL.md`.

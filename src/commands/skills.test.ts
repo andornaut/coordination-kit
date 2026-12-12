@@ -87,9 +87,7 @@ describe("skills sync", () => {
         manifest: MANIFEST,
         schema: 1,
         skills: [
-          { action: "installed", skill: "handoff" },
           { action: "adopted", sha256: sha(lifecycle), skill: "lifecycle" },
-          { action: "installed", skill: "recovery" },
           { action: "installed", skill: "status" },
         ],
         status: "synced",
@@ -104,11 +102,21 @@ describe("skills sync", () => {
       code: EXIT_OK,
       json: { installed: true },
     });
+    expect(existsSync(join(root, HANDOFF))).toBe(false);
+    expect(existsSync(join(root, RECOVERY))).toBe(false);
+    const session = join(root, SKILLS, "coordination-session", "SKILL.md");
+    expect(existsSync(session)).toBe(false);
+    expect(await cli(skillsInstall, io, "session", "--harness", "codex")).toMatchObject({
+      code: EXIT_OK,
+      json: { installed: true },
+    });
+    put(session, "Local session.");
     const manifest = lstatSync(join(root, MANIFEST));
     expect(await sync(io, "--scope", "project")).toMatchObject({
       code: EXIT_OK,
-      json: { skills: Array.from({ length: 4 }, () => ({ action: "unchanged" })) },
+      json: { skills: Array.from({ length: 2 }, () => ({ action: "unchanged" })) },
     });
+    expect(readFileSync(session, "utf8")).toBe("Local session.");
     expect(lstatSync(join(root, MANIFEST)).ino).toBe(manifest.ino);
   });
 
@@ -151,9 +159,30 @@ describe("skills sync", () => {
     expect(readFileSync(join(root, STATUS))).toEqual(bundledSkill(io, MANAGED_SKILLS.status));
   });
 
+  it("keeps a legacy adoption scoped to that entry and protects later edits", async () => {
+    const { io, root } = fixture();
+    put(join(root, RECOVERY), "Local recovery.");
+    expect(await sync(io)).toMatchObject({ code: EXIT_OK });
+    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Local recovery.");
+    expect(await sync(io, "--adopt", `recovery=${sha("Local recovery.")}`)).toMatchObject({
+      code: EXIT_OK,
+    });
+    expect(readFileSync(join(root, RECOVERY))).toEqual(bundledSkill(io, MANAGED_SKILLS.recovery));
+    expect(existsSync(join(root, HANDOFF))).toBe(false);
+    put(join(root, RECOVERY), "Edited.");
+    expect(await sync(io)).toMatchObject({
+      code: EXIT_INVALID,
+      json: { conflicts: [{ path: RECOVERY, reason: "unmanaged-bytes" }] },
+    });
+    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Edited.");
+  });
+
   it("updates prior managed bytes and resumes an intent with one file already replaced", async () => {
     const { io, root, scratch } = fixture();
     expect(syncProjectSkills(io, root, "codex").status).toBe("synced");
+    // A 12.5 manifest owns both legacy skills, including during an interrupted update.
+    put(join(root, HANDOFF), bundledSkill(io, MANAGED_SKILLS.handoff));
+    put(join(root, RECOVERY), bundledSkill(io, MANAGED_SKILLS.recovery));
     const second = versionedBundle(io, join(scratch, "bundle"), {
       handoff: "Second handoff.",
       recovery: "Second recovery.",
@@ -234,6 +263,9 @@ describe("skills sync", () => {
     const adopt = `status=${sha("example")}`;
     expect(await sync(io, "--adopt", adopt, "--adopt", adopt)).toMatchObject({ code: EXIT_USAGE });
     expect(await sync(io, "--adopt", `agent-cleanup=${sha("example")}`)).toMatchObject({
+      code: EXIT_USAGE,
+    });
+    expect(await sync(io, "--adopt", `session=${sha("example")}`)).toMatchObject({
       code: EXIT_USAGE,
     });
     const lock = holdLock(root, { readOnly: true });
