@@ -1,19 +1,18 @@
 # Coordination
 
-The kit owns the role registry, the coordination store and its messages, wakes and work
-records, the harness adapters, the scheduled review brief and the work-file checks. delivery-kit owns the
-resident runner, departures, the gate container, CI watches, deployment, scheduled delivery,
-resource sampling, the pin guard, status and source and gate identity.
+Coordination Kit owns role identity, messaging, work records, harness adapters and reviews.
+A standalone repository can log work against its own Git checks, use its existing deployment
+process and run reviews through a direct Coordination Kit route. The caller supplies the review
+slot. The kit records the brief, guarded wakes and receipt.
 
-The dependency runs one way: delivery-kit imports this kit and this kit never imports
-delivery-kit. A caller supplies the review slot to `review deliver` on the workspace-installed CLI.
-Delivery Kit supplies that call when it manages cadence. Coordination Kit composes and
-records the brief and attempts delivery. The runner writes its events and calls `events ingest` to record
-them in the store. The utilities both kits need (durable files, locks, the
-layout, validation, `delivery-kit.json` loading and the command contract) are exported once from
-`build/shared`, and the API bundles share module instances so locks and error classes are the
-same across subpaths. The [runner event seam](../reference/store.md#runner-events) documents accepted
-event spellings and the persisted cursor.
+Delivery Kit owns delivery configuration, gates, CI watches, deployment, runner state and its
+event stream. Its current runner invokes the workspace-installed Coordination Kit CLI for
+reviews and event ingest. The [runner event seam](../reference/store.md#runner-events) defines
+accepted events and the read cursor.
+
+Game Coordinator owns the integration for games that use both kits. The separation work
+keeps the CLI and event contracts at that boundary while moving Delivery Kit off the
+Coordination Kit package dependency. The kits can then evolve and be installed independently.
 
 `work check` and `work report` apply the work-file convention to any repository's docs and join
 its milestones with live protocol state. `status` reads every registered repository through local

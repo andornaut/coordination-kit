@@ -51,16 +51,13 @@ Keep GitHub workflows, issue forms and pull request templates in their native `.
 
 ## App `delivery-kit.json`
 
-An app that uses reviews or runner reports has a schema-1 `delivery-kit.json`. Delivery Kit documents
-its delivery sections: `git`, `schedule`, `gate`, `resources`, `ci` and `deploy`.
+Delivery Kit owns and validates the full `delivery-kit.json` file. Coordination Kit reads
+`schema` and `reports` for runner events and shared schema 2 review routes. For a project
+or app that only coordinates agents, use a [direct review route](review.md#review-route).
+That route carries its recipient in Coordination Kit configuration.
 
-| Reader                                                         | Validates              |
-| -------------------------------------------------------------- | ---------------------- |
-| coordination-kit commands, scheduled reviews and event flushes | `schema` and `reports` |
-| delivery-kit, through `loadProjectConfig` from `build/shared`  | every section          |
-
-Coordination Kit accepts a file with only `schema` and `reports`. For a manual review without a
-delivery runner, use the host app's registered recipient:
+Coordination Kit's compatibility reader also accepts an app file with only the reporting
+fields:
 
 ```json
 {
@@ -68,10 +65,6 @@ delivery runner, use the host app's registered recipient:
   "reports": { "scheduledTicks": false, "recipient": "operator", "workerParents": [] }
 }
 ```
-
-Delivery Kit still requires all sections and checks their contents through `loadProjectConfig`
-and `validateProjectConfig` ([libraries](libraries.md)). Its `deploy.mode` accepts `cloudflare`
-or `none`.
 
 This kit uses only `reports`:
 

@@ -12,7 +12,7 @@ import {
 import { dirname, join } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
-import { gameLayout, type Layout } from "../../core/configuration/layout.ts";
+import { gameLayout, type Layout, reviewScope } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { legacyReviewResultsDir, reviewResultsDir } from "../../review/resultReceipt.ts";
@@ -135,6 +135,12 @@ function receiptDigests(directory: string) {
 
 /** Bind live bus cursors, outboxes and both receipt locations by their exact bytes. */
 export function cursorDigest(layout: Layout): string {
+  const id = layout.project?.project.id;
+  if (id !== undefined) {
+    const scope = reviewScope(layout, id);
+    const reviewReceipts = receiptDigests(reviewResultsDir(layout, scope));
+    return hash(reviewReceipts.length === 0 ? [] : [{ id, reviewReceipts }]);
+  }
   return hash(
     Object.keys(layout.config.games)
       .sort()

@@ -8,7 +8,9 @@
    a compatible Delivery Kit build and pin. Delivery Kit builds whose operator command
    imports `isPermitted` from `@andornaut/coordination-kit/build/registry` are incompatible
    with the new API. Check the runner's bundled dependency as well as its configured CLI pin.
-   Other consumers of the removed grant helpers also need compatible builds.
+   Other consumers of the removed grant helpers also need compatible builds. Delivery Kit
+   versions that load full config through Coordination Kit need the version with Delivery Kit’s
+   own validator.
 3. Adopt a runner that supports the target CLI’s command and response formats. For new callers,
    use `--app ID` and read `appId` in review and ingest results. Where applicable, update
    `delivery-kit.json` to use `deploy.mode: cloudflare` with the runner that supports it.

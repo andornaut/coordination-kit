@@ -12,7 +12,7 @@ explicit subpaths:
 | `@andornaut/coordination-kit/build/registry` | Registry configuration, routing and guarded updates.                                         | `loadLayout`, `appLayout`, `gameLayout`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness`, `selectHarness`, `RegistrySchema`           |
 | `@andornaut/coordination-kit/build/review`   | The scheduled review seam and the review route ([guide](review.md#scheduled-review-seam)).   | `deliverReview`, `storeReview`, `composeBrief`, `showBrief`, `coordinationEmit`, `REASON_TOKENS`, `readRoleRoute`, `routeRecipient`, `validateRoleRoute`, `RouteError`                                       |
 | `@andornaut/coordination-kit/build/store`    | The filesystem coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `sendMessage`, `readInbox`, `closeMessage`, `retainMessage`, `wakeRecipient`, `rearmWake`, `resolveCaller`, `storeRetire`, `closeRequest`, `readRequests`, `PROJECTIONS`, `StoreError` |
-| `@andornaut/coordination-kit/build/shared`   | The utilities both kits run on.                                                              | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, `delivery-kit.json` loading, exit codes, help synopses, identifiers and the persisted JSON form                                     |
+| `@andornaut/coordination-kit/build/shared`   | The utilities both kits run on.                                                              | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, app reporting configuration, exit codes, help synopses, identifiers and the persisted JSON form                                     |
 
 There is no root barrel, wildcard export, public runtime API or public test API. Fixtures,
 harnesses and private modules are not exported. The `./package.json` export is package metadata.
@@ -37,9 +37,8 @@ same class another subpath exports. Each bundle imports only `node:` builtins an
   `PROJECT_CONFIG_FILE`, `Layout`, `GameLayout`;
 - validation: `Issues`, `ValidationError`, the `check*` helpers and the ID, UUID and secret-key
   patterns;
-- game configuration: `loadProjectConfig` and `validateProjectConfig` (every section),
-  `loadReportsConfig` and `validateReportsConfig` (the top-level shape and `reports` only),
-  `addressedRoles`, `gameRecipients`, `ProjectConfig` and `ReportsConfig`;
+- app reporting configuration: `loadReportsConfig`, `validateReportsConfig`, `gameRecipients`
+  and `ReportsConfig`;
 - the command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io`, `Handler`,
   `coordinatorRoot`, and the help synopsis helpers `formSynopsis`, `usageText`, `CommandSpec`;
 - identifiers: `isCanonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`, `slotRequestId`,

@@ -11,6 +11,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_GIT, writeFixtureJson } from "../core/testFixtures.ts";
 import { createRegistry } from "../registry/index.ts";
 import { type ClaudeFixture, claudeFixture, GAME, SLOT } from "../review/fixtures.ts";
+import { cursorDigest } from "./store/historyReset.ts";
 
 const ISO = new Date(SLOT * 1000).toISOString();
 
@@ -224,6 +225,7 @@ describe("direct reviews", () => {
       schema: 1,
     });
     const layout = loadLayout(root);
+    const noReceipts = cursorDigest(layout);
     createRegistry(TEST_CLOCK, layout, {
       harness: "claude",
       host: { nativeProjectId: id, root: "." },
@@ -261,6 +263,9 @@ describe("direct reviews", () => {
     );
     expect((await run(root, ["events", "ingest", "--app", id])).code).toBe(EXIT_USAGE);
     expect(existsSync(join(root, "delivery-kit.json"))).toBe(false);
+    expect(existsSync(join(layout.varDir, "reviews", id))).toBe(false);
+    expect(existsSync(join(layout.varDir, "review-deliver", id, "deliver.lock"))).toBe(true);
+    expect(cursorDigest(layout)).not.toBe(noReceipts);
   });
 });
 

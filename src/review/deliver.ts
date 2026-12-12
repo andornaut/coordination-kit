@@ -9,7 +9,12 @@ import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import type { StoreContext } from "../store/db.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
-import { legacyReviewResultsDir, readReviewResult, writeReviewResult } from "./resultReceipt.ts";
+import {
+  legacyReviewResultsDir,
+  readReviewResult,
+  reviewResultsDir,
+  writeReviewResult,
+} from "./resultReceipt.ts";
 import { storeReview } from "./storeBrief.ts";
 import type { NativeCollect } from "./storeNative.ts";
 
@@ -38,12 +43,13 @@ export async function deliverReview(
   slot: number,
   signal?: AbortSignal,
 ): Promise<ReviewResult | undefined> {
-  // Keep the same lock inode as older runners throughout receipt lookup, delivery and write.
-  const legacy = legacyReviewResultsDir(game);
-  mkdirSync(legacy, { recursive: true });
+  // Shared workspaces keep the lock older CLI callers use. Standalone has no bus.
+  const directory =
+    layout.mode === "standalone" ? reviewResultsDir(layout, game) : legacyReviewResultsDir(game);
+  mkdirSync(directory, { recursive: true });
   let lock: LockHandle;
   try {
-    lock = holdLock(join(legacy, "deliver.lock"), { nonBlocking: true });
+    lock = holdLock(join(directory, "deliver.lock"), { nonBlocking: true });
   } catch (error) {
     if (error instanceof LockBusy) {
       return CALL_BUSY;

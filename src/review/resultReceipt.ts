@@ -87,6 +87,9 @@ export function readReviewResult(
     slot,
     join(reviewResultsDir(layout, game), name),
   );
+  if (layout.mode === "standalone") {
+    return current;
+  }
   const legacy = readReceipt(context, layout, game, slot, join(legacyReviewResultsDir(game), name));
   if (
     current !== undefined &&

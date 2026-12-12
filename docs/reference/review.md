@@ -4,54 +4,58 @@ Scheduled review routing, the Delivery Kit runner seam, stored briefs and Claude
 
 ## Review route
 
-`route.json` (schema 2) names the scheduled review's host app and its targets by role.
-Keep it in the [workspace state directory](configuration.md#state), normally
-`.coordination-kit/`. This `apps` workspace has no additional targets.
+Use schema 3 for a direct Coordination Kit route. Keep `route.json` in the
+[workspace state directory](configuration.md#state), normally `.coordination-kit/`.
+For a standalone repository, use the configured project ID as the host:
 
 ```json
 {
-  "schema": 2,
+  "schema": 3,
   "state": "active",
-  "host": "dashboard",
+  "host": "ansible-ctrl",
+  "recipient": "maintainer",
   "targets": []
 }
 ```
 
-- `state` is `active` or `held`. A held route, or no route, delivers no scheduled review, and a
-  held route also defers events addressed to its recipient.
-- `host` selects the app for the review and its saved result. In an `apps` workspace,
-  the host's `reports.recipient` must be an exact role key in
-  the host app's `roles` or in the workspace's `sharedRoles`.
-- Every target must be a distinct role key in the [workspace configuration](configuration.md#workspace-configuration).
-  An active route's targets exclude its recipient. An `apps` workspace accepts an empty target
-  list. A `games` workspace requires at least one target for an active route.
-- The file has exactly these four keys. A schema 1 route is refused with the edit it needs.
+- The host is the standalone project ID or a configured workspace app ID.
+- The recipient must resolve to a registered role. For an app, it can be a role configured
+  on that app or in `sharedRoles`. Standalone projects use roles from their project config.
+- Additional targets are distinct configured roles. An active route excludes its recipient
+  from the target list. A direct route can have no additional targets.
+- A held route prevents scheduled review delivery. A held shared route also defers events
+  addressed to its recipient.
+
+Existing shared schema 2 routes get their recipient from the app's
+[reports configuration](configuration.md#app-delivery-kitjson). Upgrade all route readers to a
+version that supports schema 3 before editing an existing route.
 
 ## Run one review
 
-An app with a [review route](#review-route) and
-[reports configuration](configuration.md#app-delivery-kitjson) can run a review directly:
+A standalone project or shared app with an active [review route](#review-route) can run a
+review directly. Pass the route’s host as `--app`:
 
 ```sh
-ck review deliver --app dashboard --slot "$(date -u +%Y-%m-%dT%H:%M:00Z)"
+ck review deliver --app ansible-ctrl --slot "$(date -u +%Y-%m-%dT%H:%M:00Z)"
 ```
 
-Use the coordinator's pinned CLI and a whole-minute slot. A repeat with the same app and slot
-returns the recorded result. Use `review show --app dashboard` to inspect a stored brief.
+Use the workspace’s pinned CLI and a whole-minute slot. A repeat with the same app and slot
+returns the recorded result. Use `review show --app ansible-ctrl` to inspect a stored brief.
 
 ## Use an external scheduler
 
-Configure the scheduler to call the pinned CLI for the route’s host app. Pass the scheduled
+Configure the scheduler to call the pinned CLI for the route’s host. Pass the scheduled
 occurrence as a whole-minute ISO 8601 timestamp with a UTC offset. Use the same value if
 the scheduler retries the occurrence.
 
 ```sh
-coordinator_root=/absolute/path/to/coordinator
-node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-  --root "$coordinator_root" review deliver --app dashboard --slot "${scheduled_slot:?}"
+workspace_root=/absolute/path/to/primary-checkout
+coordination_cli=/absolute/path/to/pinned/dist/cli.js
+node "$coordination_cli" --root "$workspace_root" review deliver \
+  --app "${review_host:?}" --slot "${scheduled_slot:?}"
 ```
 
-Set `scheduled_slot` from the scheduler’s trigger metadata. Run as the workspace operator with
+Set `review_host` to the route’s host and `scheduled_slot` from the scheduler’s trigger metadata. Run as the workspace operator with
 access to the workspace state and the configured harness endpoints. Inspect the JSON result’s
 `status` and `reason` as well as the exit code. Assign each route one scheduler so retries and
 missed occurrences follow that scheduler’s policy.
@@ -117,8 +121,8 @@ it, a timeout or unparsable output as no delivery claimed, with the `cli-error` 
 
 `review deliver` records each typed result at `review-deliver/<app>/<slot>.json` under the
 configured Coordination Kit state root, or under the workspace state directory by default.
-The reader also accepts receipts in the app’s legacy bus directory. Both versions use the bus
-`unblock/review-deliver/deliver.lock`. Contention returns `deferred` with `recipient-busy`.
+The reader also accepts receipts in the app’s legacy bus directory. Shared workspace callers use the bus
+`unblock/review-deliver/deliver.lock`. Standalone uses a lock beside its receipts. Contention returns `deferred` with `recipient-busy`.
 
 The filename uses the slot start in epoch seconds. A repeat for the same app and slot returns
 the recorded `status`, `reason` and `detail` with the current CLI identity. An unreadable receipt
