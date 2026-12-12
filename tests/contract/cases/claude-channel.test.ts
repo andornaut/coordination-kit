@@ -25,8 +25,8 @@ suite("claude channel server", () => {
     claudeGame(ws);
     const channel = Channel.open(ws);
     channel.initialize();
-    await channel.collect(300);
-    expect(channel.messages[0]!.result.capabilities).toEqual({
+    await channel.waitFor(() => channel.messages.some((message) => message.id === 1));
+    expect(channel.messages.find((message) => message.id === 1)?.result.capabilities).toEqual({
       experimental: { "claude/channel": {} },
     });
     wake(ws, 1, 2);
