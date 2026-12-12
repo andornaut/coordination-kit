@@ -24,6 +24,7 @@ import {
   taskVerify,
   taskWorkFile,
 } from "./commands/project/tasks.ts";
+import { toolsInstall } from "./commands/project/toolInstall.ts";
 import { roleRename } from "./commands/roleRename.ts";
 import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
@@ -197,7 +198,7 @@ const USAGE = [
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
-  "  Project setup       init, project, skills",
+  "  Project setup       init, project, skills, tools",
   "  Tasks and work      task, work, docs, status, graph",
   "  Coordination        msg, question, hold, decision, request",
   "  Sessions            session, handoff, role, harness, claude, codex",
@@ -293,6 +294,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "task start": taskStart,
   "task verify": taskVerify,
   "task work-file": taskWorkFile,
+  "tools install": toolsInstall,
   "work block": workBlock,
   "work check": workCheck,
   "work evidence": workEvidence,

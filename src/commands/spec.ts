@@ -20,6 +20,7 @@ import {
   TASK_WORK_FILE_OPTIONS,
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
+import { TOOLS_INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { RENAME_OPTIONS } from "./roleRename.ts";
 import { EVENTS_INGEST_OPTIONS, REVIEW_DELIVER_OPTIONS, REVIEW_SHOW_OPTIONS } from "./runner.ts";
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
@@ -233,6 +234,13 @@ export const SPECS = {
       provider: "github|gitlab",
       repository: "OWNER/REPO",
     },
+  },
+  "tools install": {
+    forms: [["archives"]],
+    group: "project",
+    options: TOOLS_INSTALL_OPTIONS,
+    summary: "install pinned tool archives from a local directory",
+    values: { archives: "DIR" },
   },
   "skills install": {
     forms: [["SKILL", "harness", "scope?"]],

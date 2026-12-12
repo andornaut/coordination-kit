@@ -47,6 +47,55 @@ Confirm the version matches the verified release or the workspace pin. Keep the 
 shell that runs the commands, including when working in a linked worktree. For commands that need
 the app repository itself, use the [CLI root rules](../reference/commands.md#usage).
 
+### Install pinned archives in a checkout
+
+With an installer-capable Coordination Kit CLI, commit a `tool-pins.json` like this in
+the primary checkout. Each SHA-256 must come from the independently verified release
+metadata. The following entry pins the Coordination Kit 12.5.0 archive.
+
+```json
+{
+  "schema": 1,
+  "packages": {
+    "@andornaut/coordination-kit": {
+      "version": "12.5.0",
+      "archive": "coordination-kit-12.5.0.tgz",
+      "sha256": "ffe138297fcec2b8971c227dbc48ca579efd14111c6850ef68a5046d847517ea",
+      "sourceCommit": "aa004a7cdf1a25e940485ee83fadf6e30aa8ddef"
+    }
+  }
+}
+```
+
+Use stable versions and the exact release filenames. Add an optional
+`@andornaut/delivery-kit` entry with the same fields to install both in one checkout.
+Ignore `/node_modules/`, place the pinned archives in a local directory and run:
+
+```sh
+ck tools install --archives "$archive_dir"
+cli="$root/node_modules/@andornaut/coordination-kit/dist/cli.js"
+ck --version
+```
+
+Both packages keep their usual `node_modules/@andornaut/` paths. Archive installs
+select verified package directories under the same scope. npm-owned package paths and
+declarations are refused in archive mode. Continue using your existing package manager
+for npm installs. No network or npm is needed for archive installation.
+
+Keep the archive files for repeats. The installer checks every requested archive and
+stages its files before changing selected paths. It checks existing package bytes
+before replacing a selection, and refuses local edits. To upgrade or roll back, change
+the tracked pins explicitly and rerun with the matching archives. Each package selection
+is atomic. Repeat the same command after interruption to finish selecting all requested
+packages. Omitting a package does not uninstall it.
+
+A managed skills manifest in `.claude/skills/.coordination-kit.json` or
+`.agents/skills/.coordination-kit.json` opts that harness into refresh. The newly verified
+Coordination Kit runs its existing project sync. Installation reports per-harness
+results, including the exact conflicting path and reason, and exits nonzero on a
+conflict. Successful package selections remain in place. Locally edited and app-owned
+skills are preserved. Installation does not register sessions or start runners.
+
 ## Set up a standalone project
 
 From the primary checkout of an existing Git repository, use the helper above with the
