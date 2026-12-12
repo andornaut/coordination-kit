@@ -40,3 +40,5 @@ and [Claude Code hooks](https://code.claude.com/docs/en/hooks#tools-that-require
 | ck-0133 | Qualify native review queue and question evidence      | [ck-0133.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0133.md) |
 | ck-0134 | Route coordination notices from actionable transitions | [ck-0134.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0134.md) |
 | ck-0147 | Sweep guarded unread work at eligible boundaries       | [ck-0147.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0147.md) |
+| ck-0151 | Migrate review receipts into Coordination Kit state    | [ck-0151.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0151.md) |
+| ck-0153 | Document the one-shot review scheduler contract        | [ck-0153.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0153.md) |

@@ -49,3 +49,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0145 | Refresh compatible development and CI tooling                    | [ck-0145.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0145.md) |
 | ck-0148 | Focus the documentation on current workflows                     | [ck-0148.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0148.md) |
 | ck-0149 | Remove permission checks from Coordination Kit                   | [ck-0149.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0149.md) |
+| ck-0152 | Stage the move of full delivery configuration validation         | [ck-0152.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0152.md) |

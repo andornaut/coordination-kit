@@ -39,6 +39,23 @@ ck review deliver --app dashboard --slot "$(date -u +%Y-%m-%dT%H:%M:00Z)"
 Use the coordinator's pinned CLI and a whole-minute slot. A repeat with the same app and slot
 returns the recorded result. Use `review show --app dashboard` to inspect a stored brief.
 
+## Use an external scheduler
+
+Configure the scheduler to call the pinned CLI for the route’s host app. Pass the scheduled
+occurrence as a whole-minute ISO 8601 timestamp with a UTC offset. Use the same value if
+the scheduler retries the occurrence.
+
+```sh
+coordinator_root=/absolute/path/to/coordinator
+node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+  --root "$coordinator_root" review deliver --app dashboard --slot "${scheduled_slot:?}"
+```
+
+Set `scheduled_slot` from the scheduler’s trigger metadata. Run as the workspace operator with
+access to the workspace state and the configured harness endpoints. Inspect the JSON result’s
+`status` and `reason` as well as the exit code. Assign each route one scheduler so retries and
+missed occurrences follow that scheduler’s policy.
+
 ## Scheduled review seam
 
 The caller selects the slot. In a workspace using Delivery Kit, its runner reads the clock,
