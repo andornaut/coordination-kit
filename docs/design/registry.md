@@ -187,10 +187,14 @@ the selector before commit. Publication checks the resulting head. A lost
 reply can follow a durable commit. Preserve receipts and reconcile by ID.
 [Selected messages](../reference/registry.md#selected-messages-and-native-custody)
 also support transfer and decision records. A separate native custody provider
-can supply a verified caller or a guarded Codex route. The admission lock spans
+can supply a verified caller, guarded Codex route or
+[exact Claude channel](../reference/registry.md#selected-claude-notifications). The admission lock spans
 claim, transport, receipt and journal completion. Lost custody can leave a
 durable claim without a completion. Reconcile external evidence before resuming.
-No resident service is enabled.
+No resident service is enabled. A selected writer projects worker records
+using the selected revision and only a preceding review from the successor
+tail. [Worker inspection](../reference/registry.md#selected-worker-lineage)
+uses the same lineage checks and grants no child authority.
 
 App Coordinator must provide continuous exclusion across resident clients and
 external effects. CK's registry and journal locks cover local storage only.

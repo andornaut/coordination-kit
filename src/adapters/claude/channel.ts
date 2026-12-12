@@ -35,6 +35,8 @@ function handle(write: LineWriter, message: Message): boolean {
 
 interface ServeOptions {
   readonly pollMs: number;
+  /** The selected owner keeps custody through every protocol boundary, including idle polls. */
+  readonly custody?: { check(): void; ready(): void; notify(write: LineWriter): void };
   /** Polled after every message and every poll; each seq increase emits one notification. */
   readonly wake?: WakeWatcher;
 }
@@ -49,6 +51,7 @@ export function serve(
   write: LineWriter,
 ): Promise<number> {
   return new Promise((resolve) => {
+    let negotiated = false;
     let initialized = false;
     let buffer = "";
     let running = false;
@@ -65,11 +68,19 @@ export function serve(
       }
     };
     const drain = (): void => {
-      if (!initialized || running || finished) {
+      if (running || finished) {
         return;
       }
       running = true;
       try {
+        options.custody?.check();
+        if (!initialized) {
+          return;
+        }
+        if (options.custody) {
+          options.custody.notify(write);
+          return;
+        }
         const wake = options.wake?.poll();
         if (wake !== undefined) {
           try {
@@ -78,6 +89,8 @@ export function serve(
             finish(1);
           }
         }
+      } catch {
+        finish(1);
       } finally {
         running = false;
       }
@@ -99,7 +112,22 @@ export function serve(
         }
         if (typeof message === "object" && message !== null && !Array.isArray(message)) {
           try {
-            initialized = handle(write, message as Message) || initialized;
+            const request = message as Message;
+            options.custody?.check();
+            const ready = handle(write, request);
+            if (options.custody) {
+              if (request.method === "initialize" && Object.hasOwn(request, "id")) {
+                negotiated = true;
+              }
+              if (ready && !initialized) {
+                if (!negotiated) {
+                  finish(1);
+                  return;
+                }
+                options.custody.ready();
+              }
+            }
+            initialized = ready || initialized;
           } catch {
             finish(1);
             return;
@@ -108,6 +136,9 @@ export function serve(
       }
       drain();
     });
+    if (options.custody) {
+      input.once("close", () => finish(1));
+    }
     input.once("end", () => finish(0));
     input.once("error", () => finish(1));
   });

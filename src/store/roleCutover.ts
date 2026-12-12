@@ -499,10 +499,14 @@ export function openRoleContinuation(
               );
             },
           },
-          records: recordWriter(layout, () => {
-            state.assertSelector();
-            return registration.registry;
-          }),
+          records: recordWriter(
+            layout,
+            () => {
+              state.assertSelector();
+              return registration.registry;
+            },
+            fence.head.seq,
+          ),
         },
       );
       try {

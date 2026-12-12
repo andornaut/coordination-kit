@@ -9,7 +9,9 @@ import { isCanonicalUuid } from "../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness } from "../registry/schema.ts";
 import type { StoreGeneration } from "./context.ts";
-import { NATIVE_ID_VARIABLES, resolveCaller } from "./sessions/identity.ts";
+import { selectedCaller } from "./selectedRegistry.ts";
+import { NATIVE_ID_VARIABLES } from "./sessions/identity.ts";
+import { roleAuthority } from "./transferSupersession.ts";
 import { ensure } from "./types.ts";
 
 interface Binding {
@@ -25,6 +27,7 @@ export interface RoleNativeProviderV1 {
     readonly caller: Binding | null;
     readonly recipient: Binding | null;
     readonly stateRoot: string | null;
+    readonly claude?: { readonly channelId: string; readonly sessionHash: string };
     readonly custody: "held";
     readonly unknowns: readonly string[];
   };
@@ -34,7 +37,18 @@ export interface RoleNativeProviderV1 {
 
 export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProviderV1) {
   const witness = structuredClone(provider.current());
-  const { caller, recipient, stateRoot: receiptRoot } = witness;
+  const { caller, claude, recipient, stateRoot: receiptRoot } = witness;
+  if (claude !== undefined) {
+    ensure(
+      recipient?.harness === "claude" &&
+        claude &&
+        isCanonicalUuid(claude.channelId) &&
+        typeof claude.sessionHash === "string" &&
+        /^[a-f0-9]{64}$/.test(claude.sessionHash) &&
+        equal(claude, { channelId: claude.channelId, sessionHash: claude.sessionHash }),
+      "claude-channel-proof",
+    );
+  }
   ensure(
     recipient === null ? receiptRoot === null : typeof receiptRoot === "string",
     "native-state-root",
@@ -57,6 +71,7 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
   ensure(
     equal(witness, {
       caller,
+      ...(claude ? { claude } : {}),
       custody: "held",
       epoch: pin.epoch,
       openSha256: pin.openSha256,
@@ -89,8 +104,17 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
           (record.phase === undefined || record.phase === "active") &&
           resolveHarness(registry, stored) === route.harness &&
           resolveConversation(registry, stored) === route.conversation &&
-          resolveCaller(registry, {}, { nativeId: route.conversation }).role === stored,
+          selectedCaller(registry, route.conversation).role === stored,
         "native-binding",
+      );
+    }
+    if (recipient && claude) {
+      const role = view.identity.storedRole(recipient.role);
+      const session = roleAuthority(view.layout, registry, view.store, role);
+      ensure(
+        session.sessionHash === claude.sessionHash &&
+          session.sessionSeq > (view.selectedAt(role) ?? 0),
+        "claude-session",
       );
     }
     if (recipient) {
@@ -100,7 +124,18 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
     }
     check();
   }
-  return { caller, check, connect, env, receiptRoot, recipient, verify };
+  return {
+    caller,
+    check,
+    claude,
+    connect,
+    env,
+    epoch: pin.epoch,
+    openSha256: pin.openSha256,
+    receiptRoot,
+    recipient,
+    verify,
+  };
 }
 export type SelectedNative = ReturnType<typeof nativeContext>;
 

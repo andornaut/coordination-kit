@@ -106,7 +106,8 @@ export async function withCommandGeneration(
     );
     if (command === "msg send") {
       ensure(
-        access.native?.recipient?.harness === "codex" && access.native.connect,
+        access.native?.claude ||
+          (access.native?.recipient?.harness === "codex" && access.native.connect),
         "native-recipient",
       );
     }

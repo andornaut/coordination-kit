@@ -46,6 +46,7 @@ export function fileLayoutProjection(
 export function recordWriter(
   layout: Layout,
   registryForWrite: () => Registry,
+  afterReviewSeq = 0,
 ): FileProjection["records"] {
   return (index, throughSeq, events, history) => {
     const registry = registryForWrite();
@@ -71,7 +72,12 @@ export function recordWriter(
       registeredRoles: new Set(Object.keys(registry.roles)),
       requestOwner: (id) => text(priorRow("requests", id, "imported_seq")?.owner),
       verifiedWorker: (event, parentRole) =>
-        verifiedWorkerForEvent(registry, review, event, parentRole),
+        verifiedWorkerForEvent(
+          registry,
+          review && review.seq > afterReviewSeq ? review : undefined,
+          event,
+          parentRole,
+        ),
       workOwner: (repository, id) => {
         if (workOwners === undefined) {
           workOwners = new Map();

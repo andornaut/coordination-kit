@@ -520,10 +520,11 @@ exclusion of competing native routes. CK checks active, unique bindings against
 the selected registry and rechecks custody with the generation lease.
 A missing, stale or unknown witness cannot authorise native delivery.
 
-For `msg send` the provider also supplies `connect()`, a fresh client for the
+For Codex `msg send` the provider also supplies `connect()`, a fresh client for the
 qualified recipient's existing Codex control endpoint. CK calls its asynchronous
 `call(method, params, deadline?)` and closes it with `close()`. No ambient socket,
-replacement frontend, owner-supplied guard override or Claude wake is used.
+replacement frontend or owner-supplied guard override is used. For Claude,
+see [selected Claude notifications](#selected-claude-notifications).
 Require the recipient's inbox launcher to dispatch through the selected entry
 before qualifying delivery.
 
@@ -553,6 +554,67 @@ reply, scope and body digest evidence distinct. CK records attestations only.
 checks. Use the existing [message lifecycle](store.md#message-lifecycle).
 Work transfers still require the canonical work owner to resolve against
 stored repository keys. A native caller never changes registry bindings.
+
+### Selected Claude notifications
+
+Use `serveRoleClaudeChannelV1` from `@andornaut/coordination-kit/build/store`
+inside the qualified Claude channel owner. It serves one existing stdio MCP
+stream. CK starts no process. The owner must independently prove the stream,
+exclusive channel custody and exact session before supplying the native
+witness. A diagnostic status file, a registry entry or an asserted launch
+argument alone cannot establish that proof.
+
+For the channel, set both native witness bindings to the same
+`{ role, harness: "claude", conversation }` using the public role. Add
+`claude: { channelId, sessionHash }`. Pin one canonical UUID per logical
+channel and the hash of the current direct `session.started` event for that
+exact role and conversation. After a harness switch the session must follow
+the latest switch for that role. Keep both pins through a same-session reconnect.
+For the sender, use its own caller and the same recipient, channel pins,
+deployment and state root. No inferred recipient, transcript scan or
+`/clear` rebinding is available.
+
+```ts
+const code = await serveRoleClaudeChannelV1(provider, input, binding, nativeProvider, {
+  input: channelInput,
+  write(line) {
+    writeCompleteLineSynchronously(line);
+    return true;
+  },
+});
+```
+
+The supplied `RoleClaudeStreamV1` writer must throw on an incomplete write.
+CK holds shared deployment admission for the connection and one exclusive
+channel lock per epoch and conversation. An ordered MCP initialize exchange
+enables the ready lock. Use the same `runRoleSuccessorV1` send operation
+after readiness. The existing channel poll checks custody even before
+initialisation. Ending the stream releases admission. On closure wait for
+holders to exit, then retry the exact drain. Refused setup may throw. The
+channel returns 0 on clean end and 1 on protocol, custody or output failure.
+
+The channel directory is
+`<stateRoot>/wake/claude/<epoch>/<conversation>/<channelId>/`.
+Preserve its readiness evidence, schema 1 wake file and per-wake receipts.
+CK requires the same outstanding journal claim, accepted completion, wake
+sequence, binding and session before emitting the normal payload-free notice
+with the public role. A send result of `accepted` confirms wake-file publication.
+A `written` receipt confirms synchronous protocol output only. Neither proves
+Claude received or handled the message. Restart can emit a pending wake without
+an output intent. A `publishing` receipt means unknown output. Stop for owner
+reconciliation. Never erase it or replay by guessing.
+
+### Selected worker lineage
+
+A verified Codex parent can call
+`inspectRoleWorkerV1(provider, input, binding, nativeProvider, workerNativeId)`
+from the store API. Use its exact parent caller with `recipient: null` and
+`stateRoot: null`. CK checks the latest surviving successor review, effective
+registry revision, delivered result, one-hour slot, unique child and parent
+bindings. The result includes public `parentRole`, `storedParentRole`, both
+native IDs, review sequence and evidence hash, revision, selector digest and
+epoch. An unavailable or superseded proof is refused. This read grants no
+worker command access, session transfer or permission to act as the parent.
 
 ## Send-time resolution
 

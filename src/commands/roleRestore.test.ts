@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -29,10 +30,12 @@ import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { reviewBriefKey, reviewResultsDir } from "../review/resultReceipt.ts";
 import { closeRoleAdmissionV1, roleAdmissionLockIdV1, withRoleAdmissionV1 } from "../shared.ts";
 import {
+  inspectRoleWorkerV1,
   openRoleSuccessorV1,
   recoverRoleIdentity,
   runRoleCutoverV1,
   runRoleSuccessorV1,
+  serveRoleClaudeChannelV1,
 } from "../store.ts";
 import { registry as serviceRegistry, withStore } from "../store/context.ts";
 import { Store, storePath, storeRoot } from "../store/db.ts";
@@ -3444,5 +3447,341 @@ it("runs selected delivery and retries an exact review slot under the same pin a
     expect(restarted.store.head()).toEqual(head);
   } finally {
     restarted.store.close();
+  }
+});
+
+async function claudeSuccessor() {
+  const { active, input, provider, registry, start } = await successorFixture({
+    clearQuestion: true,
+    dual: "distinct",
+  });
+  const { binding, invoke } = start();
+  const open = () =>
+    openRoleContinuation(
+      TEST_CONTEXT,
+      { current: () => active, openSha256: binding.openSha256 },
+      input.cutover,
+    );
+  async function select(harness: string, revision: number) {
+    const result = await invoke(
+      "harness",
+      "select",
+      "--role",
+      target,
+      "--harness",
+      harness,
+      "--expected-revision",
+      String(revision),
+    );
+    expect(result.code, result.stderr).toBe(0);
+  }
+  await select("claude", 69);
+  const route = { role: target, harness: "claude" as const, conversation: COORDINATOR };
+  const session = await invoke("session", "start", "--native-id", COORDINATOR);
+  expect(session.code, session.stderr).toBe(0);
+  const { store } = open();
+  const sessionHash = store.events({ kinds: ["session.started"] }).at(-1)!.hash;
+  store.close();
+  const role = `${GAME}/tech`;
+  const caller = {
+    role,
+    harness: "codex" as const,
+    conversation: registry.roles[role]!.conversations.codex!,
+  };
+  const channelId = "00000000-0000-4000-8000-000000000890";
+  const witness = {
+    schema: 1 as const,
+    epoch: binding.epoch,
+    openSha256: binding.openSha256,
+    caller: route,
+    recipient: route,
+    custody: "held" as const,
+    unknowns: [] as string[],
+    stateRoot: storeRoot(loadLayout(input.cutover.root)),
+    claude: { channelId, sessionHash },
+  };
+  const native = { current: () => witness };
+  const directory = join(
+    witness.stateRoot,
+    "wake",
+    "claude",
+    binding.epoch,
+    COORDINATOR,
+    channelId,
+  );
+  const connect = (fail = false) => {
+    const stream = new PassThrough();
+    const lines: string[] = [];
+    const done = serveRoleClaudeChannelV1(provider, input, binding, native, {
+      input: stream,
+      write(line) {
+        if (fail && line.includes("notifications/claude/channel")) {
+          throw Error("broken pipe");
+        }
+        lines.push(line);
+        return true;
+      },
+    });
+    const emit = (method: string, id?: number) =>
+      stream.write(`${JSON.stringify({ jsonrpc: "2.0", id, method })}\n`);
+    const ready = () => {
+      emit("initialize", 1);
+      emit("notifications/initialized");
+    };
+    return { stream, lines, done, emit, ready };
+  };
+  const send = () =>
+    runRoleSuccessorV1(
+      provider,
+      input,
+      binding,
+      [
+        "msg",
+        "send",
+        "00000000-0000-4000-8000-000000000891",
+        "--to",
+        target,
+        "--body",
+        "Never announce this",
+      ],
+      { current: () => ({ ...witness, caller }) },
+    );
+  return { connect, send, witness, directory, binding, input, provider, open, select };
+}
+
+describe("selected Claude channel custody", () => {
+  it("requires a proven handshake and resumes an unsent wake once on exact restart", async () => {
+    const { binding, connect, directory, input, provider, send, witness } = await claudeSuccessor();
+    const first = connect();
+    first.emit("initialize", 1);
+    expect((await send()).code).toBe(1);
+    first.emit("notifications/initialized");
+    const result = await send();
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ wake: { status: "accepted" } });
+    const id = (JSON.parse(result.stdout) as { wake: { evidence: { wake: string } } }).wake.evidence
+      .wake;
+    first.stream.end();
+    expect(await first.done).toBe(0);
+    const entry = existsSync("dist/store.js")
+      ? "@andornaut/coordination-kit/build/store"
+      : "./src/store.ts";
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+    import {PassThrough} from "node:stream";
+    import {readFileSync} from "node:fs";
+    const {entry,input,binding,witness,owner}=JSON.parse(readFileSync(0,"utf8"));
+    const {serveRoleClaudeChannelV1}=await import(entry);
+    const stream=new PassThrough();
+    const lines=[];
+    const done=serveRoleClaudeChannelV1({current:()=>owner},input,binding,{current:()=>witness},{
+      input:stream,write(line){lines.push(line);return true;}
+    });
+    for(const message of [{id:1,method:"initialize"},{method:"notifications/initialized"}]){
+      stream.write(JSON.stringify({jsonrpc:"2.0",...message})+"\\n");
+    }
+    stream.end();
+    process.exitCode=await done;
+    process.stdout.write(JSON.stringify(lines));
+    `,
+      ],
+      {
+        env: {},
+        encoding: "utf8",
+        input: JSON.stringify({ entry, input, binding, witness, owner: provider.current() }),
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    const lines = JSON.parse(child.stdout) as string[];
+    expect(lines).toHaveLength(2);
+    expect(JSON.parse(lines[1]!)).toMatchObject({
+      method: "notifications/claude/channel",
+      params: { content: wakeText(target), meta: { seq: "1" } },
+    });
+    expect(lines.join("")).not.toContain("Never announce this");
+    expect(durable.readJson(join(directory, `${id}.json`))).toMatchObject({
+      wake: id,
+      status: "written",
+      lineSha256: sha256(lines[1]!),
+    });
+    const third = connect();
+    third.ready();
+    expect(third.lines).toHaveLength(1);
+    expect(JSON.parse((await send()).stdout)).toMatchObject({ duplicate: true });
+    third.stream.end();
+    expect(await third.done).toBe(0);
+  });
+  it("refuses the previous session after switching away and back", async () => {
+    const { connect, select, send } = await claudeSuccessor();
+    const channel = connect();
+    channel.ready();
+    await select("default", 70);
+    expect((await send()).code).toBe(1);
+    await select("claude", 71);
+    expect(await send()).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("claude-session"),
+    });
+    channel.stream.end();
+    await channel.done;
+    await expect(connect().done).rejects.toThrow("claude-session");
+  });
+  it("withholds output when a newer session supersedes the admitted one", async () => {
+    const { connect, open, send } = await claudeSuccessor();
+    const channel = connect();
+    channel.ready();
+    expect((await send()).code).toBe(0);
+    const { store } = open();
+    try {
+      recordSession(
+        store,
+        { role: source, nativeId: COORDINATOR },
+        { cwd: ".", harness: "claude", key: "new-session", version: "fixture" },
+      );
+    } finally {
+      store.close();
+    }
+    channel.emit("ping", 2);
+    expect(await channel.done).toBe(1);
+    expect(channel.lines.join("")).not.toContain("notifications/claude/channel");
+  });
+
+  it("does not retry ambiguous notification writes", async () => {
+    const { connect, send } = await claudeSuccessor();
+    const first = connect(true);
+    first.ready();
+    expect((await send()).code).toBe(0);
+    first.emit("ping", 2);
+    expect(await first.done).toBe(1);
+    const restart = connect();
+    restart.ready();
+    expect(await restart.done).toBe(1);
+    expect(restart.lines).toHaveLength(1);
+  });
+  it("denies false session evidence, concurrent channels and lost custody", async () => {
+    const { connect, send, witness } = await claudeSuccessor();
+    const hash = witness.claude.sessionHash;
+    witness.claude.sessionHash = digest("other");
+    await expect(connect().done).rejects.toThrow("claude-session");
+    witness.claude.sessionHash = hash;
+    const first = connect();
+    first.ready();
+    await expect(connect().done).rejects.toThrow("held");
+    expect((await send()).code).toBe(0);
+    witness.unknowns.push("lost");
+    first.emit("ping", 2);
+    expect(await first.done).toBe(1);
+    expect(first.lines).toHaveLength(1);
+  });
+});
+
+it("refuses out-of-order initialization and closes a selected channel on durable drain", async () => {
+  const { binding, connect, send } = await claudeSuccessor();
+  const broken = connect();
+  broken.emit("notifications/initialized");
+  expect(await broken.done).toBe(1);
+  const channel = connect();
+  channel.ready();
+  expect((await send()).code).toBe(0);
+  const closure = {
+    directory: binding.directory,
+    epoch: "00000000-0000-4000-8000-000000000999",
+    openSha256: binding.openSha256,
+  };
+  expect(() => closeRoleAdmissionV1(closure)).toThrow("held");
+  channel.emit("ping", 3);
+  expect(await channel.done).toBe(1);
+  expect(channel.lines).toHaveLength(1);
+  expect(closeRoleAdmissionV1(closure).epoch).toBe(closure.epoch);
+  await expect(connect().done).rejects.toThrow("role-admission-refused");
+});
+
+it("observes only the latest exact selected review lineage for the native parent", async () => {
+  const { active, binding, input, invoke, provider, route, witness } = await nativeFixture();
+  const selected = await invoke(
+    "harness",
+    "select",
+    "--role",
+    target,
+    "--harness",
+    "codex",
+    "--expected-revision",
+    "69",
+  );
+  expect(selected.code, selected.stderr).toBe(0);
+  const native = { current: () => ({ ...witness, recipient: null, stateRoot: null }) };
+  const worker = "00000000-0000-4000-8000-000000000883";
+  const inspect = () => inspectRoleWorkerV1(provider, input, binding, native, worker);
+  await expect(inspect()).rejects.toThrow("worker-review");
+  const { store } = openRoleContinuation(
+    TEST_CONTEXT,
+    { current: () => active, openSha256: binding.openSha256 },
+    input.cutover,
+  );
+  const slot = Math.floor(Date.now() / 1000) - 3;
+  const record = (revision: number, offset: number) =>
+    store.append({
+      actor: { role: "delivery-kit", nativeId: null },
+      at: new Date((slot + offset) * 1000).toISOString(),
+      key: `review.brief:worker:${offset}`,
+      kind: "review.brief",
+      payload: {
+        game: GAME,
+        messageId: `worker-${offset}`,
+        slot: slot + offset,
+        recipient: source,
+        result: { status: "delivered" },
+        native: {
+          registryRevision: revision,
+          workers: [
+            {
+              role: source,
+              lineage: { parentNativeId: route.conversation, workerNativeIds: [worker] },
+            },
+          ],
+        },
+      },
+    }).event;
+  try {
+    record(69, 0);
+    await expect(inspect()).rejects.toThrow("worker-unverified");
+    const current = record(70, 1);
+    expect(await inspect()).toMatchObject({
+      evidenceSha256: current.hash,
+      registryRevision: 70,
+      parentRole: target,
+      storedParentRole: source,
+      workerNativeId: worker,
+    });
+    const work = store.append({
+      actor: { role: source, nativeId: worker },
+      at: new Date().toISOString(),
+      key: "work.started:coordination-kit:ck-0200",
+      kind: "work.started",
+      payload: { id: "ck-0200", repository: "coordination-kit", owner: source, parent: null },
+    }).event;
+    const recordPath = join(
+      storePath(loadLayout(input.cutover.root)),
+      `successor-${provider.current().selected.epoch}`,
+      "roles",
+      source,
+      "workers",
+      worker,
+      "work",
+      "coordination-kit",
+      "ck-0200",
+      `${work.seq}.json`,
+    );
+    expect(durable.readJson(recordPath)).toMatchObject({
+      verifiedWorker: { registryRevision: 70, evidenceSha256: current.hash },
+    });
+    record(69, 2);
+    await expect(inspect()).rejects.toThrow("worker-unverified");
+  } finally {
+    store.close();
   }
 });

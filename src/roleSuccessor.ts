@@ -13,6 +13,9 @@ import {
 import { isCanonicalUuid } from "./core/ids.ts";
 import type { StoreGeneration } from "./store/context.ts";
 import { READ_ONLY_CLOCK } from "./store/db.ts";
+import { latestStoreReview } from "./store/eventCodec.ts";
+import { verifiedWorkerForCaller } from "./store/files/workerProof.ts";
+import { type RoleClaudeStreamV1, serveSelectedClaude } from "./store/messages/claudeChannel.ts";
 import {
   type CutoverLease,
   type CutoverRequest,
@@ -170,6 +173,104 @@ export function openRoleSuccessorV1(
         view.store.close();
       }
     },
+  );
+}
+
+async function withNativeView<T>(
+  provider: RoleSuccessorProviderV1,
+  input: RoleSuccessorRequestV1,
+  binding: RoleAdmissionV1,
+  nativeProvider: RoleNativeProviderV1,
+  body: (
+    native: ReturnType<typeof nativeContext>,
+    check: () => void,
+    inspect: <R>(run: (view: StoreGeneration) => R) => R,
+  ) => T | Promise<T>,
+) {
+  const pin = structuredClone(binding);
+  ensure(pin.consumer === "coordinationKit", "replacement-consumer");
+  return withRoleAdmissionV1(pin, async () => {
+    const state = qualify(provider, structuredClone(input), "open");
+    ensure(state.directory === pin.directory, "replacement-directory");
+    const native = nativeContext(pin, nativeProvider);
+    const currentLease = state.lease(() => {
+      native.check();
+      checkDeployment(pin.directory, state.deployment, pin.openSha256);
+    });
+    const lease = { ...currentLease, openSha256: pin.openSha256 };
+    const initial = lease.current();
+    const check = () => ensure(equal(lease.current(), initial), "native-lease-stale");
+    return body(native, check, (run) => {
+      const view = openRoleContinuation(
+        { clock: READ_ONLY_CLOCK, env: {} },
+        lease,
+        state.cutover,
+        "inspect",
+      );
+      try {
+        state.verify(view);
+        native.verify(view);
+        return run(view);
+      } finally {
+        view.store.close();
+      }
+    });
+  });
+}
+
+/** Serve only the existing stream of the proved Claude session. */
+export function serveRoleClaudeChannelV1(
+  provider: RoleSuccessorProviderV1,
+  input: RoleSuccessorRequestV1,
+  binding: RoleAdmissionV1,
+  nativeProvider: RoleNativeProviderV1,
+  stream: RoleClaudeStreamV1,
+) {
+  return withNativeView(provider, input, binding, nativeProvider, (native, check, inspect) =>
+    serveSelectedClaude(native, check, inspect, stream),
+  );
+}
+
+/** A current review observation for the verified parent. Never grants child command access. */
+export function inspectRoleWorkerV1(
+  provider: RoleSuccessorProviderV1,
+  input: RoleSuccessorRequestV1,
+  binding: RoleAdmissionV1,
+  nativeProvider: RoleNativeProviderV1,
+  workerNativeId: string,
+) {
+  return withNativeView(provider, input, binding, nativeProvider, (native, check, inspect) =>
+    inspect((view) => {
+      const caller = native.caller;
+      ensure(caller?.harness === "codex" && native.recipient === null, "worker-parent");
+      const registry = view.readRegistry();
+      const review = latestStoreReview(view.store);
+      ensure(review && review.seq > view.audit.sourceHead.seq, "worker-review");
+      return view.publish(() => {
+        check();
+        const proof = verifiedWorkerForCaller(
+          registry,
+          review,
+          new Date().toISOString(),
+          workerNativeId,
+        );
+        ensure(
+          proof &&
+            proof.parentNativeId === caller.conversation &&
+            view.identity.publicName(proof.parentRole) === caller.role,
+          "worker-unverified",
+        );
+        return {
+          ...proof,
+          epoch: native.epoch,
+          parentRole: caller.role,
+          reviewSeq: review.seq,
+          schema: 1 as const,
+          selectorSha256: view.audit.selectorSha256,
+          storedParentRole: proof.parentRole,
+        };
+      });
+    }),
   );
 }
 

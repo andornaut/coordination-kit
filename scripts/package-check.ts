@@ -183,7 +183,7 @@ function checkPackage(
   node(pkg, "--input-type=module", [
     "-e",
     "import * as api from '@andornaut/coordination-kit/build/store'; " +
-      "if (typeof api.openRoleSuccessorV1 !== 'function' || typeof api.runRoleSuccessorV1 !== 'function' || typeof api.runRoleCutoverV1 !== 'function' || 'openRoleContinuation' in api || 'selectRoleCutover' in api)" +
+      "if (typeof api.serveRoleClaudeChannelV1 !== 'function' || typeof api.inspectRoleWorkerV1 !== 'function' || typeof api.openRoleSuccessorV1 !== 'function' || typeof api.runRoleSuccessorV1 !== 'function' || typeof api.runRoleCutoverV1 !== 'function' || 'openRoleContinuation' in api || 'selectRoleCutover' in api)" +
       " throw new Error('role cutover API differs'); " +
       "import { deliverReview, readRoleRoute, routeRecipient, storeReview } from '@andornaut/coordination-kit/build/review'; " +
       "import { Store, storeRetire, closeRequest, readRequests } from '@andornaut/coordination-kit/build/store'; " +

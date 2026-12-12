@@ -20,6 +20,7 @@ import {
   type UnreadMessage,
   type WorkRef,
 } from "../types.ts";
+import { activeClaudeChannel } from "./claudeChannel.ts";
 import type { MessageDecisionInput } from "./decisions.ts";
 import {
   type CloseInput,
@@ -169,8 +170,8 @@ export async function storeSend(
     ensure(request.id !== undefined, "message-id-required");
     ensure(
       generation.native?.recipient?.role === request.to &&
-        generation.native.recipient.harness === "codex" &&
-        generation.native.connect,
+        (generation.native.claude ||
+          (generation.native.recipient.harness === "codex" && generation.native.connect)),
       "native-recipient",
     );
     ensure(options.worker === undefined, "native-caller");
@@ -185,6 +186,9 @@ export async function storeSend(
     throw new StoreError("invalid-id");
   }
   return withStore(context, async (store) => {
+    if (generation?.native?.claude && !store.event(`msg.sent:${id}`)) {
+      activeClaudeChannel(generation.native);
+    }
     const sent = sendMessage(store, actor, {
       body: request.body,
       id,

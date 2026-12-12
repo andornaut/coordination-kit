@@ -7,10 +7,12 @@ export {
   runRoleCutoverV1,
 } from "./commands/roleControl.ts";
 export {
+  inspectRoleWorkerV1,
   openRoleSuccessorV1,
   type RoleSuccessorProviderV1,
   type RoleSuccessorRequestV1,
   runRoleSuccessorV1,
+  serveRoleClaudeChannelV1,
 } from "./roleSuccessor.ts";
 export type { StoreServiceContext } from "./store/context.ts";
 export type { AppendResult, VerifyResult } from "./store/db.ts";
@@ -109,6 +111,7 @@ export {
   type RetireOutput,
   storeRetire,
 } from "./store/maintenance/retire.ts";
+export type { RoleClaudeStreamV1 } from "./store/messages/claudeChannel.ts";
 export {
   type CloseInput,
   closeMessage,

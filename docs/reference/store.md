@@ -953,7 +953,10 @@ delivers the notice to the role's current binding:
 - Claude: the store writes the role's [wake file](review.md#wake-files) through `writeWakeFile`,
   which advances `seq` by one. The file is keyed by role, so the channel serving the role
   announces it whichever conversation the role is bound to, including after a
-  [rebind after /clear](#rebind-after-clear).
+  [rebind after /clear](#rebind-after-clear). For a [selected Claude channel](registry.md#selected-claude-notifications),
+  the same file format lives under the pinned channel directory. The claim
+  binds `channelId` and `sessionHash`. An accepted completion records `claudeSeq`.
+  Notification receipts are separate. The selected stream cannot follow a rebind.
 - Codex: one control-socket `thread/queue/add` through the guarded queue path, with a receipt at
   `wake/codex/<wake-id>.json` beside the store.
 

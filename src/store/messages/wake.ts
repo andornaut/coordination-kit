@@ -52,6 +52,7 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
+import { activeClaudeChannel } from "./claudeChannel.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
@@ -105,6 +106,7 @@ interface WakeClaim {
 }
 
 interface Delivery {
+  readonly claudeSeq?: number;
   readonly codexReceipt?: CodexQueueProof;
   readonly outcome: WakeOutcome;
   readonly detail: string | null;
@@ -273,6 +275,25 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
       detail: safeWakeReason(guard.reason, "store-guard"),
       outcome: "guarded",
     });
+  }
+  const native = context.generation?.native;
+  if (native?.claude) {
+    const channel = activeClaudeChannel(native);
+    const claudeSeq = writeWakeFile(
+      context.layout,
+      { count: wake.count, role },
+      channel.directory,
+      () => {
+        ensure(
+          sameTarget(context, role, target) &&
+            wakeState(context.store, role).outstanding === wake.id &&
+            checkStoreGuard(context, role, target.harness).status === "clear",
+          "claude-wake-stale",
+        );
+        activeClaudeChannel(native);
+      },
+    );
+    return Promise.resolve({ blocker: null, claudeSeq, detail: null, outcome: "accepted" });
   }
   writeWakeFile(context.layout, { count: wake.count, role });
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
@@ -500,7 +521,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
       generation.store === store &&
         generation.layout === context.layout &&
         generation.native?.recipient?.role === address &&
-        generation.native.recipient.harness === "codex",
+        (generation.native.claude || generation.native.recipient.harness === "codex"),
       "native-recipient",
     );
   }
@@ -510,8 +531,8 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     if (generation) {
       ensure(
         "conversation" in target &&
-          target.harness === "codex" &&
-          generation.native?.recipient?.conversation === target.conversation,
+          target.harness === generation.native?.recipient?.harness &&
+          generation.native.recipient.conversation === target.conversation,
         "native-recipient",
       );
     }
@@ -571,6 +592,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
+        ...(generation?.native?.claude ?? {}),
         ...(target.harness === "codex"
           ? address === role
             ? { textFormat: WAKE_TEXT_FORMAT }
@@ -595,7 +617,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     delivery = {
       blocker: null,
       detail: safeWakeReason(error instanceof StoreError ? error.code : null, "wake-error"),
-      outcome: target.harness === "claude" ? "failed" : "ambiguous",
+      outcome: target.harness === "claude" && !generation ? "failed" : "ambiguous",
     };
   }
   store.append({
@@ -604,6 +626,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     kind: "wake.completed",
     payload: {
       blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
+      ...(delivery.claudeSeq === undefined ? {} : { claudeSeq: delivery.claudeSeq }),
       ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
       detail: delivery.detail,
       outcome: delivery.outcome,
