@@ -7,7 +7,6 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import { Store } from "../db.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -92,10 +91,20 @@ function messageActor(
       "coordination-kit.role",
     ]).replace(/\n$/, "");
     const configured = roleKeys(context.layout.config);
-    role = local === ":" ? (configured.length === 1 ? configured[0] : undefined) : local;
+    // Configuration keys are stored IDs. Explicit and repository defaults are public names.
+    if (local === ":" && configured.length === 1) {
+      return {
+        nativeId: null,
+        role: registered(roles, configured[0]!, "message-role-unregistered"),
+      };
+    }
+    if (local !== ":") {
+      role = local;
+    }
   }
   if (role !== undefined) {
-    return { nativeId: null, role: registered(roles, role, "message-role-unregistered") };
+    const stored = context.generation?.identity.storedRole(role) ?? role;
+    return { nativeId: null, role: registered(roles, stored, "message-role-unregistered") };
   }
   try {
     return resolveCaller(roles, context.env, options);
@@ -204,6 +213,36 @@ export async function storeInbox(
   );
 }
 
+// Project only typed endpoints after looking up message and wake evidence by stored ID.
+function displayRole(context: StoreServiceContext, role: string) {
+  return context.generation && role !== UNBOUND_MESSAGE_SENDER
+    ? context.generation.identity.publicName(role)
+    : role;
+}
+function displayWake<T extends Omit<MessageWakeView, "nextAction">>(
+  context: StoreServiceContext,
+  value: T,
+): T {
+  const { blocker } = value;
+  if (!context.generation || !blocker || blocker.owner === null) {
+    return value;
+  }
+  return { ...value, blocker: { ...blocker, owner: displayRole(context, blocker.owner) } };
+}
+function displayMessage(context: StoreServiceContext, message: MessageView): MessageView {
+  if (!context.generation) {
+    return message;
+  }
+  const { retention, transfer } = message;
+  return {
+    ...message,
+    from: displayRole(context, message.from),
+    retention: retention && { ...retention, owner: displayRole(context, retention.owner) },
+    to: displayRole(context, message.to),
+    ...(transfer ? { transfer: { ...transfer, owner: displayRole(context, transfer.owner) } } : {}),
+  };
+}
+
 export async function storeInboxPeek(
   context: StoreServiceContext,
   options: MessageCallerOptions,
@@ -218,7 +257,19 @@ export async function storeInboxPeek(
     context,
     (store) => {
       const unread = unreadMessages(store, role);
-      return { count: unread.length, role, schema: 1 as const, unread };
+      return {
+        count: unread.length,
+        role: displayRole(context, role),
+        schema: 1 as const,
+        unread: context.generation
+          ? unread.map((row) => ({
+              ...row,
+              from: displayRole(context, row.from),
+              to: displayRole(context, row.to),
+              wake: displayWake(context, row.wake),
+            }))
+          : unread,
+      };
     },
     { createMissing: false },
   );
@@ -319,6 +370,9 @@ export async function storeStatus(
   readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
+  if (context.generation && bodyCaller !== undefined) {
+    throw new StoreError("cutover-command-unsupported");
+  }
   const viewer =
     bodyCaller === undefined
       ? undefined
@@ -326,22 +380,21 @@ export async function storeStatus(
   if (!MESSAGE_ID.test(id)) {
     throw new StoreError("invalid-id");
   }
-  const store = Store.readLayout(context, context.layout);
-  if (store === null) {
-    throw new StoreError("missing");
-  }
-  try {
-    const message =
-      viewer === undefined ? messageStatus(store, id) : messageWithBody(store, id, viewer);
-    return {
-      firstWake: firstMessageWake(store, id, message.to),
-      message,
-      schema: 1,
-      wake: messageWake(store, id, message.to, message.state),
-    };
-  } finally {
-    store.close();
-  }
+  return withStore(
+    context,
+    (store) => {
+      const message =
+        viewer === undefined ? messageStatus(store, id) : messageWithBody(store, id, viewer);
+      const first = firstMessageWake(store, id, message.to);
+      return {
+        firstWake: first && displayWake(context, first),
+        message: displayMessage(context, message),
+        schema: 1 as const,
+        wake: displayWake(context, messageWake(store, id, message.to, message.state)),
+      };
+    },
+    { createMissing: false },
+  );
 }
 
 /**

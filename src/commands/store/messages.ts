@@ -299,12 +299,6 @@ export const msgStatus: Handler = storeVerb(
     ) {
       throw new Usage();
     }
-    if (context.selected) {
-      if (includeBody) {
-        throw new StoreError("cutover-command-unsupported");
-      }
-      return context.selected.status(id!);
-    }
     return storeStatus(context, id!, includeBody ? messageCaller(values) : undefined);
   },
   1,
@@ -334,18 +328,6 @@ export const msgHistory: Handler = storeVerb(
 );
 
 export const inbox: Handler = storeVerb("inbox", INBOX_OPTIONS, (context, values) => {
-  if (context.selected) {
-    if (
-      values.peek !== true ||
-      values.all === true ||
-      values["include-body"] === true ||
-      values["native-id"] !== undefined ||
-      values.worker !== undefined
-    ) {
-      throw new StoreError("cutover-command-unsupported");
-    }
-    return context.selected.peek();
-  }
   if (values.peek === true) {
     if (values.all === true || values["include-body"] === true) {
       throw new Usage();

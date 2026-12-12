@@ -18,6 +18,7 @@ import { describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
+import { systemGit } from "../core/git.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
@@ -1628,14 +1629,72 @@ it("dispatches selected CLI reads over both generations without delivery or role
   restarted.store.close();
 });
 
+it("preserves message service results across selection except for typed role names", async () => {
+  const { invoke, select } = await commandFixture();
+  const peek = ["inbox", "--peek"];
+  const status = ["msg", "status", "prior-msg"];
+  const previousInbox = await invoke(peek, { legacy: true });
+  const previousStatus = await invoke(status, { legacy: true });
+  expect(previousInbox.code).toBe(0);
+  expect(previousStatus.code).toBe(0);
+  const { unread, ...inbox } = previousInbox.result as { unread: [object] };
+  const { message, ...metadata } = previousStatus.result as { message: object };
+  select();
+  expect((await invoke(peek)).result).toEqual({
+    ...inbox,
+    role: target,
+    unread: [{ ...unread[0], from: target, to: target }],
+  });
+  expect((await invoke(status)).result).toEqual({
+    ...metadata,
+    message: { ...message, from: target, to: target },
+  });
+});
+
+it("routes both selected inbox spellings by public address, repository default and legacy native ID", async () => {
+  const { actor, invoke, layout, registry, select } = await commandFixture();
+  select();
+  const before = inventory(layout.varDir);
+  const peek = ["msg", "inbox", "--peek"];
+  const explicit = await invoke([...peek, "--role", target], { env: {} });
+  expect(explicit).toMatchObject({
+    code: 0,
+    result: { role: target, count: 1, unread: [{ id: "prior-msg", from: target, to: target }] },
+  });
+  expect(await invoke(["inbox", "--peek", "--role", target], { env: {} })).toEqual(explicit);
+  const config = (role: string) =>
+    systemGit({})(layout.root, ["config", "--local", "coordination-kit.role", role]);
+  config(target);
+  expect(await invoke(peek, { env: {} })).toEqual(explicit);
+  const other = Object.keys(registry.roles).find((name) => name !== source)!;
+  expect(await invoke([...peek, "--role", other])).toMatchObject({
+    code: 0,
+    result: { role: other, count: 0 },
+  });
+  config(other);
+  expect(await invoke([...peek, "--native-id", actor.nativeId], { env: {} })).toEqual(explicit);
+  expect(await invoke([...peek, "--role", source])).toMatchObject({
+    code: 1,
+    out: "",
+    err: expect.stringContaining("mapping-retired-name"),
+  });
+  config(source);
+  expect(await invoke(peek)).toMatchObject({
+    code: 1,
+    out: "",
+    err: expect.stringContaining("mapping-retired-name"),
+  });
+  expect(inventory(layout.varDir)).toEqual(before);
+});
+
 it("denies unsupported selected paths, mismatched roots, stale leases and unbound callers before output", async () => {
-  const { active, actor, invoke, layout, request, select } = await commandFixture();
+  const { active, invoke, layout, request, select } = await commandFixture();
   select();
   const before = inventory(layout.varDir);
   for (const refusal of await Promise.all(
     [
       ["inbox"],
-      ["inbox", "--peek", "--native-id", actor.nativeId],
+      ["msg", "inbox", "--role", target],
       ["msg", "status", "prior-msg", "--include-body"],
       ["msg", "send", "--to", target, "--body", "unavailable"],
       ["session", "start"],

@@ -153,15 +153,16 @@ read-only store through output. The context supplies that same store and an
 isolated registry view at the selected revision with the original stored keys.
 The versioned lease attests generation ownership. It grants no caller identity.
 A pending registry also fences preopened legacy stores on refresh.
-The CLI process never obtains
-this port from arguments, environment variables or a receipt.
+The CLI process never obtains this port from arguments, environment variables
+or a receipt. The same command handlers and services run for both generations.
 
 - `question list`, `hold list` and `decision list` resolve public `--role`
   before filtering. They translate owners, decision authors and role policy
   targets on output.
-- `inbox --peek` resolves the native environment against the stored binding
-  and returns unread metadata without collection. Explicit identity, worker
-  and body options are unavailable.
+- `msg inbox --peek` and `inbox --peek` use ordinary message role selection.
+  Explicit and repository default names use the public spelling. A sole
+  configured key and legacy native lookup already identify a stored role.
+  Query by that key and display public endpoints without recording delivery.
 - `msg status ID` reads metadata, retention, transfer and wake evidence by
   stored identity. Body access is unavailable.
 
