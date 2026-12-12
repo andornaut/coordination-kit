@@ -110,7 +110,7 @@ ck session start
 
 The two replies identify `planner` and `builder` respectively. If the harness does not
 export the session ID, pass that session's registered ID as `--native-id ID` to caller-bound
-commands, as described in [Getting Started](getting-started.md#set-up-an-app-workspace).
+commands, as described in [session startup](getting-started.md#start-or-resume-a-registered-session).
 
 ### Planner sends, builder collects
 

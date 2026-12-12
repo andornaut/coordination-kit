@@ -1,12 +1,19 @@
 # Guides
 
-Use these walkthroughs to set up, operate, or maintain Coordination Kit.
+Start with the [quickstart](getting-started.md) to set up or join a project.
+Use its [CLI helper](getting-started.md#define-the-cli-helper) to select the installed CLI and
+primary checkout.
 
-- [Getting started](getting-started.md) covers the first use of a standalone or shared workspace.
-- [Shared workspace demos](shared-workspace-demo.md) follow setup and two-role collaboration.
-- [Standalone projects](standalone.md) follows work through planning, review and landing.
+## Work in a project
+
+- [Standalone projects](standalone.md) follows an approved task through review and landing.
+- [Shared workspace demos](shared-workspace-demo.md) walks through initial setup, two-role messaging
+  and delivery of a tracked work item.
 - [Project documentation](project-documentation.md) covers layout, requirement audits and compaction.
-- [Development and releases](development.md) covers source, checks and package publication.
-- [Upgrading](upgrading.md) covers version changes, migration and compatibility.
 
-See the [reference index](../reference/README.md) for exact command and configuration details.
+## Maintain or contribute
+
+- [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace) covers migration and compatibility.
+- [Development and releases](development.md) covers local checks, source layout and publication.
+
+Use the [reference index](../reference/README.md) for exact command and configuration details.

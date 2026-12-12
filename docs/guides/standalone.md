@@ -15,9 +15,8 @@ Use the [verified release archive](getting-started.md#get-the-cli) and the
 [standalone first run](getting-started.md#set-up-a-standalone-project). The archive also
 works for Go, Ansible and other repositories without an npm dependency.
 
-Run these commands from the repository's primary checkout. From a task worktree, add
-`--root /absolute/path/to/primary-checkout` to every Coordination Kit invocation. In the
-examples, `ck` means `node /absolute/path/to/package/dist/cli.js`.
+Use the [CLI helper](getting-started.md#define-the-cli-helper) with the repository’s primary
+checkout as the root, including when working in a task worktree.
 
 ```sh
 ck init --project examples --role maintainer --role implementation --review chat
