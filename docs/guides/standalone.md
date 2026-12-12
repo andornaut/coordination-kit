@@ -79,12 +79,24 @@ The maintainer records the user's approval to build. A reviewer can ask for revi
 messaging the task owner. An owner starts approved work and retains responsibility through
 integration and successful checks on the landed commit.
 
+In the registered maintainer session, propose the task and record the user's approval.
+
 ```sh
 ck task propose task-0001 --owner implementation --title "Validate input" \
   --scope "Reject blank names and preserve valid existing input."
 ck task approve task-0001 --approval chat:build-decision
-ck task start task-0001
 ```
+
+Switch to the registered implementation session. Use the primary checkout as the root,
+including from the task worktree.
+
+```sh
+primary=/absolute/path/to/primary-checkout
+ck --root "$primary" task start task-0001
+ck --root "$primary" task show task-0001
+```
+
+The task should show state `in-progress` with `implementation` as its owner.
 
 In a project with one configured role, `task propose` defaults to that owner. Pass `--owner`
 explicitly when the project has multiple roles.

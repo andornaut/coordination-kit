@@ -136,3 +136,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0136 | Retire one closed body cited by retained work                  | [ck-0136.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0136.md) |
 | ck-0138 | Remove unnecessary internal interfaces                         | [ck-0138.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0138.md) |
 | ck-0139 | Repeat the internal interface audit to convergence             | [ck-0139.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0139.md) |
+| ck-0141 | Clarify role transitions in the standalone walkthrough         | [ck-0141.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0141.md) |
