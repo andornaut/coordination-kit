@@ -9,6 +9,7 @@ import { fsyncDirectory, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
+import type { HarnessSelection } from "../registry/selection.ts";
 import { legacyStorePath, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import { fileAuthority } from "./files/authority.ts";
 import {
@@ -27,9 +28,9 @@ import {
 } from "./files/journal.ts";
 import { recordWriter } from "./files/runtime.ts";
 import { type PinnedEvidence, pinnedEvidence } from "./roleEvidence.ts";
-import { identityLookup } from "./roleIdentity.ts";
 import { refersToRole } from "./roleReferences.ts";
 import { checkedRolePlan, type RoleIdentityRecovery } from "./roleRestore.ts";
+import { selectedRegistry } from "./selectedRegistry.ts";
 import { checkpointAbsent, inspectTransfer, roleAuthority } from "./transferSupersession.ts";
 import { ensure, type StoredEvent, StoreError } from "./types.ts";
 
@@ -45,6 +46,7 @@ export interface CutoverRequest {
 // The owner must keep the lease across the entire call, including failures and recovery.
 // Reacquire the same epoch after restart. A stored receipt alone cannot implement this port.
 export interface CutoverLease {
+  readonly openSha256?: string;
   current(): {
     readonly schema: 1;
     readonly epoch: string;
@@ -440,8 +442,16 @@ export function openRoleContinuation(
         { head: fence.head, keys },
         mode === "inspect" ? mode : undefined,
       );
-      const identity = identityLookup(layout, registry, state.storedRole, state.publicRole);
-      function checked<T extends readonly StoredEvent[]>(events: T): T {
+      const registration = selectedRegistry(
+        layout,
+        { ...registry, revision: state.selected.revision },
+        state.storedRole,
+        state.publicRole,
+        state.audit.selectorSha256,
+        lease.openSha256,
+      );
+      function checked<T extends readonly StoredEvent[]>(events: T, commit = false): T {
+        registration.check(events, commit);
         ensure(
           events.every(
             (event) =>
@@ -477,7 +487,7 @@ export function openRoleContinuation(
                         state.authority();
                         generation(state.path, selection);
                         state.assertSelector();
-                        writer.commit(checked(events), records);
+                        writer.commit(checked(events, true), records);
                       },
                       events(after) {
                         return checked(writer.events(after));
@@ -485,19 +495,20 @@ export function openRoleContinuation(
                     });
                   });
                 },
-                shared,
+                registration.writing ? LOCK : shared,
               );
             },
           },
           records: recordWriter(layout, () => {
             state.assertSelector();
-            return registry;
+            return registration.registry;
           }),
         },
       );
       try {
         state.assertSelector();
         store.verify();
+        registration.replay(store, fence.head.seq);
         const openedHead = store.head();
         function assertSnapshot() {
           ensure(mode !== undefined, "cutover-reader-required");
@@ -519,16 +530,24 @@ export function openRoleContinuation(
         }
         function readRegistry() {
           assertSnapshot();
-          return structuredClone({ ...registry, revision: state.selected.revision });
+          return structuredClone(registration.registry);
         }
         return {
           assertSnapshot,
           audit: state.audit,
           dispositionDecision: state.dispositionDecision,
-          identity,
+          get identity() {
+            return registration.identity;
+          },
           layout,
           publish,
           readRegistry,
+          selectHarness(revision: number, scope: HarnessSelection) {
+            ensure(mode === "command" && lease.openSha256, "cutover-registry-admission");
+            assertSnapshot();
+            return registration.selectHarness(store, revision, scope);
+          },
+          selectedAt: registration.selectedAt,
           selection,
           store,
           writable: mode === "command",

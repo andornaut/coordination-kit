@@ -3,7 +3,7 @@ import type { Clock } from "../core/clock.ts";
 import { appRoleKeys, type Layout } from "../core/configuration/layout.ts";
 import { checkArray, checkEnum, checkObject, checkString, Issues } from "../core/validate.ts";
 import { resolveRole } from "./resolve.ts";
-import { type Harness, HARNESSES, type Registry } from "./schema.ts";
+import { type Harness, HARNESSES, type Registry, type RegistryDraft } from "./schema.ts";
 import { type UpdateOptions, updateRegistry } from "./store.ts";
 
 export interface RoleSelection {
@@ -62,39 +62,40 @@ export function selectHarness(
     clock,
     layout,
     expectedRevision,
-    (draft) => {
-      const issues = new Issues();
-      if (
-        checkObject(issues, "", { optional: ["apps", "roles"], required: ["harness"] }, selection)
-      ) {
-        checkEnum(issues, "/harness", [...HARNESSES, "default"], selection.harness);
-      }
-      issues.throwIfAny("harness selection");
-      const { apps, roles } = selection;
-      const keys = resolveSelectedRoles(layout, draft, {
-        ...(apps === undefined ? {} : { apps }),
-        ...(roles === undefined ? {} : { roles }),
-      });
-      // Verify every selected endpoint before changing any role.
-      for (const key of keys) {
-        const harness = selection.harness === "default" ? draft.harness : selection.harness;
-        if (draft.roles[key]?.conversations[harness] == null) {
-          issues.add(
-            `/roles/${key}/conversations/${harness}`,
-            "selected conversation is unavailable",
-          );
-        }
-      }
-      issues.throwIfAny("harness selection");
-      for (const key of keys) {
-        const role = draft.roles[key]!;
-        if (selection.harness === "default") {
-          delete role.harness;
-        } else {
-          role.harness = selection.harness;
-        }
-      }
-    },
+    (draft) => applyHarnessSelection(layout, draft, selection),
     options,
   );
+}
+
+export function applyHarnessSelection(
+  layout: Layout,
+  draft: RegistryDraft,
+  selection: HarnessSelection,
+): void {
+  const issues = new Issues();
+  if (checkObject(issues, "", { optional: ["apps", "roles"], required: ["harness"] }, selection)) {
+    checkEnum(issues, "/harness", [...HARNESSES, "default"], selection.harness);
+  }
+  issues.throwIfAny("harness selection");
+  const { apps, roles } = selection;
+  const keys = resolveSelectedRoles(layout, draft, {
+    ...(apps === undefined ? {} : { apps }),
+    ...(roles === undefined ? {} : { roles }),
+  });
+  // Verify every selected endpoint before changing any role.
+  for (const key of keys) {
+    const harness = selection.harness === "default" ? draft.harness : selection.harness;
+    if (draft.roles[key]?.conversations[harness] == null) {
+      issues.add(`/roles/${key}/conversations/${harness}`, "selected conversation is unavailable");
+    }
+  }
+  issues.throwIfAny("harness selection");
+  for (const key of keys) {
+    const role = draft.roles[key]!;
+    if (selection.harness === "default") {
+      delete role.harness;
+    } else {
+      role.harness = selection.harness;
+    }
+  }
 }

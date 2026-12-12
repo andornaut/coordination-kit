@@ -27,6 +27,12 @@ const READS = new Set<string>([
   "inbox",
 ]);
 const WRITES = new Set([
+  "session start",
+  "handoff open",
+  "handoff ready",
+  "handoff state",
+  "handoff active",
+  "harness select",
   "inbox",
   "msg inbox",
   "msg retain",
@@ -64,7 +70,10 @@ export async function withCommandGeneration(
   }
   try {
     const write = access.successor !== undefined && WRITES.has(command) && !args.includes("--peek");
-    ensure(READS.has(command) || write, "cutover-command-unsupported");
+    ensure(
+      READS.has(command) || write || (access.successor !== undefined && command === "handoff show"),
+      "cutover-command-unsupported",
+    );
     if (command === "msg send") {
       ensure(
         access.native?.recipient?.harness === "codex" && access.native.connect,

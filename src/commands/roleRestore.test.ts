@@ -1240,9 +1240,14 @@ describe("explicit unresolved transfer carry-forward", () => {
 async function selectorFixture(
   mode: "carry" | "none" | "unapproved" = "carry",
   clearQuestion = false,
+  dual?: "distinct" | "same",
 ) {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
   const data = unresolvedFixture((draft, store) => {
+    if (dual) {
+      draft.roles[source]!.conversations.claude =
+        dual === "distinct" ? COORDINATOR : draft.roles[source]!.conversations.codex!;
+    }
     if (mode === "none") {
       draft.transfers = draft.transfers.slice(1);
     }
@@ -2214,9 +2219,9 @@ describe("owner-controlled role cutover v1", () => {
   });
 });
 
-async function successorFixture(clearQuestion = false) {
-  const { active, approval, drained, gate, open, predecessor, registry, request } =
-    await selectorFixture("carry", clearQuestion);
+async function successorFixture(clearQuestion = false, dual?: "distinct" | "same") {
+  const { active, approval, drained, gate, layout, open, predecessor, registry, request } =
+    await selectorFixture("carry", clearQuestion, dual);
   const selected = await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
   const consumers = {
     appCoordinator: digest("app2"),
@@ -2273,10 +2278,153 @@ async function successorFixture(clearQuestion = false) {
       runRoleSuccessorV1(prepared.provider, prepared.input, binding, args);
     return { binding, invoke, receipt };
   };
-  return { ...prepared, gate, record, prepare, start, active, request, registry, open };
+  return { ...prepared, gate, record, prepare, start, active, request, registry, layout, open };
 }
 
 describe("successor admission and dispatcher", () => {
+  it("rejects an explicit native ID shared by both harnesses", async () => {
+    const { registry, start } = await successorFixture(false, "same");
+    const { invoke } = start();
+    const native = registry.roles[source]!.conversations.codex!;
+    expect(await invoke("session", "start", "--native-id", native)).toMatchObject({
+      code: 1,
+      stderr: expect.stringContaining("caller-ambiguous"),
+    });
+    expect(
+      await invoke(
+        "harness",
+        "select",
+        "--role",
+        target,
+        "--expected-revision",
+        "69",
+        "--harness",
+        "claude",
+      ),
+    ).toMatchObject({ code: 1, stdout: "" });
+  });
+
+  it("replays selected harness revisions and requires the newly effective target session", async () => {
+    const { active, layout, registry, request, start } = await successorFixture(false, "distinct");
+    const { binding, invoke } = start();
+    const selector = readFileSync(layout.registryFile);
+    const from = ["--native-id", registry.roles[source]!.conversations.codex!];
+    const to = ["--native-id", COORDINATOR];
+    const id = ["move"];
+    const select = [
+      "harness",
+      "select",
+      "--expected-revision",
+      String(registry.revision + 1),
+      "--harness",
+      "claude",
+      "--role",
+      target,
+    ];
+    async function ok(...argv: string[]) {
+      const result = await invoke(...argv);
+      expect(result.code, result.stderr).toBe(0);
+      return JSON.parse(result.stdout) as unknown;
+    }
+    async function refused(...argv: string[]) {
+      expect(await invoke(...argv)).toMatchObject({ code: 1, stdout: "" });
+    }
+    await refused("session", "start");
+    await refused("handoff", "open", ...id, "--scope", target, "--to", "claude", ...to);
+    await refused("session", "start", ...to);
+    await refused("session", "start", ...from, "--worker", "child");
+    expect(await ok("session", "start", ...from)).toMatchObject({
+      role: target,
+      harness: "codex",
+      registry: { revision: 69 },
+    });
+    await refused("handoff", "open", ...id, "--scope", source, "--to", "claude");
+    expect(await ok("handoff", "open", ...id, "--scope", target, "--to", "claude")).toMatchObject({
+      handoff: { scope: [target], roles: [{ role: target }] },
+    });
+    await refused(...select);
+    await refused("handoff", "ready", ...id, ...to);
+    await ok("handoff", "ready", ...id, ...from);
+    await ok("handoff", "state", ...id, "prepared");
+    await ok("handoff", "state", ...id, "sent");
+    await refused(...select, "--role", "delivery-kit");
+    const old = openRoleContinuation(
+      TEST_CONTEXT,
+      { current: () => active, openSha256: binding.openSha256 },
+      request,
+      "command",
+    );
+    try {
+      expect(await ok(...select)).toMatchObject({
+        revision: 70,
+        roles: { [target]: { harness: "claude" } },
+      });
+      expect(() => old.readRegistry()).toThrow("cutover-registry-changed");
+      expect(() =>
+        old.store.transaction(() => {
+          throw new Error("stale writer entered");
+        }),
+      ).toThrow("cutover-registry-changed");
+    } finally {
+      old.store.close();
+    }
+    expect(() =>
+      openRoleContinuation(
+        TEST_CONTEXT,
+        { current: () => active, openSha256: digest("wrong") },
+        request,
+        "inspect",
+      ),
+    ).toThrow("cutover-registry-event");
+    await refused(...select);
+    await refused("session", "start", ...from);
+    await refused("handoff", "active", ...id, ...to);
+    expect(await ok("handoff", "show", ...id)).toMatchObject({
+      holds: [{ role: target, state: "active" }],
+    });
+    expect(await ok("session", "start", ...to)).toMatchObject({
+      role: target,
+      harness: "claude",
+      registry: { revision: 70 },
+    });
+    expect(await ok("handoff", "active", ...id, ...to)).toMatchObject({
+      duplicate: false,
+      wake: null,
+    });
+    expect(await ok("handoff", "active", ...id, ...to)).toMatchObject({ duplicate: true });
+    await ok("handoff", "state", ...id, "completed");
+    expect(await ok("handoff", "show", ...id)).toMatchObject({ handoff: { state: "completed" } });
+    expect(await ok("hold", "list", "--role", target)).toMatchObject({
+      holds: expect.arrayContaining([
+        expect.objectContaining({ id: "independent", state: "active" }),
+      ]),
+    });
+    await ok("handoff", "open", "cancel", "--scope", target, "--to", "codex");
+    await ok("handoff", "ready", "cancel", ...to);
+    expect(await ok("handoff", "state", "cancel", "cancelled")).toMatchObject({
+      released: [target],
+    });
+    expect(
+      await ok(
+        "harness",
+        "select",
+        "--harness",
+        "default",
+        "--role",
+        target,
+        "--expected-revision",
+        "70",
+      ),
+    ).toMatchObject({ revision: 71 });
+    await refused("session", "start", ...to);
+    expect(await ok("session", "start", ...from)).toMatchObject({
+      role: target,
+      harness: "codex",
+      registry: { revision: 71 },
+    });
+    expect(readFileSync(layout.registryFile)).toEqual(selector);
+  });
+
   it("opens only the approved replacement and retains the old stop across retries", async () => {
     const { active, gate, input, opening, prepare, record, request } = await successorFixture();
     const stop = join(gate, `closed-${input.predecessor.expected}.json`);

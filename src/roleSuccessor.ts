@@ -192,7 +192,7 @@ export async function runRoleSuccessorV1(
       checkDeployment(pin.directory, state.deployment, pin.openSha256);
     };
     check();
-    const lease = state.lease(check);
+    const lease = { ...state.lease(check), openSha256: pin.openSha256 };
     let stdout = "",
       stderr = "";
     const code = await main(

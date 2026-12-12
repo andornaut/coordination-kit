@@ -462,9 +462,34 @@ Check status before retrying. The selected command set includes the metadata
 readers above, `msg inbox` (also `inbox`), `msg retain` and `msg done`,
 including existing batch options. Collection records delivery. Use `--peek`
 for read-only inspection. Stored IDs remain authoritative in events. Public
-names appear in typed outputs. Session changes, maintenance and registry
-updates remain excluded. No CLI flag or
-environment variable enables this owner port.
+names appear in typed outputs. No CLI flag or environment variable enables this owner port.
+
+### Sessions on the admitted successor
+
+Use the same entry for `session start`, `handoff open|ready|state|show|active`
+and `harness select`. Use public role names in scopes. Supply an exact effective
+`--native-id` for start, ready and active. This selects a binding. The owner
+still verifies actual native custody and acceptance. Worker labels, ambient
+identity and automatic Claude `/clear` rebinding are unavailable here.
+
+Follow the [handoff order](#send-time-resolution). An open handoff requires
+`sent` and its named target before selection. Activation requires a target
+session start after the switch. Activation and cancellation release only the
+corresponding handoff holds. This path performs no native wake (`wake: null`
+on activation). Cancellation leaves routing unchanged.
+
+The schema-2 selector supplies the initial revision and stays immutable.
+Under the registry and journal writer locks, `harness select` checks the
+expected revision and appends one schema-1 `registry.harness-selected` event
+with the stored roles, harness, new revision, selector and open admission
+digests and both registry digests. The event commits the change. Reopening
+replays these deltas and checks every pin. A stale view must reopen.
+Use the revision from session output or the last successful selection.
+
+Existing selectors need no rewrite. Qualify Delivery Kit and App Coordinator
+against this replay before the first selection. Older readers can miss the
+new routing. Keep them stopped. Other registry edits, transfer markers and
+maintenance remain outside this port.
 
 ### Selected messages and native custody
 

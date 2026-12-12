@@ -102,16 +102,25 @@ function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T)
   );
 }
 
-function persist(
+/** Both registry backends call this inside their writer lock. */
+export function reviseRegistry(
   clock: Clock,
   layout: Layout,
-  options: UpdateOptions,
-  draft: RegistryDraft,
-  revision: number,
+  current: Registry,
+  expectedRevision: number,
+  mutate: (draft: RegistryDraft) => RegistryDraft | void,
 ): Registry {
-  draft.revision = revision;
-  draft.updatedAt = clock().toISOString();
-  const next = validateRegistry(layout.config, draft);
+  if (current.revision !== expectedRevision) {
+    throw new RevisionConflict(expectedRevision, current.revision);
+  }
+  const draft = structuredClone(current) as RegistryDraft;
+  const next = mutate(draft) ?? draft;
+  next.revision = current.revision + 1;
+  next.updatedAt = clock().toISOString();
+  return validateRegistry(layout.config, next);
+}
+
+function persist(layout: Layout, options: UpdateOptions, next: Registry): Registry {
   writeJsonDurable(
     layout.registryFile,
     next,
@@ -135,12 +144,8 @@ export function updateRegistry(
   options: UpdateOptions = {},
 ): Registry {
   return lockAndWrite(layout, options, () => {
-    const current = readRegistry(layout);
-    if (current.revision !== expectedRevision) {
-      throw new RevisionConflict(expectedRevision, current.revision);
-    }
-    const draft = structuredClone(current) as RegistryDraft;
-    return persist(clock, layout, options, mutate(draft) ?? draft, current.revision + 1);
+    const next = reviseRegistry(clock, layout, readRegistry(layout), expectedRevision, mutate);
+    return persist(layout, options, next);
   });
 }
 
@@ -155,12 +160,10 @@ export function createRegistry(
     if (readJsonIfExists(layout.registryFile) !== undefined) {
       throw new RegistryExists(layout.registryFile);
     }
-    return persist(
-      clock,
-      layout,
-      options,
-      structuredClone({ ...initial, revision: 0, updatedAt: "" }) as RegistryDraft,
-      1,
+    const next = validateRegistry(
+      layout.config,
+      structuredClone({ ...initial, revision: 1, updatedAt: clock().toISOString() }),
     );
+    return persist(layout, options, next);
   });
 }

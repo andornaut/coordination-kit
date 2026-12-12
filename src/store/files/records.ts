@@ -414,6 +414,11 @@ function eventRecords(
       ? [quarantine(event, "artifact-owner-unverified")]
       : [roleRecord(context, event, owner, `artifacts/${sequence}`)];
   }
+  if (kind === "registry.harness-selected") {
+    return isRecordedOperator(event.actor)
+      ? [coordinatorRecord(event, "registry")]
+      : [quarantine(event, "registry-operator-unverified")];
+  }
   if (kind === "store.retired") {
     return isRecordedOperator(event.actor)
       ? [coordinatorRecord(event, "cutover")]
