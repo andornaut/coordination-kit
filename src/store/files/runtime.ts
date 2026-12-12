@@ -11,11 +11,15 @@ function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
 }
 
-export function fileLayoutProjection(layout: Layout, target: string): FileProjection {
+export function fileLayoutProjection(
+  layout: Layout,
+  target: string,
+  mode?: "inspect",
+): FileProjection {
   return {
-    ...(selectedFileCheckpoint(target) ?? {
+    ...(selectedFileCheckpoint(target, mode) ?? {
       assertCurrent: () => assertCurrentJournal(target),
-      journal: openFileJournal(target),
+      journal: openFileJournal(target, undefined, mode),
     }),
     records(index, throughSeq, events, history) {
       const registry = readRegistry(layout);

@@ -16,6 +16,7 @@ import {
 } from "../core/configuration/layout.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
+import { type Json, StoreError } from "../store/types.ts";
 import { parseOptions } from "./args.ts";
 
 export const RENAME_OPTIONS = { "dry-run": { type: "boolean" } } as const;
@@ -40,6 +41,40 @@ const ROLE_FIELDS: Record<string, string[]> = {
   work_retained: ["owner"],
 };
 
+const ROLE_KEYS = new Set([
+  "actor",
+  "blockOwner",
+  "by",
+  "issuer",
+  "owner",
+  "ownerRole",
+  "parentRole",
+  "recipient",
+  "requiredOwner",
+  "role",
+  "sender",
+]);
+
+// Review snapshots contain nested arrays (wake plans, decisions, handoffs and retention).
+// Count each event once even if several structured fields name the same role.
+function mentionsRole(role: string, value: Json, key = ""): boolean {
+  if (typeof value === "string") {
+    return (ROLE_KEYS.has(key) && value === role) || (key === "scope" && value === `role:${role}`);
+  }
+  if (Array.isArray(value)) {
+    return value.some((item: Json) => mentionsRole(role, item, key === "roles" ? "role" : key));
+  }
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    Object.entries(value).some(
+      ([field, child]) =>
+        (key === "unread" && (field === "from" || field === "to") && child === role) ||
+        mentionsRole(role, child, field),
+    )
+  );
+}
+
 function references(store: Store, role: string) {
   const counts: Record<string, number> = {};
   for (const [table, fields] of Object.entries(ROLE_FIELDS)) {
@@ -58,14 +93,9 @@ function references(store: Store, role: string) {
   }
   // A cleared block or reassigned retention owner may no longer occur in a projection.
   const mentions = events.filter(
-    ({ payload }) =>
-      payload.role === role ||
-      payload.owner === role ||
-      payload.blockOwner === role ||
-      payload.recipient === role ||
-      payload.parentRole === role ||
-      payload.issuer === role ||
-      payload.scope === `role:${role}`,
+    ({ kind, payload }) =>
+      mentionsRole(role, payload) ||
+      (kind.startsWith("msg.") && (payload.from === role || payload.to === role)),
   ).length;
   if (mentions) {
     counts["events.roleReferences"] = mentions;
@@ -87,6 +117,30 @@ function routing(layout: Layout) {
     }
   });
   return { reports, review };
+}
+
+function witness(store: Store) {
+  return {
+    head: store.verify().head,
+    reduced: store.compactedEventSequences().size,
+    reset: store.generationResetHead() !== undefined,
+  };
+}
+
+function inspectJournal(env: NodeJS.ProcessEnv, layout: Layout, source: string, target: string) {
+  const store = Store.readLayout({ env }, layout, "inspect");
+  if (!store) {
+    return null;
+  }
+  try {
+    return {
+      ...witness(store),
+      sourceReferences: references(store, source),
+      targetReferences: references(store, target),
+    };
+  } finally {
+    store.close();
+  }
 }
 
 function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target: string) {
@@ -134,29 +188,18 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
   if (unavailableReports.length) {
     blockers.push("reports-unavailable");
   }
-  const store = Store.readLayout({ env }, layout);
   let journal = null;
   try {
-    if (store === null) {
+    journal = inspectJournal(env, layout, source, target);
+    if (journal === null) {
       blockers.push("journal-absent");
     } else {
-      const { head } = store.verify();
-      const reduced = store.compactedEventSequences().size;
-      const reset = store.generationResetHead() !== undefined;
-      const targetReferences = references(store, target);
-      if (Object.keys(targetReferences).length) {
+      if (Object.keys(journal.targetReferences).length) {
         blockers.push("target-history");
       }
-      if (reduced || reset) {
+      if (journal.reduced || journal.reset) {
         blockers.push("full-history-unverified");
       }
-      journal = {
-        head,
-        reduced,
-        reset,
-        sourceReferences: references(store, source),
-        targetReferences,
-      };
     }
     const current = loadLayout(root);
     if (
@@ -168,12 +211,25 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
     ) {
       blockers.push("workspace-changed");
     }
-    store?.refresh();
-    if (store && !isDeepStrictEqual(journal?.head, store.head())) {
-      blockers.push("journal-changed");
+    // An incremental refresh cannot see a truncated tail or replacement at the same sequence.
+    const fresh = Store.readLayout({ env }, current, "inspect");
+    try {
+      if (journal && fresh) {
+        const { head, reduced, reset } = journal;
+        if (!isDeepStrictEqual({ head, reduced, reset }, witness(fresh))) {
+          blockers.push("journal-changed");
+        }
+      } else if (Boolean(journal) !== Boolean(fresh)) {
+        blockers.push("journal-changed");
+      }
+    } finally {
+      fresh?.close();
     }
-  } finally {
-    store?.close();
+  } catch (error) {
+    if (!(error instanceof StoreError) || error.code !== "journal-prepared") {
+      throw error;
+    }
+    blockers.push("journal-prepared");
   }
   return {
     blockers,

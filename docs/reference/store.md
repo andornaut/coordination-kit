@@ -808,6 +808,12 @@ without error: a notice ends the exact outstanding wake it names, an attention m
 `attention-source-cleared` keeps no delivery time, and the reminder kinds project nothing.
 Compaction still qualifies these events.
 
+Reconstructing reminder files uses the recorded actor. Both reminder kinds retain
+their coordinator records under `coordinator/reminders/<id>/<seq>.json` for the historical
+`game-coordinator` actor, including a null native ID, even after that role leaves the
+registry. A different or missing role retains the `coordinator-actor-unverified`
+quarantine disposition. A new registry name cannot confer historical authority.
+
 `store rebuild` verifies the selected checkpoint and tail, or the full journal hash chain, and
 replays the committed events into fresh in-memory maps. `Store.verify()` checks the same history.
 

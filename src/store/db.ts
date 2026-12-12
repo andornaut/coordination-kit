@@ -190,17 +190,24 @@ export class Store {
       : Store.#openSelectedFiles(context.clock, layout, selected);
   }
 
-  static readLayout(context: Pick<StoreContext, "env">, layout: Layout): Store | null {
+  static readLayout(
+    context: Pick<StoreContext, "env">,
+    layout: Layout,
+    mode?: "inspect",
+  ): Store | null {
     const selected = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
-    return selected === null ? null : Store.#openSelectedFiles(READ_ONLY_CLOCK, layout, selected);
+    return selected === null
+      ? null
+      : Store.#openSelectedFiles(READ_ONLY_CLOCK, layout, selected, mode);
   }
 
   static #openSelectedFiles(
     clock: Clock,
     layout: Layout,
     { path, receipt }: NonNullable<ReturnType<typeof fileAuthority>>,
+    mode?: "inspect",
   ): Store {
-    const store = Store.openFileProjection(clock, path, fileLayoutProjection(layout, path));
+    const store = Store.openFileProjection(clock, path, fileLayoutProjection(layout, path, mode));
     const { hash, seq } = receipt.head;
     if (seq !== 0 && store.eventAt(seq)?.hash !== hash) {
       throw new StoreError("migration-file-origin-mismatch");

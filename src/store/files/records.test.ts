@@ -40,6 +40,32 @@ function recordMap(events: readonly StoredEvent[], context = CONTEXT) {
 }
 
 describe("filesystem role records", () => {
+  it.each(["reminder.claimed", "reminder.settled"])(
+    "preserves the recorded coordinator disposition for %s independently of current registration",
+    (kind) => {
+      const replacement = "app-coordinator";
+      const records = recordMap(
+        [
+          event(1, kind, COORDINATOR, { id: "r-1" }),
+          event(2, kind, replacement, { id: "r-2" }),
+          event(3, kind, null, { id: "r-3" }),
+        ],
+        { registeredRoles: new Set([replacement]) },
+      );
+      expect(records).toEqual({
+        "coordinator/reminders/r-1/1.json": expect.objectContaining({
+          actor: { nativeId: PARENT_ID, role: COORDINATOR },
+        }),
+        "legacy/quarantine/2.json": expect.objectContaining({
+          quarantine: "coordinator-actor-unverified",
+        }),
+        "legacy/quarantine/3.json": expect.objectContaining({
+          quarantine: "coordinator-actor-unverified",
+        }),
+      });
+    },
+  );
+
   it("keeps a local task receipt under its configured owner without a native ID", () => {
     const local = event(
       1,

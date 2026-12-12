@@ -874,6 +874,7 @@ export function fenceFileJournal<T>(
 export function openFileJournal(
   root: string,
   baseline: JournalBaseline = EMPTY_BASELINE,
+  mode?: "inspect",
 ): FileJournal {
   const { hash, seq } = baseline.head;
   ensure(
@@ -894,7 +895,12 @@ export function openFileJournal(
       }
     }
     return locked(journal, true, () => {
-      preparedBatch(journal);
+      if (mode === "inspect") {
+        // Even checking a published intent normally fsyncs the batch directory.
+        ensure(!isFile(journal.prepare), "journal-prepared");
+      } else {
+        preparedBatch(journal);
+      }
       return inspect(batchFiles(journal));
     });
   }
@@ -906,6 +912,7 @@ export function openFileJournal(
       return read((files) => snapshot(journal, files));
     },
     withWriter<T>(run: (writer: JournalWriter) => T): T {
+      ensure(mode !== "inspect", "store-read-only");
       ensureDirectory(journal.root);
       scopedDirectory(journal.root, journal.journal, true);
       return locked(journal, false, () => {

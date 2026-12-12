@@ -70,8 +70,17 @@ The schema 1 JSON report records the registry revision, verified journal head,
 source and destination role references, app operations, handoff directory presence,
 review route, report recipients and worker parents. Journal counts cover event actors
 and selected structured projection fields, including message endpoints, wakes, work
-owners, questions, holds and handoffs. Counts include closed records. The command
+owners, questions, holds and handoffs. Counts include closed records. The
+`events.roleReferences` count includes each matching event once, including nested
+review wake plans, unread endpoints, retention owners and policy scopes. The command
 does not search free text or print message bodies or native conversation IDs.
+
+The scan reopens the selected journal and compares a fresh replay with the initial
+sequence, hash and history coverage. A prepared batch blocks inspection under the
+shared reader lock, even if its manifest is already published. The scan neither
+syncs nor recovers that batch. Treat `journal-prepared` and `journal-changed` as incomplete
+inventories. Retry after the responsible writer has resolved the interruption or
+the journal is stable. Two observations cannot fence concurrent writers.
 
 Exit 0 means the bounded scan found no local blocker. Exit 1 covers collisions,
 unavailable or changed inputs and unverifiable full history after compaction or reset.

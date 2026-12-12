@@ -1,12 +1,14 @@
-import { lstatSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { main } from "../cli.ts";
 import { appLayout } from "../core/configuration/layout.ts";
-import { TEST_CLOCK, writeFixtureJson } from "../core/testFixtures.ts";
+import * as durable from "../core/files/durable.ts";
+import { TEST_CLOCK, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import { updateRegistry } from "../registry/store.ts";
+import { Store, storePath } from "../store/db.ts";
 import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
 
 const SOURCE = "game-coordinator";
@@ -106,6 +108,108 @@ describe("read-only role rename preflight", () => {
       journal: { targetReferences: { "events.actor": 1, "sessions.role": 1 } },
       to: { registered: false },
     });
+  });
+
+  it("counts nested review references once per event and ignores opaque text", async () => {
+    const { layout, root } = storeFixture();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const snapshots = [
+      { wakePlan: [{ outstanding: null, role: TARGET }] },
+      { exceptions: [{ retention: { owner: TARGET }, role: TARGET }] },
+      { unread: [{ from: TARGET, to: SOURCE }] },
+      { readyHandoffs: [{ parent: { owner: TARGET } }] },
+      { policyHolds: [{ policy: { scope: `role:${TARGET}` } }] },
+      { exceptions: [{ detail: TARGET, title: TARGET }] },
+    ];
+    for (const [slot, fields] of snapshots.entries()) {
+      store.append({
+        actor: { nativeId: null, role: "delivery-kit" },
+        key: `review:${slot}`,
+        kind: "review.brief",
+        payload: { game: GAME, messageId: `m-${slot}`, recipient: SOURCE, slot, ...fields },
+      });
+    }
+    store.close();
+    const result = await run(root, ...SCAN);
+    expect(result.code, result.err).toBe(1);
+    expect(JSON.parse(result.out)).toMatchObject({
+      blockers: ["target-history"],
+      canApply: false,
+      journal: { targetReferences: { "events.roleReferences": 5 } },
+    });
+  });
+
+  it.each(["truncated", "replaced"])(
+    "detects a %s journal after replay cached the head",
+    async (change) => {
+      const { layout, root } = storeFixture();
+      expect((await run(root, "session", "start")).code).toBe(0);
+      const batches = join(storePath(layout), "journal", "batches");
+      const replacement = join(root, "replacement");
+      if (change === "replaced") {
+        const other = Store.open(TEST_CLOCK, replacement);
+        other.append({
+          actor: { nativeId: null, role: null },
+          key: "replacement",
+          kind: "fixture.anchor",
+          payload: {},
+        });
+        other.close();
+      }
+      const verify = Store.prototype.verify;
+      const spy = vi.spyOn(Store.prototype, "verify").mockImplementationOnce(function (
+        this: Store,
+      ) {
+        const result = verify.call(this);
+        if (change === "replaced") {
+          renameSync(join(storePath(layout), "journal"), join(root, "first-journal"));
+          renameSync(join(replacement, "journal"), join(storePath(layout), "journal"));
+        } else {
+          renameSync(join(batches, readdirSync(batches)[0]!), join(root, "detached-batch"));
+        }
+        return result;
+      });
+      try {
+        const result = await run(root, ...SCAN);
+        expect(result.code, result.err).toBe(1);
+        expect(JSON.parse(result.out)).toMatchObject({
+          blockers: ["journal-changed"],
+          canApply: false,
+          journal: { head: { seq: 1 } },
+        });
+      } finally {
+        spy.mockRestore();
+      }
+    },
+  );
+
+  it.each(["published", "unpublished"])("leaves a %s prepared batch untouched", async (state) => {
+    const { layout, root } = storeFixture();
+    expect((await run(root, "session", "start")).code).toBe(0);
+    const journal = join(storePath(layout), "journal");
+    const batches = join(journal, "batches");
+    const batch = join(batches, readdirSync(batches)[0]!);
+    const prepare = join(journal, ".prepare.json");
+    if (state === "published") {
+      linkSync(batch, prepare);
+    } else {
+      renameSync(batch, prepare);
+    }
+    const before = snapshot(layout.varDir);
+    const sync = vi.spyOn(durable, "fsyncDirectory");
+    try {
+      const result = await run(root, ...SCAN);
+      expect(sync).not.toHaveBeenCalled();
+      expect(snapshot(layout.varDir)).toEqual(before);
+      expect(result.code, result.err).toBe(1);
+      expect(JSON.parse(result.out)).toMatchObject({
+        blockers: ["journal-prepared"],
+        canApply: false,
+        journal: null,
+      });
+    } finally {
+      sync.mockRestore();
+    }
   });
 
   it("has no apply path and rejects malformed scopes before touching the workspace", async () => {

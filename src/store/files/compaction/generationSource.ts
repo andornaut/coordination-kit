@@ -165,9 +165,9 @@ export function assertCurrentJournal(path: string): void {
   }
 }
 
-function readyJournal(path: string, baseline?: JournalBaseline): FileJournal {
+function readyJournal(path: string, baseline?: JournalBaseline, mode?: "inspect"): FileJournal {
   assertCurrentJournal(path);
-  return openFileJournal(path, baseline);
+  return openFileJournal(path, baseline, mode);
 }
 
 export function archivedDigests(root: string, previous?: CheckpointPredecessor): string[] {
@@ -344,10 +344,11 @@ export function sameSelection(left?: CheckpointSelection, right?: CheckpointSele
 /** Open the selected checkpoint and its unfenced ordinary tail. */
 export function selectedFileCheckpoint(
   root: string,
+  mode?: "inspect",
 ): Pick<FileProjection, "assertCurrent" | "checkpoint" | "journal"> | undefined {
   const previous = generation(root, activeSelection(root));
   const { baseline, path } = journalFor(root, previous);
-  const journal = readyJournal(path, baseline);
+  const journal = readyJournal(path, baseline, mode);
   if (previous === undefined) {
     return undefined;
   }

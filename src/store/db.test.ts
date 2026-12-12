@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "./db.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
+import { fileRecords } from "./files/records.ts";
 import { legacyCompletionFingerprint } from "./legacyArchive.ts";
 import {
   closeMessage,
@@ -400,7 +401,27 @@ describe("Store", () => {
     expect(store.index.rows("pending_notices")).toEqual([]);
     expect(store.index.rows("reminder_claims")).toEqual([]);
     expect(store.index.rows("reminder_originals")).toEqual([]);
+    const head = store.verify().head;
     store.close();
+
+    // Reconstruct the old actor from the journal after the registry name has changed.
+    const reopened = Store.open(TEST_CLOCK, store.path);
+    try {
+      expect(reopened.verify().head).toEqual(head);
+      const reminders = reopened.events({ kinds: ["reminder.claimed", "reminder.settled"] });
+      expect(reminders.map(({ kind }) => kind)).toEqual(["reminder.claimed", "reminder.settled"]);
+      const reconstructed = fileRecords(reminders, {
+        registeredRoles: new Set(["app-coordinator"]),
+      });
+      expect(reconstructed).toEqual(
+        reminders.map((event) => ({
+          data: { ...event, actor: coordinator },
+          path: `coordinator/reminders/r-1/${event.seq}.json`,
+        })),
+      );
+    } finally {
+      reopened.close();
+    }
   });
 
   it("makes a repeated idempotency key a no-op that returns the stored event", () => {
