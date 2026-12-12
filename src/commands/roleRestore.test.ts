@@ -27,7 +27,7 @@ import { stateRootFixture, TEST_CONTEXT, writeFixtureJson } from "../core/testFi
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { reviewBriefKey, reviewResultsDir } from "../review/resultReceipt.ts";
-import { closeRoleAdmissionV1, roleAdmissionLockIdV1 } from "../shared.ts";
+import { closeRoleAdmissionV1, roleAdmissionLockIdV1, withRoleAdmissionV1 } from "../shared.ts";
 import {
   openRoleSuccessorV1,
   recoverRoleIdentity,
@@ -3112,11 +3112,19 @@ describe("selected message custody", () => {
 });
 
 it("runs selected delivery and retries an exact review slot under the same pin after restart", async () => {
-  const { binding, codex, input, native, open, provider, request, witness } = await nativeFixture();
+  const { binding, codex, input, native, open, provider, record, request, witness } =
+    await nativeFixture();
   const built = "@andornaut/coordination-kit/build/store";
   const entry = existsSync("dist/store.js") ? built : "./src/store.ts";
   const runPinned: typeof runRoleSuccessorV1 =
     entry === built ? (await import(entry)).runRoleSuccessorV1 : runRoleSuccessorV1;
+  const dkBinding = {
+    ...binding,
+    buildSha256: record.consumers.deliveryKit,
+    consumer: "deliveryKit" as const,
+  };
+  const runRunner = (argv: string[], custody?: typeof native) =>
+    withRoleAdmissionV1(dkBinding, () => runPinned(provider, input, binding, argv, custody));
   const layout = loadLayout(request.root);
   const app = appLayout(layout, GAME);
   const sha = "0123456789abcdef0123456789abcdef01234567";
@@ -3144,7 +3152,12 @@ it("runs selected delivery and retries an exact review slot under the same pin a
     })}\n`;
   }
 
-  const probe = await runPinned(provider, input, binding, version);
+  const denied = vi.fn(() => runPinned(provider, input, binding, version));
+  await expect(
+    withRoleAdmissionV1({ ...dkBinding, buildSha256: binding.buildSha256 }, denied),
+  ).rejects.toThrow("role-admission");
+  expect(denied).not.toHaveBeenCalled();
+  const probe = await runRunner(version);
   expect(probe.code, probe.stderr).toBe(0);
   const identity = JSON.parse(probe.stdout);
   expect(identity).toMatchObject({
@@ -3168,18 +3181,18 @@ it("runs selected delivery and retries an exact review slot under the same pin a
     log,
     event("gate_passed", "gate") + event("push", "push") + event("ci_success", "ci"),
   );
-  const initial = await runPinned(provider, input, binding, ingest);
+  const initial = await runRunner(ingest);
   expect(initial.code, initial.stderr).toBe(0);
   expect(JSON.parse(initial.stdout)).toMatchObject({ appId: GAME, completed: 0, delivered: 3 });
   expect(codex.calls).toEqual([]);
   appendFileSync(log, event("deploy_success", "deploy", ["ck-0157"]));
-  const deployed = await runPinned(provider, input, binding, ingest, native);
+  const deployed = await runRunner(ingest, native);
   expect(deployed.code, deployed.stderr).toBe(0);
   expect(JSON.parse(deployed.stdout)).toMatchObject({ appId: GAME, completed: 1, delivered: 1 });
   expect(codex.adds()).toEqual([
     expect.objectContaining({ input: [expect.objectContaining({ text: wakeText(target) })] }),
   ]);
-  const reviewed = await runPinned(provider, input, binding, deliver, native);
+  const reviewed = await runRunner(deliver, native);
   expect(reviewed.code, reviewed.stderr).toBe(0);
   expect(JSON.parse(reviewed.stdout)).toMatchObject({
     appId: GAME,
@@ -3187,7 +3200,7 @@ it("runs selected delivery and retries an exact review slot under the same pin a
     slot: iso,
     status: "delivered",
   });
-  const inspected = await runPinned(provider, input, binding, show);
+  const inspected = await runRunner(show);
   expect(inspected.code, inspected.stderr).toBe(0);
   expect(JSON.parse(inspected.stdout)).toMatchObject({ appId: GAME, recipient: source, slot: iso });
 
@@ -3217,12 +3230,14 @@ it("runs selected delivery and retries an exact review slot under the same pin a
       "-e",
       `
  import {readFileSync} from "node:fs";
- const {entry,input,binding,owner,witness,commands}=JSON.parse(readFileSync(0,"utf8"));
+ const {entry,input,binding,dkBinding,owner,witness,commands}=JSON.parse(readFileSync(0,"utf8"));
  const {runRoleSuccessorV1}=await import(entry);
+ const {withRoleAdmissionV1}=await import(entry.replace(/store(\\.ts)?$/, "shared$1"));
  const native={current:()=>witness,connect(){process.exit(8)}};
  const results=[];
  for(const argv of commands){
-   results.push(await runRoleSuccessorV1({current:()=>owner},input,binding,argv,native));
+   results.push(await withRoleAdmissionV1(dkBinding, () =>
+     runRoleSuccessorV1({current:()=>owner},input,binding,argv,native)));
  }
  process.stdout.write(JSON.stringify(results));`,
     ],
@@ -3232,6 +3247,7 @@ it("runs selected delivery and retries an exact review slot under the same pin a
       input: JSON.stringify({
         binding,
         commands: [deliver, show, ingest, version],
+        dkBinding,
         entry,
         input,
         owner: provider.current(),
