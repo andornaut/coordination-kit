@@ -50,7 +50,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `handoff open --scope ROLE\|all... --to claude\|codex [--id ID]`, `handoff state prepared\|sent\|completed\|cancelled --id ID`, `handoff ready [--id ID]`, `handoff active [--id ID]`, `handoff show [--id ID]`                                                                          | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
 | `decision list [--work WORK_ID] [--role ROLE]`                                                                                                                                                                                                                                           | Read decision records in recording order.                                                                                          |
 | `store export --since ISO_TIMESTAMP`, `store rebuild`                                                                                                                                                                                                                                    | Export for rollback, verify the chain and rebuild projections; see [store](store.md).                                              |
-| `store retire [--dry-run]`, `store retire --apply`                                                                                                                                                                                                                                       | The 3.0 migration: import open ledger requests, archive the retired state; see [retirement](store.md#retirement).                  |
+| `store retire [--dry-run]`, `store retire --apply`                                                                                                                                                                                                                                       | Import open requests and archive frozen protocol state; see [retirement](store.md#retirement).                                     |
 | `request close --id ID --reason TEXT [--work WORK_ID]`                                                                                                                                                                                                                                   | Close your own imported request; see [requests](store.md#requests).                                                                |
 | `store import --approval-ledger FILE [--dry-run]`                                                                                                                                                                                                                                        | Map the approval ledger to work evidence, retained items and holds; see [approval-ledger import](store.md#approval-ledger-import). |
 | `claude ready [--app ID]... [--role ROLE]...`, `codex ready [--app ID]... [--role ROLE]...`                                                                                                                                                                                              | The handoff readiness probe, optionally scoped; see [readiness](registry.md#readiness-probe).                                      |
@@ -316,8 +316,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   labels. Repeated `--depends-on REPOSITORY:WORK_ID` fences those work items until the question
   closes, on either harness. The list verbs take no caller and read an absent store as empty.
 - `question close-legacy` closes only a pending question opened under a Codex binding and cites
-  the explicit user approval in `--approval`. It is temporary, for questions left pending from the
-  Codex period.
+  the explicit user approval in `--approval`.
 - In either harness, use `question open` before presenting the form and record the user's explicit
   answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
 - `hold policy-set` and `hold policy-release` require an active `policy:manage` binding and the
@@ -450,8 +449,8 @@ commands.
 - **Verification:** an item with release or deployment evidence has `deliveryVerified: true` and
   `deliveryEvidence: "deployed"`. A historical `done` item without a shipment path or evidence is
   checked against its done commit (the `done-flip` commit, else the work file's latest commit) and the cutoff, which
-  `--verify-since ISO_TIMESTAMP` sets and which defaults to 2026-11-19T02:00:00Z, the instant the
-  user decided that items marked done before it are done. Before the cutoff it reads
+  `--verify-since ISO_TIMESTAMP` sets and which defaults to `2026-11-19T02:00:00Z`. Before the
+  cutoff it reads
   `deliveryVerified: null` and `deliveryEvidence: "assumed"`; at or after it, it reads
   `deliveryVerified: false` and `deliveryEvidence: null`. Other items, and `done` items in a
   repository with no deployment channel, read null for both.

@@ -47,3 +47,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0137 | Qualify Node 24.24.0 for source checks                           | [ck-0137.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0137.md) |
 | ck-0140 | Patch minimatch to 11.0.12 in source checks                      | [ck-0140.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0140.md) |
 | ck-0145 | Refresh compatible development and CI tooling                    | [ck-0145.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0145.md) |
+| ck-0148 | Focus the documentation on current workflows                     | [ck-0148.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0148.md) |

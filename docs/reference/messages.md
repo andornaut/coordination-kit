@@ -1,8 +1,6 @@
 # Common messages
 
-Role messages in the coordination store (`msg` and `inbox`). The legacy `message` commands, the
-Claude spool and the transport outbox were removed in 3.0; their records are in the Phase 4
-archive ([retirement](store.md#retirement)).
+Role messages in the coordination store (`msg` and `inbox`).
 
 ## Store messages
 

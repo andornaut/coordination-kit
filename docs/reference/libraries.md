@@ -1,7 +1,6 @@
 # Libraries
 
-The public Node build APIs: their subpaths, main symbols and the registry library. 3.0 removed
-the `build/transport`, `build/accounting`, `build/protocol` and `build/events` subpaths.
+The public Node build APIs and their supported import paths.
 
 ## Public build APIs
 

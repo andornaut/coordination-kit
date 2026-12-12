@@ -17,6 +17,3 @@ workspace.
 For adopter repositories, see [organizing documentation](guides/project-documentation.md),
 [auditing requirements](guides/project-documentation.md#audit-a-requirement) and
 [planning compaction](guides/project-documentation.md#plan-compaction).
-
-The [7.13.0 documentation tree](https://github.com/andornaut/coordination-kit/tree/v7.13.0/docs)
-retains the paths used before the guides and reference split.

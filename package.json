@@ -55,7 +55,7 @@
     "docs/design/packaging.md",
     "docs/design/registry.md",
     "docs/design/review.md",
-    "docs/design/simplification.md",
+    "!docs/design/simplification.md",
     "docs/design/work-protocol.md",
     "skills/agent-cleanup/SKILL.md",
     "skills/coordination-handoff/SKILL.md",

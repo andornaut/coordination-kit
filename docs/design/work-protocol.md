@@ -1,16 +1,7 @@
 # Work protocol
 
-An explicitly activated work protocol keeps fenced role publications, canonical message
-originals and recipient handling receipts under one external `stateRoot`, outside every source
-checkout. Each role writes only its own namespace under its claimed epoch. Enrollment receipts
-reference existing records rather than copying their state. Representation, active adoption
-and coverage completeness are reported separately, and runtime admission is role-local: a role
-needs its own current active receipt and the specific approved work reference. Request
-accounting tracks requested outcomes separately from message delivery and handling. Migration
-copies legacy state byte-exact after a verified backup and restore.
-
-Retired in 3.0 ([simplification](simplification.md#phase-4-thin-protocol-and-retirement)); the
-state is in the Phase 4 archive ([retirement](../reference/store.md#retirement)).
+Shared work uses [tracked work files](../reference/work-files.md) and
+[store records](../reference/store.md#work-records) for approved scope, ownership and evidence.
 
 ## Work items
 

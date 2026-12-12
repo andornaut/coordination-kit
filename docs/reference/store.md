@@ -2,11 +2,7 @@
 
 The coordination store behind the `msg`, `inbox`, `work`, `graph`, `question`, `hold`, `decision`,
 `session` and `handoff` commands: its schema, the library API, the writer fence, wakes, questions, holds and decisions,
-runner event ingest, work records, the decision graph, the approval-ledger import, imported
-requests and the Phase 4 retirement. The design is in
-[simplification](../design/simplification.md#phase-2-one-store-and-one-message-path) and
-[Phase 3](../design/simplification.md#phase-3-work-decisions-questions-and-holds) and
-[Phase 4](../design/simplification.md#phase-4-thin-protocol-and-retirement).
+runner event ingest, work records, the decision graph and imported requests.
 
 ## Everyday operations
 
@@ -15,8 +11,9 @@ requests and the Phase 4 retirement. The design is in
 - [Record questions, holds and decisions](#questions-holds-and-decisions).
 - [Track approved work and record evidence](#work-records).
 
-For maintenance, start with [temporary artifacts](#temporary-artifacts) or
-[compaction planning](#compaction-planning).
+Workspace operators can use [temporary artifact tracking](#temporary-artifacts) and
+[compaction planning](#compaction-planning) when maintaining an established journal.
+Setup and everyday coordination require neither procedure.
 
 ## Location and settings
 
@@ -30,7 +27,7 @@ authority receipt and its source-fence witness.
 An already activated filesystem store reuses its journal and existing authority receipt.
 If a legacy database or sidecar exists without active file authority, the store refuses to
 initialize with `file-authority-legacy-state`.
-See the [8.0 upgrade procedure](../guides/upgrading.md#coordination-kit-80).
+See the [filesystem authority requirements](../guides/upgrading.md#filesystem-authority).
 Wake endpoints and exported artifacts use the existing [state root](configuration.md#state).
 The JavaScript query indexes are rebuilt in memory from committed events.
 
@@ -1075,8 +1072,7 @@ touched: a question record mirrors a prompt the owner has opened in its own sess
 - `question close-legacy --id Q --reason R --approval REF` closes the caller's pending question
   opened under a Codex binding, citing the explicit user approval for the close as policy holds
   do. It appends `question.cancelled` with the reason and `approval`. A question opened on Claude
-  is `legacy-question-required`; repeating the same close is a no-op. This verb is temporary and
-  is removed once no pending question opened under a Codex binding remains.
+  is `legacy-question-required`; repeating the same close is a no-op.
 - `--depends-on REPOSITORY:WORK_ID` on `question open` fences that exact work item at start, ready
   and finish on either harness. New `question.opened` events record the opener's `harness`.
 
@@ -1648,7 +1644,7 @@ protect originals.
 
 ## Retirement
 
-`store retire` previews the one-time 3.0 migration of the retired protocol state.
+`store retire` previews the import and archival of frozen protocol state.
 
 - The default preview and explicit `--dry-run` take no caller and read the existing store without writing.
 - `--apply` requires `store:maintain` through the [writer fence](#writer-fence).
@@ -1685,4 +1681,4 @@ archive       {path, manifest, sha256, bytes}   (sha256 and bytes null on a dry 
 ```
 
 `unowned` lists imported requests whose owner is not a registered role, which no binding can
-close. The runbook and rollback are in [upgrading](../guides/upgrading.md#from-21).
+close.

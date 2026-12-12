@@ -99,12 +99,8 @@ the call finished processing its wake plan. Message handling is tracked by the i
 verifies the hash against the selected journal and returns the original result without another
 wake. An absent or mismatched brief behind a recorded reference is an internal failure.
 
-Results without a verified brief use full schema 1 receipts. To revert new writes to that
-format, set `COORDINATION_KIT_REVIEW_RESULT_REFERENCES=0` in the existing runner environment.
-This setting keeps existing references readable. Keep a compatible reader for all reference
-receipts. Before rolling back to a reader that only knows schema 1, restore the affected receipts
-as full results from the verified journal briefs at a drained boundary with no prepared history
-reset. History reset binds the existing receipt bytes.
+Results without a verified brief use full schema 1 receipts. For compatibility and rollback, see
+[review receipts](../guides/upgrading.md#review-receipts).
 
 A write refused with `compaction-reserved` leaves the refusal out of the recorded review
 results. The CLI can retry that exact slot after the reservation ends. Compatible Delivery Kit
