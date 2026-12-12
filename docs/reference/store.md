@@ -1380,9 +1380,9 @@ codes (0 for every typed result, 2 for a usage error, 1 for an internal failure)
 
 Approval, owner, scope, criteria and decisions stay in `docs/work/<id>.md` on the repository's
 `main`; the store holds each item's live progress, keyed by (repository, work ID). The repository
-is the registered repository that holds `--root` (default: the working directory), named as
+is the registered repository that holds `--repository-root` or `--root` (default: the working directory), named as
 [`status`](commands.md#status) names it: the game or kit ID, `game-coordinator`, or the directory
-name. The coordinator comes only from `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`
+name. The coordinator comes from `--coordinator-root`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`
 (`coordinator-unset` otherwise).
 
 The owner of an item is its front-matter `owner`, which must be one of the repository's roles;

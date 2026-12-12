@@ -928,9 +928,26 @@ export const SPECS = {
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */
 export type Command = keyof typeof SPECS;
-/** One `coordination-kit COMMAND ...` line per accepted form. */
+/** Nested maintenance paths share the original command's options and handler. */
+export function preferredPath(command: Command): string {
+  return command.startsWith("store ") ? command.replaceAll("-", " ") : command;
+}
+
+/** Show positional IDs first, retaining the original synopsis for existing scripts. */
 export function synopsis(command: Command): string[] {
-  return formSynopsis(VALUES, command, SPECS[command]);
+  const spec: CommandSpec = SPECS[command];
+  const path = preferredPath(command);
+  const legacy = formSynopsis(VALUES, command, spec);
+  if (spec.options.id === undefined) {
+    return path === command ? legacy : [...formSynopsis(VALUES, path, spec), ...legacy];
+  }
+  const id = spec.values?.id ?? VALUES.id!;
+  const preferred = spec.forms.map((form) => {
+    const subject = form.includes("id?") ? `[${id}]` : id;
+    const rest = form.filter((token) => token !== "id" && token !== "id?");
+    return formSynopsis(VALUES, `${path} ${subject}`, { ...spec, forms: [rest] })[0]!;
+  });
+  return [...preferred, ...legacy];
 }
 /** The usage line a command prints with a usage error. */
 export function commandUsage(command: Command): string {

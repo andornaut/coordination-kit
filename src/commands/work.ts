@@ -1,6 +1,6 @@
 // The work group over one repository, which --root names (default: the working directory): `work
 // check` and `work report`, and the store work verbs `work start|evidence|block|unblock|ready|
-// finish|show|history`. The coordinator root for live state comes only from the environment.
+// finish|show|history`. The coordinator root for live state defaults to the environment.
 import {
   coordinatorRoot,
   EXIT_INVALID,
@@ -104,7 +104,7 @@ export const workReport: Handler = (io, root, args) => {
     io.err("coordination-kit: usage: coordination-kit work report [--root DIR]\n");
     return EXIT_USAGE;
   }
-  const report = reportWork(coordinatorRoot(io.env), root);
+  const report = reportWork(io.coordinatorRoot ?? coordinatorRoot(io.env), root);
   io.out(`${JSON.stringify(report)}\n`);
   return report.coordinator.status === "unavailable" ? EXIT_INVALID : EXIT_OK;
 };
@@ -112,7 +112,7 @@ export const workReport: Handler = (io, root, args) => {
 function liveContext(io: Io): LiveContext {
   return {
     clock: systemClock,
-    coordinatorRoot: coordinatorRoot(io.env),
+    coordinatorRoot: io.coordinatorRoot ?? coordinatorRoot(io.env),
     env: io.env,
     git: localGit(io.env),
   };

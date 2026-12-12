@@ -1250,13 +1250,7 @@ it("records and reopens a standing policy without a native identity", async () =
   expect(
     JSON.parse((await run(["compaction-policy-set", ...POLICY_TERMS, ...approval])).out),
   ).toMatchObject({ duplicate: true, policy: { revision: 1 } });
-  const revoke = [
-    "compaction-policy-revoke",
-    "--id",
-    "standing-history",
-    "--approval",
-    "user-stop",
-  ];
+  const revoke = ["compaction", "policy", "revoke", "standing-history", "--approval", "user-stop"];
   expect(JSON.parse((await run(revoke, TECH)).out)).toMatchObject({
     duplicate: false,
     policy: { revokeApproval: "user-stop", state: "revoked" },
@@ -1265,7 +1259,9 @@ it("records and reopens a standing policy without a native identity", async () =
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-policy-revoked\n",
   });
-  const listed = JSON.parse((await run(["compaction-policy-list"])).out) as {
+  const legacy = await run(["compaction-policy-list"]);
+  expect(await run(["compaction", "policy", "list"])).toEqual(legacy);
+  const listed = JSON.parse(legacy.out) as {
     policies: { id: string; state: string }[];
   };
   expect(listed.policies).toEqual([

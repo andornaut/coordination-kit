@@ -10,8 +10,8 @@ This guide covers the indexed work-file convention used by shared workspaces. Th
 [standalone task workflow](../guides/standalone.md#approve-and-build) renders its own work file with
 `task work-file` and tracks approval and review with `task` commands.
 
-`--root DIR` names the repository (default: the working directory). The coordinator root comes
-only from `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`, so a session's coordinator variable
+`--repository-root DIR` or `--root DIR` names the repository (default: the working directory). The coordinator root comes
+from `--coordinator-root DIR`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`, so a session's coordinator variable
 never redirects which repository is checked.
 
 ## Work-item structure
@@ -130,7 +130,7 @@ Stdout is one JSON object: `ok`, `workItems`, `designAreas` and `findings`, each
 The command exits 0 with no findings and 1 otherwise.
 
 `--decisions` reads the store's decision records through the coordinator from
-`COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`, and reports each one that the work file in the
+`--coordinator-root`, `COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`, and reports each one that the work file in the
 checked worktree does not record.
 
 ## Decision lines

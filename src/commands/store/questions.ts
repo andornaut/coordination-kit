@@ -149,16 +149,17 @@ export const questionOpen: Handler = storeVerb(
   },
 );
 
-/** The `--id` value as given, read leniently so even a malformed command can name it. */
+/** The positional or flagged ID, read leniently so even a malformed command can name it. */
 function questionIdArgument(args: readonly string[]): string | null {
   try {
-    const { values } = parseArgs({
+    const { positionals, values } = parseArgs({
       allowPositionals: true,
       args: [...args],
-      options: { id: { type: "string" } },
+      options: QUESTION_ANSWER_OPTIONS,
       strict: false,
     });
-    return typeof values.id === "string" && RECORD_ID.test(values.id) ? values.id : null;
+    const id = values.id ?? positionals[0];
+    return typeof id === "string" && RECORD_ID.test(id) ? id : null;
   } catch {
     return null;
   }

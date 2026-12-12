@@ -82,6 +82,14 @@ suite("entry", () => {
           .code,
       ).not.toBe(0);
       expect(
+        (
+          await run({ ...base, COORDINATION_KIT_ROOT: absent }, [
+            "--coordinator-root",
+            ws.coordinator,
+          ])
+        ).code,
+      ).toBe(0);
+      expect(
         (await run({ ...base, COORDINATION_KIT_ROOT: absent }, ["--root", ws.coordinator])).code,
       ).toBe(0);
     },

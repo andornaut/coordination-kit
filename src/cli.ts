@@ -1,6 +1,4 @@
-// coordination-kit command dispatcher. Every command is a noun group and its verb. Commands resolve
-// game-coordinator from --root, COORDINATION_KIT_ROOT, DELIVERY_KIT_ROOT or
-// the working directory, in that order; the work group reads --root as the repository instead.
+// The dispatcher maps preferred and compatible paths to one handler per command.
 import { errorMessage, parseOptions } from "./commands/args.ts";
 import { docsAudit, docsCompact } from "./commands/documentation.ts";
 import { graph, graphWhy } from "./commands/graph.ts";
@@ -28,7 +26,14 @@ import {
 } from "./commands/project/tasks.ts";
 import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
-import { type Command, commandUsage, GROUPS, SPECS, synopsis } from "./commands/spec.ts";
+import {
+  type Command,
+  commandUsage,
+  GROUPS,
+  preferredPath,
+  SPECS,
+  synopsis,
+} from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { artifactClose, artifactList, artifactTrack } from "./commands/store/artifacts.ts";
 import {
@@ -112,6 +117,12 @@ import {
 import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
+const PATHS = COMMANDS.flatMap((command) =>
+  [...new Set([preferredPath(command), command])].map((path) => ({
+    command,
+    words: path.split(" "),
+  })),
+).sort((a, b) => b.words.length - a.words.length);
 const GLOBAL_OPTIONS = {
   "--help": { help: { type: "boolean" } },
   "--version": { json: { type: "boolean" }, version: { type: "boolean" } },
@@ -129,7 +140,9 @@ function rootKind(command: Command) {
 const ROOT_HELP = {
   docs: "Repository, defaulting to the working directory.",
   project: "Primary Git checkout, defaulting to the working directory.",
-  work: "Repository, defaulting to the working directory. Store via COORDINATION_KIT_ROOT or DELIVERY_KIT_ROOT.",
+  work:
+    "Repository, defaulting to the working directory.\n--coordinator-root DIR defaults to " +
+    "COORDINATION_KIT_ROOT then DELIVERY_KIT_ROOT.",
   workspace:
     "Coordinator workspace, defaulting to COORDINATION_KIT_ROOT, then DELIVERY_KIT_ROOT, then the working directory.",
 };
@@ -144,24 +157,28 @@ function topicHelp(words: readonly string[]): string | undefined {
       "",
       SPECS[command].summary,
       "",
-      `--root DIR or --root=DIR  ${ROOT_HELP[rootKind(command)]}`,
+      rootKind(command) === "workspace"
+        ? "--coordinator-root DIR (or --root DIR)"
+        : "--repository-root DIR (or --root DIR)",
+      ROOT_HELP[rootKind(command)],
       ...children.flatMap(describeCommand),
       "",
     ].join("\n");
   }
-  if (words.length !== 1) {
+  if (words.length === 0 || words.some((word) => !word || word.includes(" "))) {
     return undefined;
   }
-  const commands = COMMANDS.filter((name) => name.startsWith(`${words[0]} `));
+  const topic = words.join(" ");
+  const commands = COMMANDS.filter((name) => preferredPath(name).startsWith(`${topic} `));
   if (commands.length === 0) {
     return undefined;
   }
   return [
-    `usage: coordination-kit ${words[0]} VERB [options] [--root DIR]`,
+    `usage: coordination-kit ${topic} VERB [options] [--root DIR]`,
     "",
     ...commands.flatMap(describeCommand),
     "",
-    `Run coordination-kit ${words[0]} VERB --help for root defaults and syntax.`,
+    `Run coordination-kit ${topic} VERB --help for root defaults and syntax.`,
     "",
   ].join("\n");
 }
@@ -181,14 +198,12 @@ const USAGE = [
   "  --version         print the version",
   "  --version --json  print {schema, version, distSha256} as one JSON line",
   "",
-  "--root DIR or --root=DIR can appear once before the -- option terminator.",
-  "init, project, skills and task use the primary Git checkout, defaulting to the working directory.",
-  "Except for work find, work uses --root for the repository and reads its",
-  "coordinator root from COORDINATION_KIT_ROOT or DELIVERY_KIT_ROOT.",
-  "work find uses the same coordinator root as status.",
-  "docs uses --root for the repository, defaulting to the working directory.",
-  "Other commands use --root, COORDINATION_KIT_ROOT, DELIVERY_KIT_ROOT or the working directory,",
-  "in that order.",
+  "Use --repository-root DIR for init, project, skills, task, docs and repository work.",
+  "Repository roots default to the working directory. work find uses only the coordinator.",
+  "Use --coordinator-root DIR for coordinator commands and live data in repository work.",
+  "It defaults to COORDINATION_KIT_ROOT then DELIVERY_KIT_ROOT. Coordinator commands",
+  "also fall back to the working directory.",
+  "--root selects the primary root as before. Supply each root once before -- as --flag DIR or --flag=DIR.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
@@ -286,56 +301,72 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work start": workStart,
   "work unblock": workUnblock,
 };
-/** Extract one global root option before the option terminator. */
-function extractRoot(args: string[]): {
-  root?: string;
-  error?: string;
-} {
-  let root: string | undefined;
+const ROOT_FLAGS = ["--root", "--repository-root", "--coordinator-root"] as const;
+type Roots = Partial<Record<(typeof ROOT_FLAGS)[number], string>>;
+
+/** Remove root options anywhere before the terminator, preserving all other arguments. */
+function extractRoots(args: string[]): Roots {
+  const roots: Roots = {};
   for (let at = 0; at < args.length; at++) {
     const token = args[at]!;
     if (token === "--") {
       break;
     }
-    const separate = token === "--root";
-    if (!separate && !token.startsWith("--root=")) {
+    const flag = ROOT_FLAGS.find((name) => token === name || token.startsWith(`${name}=`));
+    if (flag === undefined) {
       continue;
     }
-    if (root !== undefined) {
-      return { error: "--root is given more than once" };
+    if (roots[flag] !== undefined) {
+      throw new Error(`${flag} is given more than once`);
     }
-    const value = separate ? args[at + 1] : token.slice("--root=".length);
-    if (value === undefined || value === "" || (separate && value.startsWith("--"))) {
-      return { error: "--root needs a directory" };
+    const separate = token === flag;
+    const value = separate ? args[at + 1] : token.slice(flag.length + 1);
+    if (!value || (separate && value.startsWith("--"))) {
+      throw new Error(`${flag} needs a directory`);
     }
-    root = value;
+    roots[flag] = value;
     args.splice(at, separate ? 2 : 1);
     at--;
   }
-  return root === undefined ? {} : { root };
+  return roots;
 }
-/** The command a line names: a noun group and its verb, or a single-word command. */
-function commandOf(args: readonly string[]):
-  | {
-      command: Command;
-      rest: string[];
-    }
-  | undefined {
-  const [first = "", second = ""] = args;
-  const pair = `${first} ${second}`;
-  if (Object.hasOwn(SPECS, pair)) {
-    return { command: pair as Command, rest: args.slice(2) };
+
+function resolveRoots(io: Io, roots: Roots, command: Command) {
+  const kind = rootKind(command);
+  const workspace = kind === "workspace";
+  const primary = workspace ? "--coordinator-root" : "--repository-root";
+  if (roots["--root"] !== undefined && roots[primary] !== undefined) {
+    throw new Error(`choose either --root or ${primary}`);
   }
-  if (Object.hasOwn(SPECS, first) && !first.includes(" ")) {
-    return { command: first as Command, rest: args.slice(1) };
+  const secondary = workspace ? "--repository-root" : "--coordinator-root";
+  if (kind !== "work" && roots[secondary] !== undefined) {
+    throw new Error(`${command} does not use ${secondary}`);
   }
-  return undefined;
+  const root =
+    roots[primary] ??
+    roots["--root"] ??
+    (workspace ? coordinatorRoot(io.env) : undefined) ??
+    io.cwd;
+  const coordinator = roots["--coordinator-root"];
+  return {
+    io: kind === "work" && coordinator !== undefined ? { ...io, coordinatorRoot: coordinator } : io,
+    root,
+  };
+}
+
+function commandOf(args: readonly string[]) {
+  const match = PATHS.find(({ words }) => words.every((word, index) => args[index] === word));
+  return match === undefined
+    ? undefined
+    : { command: match.command, rest: args.slice(match.words.length) };
 }
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const args = [...argv];
-  const extracted = extractRoot(args);
-  if (extracted.error !== undefined) {
-    io.err(`coordination-kit: ${extracted.error}\n${USAGE}`);
+  let roots;
+  try {
+    roots = extractRoots(args);
+  } catch (error) {
+    io.err(`coordination-kit: ${errorMessage(error)}\n${USAGE}`);
     return EXIT_USAGE;
   }
   const [word] = args;
@@ -390,12 +421,9 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     io.err(topicHelp(args) ?? USAGE);
     return EXIT_USAGE;
   }
-  const root =
-    extracted.root ??
-    (rootKind(found.command) === "workspace" ? coordinatorRoot(io.env) : undefined) ??
-    io.cwd;
   try {
-    return await HANDLERS[found.command](io, root, found.rest);
+    const resolved = resolveRoots(io, roots, found.command);
+    return await HANDLERS[found.command](resolved.io, resolved.root, found.rest);
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;

@@ -130,6 +130,9 @@ describe("question commands", () => {
       coordinator("question", "answer", "--id", id, "--work", "ag-0001", "--text", "Yes."),
       coordinator("question", "cancel", "--id", id, "--reason", "Not needed"),
     ]);
+    expect(
+      await coordinator("question", "answer", id, "--work", "ag-0001", "--text", "Yes."),
+    ).toEqual(refusals[0]);
     expect(refusals.map(({ code }) => code)).toEqual([EXIT_INVALID, EXIT_INVALID]);
     expect(refusals.map(({ err }) => err)).toEqual([
       `coordination-kit: not-owner\n${pendingHint(id)}`,
@@ -137,7 +140,7 @@ describe("question commands", () => {
     ]);
     const listed = await reader("question", "list", "--state", "pending");
     expect(listed.json).toMatchObject({ questions: [{ id, state: "pending" }] });
-    const cancelled = await tech("question", "cancel", "--id", id, "--reason", "Not needed");
+    const cancelled = await tech("question", "cancel", id, "--reason", "Not needed");
     expect(cancelled.json).toMatchObject({
       question: { state: "cancelled" },
       wake: { status: "none" },

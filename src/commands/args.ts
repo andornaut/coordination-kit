@@ -112,7 +112,7 @@ export function parseOptions<const O extends Options>(
   let parsed;
   try {
     parsed = parseArgs({
-      allowPositionals: positionals > 0,
+      allowPositionals: positionals > 0 || options.id !== undefined,
       args: [...args],
       options,
       strict: true,
@@ -138,6 +138,13 @@ export function parseOptions<const O extends Options>(
       throw new Usage("Choose either --json or --format", { kind: "repeated", name: "format" });
     }
     (parsed.values as Values).format = "json";
+  }
+  // Commands with --id take the same ID before any other positional (handoff state).
+  if (options.id !== undefined && parsed.positionals.length === positionals + 1) {
+    if (seen.has("id")) {
+      throw new Usage("Give the ID only once", { kind: "repeated", name: "id" });
+    }
+    (parsed.values as Values).id = parsed.positionals.shift()!;
   }
   if (parsed.positionals.length !== positionals) {
     throw new Usage(`expected ${positionals} positional argument(s)`, "positional-count");

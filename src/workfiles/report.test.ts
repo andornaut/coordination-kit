@@ -80,6 +80,28 @@ describe("reportWork", () => {
     expect(JSON.parse(out).coordinator.status).toBe("unavailable");
   });
 
+  it("selects both roots independently without changing the caller environment", async () => {
+    const root = coordinator();
+    const env = { COORDINATION_KIT_ROOT: "/missing", DELIVERY_KIT_ROOT: "/also-missing" };
+    const report = async (...args: string[]) => {
+      let out = "";
+      const code = await main(
+        { cwd: "/nonexistent", env, err: () => undefined, out: (text) => (out += text) },
+        args,
+      );
+      expect(code).toBe(EXIT_OK);
+      return JSON.parse(out);
+    };
+    const expected = reportWork(root, FIXTURE);
+    expect(
+      await report("--repository-root", FIXTURE, "work", "report", `--coordinator-root=${root}`),
+    ).toEqual(expected);
+    expect(await report("work", "--root", FIXTURE, "report", "--coordinator-root", root)).toEqual(
+      expected,
+    );
+    expect(env.COORDINATION_KIT_ROOT).toBe("/missing");
+  });
+
   it("reads the coordinator root from COORDINATION_KIT_ROOT before DELIVERY_KIT_ROOT", async () => {
     const root = coordinator();
     let out = "";

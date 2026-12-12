@@ -417,7 +417,7 @@ describe("handoff", () => {
       handoffs: [{ id: "h-1", state: "preparing", to: "codex" }],
     });
     expect((await coordinator("handoff", "state", "prepared", "--id", "h-1")).code).toBe(EXIT_OK);
-    expect((await coordinator("handoff", "state", "sent", "--id", "h-1")).code).toBe(EXIT_OK);
+    expect((await coordinator("handoff", "state", "h-1", "sent")).code).toBe(EXIT_OK);
     // The target binding is not effective before select.
     expect((await kitTarget("handoff", "active")).err).toBe("coordination-kit: caller-unbound\n");
     expect((await kit("handoff", "active")).err).toBe("coordination-kit: not-target\n");
@@ -436,6 +436,7 @@ describe("handoff", () => {
     const completed = await coordinator("handoff", "state", "completed", "--id", "h-1");
     expect(completed.json).toMatchObject({ handoff: { state: "completed" } });
     const shown = await reader("handoff", "show", "--id", "h-1");
+    expect(await reader("handoff", "show", "h-1")).toEqual(shown);
     expect(shown.json).toMatchObject({
       handoff: {
         roles: [

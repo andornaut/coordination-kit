@@ -8,15 +8,16 @@ references.
 
 ## Coordinator root
 
-Commands that use the coordinator root resolve it in this order.
+Coordinator commands, including `work find`, resolve the workspace in this order.
 
-1. `--root DIR` or `--root=DIR`, at most once before the `--` option terminator.
+1. `--coordinator-root DIR` or its alias `--root DIR`.
 2. `COORDINATION_KIT_ROOT`, unless empty;
 3. `DELIVERY_KIT_ROOT`, the variable delivery-kit's runners and existing sessions already set;
 4. the working directory.
 
-The `work` commands read `--root` as the repository to inspect (default: the working directory)
-and take the coordinator root only from `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`.
+Other `work` commands use `--repository-root DIR` or `--root DIR` for the repository,
+defaulting to the working directory. Their coordinator comes from `--coordinator-root DIR`
+or the two environment variables above. See [command usage](commands.md#usage).
 
 ## Workspace configuration
 

@@ -18,21 +18,48 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 `flock`, `claude agents --json` for Claude readiness, `gh` or `glab` for optional forge
 workflows, and `tar` for store retirement.
 
-For `init`, `project`, `skills` and `task`, `--root` selects the primary Git checkout.
-For `docs` it selects the repository. Both default to the working directory.
-Workspace commands resolve the workspace from
-`--root DIR` or `--root=DIR`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`, else the
-working directory. Pass the root at most once, before the `--` option terminator. The runner commands
+Use `--repository-root DIR` for `init`, `project`, `skills`, `task`, `docs` and all `work` commands
+except `work find`. The default is the working directory. Standalone project operations use the primary checkout.
+All other commands, including `work find`, use `--coordinator-root DIR`, then `COORDINATION_KIT_ROOT`,
+then `DELIVERY_KIT_ROOT`, then the working directory. Repository work commands also accept
+`--coordinator-root` for live data, with the same environment precedence and no working directory fallback.
+
+`--root` still selects the command's primary root. Give each root once, before `--`, as
+`--flag DIR` or `--flag=DIR`. Duplicate and inapplicable roots are usage errors.
+
+```sh
+coordination-kit work report --repository-root /path/to/repo --coordinator-root /path/to/workspace
+coordination-kit work find "Report latency" --coordinator-root /path/to/workspace
+```
+
+The runner commands
 `review deliver`, `review show` and `events ingest` use `--app ID`.
-See [runner examples](store.md#runner-events). Pass the shared coordinator
-as `--root` to `work find`. The other `work` commands use `--root` as the repository to inspect,
-defaulting to the working directory. They take the coordinator root only from
-`COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`.
+See [runner examples](store.md#runner-events).
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
 read or work-check findings, and 2 for a usage error or an unexpected failure. `review deliver`
 and `events ingest` exit 0 for every typed result, 2 for a usage error and 1 for any other failure.
 Errors go to stderr prefixed `coordination-kit:`. Commands with a JSON result keep it on stdout.
+
+## IDs and store paths
+
+For any command with `--id`, place the ID directly after the verb. Existing `--id ID`
+and `--id=ID` forms remain valid. Supply the ID once. Optional IDs retain their defaults.
+For example, use `question answer q-1 --text Yes`, `hold release h-1` and
+`handoff state h-1 prepared` (previously `handoff state prepared --id h-1`).
+Named references such as `--work` and `--policy` keep their meanings.
+
+Use `help store compaction` or `help store history reset` to explore maintenance commands.
+The original hyphenated paths remain valid with either ID form.
+
+- `store compaction plan|reserve|cancel|prepare|activate`
+- `store compaction policy set|revoke|list`
+- `store compaction archive read`
+- `store history prune`
+- `store history reset plan|prepare|activate|retire`
+
+For example, `store compaction policy revoke p-1 --approval REF` and
+`store compaction-policy-revoke --id p-1 --approval REF` invoke the same operation.
 
 ## Command forms
 
@@ -190,23 +217,23 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 
 ## Filesystem compaction commands
 
-- `store history-prune` previews exact no-copy pruning and its peak storage use.
+- `store history prune` previews exact no-copy pruning and its peak storage use.
   `--retire-projections` adds verified obsolete projections. `--target-bytes BYTES` reports
   one-time cleanup progress. `--retire-wake-receipt UUID` handles one checkpointed Codex receipt
   as a separate exact plan. See the [pruning procedure](store.md#prune-closed-message-history-without-a-copy)
   for apply and recovery.
-- `store compaction-plan` reports history windows, measured bytes and protected reasons at the
+- `store compaction plan` reports history windows, measured bytes and protected reasons at the
   selected journal head. It writes nothing.
-- `store compaction-reserve --id REQUEST_UUID --head-seq SEQ --head-hash SHA256 --registry-revision REVISION`
+- `store compaction reserve REQUEST_UUID --head-seq SEQ --head-hash SHA256 --registry-revision REVISION`
   blocks reservation-aware journal writes at the exact head and reports its acquisition `nonce`.
   Activation refuses while another acquisition holds the writer.
-- `store compaction-prepare --restore DIR --evidence FILE --receipt NEW_FILE`
+- `store compaction prepare --restore DIR --evidence FILE --receipt NEW_FILE`
   qualifies the evidence's selection on an independent restore at its head, the base head,
   checks that the live journal through that head matches the restore and writes a new
   schema 2 external receipt. It takes no reservation, so writes continue while approval is
   pending. The receipt and output carry `baseHead` and `selectionDigest` instead of a checkpoint
   `digest` and `head`.
-- `store compaction-activate --id RECEIPT_ID --restore DIR --evidence FILE --receipt FILE --approval REF`
+- `store compaction activate RECEIPT_ID --restore DIR --evidence FILE --receipt FILE --approval REF`
   reserves the live head for the duration of the command, qualifies the approved selection
   again over the full history to that head, then fences the source and selects the checkpoint
   built at that head. Events after the base head stay unreduced. The output is the receipt with
@@ -217,7 +244,7 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
   or `writer` when the file authority, selected checkpoint or writer reservation changed. A
   refusal before the permanent fence releases the reservation it took or adopted. A retry adopts
   the reservation of an interrupted activation with the same receipt ID.
-- `store compaction-cancel --id REQUEST_UUID --nonce ACQUISITION_UUID --head-seq SEQ
+- `store compaction cancel REQUEST_UUID --nonce ACQUISITION_UUID --head-seq SEQ
 --head-hash SHA256 --registry-revision REVISION` releases the exact reservation before permanent
   fencing. `released` reports whether a reservation was recorded. It does not revoke a prepared
   receipt.
@@ -227,15 +254,15 @@ For reservation, preparation, activation and cancellation procedures, see the
 
 ### One-time closed-history compaction
 
-- `store compaction-plan --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR`
+- `store compaction plan --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR`
   plans against an independent restore. The schema 1 result is `kind: "closed-history-compaction-plan"` with
   `head`, `registryRevision`, `window`, `cohortSha256`, `selected` and `excluded`. It includes a replay
   equivalence summary in `replay` and a schema 3 recipe in `evidence` that binds `baseHead`. Both
   fields are `null` when the selection is empty.
-- `store compaction-prepare --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+- `store compaction prepare --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
   verifies the exact approved scope against the independent restore and the live journal
   through the base head, without a reservation.
-- `store compaction-activate --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE --id RECEIPT_ID --approval EXACT_ACTIVATION_REF`
+- `store compaction activate RECEIPT_ID --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE --approval EXACT_ACTIVATION_REF`
   rechecks the approval, evidence, restore and receipt, then reserves the live head and
   qualifies the selection again as the ordinary activation does, including replay equivalence,
   before selecting the checkpoint.
@@ -248,24 +275,24 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
 ### Standing closed-history policy
 
-- `store compaction-policy-set --id POLICY_ID --scope all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
+- `store compaction policy set POLICY_ID --scope all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
   records a policy, or amends an active one as its next revision, and prints
   `{schema, duplicate, policy}`. Set `--window 0 --min-age-days 0` to opt in to expiring eligible
   bodies without a count or age floor. Positive windows must be at least 100. A zero window
   requires a zero minimum age.
-- `store compaction-policy-revoke --id POLICY_ID --approval USER_APPROVAL_REF` revokes it
+- `store compaction policy revoke POLICY_ID --approval USER_APPROVAL_REF` revokes it
   permanently.
-- `store compaction-policy-list` prints `{schema, policies}` and takes no caller.
-- `store compaction-plan --policy POLICY_ID --preview` prints a schema 1 result with
+- `store compaction policy list` prints `{schema, policies}` and takes no caller.
+- `store compaction plan --policy POLICY_ID --preview` prints a schema 1 result with
   `kind: "closed-history-compaction-preview"` using the selected checkpoint and committed tail.
   Combining `--preview` with `--restore`, `--closed-history`, `--cohort` or `--cohort-sha256`
   is a usage error. See [preview a standing policy](store.md#preview-a-standing-policy).
-- `store compaction-plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
+- `store compaction plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
   policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 1
   with `kind: "closed-history-policy"`.
-- `store compaction-prepare --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+- `store compaction prepare --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
   writes a schema 2 receipt that adds `policy` and `cohort`.
-- `store compaction-activate --policy POLICY_ID --id RECEIPT_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+- `store compaction activate RECEIPT_ID --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
   takes no `--approval`. Its output's `approval` is the policy's approval reference.
 
 Plan, prepare and activate
@@ -354,7 +381,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - `store retire` defaults to a dry run, which takes no caller and writes nothing. The optional
   `--dry-run` flag uses the same preview. Use `--apply` to perform the retirement. See
   [retirement](store.md#retirement).
-- `store compaction-archive-read --receipt ABSOLUTE_FILE --id MESSAGE_ID` verifies the
+- `store compaction archive read MESSAGE_ID --receipt ABSOLUTE_FILE` verifies the
   activated receipt and its independent restore before returning one original body.
   It writes nothing. See
   [one-time legacy archive](store.md#one-time-legacy-archive).
@@ -363,7 +390,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - `work check` and `work report`: `--root` names the repository, not the coordinator.
   See [work files](work-files.md).
 - The `work` store verbs also read `--root` as the repository and take the coordinator from
-  `COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT` only. Writes identify the caller through the
+  `--coordinator-root`, `COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`. Writes identify the caller through the
   [registry fence](store.md#writer-fence) and accept only the item's owner. Each prints one JSON
   object with `duplicate` and the `record`; a refusal prints `coordination-kit: CODE` on stderr and
   exits 1, and a usage error exits 2.

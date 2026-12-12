@@ -106,6 +106,61 @@ describe("dispatcher", () => {
     },
   );
 
+  it("lists nested maintenance paths and compatible spellings", async () => {
+    const policy = await dispatch("help", "store", "compaction", "policy");
+    expect(policy.code).toBe(EXIT_OK);
+    expect(policy.out).toContain("store compaction policy set POLICY_ID --scope");
+    expect(policy.out).toContain("store compaction-policy-set --id POLICY_ID");
+    expect(policy.out).not.toContain("store compaction reserve");
+    expect(await dispatch("store", "compaction", "policy", "-h")).toEqual(policy);
+    expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
+    expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
+  });
+
+  it.each([
+    "compaction-plan",
+    "compaction-reserve",
+    "compaction-cancel",
+    "compaction-prepare",
+    "compaction-activate",
+    "compaction-archive-read",
+    "compaction-policy-list",
+    "compaction-policy-set",
+    "compaction-policy-revoke",
+    "history-prune",
+    "history-reset-plan",
+    "history-reset-prepare",
+    "history-reset-activate",
+    "history-reset-retire",
+  ])("shares help and option validation for store %s", async (verb) => {
+    const nested = verb.split("-");
+    const help = await dispatch("store", ...nested, "--help");
+    expect(help.code).toBe(EXIT_OK);
+    expect(help.out).toContain(`usage: coordination-kit store ${nested.join(" ")}`);
+    expect(help).toEqual(await dispatch("store", verb, "--help"));
+    expect(await dispatch("store", ...nested, "--unknown")).toEqual(
+      await dispatch("store", verb, "--unknown"),
+    );
+  });
+
+  it.each([
+    ["question", "open", "q1", "--title", "Title", "--id", "q2"],
+    ["hold", "release", "h", "--id=h"],
+    ["request", "close", "one", "two", "--reason", "done"],
+    ["store", "compaction", "policy", "revoke", "one", "--id", "two", "--approval", "ref"],
+    ["status", "--repository-root", "repo"],
+    ["work", "find", "id", "--repository-root", "repo"],
+    ["docs", "audit", "--coordinator-root", "workspace"],
+    ["status", "--root", "one", "--coordinator-root=two"],
+    ["work", "check", "--repository-root=one", "--root", "two"],
+    ["work", "report", "--repository-root=one", "--repository-root", "two"],
+    ["status", "--coordinator-root="],
+    ["work", "report", "--repository-root", "--coordinator-root", "two"],
+    ["work", "report", "--", "--repository-root", "one"],
+  ])("refuses ambiguous or misplaced arguments for %s %s", async (...argv) => {
+    expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
+  });
+
   it("prints the shared usage hint for an unknown status flag", async () => {
     const result = await dispatch("status", "--formt", "json");
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
