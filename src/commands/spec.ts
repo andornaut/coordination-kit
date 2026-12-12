@@ -20,6 +20,7 @@ import {
   TASK_WORK_FILE_OPTIONS,
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
+import { RENAME_OPTIONS } from "./roleRename.ts";
 import { EVENTS_INGEST_OPTIONS, REVIEW_DELIVER_OPTIONS, REVIEW_SHOW_OPTIONS } from "./runner.ts";
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
@@ -732,6 +733,12 @@ export const SPECS = {
     group: "decisions",
     options: DECISION_LIST_OPTIONS,
     summary: "list decision records in recording order",
+  },
+  "role rename": {
+    forms: [["FROM", "TO", "dry-run"]],
+    group: "session",
+    options: RENAME_OPTIONS,
+    summary: "inventory role references and collisions without changing the workspace",
   },
   "session start": {
     forms: [["native-id?", "worker?"]],

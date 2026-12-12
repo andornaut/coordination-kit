@@ -24,6 +24,7 @@ import {
   taskVerify,
   taskWorkFile,
 } from "./commands/project/tasks.ts";
+import { roleRename } from "./commands/roleRename.ts";
 import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import {
@@ -252,6 +253,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "request close": requestClose,
   "review deliver": reviewDeliver,
   "review show": reviewShow,
+  "role rename": roleRename,
   "session start": sessionStart,
   "skills install": skillsInstall,
   "skills sync": skillsSync,

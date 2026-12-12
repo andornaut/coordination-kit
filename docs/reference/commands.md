@@ -54,6 +54,26 @@ The registration checks for conflicting bindings still apply.
 Bare `harness doctor` diagnoses the sole configured role. For multiple roles, supply
 `--role` or `--app`. Harness selection always needs explicit scope and revision.
 
+## Role rename preflight
+
+Run `coordination-kit role rename FROM TO --dry-run` with the coordinator root.
+This command only inventories references. There is no apply mode. It never starts
+sessions, acknowledges messages, rewrites history or changes routing.
+
+The schema 1 JSON report records the registry revision, verified journal head,
+source and destination role references, app operations, handoff directory presence,
+review route, report recipients and worker parents. Journal counts cover event actors
+and selected structured projection fields, including message endpoints, wakes, work
+owners, questions, holds and handoffs. Counts include closed records. The command
+does not search free text or print message bodies or native conversation IDs.
+
+Exit 0 means the bounded scan found no local blocker. Exit 1 covers collisions,
+unavailable or changed inputs and unverifiable full history after compaction or reset.
+Absent journals stay absent. Invalid arguments, including missing `--dry-run`, exit 2.
+The report always sets `canApply` to false. External consumers, transport, work files
+and independent archives remain unchecked. An inventory cannot establish a safe cutover
+or replace a replay-compatible identity mapping and coordinated writer fence.
+
 ## IDs and store paths
 
 For any command with `--id`, place the ID directly after the verb. Existing `--id ID`
