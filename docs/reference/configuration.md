@@ -219,7 +219,7 @@ workspace/
   .coordination-kit/                             ignored
     registry.json, registry.lock, route.json, handoffs/
     coordination-authority.json, coordination/
-    reviews/
+    reviews/, review-deliver/dashboard/
     apps/dashboard/bus/
       events.jsonl, events.cursor
     work-protocol.json                           optional external state pointer
@@ -229,8 +229,9 @@ dashboard/
 
 Only the runner writes `events.jsonl` and its rotated `events.<epochSeconds>.jsonl` logs.
 `events ingest` owns `events.cursor`, `events.quarantine.jsonl` and `events.ingest.lock`. See
-[runner events](store.md#runner-events). The bus `unblock/` directory holds `review-deliver/`
-receipts and the recipient decision records the Codex wake guard reads.
+[runner events](store.md#runner-events). The bus `unblock/` keeps the compatible review lock,
+legacy review receipts and recipient decision records. New [review receipts](review.md#cli-seam)
+use the configured Coordination Kit state root.
 
 Registry and authority metadata use durable file replacement. The journal uses
 [batch publication](store.md#filesystem-layout). State locks use `flock(1)`.

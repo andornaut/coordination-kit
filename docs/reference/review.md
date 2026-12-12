@@ -115,11 +115,14 @@ it, a timeout or unparsable output as no delivery claimed, with the `cli-error` 
 | `outbox-unreadable`     | The ingest cursor cannot be read, so nothing is consumed.              |
 | `compaction-reserved`   | A manual compaction reservation is deferring journal writes.           |
 
-`review deliver` records each typed result at `unblock/review-deliver/<slot>.json` under the
-[app's bus directory](configuration.md#state). `<slot>` is the slot start in epoch seconds.
-The call holds that directory's `deliver.lock`. A repeated call for the same app and slot
-returns the recorded `status`, `reason` and `detail` with the current `cli` identity. Contention on another call's `deliver.lock` is `deferred`
-with `recipient-busy` and is not recorded. An unreadable record is an internal failure.
+`review deliver` records each typed result at `review-deliver/<app>/<slot>.json` under the
+configured Coordination Kit state root, or under the workspace state directory by default.
+The reader also accepts receipts in the app’s legacy bus directory. Both versions use the bus
+`unblock/review-deliver/deliver.lock`. Contention returns `deferred` with `recipient-busy`.
+
+The filename uses the slot start in epoch seconds. A repeat for the same app and slot returns
+the recorded `status`, `reason` and `detail` with the current CLI identity. An unreadable receipt
+or conflicting receipts for the slot cause an internal failure.
 
 A successful review writes a schema 2 receipt with the exact journal brief hash after wake
 processing finishes. The receipt proves that

@@ -81,8 +81,15 @@ and recovery.
 
 ## Review receipts
 
+Upgrade all callers that can deliver or retry a slot before the upgraded CLI writes its first
+receipt. New results go under the Coordination Kit state root. Older CLIs read only the bus
+location. Keep the old receipts in place and include both locations and the matching journal
+in backups.
+
+History reset and pruning bind the receipt bytes in both locations. A prepared reset remains
+usable while its saved digest still matches. Prepare new evidence if receipts change.
+
 Keep a compatible reader for stored schema 2 review receipt references. Set
 `COORDINATION_KIT_REVIEW_RESULT_REFERENCES=0` in the existing runner environment to write new
 full schema 1 results. Before rolling back to a schema 1 reader, restore affected receipts
 from verified journal briefs while writers are drained and no history reset is prepared.
-History reset binds the existing receipt bytes.

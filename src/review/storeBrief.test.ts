@@ -333,6 +333,22 @@ describe("stored review brief", () => {
     expect(existsSync(current)).toBe(false);
   });
 
+  it("rejects conflicting receipts for the same app and slot", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const result = await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, SLOT);
+    const current = deliverRecord(layout, game, SLOT);
+    const legacy = join(legacyReviewResultsDir(game), `${SLOT}.json`);
+    const saved = readFileSync(current, "utf8");
+    writeFileSync(legacy, saved);
+    await expect(deliverReview(TEST_CONTEXT, layout, game, SLOT)).resolves.toEqual(result);
+    writeFileSync(legacy, JSON.stringify({ ...JSON.parse(saved), detail: "Different result" }));
+    await expect(deliverReview(TEST_CONTEXT, layout, game, SLOT)).rejects.toThrow(
+      "conflicting review receipts",
+    );
+    expect(readFileSync(current, "utf8")).toBe(saved);
+  });
+
   it("defers without writing while an older process holds the bus lock", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);

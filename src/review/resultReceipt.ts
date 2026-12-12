@@ -80,12 +80,34 @@ export function readReviewResult(
   slot: number,
 ): ReviewResult | undefined {
   const name = `${slot}.json`;
-  let path = join(reviewResultsDir(layout, game), name);
-  let value = readJsonIfExists(path);
-  if (value === undefined) {
-    path = join(legacyReviewResultsDir(game), name);
-    value = readJsonIfExists(path);
+  const current = readReceipt(
+    context,
+    layout,
+    game,
+    slot,
+    join(reviewResultsDir(layout, game), name),
+  );
+  const legacy = readReceipt(context, layout, game, slot, join(legacyReviewResultsDir(game), name));
+  if (
+    current !== undefined &&
+    legacy !== undefined &&
+    (current.status !== legacy.status ||
+      current.reason !== legacy.reason ||
+      current.detail !== legacy.detail)
+  ) {
+    throw new Error(`conflicting review receipts for ${game.id} at slot ${slot}`);
   }
+  return current ?? legacy;
+}
+
+function readReceipt(
+  context: Pick<StoreContext, "env">,
+  layout: Layout,
+  game: GameLayout,
+  slot: number,
+  path: string,
+): ReviewResult | undefined {
+  const value = readJsonIfExists(path);
   if (value === undefined) {
     return undefined;
   }
