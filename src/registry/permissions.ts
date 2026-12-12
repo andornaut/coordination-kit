@@ -2,7 +2,11 @@ import type { Layout, Permission } from "../core/configuration/layout.ts";
 import { resolveConversation } from "./resolve.ts";
 import type { Registry } from "./schema.ts";
 
-interface BoundActor {
+/**
+ * Who wrote an event. `role` and `nativeId` come from the registry fence for CLI writers, or are
+ * null for import and maintenance. `worker` is the caller's unverified attribution.
+ */
+export interface Actor {
   readonly role: string | null;
   readonly nativeId: string | null;
   readonly worker?: string;
@@ -35,7 +39,7 @@ export function hasPermission(
 export function isPermitted(
   layout: Layout,
   registry: Registry,
-  actor: BoundActor,
+  actor: Actor,
   permission: Permission,
   appId?: string,
 ): boolean {

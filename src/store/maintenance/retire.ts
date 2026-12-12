@@ -241,10 +241,6 @@ async function writeArchive(
   await promisify(execFile)("tar", args, { maxBuffer: 1024 * 1024 });
 }
 
-interface RetireOptions {
-  readonly apply: boolean;
-}
-
 /**
  * The retirement. A dry run takes no caller and writes nothing. An apply requires a bound caller
  * with store maintenance permission, then archives and records the imports and retirement.
@@ -252,7 +248,7 @@ interface RetireOptions {
 export async function storeRetire(
   context: StoreServiceContext,
   callerOptions: CallerOptions,
-  options: RetireOptions,
+  options: { readonly apply: boolean },
 ): Promise<RetireOutput> {
   let actor: Actor = { nativeId: null, role: null };
   if (options.apply) {

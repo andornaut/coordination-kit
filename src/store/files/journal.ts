@@ -373,12 +373,9 @@ function writeRecord(paths: Paths, directories: Set<string>, path: string, bytes
   }
 }
 
-interface PreparedBatch {
-  readonly batch: Batch;
-  readonly published: boolean;
-}
-
-function preparedBatch(paths: Paths): PreparedBatch | undefined {
+function preparedBatch(
+  paths: Paths,
+): { readonly batch: Batch; readonly published: boolean } | undefined {
   const intent = readFile(paths.prepare);
   if (intent === undefined) {
     return undefined;

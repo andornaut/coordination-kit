@@ -135,3 +135,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0135 | Name the Cloudflare deploy mode without the CLI                | [ck-0135.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0135.md) |
 | ck-0136 | Retire one closed body cited by retained work                  | [ck-0136.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0136.md) |
 | ck-0138 | Remove unnecessary internal interfaces                         | [ck-0138.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0138.md) |
+| ck-0139 | Repeat the internal interface audit to convergence             | [ck-0139.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0139.md) |

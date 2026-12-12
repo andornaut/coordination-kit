@@ -1,5 +1,8 @@
 // Shared store types and errors.
+import type { Actor } from "../registry/permissions.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
+
+export type { Actor } from "../registry/permissions.ts";
 
 export const STORE_SCHEMA = 1;
 /** A registry role key: a shared role, or a game and its role joined by `/`. */
@@ -41,16 +44,6 @@ export function ensure(condition: unknown, code: string): asserts condition {
   if (!condition) {
     throw new StoreError(code);
   }
-}
-
-/**
- * Who wrote an event. `role` and `nativeId` come from the registry fence for CLI writers, or are
- * null for import and maintenance. `worker` is the caller's unverified attribution.
- */
-export interface Actor {
-  readonly role: string | null;
-  readonly nativeId: string | null;
-  readonly worker?: string;
 }
 
 export interface EventInput {

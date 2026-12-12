@@ -63,11 +63,6 @@ export const READ_ONLY_CLOCK: Clock = () => {
   throw new StoreError("store-read-only");
 };
 
-interface EventsOptions {
-  readonly afterSeq?: number;
-  readonly kinds?: readonly string[];
-}
-
 function freezeJson(value: Json): void {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
     for (const member of Object.values(value)) {
@@ -485,7 +480,10 @@ export class Store {
   }
 
   /** Events in sequence order after the cursor, optionally of the given kinds. */
-  events({ afterSeq = 0, kinds = [] }: EventsOptions = {}): StoredEvent[] {
+  events({
+    afterSeq = 0,
+    kinds = [],
+  }: { readonly afterSeq?: number; readonly kinds?: readonly string[] } = {}): StoredEvent[] {
     this.#ensureOpen();
     if (kinds.length === 0) {
       return this.#events.slice(Math.max(0, Math.floor(afterSeq)));
