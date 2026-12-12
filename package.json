@@ -105,16 +105,16 @@
   "homepage": "https://github.com/andornaut/coordination-kit#readme",
   "overrides": {
     "@eslint/config-array": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.12"
     },
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.12"
     },
     "eslint": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.12"
     },
     "eslint-plugin-import-x": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.12"
     },
     "markdownlint-cli2@0.24.2": {
       "katex": "0.19.1"
