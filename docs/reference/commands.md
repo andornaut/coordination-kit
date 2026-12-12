@@ -84,10 +84,64 @@ the journal is stable. Two observations cannot fence concurrent writers.
 
 Exit 0 means the bounded scan found no local blocker. Exit 1 covers collisions,
 unavailable or changed inputs and unverifiable full history after compaction or reset.
-Absent journals stay absent. Invalid arguments, including missing `--dry-run`, exit 2.
+Absent journals stay absent. Missing or mixed modes exit 2.
 The report always sets `canApply` to false. External consumers, transport, work files
 and independent archives remain unchecked. An inventory cannot establish a safe cutover
 or replace a replay-compatible identity mapping and coordinated writer fence.
+
+### Verify a restored workspace
+
+```sh
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256
+```
+
+Use an independent, read-only restore. The first name is the stored shared role
+and the second is the proposed public name. This mode uses the explicit directory
+and never follows the coordinator environment, Git metadata, external state pointer
+or app repository paths. It refuses the origin recorded in the copied authority
+marker and any ancestor or descendant of that path. Keep the marker and source
+fence unmodified. Use real directories and regular files without symlinks.
+
+Supply an independently approved JSON file outside the restore. Pin its exact bytes
+with a separately obtained lowercase SHA-256, including any trailing newline. The
+operator is responsible for the provenance of that pin. The command cannot grant
+approval or infer the expected values from the copy under inspection.
+
+The evidence object has exactly these fields.
+
+| Field                                | Approved value                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------- |
+| `schema`, `kind`                     | Number `1` and string `role-rename-restore`                             |
+| `storedRole`, `publicRole`           | Exact positional names, in order                                        |
+| `targetAbsent`                       | Boolean `true` for the local checks below                               |
+| `authorityDigest`                    | Canonical digest of `coordination-authority.json`                       |
+| `configDigest`                       | Canonical digest of the workspace configuration as stored               |
+| `registryDigest`, `registryRevision` | Canonical digest of `registry.json` and its numeric revision            |
+| `routeDigest`                        | Canonical digest of `route.json`, or of JSON `null` for an absent route |
+| `selection`                          | The approved active selector's `id`, `digest` and `head` only           |
+| `head`                               | Final journal head including the surviving tail                         |
+
+Both heads contain exactly numeric `seq` and lowercase hexadecimal `hash`. Canonical
+digests use SHA-256 of the kit's UTF-8 canonical JSON with recursively sorted object
+keys, preserved array order, compact separators and no trailing newline.
+
+The restore must contain one workspace configuration and its state directory,
+including the registry, selected schema 4 checkpoint with a generation reset,
+old-writer fence and surviving tail with its committed companions. Verification
+checks the original authority binding, active source conversation, exact approved
+inputs and two independent replays. It refuses prepared batches and reservations
+without recovery or directory sync. It checks the proposed name against configured
+and registered roles, local handoff and role directories, explicit review routing
+and structured references in surviving events and projections.
+
+Exit 0 means these scoped checks matched twice. The report includes the surviving
+head, reduction count, reset boundary, structured source counts and reconstructed
+coordinator versus quarantined reminder counts. Exit 1 reports a blocker. Both
+results set `incomplete: true`, `apply: false` and `canApply: false`. Exit 2 indicates
+invalid usage. Retired content, historical companion files, external reports and
+routes, work files, transport and activation remain outside this check. The original
+dry run retains `full-history-unverified`. No receipt, alias or apply mode is created.
 
 ## IDs and store paths
 

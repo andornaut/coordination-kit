@@ -735,10 +735,14 @@ export const SPECS = {
     summary: "list decision records in recording order",
   },
   "role rename": {
-    forms: [["FROM", "TO", "dry-run"]],
+    forms: [
+      ["FROM", "TO", "dry-run"],
+      ["FROM", "TO", "verify-restored", "evidence", "expect-evidence"],
+    ],
     group: "session",
     options: RENAME_OPTIONS,
-    summary: "inventory role references and collisions without changing the workspace",
+    summary: "inventory role references or verify an independent restore against pinned evidence",
+    values: { evidence: "FILE", "expect-evidence": "SHA256", "verify-restored": "DIR" },
   },
   "session start": {
     forms: [["native-id?", "worker?"]],

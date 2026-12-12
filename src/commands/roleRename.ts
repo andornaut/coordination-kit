@@ -1,6 +1,6 @@
 // Read-only impact inventory. A successful scan never authorizes a cutover.
 import { lstatSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
 import { readRoleRoute, routeRecipient } from "../adapters/shared/route.ts";
@@ -16,92 +16,17 @@ import {
 } from "../core/configuration/layout.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
-import { type Json, StoreError } from "../store/types.ts";
+import { roleReferences } from "../store/roleReferences.ts";
+import { StoreError } from "../store/types.ts";
 import { parseOptions } from "./args.ts";
+import { verifyRestoredRole } from "./roleRestore.ts";
 
-export const RENAME_OPTIONS = { "dry-run": { type: "boolean" } } as const;
-
-// Match structured role fields only. Free text, bodies and evidence paths are opaque.
-const ROLE_FIELDS: Record<string, string[]> = {
-  compaction_policies: ["issuer"],
-  decisions: ["role", "by"],
-  handoff_roles: ["role"],
-  holds: ["role"],
-  messages: ["from_role", "to_role"],
-  policy_holds: ["issuer"],
-  questions: ["role"],
-  requests: ["owner", "required_owner"],
-  review_briefs: ["recipient"],
-  review_retention_routes: ["owner"],
-  sessions: ["role"],
-  wake_state: ["role"],
-  wakes: ["role"],
-  work: ["owner"],
-  work_evidence: ["actor"],
-  work_retained: ["owner"],
-};
-
-const ROLE_KEYS = new Set([
-  "actor",
-  "blockOwner",
-  "by",
-  "issuer",
-  "owner",
-  "ownerRole",
-  "parentRole",
-  "recipient",
-  "requiredOwner",
-  "role",
-  "sender",
-]);
-
-// Review snapshots contain nested arrays (wake plans, decisions, handoffs and retention).
-// Count each event once even if several structured fields name the same role.
-function mentionsRole(role: string, value: Json, key = ""): boolean {
-  if (typeof value === "string") {
-    return (ROLE_KEYS.has(key) && value === role) || (key === "scope" && value === `role:${role}`);
-  }
-  if (Array.isArray(value)) {
-    return value.some((item: Json) => mentionsRole(role, item, key === "roles" ? "role" : key));
-  }
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    Object.entries(value).some(
-      ([field, child]) =>
-        (key === "unread" && (field === "from" || field === "to") && child === role) ||
-        mentionsRole(role, child, field),
-    )
-  );
-}
-
-function references(store: Store, role: string) {
-  const counts: Record<string, number> = {};
-  for (const [table, fields] of Object.entries(ROLE_FIELDS)) {
-    const rows = store.index.rows(table);
-    for (const field of fields) {
-      const count = rows.filter((row) => row[field] === role).length;
-      if (count) {
-        counts[`${table}.${field}`] = count;
-      }
-    }
-  }
-  const events = store.events();
-  const actors = events.filter((event) => event.actor.role === role).length;
-  if (actors) {
-    counts["events.actor"] = actors;
-  }
-  // A cleared block or reassigned retention owner may no longer occur in a projection.
-  const mentions = events.filter(
-    ({ kind, payload }) =>
-      mentionsRole(role, payload) ||
-      (kind.startsWith("msg.") && (payload.from === role || payload.to === role)),
-  ).length;
-  if (mentions) {
-    counts["events.roleReferences"] = mentions;
-  }
-  return counts;
-}
+export const RENAME_OPTIONS = {
+  "dry-run": { type: "boolean" },
+  evidence: { type: "string" },
+  "expect-evidence": { type: "string" },
+  "verify-restored": { type: "string" },
+} as const;
 
 function routing(layout: Layout) {
   const route = readRoleRoute(layout);
@@ -135,8 +60,8 @@ function inspectJournal(env: NodeJS.ProcessEnv, layout: Layout, source: string, 
   try {
     return {
       ...witness(store),
-      sourceReferences: references(store, source),
-      targetReferences: references(store, target),
+      sourceReferences: roleReferences(store, source),
+      targetReferences: roleReferences(store, target),
     };
   } finally {
     store.close();
@@ -249,11 +174,11 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
 export const roleRename: Handler = (io, root, args) => {
   let source: string | undefined;
   let target: string | undefined;
+  let restore: { directory: string; evidence: string; expected: string } | undefined;
   try {
     const parsed = parseOptions(RENAME_OPTIONS, args, 2);
     [source, target] = parsed.positionals;
     if (
-      !parsed.values["dry-run"] ||
       !source ||
       !target ||
       source === target ||
@@ -262,9 +187,37 @@ export const roleRename: Handler = (io, root, args) => {
     ) {
       throw new Error("invalid rename");
     }
+    const { evidence, "expect-evidence": expected, "verify-restored": directory } = parsed.values;
+    if (parsed.values["dry-run"]) {
+      if (Object.keys(parsed.values).length !== 1) {
+        throw new Error("mixed modes");
+      }
+    } else {
+      if (
+        !directory?.trim() ||
+        !evidence?.trim() ||
+        !expected ||
+        !/^[a-f0-9]{64}$/.test(expected)
+      ) {
+        throw new Error("missing evidence");
+      }
+      restore = {
+        directory: resolve(io.cwd, directory),
+        evidence: resolve(io.cwd, evidence),
+        expected,
+      };
+    }
   } catch {
-    io.err("coordination-kit: usage: coordination-kit role rename FROM TO --dry-run\n");
+    io.err(
+      "coordination-kit: usage: coordination-kit role rename FROM TO " +
+        "(--dry-run | --verify-restored DIR --evidence FILE --expect-evidence SHA256)\n",
+    );
     return EXIT_USAGE;
+  }
+  if (restore) {
+    const result = verifyRestoredRole(restore, source, target);
+    io.out(`${JSON.stringify(result)}\n`);
+    return result.verified ? EXIT_OK : EXIT_INVALID;
   }
   try {
     const result = inventory(io.env, root, source, target);
