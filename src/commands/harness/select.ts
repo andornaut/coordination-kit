@@ -3,10 +3,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { dumpsJson } from "../../core/encoding/pyjson.ts";
 import { selectHarness } from "../../registry/selection.ts";
-import { readRegistry } from "../../registry/store.ts";
-import { resolveCaller } from "../../store/sessions/identity.ts";
-import { requirePermission } from "../../store/sessions/permissions.ts";
-import { callerOf, errorMessage, parseOptions, systemClock } from "../args.ts";
+import { errorMessage, parseOptions, systemClock } from "../args.ts";
 import { commandUsage, SPECS } from "../spec.ts";
 
 export const harnessSelect: Handler = (io, root, args) => {
@@ -31,11 +28,6 @@ export const harnessSelect: Handler = (io, root, args) => {
   }
   try {
     const layout = loadLayout(root);
-    if (layout.mode !== "legacy") {
-      const current = readRegistry(layout);
-      const actor = resolveCaller(current, io.env, callerOf(values));
-      requirePermission(layout, current, actor, "registry:manage");
-    }
     const registry = selectHarness(systemClock, layout, Number(revision), {
       ...(app === undefined ? {} : { apps: app }),
       harness,

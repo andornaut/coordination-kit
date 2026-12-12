@@ -5,10 +5,9 @@ description: Transfer authorized roles between harnesses in a shared Coordinatio
 
 # Coordination handoff
 
-Use the pinned Coordination Kit CLI with the shared coordinator as `--root`. The operator needs
-`handoff:manage` for the transition and `registry:manage` for harness selection, or the workspace's
-supported legacy authority. Use the project's existing procedures for native session operations.
-For resuming a role on its current harness, use coordination-recovery.
+Use the pinned Coordination Kit CLI with the shared coordinator as `--root`. Follow the
+project’s existing procedures for native session operations. For resuming a role on its
+current harness, use coordination-recovery.
 
 Link disposable artifacts to the existing handoff operation. When creating or consuming them, follow
 [Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)

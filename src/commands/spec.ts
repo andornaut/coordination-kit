@@ -212,12 +212,13 @@ export const SPECS = {
   },
   init: {
     forms: [
-      ["project", "role?", "review?", "preview?"],
-      ["project", "role?", "review?", "provider", "repository", "preview?"],
+      ["project?", "role?", "review?", "preview?"],
+      ["project?", "role?", "review?", "provider", "repository", "preview?"],
     ],
     group: "project",
     options: INIT_OPTIONS,
-    summary: "set up Coordination Kit in an existing Git repository",
+    summary:
+      "set up Coordination Kit in a Git repository, defaulting the project ID from its checkout",
     values: {
       project: "ID",
       review: "off|chat|pr",
@@ -406,7 +407,7 @@ export const SPECS = {
     forms: [["ID"], ["ID", "include-body", "native-id?", "worker?"]],
     group: "msg",
     options: MSG_STATUS_OPTIONS,
-    summary: "read exact message and wake metadata, or include its body with message access",
+    summary: "read exact message and wake metadata, optionally including the body",
   },
   "msg history": {
     forms: [
@@ -415,7 +416,7 @@ export const SPECS = {
     ],
     group: "msg",
     options: MSG_HISTORY_OPTIONS,
-    summary: "read message events in order; --include-body requires message access",
+    summary: "read message events in order, optionally including bodies",
   },
   "store import": {
     forms: [["approval-ledger", "dry-run?", "native-id?", "worker?"]],
@@ -738,7 +739,7 @@ export const SPECS = {
     forms: [["scope", "to", "id?", "native-id?", "worker?"]],
     group: "session",
     options: HANDOFF_OPEN_OPTIONS,
-    summary: "open a handoff for roles or all with workspace handoff authority",
+    summary: "open a handoff for selected roles or the full workspace",
     values: { id: "ID", scope: "ROLE|all", to: "claude|codex" },
   },
   "handoff ready": {
@@ -751,7 +752,7 @@ export const SPECS = {
     forms: [["STATE", "id", "native-id?", "worker?"]],
     group: "session",
     options: HANDOFF_STATE_OPTIONS,
-    summary: "move a handoff to prepared, sent, completed or cancelled with handoff authority",
+    summary: "move a handoff to prepared, sent, completed or cancelled",
     values: { id: "ID" },
   },
   "handoff active": {

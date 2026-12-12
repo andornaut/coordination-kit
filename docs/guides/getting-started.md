@@ -57,8 +57,10 @@ ck init --preview
 ck init
 ```
 
-The preview lists the planned changes. Bare `init` infers the project ID, defaults to the
-`maintainer` role and sets review mode to `off`. You can run task commands immediately.
+The preview lists the planned changes. In builds from current source, bare `init` infers
+the project ID, defaults to the `maintainer` role and sets review mode to `off`. Task commands
+then work immediately. On 11.2.1, pass `--project ID` to both init commands and register the
+role below before running task commands.
 
 To enable role messaging and session tracking, register the role with its native conversation
 ID and run `session start` from that session. Registration also syncs the managed skills.

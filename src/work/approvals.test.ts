@@ -127,14 +127,11 @@ describe("approval-ledger import", () => {
     ]);
   });
 
-  it("imports evidence, retained items and holds once, as game-coordinator only", () => {
+  it("imports evidence, retained items and holds once, from another registered role", () => {
     const made = fixture();
     const context = (nativeId: string) => ({ ...live(made, nativeId), coordinatorRoot: made.root });
-    expect(() =>
-      importApprovalLedger(context(IDS.kit), {}, { dryRun: false, file: made.file }),
-    ).toThrow(new StoreError("not-coordinator"));
     const report = importApprovalLedger(
-      context(IDS.coordinator),
+      context(IDS.kit),
       {},
       {
         dryRun: false,

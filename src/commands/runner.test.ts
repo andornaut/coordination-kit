@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { REASON_TOKENS } from "../core/cli/outcome.ts";
-import { CLAUDE_TECH } from "../core/testFixtures.ts";
-import { type ClaudeFixture, claudeFixture, GAME, RECIPIENT, SLOT } from "../review/fixtures.ts";
+import { type ClaudeFixture, claudeFixture, GAME, SLOT } from "../review/fixtures.ts";
 
 const ISO = new Date(SLOT * 1000).toISOString();
 
@@ -143,8 +142,8 @@ describe("review deliver", () => {
   });
 });
 
-describe("app runner permissions", () => {
-  it("authenticates both mutating commands in app mode before any runner state is written", async () => {
+describe("app runner operations", () => {
+  it("accepts both app runner commands without an operator binding", async () => {
     const fixture = claudeFixture();
     const { apps, kits, schema, sharedRoles, timezone, wakeMinutes } = fixture.layout.config;
     writeFileSync(
@@ -153,42 +152,26 @@ describe("app runner permissions", () => {
         appStateDir: "games",
         apps,
         kits,
-        permissions: {
-          "game-coordinator": {
-            apps: { [GAME]: ["review:deliver", "events:ingest"] },
-            workspace: [],
-          },
-        },
         schema,
         sharedRoles,
         timezone,
         wakeMinutes,
       }),
     );
-    for (const argv of [
-      ["review", "deliver", "--app", GAME, "--slot", ISO],
-      ["events", "ingest", "--app", GAME],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await run(fixture.layout.root, argv)).toMatchObject({
-        code: EXIT_INVALID,
-        err: "coordination-kit: caller-unidentified\n",
-        out: "",
-      });
-      // eslint-disable-next-line no-await-in-loop
-      const denied = await run(fixture.layout.root, argv, {
-        env: { CLAUDE_CODE_SESSION_ID: CLAUDE_TECH },
-      });
-      expect(denied).toMatchObject({ code: EXIT_INVALID, out: "" });
-    }
-    expect(existsSync(join(fixture.unblock, "review-deliver"))).toBe(false);
-    expect(existsSync(join(fixture.game.busDir, "events.cursor"))).toBe(false);
+    const review = await run(fixture.layout.root, [
+      "review",
+      "deliver",
+      "--app",
+      GAME,
+      "--slot",
+      ISO,
+    ]);
+    expect(review.code, review.err).toBe(EXIT_OK);
+    expect(line(review)).toMatchObject({ appId: GAME, schema: 1 });
 
-    const result = await run(fixture.layout.root, ["events", "ingest", "--app", GAME], {
-      env: { CLAUDE_CODE_SESSION_ID: RECIPIENT },
-    });
-    expect(result.code, result.err).toBe(EXIT_OK);
-    expect(line(result)).toMatchObject({ appId: GAME, schema: 1 });
+    const ingest = await run(fixture.layout.root, ["events", "ingest", "--app", GAME]);
+    expect(ingest.code, ingest.err).toBe(EXIT_OK);
+    expect(line(ingest)).toMatchObject({ appId: GAME, schema: 1 });
   });
 });
 

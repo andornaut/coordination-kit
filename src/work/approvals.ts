@@ -12,8 +12,7 @@ import type { Repository } from "../status/collect.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "../store/db.ts";
 import { sha256 } from "../store/eventCodec.ts";
 import { holdOpen } from "../store/projections/questions.ts";
-import { type CallerOptions, resolveCaller } from "../store/sessions/identity.ts";
-import { requirePermission } from "../store/sessions/permissions.ts";
+import { type CallerOptions, resolveOperator } from "../store/sessions/identity.ts";
 import { type Actor, type Json, StoreError, type WorkRef } from "../store/types.ts";
 import {
   type EvidenceInput,
@@ -557,7 +556,7 @@ function applyImport(
 /**
  * Map and import the ledger. A dry run takes no caller and writes nothing; it reads the store when
  * one exists (else an in-memory store) to report which events are already recorded. A real import
- * requires a bound caller with store maintenance permission.
+ * records the caller when their native binding is available.
  */
 export function importApprovalLedger(
   context: ApprovalImportContext,
@@ -567,8 +566,7 @@ export function importApprovalLedger(
   const coordinator = openCoordinator(context.git, context.coordinatorRoot);
   let actor: Actor = { nativeId: null, role: null };
   if (!selection.dryRun) {
-    actor = resolveCaller(coordinator.registry, context.env, options);
-    requirePermission(coordinator.layout, coordinator.registry, actor, "store:maintain");
+    actor = resolveOperator(coordinator.registry, context.env, options);
   }
   const ledger = readApprovalLedger(selection.file);
   const work = new Map<string, RepositoryWork | null>();

@@ -97,6 +97,27 @@ function select(...scope: string[]): string[] {
 }
 
 describe("harness select", () => {
+  it("selects a configured app role without a native operator binding", async () => {
+    const test = setup();
+    const { apps, kits, schema, sharedRoles, timezone, wakeMinutes } = test.layout.config;
+    writeFileSync(
+      test.layout.configFile,
+      JSON.stringify({
+        appStateDir: "games",
+        apps,
+        kits,
+        schema,
+        sharedRoles,
+        timezone,
+        wakeMinutes,
+      }),
+    );
+    const role = `${ARCHIE}/tech`;
+    const result = await run(test, ...select("--role", role));
+    expect(result).toMatchObject({ code: 0, err: "" });
+    expect(readRegistry(loadLayout(test.root)).roles[role]?.harness).toBe("claude");
+  });
+
   it("atomically selects Archie and Chibi while preserving Ada, shared Codex roles and all other fields", async () => {
     const test = setup();
     const before = readRegistry(test.layout);

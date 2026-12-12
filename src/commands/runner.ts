@@ -13,12 +13,9 @@ import {
   loadLayout,
   UnknownApp,
 } from "../core/configuration/layout.ts";
-import { readRegistry } from "../registry/store.ts";
 import { deliverReview, reviewDeliverLine } from "../review/deliver.ts";
 import { showBrief } from "../review/storeBrief.ts";
 import { ingestEvents, type IngestResult } from "../store/ingest.ts";
-import { resolveCaller } from "../store/sessions/identity.ts";
-import { requirePermission } from "../store/sessions/permissions.ts";
 import { StoreError } from "../store/types.ts";
 import { errorMessage, parseOptions, systemClock } from "./args.ts";
 
@@ -70,20 +67,11 @@ function requiredApp(app: string | undefined): string {
   return app;
 }
 
-/** Resolve the exact app and authenticate the caller before touching runner state. */
-function context(
-  io: Io,
-  root: string,
-  appId: string,
-  permission: "review:deliver" | "events:ingest",
-): Context | number {
+/** Resolve the exact app before touching runner state. */
+function context(io: Io, root: string, appId: string): Context | number {
   try {
     const layout = loadLayout(root);
     const app = appLayout(layout, appId);
-    if (layout.mode !== "legacy") {
-      const registry = readRegistry(layout);
-      requirePermission(layout, registry, resolveCaller(registry, io.env), permission, app.id);
-    }
     return { app, cli: cliIdentity(io.entry), layout };
   } catch (error) {
     io.err(`coordination-kit: ${error instanceof StoreError ? error.code : errorMessage(error)}\n`);
@@ -106,7 +94,7 @@ export const reviewDeliver: Handler = async (io, root, args) => {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;
   }
-  const resolved = context(io, root, appId, "review:deliver");
+  const resolved = context(io, root, appId);
   if (typeof resolved === "number") {
     return resolved;
   }
@@ -170,7 +158,7 @@ export const eventsIngest: Handler = async (io, root, args) => {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;
   }
-  const resolved = context(io, root, appId, "events:ingest");
+  const resolved = context(io, root, appId);
   if (typeof resolved === "number") {
     return resolved;
   }
