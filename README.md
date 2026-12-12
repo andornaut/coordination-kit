@@ -12,7 +12,10 @@ for standalone repositories and shared app, game and kit workspaces.
 <a id="find-work-by-description"></a>
 <a id="clean-up-agent-owned-resources"></a>
 
-- [Getting started](docs/guides/getting-started.md) covers installation, registration, and your first task or inbox check.
+- [Set up Coordination Kit](docs/guides/getting-started.md) for a standalone Git repository or a shared workspace.
+- [Join an existing workspace](docs/guides/getting-started.md#join-an-existing-workspace) from your registered session.
+  Use the coordinator's pinned CLI, confirm your role with `session start`, and read your messages
+  with `inbox --include-body`. After handling a message, record its disposition by ID.
 
 <a id="usage"></a>
 <a id="documentation"></a>

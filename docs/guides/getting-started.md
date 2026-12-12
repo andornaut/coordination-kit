@@ -16,6 +16,18 @@ If your role is already registered, go to [session startup](#start-or-resume-a-r
 Use the [recommended documentation layout](project-documentation.md#organize-project-documentation) to keep
 your project guides, requirements and work records easy to find.
 
+## How coordination state fits together
+
+- **Git** holds project files, tracked work files and the commits that people review and verify.
+  In a standalone repository, use `task` to propose and track a change through landing. In a
+  shared workspace, use `work` to find a tracked work item and record its progress.
+- **The coordination journal** holds messages, approvals, holds and work transitions. The
+  primary checkout supplies the journal to linked worktrees. Keep and back up its local state
+  separately from Git.
+- **The harness** supplies the native conversation. The local registry maps that conversation
+  to a role. A wake asks the recipient to check the inbox. The inbox read records delivery,
+  and the recipient records handling with a separate command.
+
 ## Get the CLI
 
 You need Node 24.21.0 or later, Git and `flock`. Set the release variables below for either
@@ -282,7 +294,10 @@ Use the `coordination-status` skill to find a task by description or check its r
 If several records match, confirm the exact ID. Give that ID to the `coordination-lifecycle`
 skill when starting or resuming approved work, and verify the checks for the exact landed revision.
 
-For a shared app or game workspace, use the CLI installed in the primary coordinator checkout.
+### Join an existing workspace
+
+From the session already registered for your role, use the CLI installed in the primary
+coordinator checkout.
 Use the existing shared registry and reserve `init` for standalone projects.
 
 ```sh
@@ -291,17 +306,13 @@ ck() {
   node "$workspace/node_modules/@andornaut/coordination-kit/dist/cli.js" --root "$workspace" "$@"
 }
 ck session start
-```
-
-At a safe boundary, read your queued originals.
-
-```sh
 ck inbox --include-body
 ```
 
-Reconcile each original by its exact ID after handling. For retained originals, record the owner,
-reason and next boundary.
-See the [message lifecycle](../reference/store.md#message-lifecycle).
+Confirm that `session start` reports your expected role. At a safe boundary, use the inbox to
+read queued messages. After handling a message, run `ck msg done ID` with its exact message ID.
+If a message must stay open, use [`msg retain`](../reference/commands.md#command-forms) to record
+its owner, reason and next boundary. See the [message lifecycle](../reference/store.md#message-lifecycle).
 
 ## Clean up agent-owned resources
 

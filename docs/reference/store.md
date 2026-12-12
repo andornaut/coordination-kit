@@ -8,6 +8,16 @@ requests and the Phase 4 retirement. The design is in
 [Phase 3](../design/simplification.md#phase-3-work-decisions-questions-and-holds) and
 [Phase 4](../design/simplification.md#phase-4-thin-protocol-and-retirement).
 
+## Everyday operations
+
+- [Read, handle or retain a message](#message-lifecycle).
+- [Check wake outcomes and inbox fallback](#wakes).
+- [Record questions, holds and decisions](#questions-holds-and-decisions).
+- [Track approved work and record evidence](#work-records).
+
+For maintenance, start with [temporary artifacts](#temporary-artifacts) or
+[compaction planning](#compaction-planning).
+
 ## Location and settings
 
 The append-only filesystem journal is authoritative. Standalone projects and canonical

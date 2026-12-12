@@ -137,3 +137,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0138 | Remove unnecessary internal interfaces                         | [ck-0138.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0138.md) |
 | ck-0139 | Repeat the internal interface audit to convergence             | [ck-0139.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0139.md) |
 | ck-0141 | Clarify role transitions in the standalone walkthrough         | [ck-0141.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0141.md) |
+| ck-0142 | Add a participant entry point and guide to coordination state  | [ck-0142.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0142.md) |
