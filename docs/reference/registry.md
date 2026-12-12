@@ -439,7 +439,7 @@ supported. A further rotation or rollback is unavailable.
 
 After confirmation switch to `phase: "open"`. Distribute the exact pins to
 the qualified builds. Use the CK binding and ordinary command arguments
-without a root flag. CK supplies the pinned root and an empty environment.
+without a root flag. CK supplies the pinned root and, by default, an empty environment.
 
 ```ts
 const result = await runRoleSuccessorV1(
@@ -462,9 +462,68 @@ Check status before retrying. The selected command set includes the metadata
 readers above, `msg inbox` (also `inbox`), `msg retain` and `msg done`,
 including existing batch options. Collection records delivery. Use `--peek`
 for read-only inspection. Stored IDs remain authoritative in events. Public
-names appear in typed outputs. Native sends, transfers, decisions, session
-changes, maintenance and registry updates remain excluded. No CLI flag or
+names appear in typed outputs. Session changes, maintenance and registry
+updates remain excluded. No CLI flag or
 environment variable enables this owner port.
+
+### Selected messages and native custody
+
+The optional fifth argument of `runRoleSuccessorV1` is a
+`RoleNativeProviderV1` from `@andornaut/coordination-kit/build/store`.
+Supply an owner-qualified provider for this operation. Its synchronous
+`current()` must independently verify custody and return exactly these fields.
+
+```ts
+const nativeWitness = {
+  schema: 1,
+  epoch: receipt.epoch,
+  openSha256: receipt.openSha256,
+  caller: { role: callerRole, harness: callerHarness, conversation: callerId },
+  recipient: { role: publicRole, harness: "codex", conversation: recipientId },
+  custody: "held",
+  unknowns: [],
+};
+```
+
+Use public role names and the exact effective conversations. Set either binding
+to `null` when unused. Keep this witness stable under the owner's continuous
+exclusion of competing native routes. CK checks active, unique bindings against
+the selected registry and rechecks custody with the generation lease.
+A missing, stale or unknown witness cannot authorise native delivery.
+
+For `msg send` the provider also supplies `connect()`, a fresh client for the
+qualified recipient's existing Codex control endpoint. CK calls its asynchronous
+`call(method, params, deadline?)` and closes it with `close()`. No ambient socket,
+replacement frontend, owner-supplied guard override or Claude wake is used.
+Require the recipient's inbox launcher to dispatch through the selected entry
+before qualifying delivery.
+
+```ts
+const sent = await runRoleSuccessorV1(
+  provider,
+  input,
+  binding,
+  ["msg", "send", messageUuid, "--to", publicRole, "--body", body],
+  nativeProvider,
+);
+```
+
+Pin a fresh message UUID before the first send. The compatible `--id` form also
+works. Preserve the exact original for replay. A duplicate never calls the
+transport. The original commits before guarded delivery. A pending question or
+hold can leave it queued without a wake. Preserve the claim and native receipt
+if custody changes. Reconcile unknown outcomes by message and wake ID without
+resending. An accepted wake proves no recipient action.
+
+A supplied native caller contributes only its harness conversation variable.
+An explicit `--role` selects role-only attribution. An explicit native ID must
+match the witness. Selected sends and native attribution do not accept worker
+labels. For `msg decide` supply the exact recipient as caller and keep prompt,
+reply, scope and body digest evidence distinct. CK records attestations only.
+`msg transfer` retains collection, live destination and cross-owner acceptance
+checks. Use the existing [message lifecycle](store.md#message-lifecycle).
+Work transfers still require the canonical work owner to resolve against
+stored repository keys. A native caller never changes registry bindings.
 
 ## Send-time resolution
 

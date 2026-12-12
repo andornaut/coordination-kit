@@ -32,6 +32,7 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
+import type { StoreGeneration } from "../context.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import {
@@ -42,6 +43,7 @@ import {
 } from "../projections/messageWake.ts";
 import {
   type Actor,
+  ensure,
   ROLE,
   type StoredEvent,
   StoreError,
@@ -76,6 +78,7 @@ export interface WakePorts {
 }
 
 export interface WakeContext {
+  readonly generation?: StoreGeneration;
   readonly layout: Layout;
   readonly env: NodeJS.ProcessEnv;
   readonly store: Store;
@@ -117,11 +120,11 @@ type WakeAdapter = (
 
 /** The recipient's current binding, or the registry reason no wake may go to it. */
 function wakeTarget(
-  layout: Layout,
+  context: WakeContext,
   role: string,
 ): Target | { readonly reason: string; readonly harness: Harness | null } {
   try {
-    const registry = readRegistry(layout);
+    const registry = context.generation?.readRegistry() ?? readRegistry(context.layout);
     const record = registry.roles[role];
     if (record === undefined) {
       return { harness: null, reason: "recipient-unregistered" };
@@ -143,8 +146,8 @@ function wakeTarget(
   }
 }
 
-function sameTarget(layout: Layout, role: string, target: Target): boolean {
-  const current = wakeTarget(layout, role);
+function sameTarget(context: WakeContext, role: string, target: Target): boolean {
+  const current = wakeTarget(context, role);
   return (
     "conversation" in current &&
     current.conversation === target.conversation &&
@@ -154,12 +157,9 @@ function sameTarget(layout: Layout, role: string, target: Target): boolean {
 
 function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
   context.store.refresh();
-  return (context.ports?.storeGuard ?? questionHoldGuard)(
-    context.store,
-    role,
-    harness,
-    context.layout,
-  );
+  return (
+    context.generation ? questionHoldGuard : (context.ports?.storeGuard ?? questionHoldGuard)
+  )(context.store, role, harness, context.layout);
 }
 
 const SYSTEM: Actor = { nativeId: null, role: null };
@@ -302,6 +302,7 @@ function wakeConnection(context: WakeContext): Promise<RpcClient> {
 function neutralWakeText(role: string): string {
   return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
 }
+const ADDRESSED_WAKE = "action-address-v1";
 const LEGACY_QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
 
 /** A claim pins the text used to bind native queue entries and definitive receipts. */
@@ -324,6 +325,16 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
+  const { noticeRole } = event.payload;
+  if (
+    textFormat === ADDRESSED_WAKE &&
+    typeof noticeRole === "string" &&
+    ROLE.test(noticeRole) &&
+    noticeRole !== role
+  ) {
+    return wakeText(noticeRole);
+  }
+  ensure(noticeRole === undefined, "wake-claim-unavailable");
   if (textFormat === WAKE_TEXT_FORMAT) {
     return wakeText(role);
   }
@@ -358,10 +369,11 @@ async function noticeQueueGuard(
   client: RpcClient,
   recipient: string,
   role: string,
+  address: string,
 ): Promise<WakeGuard> {
   try {
     const entries = await queueEntries(client, recipient, 10);
-    const queued = entries.some((entry) => queuedWake(entry, role));
+    const queued = entries.some((entry) => queuedWake(entry, role) || queuedWake(entry, address));
     return queued
       ? { reason: "native-notice-already-queued", status: "blocked" }
       : { status: "clear" };
@@ -379,11 +391,15 @@ async function noticeQueueGuard(
 }
 
 const codexWake: WakeAdapter = async (context, role, target, wake) => {
-  const { layout } = context;
+  const { generation, layout } = context;
+  const address = generation?.identity.publicName(role) ?? role;
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
   const locallyClear = (): boolean => {
-    if (!sameTarget(layout, role, target)) {
+    if (
+      !sameTarget(context, role, target) ||
+      (generation && wakeState(context.store, role).outstanding !== wake.id)
+    ) {
       refused = {
         blocker: { id: role, kind: "registry", owner: role },
         reason: "recipient-binding-changed",
@@ -397,7 +413,31 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
   };
   const transport = codexQueueTransport({
     canConnect: locallyClear,
-    connect: () => wakeConnection(context),
+    connect: async () => {
+      if (!generation) {
+        return wakeConnection(context);
+      }
+      const native = generation.native;
+      ensure(
+        native?.connect &&
+          native.recipient?.conversation === recipient &&
+          native.recipient.role === address &&
+          native.recipient.harness === "codex",
+        "native-recipient",
+      );
+      native.check();
+      const client = await native.connect();
+      return {
+        call(method, params, deadline) {
+          native.check();
+          if (method === "thread/queue/add") {
+            ensure(locallyClear(), "native-clearance");
+          }
+          return client.call(method, params, deadline);
+        },
+        close: () => client.close(),
+      };
+    },
     guards: {
       beforeAdd: async (client): Promise<QueueClearance> => {
         if (!locallyClear()) {
@@ -407,7 +447,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
         if (diagnostic !== null) {
           return { diagnostic, status: "blocked" };
         }
-        const queue = await noticeQueueGuard(client, recipient, role);
+        const queue = await noticeQueueGuard(client, recipient, role, address);
         if (queue.status === "blocked") {
           refused = queue;
           return { status: "blocked" };
@@ -430,6 +470,9 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
     throw new StoreError("wake-claim-unavailable");
   }
   const text = claimedCodexWakeText(claim);
+  if (generation) {
+    ensure(text === wakeText(address), "wake-claim-unavailable");
+  }
   const receipt = await transport.send(
     join(storeRoot(layout), "wake", "codex", `${wake.id}.json`),
     {
@@ -471,10 +514,28 @@ const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = { claude: claudeWake, c
  * when a guard refuses the operation.
  */
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
-  const { store } = context;
+  const { generation, store } = context;
+  const address = generation?.identity.publicName(role) ?? role;
+  if (generation) {
+    ensure(
+      generation.store === store &&
+        generation.layout === context.layout &&
+        generation.native?.recipient?.role === address &&
+        generation.native.recipient.harness === "codex",
+      "native-recipient",
+    );
+  }
   const wake = randomUUID();
   const claim = store.transaction<WakeResult | WakeClaim>(() => {
-    const target = wakeTarget(context.layout, role);
+    const target = wakeTarget(context, role);
+    if (generation) {
+      ensure(
+        "conversation" in target &&
+          target.harness === "codex" &&
+          generation.native?.recipient?.conversation === target.conversation,
+        "native-recipient",
+      );
+    }
     const state = wakeState(store, role);
     const messages = undeliveredIds(store, role);
     const count = messages.length;
@@ -531,7 +592,11 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
-        ...(target.harness === "codex" ? { textFormat: WAKE_TEXT_FORMAT } : {}),
+        ...(target.harness === "codex"
+          ? address === role
+            ? { textFormat: WAKE_TEXT_FORMAT }
+            : { noticeRole: address, textFormat: ADDRESSED_WAKE }
+          : {}),
         wake,
       },
     });

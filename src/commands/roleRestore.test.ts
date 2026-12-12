@@ -16,6 +16,7 @@ import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { wakeText } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
 import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
@@ -32,7 +33,7 @@ import {
   runRoleSuccessorV1,
 } from "../store.ts";
 import { registry as serviceRegistry, withStore } from "../store/context.ts";
-import { Store, storePath } from "../store/db.ts";
+import { Store, storePath, storeRoot } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   answerQuestion,
@@ -53,6 +54,7 @@ import {
 } from "../store/files/compaction/generationSource.ts";
 import { readFileJournalFence } from "../store/files/journal.ts";
 import { closeMessage, readInbox, sendMessage } from "../store/messages/messages.ts";
+import { claimedCodexWakeText } from "../store/messages/wake.ts";
 import {
   type CutoverLease,
   type CutoverRequest,
@@ -60,7 +62,7 @@ import {
   selectRoleCutover,
 } from "../store/roleCutover.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
-import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
+import { COORDINATOR, fakeCodex, GAME, storeFixture } from "../store/testStore.ts";
 import { startWork } from "../store/work-records/work.ts";
 
 const source = "game-coordinator";
@@ -1230,7 +1232,10 @@ describe("explicit unresolved transfer carry-forward", () => {
   });
 });
 
-async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") {
+async function selectorFixture(
+  mode: "carry" | "none" | "unapproved" = "carry",
+  clearQuestion = false,
+) {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
   const data = unresolvedFixture((draft, store) => {
     if (mode === "none") {
@@ -1243,6 +1248,9 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
       owner: source,
     });
     setHold(store, actor, { scope: "work:ck-0157", id: "independent", reason: "Pending review" });
+    if (clearQuestion) {
+      answerQuestion("", store, actor, "q1", { by: source, text: "Fixture", work: "ck-0157" });
+    }
     sendMessage(store, actor, existing);
   });
   const { approved, copy, directory, evidence, file, path, prepare, registry, root } = data;
@@ -1257,8 +1265,8 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
           activeHolds: 1,
           openWork: 1,
           openMessages: 1,
-          pendingQuestions: 1,
-          wakeGuard: "blocked",
+          pendingQuestions: clearQuestion ? 0 : 1,
+          wakeGuard: clearQuestion ? "clear" : "blocked",
           role: target,
         },
       },
@@ -2201,8 +2209,9 @@ describe("owner-controlled role cutover v1", () => {
   });
 });
 
-async function successorFixture() {
-  const { active, approval, drained, gate, predecessor, request } = await selectorFixture();
+async function successorFixture(clearQuestion = false) {
+  const { active, approval, drained, gate, open, predecessor, registry, request } =
+    await selectorFixture("carry", clearQuestion);
   const selected = await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
   const consumers = {
     appCoordinator: digest("app2"),
@@ -2259,7 +2268,7 @@ async function successorFixture() {
       runRoleSuccessorV1(prepared.provider, prepared.input, binding, args);
     return { binding, invoke, receipt };
   };
-  return { ...prepared, gate, record, prepare, start, active, request };
+  return { ...prepared, gate, record, prepare, start, active, request, registry, open };
 }
 
 describe("successor admission and dispatcher", () => {
@@ -2448,6 +2457,239 @@ describe("successor admission and dispatcher", () => {
     ).toBe(1);
     expect(JSON.parse((await invoke("inbox", "--peek", "--role", target)).stdout)).toMatchObject({
       count: 1,
+    });
+  });
+});
+
+async function nativeFixture(clear = true) {
+  const data = await successorFixture(clear);
+  const { binding } = data.start();
+  const route = {
+    role: target,
+    harness: "codex" as const,
+    conversation: data.registry.roles[source]!.conversations.codex!,
+  };
+  const codex = fakeCodex(route.conversation);
+  const witness = {
+    schema: 1 as const,
+    epoch: binding.epoch,
+    openSha256: binding.openSha256,
+    caller: route,
+    recipient: route,
+    custody: "held" as const,
+    unknowns: [] as string[],
+  };
+  const native = { current: () => witness, connect: async () => codex.client };
+  const invoke = (...argv: string[]) =>
+    runRoleSuccessorV1(data.provider, data.input, binding, argv, native);
+  const id = "00000000-0000-4000-8000-000000000920";
+  const send = ["msg", "send", "--id", id, "--to", target, "--body", "Fixture original"];
+  return { ...data, binding, route, codex, witness, native, invoke, id, send };
+}
+
+describe("selected message custody", () => {
+  it("sends one public notice for a stored actor and replays the original after restart", async () => {
+    const { binding, codex, id, input, invoke, open, provider, route, send, witness } =
+      await nativeFixture();
+    const result = await invoke("msg", "send", ...send.slice(3));
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      duplicate: false,
+      message: { from: target, to: target, senderVerification: "verified" },
+      wake: { status: "accepted" },
+    });
+    expect(codex.adds()).toMatchObject([
+      { threadId: route.conversation, input: [{ text: wakeText(target) }] },
+    ]);
+    const { store } = open();
+    try {
+      expect(store.event(`msg.sent:${id}`)).toMatchObject({
+        actor: { role: source, nativeId: route.conversation },
+        payload: { from: source, to: source },
+      });
+      const claim = store.event(`wake.claimed:${String(codex.adds()[0]!.clientUserMessageId)}`);
+      expect(claimedCodexWakeText(claim)).toBe(wakeText(target));
+      expect(claim?.payload).toMatchObject({
+        role: source,
+        noticeRole: target,
+        textFormat: "action-address-v1",
+      });
+    } finally {
+      store.close();
+    }
+    const entry = existsSync("dist/store.js")
+      ? "@andornaut/coordination-kit/build/store"
+      : "./src/store.ts";
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+ import {readFileSync} from "node:fs";
+ const {entry,input,binding,owner,witness,send}=JSON.parse(readFileSync(0,"utf8"));
+ const {runRoleSuccessorV1}=await import(entry);
+ const native={current:()=>witness,connect(){process.exit(8)}};
+ const result=await runRoleSuccessorV1({current:()=>owner},input,binding,send,native);
+ process.stderr.write(result.stderr);
+ process.stdout.write(result.stdout);
+ process.exitCode=result.code;`,
+      ],
+      {
+        env: {},
+        input: JSON.stringify({ entry, input, binding, owner: provider.current(), witness, send }),
+        encoding: "utf8",
+      },
+    );
+    expect(child.status, child.stderr).toBe(0);
+    expect(JSON.parse(child.stdout)).toMatchObject({
+      duplicate: true,
+      wake: { status: "coalesced" },
+    });
+    expect((await invoke(...send.slice(0, -1), "Conflict")).code).toBe(1);
+    expect(codex.adds()).toHaveLength(1);
+  });
+  it("requires an exact ID and address, and honours a role hold in the successor tail", async () => {
+    const { codex, id, invoke, open, route, send } = await nativeFixture();
+    expect((await invoke("msg", "send", ...send.slice(4))).code).toBe(1);
+    expect((await invoke("msg", "send", id, "--to", source, "--body", "retired")).code).toBe(1);
+    const { store } = open();
+    try {
+      expect(store.event(`msg.sent:${id}`)).toBeUndefined();
+      setHold(
+        store,
+        { role: source, nativeId: route.conversation },
+        { id: "native-hold", scope: "role", reason: "Synthetic hold" },
+      );
+    } finally {
+      store.close();
+    }
+    const guarded = await invoke(...send);
+    expect(guarded.code, guarded.stderr).toBe(0);
+    expect(JSON.parse(guarded.stdout)).toMatchObject({
+      wake: { status: "guarded", evidence: { blocker: { owner: target, id: "native-hold" } } },
+    });
+    expect(codex.calls).toEqual([]);
+  });
+  it.each([source, target])("recognizes an already queued notice for %s", async (role) => {
+    const { codex, invoke, send } = await nativeFixture();
+    const call = codex.client.call;
+    codex.client.call = (method, params) =>
+      method === "thread/queue/list"
+        ? Promise.resolve({
+            data: [
+              {
+                clientUserMessageId: "earlier",
+                id: "earlier",
+                input: [{ type: "text", text: wakeText(role) }],
+              },
+            ],
+          })
+        : call(method, params);
+    const guarded = await invoke(...send);
+    expect(guarded.code, guarded.stderr).toBe(0);
+    expect(JSON.parse(guarded.stdout)).toMatchObject({
+      wake: { status: "guarded", evidence: { reason: "native-notice-already-queued" } },
+    });
+    expect(codex.adds()).toHaveLength(0);
+  });
+
+  it("keeps a pending question guarded and refuses a stale native binding", async () => {
+    const { codex, invoke, send, witness } = await nativeFixture(false);
+    const guarded = await invoke(...send);
+    expect(guarded.code, guarded.stderr).toBe(0);
+    expect(JSON.parse(guarded.stdout)).toMatchObject({
+      wake: { status: "guarded", evidence: { blocker: { owner: target, id: "q1" } } },
+    });
+    witness.recipient = { ...witness.recipient, conversation: COORDINATOR };
+    expect((await invoke(...send)).code).toBe(1);
+    witness.unknowns.push("lost");
+    await expect(invoke(...send)).rejects.toThrow("native-custody");
+    expect(codex.calls).toEqual([]);
+  });
+  it("refuses loss during native probes and never repeats a committed original", async () => {
+    const { codex, invoke, send, witness } = await nativeFixture();
+    const call = codex.client.call;
+    codex.client.call = (method, params) => {
+      if (method === "thread/queue/list") {
+        witness.unknowns.push("lost");
+      }
+      return call(method, params);
+    };
+    expect((await invoke(...send)).code).toBe(1);
+    witness.unknowns = [];
+    const result = await invoke(...send);
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      duplicate: true,
+      wake: { evidence: { nextAction: "reconcile-without-resending" } },
+    });
+    expect(codex.adds()).toEqual([]);
+  });
+  it("preserves the native receipt across custody loss after submission without a second add", async () => {
+    const { codex, input, invoke, send, witness } = await nativeFixture();
+    const call = codex.client.call;
+    codex.client.call = async (method, params) => {
+      const result = await call(method, params);
+      if (method === "thread/queue/add") {
+        witness.unknowns.push("lost");
+      }
+      return result;
+    };
+    expect((await invoke(...send)).code).toBe(1);
+    expect(codex.adds()).toHaveLength(1);
+    const id = String(codex.adds()[0]!.clientUserMessageId);
+    const path = join(storeRoot(loadLayout(input.cutover.root)), "wake", "codex", `${id}.json`);
+    expect(durable.readJson(path)).toMatchObject({
+      status: "accepted",
+      recipient: witness.recipient.conversation,
+    });
+    witness.unknowns = [];
+    const retry = await invoke(...send);
+    expect(JSON.parse(retry.stdout)).toMatchObject({
+      duplicate: true,
+      wake: { evidence: { nextAction: "reconcile-without-resending" } },
+    });
+    expect(codex.adds()).toHaveLength(1);
+  });
+
+  it("transfers a collected original and attests a decision only with the pinned native caller", async () => {
+    const { id, invoke, send } = await nativeFixture(false);
+    const sent = await invoke(...send, "--role", target);
+    expect(sent.code, sent.stderr).toBe(0);
+    const body = JSON.parse(sent.stdout).message.bodySha256 as string;
+    expect((await invoke("msg", "inbox")).code).toBe(0);
+    const transfer = [
+      "msg",
+      "transfer",
+      "prior-msg",
+      "--to",
+      "question:q1",
+      "--evidence",
+      "fixture:handled",
+    ];
+    const moved = await invoke(...transfer);
+    expect(moved.code, moved.stderr).toBe(0);
+    expect(JSON.parse(moved.stdout)).toMatchObject({
+      message: { transfer: { owner: target, ref: "q1" } },
+    });
+    const decide = ["msg", "decide", id, "--body-sha256", body];
+    expect(
+      (await invoke(...decide, "--prompt", "fixture:prompt", "--native-id", COORDINATOR)).code,
+    ).toBe(1);
+    const prompt = await invoke(...decide, "--prompt", "fixture:prompt");
+    expect(prompt.code, prompt.stderr).toBe(0);
+    const answer = await invoke(
+      ...decide,
+      "--approve",
+      "--scope",
+      "fixture",
+      "--user-reply",
+      "fixture:reply",
+    );
+    expect(answer.code, answer.stderr).toBe(0);
+    expect(JSON.parse(answer.stdout)).toMatchObject({
+      message: { decision: { status: "approved" }, to: target },
     });
   });
 });

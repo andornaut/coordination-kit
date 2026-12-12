@@ -4,9 +4,12 @@ import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
 import type { openRoleContinuation } from "./roleCutover.ts";
+import type { SelectedNative } from "./selectedNative.ts";
 import { ensure, StoreError } from "./types.ts";
 
-export type StoreGeneration = ReturnType<typeof openRoleContinuation>;
+export type StoreGeneration = ReturnType<typeof openRoleContinuation> & {
+  readonly native?: SelectedNative;
+};
 
 export interface StoreServiceContext extends StoreContext {
   readonly generation?: StoreGeneration;

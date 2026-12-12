@@ -959,11 +959,18 @@ delivers the notice to the role's current binding:
 
 Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
 can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
-New Codex claims record `textFormat: "action-v1"`. Replay preserves the original
+Ordinary Codex claims record `textFormat: "action-v1"`. Replay preserves the original
 bytes of `neutral` notices and the original count on older claims without a format.
 An unknown format cannot reconstruct a receipt. All three forms suppress another
 wake for the same role in the native queue. Older clients cannot reconstruct
 `action-v1` proofs. Upgrade queue readers before mixing versions.
+
+For a [selected native send](registry.md#selected-messages-and-native-custody)
+to a renamed recipient, a new `action-address-v1` claim keeps the stored key
+in `role` and the exact public notice address in `noticeRole`. Reconstruct
+the action notice from that address. Queue guards check both addresses.
+Existing claims and receipts keep their original bytes. Require readers
+that understand this format before opening the replacement route.
 
 To preview retirement of one inactive, checkpointed receipt, use
 `store history prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,

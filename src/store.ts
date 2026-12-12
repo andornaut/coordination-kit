@@ -165,6 +165,7 @@ export type {
 export type { RestoredRoleIdentity } from "./store/roleIdentity.ts";
 export { recoverRoleIdentity, type RoleIdentityRecovery } from "./store/roleRestore.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";
+export type { RoleNativeProviderV1 } from "./store/selectedNative.ts";
 export {
   activeHandoff,
   HANDOFF_STATES,

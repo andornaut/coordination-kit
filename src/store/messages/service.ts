@@ -10,6 +10,7 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
+  ensure,
   type MessageIntent,
   type MessageLink,
   type MessageView,
@@ -45,6 +46,15 @@ function caller(
   context: StoreServiceContext,
   options: CallerOptions,
 ): Actor & { readonly role: string } {
+  if (context.generation) {
+    const native = context.generation.native?.caller;
+    ensure(
+      native &&
+        (!options.nativeId || options.nativeId === native.conversation) &&
+        options.worker === undefined,
+      "native-caller",
+    );
+  }
   return resolveCaller(registry(context), context.env, options);
 }
 
@@ -80,6 +90,14 @@ function messageActor(
   options: MessageCallerOptions,
   fallback?: "sender" | "viewer",
 ): AddressedActor | undefined {
+  const native = context.generation?.native;
+  if (native && options.nativeId !== undefined) {
+    ensure(options.nativeId === native.caller?.conversation, "native-caller");
+  }
+  if (native?.caller && options.role === undefined) {
+    ensure(options.worker === undefined, "native-caller");
+    return resolveCaller(roles, context.env, options);
+  }
   let role = options.role;
   if (role === undefined && options.nativeId === undefined && options.worker === undefined) {
     const local = systemGit(context.env)(context.layout.root, [
@@ -146,7 +164,22 @@ export async function storeSend(
 ): Promise<SendOutput> {
   const roles = registry(context);
   const actor = messageActor(context, roles, options, "sender");
-  const to = registered(roles, request.to, "recipient-unregistered");
+  const generation = context.generation;
+  if (generation) {
+    ensure(request.id !== undefined, "message-id-required");
+    ensure(
+      generation.native?.recipient?.role === request.to &&
+        generation.native.recipient.harness === "codex" &&
+        generation.native.connect,
+      "native-recipient",
+    );
+    ensure(options.worker === undefined, "native-caller");
+  }
+  const to = registered(
+    roles,
+    generation?.identity.storedRole(request.to) ?? request.to,
+    "recipient-unregistered",
+  );
   const id = request.id ?? randomUUID();
   if (!isCanonicalUuid(id)) {
     throw new StoreError("invalid-id");
@@ -160,6 +193,7 @@ export async function storeSend(
       to,
     });
     const ports = {
+      ...(generation ? { generation } : {}),
       env: context.env,
       layout: context.layout,
       store,
@@ -178,9 +212,9 @@ export async function storeSend(
             : evidence.outcome;
     return {
       duplicate: sent.duplicate,
-      message,
+      message: displayMessage(context, message),
       schema: 1,
-      wake: { evidence, status: attempt?.status ?? previous },
+      wake: { evidence: displayWake(context, evidence), status: attempt?.status ?? previous },
     };
   });
 }
@@ -229,7 +263,14 @@ function displayWake<T extends Omit<MessageWakeView, "nextAction">>(
   if (!context.generation || !blocker || blocker.owner === null) {
     return value;
   }
-  return { ...value, blocker: { ...blocker, owner: displayRole(context, blocker.owner) } };
+  return {
+    ...value,
+    blocker: {
+      ...blocker,
+      ...(blocker.kind === "registry" ? { id: displayRole(context, blocker.id) } : {}),
+      owner: displayRole(context, blocker.owner),
+    },
+  };
 }
 function displayMessage(context: StoreServiceContext, message: MessageView): MessageView {
   if (!context.generation) {
@@ -324,13 +365,16 @@ export async function storeTransfer(
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
+  if (context.generation && options.nativeId !== undefined) {
+    ensure(context.generation.native?.caller?.conversation === options.nativeId, "native-caller");
+  }
   const actor = messageActor(context, roles, options);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
     workOwner: (ref: WorkRef) => workOwner(roles, ref),
   };
   return withStore(context, (store) => ({
-    ...transferMessage(store, actor, authority, id, input),
+    ...displayWrite(context, transferMessage(store, actor, authority, id, input)),
     schema: 1 as const,
   }));
 }
@@ -343,7 +387,7 @@ export async function storeMessageDecide(
 ): Promise<WriteOutput> {
   const actor = caller(context, options);
   return withStore(context, (store) => ({
-    ...decideMessage(store, actor, id, input),
+    ...displayWrite(context, decideMessage(store, actor, id, input)),
     schema: 1 as const,
   }));
 }

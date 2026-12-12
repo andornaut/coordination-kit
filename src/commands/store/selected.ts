@@ -10,6 +10,7 @@ import { ensure } from "../../store/types.ts";
 import { refusalCode, systemClock } from "../args.ts";
 
 export interface SelectedAccess {
+  readonly native?: StoreGeneration["native"];
   readonly successor?: (view: StoreGeneration) => void;
   readonly lease: CutoverLease;
   readonly request: CutoverRequest;
@@ -23,7 +24,15 @@ const READS = new Set<string>([
   "msg inbox",
   "inbox",
 ]);
-const WRITES = new Set(["inbox", "msg inbox", "msg retain", "msg done"]);
+const WRITES = new Set([
+  "inbox",
+  "msg inbox",
+  "msg retain",
+  "msg done",
+  "msg transfer",
+  "msg decide",
+  "msg send",
+]);
 const GENERATION = Symbol("store generation");
 type ReaderIo = Io & { readonly [GENERATION]?: StoreGeneration };
 export function selectedGeneration(io: ReaderIo) {
@@ -52,6 +61,15 @@ export async function withCommandGeneration(
   try {
     const write = access.successor !== undefined && WRITES.has(command) && !args.includes("--peek");
     ensure(READS.has(command) || write, "cutover-command-unsupported");
+    if (command === "msg send") {
+      ensure(
+        access.native?.recipient?.harness === "codex" && access.native.connect,
+        "native-recipient",
+      );
+    }
+    if (command === "msg decide") {
+      ensure(access.native?.caller, "native-caller");
+    }
     ensure(!io.inheritedWorkspaceRoot && root === access.request.root, "cutover-root");
     const view = openRoleContinuation(
       { clock: systemClock, env: io.env },
@@ -61,7 +79,8 @@ export async function withCommandGeneration(
     );
     try {
       access.successor?.(view);
-      return await run(generationIo(io, view));
+      access.native?.verify(view);
+      return await run(generationIo(io, access.native ? { ...view, native: access.native } : view));
     } finally {
       view.store.close();
     }

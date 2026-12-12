@@ -185,7 +185,12 @@ selector pins remain fixed while the successor tail advances. Each transaction
 checks the deployment and owner witness under shared admission, then rechecks
 the selector before commit. Publication checks the resulting head. A lost
 reply can follow a durable commit. Preserve receipts and reconcile by ID.
-No native submission or resident service is enabled.
+[Selected messages](../reference/registry.md#selected-messages-and-native-custody)
+also support transfer and decision records. A separate native custody provider
+can supply a verified caller or a guarded Codex route. The admission lock spans
+claim, transport, receipt and journal completion. Lost custody can leave a
+durable claim without a completion. Reconcile external evidence before resuming.
+No resident service is enabled.
 
 App Coordinator must provide continuous exclusion across resident clients and
 external effects. CK's registry and journal locks cover local storage only.

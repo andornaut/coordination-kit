@@ -19,6 +19,7 @@ import {
   openRoleContinuation,
 } from "./store/roleCutover.ts";
 import { type PinnedEvidence, pinnedEvidence } from "./store/roleEvidence.ts";
+import { nativeContext, type RoleNativeProviderV1 } from "./store/selectedNative.ts";
 import { ensure } from "./store/types.ts";
 
 type Selected = ReturnType<CutoverLease["current"]>;
@@ -177,6 +178,7 @@ export async function runRoleSuccessorV1(
   input: RoleSuccessorRequestV1,
   binding: RoleAdmissionV1,
   argv: readonly string[],
+  nativeProvider?: RoleNativeProviderV1,
 ) {
   const pin = structuredClone(binding);
   const args = [...argv];
@@ -184,7 +186,11 @@ export async function runRoleSuccessorV1(
   return withRoleAdmissionV1(pin, async () => {
     const state = qualify(provider, structuredClone(input), "open");
     ensure(state.directory === pin.directory, "replacement-directory");
-    const check = () => checkDeployment(pin.directory, state.deployment, pin.openSha256);
+    const native = nativeProvider ? nativeContext(pin, nativeProvider) : undefined;
+    const check = () => {
+      native?.check();
+      checkDeployment(pin.directory, state.deployment, pin.openSha256);
+    };
     check();
     const lease = state.lease(check);
     let stdout = "",
@@ -192,12 +198,12 @@ export async function runRoleSuccessorV1(
     const code = await main(
       {
         cwd: state.cutover.root,
-        env: {},
+        env: native?.env ?? {},
         err: (text) => (stderr += text),
         out: (text) => (stdout += text),
       },
       ["--root", state.cutover.root, ...args],
-      { lease, request: state.cutover, successor: state.verify },
+      { lease, ...(native ? { native } : {}), request: state.cutover, successor: state.verify },
     );
     return { code, stderr, stdout };
   });
