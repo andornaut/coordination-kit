@@ -496,6 +496,18 @@ export function qualifyWorktree(git: GitRunner, root: string, worktree: string):
   return relative(root, absolute) || ".";
 }
 
+function callerWorktree(git: GitRunner, root: string, cwd: string): string {
+  try {
+    const top = git(cwd, ["rev-parse", "--show-toplevel"]).replace(/\n$/, "");
+    if (isAbsolute(top)) {
+      return qualifyWorktree(git, root, relative(root, top) || ".");
+    }
+  } catch {
+    // An unknown or unrelated checkout cannot select a registration target.
+  }
+  throw new Usage("supply --worktree relative to the primary checkout for this registration");
+}
+
 function registered(
   registry: Registry,
   role: string,
@@ -570,7 +582,10 @@ export const projectRegister: Handler = async (io, root, args) => {
       throw new Error(`${role}: is not a declared project role`);
     }
     const binding = Object.hasOwn(current.roles, role) ? current.roles[role] : undefined;
-    const worktree = qualifyWorktree(git, repo, values.worktree ?? binding?.worktree ?? ".");
+    const worktree =
+      values.worktree === undefined
+        ? callerWorktree(git, repo, io.cwd)
+        : qualifyWorktree(git, repo, values.worktree);
     const nativeProjectId = values["native-project-id"] ?? current.host.nativeProjectId;
     const duplicate =
       binding !== undefined &&

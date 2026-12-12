@@ -648,6 +648,68 @@ describe("standalone project register", () => {
     });
   });
 
+  it("derives the caller checkout from a nested directory in a linked worktree", async () => {
+    const root = fixture();
+    git(root, [
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=fixture@example.invalid",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "Initial",
+    ]);
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    const linked = join(root, "linked");
+    git(root, ["worktree", "add", "--detach", linked, "HEAD"]);
+    const nested = join(linked, "nested");
+    mkdirSync(nested);
+    const register = (cwd: string, ...args: string[]) =>
+      run(
+        (io, _, argv) => main({ ...io, cwd, env: { CODEX_THREAD_ID: MAINTAINER } }, argv),
+        root,
+        "--repository-root",
+        root,
+        "project",
+        "register",
+        ...args,
+      );
+    expect(await register(nested)).toMatchObject({
+      code: EXIT_OK,
+      json: { worktree: "linked", duplicate: false },
+    });
+    expect(await register(linked)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await register(root)).toMatchObject({ code: EXIT_INVALID });
+    expect(await register(root, "--worktree", "linked")).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: true },
+    });
+    expect(readRegistry(loadLayout(root)).roles.maintainer?.worktree).toBe("linked");
+  });
+
+  it("requires an explicit worktree outside the project's checkouts", async () => {
+    const root = fixture();
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    const register = (cwd: string, ...args: string[]) =>
+      run(
+        (io, repo, argv) =>
+          projectRegister({ ...io, cwd, env: { CODEX_THREAD_ID: MAINTAINER } }, repo, argv),
+        root,
+        ...args,
+      );
+    const unrelated = fixture();
+    const outside = fixture(false);
+    const denied = { code: EXIT_USAGE, err: expect.stringContaining("--worktree") };
+    expect(await register(unrelated)).toMatchObject(denied);
+    expect(await register(outside)).toMatchObject(denied);
+    expect(readRegistry(loadLayout(root)).revision).toBe(1);
+    expect(await register(outside, "--worktree", ".")).toMatchObject({
+      code: EXIT_OK,
+      json: { worktree: ".", revision: 2 },
+    });
+  });
+
   it("accepts an in-repository linked checkout and rejects an unrelated or nested target", async () => {
     const root = fixture();
     git(root, [

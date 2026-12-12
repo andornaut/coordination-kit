@@ -10,6 +10,8 @@ export interface Io {
   readonly cwd: string;
   /** Explicit coordinator for commands whose primary root is a repository. */
   readonly coordinatorRoot?: string;
+  /** The dispatcher selected the workspace from a root environment variable. */
+  readonly inheritedWorkspaceRoot?: boolean;
   readonly out: (text: string) => void;
   readonly err: (text: string) => void;
   /** The running entry file (dist/cli.js in a build); absent for in-process callers. */

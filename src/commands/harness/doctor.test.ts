@@ -35,7 +35,6 @@ describe("harness doctor handler", () => {
   const help = "Run coordination-kit harness doctor --help for accepted syntax.";
 
   it.each([
-    [[], "Choose one selector form above and supply nonblank IDs or roles."],
     [["--role", " "], "Choose one selector form above and supply nonblank IDs or roles."],
     [
       ["--app", "DO_NOT_PRINT", "--game", "DO_NOT_PRINT"],
@@ -51,6 +50,26 @@ describe("harness doctor handler", () => {
       err: `coordination-kit: invalid_doctor_scope\n${usage}\nHint: ${hint}\n`,
       out: "",
     });
+  });
+
+  it("classifies missing or invalid configuration the same with or without a selector", async () => {
+    const { root } = makeFixture();
+    writeFixtureJson(loadLayout(root).configFile, { schema: 99 });
+    for (const workspace of ["/DO_NOT_PRINT", root]) {
+      // eslint-disable-next-line no-await-in-loop
+      const [implicit, explicit] = await Promise.all([
+        run(workspace),
+        run(workspace, "--role", "maintainer"),
+      ]);
+      expect(implicit).toEqual(explicit);
+      expect(implicit).toEqual({
+        code: 1,
+        err:
+          "coordination-kit: doctor_configuration_unavailable\n" +
+          "Hint: Check the workspace configuration and registry, then use a configured app or role.\n",
+        out: "",
+      });
+    }
   });
 
   it("defaults only to a sole configured role", async () => {

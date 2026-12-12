@@ -33,10 +33,9 @@ export const harnessDoctor: Handler = async (io, root, args) => {
   if ([...(values.app ?? []), ...(values.role ?? [])].some((value) => value.trim() === "")) {
     return invalidScope(io);
   }
-  const implicit = values.app === undefined && values.role === undefined;
   try {
     const layout = loadLayout(root);
-    if (implicit) {
+    if (values.app === undefined && values.role === undefined) {
       const roles = roleKeys(layout.config);
       if (roles.length !== 1) {
         return invalidScope(io);
@@ -50,9 +49,6 @@ export const harnessDoctor: Handler = async (io, root, args) => {
     io.out(`${JSON.stringify(report)}\n`);
     return report.roles.some((row) => row.failed_layer !== null) ? EXIT_INVALID : EXIT_OK;
   } catch {
-    if (implicit && values.role === undefined) {
-      return invalidScope(io);
-    }
     io.err(
       "coordination-kit: doctor_configuration_unavailable\n" +
         "Hint: Check the workspace configuration and registry, then use a configured app or role.\n",

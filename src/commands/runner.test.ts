@@ -32,9 +32,9 @@ interface Run {
 }
 
 async function run(
-  root: string,
+  root: string | undefined,
   argv: readonly string[],
-  extra: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
+  extra: { cwd?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {},
 ): Promise<Run> {
   let out = "";
   let err = "";
@@ -46,7 +46,7 @@ async function run(
       out: (text) => (out += text),
       ...extra,
     },
-    ["--root", root, ...argv],
+    root === undefined ? argv : ["--root", root, ...argv],
   );
   return { code, err, out };
 }
@@ -148,9 +148,9 @@ describe("review deliver", () => {
 });
 
 describe("app runner operations", () => {
-  it("defaults to a sole app for review and ingest, preserving explicit selection", async () => {
+  function soleApp() {
     const fixture = claudeFixture();
-    const { config, configFile, root } = fixture.layout;
+    const { config, configFile } = fixture.layout;
     writeFixtureJson(configFile, {
       appStateDir: "games",
       apps: { [GAME]: config.apps[GAME] },
@@ -161,6 +161,40 @@ describe("app runner operations", () => {
       wakeMinutes: [],
     });
     fixture.route({ state: "held", targets: [] });
+    return fixture;
+  }
+
+  it.each(["COORDINATION_KIT_ROOT", "DELIVERY_KIT_ROOT"])(
+    "requires explicit scope for mutations in a different workspace inherited from %s",
+    async (variable) => {
+      const { base, layout, unblock } = soleApp();
+      const { root } = layout;
+      const env = { [variable]: root };
+      const foreign = { cwd: base, env };
+      const review = ["review", "deliver", "--slot", ISO];
+      const events = ["events", "ingest"];
+      const refused = { code: EXIT_USAGE, err: expect.stringContaining("--app"), out: "" };
+      expect(await run(undefined, review, foreign)).toMatchObject(refused);
+      expect(await run(undefined, events, foreign)).toMatchObject(refused);
+      expect(existsSync(join(unblock, "review-deliver"))).toBe(false);
+      expect(existsSync(join(layout.varDir, "coordination"))).toBe(false);
+
+      const explicit = await run(undefined, [...review, "--app", GAME], foreign);
+      expect(explicit.code, explicit.err).toBe(EXIT_OK);
+      expect(await run(undefined, ["--coordinator-root", root, ...review], foreign)).toEqual(
+        explicit,
+      );
+      expect(await run(undefined, review, { cwd: root, env })).toEqual(explicit);
+      expect((await run(undefined, [...events, "--app", GAME], foreign)).code).toBe(EXIT_OK);
+      expect((await run(root, events, foreign)).code).toBe(EXIT_OK);
+      expect((await run(undefined, events, { cwd: root, env })).code).toBe(EXIT_OK);
+    },
+  );
+
+  it("defaults to a sole app for review and ingest, preserving explicit selection", async () => {
+    const {
+      layout: { root },
+    } = soleApp();
     const implicit = await run(root, ["review", "deliver", "--slot", ISO]);
     expect(line(implicit)).toMatchObject({ appId: GAME, status: "skipped" });
     expect(await run(root, ["review", "deliver", "--app", GAME, "--slot", ISO])).toEqual(implicit);

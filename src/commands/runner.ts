@@ -3,6 +3,8 @@
 // typed outcome, 2 for a usage error and 1 for an internal failure, which prints nothing on
 // stdout and one `coordination-kit:` line on stderr.
 
+import { realpathSync } from "node:fs";
+
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
 import { type CliIdentity, cliMember } from "../core/cli/outcome.ts";
 import { cliIdentity } from "../core/cli/version.ts";
@@ -69,6 +71,16 @@ function context(
   operation: "review" | "events",
 ): Context | number {
   try {
+    if (
+      appId === undefined &&
+      io.inheritedWorkspaceRoot &&
+      realpathSync(root) !== realpathSync(io.cwd)
+    ) {
+      io.err(
+        "coordination-kit: inherited workspace differs from cwd. Supply --app or an explicit root.\n",
+      );
+      return EXIT_USAGE;
+    }
     const layout = loadLayout(root);
     const ids = Object.keys(layout.config.apps);
     const project = operation === "review" ? layout.project?.project.id : undefined;

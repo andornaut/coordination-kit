@@ -344,11 +344,12 @@ function resolveRoots(io: Io, roots: Roots, command: Command) {
   if (kind !== "work" && roots[secondary] !== undefined) {
     throw new Error(`${command} does not use ${secondary}`);
   }
-  const root =
-    roots[primary] ??
-    roots["--root"] ??
-    (workspace ? coordinatorRoot(io.env) : undefined) ??
-    io.cwd;
+  const explicit = roots[primary] ?? roots["--root"];
+  const inherited = workspace && explicit === undefined ? coordinatorRoot(io.env) : undefined;
+  const root = explicit ?? inherited ?? io.cwd;
+  if (inherited !== undefined) {
+    return { io: { ...io, inheritedWorkspaceRoot: true }, root };
+  }
   const coordinator = roots["--coordinator-root"];
   return {
     io: kind === "work" && coordinator !== undefined ? { ...io, coordinatorRoot: coordinator } : io,
