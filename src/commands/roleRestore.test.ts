@@ -3054,6 +3054,16 @@ describe("selected lifecycle wake custody", () => {
 });
 
 describe("selected message custody", () => {
+  it("refuses a participant selector outside the qualified native custody", async () => {
+    const { invoke, registry } = await nativeFixture();
+    const other = registry.roles[`${GAME}/tech`]!.conversations.codex!;
+    expect(await invoke("session", "start", "--native-id", other)).toMatchObject({
+      code: 1,
+      stderr: "coordination-kit: native-caller\n",
+      stdout: "",
+    });
+  });
+
   it("sends one public notice for a stored actor and replays the original after restart", async () => {
     const { binding, codex, id, input, invoke, open, provider, route, send, witness } =
       await nativeFixture();

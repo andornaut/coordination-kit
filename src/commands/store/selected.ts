@@ -124,13 +124,16 @@ export async function withCommandGeneration(
     try {
       access.successor?.(view);
       access.native?.verify(view);
-      return await run(
-        generationIo(
-          io,
-          access.native ? { ...view, native: access.native } : view,
-          access.successorDecision,
-        ),
-      );
+      const generation = access.native
+        ? {
+            ...view,
+            get identity() {
+              return view.identity;
+            },
+            native: access.native,
+          }
+        : view;
+      return await run(generationIo(io, generation, access.successorDecision));
     } finally {
       view.store.close();
     }
