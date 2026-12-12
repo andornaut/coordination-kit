@@ -5,11 +5,11 @@
 | Target               | Does                                                                                                                       |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: root and contract types, lint, build, unit tests, contracts and package inspection, then ShellCheck |
-| `make lint`          | Root and contract types, Prettier, ESLint with the import rules, Markdown lint and the work-file check, then ShellCheck    |
+| `make lint`          | Root and contract types, Prettier, ESLint with import rules, Markdown lint, packaged docs and work files, then ShellCheck  |
 | `make test`          | Build, unit tests and the complete native contract suite                                                                   |
 | `make build`         | Build, then package inspection                                                                                             |
 
-Every target runs in stock images: the Node version pinned in `.nvmrc` and
+All targets use the Node image pinned by `.nvmrc`. Only `make check` and `make lint` also run
 `koalaman/shellcheck:v0.12.0`. A supported Node version on the host creates a temporary working-tree
 snapshot from tracked files and untracked files Git does not ignore. It includes staged and
 unstaged edits and omits deleted files. Each container mounts that snapshot read-only and runs
@@ -18,9 +18,8 @@ no capabilities. The Node container copies the snapshot into tmpfs, installs the
 contract dependencies with `npm ci`, then runs the native npm checks. ShellCheck reads the
 snapshot directly with no network.
 
-Native npm commands run directly wherever they are invoked. Local prerequisites are the pinned
-Node version, root and contract dependencies, and ShellCheck 0.11.0. Install dependencies with
-`npm ci` and `npm --prefix tests/contract ci`.
+For native checks, use the same Node and ShellCheck versions as Make. Install dependencies
+with `npm ci` and `npm --prefix tests/contract ci`.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
@@ -42,11 +41,10 @@ unscoped filters apply to both. Standalone `npm run contract -- --lock` regenera
 lockfile with native npm. Ordinary Git commits run serial local lint-staged, with direct Prettier
 and ESLint fixes that preserve Git's staged/unstaged workflow.
 
-CI runs the same native npm commands directly on the runner with the pinned Node version and the
-pinned ShellCheck step. Its `lint` job (types, Prettier, ESLint with the import rules, Markdown lint, the packaged-docs
-check, the work-file check and ShellCheck) runs for every push and pull request. The `build`,
-`test`, `contract` and `package` jobs run only when a path outside `docs/` changed, and otherwise
-report as skipped. A forced push, a new branch or a base the clone does not have runs every job.
+CI runs the same checks as `make lint` for pull requests and pushes to `main`. The runner uses
+the pinned Node and ShellCheck versions directly.
+It skips `build`, `test`, `contract` and `package` only when it can confirm a nonempty diff
+confined to `docs/` against an ancestor base. Forced pushes and new branches run every job.
 
 The packaged-docs check (`npm run lint:docs`) verifies the `package.json` `files` list. Each Markdown
 file at the docs root and in `docs/guides/`, `docs/reference/` and `docs/design/` must be listed

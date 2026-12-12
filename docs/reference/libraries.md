@@ -1,7 +1,5 @@
 # Libraries
 
-The public Node build APIs and their supported import paths.
-
 ## Public build APIs
 
 All library APIs are Node build and operations tools, not APIs for a running game. Import their
@@ -24,8 +22,9 @@ same class another subpath exports. Each bundle imports only `node:` builtins an
 
 ## Shared utilities
 
-`@andornaut/coordination-kit/build/shared` exports, by source module:
+Selected exports from `@andornaut/coordination-kit/build/shared` include the following.
 
+- `Clock` is the injected time source, a function returning a `Date`.
 - Codex control endpoint: `resolveCodexControlSocket`, `CodexControlSocketEndpoint` and
   `CodexControlSocketOptions`. Startup tools can use this path selector without probing the
   socket. See [Codex endpoint selection](registry.md#scoped-harness-doctor).
@@ -37,8 +36,8 @@ same class another subpath exports. Each bundle imports only `node:` builtins an
   `PROJECT_CONFIG_FILE`, `Layout`, `GameLayout`;
 - validation: `Issues`, `ValidationError`, the `check*` helpers and the ID, UUID and secret-key
   patterns;
-- app reporting configuration: `loadReportsConfig`, `validateReportsConfig`, `gameRecipients`
-  and `ReportsConfig`;
+- app reporting configuration: `loadReportsConfig`, `validateReportsConfig`, `addressedRoles`,
+  `gameRecipients` and `ReportsConfig`;
 - the command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io`, `Handler`,
   `coordinatorRoot`, and the help synopsis helpers `formSynopsis`, `usageText`, `CommandSpec`;
 - identifiers: `isCanonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`, `slotRequestId`,
@@ -60,15 +59,28 @@ come first and the subject last.
   for readers that still use those names.
 - `readRegistry(layout)`: a validated snapshot carrying its `revision`; `RegistryMissing` when
   absent.
-- `updateRegistry(clock, layout, expectedRevision, mutate, options)` and
-  `createRegistry(clock, layout, initial, options)`: hold `layout.registryLock` (30 s by default), reject a
-  changed revision with `RevisionConflict` or an existing file with `RegistryExists`, validate,
-  write durably, increment `revision` and set `updatedAt` from `clock`. An invalid result throws
-  `ValidationError` and leaves the file unchanged. Pass `options.held` when the caller already
-  holds the lock.
-- `resolveRole(registry, role)` and `resolveConversation(registry, role)`, which throw
-  `UnknownRole` for a name that is not a registered role key.
-- `resolveHarness(registry, role)` returns a registered role's override or the registry default.
-  `selectHarness(clock, layout, expectedRevision, {harness, apps?, roles?}, options?)` validates the
-  entire explicit selection and changes only those overrides under `registry.lock`.
 - `RegistrySchema`, `validateRegistry`, `HARNESSES` and `TRANSFER_PHASES`, with the record types.
+
+### Resolve a role
+
+All three lookups throw `UnknownRole` for an unregistered key.
+
+| Call                                  | Result                                                       |
+| ------------------------------------- | ------------------------------------------------------------ |
+| `resolveRole(registry, role)`         | The registered role key.                                     |
+| `resolveHarness(registry, role)`      | The role's override or the registry default.                 |
+| `resolveConversation(registry, role)` | The selected harness's conversation ID or `null` if unbound. |
+
+### Write the registry
+
+Writes acquire `layout.registryLock` with a 30-second default timeout. Pass the lock handle in
+`options.held` if you already hold it. Each write sets `updatedAt` from `clock` and validates the
+result before writing durably. A `ValidationError` leaves the file unchanged.
+
+- `createRegistry(clock, layout, initial, options?)` starts at revision 1 and throws
+  `RegistryExists` if the file already exists.
+- `updateRegistry(clock, layout, expectedRevision, mutate, options?)` throws `RevisionConflict`
+  on a revision mismatch. Otherwise it applies `mutate` to a private copy and increments the revision.
+- `selectHarness(clock, layout, expectedRevision, {harness, apps?, roles?}, options?)` uses
+  `updateRegistry`. Select at least one app or role. Every selected role must have a conversation
+  on the target harness before any override changes. Use `"default"` to remove the selected overrides.
