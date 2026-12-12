@@ -204,7 +204,13 @@ export async function runRoleSuccessorV1(
         out: (text) => (stdout += text),
       },
       ["--coordinator-root", state.cutover.root, ...args],
-      { lease, ...(native ? { native } : {}), request: state.cutover, successor: state.verify, successorDecision: state.decision },
+      {
+        lease,
+        ...(native ? { native } : {}),
+        request: state.cutover,
+        successor: state.verify,
+        successorDecision: state.decision,
+      },
     );
     return { code, stderr, stdout };
   });

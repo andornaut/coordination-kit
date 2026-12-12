@@ -2861,8 +2861,11 @@ describe("successor admission and dispatcher", () => {
   });
 });
 
-async function nativeFixture(clear = true) {
-  const data = await successorFixture({ clearQuestion: clear });
+async function nativeFixture(clear = true, appWorktree?: string) {
+  const data = await successorFixture({
+    ...(appWorktree === undefined ? {} : { appWorktree }),
+    clearQuestion: clear,
+  });
   const { binding } = data.start();
   const route = {
     role: target,
@@ -2887,6 +2890,166 @@ async function nativeFixture(clear = true) {
   const send = ["msg", "send", "--id", id, "--to", target, "--body", "Fixture original"];
   return { ...data, binding, route, codex, witness, native, invoke, id, send };
 }
+
+describe("selected lifecycle wake custody", () => {
+  it("wakes the qualified public recipient of a cross-repository work notice", async () => {
+    const { binding, codex, input, open, provider, registry, request, route, witness } =
+      await nativeFixture(true, `../${GAME}`);
+    const role = `${GAME}/tech`;
+    const caller = {
+      role,
+      conversation: registry.roles[role]!.conversations.codex!,
+      harness: "codex" as const,
+    };
+    const native = { current: () => ({ ...witness, caller }), connect: async () => codex.client };
+    const invoke = (...args: string[]) =>
+      runRoleSuccessorV1(provider, input, binding, args, native);
+    const app = join(dirname(request.root), GAME);
+    git(app, "init", "-q", "-b", "main");
+    commit(app, "App fixture", {
+      "docs/work/app-0001.md": workFile("app-0001", "App work", "approved", { owner: role }),
+    });
+    const roots = ["--repository-root", app];
+    const started = await invoke("work", "start", "app-0001", ...roots);
+    expect(started.code, started.stderr).toBe(0);
+    const block = ["work", "block", "app-0001", ...roots, "--owner", target, "--reason", source];
+    const refused = await invoke(...block, "--native-id", route.conversation);
+    expect(refused).toMatchObject({ code: 1, stderr: "coordination-kit: native-caller\n" });
+    const result = await invoke(...block);
+    expect(result.code, result.stderr).toBe(0);
+    const { notice } = JSON.parse(result.stdout);
+    expect(notice).toMatchObject({ recipient: target });
+    expect(codex.adds()).toMatchObject([
+      { threadId: route.conversation, input: [{ text: wakeText(target) }] },
+    ]);
+    expect(JSON.parse((await invoke(...block)).stdout)).toMatchObject({ duplicate: true });
+    expect(codex.adds()).toHaveLength(1);
+    const { store } = open();
+    try {
+      expect(store.event(`msg.sent:${notice.id}`)).toMatchObject({
+        actor: { role, nativeId: caller.conversation },
+        payload: { to: source },
+      });
+    } finally {
+      store.close();
+    }
+  });
+
+  it.each(["answer", "cancel", "release", "policy-release"] as const)(
+    "wakes through qualified recipient custody after %s",
+    async (operation) => {
+      const { codex, invoke, route } = await nativeFixture();
+      let args: string[];
+      if (operation === "release") {
+        const set = await invoke(
+          "hold",
+          "set",
+          "--id",
+          "wake-hold",
+          "--scope",
+          "role",
+          "--reason",
+          "Fixture hold",
+        );
+        expect(set.code, set.stderr).toBe(0);
+        args = ["hold", operation, "--id", "wake-hold"];
+      } else if (operation === "policy-release") {
+        const set = await invoke(
+          "hold",
+          "policy-set",
+          "--id",
+          "policy-wake",
+          "--scope",
+          `role:${target}`,
+          "--reason",
+          "Fixture policy",
+          "--approval",
+          "fixture:hold",
+        );
+        expect(set.code, set.stderr).toBe(0);
+        args = ["hold", operation, "--id", "policy-wake", "--approval", "fixture:release"];
+      } else {
+        const opened = await invoke(
+          "question",
+          "open",
+          "--id",
+          "q-lifecycle-wake",
+          "--title",
+          "Fixture question",
+        );
+        expect(opened.code, opened.stderr).toBe(0);
+        args = [
+          "question",
+          operation,
+          "--id",
+          "q-lifecycle-wake",
+          operation === "answer" ? "--text" : "--reason",
+          "Fixture decision",
+        ];
+      }
+      expect(codex.adds()).toHaveLength(0);
+      const result = await invoke(...args);
+      expect(result.code, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout)).toMatchObject(
+        operation === "policy-release"
+          ? { wakes: [{ role: target, status: "accepted" }] }
+          : { wake: { status: "accepted" } },
+      );
+      expect(codex.adds()).toMatchObject([
+        { threadId: route.conversation, input: [{ text: wakeText(target) }] },
+      ]);
+    },
+  );
+
+  it("keeps the durable original unread when custody names another recipient", async () => {
+    const { binding, codex, input, open, provider, registry, witness } = await nativeFixture();
+    const role = `${GAME}/tech`;
+    const recipient = {
+      role,
+      conversation: registry.roles[role]!.conversations.codex!,
+      harness: "codex" as const,
+    };
+    const native = {
+      current: () => ({ ...witness, recipient }),
+      connect: async () => codex.client,
+    };
+    const invoke = (...args: string[]) =>
+      runRoleSuccessorV1(provider, input, binding, args, native);
+    const opened = await invoke(
+      "question",
+      "open",
+      "--id",
+      "q-unowned-wake",
+      "--title",
+      "Fixture question",
+    );
+    expect(opened.code, opened.stderr).toBe(0);
+    const result = await invoke(
+      "question",
+      "cancel",
+      "--id",
+      "q-unowned-wake",
+      "--reason",
+      "Fixture decision",
+    );
+    expect(result.code, result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({
+      question: { role: target, state: "cancelled" },
+      wake: { inboxPending: { count: 1 }, status: "guarded" },
+    });
+    expect(codex.calls).toEqual([]);
+    const { store } = open();
+    try {
+      expect(store.index.get("messages", ["prior-msg"])).toMatchObject({
+        state: "sent",
+        to_role: source,
+      });
+      expect(store.events({ kinds: ["wake.claimed"] })).toHaveLength(0);
+    } finally {
+      store.close();
+    }
+  });
+});
 
 describe("selected message custody", () => {
   it("sends one public notice for a stored actor and replays the original after restart", async () => {

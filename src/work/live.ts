@@ -26,7 +26,7 @@ import {
   listDecisions,
   storeHolds,
 } from "../store/decisions/questions.ts";
-import { wakeOwner } from "../store/decisions/questionService.ts";
+import { requireLifecycleCaller, wakeOwner } from "../store/decisions/questionService.ts";
 import { fileWorkerCaller } from "../store/files/workerAccess.ts";
 import { verifiedSpawnCaller } from "../store/files/workerProof.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
@@ -73,11 +73,8 @@ export interface Coordinator {
 
 export interface LiveContext extends StoreContext {
   readonly git: GitRunner;
-  /** A command-owned reader. The dispatcher retains it through fenced output. */
-  readonly generation?: Pick<
-    StoreGeneration,
-    "assertSnapshot" | "identity" | "layout" | "readRegistry" | "store" | "writable"
-  >;
+  /** A command-owned generation. The dispatcher retains it through fenced output. */
+  readonly generation?: StoreGeneration;
   /** The coordinator root, kept separate from the repository worktree. */
   readonly coordinatorRoot: string | undefined;
   /** The open holds covering an item; defaults to the store's hold records. */
@@ -325,6 +322,7 @@ function ownerActor(
               ),
           (nativeId) => verifiedSpawnCaller(registry, context.codexSpawn, nativeId),
         );
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry, context.env, options, workerProof);
   if (actor.role !== at.owner) {
     throw new StoreError("not-owner");
@@ -422,17 +420,19 @@ export async function wakeWorkNotice(
   result: WorkOutput,
 ): Promise<WorkOutput> {
   const { notice } = result;
-  // Selected commands leave the durable original queued until a selected wake port is available.
-  if (notice === undefined || context.coordinatorRoot === undefined || context.generation) {
+  if (notice === undefined || context.coordinatorRoot === undefined) {
     return result;
   }
+  const { generation } = context;
   const service = {
+    ...(generation === undefined ? {} : { generation }),
     clock: context.clock,
     env: context.env,
-    layout: loadLayout(context.coordinatorRoot),
+    layout: generation?.layout ?? loadLayout(context.coordinatorRoot),
     ...(context.wakePorts === undefined ? {} : { ports: context.wakePorts }),
   };
-  await withStoreService(service, (store) => wakeOwner(service, store, notice.recipient));
+  const storedRecipient = generation?.identity.storedRole(notice.recipient) ?? notice.recipient;
+  await withStoreService(service, (store) => wakeOwner(service, store, storedRecipient));
   return result;
 }
 

@@ -11,7 +11,7 @@ import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { type CallerOptions, resolveCaller, resolveOperator } from "../sessions/identity.ts";
-import { type Actor, StoreError, type WorkRef } from "../types.ts";
+import { type Actor, ensure, StoreError, type WorkRef } from "../types.ts";
 import {
   appendDecisionLine,
   decisionLine,
@@ -89,15 +89,37 @@ export interface HoldOutput {
   readonly duplicate: boolean;
 }
 
+/** A supplied native witness cannot be used with a different explicit caller or worker. */
+export function requireLifecycleCaller(
+  context: Pick<StoreServiceContext, "generation">,
+  options: CallerOptions,
+): void {
+  const native = context.generation?.native;
+  if (native) {
+    ensure(
+      (options.nativeId === undefined || options.nativeId === native.caller?.conversation) &&
+        options.worker === undefined,
+      "native-caller",
+    );
+  }
+}
+
 /** One guarded wake for `role`, which wakes only when it is wake-pending with undelivered messages. */
 export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
   role: string,
 ): Promise<OwnerWake> {
-  // The selected registry is available through the admitted generation. The legacy wake
-  // adapter reopens the registry from disk, so leave originals queued for a safe inbox pull.
-  if (context.generation) {
+  const { generation } = context;
+  const native = generation?.native;
+  if (
+    generation &&
+    !(
+      native?.connect &&
+      native.recipient?.harness === "codex" &&
+      native.recipient.role === generation.identity.publicName(role)
+    )
+  ) {
     const count = messageRows(store, role, ["sent"]).length;
     return count === 0
       ? { status: "none" }
@@ -105,6 +127,7 @@ export async function wakeOwner(
   }
   const wake = await wakeRecipient(
     {
+      ...(generation === undefined ? {} : { generation }),
       env: context.env,
       layout: context.layout,
       store,
@@ -132,6 +155,7 @@ export async function storeQuestionOpen(
   },
 ): Promise<QuestionOutput> {
   const roles = registry(context);
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(roles, context.env, options);
   const harness = resolveHarness(roles, actor.role);
   const input =
@@ -270,6 +294,7 @@ function answerProjection(
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: boolean },
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(roles, context.env, options);
   const request = step.request;
   const by = request?.by;
@@ -364,6 +389,7 @@ export async function storeQuestionCancel(
   id: string,
   reason: string,
 ): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = cancelQuestion(store, actor, id, reason);
@@ -382,6 +408,7 @@ export async function storeQuestionCloseLegacy(
   options: CallerOptions,
   request: { readonly id: string; readonly reason: string; readonly approval: string },
 ): Promise<QuestionOutput & { readonly approval: string; readonly wake: OwnerWake }> {
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = closeLegacyQuestion(store, actor, request);
@@ -480,6 +507,7 @@ export async function storeHoldSet(
   options: CallerOptions,
   request: { readonly id: string; readonly scope: string; readonly reason: string },
 ): Promise<HoldOutput> {
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, (store) => {
     const result = setHold(store, actor, request);
@@ -492,6 +520,7 @@ export async function storeHoldRelease(
   options: CallerOptions,
   id: string,
 ): Promise<HoldOutput & { readonly wake: OwnerWake }> {
+  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
@@ -510,6 +539,7 @@ export async function storePolicyHoldSet(
   request: PolicyHoldInput,
 ): Promise<HoldOutput> {
   const roles = registry(context);
+  requireLifecycleCaller(context, options);
   const actor = resolveOperator(roles, context.env, options);
   const target = policyHoldTarget(request.scope);
   const scope =
@@ -552,6 +582,7 @@ export async function storePolicyHoldRelease(
   }
 > {
   const roles = registry(context);
+  requireLifecycleCaller(context, options);
   const actor = resolveOperator(roles, context.env, options);
   return withStore(context, async (store) => {
     const result = releasePolicyHold(
