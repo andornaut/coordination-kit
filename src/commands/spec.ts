@@ -898,11 +898,11 @@ export const SPECS = {
     summary: "print each work item's milestone",
   },
   "work start": {
-    forms: [["ID", "parent?", "native-id?", "worker?"]],
+    forms: [["ID", "parent?", "dispatch?", "native-id?", "worker?"]],
     group: "work",
     options: WORK_START_OPTIONS,
     summary: "start your work item: approved on main and not held; --parent links a parent item",
-    values: { parent: "REPOSITORY:WORK_ID" },
+    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "REPOSITORY:WORK_ID" },
   },
   "work evidence": {
     forms: [["ID", "stage", "sha", "ref?", "native-id?", "worker?"]],

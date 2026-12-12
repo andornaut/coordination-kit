@@ -51,6 +51,7 @@ interface WorkBlock {
 }
 
 export interface WorkRecord extends WorkRef {
+  readonly dispatch?: string;
   /** The owner recorded at start or finish; null for a record made only by import. */
   readonly owner: string | null;
   readonly state: WorkState;
@@ -172,6 +173,7 @@ function workView(
   const parentRepository = nullable(row, "parent_repository");
   const parentId = nullable(row, "parent_id");
   const finishedAt = nullable(row, "finished_at");
+  const dispatch = nullable(row, "dispatch");
   return {
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
@@ -189,6 +191,7 @@ function workView(
     })),
     finishedAt,
     ...(finishedAt === null ? { finishedStatus: null, successors: [] } : finishOutcome(store, ref)),
+    ...(dispatch === null ? {} : { dispatch }),
     id: ref.id,
     owner: nullable(row, "owner"),
     parent:
@@ -240,10 +243,21 @@ function updatedSeq(store: Store, ref: WorkRef): number {
 export function startWork(
   store: Store,
   actor: Actor,
-  input: { readonly ref: WorkRef; readonly owner: string; readonly parent: WorkRef | null },
+  input: {
+    readonly ref: WorkRef;
+    readonly owner: string;
+    readonly parent: WorkRef | null;
+    readonly dispatch?: string;
+  },
 ): WorkWrite {
   const ref = checkRef(input.ref);
   const parent = input.parent === null ? null : checkRef(input.parent);
+  const dispatch = input.dispatch?.trim();
+  ensure(
+    dispatch === undefined ||
+      (dispatch.length > 0 && dispatch.length <= 512 && !/[\r\n]/u.test(dispatch)),
+    "invalid-dispatch",
+  );
   ensure(
     parent === null || parent.repository !== ref.repository || parent.id !== ref.id,
     "invalid-parent",
@@ -258,6 +272,7 @@ export function startWork(
           existing.parent.repository === parent.repository &&
           existing.parent.id === parent.id);
       ensure(same, "parent-conflict");
+      ensure(dispatch === undefined || existing.dispatch === dispatch, "dispatch-conflict");
       return { duplicate: true, record: existing };
     }
     ensure(existing?.finishedAt == null, "work-finished");
@@ -267,6 +282,7 @@ export function startWork(
       kind: "work.started",
       payload: {
         ...ref,
+        ...(dispatch === undefined ? {} : { dispatch }),
         owner: input.owner,
         parent: parent === null ? null : { id: parent.id, repository: parent.repository },
       },

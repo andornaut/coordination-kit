@@ -65,8 +65,21 @@ describe("work finish records", () => {
   it("rebuilds finish statuses and successors from the events", () => {
     const path = scratch();
     const store = Store.open(TEST_CLOCK, path);
-    for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
+    const assigned = {
+      dispatch: ".worktrees/focused-fix",
+      owner: OWNER,
+      parent: null,
+      ref: ref("sk-0001"),
+    };
+    expect(startWork(store, ACTOR, assigned).record.dispatch).toBe(assigned.dispatch);
+    expect(startWork(store, ACTOR, assigned).duplicate).toBe(true);
+    expect(code(() => startWork(store, ACTOR, { ...assigned, dispatch: ".worktrees/other" }))).toBe(
+      "dispatch-conflict",
+    );
+    for (const id of ["sk-0002", "sk-0003"]) {
       startWork(store, ACTOR, { owner: OWNER, parent: null, ref: ref(id) });
+    }
+    for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
       readyWork(store, ACTOR, { ref: ref(id) });
     }
     finishWork(store, ACTOR, { owner: OWNER, ref: ref("sk-0001") });
@@ -95,6 +108,7 @@ describe("work finish records", () => {
     store.close();
     const reopened = Store.open(TEST_CLOCK, path);
     expect(reopened.verify().events).toBe(reopened.events().length);
+    expect(readWorkRecord(reopened, ref("sk-0001"))?.dispatch).toBe(assigned.dispatch);
     expect(readWorkRecord(reopened, ref("sk-0002"))).toEqual(before[1]);
     // Compaction keeps every work event, whatever its payload fields.
     const plan = planFileCompaction(reopened.events(), {

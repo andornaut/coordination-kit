@@ -904,6 +904,21 @@ role on the event and the message. It is not verified: any caller bound to the r
 worker, so it is a label for reading history, not an identity. A Codex child has its own
 `CODEX_THREAD_ID`, which binds no role; see [Codex workers](#codex-workers).
 
+### Dispatch and worker records
+
+Use the existing work ID and owner when dispatching an item. To record a worker's
+session or checkout, add `--dispatch SESSION_OR_CHECKOUT` when starting the work.
+The note supplies routing context in the work record. Repeating the start with a
+different note returns `dispatch-conflict`.
+Use the owner record or explicit operator confirmation to route a request to
+finish or pause. The owner can start the item, record the worker's result and
+check status with the same work ID even when historical spawn details are
+unavailable. Preserve any pending question or hold when arranging a pause.
+
+Exact session binding still applies when operating on a native queue. Verify
+that affected writers have drained before changing the journal or checkout, and
+confirm current authority before transferring ownership.
+
 ### Codex workers
 
 Under file authority, a Codex child of a role's bound Codex conversation can start an approved
@@ -1413,14 +1428,14 @@ else the repository's only role; else, in a game, the role named by the item's `
 caller to be that owner (`not-owner`; `owner-unresolved` when no owner applies). The work file is
 read from the local `refs/heads/main`, never the working tree (`work-file-missing` when absent).
 
-| Verb                                                   | Event            | Rule                                                                                                                                                          |
-| ------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work start ID [--parent REPOSITORY:WORK_ID]`          | `work.started`   | `status: approved` on `main` (`work-not-approved`), no open hold covers the item (`work-held`). A repeat is a duplicate; another parent is `parent-conflict`. |
-| `work evidence ID --stage STAGE --sha SHA [--ref REF]` | `work.evidence`  | `approved` or `done` on `main`. The same stage, commit and reference record once. Allowed after finish, since acceptance stages continue.                     |
-| `work block ID --reason TEXT [--owner ROLE]`           | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                |
-| `work unblock ID`                                      | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                              |
-| `work ready ID`                                        | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                     |
-| `work finish ID`                                       | `work.finished`  | `status: done`, `superseded` or `cancelled` on `main` (`work-not-done`); see [finish](#finish). Once per item; it closes an open block.                       |
+| Verb                                                                           | Event            | Rule                                                                                                                                                          |
+| ------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]` | `work.started`   | `status: approved` on `main` (`work-not-approved`), no open hold covers the item (`work-held`). A repeat is a duplicate; another parent is `parent-conflict`. |
+| `work evidence ID --stage STAGE --sha SHA [--ref REF]`                         | `work.evidence`  | `approved` or `done` on `main`. The same stage, commit and reference record once. Allowed after finish, since acceptance stages continue.                     |
+| `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                |
+| `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                              |
+| `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                     |
+| `work finish ID`                                                               | `work.finished`  | `status: done`, `superseded` or `cancelled` on `main` (`work-not-done`); see [finish](#finish). Once per item; it closes an open block.                       |
 
 Stages are `implemented`, `merged`, `verified`, `published` and `deployed`; a SHA is 7 to 64
 lower-case hex digits (upper case is folded). Reasons and references are one line of at most

@@ -57,6 +57,7 @@ function parentOf(payload: JsonObject): { repository: string | null; id: string 
 const started = (index: ProjectionIndex, event: StoredEvent): void => {
   const parent = parentOf(event.payload);
   touch(index, event, {
+    dispatch: text(event.payload, "dispatch"),
     owner: text(event.payload, "owner"),
     parent_id: parent.id,
     parent_repository: parent.repository,

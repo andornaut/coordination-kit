@@ -45,7 +45,11 @@ import { selectedGeneration } from "./store/selected.ts";
 export const WORK_OPTIONS = {} as const;
 export const WORK_CHECK_OPTIONS = { decisions: { type: "boolean" } } as const;
 
-export const WORK_START_OPTIONS = { ...CALLER, parent: { type: "string" } } as const;
+export const WORK_START_OPTIONS = {
+  ...CALLER,
+  dispatch: { type: "string" },
+  parent: { type: "string" },
+} as const;
 export const WORK_EVIDENCE_OPTIONS = {
   ...CALLER,
   ref: { type: "string" },
@@ -142,11 +146,13 @@ function verb(
 
 export const workStart = verb("work start", WORK_START_OPTIONS, async (context, values, id) => {
   const parent = text(values, "parent");
+  const dispatch = text(values, "dispatch");
   const caller = callerOf(values);
   const live = parent === undefined ? context : await withCodexSpawn(context, caller);
   return startService(live, caller, {
     id,
     worktree: context.worktree,
+    ...(dispatch === undefined ? {} : { dispatch }),
     ...(parent === undefined ? {} : { parent }),
   });
 });

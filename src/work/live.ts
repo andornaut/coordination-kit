@@ -460,7 +460,12 @@ function requireAnsweredDependencies(store: Store, ref: WorkRef): void {
 export function workStart(
   context: LiveContext,
   options: CallerOptions,
-  input: { readonly worktree: string; readonly id: string; readonly parent?: string },
+  input: {
+    readonly worktree: string;
+    readonly id: string;
+    readonly parent?: string;
+    readonly dispatch?: string;
+  },
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options, input.parent === undefined ? "none" : "start");
@@ -480,7 +485,16 @@ export function workStart(
         throw new StoreError("work-held");
       }
       requireAnsweredDependencies(store, at.ref);
-      return output(context, at, startWork(store, actor, { owner: at.owner, parent, ref: at.ref }));
+      return output(
+        context,
+        at,
+        startWork(store, actor, {
+          owner: at.owner,
+          parent,
+          ref: at.ref,
+          ...(input.dispatch === undefined ? {} : { dispatch: input.dispatch }),
+        }),
+      );
     }),
   );
 }
