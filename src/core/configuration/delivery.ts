@@ -10,6 +10,7 @@ import {
   checkObject,
   checkString,
   checkTimezone,
+  isObject,
   Issues,
   type Json,
 } from "../validate.ts";
@@ -225,11 +226,16 @@ function checkReports(issues: Issues, value: unknown): void {
 /** The sections this kit reads. The other sections belong to delivery-kit. */
 export type ReportsConfig = Pick<ProjectConfig, "reports" | "schema">;
 
+const REPORTS_SECTIONS = ["schema", "reports"];
 const SECTIONS = ["schema", "git", "schedule", "gate", "resources", "ci", "deploy", "reports"];
 
-/** Every section present, no other top-level key, and schema 1. */
-function checkShape(issues: Issues, value: unknown): value is Json {
-  if (!checkObject(issues, "", { required: SECTIONS }, value)) {
+/** Validate the selected top-level shape and schema version. */
+function checkShape(
+  issues: Issues,
+  shape: Parameters<typeof checkObject>[2],
+  value: unknown,
+): value is Json {
+  if (!checkObject(issues, "", shape, value)) {
     return false;
   }
   if (value.schema !== 1) {
@@ -247,7 +253,7 @@ export function validateProjectConfig(
   subject = "delivery-kit.json",
 ): ProjectConfig {
   const issues = new Issues();
-  if (checkShape(issues, value)) {
+  if (checkShape(issues, { required: SECTIONS }, value)) {
     checkGit(issues, value.git);
     checkSchedule(issues, value.schedule);
     checkGate(issues, value.gate);
@@ -265,15 +271,16 @@ export function loadProjectConfig(path: string): ProjectConfig {
 }
 
 /**
- * Validate the top-level shape and `reports` only, the sections coordination commands read. The
- * delivery sections pass through unread, so a new delivery-kit setting does not refuse them.
+ * Require schema 1 and validated reports. Other sections are optional and passed through unread.
+ * Secret-like top-level keys are still rejected.
  */
 export function validateReportsConfig(
   value: unknown,
   subject = "delivery-kit.json",
 ): ReportsConfig {
   const issues = new Issues();
-  if (checkShape(issues, value)) {
+  const optional = isObject(value) ? Object.keys(value) : [];
+  if (checkShape(issues, { optional, required: REPORTS_SECTIONS }, value)) {
     checkReports(issues, value.reports);
   }
   issues.throwIfAny(subject);

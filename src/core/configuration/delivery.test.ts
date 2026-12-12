@@ -135,6 +135,13 @@ describe("validateProjectConfig", () => {
 });
 
 describe("validateReportsConfig", () => {
+  it("accepts a schema-1 reports-only file while the full validator requires delivery sections", () => {
+    const { reports, schema } = projectConfig("Archie");
+    const config = { reports, schema };
+    expect(validateReportsConfig(config)).toBe(config);
+    expect(() => validateProjectConfig(config)).toThrow("/deploy: is required");
+  });
+
   it("accepts an absent legacy project and validates it when present", () => {
     const absent = issuesFor(
       (config) => delete section(config, "reports").project,
@@ -151,6 +158,9 @@ describe("validateReportsConfig", () => {
   });
 
   it("passes every delivery section through unread", () => {
+    const full = projectConfig("Archie");
+    expect(validateReportsConfig(full)).toBe(full);
+
     expect(
       issuesFor((config) => {
         for (const key of DELIVERY_SECTIONS) {
@@ -158,6 +168,7 @@ describe("validateReportsConfig", () => {
         }
         section(config, "resources").cpus = "many";
         section(config, "deploy").mode = "rsync";
+        config.futureSection = { enabled: true };
       }, validateReportsConfig),
     ).toEqual([]);
   });
@@ -180,9 +191,11 @@ describe("validateReportsConfig", () => {
         "/reports/recipient",
       ],
       ["a missing reports section", (c: Json) => delete c.reports, "/reports"],
-      ["a missing delivery section", (c: Json) => delete c.deploy, "/deploy"],
-      ["an unknown top-level key", (c: Json) => (c.repo = "../game"), "/repo"],
+      ["a non-object reports section", (c: Json) => (c.reports = null), "/reports"],
+      ["a missing schema", (c: Json) => delete c.schema, "/schema"],
+      ["a string schema", (c: Json) => (c.schema = "1"), "/schema"],
       ["another schema", (c: Json) => (c.schema = 2), "/schema"],
+      ["a secret-like top-level key", (c: Json) => (c.apiToken = "fixture"), "/apiToken"],
     ];
     for (const [label, mutate, pointer] of rows) {
       const issues = issuesFor(mutate, validateReportsConfig);
@@ -195,11 +208,11 @@ describe("validateReportsConfig", () => {
 });
 
 describe("gameRecipients", () => {
-  it("reads reports past an unknown deploy key and refuses malformed reports", () => {
+  it("reads a reports-only file and refuses malformed reports", () => {
     const layout = loadLayout(makeFixture().root);
     const games = ["archies-dog-walks", "chibis-way-home"];
-    const config = projectConfig("Archie");
-    section(config, "deploy").futureSetting = true;
+    const { reports, schema } = projectConfig("Archie");
+    const config = { reports, schema };
     writeFixtureJson(gameLayout(layout, "archies-dog-walks").configFile, config);
     expect(gameRecipients(layout, games)).toEqual(["game-coordinator"]);
     section(config, "reports").workerParents = "game-coordinator";
