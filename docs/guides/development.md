@@ -10,7 +10,7 @@
 | `make build`         | Build, then package inspection                                                                                             |
 
 Every target runs in stock images: the Node version pinned in `.nvmrc` and
-`koalaman/shellcheck:v0.11.0`. A supported Node version on the host creates a temporary working-tree
+`koalaman/shellcheck:v0.12.0`. A supported Node version on the host creates a temporary working-tree
 snapshot from tracked files and untracked files Git does not ignore. It includes staged and
 unstaged edits and omits deleted files. Each container mounts that snapshot read-only and runs
 as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-only root filesystem and

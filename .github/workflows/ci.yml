@@ -74,7 +74,7 @@ jobs:
           # ShellCheck release turns every one of these gates red on a commit
           # that did not touch them. Dependabot does not read an action input,
           # so this moves by hand.
-          version: v0.11.0
+          version: v0.12.0
           # Dependencies and local worktree copies are outside this source tree.
           ignore_paths: node_modules .worktrees
           scandir: "."
@@ -145,7 +145,7 @@ jobs:
       - name: Set up Docker
         uses: docker/setup-docker-action@v5.7.0
         with:
-          version: v29.9.3
+          version: v29.10.2
       - name: Install locked dependencies
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Inspect the package

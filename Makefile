@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := check
 
 NODE_IMAGE := node:$(shell sed 's/^v//' .nvmrc)
-SHELLCHECK_IMAGE := koalaman/shellcheck:v0.11.0
+SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0
 
 # Both images receive the same Git-selected snapshot as their only source mount.
 USER_ID := $(shell id -u)

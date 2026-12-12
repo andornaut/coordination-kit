@@ -46,3 +46,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0130 | Clarify setup and normalize CLI diagnostics                      | [ck-0130.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0130.md) |
 | ck-0137 | Qualify Node 24.24.0 for source checks                           | [ck-0137.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0137.md) |
 | ck-0140 | Patch minimatch to 11.0.12 in source checks                      | [ck-0140.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0140.md) |
+| ck-0145 | Refresh compatible development and CI tooling                    | [ck-0145.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0145.md) |
