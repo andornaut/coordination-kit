@@ -14,11 +14,7 @@ import {
   StoreError,
   UNBOUND_MESSAGE_SENDER,
 } from "../types.ts";
-
-interface FileRecord {
-  readonly path: string;
-  readonly data: Json;
-}
+import type { FileRecord } from "./journal.ts";
 
 interface MessageOwnership {
   readonly sender: string | null;

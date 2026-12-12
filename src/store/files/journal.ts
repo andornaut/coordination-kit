@@ -22,13 +22,14 @@ import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
 import {
   ensure,
   GENESIS,
+  type JournalHead,
   type Json,
   ReasonedStoreError,
   type StoredEvent,
   StoreError,
 } from "../types.ts";
 
-interface FileRecord {
+export interface FileRecord {
   readonly path: string;
   readonly data: Json;
 }
@@ -66,13 +67,8 @@ interface Paths {
   readonly baseline: JournalBaseline;
 }
 
-interface Head {
-  readonly hash: string;
-  readonly seq: number;
-}
-
 export interface JournalBaseline {
-  readonly head: Head;
+  readonly head: JournalHead;
   readonly keys: ReadonlySet<string>;
 }
 
@@ -223,7 +219,7 @@ function isEvent(value: unknown): value is StoredEvent {
   );
 }
 
-function verifyEvents(events: readonly unknown[], initial: Head): StoredEvent[] {
+function verifyEvents(events: readonly unknown[], initial: JournalHead): StoredEvent[] {
   let head = initial;
   const verified: StoredEvent[] = [];
   const seen = new Set<string>();
@@ -281,7 +277,7 @@ function parseBatch(bytes: Buffer, filename?: string): Batch {
   return { events, records, schema: 1 };
 }
 
-function batchHead(paths: Paths, batch?: Batch): Head {
+function batchHead(paths: Paths, batch?: Batch): JournalHead {
   return batch?.events.at(-1) ?? paths.baseline.head;
 }
 
@@ -540,7 +536,7 @@ function locked<T>(paths: Paths, shared: boolean, run: () => T): T {
 }
 
 export interface FileJournalReservationRequest {
-  readonly head: Head;
+  readonly head: JournalHead;
   readonly id: string;
   readonly registryRevision: number;
 }
@@ -750,7 +746,7 @@ export function cancelFileJournalReservation(
 
 interface CheckpointFence {
   readonly digest: string;
-  readonly head: Head;
+  readonly head: JournalHead;
   readonly id: string;
 }
 

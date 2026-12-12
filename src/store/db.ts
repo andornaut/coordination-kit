@@ -21,6 +21,7 @@ import {
   type Actor,
   type EventInput,
   GENESIS,
+  type JournalHead,
   type Json,
   type JsonObject,
   type StoredEvent,
@@ -50,7 +51,7 @@ export interface AppendResult {
 
 export interface VerifyResult {
   readonly events: number;
-  readonly head: { readonly seq: number; readonly hash: string };
+  readonly head: JournalHead;
 }
 
 export interface StoreContext {
@@ -372,7 +373,7 @@ export class Store {
     });
   }
 
-  head(): { readonly seq: number; readonly hash: string } {
+  head(): JournalHead {
     this.#ensureOpen();
     const last = this.#events.at(-1);
     return last === undefined ? { hash: GENESIS, seq: 0 } : { hash: last.hash, seq: last.seq };

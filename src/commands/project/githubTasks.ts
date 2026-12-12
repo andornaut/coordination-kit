@@ -29,10 +29,7 @@ interface Issue {
   readonly state: "open" | "closed";
 }
 
-export interface IssueLink {
-  readonly number: number;
-  readonly url: string;
-}
+export type IssueLink = Pick<Issue, "number" | "url">;
 
 interface Batch {
   readonly project: string;

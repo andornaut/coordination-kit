@@ -8,6 +8,7 @@ import {
 } from "../../legacyArchive.ts";
 import {
   GENESIS,
+  type JournalHead,
   type JsonObject,
   type MessageLink,
   type StoredEvent,
@@ -15,10 +16,7 @@ import {
 } from "../../types.ts";
 import { type CompactionScope, planFileCompaction } from "./plan.ts";
 
-export interface CheckpointHead {
-  readonly seq: number;
-  readonly hash: string;
-}
+export type CheckpointHead = JournalHead;
 
 export interface CheckpointEntry {
   /** The original envelope and key. A reduced entry keeps the original event hash. */

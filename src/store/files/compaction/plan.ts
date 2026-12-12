@@ -4,7 +4,7 @@ import { canonicalJson } from "../../eventCodec.ts";
 import { verifiedSenderEvent } from "../../messages/decisions.ts";
 import { derivedId } from "../../messages/notices.ts";
 import { DELIVERY_KIT_ROLE } from "../../sessions/identity.ts";
-import { GENESIS, type Json, type StoredEvent, StoreError } from "../../types.ts";
+import { GENESIS, type JournalHead, type Json, type StoredEvent, StoreError } from "../../types.ts";
 import {
   type LegacyHandledDuplicate,
   verifiedLegacyHandledDuplicate,
@@ -22,11 +22,6 @@ export function historyMessageLink(kind: unknown, ref: unknown, archival: boolea
   return MESSAGE_LINK_KINDS.has(kind) || (archival && kind === "source" && isCanonicalUuid(ref));
 }
 
-interface Head {
-  readonly seq: number;
-  readonly hash: string;
-}
-
 export interface CompactionScope {
   readonly registeredRoles: ReadonlySet<string>;
   readonly registeredGames: ReadonlySet<string>;
@@ -39,7 +34,7 @@ export interface CompactionScope {
   readonly legacyArchiveMessageIds?: ReadonlySet<string>;
   /** In-process qualification only. Each exact candidate has independently checked evidence. */
   readonly verifiedEvidence?: {
-    readonly head: Head;
+    readonly head: JournalHead;
     readonly registryRevision: number;
     /** Exact owner-approved replacements, with current references and delivery state reconciled. */
     readonly messageIds: ReadonlySet<string>;
@@ -96,7 +91,7 @@ interface Stream {
 interface CompactionPlan {
   readonly schema: 1;
   readonly kind: "file-compaction-plan";
-  readonly head: Head;
+  readonly head: JournalHead;
   readonly registryRevision: number;
   readonly window: number;
   readonly streams: readonly Stream[];
@@ -426,7 +421,7 @@ export function planFileCompaction(
   alreadyReduced: ReadonlySet<number> = new Set(),
   observeMessage?: MessageCompactionObserver,
 ): CompactionPlan {
-  let head: Head = { hash: GENESIS, seq: 0 };
+  let head: JournalHead = { hash: GENESIS, seq: 0 };
   const zeroWindow = scope.messageWindow === 0;
   const messages = new Map<string, Message>();
   const reviewOriginals = new Map<string, StoredEvent | null>();

@@ -11,6 +11,12 @@ export type Json =
   null | boolean | number | string | readonly Json[] | { readonly [key: string]: Json };
 export type JsonObject = { readonly [key: string]: Json };
 
+/** Position and hash of the last event in a verified journal prefix. */
+export interface JournalHead {
+  readonly seq: number;
+  readonly hash: string;
+}
+
 export class StoreError extends Error {
   readonly code: string;
 
