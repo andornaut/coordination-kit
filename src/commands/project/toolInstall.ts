@@ -19,7 +19,7 @@ import { systemGit } from "../../core/git.ts";
 import { isObject } from "../../core/validate.ts";
 import { errorMessage, parseOptions, required, Usage } from "../args.ts";
 import { SKILL_DIRECTORIES } from "../managedSkills.ts";
-import { ensureProjectDirectory, projectRoot } from "./init.ts";
+import { ensureProjectDirectory, isIgnored, projectRoot } from "./init.ts";
 import {
   type ArchiveFile,
   archiveFiles,
@@ -320,9 +320,11 @@ export const toolsInstall: Handler = (io, root, args) => {
       verify(pin, regularBytes(join(archives, pin.archive))),
     );
     const scope = join(repo, SCOPE);
-    git(repo, ["check-ignore", "-q", "--", "node_modules/"]);
     if (git(repo, ["ls-files", "--", "node_modules"]) !== "") {
       throw new Error("node_modules contains tracked files");
+    }
+    if (!isIgnored(git, repo, "node_modules/")) {
+      throw new Error("node_modules is not ignored. Add /node_modules/ to .gitignore and retry");
     }
     for (const { pin } of tools) {
       rejectNpmPin(repo, pin.name);

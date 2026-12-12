@@ -167,6 +167,20 @@ it("refuses a pinned archive with a traversal path before creating an installati
   expect(existsSync(join(app.root, "node_modules"))).toBe(false);
 });
 
+it("explains how to ignore node_modules before installing archives", async () => {
+  const app = fixture();
+  const path = join(app.root, ".gitignore");
+  const original = "/var/\n";
+  writeFileSync(path, original);
+  pins(app.root, { [ck]: pack(app, "coordination-kit", "12.5.0") });
+  expect(await run(app.root, "tools", "install", "--archives", app.archives)).toMatchObject({
+    code: 1,
+    err: expect.stringContaining("Add /node_modules/ to .gitignore and retry"),
+  });
+  expect(existsSync(join(app.root, "node_modules"))).toBe(false);
+  expect(readFileSync(path, "utf8")).toBe(original);
+});
+
 it("leaves npm-owned paths and declarations untouched", async () => {
   const app = fixture();
   pins(app.root, { [ck]: pack(app, "coordination-kit", "12.5.0") });

@@ -122,7 +122,7 @@ export function ensureProjectDirectory(path: string): void {
   }
 }
 
-function isIgnored(git: GitRunner, root: string, path: string): boolean {
+export function isIgnored(git: GitRunner, root: string, path: string): boolean {
   try {
     git(root, ["check-ignore", "-q", "--", path]);
     return true;
