@@ -134,6 +134,7 @@ function qualify(
   }
   return {
     cutover,
+    decision: decisionId,
     deployment,
     directory,
     heldSha256: selected.admissionSha256,
@@ -202,8 +203,8 @@ export async function runRoleSuccessorV1(
         err: (text) => (stderr += text),
         out: (text) => (stdout += text),
       },
-      ["--root", state.cutover.root, ...args],
-      { lease, ...(native ? { native } : {}), request: state.cutover, successor: state.verify },
+      ["--coordinator-root", state.cutover.root, ...args],
+      { lease, ...(native ? { native } : {}), request: state.cutover, successor: state.verify, successorDecision: state.decision },
     );
     return { code, stderr, stdout };
   });

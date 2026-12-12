@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -68,6 +68,7 @@ import {
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, fakeCodex, GAME, storeFixture } from "../store/testStore.ts";
 import { startWork } from "../store/work-records/work.ts";
+import { commit, git, workFile } from "../work/testLive.ts";
 
 const source = "game-coordinator";
 const target = "app-coordinator";
@@ -1241,6 +1242,7 @@ async function selectorFixture(
   mode: "carry" | "none" | "unapproved" = "carry",
   clearQuestion = false,
   dual?: "distinct" | "same",
+  appWorktree?: string,
 ) {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
   const data = unresolvedFixture((draft, store) => {
@@ -1250,6 +1252,9 @@ async function selectorFixture(
     }
     if (mode === "none") {
       draft.transfers = draft.transfers.slice(1);
+    }
+    if (appWorktree !== undefined) {
+      draft.roles[`${GAME}/tech`]!.worktree = appWorktree;
     }
     const actor = { role: source, nativeId: draft.roles[source]!.conversations.codex! };
     startWork(store, actor, {
@@ -2219,9 +2224,19 @@ describe("owner-controlled role cutover v1", () => {
   });
 });
 
-async function successorFixture(clearQuestion = false, dual?: "distinct" | "same") {
+async function successorFixture({
+  appWorktree,
+  clearQuestion = false,
+  decision = "q-replace",
+  dual,
+}: {
+  appWorktree?: string;
+  clearQuestion?: boolean;
+  decision?: string;
+  dual?: "distinct" | "same";
+} = {}) {
   const { active, approval, drained, gate, layout, open, predecessor, registry, request } =
-    await selectorFixture("carry", clearQuestion, dual);
+    await selectorFixture("carry", clearQuestion, dual, appWorktree);
   const selected = await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
   const consumers = {
     appCoordinator: digest("app2"),
@@ -2233,7 +2248,7 @@ async function successorFixture(clearQuestion = false, dual?: "distinct" | "same
   const record = {
     schema: 1,
     action: "open-role-successor",
-    decision: "q-replace",
+    decision,
     consumers,
     epoch,
     previousOpenSha256: predecessor.expected,
@@ -2283,7 +2298,7 @@ async function successorFixture(clearQuestion = false, dual?: "distinct" | "same
 
 describe("successor admission and dispatcher", () => {
   it("rejects an explicit native ID shared by both harnesses", async () => {
-    const { registry, start } = await successorFixture(false, "same");
+    const { registry, start } = await successorFixture({ dual: "same" });
     const { invoke } = start();
     const native = registry.roles[source]!.conversations.codex!;
     expect(await invoke("session", "start", "--native-id", native)).toMatchObject({
@@ -2305,7 +2320,7 @@ describe("successor admission and dispatcher", () => {
   });
 
   it("replays selected harness revisions and requires the newly effective target session", async () => {
-    const { active, layout, registry, request, start } = await successorFixture(false, "distinct");
+    const { active, layout, registry, request, start } = await successorFixture({ dual: "distinct" });
     const { binding, invoke } = start();
     const selector = readFileSync(layout.registryFile);
     const from = ["--native-id", registry.roles[source]!.conversations.codex!];
@@ -2577,6 +2592,238 @@ describe("successor admission and dispatcher", () => {
     });
   });
 
+  it("dispatches selected work, question and hold mutations and replays exact role evidence", async () => {
+    const { active, record, registry, request, start } = await successorFixture({
+      appWorktree: `../${GAME}`,
+      decision: "q-game-coordinator-1",
+    });
+    const { invoke } = start();
+    const role = `${GAME}/tech`;
+    const tech = ["--native-id", registry.roles[role]!.conversations.codex!];
+    const owner = ["--native-id", registry.roles[source]!.conversations.codex!];
+    const app = join(dirname(request.root), GAME);
+    const appRoot = ["--repository-root", app];
+    const appFile = "docs/work/app-0001.md";
+    const workspaceFile = "docs/work/ck-0157.md";
+    const evidence = `artifact:${source}/checked`;
+    git(app, "init", "-q", "-b", "main");
+    const sha = commit(app, "App fixture", {
+      [appFile]: workFile("app-0001", "App work", "approved", { owner: role }),
+    });
+    commit(request.root, "Workspace fixture", {
+      [workspaceFile]: workFile("ck-0157", "Workspace work", "approved", { owner: source }),
+    });
+    async function ok(...args: string[]) {
+      const result = await invoke(...args);
+      expect(result.code, result.stderr).toBe(0);
+      return JSON.parse(result.stdout);
+    }
+
+    expect(await ok("work", "start", "app-0001", ...appRoot, ...tech)).toMatchObject({
+      owner: role,
+      record: { owner: role, state: "started" },
+      repository: GAME,
+    });
+    const workEvidence = [
+      "work",
+      "evidence",
+      "app-0001",
+      ...appRoot,
+      ...tech,
+      "--stage",
+      "implemented",
+      "--sha",
+      sha,
+      "--ref",
+      evidence,
+    ];
+    await ok(...workEvidence);
+    expect(await ok(...workEvidence)).toMatchObject({ duplicate: true });
+    expect(
+      await ok(
+        "work",
+        "block",
+        "app-0001",
+        ...appRoot,
+        ...tech,
+        "--owner",
+        target,
+        "--reason",
+        evidence,
+      ),
+    ).toMatchObject({
+      notice: { recipient: target },
+      record: { block: { owner: target, reason: evidence } },
+    });
+    expect((await invoke("work", "unblock", "app-0001", ...appRoot, ...owner)).stderr).toContain(
+      "not-owner",
+    );
+    expect(await ok("work", "show", "app-0001", ...appRoot)).toMatchObject({
+      record: { block: { owner: target }, evidence: [{ ref: evidence, sha }] },
+    });
+    expect(await ok("status", "--scope", `role:${role}`)).toMatchObject({
+      items: [{ id: "app-0001", owner: target, repository: GAME }],
+    });
+    expect(await ok("status", "--scope", `role:${target}`)).toMatchObject({
+      activeHolds: [{ id: "independent", role: target }],
+      items: [{ id: "ck-0157" }],
+      repositories: [{ roles: expect.arrayContaining([target]) }],
+    });
+    expect(await ok("work", "show", "ck-0157")).toMatchObject({ owner: target });
+    expect((await invoke("status", "--scope", `role:${source}`)).code).toBe(1);
+    await ok("work", "unblock", "app-0001", ...appRoot, ...tech);
+    expect(await ok("work", "ready", "app-0001", ...appRoot, ...tech)).toMatchObject({
+      record: { state: "ready" },
+    });
+    commit(app, "Finish app fixture", {
+      [appFile]: workFile("app-0001", "App work", "done", { owner: role }),
+    });
+    expect(await ok("work", "finish", "app-0001", ...appRoot, ...tech)).toMatchObject({
+      record: { finishedStatus: "done", state: "finished" },
+    });
+    const blocked = await invoke(
+      "question",
+      "open",
+      "--id",
+      record.decision,
+      "--title",
+      evidence,
+      ...owner,
+    );
+    expect(blocked).toMatchObject({
+      code: 1,
+      stderr: "coordination-kit: question-id-reserved\n",
+      stdout: "",
+    });
+    expect(await ok("question", "open", "--title", evidence, ...owner)).toMatchObject({
+      question: { id: "q-game-coordinator-2", role: target },
+    });
+    expect(
+      await ok(
+        "question",
+        "cancel",
+        "--id",
+        "q-game-coordinator-2",
+        "--reason",
+        evidence,
+        ...owner,
+      ),
+    ).toMatchObject({
+      question: { role: target, state: "cancelled" },
+    });
+    expect(
+      await ok(
+        "question",
+        "open",
+        "--id",
+        "q-lifecycle",
+        "--title",
+        evidence,
+        "--work",
+        "ck-0157",
+        ...owner,
+      ),
+    ).toMatchObject({
+      question: { role: target, title: evidence },
+    });
+    const answer = ["question", "answer", "--id", "q-lifecycle", "--text", evidence, ...owner];
+    expect(await ok(...answer)).toMatchObject({
+      decision: { id: "ck-0157/D1", role: target, text: evidence },
+      wake: { status: "guarded" },
+      workFile: { status: "applied", written: true },
+    });
+    expect(await ok(...answer)).toMatchObject({ duplicate: true, workFile: { written: false } });
+    expect(await ok("question", "project", "--id", "q-lifecycle", ...owner)).toMatchObject({
+      workFile: { status: "applied", written: false },
+    });
+    expect(readFileSync(join(request.root, workspaceFile), "utf8")).toContain(
+      `; answers q-lifecycle): ${evidence}`,
+    );
+    expect(git(request.root, "diff", "--cached", "--name-only")).toBe("");
+    expect(
+      await ok(
+        "hold",
+        "set",
+        "--id",
+        "own-lifecycle",
+        "--scope",
+        "role",
+        "--reason",
+        evidence,
+        ...owner,
+      ),
+    ).toMatchObject({
+      hold: { role: target, reason: evidence },
+    });
+    expect(await ok("hold", "release", "--id", "own-lifecycle", ...owner)).toMatchObject({
+      hold: { role: target, state: "released" },
+    });
+    expect(
+      await ok(
+        "hold",
+        "policy-set",
+        "--id",
+        "policy-lifecycle",
+        "--scope",
+        `role:${target}`,
+        "--reason",
+        evidence,
+        "--approval",
+        evidence,
+        ...owner,
+      ),
+    ).toMatchObject({
+      hold: { policy: { approval: evidence, issuer: target }, scope: `role:${target}` },
+    });
+    expect(
+      await ok(
+        "hold",
+        "policy-release",
+        "--id",
+        "policy-lifecycle",
+        "--approval",
+        evidence,
+        ...owner,
+      ),
+    ).toMatchObject({
+      hold: { policy: { releaseApproval: evidence }, state: "released" },
+    });
+    const history = await ok("work", "history", "app-0001", ...appRoot);
+    expect(history.events).toContainEqual(
+      expect.objectContaining({
+        kind: "work.blocked",
+        payload: expect.objectContaining({ blockOwner: target, reason: evidence }),
+      }),
+    );
+
+    const replay = openRoleContinuation(
+      TEST_CONTEXT,
+      { current: () => active },
+      request,
+      "inspect",
+    );
+    try {
+      expect(replay.store.verify().head).toEqual(replay.store.head());
+      expect(replay.store.index.get("questions", ["q-lifecycle"])).toMatchObject({
+        role: source,
+        state: "answered",
+      });
+      expect(replay.store.index.get("policy_holds", ["policy-lifecycle"])).toMatchObject({
+        issuer: source,
+        release_approval: evidence,
+        scope: `role:${source}`,
+      });
+      expect(replay.store.events({ kinds: ["work.blocked"] })).toContainEqual(
+        expect.objectContaining({
+          payload: expect.objectContaining({ blockOwner: source, reason: evidence }),
+        }),
+      );
+      expect(replay.store.events({ kinds: ["work.evidence"] })).toHaveLength(1);
+    } finally {
+      replay.store.close();
+    }
+  });
+
   it("blocks old pins, retired names, unsupported native actions and lost owner qualification", async () => {
     const { input, provider, start } = await successorFixture();
     const { binding, invoke } = start();
@@ -2615,7 +2862,7 @@ describe("successor admission and dispatcher", () => {
 });
 
 async function nativeFixture(clear = true) {
-  const data = await successorFixture(clear);
+  const data = await successorFixture({ clearQuestion: clear });
   const { binding } = data.start();
   const route = {
     role: target,
