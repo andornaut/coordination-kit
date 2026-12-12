@@ -112,8 +112,12 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
   }
   // A journal may hold generated coordinator attention closed without delivery.
   const retiredAttention =
-    event.actor.role === "game-coordinator" &&
+    event.actor.role === row.to_role &&
+    event.actor.role === row.from_role &&
     event.actor.nativeId === null &&
+    event.actor.worker === undefined &&
+    event.key === `msg.closed:${id}` &&
+    p.state === "handled" &&
     Array.isArray(p.evidence) &&
     p.evidence[0] === "attention-source-cleared";
   updateMessage(index, event, id, row, {

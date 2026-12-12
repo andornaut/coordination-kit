@@ -1,10 +1,8 @@
 import type { Layout } from "../../core/configuration/layout.ts";
-import { isPermitted } from "../../registry/permissions.ts";
 import type { Registry } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
-import { requirePermission } from "../sessions/permissions.ts";
 import { type Actor, ROLE, StoreError, type WorkRef } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
 
@@ -44,7 +42,7 @@ export type PolicyHoldTarget =
 export interface PolicyHoldView extends HoldView {
   readonly source: "user-policy";
   readonly policy: {
-    readonly issuer: string;
+    readonly issuer: string | null;
     readonly target: PolicyHoldTarget;
     readonly approval: string;
     readonly releaseApproval: string | null;
@@ -61,40 +59,6 @@ export interface PolicyHoldInput {
 export interface PolicyHoldAuthority {
   readonly layout: Layout;
   readonly registry: Registry;
-}
-
-export function requirePolicyIssuer(authority: PolicyHoldAuthority, actor: Actor): void {
-  const { layout, registry } = authority;
-  if (
-    !Object.keys(layout.config.apps).some((app) =>
-      isPermitted(layout, registry, actor, "policy:manage", app),
-    )
-  ) {
-    requirePermission(layout, registry, actor, "policy:manage");
-  }
-}
-
-function requireTargetPermission(
-  authority: PolicyHoldAuthority,
-  actor: Actor,
-  target: PolicyHoldTarget,
-): void {
-  const { layout, registry } = authority;
-  const app =
-    target.kind === "app"
-      ? target.app
-      : target.kind === "game"
-        ? target.game
-        : target.kind === "work"
-          ? target.repository
-          : undefined;
-  requirePermission(
-    layout,
-    registry,
-    actor,
-    "policy:manage",
-    app !== undefined && Object.hasOwn(layout.config.apps, app) ? app : undefined,
-  );
 }
 
 function requireId(id: string): void {
@@ -162,7 +126,7 @@ function policyView(row: Row): PolicyHoldView {
     id: row.id as string,
     policy: {
       approval: row.approval as string,
-      issuer: row.issuer as string,
+      issuer: (row.issuer as string | null) ?? null,
       releaseApproval: (row.release_approval as string | null) ?? null,
       target,
     },
@@ -192,7 +156,6 @@ export function setPolicyHold(
 ): { readonly duplicate: boolean; readonly hold: PolicyHoldView } {
   const { id, scope } = input;
   const target = policyHoldTarget(scope);
-  requireTargetPermission(authority, actor, target);
   if (target.kind === "app" && !Object.hasOwn(authority.layout.config.apps, target.app)) {
     throw new StoreError("policy-app-unregistered");
   }
@@ -227,11 +190,10 @@ export function setPolicyHold(
 
 export function releasePolicyHold(
   store: Store,
-  authority: PolicyHoldAuthority,
+  _authority: PolicyHoldAuthority,
   actor: Actor,
   input: { readonly id: string; readonly approval: string },
 ): { readonly duplicate: boolean; readonly hold: PolicyHoldView } {
-  requirePolicyIssuer(authority, actor);
   const { id } = input;
   requireId(id);
   const approval = policyText(input.approval, "invalid-approval");
@@ -240,7 +202,6 @@ export function releasePolicyHold(
     if (existing === undefined) {
       throw new StoreError("missing");
     }
-    requireTargetPermission(authority, actor, storedPolicyHoldTarget(existing.scope as string));
     if (existing.state === "released") {
       if (existing.release_approval !== approval) {
         throw new StoreError("id-conflict");

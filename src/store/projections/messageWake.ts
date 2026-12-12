@@ -33,16 +33,15 @@ function safeId(value: unknown): value is string {
 export function safeWakeBlocker(
   input: unknown,
   owner: string,
-  policyIssuer?: string,
+  policyIssuer?: string | null,
 ): WakeBlocker | null {
   const value = record(input);
   const blockerOwner = value?.kind === "policy-hold" ? policyIssuer : owner;
   if (
     value === null ||
     value.owner !== blockerOwner ||
-    typeof blockerOwner !== "string" ||
-    !ROLE.test(blockerOwner) ||
-    secretShape(blockerOwner) !== null ||
+    blockerOwner === undefined ||
+    (blockerOwner !== null && (!ROLE.test(blockerOwner) || secretShape(blockerOwner) !== null)) ||
     !ROLE.test(owner) ||
     typeof value.kind !== "string" ||
     !BLOCKER_KINDS.includes(value.kind) ||
@@ -78,7 +77,11 @@ export function storedWakeBlocker(
     value?.kind === "policy-hold" && safeId(value.id)
       ? index.get("policy_holds", [value.id])?.issuer
       : undefined;
-  return safeWakeBlocker(input, owner, typeof issuer === "string" ? issuer : undefined);
+  return safeWakeBlocker(
+    input,
+    owner,
+    issuer === null || typeof issuer === "string" ? issuer : undefined,
+  );
 }
 
 function exactMessages(index: ProjectionIndex, event: StoredEvent): void {

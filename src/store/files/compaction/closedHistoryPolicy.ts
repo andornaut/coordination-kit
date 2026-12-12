@@ -1,7 +1,7 @@
 // A standing closed-history policy: the user's approval for recurring closed-history compaction.
 // The projection and every run fold the same events with the same rules.
 import { REF } from "../../eventCodec.ts";
-import { recordedPolicyIssuer } from "../../projections/policyHolds.ts";
+import { hasRecordedPolicyIssuer } from "../../projections/policyHolds.ts";
 import { ensure, type JsonObject, ROLE, type StoredEvent, StoreError } from "../../types.ts";
 import type { ClosedHistoryCohortRule } from "./closedHistory.ts";
 import { HISTORY_WINDOW } from "./plan.ts";
@@ -31,7 +31,7 @@ export interface ClosedHistoryPolicyTerms {
 /** Flat projection row. `seq` and `hash` name the latest `compaction.policy-set` event. */
 export interface ClosedHistoryPolicy extends ClosedHistoryPolicyTerms {
   readonly id: string;
-  readonly issuer: string;
+  readonly issuer: string | null;
   readonly revision: number;
   readonly seq: number;
   readonly hash: string;
@@ -103,8 +103,7 @@ export function nextClosedHistoryPolicy(
   previous: ClosedHistoryPolicy | undefined,
   event: StoredEvent,
 ): ClosedHistoryPolicy {
-  const issuer = recordedPolicyIssuer(event);
-  ensure(issuer !== null, "policy-issuer-unverified");
+  ensure(hasRecordedPolicyIssuer(event), "policy-issuer-unverified");
   const payload: JsonObject = event.payload;
   const id = payload.id;
   ensure(typeof id === "string" && POLICY_ID.test(id), "compaction-policy-id-invalid");
@@ -125,7 +124,7 @@ export function nextClosedHistoryPolicy(
       ...checkPolicyTerms({ ...payload, window: zeroFloor === true ? 0 : window }),
       hash: event.hash,
       id,
-      issuer,
+      issuer: event.actor.role,
       revision,
       revokeApproval: null,
       revokedAt: null,

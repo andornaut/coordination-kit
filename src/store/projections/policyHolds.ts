@@ -1,23 +1,17 @@
-// Replay user-approved policy holds with their original issuer. Live grants can change over time.
+// Replay user-approved policy holds with their original issuer.
 import { payloadText as text } from "../eventCodec.ts";
-import { ensure, type Projection, ROLE, type StoredEvent } from "../types.ts";
+import { isRecordedOperator } from "../sessions/identity.ts";
+import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
-export function recordedPolicyIssuer(event: StoredEvent): string | null {
-  const issuer = event.payload.issuer;
-  return typeof issuer === "string" &&
-    ROLE.test(issuer) &&
-    event.actor.role === issuer &&
-    event.actor.nativeId !== null &&
-    event.actor.worker === undefined
-    ? issuer
-    : null;
+export function hasRecordedPolicyIssuer(event: StoredEvent): boolean {
+  return event.payload.issuer === event.actor.role && isRecordedOperator(event.actor);
 }
 
 export const POLICY_HOLDS_PROJECTION: Projection = {
   apply: {
     "hold.policy-released": (index, event) => {
       const id = text(event.payload, "id");
-      ensure(recordedPolicyIssuer(event) !== null, "policy-issuer-unverified");
+      ensure(hasRecordedPolicyIssuer(event), "policy-issuer-unverified");
       const previous = index.get("policy_holds", [id]);
       if (previous !== undefined) {
         index.put("policy_holds", [id], {
@@ -31,13 +25,12 @@ export const POLICY_HOLDS_PROJECTION: Projection = {
     "hold.policy-set": (index, event) => {
       const p = event.payload;
       const id = text(p, "id");
-      const issuer = recordedPolicyIssuer(event);
-      ensure(issuer !== null, "policy-issuer-unverified");
+      ensure(hasRecordedPolicyIssuer(event), "policy-issuer-unverified");
       ensure(index.get("policy_holds", [id]) === undefined, "duplicate-policy-hold");
       index.put("policy_holds", [id], {
         approval: text(p, "approval"),
         id,
-        issuer,
+        issuer: event.actor.role,
         reason: text(p, "reason"),
         release_approval: null,
         released_at: null,

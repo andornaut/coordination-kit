@@ -638,17 +638,15 @@ export function messageStatus(store: Reader, id: string, includeBody = false): M
   return rowView(store, row, includeBody);
 }
 
-/** Read one exact original only when the caller's role may see its body. */
+/** Read one exact original without recording delivery. */
 export function messageWithBody(
   store: Reader,
-  viewer: string,
   id: string,
-  readAll = false,
+  viewer: string | null = null,
 ): MessageView {
   ensure(MESSAGE_ID.test(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
-  ensure(bodyVisibleTo(viewer, row.from_role, row.to_role, readAll), "message-not-visible");
   return rowView(store, row, true, viewer === row.to_role);
 }
 
@@ -679,27 +677,13 @@ export interface HistoryEntry {
   readonly detail: JsonObject;
 }
 
-function bodyVisibleTo(
-  viewer: string | null,
-  from: unknown,
-  to: unknown,
-  readAll: boolean,
-): boolean {
-  return viewer !== null && (readAll || viewer === from || viewer === to);
-}
-
-/**
- * Senders and recipients appear by role. A body appears only to a `viewer` that is the message's
- * sender, its recipient or has workspace permission to read all bodies.
- */
 function historyDetail(
   event: Pick<StoredEvent, "kind" | "payload">,
-  viewer: string | null,
-  readAll: boolean,
+  includeBody: boolean,
 ): JsonObject {
   const { payload } = event;
   if (event.kind === "msg.sent" || event.kind === "msg.imported") {
-    if (bodyVisibleTo(viewer, payload.from, payload.to, readAll)) {
+    if (includeBody) {
       return payload.body === undefined ? { ...payload, bodyExpired: true } : payload;
     }
     const rest: Record<string, Json> = { ...payload };
@@ -720,8 +704,7 @@ function historyDetail(
 
 /**
  * Message events in seq order, optionally touching one role (as sender, recipient, reader or
- * actor) and at or after `since`, at most `limit` of them. `viewer` is the fenced caller's role
- * when bodies were asked for; it sees only the bodies `historyDetail` allows.
+ * actor) and at or after `since`, at most `limit` of them.
  */
 export function messageHistory(
   store: Store,
@@ -729,8 +712,7 @@ export function messageHistory(
     readonly role?: string;
     readonly since?: string;
     readonly limit?: number;
-    readonly viewer?: string;
-    readonly readAll?: boolean;
+    readonly includeBody?: boolean;
   } = {},
 ): HistoryEntry[] {
   return historyQuery(
@@ -739,8 +721,7 @@ export function messageHistory(
     options.role ?? null,
     options.since ?? null,
     options.limit ?? 1000,
-    options.viewer ?? null,
-    options.readAll ?? false,
+    options.includeBody ?? false,
   );
 }
 
@@ -750,8 +731,7 @@ function historyQuery(
   role: string | null,
   since: string | null,
   limit: number,
-  viewer: string | null,
-  readAll: boolean,
+  includeBody: boolean,
 ): HistoryEntry[] {
   return store
     .events({ kinds })
@@ -770,7 +750,7 @@ function historyQuery(
     .map((event) => ({
       actor: { role: event.actor.role, worker: event.actor.worker ?? null },
       at: event.at,
-      detail: historyDetail(event, viewer, readAll),
+      detail: historyDetail(event, includeBody),
       kind: event.kind,
       seq: event.seq,
     }));

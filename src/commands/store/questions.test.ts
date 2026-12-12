@@ -652,7 +652,7 @@ describe("question commands", () => {
 });
 
 describe("hold commands", () => {
-  it("applies an app policy grant only to its app and wakes only exact configured members on release", async () => {
+  it("applies a policy to one app and wakes only its exact configured members on release", async () => {
     const operatorRole = "workspace-operator";
     const memberRole = "release-engineer";
     const decoyRole = "alpha/decoy";
@@ -665,7 +665,6 @@ describe("hold commands", () => {
           beta: { name: "Beta", path: "../chibis-way-home", roles: [decoyRole] },
         },
         kits: {},
-        permissions: { [operatorRole]: { apps: { alpha: ["policy:manage"] }, workspace: [] } },
         schema: 1,
         sharedRoles: [operatorRole],
         timezone: "UTC",
@@ -705,8 +704,6 @@ describe("hold commands", () => {
         "--approval",
         "request-1",
       );
-    expect((await set("app:beta")).err).toContain("permission-denied");
-    expect((await set(`role:${memberRole}`)).err).toContain("permission-denied");
     const held = await set("app:alpha");
     expect(held.code, held.err).toBe(EXIT_OK);
     expect(held.json).toMatchObject({
@@ -731,11 +728,7 @@ describe("hold commands", () => {
       store.close();
     }
     expect((await member("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
-    expect(
-      (await member("hold", "policy-release", "--id", "policy-alpha", "--approval", "request-2"))
-        .err,
-    ).toContain("permission-denied");
-    const released = await operator(
+    const released = await member(
       "hold",
       "policy-release",
       "--id",
@@ -773,7 +766,7 @@ describe("hold commands", () => {
     });
   });
 
-  it("records explicit coordinator policy holds and releases only the exact policy ID", async () => {
+  it("records explicit operator policy holds and releases only the exact policy ID", async () => {
     const { coordinator, reader, tech } = setup();
     const args = [
       "hold",
@@ -788,17 +781,15 @@ describe("hold commands", () => {
       "request-1",
     ];
     const release = ["hold", "policy-release", "--id", "policy-current", "--approval", "request-2"];
-    expect((await tech(...args)).err).toContain("not-coordinator");
-    expect((await coordinator(...args, "--worker", "unverified")).err).toContain("not-coordinator");
     expect(
       (await coordinator(...args.slice(0, 5), "role:unknown", ...args.slice(6))).err,
     ).toContain("policy-role-unregistered");
-    expect((await coordinator(...args)).json).toMatchObject({
+    expect((await reader(...args)).json).toMatchObject({
       duplicate: false,
       hold: {
         policy: {
           approval: "request-1",
-          issuer: "game-coordinator",
+          issuer: null,
           target: {
             kind: "role",
             role: TECH_ROLE,
@@ -813,15 +804,18 @@ describe("hold commands", () => {
       (await reader("hold", "list", "--role", TECH_ROLE, "--state", "active")).json,
     ).toMatchObject({ holds: [{ id: "policy-current" }] });
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
-    expect(
-      (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Independent work.")).json,
-    ).toMatchObject({ wake: { status: "guarded" } });
+    const sent = await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Independent work.");
+    expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
+    const id = (sent.json?.message as { id: string }).id;
+    expect((await reader("store", "rebuild")).code).toBe(EXIT_OK);
+    expect((await reader("msg", "status", id)).json).toMatchObject({
+      wake: { blocker: { id: "policy-current", kind: "policy-hold", owner: null } },
+    });
     expect((await tech("hold", "release", "--id", "policy-current")).err).toContain("missing");
-    expect((await tech(...release)).err).toContain("not-coordinator");
 
     await tech("hold", "set", "--id", "independent", "--scope", "role", "--reason", "Other hold.");
     await tech("question", "open", "--id", "q-independent", "--title", "Keep waiting?");
-    expect((await coordinator(...release)).json).toMatchObject({
+    expect((await reader(...release)).json).toMatchObject({
       duplicate: false,
       hold: { policy: { releaseApproval: "request-2" }, state: "released" },
       wakes: [{ role: TECH_ROLE, status: "guarded" }],
@@ -884,7 +878,7 @@ describe("hold commands", () => {
 });
 
 describe("msg history bodies", () => {
-  it("shows bodies only to the sender, the recipient and game-coordinator", async () => {
+  it("shows all selected bodies to bound and unbound callers", async () => {
     const { art, coordinator, reader, tech } = setup();
     const sent = await tech("msg", "send", "--to", "game-coordinator", "--body", "Private body.");
     expect(sent.code, sent.err).toBe(EXIT_OK);
@@ -899,12 +893,10 @@ describe("msg history bodies", () => {
     };
     expect(await bodies(reader)).toEqual([null, null]);
     expect(await bodies(tech)).toEqual([null, null]);
-    expect(await bodies(tech, "--include-body")).toEqual(["Private body.", null]);
-    expect(await bodies(art, "--include-body")).toEqual([null, "Art body."]);
+    expect(await bodies(tech, "--include-body")).toEqual(["Private body.", "Art body."]);
+    expect(await bodies(art, "--include-body")).toEqual(["Private body.", "Art body."]);
     expect(await bodies(coordinator, "--include-body")).toEqual(["Private body.", "Art body."]);
-    expect((await reader("msg", "history", "--include-body")).err).toBe(
-      "coordination-kit: caller-unidentified\n",
-    );
+    expect(await bodies(reader, "--include-body")).toEqual(["Private body.", "Art body."]);
     expect((await reader("msg", "history", "--native-id", TECH)).code).toBe(2);
   });
 });

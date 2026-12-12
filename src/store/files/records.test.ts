@@ -40,7 +40,7 @@ function recordMap(events: readonly StoredEvent[], context = CONTEXT) {
 }
 
 describe("filesystem role records", () => {
-  it("preserves authorization provenance after a privileged role leaves the registry", () => {
+  it("preserves operator attribution after a role leaves the registry", () => {
     const retired = "former-maintainer";
     const records = recordMap([
       event(1, "hold.policy-set", retired, {
@@ -58,6 +58,18 @@ describe("filesystem role records", () => {
       event(3, "store.retired", retired, {}),
       event(4, "hold.policy-set", TECH, { id: "policy-invalid", issuer: retired }),
       event(5, "store.retired", retired, {}, { nativeId: null }),
+      event(6, "store.retired", null, {}),
+      event(7, "hold.policy-set", null, {
+        approval: "decision:fixture",
+        id: "policy-shell",
+        issuer: null,
+      }),
+      event(8, "compaction.policy-set", null, {
+        approval: "decision:fixture",
+        id: "standing",
+        issuer: null,
+      }),
+      event(9, "handoff.opened", null, { id: "handoff-shell" }),
     ]);
     expect(Object.keys(records)).toEqual([
       "coordinator/holds/policy-task/1.json",
@@ -65,6 +77,10 @@ describe("filesystem role records", () => {
       "coordinator/cutover/3.json",
       "legacy/quarantine/4.json",
       "legacy/quarantine/5.json",
+      "coordinator/cutover/6.json",
+      "coordinator/holds/policy-shell/7.json",
+      "coordinator/compaction-policies/standing/8.json",
+      "coordinator/handoffs/handoff-shell/9.json",
     ]);
     expect(records["coordinator/holds/policy-task/1.json"]).toMatchObject({
       actor: { role: retired },
@@ -185,7 +201,7 @@ describe("filesystem role records", () => {
       event(15, "handoff.opened", COORDINATOR, { id: handoff }),
       event(16, "handoff.ready", TECH, { id: handoff, role: TECH }),
       event(17, "hold.set", TECH, { id: hold, role: TECH }),
-      event(18, "hold.released", COORDINATOR, { handoff, id: hold }),
+      event(18, "hold.released", null, { handoff, id: hold }),
       event(19, "store.retired", COORDINATOR, {}),
       event(20, "review.brief", "delivery-kit", {}),
       event(21, "bus.event", "delivery-kit", {}),

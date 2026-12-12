@@ -329,8 +329,8 @@ describe("store message commands", () => {
       json: { duplicate: true },
     });
     expect(await stranger("msg", "status", ID, "--include-body")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: caller-unbound\n",
+      code: EXIT_OK,
+      json: { message: { body: "Original.", decision: { status: "pending" } } },
     });
     expect(await stranger("msg", "done", ID)).toMatchObject({ code: EXIT_INVALID });
     const opened = Store.forLayout(TEST_CONTEXT, layout);
@@ -482,7 +482,7 @@ describe("store message commands", () => {
     });
   });
 
-  it("reads an exact body only as its sender, recipient or coordinator without recording delivery", async () => {
+  it("reads exact bodies with or without an identity without recording delivery", async () => {
     const { base, root } = storeFixture();
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
     const art = cli(root, base, { CODEX_THREAD_ID: ART });
@@ -493,23 +493,13 @@ describe("store message commands", () => {
     expect((await tech("msg", "send", "--to", ART_ROLE, "--body", original, "--id", ID)).code).toBe(
       EXIT_OK,
     );
-    for (const run of [tech, art, coordinator]) {
+    for (const run of [tech, art, coordinator, gameplay, reader]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run("msg", "status", ID, "--include-body")).toMatchObject({
         code: EXIT_OK,
         json: { message: { body: original, deliveredAt: null, id: ID, state: "sent" }, schema: 1 },
       });
     }
-    expect(await gameplay("msg", "status", ID, "--include-body")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: message-not-visible\n",
-      json: null,
-    });
-    expect(await reader("msg", "status", ID, "--include-body")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: caller-unidentified\n",
-      json: null,
-    });
     expect(await reader("msg", "status", ID, "--include-body", "--native-id", TECH)).toMatchObject({
       code: EXIT_OK,
       json: { message: { body: original } },
@@ -521,8 +511,20 @@ describe("store message commands", () => {
     });
     expect((await reader("msg", "status", ID)).json?.message).not.toHaveProperty("body");
     expect((await reader("msg", "history")).json?.events).toEqual([
-      expect.objectContaining({ kind: "msg.sent" }),
+      expect.objectContaining({
+        detail: expect.not.objectContaining({ body: original }),
+        kind: "msg.sent",
+      }),
     ]);
+    expect((await reader("msg", "history", "--include-body")).json?.events).toEqual([
+      expect.objectContaining({
+        detail: expect.objectContaining({ body: original }),
+        kind: "msg.sent",
+      }),
+    ]);
+    expect(
+      (await reader("store", "export", "--since", "2026-01-01T00:00:00Z")).json?.messages,
+    ).toEqual([expect.objectContaining({ body: original, id: ID })]);
   });
 
   it("defaults to the next scheduled review and accepts one explicit timed or dependency boundary", async () => {

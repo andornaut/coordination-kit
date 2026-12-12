@@ -3,9 +3,10 @@
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
-import { recordedPolicyIssuer } from "../projections/policyHolds.ts";
+import { hasRecordedPolicyIssuer } from "../projections/policyHolds.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
+import { isRecordedOperator } from "../sessions/identity.ts";
 import {
   type Json,
   type JsonObject,
@@ -423,9 +424,7 @@ function eventRecords(
       : [roleRecord(context, event, owner, `artifacts/${sequence}`)];
   }
   if (kind === "store.retired") {
-    // The journal records the bound actor at the authorized write, even if its role is retired.
-    const { nativeId, role, worker } = event.actor;
-    return role !== null && ROLE.test(role) && nativeId !== null && worker === undefined
+    return isRecordedOperator(event.actor)
       ? [coordinatorRecord(event, "cutover")]
       : [quarantine(event, "maintenance-actor-unverified")];
   }
@@ -460,7 +459,7 @@ function eventRecords(
       const pathHandoff = recordId(handoff);
       if (
         kind === "hold.released" &&
-        event.actor.role === COORDINATOR &&
+        isRecordedOperator(event.actor) &&
         owner !== null &&
         handoff !== null &&
         pathHandoff !== null &&
@@ -474,12 +473,12 @@ function eventRecords(
     }
     case "hold.policy-set":
     case "hold.policy-released":
-      return recordedPolicyIssuer(event) !== null
+      return hasRecordedPolicyIssuer(event)
         ? [coordinatorRecord(event, `holds/${pathId}`)]
         : [quarantine(event, "policy-issuer-unverified")];
     case "compaction.policy-set":
     case "compaction.policy-revoked":
-      return recordedPolicyIssuer(event) !== null
+      return hasRecordedPolicyIssuer(event)
         ? [coordinatorRecord(event, `compaction-policies/${pathId}`)]
         : [quarantine(event, "policy-issuer-unverified")];
     case "reminder.claimed":
@@ -489,9 +488,9 @@ function eventRecords(
         : [quarantine(event, "coordinator-actor-unverified")];
     case "handoff.opened":
     case "handoff.state":
-      return event.actor.role === COORDINATOR
+      return isRecordedOperator(event.actor)
         ? [coordinatorRecord(event, `handoffs/${pathId}`)]
-        : [quarantine(event, "coordinator-actor-unverified")];
+        : [quarantine(event, "handoff-operator-unverified")];
     case "handoff.ready":
     case "handoff.active":
       return actorOwner(context, event, text(payload, "role")) !== null

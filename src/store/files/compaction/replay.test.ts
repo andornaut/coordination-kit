@@ -179,27 +179,24 @@ describe("qualified compacted store replay", () => {
           ...unchanged,
           bodyExpired: true,
         });
-        expect(messageWithBody(store, RECIPIENT.role, LEGACY)).toEqual({
+        expect(messageWithBody(store, LEGACY, RECIPIENT.role)).toEqual({
           ...messageStatus(source, LEGACY),
           bodyExpired: true,
         });
-        expect(() => messageWithBody(store, "other-kit", ORIGINAL.id)).toThrow(
-          "message-not-visible",
-        );
-        expect(messageWithBody(store, SENDER.role, LEGACY_EMPTY)).toHaveProperty("body", "");
-        expect(messageWithBody(store, SENDER.role, LEGACY_EMPTY)).not.toHaveProperty("bodyExpired");
-        expect(messageWithBody(store, RECIPIENT.role, OPEN)).toEqual(
-          messageWithBody(source, RECIPIENT.role, OPEN),
+        expect(messageWithBody(store, LEGACY_EMPTY, SENDER.role)).toHaveProperty("body", "");
+        expect(messageWithBody(store, LEGACY_EMPTY, SENDER.role)).not.toHaveProperty("bodyExpired");
+        expect(messageWithBody(store, OPEN, RECIPIENT.role)).toEqual(
+          messageWithBody(source, OPEN, RECIPIENT.role),
         );
 
-        const historyEntry = (id: string, viewer: string) =>
-          messageHistory(store, { viewer }).find(
+        const historyEntry = (id: string, includeBody = true) =>
+          messageHistory(store, { includeBody }).find(
             ({ detail, kind }) => kind.startsWith("msg.") && detail.id === id,
           )?.detail;
-        expect(historyEntry(ORIGINAL.id, SENDER.role)).toHaveProperty("bodyExpired", true);
-        expect(historyEntry(LEGACY, RECIPIENT.role)).toHaveProperty("bodyExpired", true);
-        expect(historyEntry(ORIGINAL.id, "other-kit")).not.toHaveProperty("bodyExpired");
-        expect(historyEntry(LEGACY_EMPTY, SENDER.role)).toHaveProperty("body", "");
+        expect(historyEntry(ORIGINAL.id)).toHaveProperty("bodyExpired", true);
+        expect(historyEntry(LEGACY)).toHaveProperty("bodyExpired", true);
+        expect(historyEntry(ORIGINAL.id, false)).not.toHaveProperty("bodyExpired");
+        expect(historyEntry(LEGACY_EMPTY)).toHaveProperty("body", "");
 
         const before = exportSince(source, SINCE);
         const after = exportSince(store, SINCE);

@@ -2,8 +2,8 @@
 // resume; a handoff record carries a scope of roles from one harness to the other through
 // preparing, prepared, sent and completed, or cancelled from any open state. A role marks itself
 // ready from its source binding, which sets a role-scope hold so wakes are withheld while it sits
-// idle, and active from its target binding, which releases that hold. Every writer trusts its
-// `actor`; the service resolves it through the registry fence and checks the role first.
+// idle, and active from its target binding, which releases that hold. The service resolves
+// participant bindings and attributes operator actions.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import type { HoldView } from "../decisions/policyHolds.ts";

@@ -22,8 +22,7 @@ import { writeJsonDurable } from "../../core/files/durable.ts";
 import { registry, type StoreServiceContext } from "../context.ts";
 import { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
-import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
-import { requirePermission } from "../sessions/permissions.ts";
+import { type CallerOptions, resolveOperator } from "../sessions/identity.ts";
 import { type Actor, type JsonObject, StoreError } from "../types.ts";
 import { importRequest, type RequestImport } from "../work-records/requests.ts";
 
@@ -242,8 +241,7 @@ async function writeArchive(
 }
 
 /**
- * The retirement. A dry run takes no caller and writes nothing. An apply requires a bound caller
- * with store maintenance permission, then archives and records the imports and retirement.
+ * Dry runs write nothing. Apply archives the retired files and records the imports and retirement.
  */
 export async function storeRetire(
   context: StoreServiceContext,
@@ -253,8 +251,7 @@ export async function storeRetire(
   let actor: Actor = { nativeId: null, role: null };
   if (options.apply) {
     const roles = registry(context);
-    actor = resolveCaller(roles, context.env, callerOptions);
-    requirePermission(context.layout, roles, actor, "store:maintain");
+    actor = resolveOperator(roles, context.env, callerOptions);
   }
   const root = stateRoot(context.layout);
   // The UTC date of the archive name.

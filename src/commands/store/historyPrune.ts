@@ -89,7 +89,7 @@ export const historyPrune: Handler = storeVerb(
     const paths = Array.isArray(accounts)
       ? [...new Set(accounts.map((path) => canonicalPath(path)))].sort()
       : [];
-    return maintenanceLock(context, values, ({ revision }) => {
+    return maintenanceLock(context, ({ revision }) => {
       const { layout } = context;
       const authority = compactionFileAuthority(context);
       const { path, receipt } = authority;

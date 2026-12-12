@@ -1,5 +1,5 @@
-// `session start` and the `handoff` verbs as the CLI runs them. Each writer resolves its caller
-// through the registry fence; `handoff open` and `handoff state` also require handoff permission.
+// `session start` and handoff participant transitions use their registry bindings.
+// `handoff open` and `handoff state` record an operator binding when available.
 // `session start` alone may rebind an unbound Claude caller whose transcript proves a /clear of
 // exactly one role's current binding.
 // `handoff ready` admits only the role's source binding and `handoff active` only its target
@@ -18,7 +18,7 @@ import { listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
 import { COORDINATOR_ROLE } from "../maintenance/retire.ts";
 import type { WakeStatus } from "../messages/wake.ts";
-import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
 import {
   activeHandoff,
   handoffHolds,
@@ -33,8 +33,12 @@ import {
   recordSession,
   setHandoffState,
 } from "./handoffs.ts";
-import { type CallerOptions, NATIVE_ID_VARIABLES, resolveCaller } from "./identity.ts";
-import { requirePermission } from "./permissions.ts";
+import {
+  type CallerOptions,
+  NATIVE_ID_VARIABLES,
+  resolveCaller,
+  resolveOperator,
+} from "./identity.ts";
 
 /** Legacy-layout checkpoint scope: `games/<game>/<role>`, `kits/<kit>` or `game-coordinator`. */
 function checkpointScope(role: string): string {
@@ -265,16 +269,6 @@ export async function storeSessionStart(
   });
 }
 
-function handoffOperator(
-  roles: Registry,
-  context: StoreServiceContext,
-  options: CallerOptions,
-): Actor {
-  const actor = resolveCaller(roles, context.env, options);
-  requirePermission(context.layout, roles, actor, "handoff:manage");
-  return actor;
-}
-
 export interface HandoffOutput extends HandoffResult {
   readonly schema: 1;
 }
@@ -286,7 +280,7 @@ export async function storeHandoffOpen(
   request: { readonly scope: readonly string[]; readonly to: Harness; readonly id?: string },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  const actor = handoffOperator(roles, context, options);
+  const actor = resolveOperator(roles, context.env, options);
   const all = request.scope.includes("all");
   if (all && request.scope.length > 1) {
     throw new StoreError("invalid-scope");
@@ -347,7 +341,7 @@ export async function storeHandoffState(
   options: CallerOptions,
   request: { readonly id: string; readonly state: HandoffState },
 ): Promise<HandoffOutput & { readonly released: readonly string[] }> {
-  const actor = handoffOperator(registry(context), context, options);
+  const actor = resolveOperator(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = setHandoffState(store, actor, request.id, request.state);
     for (const role of result.released) {

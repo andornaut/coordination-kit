@@ -153,13 +153,8 @@ describe("store retire", () => {
 
   it("archives the retired paths with a manifest, imports open requests and keeps originals", async () => {
     const { cli, layout, root, stateRoot } = setup();
-    const refused = await cli(TECH_ENV, "store", "retire", "--apply");
-    expect(refused).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: not-coordinator\n",
-    });
     const originals = tree(stateRoot);
-    const applied = await cli(COORDINATOR_ENV, "store", "retire", "--apply");
+    const applied = await cli({}, "store", "retire", "--apply");
     expect(applied.code, applied.err).toBe(EXIT_OK);
     const archive = applied.json!.archive as Record<string, string | number>;
     expect(applied.json).toMatchObject({ applied: true, dryRun: false, duplicate: false });
@@ -209,7 +204,7 @@ describe("store retire", () => {
         source: { origin: "owner-attested", reference: "fixture:ledger" },
       });
       const retired = store.eventByKey("store.retired:phase4");
-      expect(retired?.actor.role).toBe("game-coordinator");
+      expect(retired?.actor).toEqual({ nativeId: null, role: null });
       expect(retired?.payload).toMatchObject({ archive: { sha256: archive.sha256 } });
     } finally {
       store.close();

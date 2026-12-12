@@ -5,7 +5,7 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
-import { type Actor, StoreError } from "../types.ts";
+import { type Actor, ROLE, StoreError } from "../types.ts";
 
 /** The environment variable each harness sets to the running conversation's native ID. */
 export const NATIVE_ID_VARIABLES: Readonly<Record<Harness, string>> = {
@@ -120,4 +120,32 @@ export function resolveCaller(
   }
   const [{ nativeId, role }] = matches as [{ role: string; nativeId: string }];
   return { nativeId, role, ...(options.worker === undefined ? {} : { worker: options.worker }) };
+}
+
+/** Attribute operator actions when a registered caller can be resolved. */
+export function resolveOperator(
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  options: CallerOptions = {},
+): Actor {
+  try {
+    return resolveCaller(registry, env, options);
+  } catch (error) {
+    if (
+      options.nativeId === undefined &&
+      options.worker === undefined &&
+      error instanceof StoreError &&
+      ["caller-unidentified", "caller-unbound", "caller-ambiguous"].includes(error.code)
+    ) {
+      return { nativeId: null, role: null };
+    }
+    throw error;
+  }
+}
+
+/** Check recorded attribution without binding historical actors to the live registry. */
+export function isRecordedOperator(actor: Actor): boolean {
+  return actor.role === null
+    ? actor.nativeId === null && actor.worker === undefined
+    : ROLE.test(actor.role) && actor.nativeId !== null;
 }

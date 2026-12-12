@@ -67,8 +67,7 @@ import {
   setClosedHistoryPolicy,
 } from "../../store/maintenance/compactionPolicy.ts";
 import { MESSAGE_ID } from "../../store/messages/messages.ts";
-import { resolveCaller } from "../../store/sessions/identity.ts";
-import { requirePermission } from "../../store/sessions/permissions.ts";
+import { resolveOperator } from "../../store/sessions/identity.ts";
 import { ReasonedStoreError, ROLE, type StoredEvent, StoreError } from "../../store/types.ts";
 import { callerOf, required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
@@ -262,17 +261,6 @@ function evidence(path: string, events: readonly StoredEvent[]) {
   };
 }
 
-function maintainingActor(context: StoreServiceContext, values: Values) {
-  const roles = registry(context);
-  const actor = resolveCaller(roles, context.env, callerOf(values));
-  requirePermission(context.layout, roles, actor, "store:maintain");
-  return { actor, roles };
-}
-
-function maintainer(context: StoreServiceContext, values: Values) {
-  return maintainingActor(context, values).roles;
-}
-
 export function compactionFileAuthority(context: StoreServiceContext) {
   const { layout } = context;
   const source = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
@@ -284,11 +272,9 @@ export function compactionFileAuthority(context: StoreServiceContext) {
 
 export function maintenanceLock<T>(
   context: StoreServiceContext,
-  values: Values,
-  action: (roles: ReturnType<typeof maintainer>) => T,
+  action: (roles: ReturnType<typeof registry>) => T,
 ): T {
-  maintainer(context, values);
-  return withLock(context.layout.registryLock, () => action(maintainer(context, values)), {
+  return withLock(context.layout.registryLock, () => action(registry(context)), {
     readOnly: true,
     timeoutSeconds: 5,
   });
@@ -319,7 +305,7 @@ function reservationCommand(cancel: boolean): Handler {
     cancel ? "store compaction-cancel" : "store compaction-reserve",
     cancel ? COMPACTION_CANCEL_OPTIONS : COMPACTION_RESERVATION_OPTIONS,
     (context, values) =>
-      maintenanceLock(context, values, ({ revision }) => {
+      maintenanceLock(context, ({ revision }) => {
         const reservation = expectedReservation(values);
         const { baseline, path } = fileCheckpointJournal(compactionFileAuthority(context).path);
         if (cancel) {
@@ -352,7 +338,8 @@ export const compactionPolicySet: Handler = storeVerb(
   "store compaction-policy-set",
   COMPACTION_POLICY_SET_OPTIONS,
   (context, values) => {
-    const { actor, roles } = maintainingActor(context, values);
+    const roles = registry(context);
+    const actor = resolveOperator(roles, context.env, callerOf(values));
     const scope = required(values, "scope");
     const target = closedHistoryPolicyScope(scope);
     if (target.kind === "role" && !Object.hasOwn(roles.roles, target.role)) {
@@ -379,7 +366,7 @@ export const compactionPolicyRevoke: Handler = storeVerb(
   "store compaction-policy-revoke",
   COMPACTION_POLICY_REVOKE_OPTIONS,
   (context, values) => {
-    const { actor } = maintainingActor(context, values);
+    const actor = resolveOperator(registry(context), context.env, callerOf(values));
     const input = { approval: required(values, "approval"), id: required(values, "id") };
     return withStore(context, (store) => ({
       ...revokeClosedHistoryPolicy(store, actor, input),
@@ -778,7 +765,7 @@ function operation(context: StoreServiceContext, values: Values) {
   }
   function scope(): CompactionScope {
     const digest = sha256(canonicalJson(regularJson(proofPath)));
-    const { revision, roles } = maintainer(context, values);
+    const { revision, roles } = registry(context);
     if (digest !== initial.digest || initial.selectors.registryRevision !== revision) {
       throw new StoreError("compaction-evidence-changed");
     }
@@ -853,7 +840,7 @@ export const compactionPrepare: Handler = storeVerb(
   "store compaction-prepare",
   COMPACTION_PREPARE_OPTIONS,
   (context, values) =>
-    maintenanceLock(context, values, () => {
+    maintenanceLock(context, () => {
       const input = operation(context, values);
       if (readFileJournalFence(fileCheckpointJournal(input.path).path) !== undefined) {
         throw new StoreError("compaction-source-already-fenced");
@@ -889,7 +876,7 @@ export const compactionActivate: Handler = storeVerb(
     if (!isCanonicalUuid(id) || (approval !== undefined && !reference(approval, REF))) {
       throw new StoreError("compaction-activation-invalid");
     }
-    return maintenanceLock(context, values, () => {
+    return maintenanceLock(context, () => {
       const prior = regularJson(required(values, "receipt"));
       if (isRecord(prior) && prior.schema === 1) {
         throw new StoreError("compaction-receipt-unsupported");
@@ -930,7 +917,7 @@ export const compactionArchiveRead: Handler = storeVerb(
   "store compaction-archive-read",
   COMPACTION_ARCHIVE_READ_OPTIONS,
   (context, values) => {
-    const { revision } = maintainer(context, values);
+    const { revision } = registry(context);
     const authority = compactionFileAuthority(context);
     const excluded = [context.layout.root, storeRoot(context.layout)];
     const receiptPath = externalPath(canonicalPath(required(values, "receipt")), ...excluded);
@@ -974,7 +961,7 @@ export const compactionArchiveRead: Handler = storeVerb(
       },
       id,
     );
-    if (maintainer(context, values).revision !== revision) {
+    if (registry(context).revision !== revision) {
       throw new StoreError("compaction-registry-changed");
     }
     return result;

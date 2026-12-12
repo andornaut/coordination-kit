@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { readRegistry } from "../../registry/store.ts";
 import { ART, COORDINATOR, storeFixture, TECH, TECH_CODEX } from "../testStore.ts";
-import { resolveCaller } from "./identity.ts";
+import { resolveCaller, resolveOperator } from "./identity.ts";
 
 describe("resolveCaller", () => {
   const registry = () => readRegistry(storeFixture().layout);
@@ -81,6 +81,31 @@ describe("resolveCaller", () => {
       };
     });
     expect(() => resolveCaller(readRegistry(layout), { CLAUDE_CODE_SESSION_ID: TECH })).toThrow(
+      "caller-ambiguous",
+    );
+  });
+});
+
+describe("resolveOperator", () => {
+  it("uses a binding when available and rejects explicit identity errors", () => {
+    const registry = readRegistry(storeFixture().layout);
+    const ambiguous = { CLAUDE_CODE_SESSION_ID: TECH, CODEX_THREAD_ID: ART };
+    const unattributed = { nativeId: null, role: null };
+    expect(resolveOperator(registry, {})).toEqual(unattributed);
+    expect(resolveOperator(registry, { CODEX_THREAD_ID: TECH_CODEX })).toEqual(unattributed);
+    expect(resolveOperator(registry, ambiguous)).toEqual(unattributed);
+    expect(resolveOperator(registry, ambiguous, { nativeId: TECH, worker: "store-1" })).toEqual({
+      nativeId: TECH,
+      role: "archies-dog-walks/tech",
+      worker: "store-1",
+    });
+    expect(() => resolveOperator(registry, {}, { nativeId: "invalid" })).toThrow(
+      "invalid-native-id",
+    );
+    expect(() => resolveOperator(registry, {}, { worker: "store-1" })).toThrow(
+      "caller-unidentified",
+    );
+    expect(() => resolveOperator(registry, ambiguous, { worker: "store-1" })).toThrow(
       "caller-ambiguous",
     );
   });

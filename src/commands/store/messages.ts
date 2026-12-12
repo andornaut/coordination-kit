@@ -287,7 +287,7 @@ export const msgHistory: Handler = storeVerb(
       throw new Usage();
     }
     return storeHistory(context, {
-      ...(includeBody ? { caller: callerOf(values), includeBody } : {}),
+      includeBody,
       ...(limit === undefined ? {} : { limit: Number(limit) }),
       ...(role === undefined ? {} : { role }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),

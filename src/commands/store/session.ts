@@ -1,5 +1,5 @@
-// `session start` and `handoff open|ready|state|active|show`. Writers identify the caller through
-// the registry fence. Each prints one JSON object on stdout; a refusal prints
+// `session start` and `handoff open|ready|state|active|show`. Each prints one JSON object on
+// stdout. A refusal prints
 // `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2.
 import type { Handler } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";

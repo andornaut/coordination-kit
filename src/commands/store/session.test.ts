@@ -338,17 +338,13 @@ describe("session start after /clear", () => {
 });
 
 describe("handoff", () => {
-  it("uses workspace permission on the bound app-mode caller", async () => {
+  it("opens and cancels an app-mode handoff with optional operator attribution", async () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "config.json"), {
       apps: {
         "example-app": { name: "Example", path: "../example-app", roles: ["operator", "scoped"] },
       },
       kits: {},
-      permissions: {
-        operator: { apps: {}, workspace: ["handoff:manage"] },
-        scoped: { apps: { "example-app": ["handoff:manage"] }, workspace: [] },
-      },
       schema: 1,
       sharedRoles: ["game-coordinator"],
       timezone: "UTC",
@@ -373,28 +369,16 @@ describe("handoff", () => {
     });
     const context = { ...TEST_CONTEXT, layout };
     const operator = { nativeId: TECH };
-    const literal = { nativeId: COORDINATOR };
     const id = "app-handoff";
     const request = { id, scope: ["operator"], to: "codex" } as const;
     await expect(
       storeSessionStart(context, operator, { cwd: "/", version: "0.0.0-test" }),
     ).resolves.toMatchObject({ checkpoint: "var/handoffs/operator/current.md", role: "operator" });
-    await expect(storeHandoffOpen(context, literal, request)).rejects.toMatchObject({
-      code: "permission-denied",
-    });
-    await expect(
-      storeHandoffOpen(context, { nativeId: KIT_CLAUDE }, request),
-    ).rejects.toMatchObject({
-      code: "permission-denied",
-    });
     await expect(storeHandoffOpen(context, operator, request)).resolves.toMatchObject({
       handoff: { id, roles: [{ role: "operator" }] },
     });
     const state = { id, state: "cancelled" } as const;
-    await expect(storeHandoffState(context, literal, state)).rejects.toMatchObject({
-      code: "permission-denied",
-    });
-    await expect(storeHandoffState(context, operator, state)).resolves.toMatchObject({
+    await expect(storeHandoffState(context, {}, state)).resolves.toMatchObject({
       handoff: { id, state: "cancelled" },
     });
   });
@@ -468,11 +452,8 @@ describe("handoff", () => {
     expect((await reader("handoff", "show")).json).toMatchObject({ handoff: { id: "h-1" } });
   });
 
-  it("refuses the wrong caller, conflicts and out-of-order states", async () => {
+  it("preserves handoff participation, conflicts and state transitions", async () => {
     const { coordinator, kit, reader, tech } = setup();
-    expect((await kit("handoff", "open", "--scope", KIT, "--to", "codex")).err).toBe(
-      "coordination-kit: not-coordinator\n",
-    );
     expect((await coordinator("handoff", "open", "--scope", KIT, "--to", "claude")).err).toBe(
       "coordination-kit: already-on-target\n",
     );
@@ -490,7 +471,7 @@ describe("handoff", () => {
       "coordination-kit: not-in-handoff\n",
     );
     expect((await kit("handoff", "state", "prepared", "--id", "h-1")).err).toBe(
-      "coordination-kit: not-coordinator\n",
+      "coordination-kit: handoff-not-ready\n",
     );
     expect((await coordinator("handoff", "state", "sent", "--id", "h-1")).err).toBe(
       "coordination-kit: invalid-transition\n",
@@ -513,7 +494,7 @@ describe("handoff", () => {
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
       holds: [{ id: "handoff-kit-move-art-kit", role: KIT }],
     });
-    const cancelled = await coordinator("handoff", "state", "cancelled", "--id", "kit-move");
+    const cancelled = await reader("handoff", "state", "cancelled", "--id", "kit-move");
     expect(cancelled.json).toMatchObject({ handoff: { state: "cancelled" }, released: [KIT] });
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({ holds: [] });
     expect((await tech("handoff", "ready", "--id", "kit-move")).err).toBe(

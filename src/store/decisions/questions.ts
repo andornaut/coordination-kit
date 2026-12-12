@@ -843,7 +843,7 @@ type GuardResult = WakeGuard & {
   readonly blocker?: {
     readonly kind: "question" | "hold" | "policy-hold";
     readonly id: string;
-    readonly owner: string;
+    readonly owner: string | null;
     readonly native?: { readonly turnId: string; readonly itemId: string };
   };
 };

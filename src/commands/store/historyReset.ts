@@ -240,7 +240,7 @@ export const historyResetPlan: Handler = storeVerb(
   "store history-reset-plan",
   HISTORY_RESET_PLAN_OPTIONS,
   (context, values) =>
-    maintenanceLock(context, values, ({ revision }) => {
+    maintenanceLock(context, ({ revision }) => {
       const { summary, summarySha256 } = plan(context, values, revision);
       return { ...summary, kind: "file-history-reset-plan", planSha256: summarySha256, schema: 1 };
     }),
@@ -250,7 +250,7 @@ export const historyResetPrepare: Handler = storeVerb(
   "store history-reset-prepare",
   HISTORY_RESET_PREPARE_OPTIONS,
   (context, values) =>
-    maintenanceLock(context, values, ({ revision }) => {
+    maintenanceLock(context, ({ revision }) => {
       const result = plan(context, values, revision);
       ensure(
         result.summarySha256 === expectedHash(values, "plan-sha256"),
@@ -275,7 +275,7 @@ export const historyResetActivate: Handler = storeVerb(
   "store history-reset-activate",
   HISTORY_RESET_ACTIVATE_OPTIONS,
   (context, values) =>
-    maintenanceLock(context, values, ({ revision }) => {
+    maintenanceLock(context, ({ revision }) => {
       const location = restorePath(context, values);
       const receipt = readReceipt(values, [...location.excluded, location.restored]);
       const authorized = approval(values);
@@ -330,7 +330,7 @@ export const historyResetRetire: Handler = storeVerb(
   "store history-reset-retire",
   HISTORY_RESET_RETIRE_OPTIONS,
   (context, values) =>
-    maintenanceLock(context, values, ({ revision }) => {
+    maintenanceLock(context, ({ revision }) => {
       const location = restorePath(context, values);
       const excluded = [...location.excluded, location.restored];
       const receipt = readReceipt(values, excluded);

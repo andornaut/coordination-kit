@@ -10,8 +10,7 @@ import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
-import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
-import { requirePermission } from "../sessions/permissions.ts";
+import { type CallerOptions, resolveCaller, resolveOperator } from "../sessions/identity.ts";
 import { type Actor, StoreError, type WorkRef } from "../types.ts";
 import {
   appendDecisionLine,
@@ -27,7 +26,6 @@ import {
   policyHoldTarget,
   policyTargetCoversRole,
   releasePolicyHold,
-  requirePolicyIssuer,
   setPolicyHold,
 } from "./policyHolds.ts";
 import {
@@ -37,7 +35,6 @@ import {
   closeLegacyQuestion,
   type DecisionRow,
   getQuestionDecision,
-  holdScope,
   listDecisions,
   listHolds,
   listQuestions,
@@ -369,14 +366,7 @@ export async function storeHoldSet(
   options: CallerOptions,
   request: { readonly id: string; readonly scope: string; readonly reason: string },
 ): Promise<HoldOutput> {
-  const roles = registry(context);
-  const actor = resolveCaller(roles, context.env, options);
-  if (context.layout.mode === "app") {
-    const [kind, app] = holdScope(request.scope).split(":");
-    if (kind === "app") {
-      requirePermission(context.layout, roles, actor, "policy:manage", app);
-    }
-  }
+  const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, (store) => ({ ...setHold(store, actor, request), schema: 1 as const }));
 }
 
@@ -392,22 +382,16 @@ export async function storeHoldRelease(
   });
 }
 
-function policyIssuer(context: StoreServiceContext, options: CallerOptions) {
-  const authority = { layout: context.layout, registry: registry(context) };
-  const actor = resolveCaller(authority.registry, context.env, options);
-  requirePolicyIssuer(authority, actor);
-  return { actor, authority };
-}
-
 export async function storePolicyHoldSet(
   context: StoreServiceContext,
   options: CallerOptions,
   request: PolicyHoldInput,
 ): Promise<HoldOutput> {
-  const { actor, authority } = policyIssuer(context, options);
+  const roles = registry(context);
+  const actor = resolveOperator(roles, context.env, options);
   const target = policyHoldTarget(request.scope);
   const { apps, games, kits } = context.layout.config;
-  if (target.kind === "role" && !Object.hasOwn(authority.registry.roles, target.role)) {
+  if (target.kind === "role" && !Object.hasOwn(roles.roles, target.role)) {
     throw new StoreError("policy-role-unregistered");
   }
   if (target.kind === "app" && !Object.hasOwn(apps, target.app)) {
@@ -423,7 +407,7 @@ export async function storePolicyHoldSet(
     throw new StoreError("policy-repository-unregistered");
   }
   return withStore(context, (store) => ({
-    ...setPolicyHold(store, authority, actor, request),
+    ...setPolicyHold(store, { layout: context.layout, registry: roles }, actor, request),
     schema: 1,
   }));
 }
@@ -437,10 +421,16 @@ export async function storePolicyHoldRelease(
     readonly wakes: readonly (OwnerWake & { readonly role: string })[];
   }
 > {
-  const { actor, authority } = policyIssuer(context, options);
+  const roles = registry(context);
+  const actor = resolveOperator(roles, context.env, options);
   return withStore(context, async (store) => {
-    const result = releasePolicyHold(store, authority, actor, request);
-    const targets = Object.keys(authority.registry.roles)
+    const result = releasePolicyHold(
+      store,
+      { layout: context.layout, registry: roles },
+      actor,
+      request,
+    );
+    const targets = Object.keys(roles.roles)
       .sort()
       .filter((role) => policyTargetCoversRole(result.hold.policy.target, role, context.layout));
     const wakes = await Promise.all(

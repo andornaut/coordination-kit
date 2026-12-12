@@ -55,14 +55,13 @@ export const storeImportCommand: Handler = storeVerb(
 export const storeExportCommand: Handler = storeVerb(
   "store export",
   STORE_EXPORT_OPTIONS,
-  (context, values) =>
-    storeExport(context, isoInstant(required(values, "since")), callerOf(values)),
+  (context, values) => storeExport(context, isoInstant(required(values, "since"))),
 );
 
 export const storeRebuildCommand: Handler = storeVerb(
   "store rebuild",
   STORE_REBUILD_OPTIONS,
-  (context, values) => storeRebuild(context, callerOf(values)),
+  (context) => storeRebuild(context),
 );
 
 export const storeCompactionPlanCommand: Handler = storeVerb(

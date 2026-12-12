@@ -1,8 +1,8 @@
 // Shared store types and errors.
-import type { Actor } from "../registry/permissions.ts";
+import type { Actor } from "../registry/schema.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 
-export type { Actor } from "../registry/permissions.ts";
+export type { Actor } from "../registry/schema.ts";
 
 export const STORE_SCHEMA = 1;
 /** A registry role key: a shared role, or a game and its role joined by `/`. */
@@ -177,7 +177,7 @@ export interface CodexQuestionInput {
 export interface WakeBlocker {
   readonly kind: "question" | "hold" | "policy-hold" | "registry" | "wake" | "native-question";
   readonly id: string;
-  readonly owner: string;
+  readonly owner: string | null;
   readonly native?: { readonly turnId: string; readonly itemId: string };
 }
 

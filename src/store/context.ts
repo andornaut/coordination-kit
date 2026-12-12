@@ -1,10 +1,8 @@
-import type { Layout, Permission } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
-import { type CallerOptions, resolveCaller } from "./sessions/identity.ts";
-import { requirePermission } from "./sessions/permissions.ts";
 import { StoreError } from "./types.ts";
 
 export interface StoreServiceContext extends StoreContext {
@@ -34,16 +32,4 @@ export function registry(context: StoreServiceContext): Registry {
   } catch {
     throw new StoreError("registry-unavailable");
   }
-}
-
-export function requireStorePermission(
-  context: StoreServiceContext,
-  options: CallerOptions,
-  permission: Permission,
-): void {
-  if (context.layout.mode === "legacy") {
-    return;
-  }
-  const roles = registry(context);
-  requirePermission(context.layout, roles, resolveCaller(roles, context.env, options), permission);
 }

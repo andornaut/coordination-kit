@@ -1,18 +1,12 @@
-// Store the original before attempting a wake. Only send accepts an unbound caller.
+// Store the original before attempting a wake. Recipient actions use the exact binding.
 import { randomUUID } from "node:crypto";
 
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { isPermitted } from "../../registry/permissions.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
-import {
-  registry,
-  requireStorePermission,
-  type StoreServiceContext,
-  withStore,
-} from "../context.ts";
+import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { Store } from "../db.ts";
-import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
+import { type CallerOptions, resolveCaller, resolveOperator } from "../sessions/identity.ts";
 import {
   type Actor,
   type MessageIntent,
@@ -50,15 +44,6 @@ function caller(
   options: CallerOptions,
 ): Actor & { readonly role: string } {
   return resolveCaller(registry(context), context.env, options);
-}
-
-function bodyViewer(context: StoreServiceContext, options: CallerOptions) {
-  const roles = registry(context);
-  const actor = resolveCaller(roles, context.env, options);
-  return {
-    readAll: isPermitted(context.layout, roles, actor, "messages:read-all"),
-    viewer: actor.role,
-  };
 }
 
 function registered(roles: Registry, role: string, code: string): string {
@@ -277,7 +262,10 @@ export async function storeStatus(
   readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
-  const bodyAccess = bodyCaller === undefined ? undefined : bodyViewer(context, bodyCaller);
+  const viewer =
+    bodyCaller === undefined
+      ? undefined
+      : resolveOperator(registry(context), context.env, bodyCaller).role;
   if (!MESSAGE_ID.test(id)) {
     throw new StoreError("invalid-id");
   }
@@ -287,9 +275,7 @@ export async function storeStatus(
   }
   try {
     const message =
-      bodyAccess === undefined
-        ? messageStatus(store, id)
-        : messageWithBody(store, bodyAccess.viewer, id, bodyAccess.readAll);
+      viewer === undefined ? messageStatus(store, id) : messageWithBody(store, id, viewer);
     return {
       firstWake: firstMessageWake(store, id, message.to),
       message,
@@ -302,8 +288,7 @@ export async function storeStatus(
 }
 
 /**
- * Message events without bodies. With `includeBody` the caller is resolved through the registry
- * fence. It sees its own exchanges, with workspace-wide visibility requiring an explicit grant.
+ * Message events, with original bodies when requested.
  */
 export async function storeHistory(
   context: StoreServiceContext,
@@ -312,11 +297,8 @@ export async function storeHistory(
     readonly since?: string;
     readonly limit?: number;
     readonly includeBody?: boolean;
-    readonly caller?: CallerOptions;
   },
 ): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
-  const bodyAccess =
-    selection.includeBody === true ? bodyViewer(context, selection.caller ?? {}) : undefined;
   return withStore(
     context,
     (store) => ({
@@ -324,7 +306,7 @@ export async function storeHistory(
         ...(selection.limit === undefined ? {} : { limit: selection.limit }),
         ...(selection.role === undefined ? {} : { role: selection.role }),
         ...(selection.since === undefined ? {} : { since: selection.since }),
-        ...bodyAccess,
+        includeBody: selection.includeBody === true,
       }),
       schema: 1 as const,
     }),
@@ -335,9 +317,7 @@ export async function storeHistory(
 export async function storeExport(
   context: StoreServiceContext,
   since: string,
-  options: CallerOptions = {},
 ): Promise<{ readonly schema: 1 } & ExportResult> {
-  requireStorePermission(context, options, "messages:read-all");
   return withStore(context, (store) => ({ ...exportSince(store, since), schema: 1 as const }), {
     createMissing: false,
   });

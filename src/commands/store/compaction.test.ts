@@ -667,11 +667,7 @@ it("requires exact qualification, preserves original loose records and resumes t
   const oldBytes = readFileSync(oldBatch);
   const original = readdirSync(target, { recursive: true }).sort();
 
-  expect(await run(["compaction-prepare", ...common], TECH)).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: not-coordinator\n",
-  });
-  const result = await run(["compaction-prepare", ...common]);
+  const result = await run(["compaction-prepare", ...common], "");
   expect(result).toMatchObject({ code: EXIT_OK, err: "" });
   const bytes = readFileSync(receipt, "utf8");
   expect(result.out.length).toBeLessThan(1024);
@@ -1210,13 +1206,9 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
   }
 }, 30_000);
 
-it("records a standing policy only with the workspace maintenance binding", async () => {
+it("records and reopens a standing policy without a native identity", async () => {
   const { run } = fixture();
   const approval = ["--approval", "user-standing-decision"];
-  expect(await run(["compaction-policy-set", ...POLICY_TERMS, ...approval], TECH)).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: not-coordinator\n",
-  });
   const badWindow = {
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-policy-window-invalid\n",
@@ -1240,14 +1232,14 @@ it("records a standing policy only with the workspace maintenance binding", asyn
     code: EXIT_INVALID,
     err: "coordination-kit: compaction-policy-role-unregistered\n",
   });
-  const set = await run(["compaction-policy-set", ...POLICY_TERMS, ...approval]);
+  const set = await run(["compaction-policy-set", ...POLICY_TERMS, ...approval], "");
   expect(set.code, set.err).toBe(EXIT_OK);
   expect(JSON.parse(set.out)).toMatchObject({
     duplicate: false,
     policy: {
       approval: "user-standing-decision",
       id: "standing-history",
-      issuer: SENDER.role,
+      issuer: null,
       minAgeDays: 0,
       revision: 1,
       scope: `role:${OWNER.role}`,
@@ -1265,11 +1257,7 @@ it("records a standing policy only with the workspace maintenance binding", asyn
     "--approval",
     "user-stop",
   ];
-  expect(await run(revoke, TECH)).toMatchObject({
-    code: EXIT_INVALID,
-    err: "coordination-kit: not-coordinator\n",
-  });
-  expect(JSON.parse((await run(revoke)).out)).toMatchObject({
+  expect(JSON.parse((await run(revoke, TECH)).out)).toMatchObject({
     duplicate: false,
     policy: { revokeApproval: "user-stop", state: "revoked" },
   });
