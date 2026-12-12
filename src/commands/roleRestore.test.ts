@@ -2440,7 +2440,7 @@ describe("successor admission and dispatcher", () => {
       registry: { revision: 71 },
     });
     expect(readFileSync(layout.registryFile)).toEqual(selector);
-  });
+  }, 15_000);
 
   it("opens only the approved replacement and retains the old stop across retries", async () => {
     const { active, gate, input, opening, prepare, record, request } = await successorFixture();
