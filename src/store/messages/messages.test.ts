@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
+import { openQuestion } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
@@ -43,8 +44,10 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   });
 }
 
-it("moves a retained original to authenticated live work once and keeps the canonical owner visible", () => {
+it("transfers a retained original to live work with addressed acceptance", () => {
   const store = open();
+  const recipient = { nativeId: null, role: TECH.role };
+  const owner = { nativeId: null, role: ART.role };
   const ref = { id: "adw-0020", repository: "archies-dog-walks" };
   const authority = { registeredRoles: new Set([TECH.role, ART.role]), workOwner: () => ART.role };
   const target = {
@@ -52,21 +55,30 @@ it("moves a retained original to authenticated live work once and keeps the cano
     kind: "work" as const,
     ref: "archies-dog-walks:adw-0020",
   };
-  send(store);
-  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+  sendMessage(
+    store,
+    { nativeId: null, role: COORDINATOR.role },
+    {
+      body: "Please review.",
+      id: ID,
+      intent: "queue",
+      to: TECH.role,
+    },
+  );
+  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-collect-required",
   );
-  retainMessage(store, TECH, ID, {
+  retainMessage(store, recipient, ID, {
     nextBoundary: "Next scheduled review",
     owner: ART.role,
     reason: "Waiting for capture",
   });
-  startWork(store, ART, { owner: ART.role, parent: null, ref });
-  readInbox(store, TECH, { includeBody: true });
-  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+  startWork(store, owner, { owner: ART.role, parent: null, ref });
+  readInbox(store, recipient, { includeBody: true });
+  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-transfer-acceptance-required",
   );
-  sendMessage(store, ART, {
+  sendMessage(store, owner, {
     body: "The exact action is now tracked in my work item.",
     id: OTHER,
     intent: "queue",
@@ -78,12 +90,12 @@ it("moves a retained original to authenticated live work once and keeps the cano
     to: TECH.role,
   });
   const accepted = { ...target, acceptance: OTHER };
-  expect(() => transferMessage(store, TECH, authority, ID, accepted)).toThrow(
+  expect(() => transferMessage(store, recipient, authority, ID, accepted)).toThrow(
     "message-transfer-acceptance-required",
   );
-  readInbox(store, TECH, { includeBody: true });
+  readInbox(store, recipient, { includeBody: true });
   const head = store.head().seq;
-  expect(transferMessage(store, TECH, authority, ID, accepted)).toMatchObject({
+  expect(transferMessage(store, recipient, authority, ID, accepted)).toMatchObject({
     duplicate: false,
     message: {
       state: "handled",
@@ -91,11 +103,17 @@ it("moves a retained original to authenticated live work once and keeps the cano
     },
   });
   expect(store.head().seq).toBe(head + 1);
-  expect(transferMessage(store, TECH, authority, ID, accepted).duplicate).toBe(true);
-  expect(transferMessage(store, TECH, authority, ID, accepted).message.state).toBe("handled");
-  expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow("already-closed");
+  expect(transferMessage(store, recipient, authority, ID, accepted).duplicate).toBe(true);
+  expect(transferMessage(store, recipient, authority, ID, accepted).message.state).toBe("handled");
+  expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow("already-closed");
+  const reopened = Store.fromEvents(clock(), store.events());
+  try {
+    expect(transferMessage(reopened, recipient, authority, ID, accepted).duplicate).toBe(true);
+  } finally {
+    reopened.close();
+  }
   finishWork(store, ART, { owner: ART.role, ref });
-  expect(transferMessage(store, TECH, authority, ID, accepted).duplicate).toBe(true);
+  expect(transferMessage(store, recipient, authority, ID, accepted).duplicate).toBe(true);
   store.close();
 });
 
@@ -162,6 +180,28 @@ it("preserves legacy delivery uncertainty without requiring a sender decision fo
       unconfirmed: true,
     });
     expect(messageStatus(store, OTHER).unconfirmed).toBe(true);
+  } finally {
+    store.close();
+  }
+});
+
+it("transfers to an exact pending question without changing the decision", () => {
+  const store = open();
+  try {
+    const recipient = { nativeId: null, role: TECH.role };
+    send(store);
+    readInbox(store, recipient);
+    const question = "q-transfer-pending";
+    openQuestion(store, recipient, { id: question, title: "Which policy applies?" });
+    const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
+    expect(
+      transferMessage(store, recipient, authority, ID, {
+        evidence: ["evidence:pending-question"],
+        kind: "question",
+        ref: question,
+      }).message,
+    ).toMatchObject({ state: "handled", transfer: { ref: question } });
+    expect(store.index.get("questions", [question])?.state).toBe("pending");
   } finally {
     store.close();
   }

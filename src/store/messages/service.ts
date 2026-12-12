@@ -81,7 +81,7 @@ function messageActor(
   fallback?: "sender" | "viewer",
 ): AddressedActor | undefined {
   let role = options.role;
-  if (role === undefined && options.nativeId === undefined) {
+  if (role === undefined && options.nativeId === undefined && options.worker === undefined) {
     const local = systemGit(context.env)(context.layout.root, [
       "config",
       "--local",
@@ -245,13 +245,13 @@ export async function storeDone(
 
 export async function storeTransfer(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
   workOwner: (roles: Registry, ref: WorkRef) => string,
   id: string,
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  const actor = resolveCaller(roles, context.env, options);
+  const actor = messageActor(context, roles, options);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
     workOwner: (ref: WorkRef) => workOwner(roles, ref),

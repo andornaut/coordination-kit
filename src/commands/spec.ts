@@ -385,7 +385,7 @@ export const SPECS = {
     summary: "close your own message as handled, or superseded with --superseded-by, in one write",
   },
   "msg transfer": {
-    forms: [["ID", "to", "evidence", "acceptance?", "native-id?"]],
+    forms: [["ID", "to", "evidence", "acceptance?", "role?", "native-id?"]],
     group: "msg",
     options: MSG_TRANSFER_OPTIONS,
     summary:

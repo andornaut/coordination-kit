@@ -278,7 +278,7 @@ role owner.
 Exact disposition collection has its own event. A role address can record
 collection without claiming native provenance.
 
-Use `msg transfer ID --to TARGET --evidence REF` once the bound recipient has collected the original
+Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
 and the remaining action has a canonical home. A target is approved and
 started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
 (`question:ID`), or an open successor (`message:ID`) that links to
@@ -286,7 +286,7 @@ the original. The transfer records the destination, owner and evidence in
 the same close event. An identical retry remains a no-op after closure.
 
 When the destination belongs to another role, collect that role's
-authenticated acceptance in the original recipient's inbox. The acceptance
+acceptance addressed from the destination owner to the original recipient. The acceptance
 links the original with `message=ID` and the target with its exact link kind
 and reference, and marks `event-kind=message-transfer-accepted`. Supply its
 ID with `--acceptance`. Keep unresolved originals retained with a named owner
@@ -845,7 +845,7 @@ Sender verification describes recorded attribution. A recipient may handle a dur
 without an extra sender decision, including originals stored before this change. Work, delivery
 and other actions linked by the message still use their own approvals and evidence.
 An imported original can carry `unconfirmed: true` as evidence of uncertain historical
-delivery. Transfer still requires an exact native collection of the source, a live
+delivery. Transfer still requires an exact collection of the source, a live
 destination and any required owner acceptance. The historical flag remains visible.
 
 `msg decide ID --body-sha256 HASH --prompt REF` and its `--approve` and `--decline` forms
@@ -874,8 +874,8 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Exact native writers resolve their current binding. These include `msg transfer`,
-`msg decide`, `request close`, work writes,
+Exact native writers resolve their current binding. These include `msg decide`,
+`request close`, work writes,
 own question and hold writes, `session start`, `handoff ready` and `handoff active`.
 Routine messages accept [role addresses](messages.md#store-messages).
 Sends without a selected role or native match can use `[unbound]`. That address carries

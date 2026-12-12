@@ -376,9 +376,7 @@ function transferOwner(
         start.actor.role === owner &&
         start.payload.owner === owner &&
         start.payload.id === work &&
-        start.payload.repository === repository &&
-        isCanonicalUuid(start.actor.nativeId) &&
-        start.actor.worker === undefined,
+        start.payload.repository === repository,
       "message-transfer-target-not-live",
     );
   } else if (target.kind === "question") {
@@ -391,9 +389,7 @@ function transferOwner(
         opening?.kind === "question.opened" &&
         opening.actor.role === owner &&
         opening.payload.role === owner &&
-        opening.payload.id === target.ref &&
-        isCanonicalUuid(opening.actor.nativeId) &&
-        opening.actor.worker === undefined,
+        opening.payload.id === target.ref,
       "message-transfer-target-not-live",
     );
   } else {
@@ -424,7 +420,6 @@ export function transferMessage(
   id: string,
   input: TransferInput,
 ): WriteResult {
-  ensure(isCanonicalUuid(actor.nativeId) && actor.worker === undefined, "message-transfer-unbound");
   const evidence = evidenceRefs(input.evidence);
   ensure(evidence.length > 0, "message-transfer-evidence-required");
   ensure(input.acceptance === undefined || MESSAGE_ID.test(input.acceptance), "invalid-id");
@@ -443,7 +438,7 @@ export function transferMessage(
       );
       return { duplicate: true, message: rowView(store, row, false) };
     }
-    ensure(collectedBy(store, row, actor.role!), "message-collect-required");
+    ensure(collectionEvent(store, row, actor.role!), "message-collect-required");
     const owner = transferOwner(store, authority, id, input);
     if (owner !== actor.role) {
       verifyTransferAcceptance(store, actor.role!, owner, row, target);
@@ -469,17 +464,31 @@ export function transferMessage(
   });
 }
 
-function collectedBy(store: Store, row: Row, role: string): boolean {
+/** Resolve the exact collection referenced by the live projection, for either receipt key. */
+function collectionEvent(store: Store, row: Row, role: string): StoredEvent | undefined {
   const event = store.eventAt(Number(row.collected_seq));
-  return (
+  if (
     event?.actor.role === role &&
+    event.seq > Number(row.sent_seq) &&
     event.payload.role === role &&
     ((event.kind === "inbox.read" &&
       Array.isArray(event.payload.delivered) &&
       event.payload.delivered.includes(row.id)) ||
       (event.kind === "msg.collected" &&
-        event.key === `msg.collected:${row.id!}` &&
-        event.payload.id === row.id)) &&
+        (event.key === `msg.collected:${row.id!}` ||
+          event.key === `msg.collected-local:${row.id!}`) &&
+        event.payload.id === row.id))
+  ) {
+    return event;
+  }
+  return undefined;
+}
+
+function collectedBy(store: Store, row: Row, role: string): boolean {
+  const event = collectionEvent(store, row, role);
+  return (
+    event !== undefined &&
+    (event.kind === "inbox.read" || event.key === `msg.collected:${row.id!}`) &&
     isCanonicalUuid(event.actor.nativeId) &&
     event.actor.worker === undefined
   );
@@ -525,7 +534,7 @@ function verifyTransferAcceptance(
       row.from_role === owner &&
       row.to_role === recipient &&
       Number(row.sent_seq) > Number(original.sent_seq) &&
-      collectedBy(store, row, recipient),
+      collectionEvent(store, row, recipient),
     "message-transfer-acceptance-required",
   );
   const event = store.eventAt(Number(row.sent_seq));
@@ -533,8 +542,9 @@ function verifyTransferAcceptance(
   ensure(
     event?.kind === "msg.sent" &&
       event.actor.role === owner &&
-      isCanonicalUuid(event.actor.nativeId) &&
-      event.actor.worker === undefined &&
+      event.payload.id === row.id &&
+      event.payload.from === owner &&
+      event.payload.to === recipient &&
       links.some(
         (link) => link.kind === "event-kind" && link.ref === "message-transfer-accepted",
       ) &&

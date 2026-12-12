@@ -90,6 +90,7 @@ describe("store message commands", () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
+    const addressed = cli(root, base, {});
     const question = "q-transfer-fixture";
     expect(
       (
@@ -105,7 +106,7 @@ describe("store message commands", () => {
         )
       ).code,
     ).toBe(EXIT_OK);
-    expect((await tech("inbox", "--include-body")).code).toBe(EXIT_OK);
+    expect((await addressed("inbox", "--role", TECH_ROLE, "--include-body")).code).toBe(EXIT_OK);
     expect(
       (await tech("msg", "retain", ID, "--reason", "Waiting to record the choice", "--next-review"))
         .code,
@@ -119,14 +120,15 @@ describe("store message commands", () => {
       "--evidence",
       "recorded:policy-choice",
     ];
-    expect(await tech(...transfer)).toMatchObject({
+    expect(await addressed(...transfer, "--role", TECH_ROLE)).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("message-transfer-target-not-live"),
     });
     expect(
       (await tech("question", "open", "--id", question, "--title", "Which policy applies?")).code,
     ).toBe(EXIT_OK);
-    expect(await tech(...transfer)).toMatchObject({
+    systemGit({})(root, ["config", "--local", "coordination-kit.role", TECH_ROLE]);
+    expect(await addressed(...transfer)).toMatchObject({
       code: EXIT_OK,
       json: {
         duplicate: false,
@@ -136,7 +138,10 @@ describe("store message commands", () => {
         },
       },
     });
-    expect(await tech(...transfer)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await addressed(...transfer, "--role", TECH_ROLE)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: true },
+    });
     expect((await tech("question", "list", "--state", "pending")).out).toContain(question);
   });
 
@@ -451,6 +456,14 @@ describe("store message commands", () => {
       code: EXIT_INVALID,
       err: "coordination-kit: caller-ambiguous\n",
     });
+    expect(await mixed(...args, "--role", ART_ROLE, "--native-id", ART)).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("invalid_store_options (msg send)"),
+    });
+    expect(await mixed(...args, "--role", ART_ROLE, "--worker", "fixture")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("invalid_store_options (msg send)"),
+    });
     expect(await mixed(...args, "--role", ART_ROLE)).toMatchObject({
       code: EXIT_OK,
       json: { message: { from: ART_ROLE, senderVerification: "unverified" } },
@@ -474,6 +487,11 @@ describe("store message commands", () => {
       json: { role: ART_ROLE, unread: [] },
     });
 
+    const art = cli(root, base, { CODEX_THREAD_ID: ART });
+    expect(await art("inbox", "--peek", "--worker", "fixture")).toMatchObject({
+      code: EXIT_OK,
+      json: { role: ART_ROLE, unread: [] },
+    });
     const retain = [
       "msg",
       "retain",
@@ -537,6 +555,10 @@ describe("store message commands", () => {
     ).toMatchObject({
       code: EXIT_OK,
       json: { message: { from: "maintainer", senderVerification: "unverified" } },
+    });
+    expect(await run("inbox", "--peek", "--worker", "fixture")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("caller-unidentified"),
     });
     expect(await run("inbox")).toMatchObject({
       code: EXIT_OK,

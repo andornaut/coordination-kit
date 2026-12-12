@@ -44,6 +44,7 @@ export const MSG_TRANSFER_OPTIONS = {
   acceptance: { type: "string" },
   evidence: MSG_DONE_OPTIONS.evidence,
   "native-id": { type: "string" },
+  role: { type: "string" },
   to: { type: "string" },
 } as const;
 
@@ -92,7 +93,11 @@ export const INBOX_OPTIONS = {
 
 function messageCaller(values: Values) {
   const role = text(values, "role");
-  return { ...callerOf(values), ...(role === undefined ? {} : { role }) };
+  const caller = callerOf(values);
+  if (role !== undefined && (caller.nativeId !== undefined || caller.worker !== undefined)) {
+    throw new Usage("--role cannot be combined with --native-id or --worker");
+  }
+  return { ...caller, ...(role === undefined ? {} : { role }) };
 }
 
 function links(values: Values): MessageLink[] {
@@ -115,6 +120,7 @@ export const msgSend: Handler = storeVerb("msg send", MSG_SEND_OPTIONS, (context
   ) {
     throw new Usage();
   }
+  const caller = messageCaller(values);
   const parsedLinks = links(values);
   const to = required(values, "to");
   let body = inline;
@@ -126,7 +132,7 @@ export const msgSend: Handler = storeVerb("msg send", MSG_SEND_OPTIONS, (context
     body = bytes.toString("utf8");
   }
   const id = text(values, "id");
-  return storeSend(context, messageCaller(values), {
+  return storeSend(context, caller, {
     body: body!,
     intent,
     links: parsedLinks,
@@ -172,7 +178,7 @@ export const msgTransfer: Handler = storeVerb(
     const acceptance = text(values, "acceptance");
     return storeTransfer(
       context,
-      callerOf(values),
+      messageCaller(values),
       (roles, work) => approvedWorkOwner(systemGit(context.env), context.layout, roles, work),
       id!,
       { ...(acceptance === undefined ? {} : { acceptance }), evidence, kind, ref },
