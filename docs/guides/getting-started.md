@@ -96,7 +96,7 @@ not export the ID, pass the registered ID with `--native-id ID` on caller-bound 
 
 ```sh
 ck session start
-ck inbox --include-body
+ck msg inbox --include-body
 ```
 
 Expect `session start` to report your role. If the CLI reports `caller-unidentified` or

@@ -176,7 +176,7 @@ Implementation pulls its inbox, acts on the request and records handling using t
 message ID returned by the inbox.
 
 ```sh
-ck inbox --include-body
+ck msg inbox --include-body
 ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
 ```
 

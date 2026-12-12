@@ -36,9 +36,10 @@ database, qualify file authority first using the [filesystem authority requireme
    with the old root or pin. Resolve any in-progress store transaction or compaction reservation
    through its owning procedure. Preserve every independent hold, question and approval.
 3. Record the exact selected journal sequence and hash and registry revision using
-   `store compaction-plan`. Take an independent backup outside the workspace, including the
-   active journal and its checkpoints, tails, companion records, keys, authority receipt and
-   source fence. Capture the registry, route, pointer and active transport and runner state.
+   `store compaction plan` (older CLIs use `store compaction-plan`). Take an independent backup
+   outside the workspace, including the active journal and its checkpoints, tails, companion
+   records, keys, authority receipt and source fence. Capture the registry, route,
+   pointer and active transport and runner state.
    Restore and verify the backup independently against the same journal head and bindings.
 4. Keep writers parked. Review the root `coordination-kit.json` and an ignore rule for
    `/.coordination-kit/`. Preserve the config's `apps` or `games` mode and its existing role

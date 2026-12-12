@@ -18,14 +18,14 @@ in the pinned package's `docs/reference/store.md`.
 1. Resolve the authorized roles and exact source and target bindings in the registry. Preserve
    the original selection for rollback. Open with `handoff open --scope ROLE --to TARGET`, repeating
    `--scope` for each selected role. Use `all` only if explicitly authorized. Recheck the exact
-   handoff with `handoff show --id ID` before continuing or retrying.
+   handoff with `handoff show ID` before continuing or retrying.
 2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
-   holds, relevant inbox IDs, and the next action, then runs `handoff ready --id ID`. READY sets its hold.
+   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID`. READY sets its hold.
    The source stays idle. Once every selected role is READY, the operator records
-   `handoff state prepared --id ID`.
+   `handoff state ID prepared`.
 3. Verify that each exact registered target session accepted its role and checkpoint and will
    stay idle until activation. Native presence and a delivered notice are separate from acceptance.
-   Record the acceptance evidence and advance with `handoff state sent --id ID`.
+   Record the acceptance evidence and advance with `handoff state ID sent`.
 
 ## Select and activate
 
@@ -35,13 +35,13 @@ in the pinned package's `docs/reference/store.md`.
    the old source and admits the target. Activation still needs its own receipt.
 2. Each target runs `session start` and verifies its role, harness, and bound conversation.
    Stop on a fence or phase refusal. Reconcile the checkpoint, open questions, holds, inbox,
-   and outstanding work. Run `handoff active --id ID` to release only that role's handoff hold.
+   and outstanding work. Run `handoff active ID` to release only that role's handoff hold.
    Honour independent holds and resume only approved work.
-3. Verify each target activation in `handoff show --id ID` before recording
-   `handoff state completed --id ID`. Report READY, acceptance, selection, and activation
+3. Verify each target activation in `handoff show ID` before recording
+   `handoff state ID completed`. Report READY, acceptance, selection, and activation
    separately, including any unavailable scope.
 
-Before completion, `handoff state cancelled --id ID` releases the remaining handoff holds.
+Before completion, `handoff state ID cancelled` releases the remaining handoff holds.
 If selection changed, verify current scope and work and quiesce affected targets through the
 project's procedure. Reconcile any work they performed, then restore the exact source routing
 under authorization with a fresh registry revision before releasing holds. A completed
