@@ -1287,6 +1287,8 @@ async function selectorFixture(
     }
     if (mode === "move") {
       draft.roles["art-kit"]!.worktree = "../art-kit/.worktrees/coordinator";
+      draft.transfers[0]!.checkpoint = "var/handoffs/game-dev/old.md";
+      draft.transfers[1]!.checkpoint = "var/handoffs/game-dev/handoff-current.json";
       draft.roles[source]!.activation = { marker: "local-check", checkpoint: "var/local-check.md" };
     }
     if (mode === "none") {
@@ -4208,6 +4210,59 @@ describe("checkout rebind", () => {
     renameSync(sibling, `${sibling}.saved`);
     mkdirSync(sibling);
     await expect(check()).rejects.toThrow("rebind-pin");
+  });
+
+  it("pins missing accepted and active-confirmed checkpoints under a local alias across rename", async () => {
+    const { from, layout, perform, prepare, to } = await moveFixture();
+    const registry = readFileSync(layout.registryFile);
+    const handoffs = join(from, "var/handoffs");
+    mkdirSync(join(handoffs, "game-coordinator"), { recursive: true });
+    symlinkSync("game-coordinator", join(handoffs, "game-dev"));
+    const { preparedSha256 } = await prepare();
+    const verify = () => perform("verify", preparedSha256);
+    expect(await verify()).toMatchObject({ phase: "prepared" });
+    renameSync(from, to);
+    expect(await verify()).toMatchObject({ phase: "prepared" });
+    const alias = join(to, "var/handoffs/game-dev");
+    const destination = join(to, "var/handoffs/game-coordinator");
+    const leaf = join(alias, "handoff-current.json");
+    writeFileSync(leaf, "{}");
+    await expect(verify()).rejects.toThrow("rebind-checkpoint");
+    renameSync(leaf, `${leaf}.saved`);
+    renameSync(destination, `${destination}.saved`);
+    mkdirSync(destination);
+    await expect(verify()).rejects.toThrow("rebind-pin");
+    renameSync(`${destination}.saved`, destination);
+    expect(await verify()).toMatchObject({ phase: "prepared" });
+    renameSync(alias, `${alias}.saved`);
+    symlinkSync("game-coordinator", alias);
+    await expect(perform("activate", preparedSha256)).rejects.toThrow("rebind-pin");
+    expect(readFileSync(loadLayout(to).registryFile)).toEqual(registry);
+  });
+
+  it("activates unchanged checkpoint aliases and refuses absolute, escaping or chained targets", async () => {
+    const { from, layout, perform, prepare, to } = await moveFixture();
+    const registry = readFileSync(layout.registryFile);
+    const handoffs = join(from, "var/handoffs");
+    const alias = join(handoffs, "game-dev");
+    const destination = join(handoffs, "game-coordinator");
+    mkdirSync(destination, { recursive: true });
+    symlinkSync("game-coordinator", join(handoffs, "chain"));
+    symlinkSync(destination, alias);
+    await expect(prepare()).rejects.toThrow("rebind-checkpoint-alias");
+    renameSync(alias, `${alias}.absolute`);
+    symlinkSync(relative(handoffs, dirname(from)), alias);
+    await expect(prepare()).rejects.toThrow("rebind-checkpoint-alias");
+    renameSync(alias, `${alias}.external`);
+    symlinkSync("chain", alias);
+    await expect(prepare()).rejects.toThrow("rebind-directory");
+    renameSync(alias, `${alias}.chained`);
+    symlinkSync("game-coordinator", alias);
+    const { preparedSha256 } = await prepare();
+    renameSync(from, to);
+    expect(await perform("activate", preparedSha256)).toMatchObject({ phase: "active" });
+    expect(await perform("verify", preparedSha256)).toMatchObject({ phase: "active" });
+    expect(readFileSync(loadLayout(to).registryFile)).toEqual(registry);
   });
 
   it("preserves the original selection approval and refuses any post-selection rebind", async () => {

@@ -256,7 +256,11 @@ approval file must remain outside both roots.
    CK checks directory identity, role worktrees, host root, bus and handoff
    directories and both activation and transfer checkpoint references.
    Missing paths retain the same missing suffix under the same existing
-   ancestor. CK does not inspect bus or checkpoint payloads.
+   ancestor. A missing checkpoint leaf may have a single directory symlink
+   as its immediate parent. CK pins the checkout-relative alias, exact relative
+   link text, canonical in-checkout destination, link and directory identities
+   and missing filename. The link parent must be canonical. Absolute, external
+   and chained aliases are refused. CK does not inspect bus or checkpoint payloads.
 3. Supply the following exact approval JSON at a stationary regular file.
    Pin its raw SHA-256 independently in `approval.expected`. Use the same
    canonical JSON digests and journal evidence as the restored mapping.

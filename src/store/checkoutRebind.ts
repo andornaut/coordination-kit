@@ -1,6 +1,6 @@
 // One pre-selection move. The owner keeps the independent drain across calls and the rename.
-import { lstatSync, readdirSync, realpathSync, renameSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { lstatSync, readdirSync, readlinkSync, realpathSync, renameSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 
 import { validateRoleRoute } from "../adapters/shared/route.ts";
@@ -79,6 +79,42 @@ function location(from: string, to: string) {
   return root;
 }
 
+// Only a missing checkpoint leaf can use a direct, checkout-local directory alias.
+function checkpointAlias(root: string, path: string) {
+  const alias = dirname(path);
+  const link = lstatSync(alias, { bigint: true, throwIfNoEntry: false });
+  if (!link?.isSymbolicLink()) {
+    return undefined;
+  }
+  const parent = dirname(alias);
+  const parentId = directoryId(parent);
+  const raw = readlinkSync(alias, { encoding: "buffer" });
+  const target = raw.toString("utf8");
+  const destination = resolve(parent, target);
+  ensure(
+    raw.equals(Buffer.from(target)) &&
+      !isAbsolute(target) &&
+      !outside(root, destination) &&
+      relative(parent, destination) === target,
+    "rebind-checkpoint-alias",
+  );
+  const id = directoryId(destination);
+  ensure(
+    realpathSync(alias) === destination && !lstatSync(path, { throwIfNoEntry: false }),
+    "rebind-checkpoint",
+  );
+  return {
+    address: relative(root, path),
+    alias: relative(root, alias),
+    destination: relative(root, destination),
+    id,
+    linkId: [link.dev, link.ino, link.ctimeNs].join(":"),
+    missing: relative(alias, path),
+    parentId,
+    target,
+  };
+}
+
 // A checkout-relative directory moves with the checkout. External references may not shift.
 function addresses(layout: Layout, registry: Registry, from: string, to: string) {
   const { config, root } = layout;
@@ -110,12 +146,19 @@ function addresses(layout: Layout, registry: Registry, from: string, to: string)
         "rebind-external-path",
       );
     }
+    const checkpoint = index >= paths.length;
+    if (checkpoint && local) {
+      const alias = checkpointAlias(root, path);
+      if (alias) {
+        ensure(name === alias.address, "rebind-checkpoint-alias");
+        return alias;
+      }
+    }
     let parent = path;
     while (!lstatSync(parent, { throwIfNoEntry: false })) {
       parent = dirname(parent);
     }
     const stat = lstatSync(parent, { bigint: true });
-    const checkpoint = index >= paths.length;
     if (checkpoint && parent === path) {
       ensure(
         stat.isFile() && stat.nlink === 1n && realpathSync(path) === path,
