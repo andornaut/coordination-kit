@@ -110,16 +110,25 @@ describe("read-only role rename preflight", () => {
     });
   });
 
+  it("reserves the runner key even without runner events", async () => {
+    const { root } = storeFixture();
+    expect((await run(root, "session", "start")).code).toBe(0);
+    const result = await run(root, "role", "rename", SOURCE, "delivery-kit", "--dry-run");
+    expect(result.code).toBe(1);
+    expect(JSON.parse(result.out).blockers).toContain("target-reserved");
+  });
+
   it("counts nested review references once per event and ignores opaque text", async () => {
     const { layout, root } = storeFixture();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const snapshots = [
+      { native: { claudeRoles: [TARGET, TARGET] } },
       { wakePlan: [{ outstanding: null, role: TARGET }] },
       { exceptions: [{ retention: { owner: TARGET }, role: TARGET }] },
       { unread: [{ from: TARGET, to: SOURCE }] },
       { readyHandoffs: [{ parent: { owner: TARGET } }] },
       { policyHolds: [{ policy: { scope: `role:${TARGET}` } }] },
-      { exceptions: [{ detail: TARGET, title: TARGET }] },
+      { exceptions: [{ detail: TARGET, title: TARGET, labels: [TARGET] }] },
     ];
     for (const [slot, fields] of snapshots.entries()) {
       store.append({
@@ -135,7 +144,7 @@ describe("read-only role rename preflight", () => {
     expect(JSON.parse(result.out)).toMatchObject({
       blockers: ["target-history"],
       canApply: false,
-      journal: { targetReferences: { "events.roleReferences": 5 } },
+      journal: { targetReferences: { "events.roleReferences": 6 } },
     });
   });
 

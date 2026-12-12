@@ -48,6 +48,12 @@ interface FileRecordContext {
 
 const COORDINATOR = "game-coordinator";
 const DELIVERY_KIT = "delivery-kit";
+
+/** Fixed historical actor keys remain reserved even if absent from a reset journal. */
+export function reservedRoutingRole(role: string): boolean {
+  return role === COORDINATOR || role === DELIVERY_KIT;
+}
+
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const WORK_EVENTS: ReadonlySet<string> = new Set(WORK_KINDS);
 const QUESTION_EVENTS = new Set([

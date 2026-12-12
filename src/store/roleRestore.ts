@@ -26,9 +26,10 @@ import {
   journalFor,
   readRegular,
   sameSelection,
+  tailPath,
 } from "./files/compaction/generationSource.ts";
 import { openFileJournal, readFileJournalReservation } from "./files/journal.ts";
-import { fileRecords } from "./files/records.ts";
+import { fileRecords, reservedRoutingRole } from "./files/records.ts";
 import { identityLookup, type RestoredRoleIdentity } from "./roleIdentity.ts";
 import { mappingArtifact, mappingAudit, type MappingRequest } from "./roleMapping.ts";
 import { roleReferences } from "./roleReferences.ts";
@@ -72,13 +73,13 @@ function evidence({ directory, evidence, expected }: RestoreInput) {
   return value;
 }
 
-function inspect(
+function restoreInputs(
   input: RestoreInput,
   source: string,
   target: string,
   approved: Record<string, unknown>,
 ) {
-  const { directory: root, mapping } = input;
+  const { directory: root } = input;
   ensure(realpathSync(root) === root && lstatSync(root).isDirectory(), "restore-directory-invalid");
   for (const name of [LEGACY_STATE_DIR, STANDALONE_STATE_DIR]) {
     directory(join(root, name));
@@ -139,9 +140,7 @@ function inspect(
   };
   ensure(isDeepStrictEqual(expected, metadata), "restore-evidence-mismatch");
 
-  const previous = generation(authority.path, selection);
-  ensure(previous !== undefined && previous.checkpoint.schema === 4, "restore-reset-required");
-  const { baseline, path } = journalFor(authority.path, previous);
+  const path = tailPath(authority.path, selection);
   directory(path);
   assertCurrentJournal(path);
   ensure(!readFileJournalReservation(path), "restore-reservation");
@@ -150,9 +149,20 @@ function inspect(
     directory(roles);
     ensure(!lstatSync(join(roles, target), { throwIfNoEntry: false }), "restore-target-occupied");
   }
+  return { authority, harness, head, layout, metadata, registry, route, selection };
+}
+
+function inspect(input: RestoreInput, source: string, target: string, final: boolean) {
+  const { mapping } = input;
+  const inputs = restoreInputs(input, source, target, evidence(input));
+  const { authority, harness, head, layout, metadata, registry, route, selection } = inputs;
+  const previous = generation(authority.path, selection);
+  ensure(previous !== undefined && previous.checkpoint.schema === 4, "restore-reset-required");
+  const { baseline, path } = journalFor(authority.path, previous);
+  const journal = openFileJournal(path, baseline, "inspect");
   const store = Store.openFileProjection(READ_ONLY_CLOCK, path, {
     checkpoint: { receipt: selection, value: previous.checkpoint },
-    journal: openFileJournal(path, baseline, "inspect"),
+    journal,
     records: () => [],
   });
   try {
@@ -181,6 +191,17 @@ function inspect(
       reset: store.generationResetHead(),
       sourceReferences: roleReferences(store, source),
     };
+    if (final) {
+      // Recheck the pinned checkpoint and its predecessor fence even if the selector is unchanged.
+      generation(authority.path, selection);
+      // A projection can still verify its cached head after files change during replay.
+      const last = journal.events().at(-1) ?? previous.checkpoint.head;
+      ensure(last.seq === verified.seq && last.hash === verified.hash, "restore-head-mismatch");
+      ensure(
+        isDeepStrictEqual(inputs, restoreInputs(input, source, target, evidence(input))),
+        "restore-changed",
+      );
+    }
     const audit =
       mapping &&
       mappingAudit(
@@ -206,10 +227,24 @@ function replay(input: RestoreInput, source: string, target: string) {
     ID_PATTERN.test(source) && ID_PATTERN.test(target) && source !== target,
     "restore-shared-roles-only",
   );
-  const first = inspect(input, source, target, evidence(input));
-  const fresh = inspect(input, source, target, evidence(input));
-  ensure(isDeepStrictEqual(first, fresh), "restore-changed");
-  return fresh;
+  ensure(!reservedRoutingRole(target), "restore-target-reserved");
+  const first = inspect(input, source, target, false);
+  const confirm = () => {
+    const fresh = inspect(input, source, target, true);
+    ensure(isDeepStrictEqual(first, fresh), "restore-changed");
+  };
+  if (input.mapping && first.audit) {
+    const mapping = mappingArtifact(
+      input.mapping,
+      input.expected,
+      first.surviving,
+      first.audit,
+      confirm,
+    );
+    return { ...first, mapping };
+  }
+  confirm();
+  return { ...first, mapping: undefined };
 }
 
 export interface RoleIdentityRecovery {
@@ -258,13 +293,13 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
     mode: "check",
   } as const;
   const { publicRole, storedRole } = input;
-  const { audit, layout, registry, surviving } = replay(
-    { ...input, expected: input.evidenceSha256, mapping },
-    storedRole,
-    publicRole,
-  );
-  ensure(audit, "mapping-missing");
-  const { mappingSha256 } = mappingArtifact(mapping, input.evidenceSha256, surviving, audit);
+  const {
+    layout,
+    mapping: checked,
+    registry,
+  } = replay({ ...input, expected: input.evidenceSha256, mapping }, storedRole, publicRole);
+  ensure(checked, "mapping-missing");
+  const { mappingSha256 } = checked;
   return Object.freeze({
     canApply: false as const,
     consumer: "restored-audit" as const,
@@ -294,9 +329,7 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
     ],
   };
   try {
-    const { audit, surviving } = replay(input, source, target);
-    const mapping =
-      audit && input.mapping && mappingArtifact(input.mapping, input.expected, surviving, audit);
+    const { mapping, surviving } = replay(input, source, target);
     return {
       ...base,
       evidenceSha256: input.expected,

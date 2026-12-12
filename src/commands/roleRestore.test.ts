@@ -40,7 +40,7 @@ const source = "game-coordinator";
 const target = "app-coordinator";
 const command = ["role", "rename", source, target];
 
-function fixture(occupied = false) {
+function fixture(occupied: boolean | "claudeRoles" = false) {
   const { base, layout, root } = storeFixture();
   const actor = { nativeId: COORDINATOR, role: source };
   const path = storePath(layout);
@@ -81,7 +81,8 @@ function fixture(occupied = false) {
       messageId: "review",
       recipient: source,
       slot: 1,
-      wakePlan: [{ role: occupied ? target : source }],
+      wakePlan: [{ role: occupied === true ? target : source }],
+      ...(occupied === "claudeRoles" ? { native: { claudeRoles: [target] } } : {}),
     },
   });
   const head = next.head();
@@ -330,6 +331,139 @@ function mappingFixture() {
 }
 
 describe("persisted role mapping", () => {
+  it("rejects typed Claude history and reserved targets before publication", async () => {
+    const { args, copy } = fixture("claudeRoles");
+    const directory = join(copy, "..", "plan");
+    mkdirSync(directory);
+    const prepare = [...args(), "--prepare-mapping", directory];
+    expect((await run(prepare)).report).toMatchObject({ blocker: "restore-target-history" });
+    for (const reserved of ["game-coordinator", "delivery-kit"]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await run(["role", "rename", "other", reserved, ...prepare.slice(4)]);
+      expect(result.report).toMatchObject({ blocker: "restore-target-reserved" });
+    }
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it("does not replace a racing file after the temporary bytes are synced", async () => {
+    const { directory, path, prepare } = mappingFixture();
+    const write = durable.writeDurable;
+    const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((file, data, options) => {
+      write(file, data, {
+        ...options,
+        onStage(stage, temp) {
+          options?.onStage?.(stage, temp);
+          if (stage === "synced") {
+            writeFileSync(path, "racer", { flag: "wx" });
+          }
+        },
+      });
+    });
+    try {
+      expect((await run(prepare)).report).toMatchObject({
+        verified: false,
+        blocker: "mapping-conflict",
+      });
+      expect(readFileSync(path, "utf8")).toBe("racer");
+      expect(readdirSync(directory)).toEqual(["role-mapping.json"]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("revalidates evidence after sync before publication", async () => {
+    const { directory, evidence, prepare } = mappingFixture();
+    const write = durable.writeDurable;
+    const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((file, data, options) => {
+      write(file, data, {
+        ...options,
+        onStage(stage, temp) {
+          if (stage === "synced") {
+            writeFileSync(evidence, "{}");
+          }
+          options?.onStage?.(stage, temp);
+        },
+      });
+    });
+    try {
+      expect((await run(prepare)).report).toMatchObject({
+        verified: false,
+        blocker: "evidence-digest",
+      });
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("checks exact bytes without a write or sync and only prepares to recover an interrupted link", async () => {
+    const { check, directory, path, prepare } = mappingFixture();
+    expect((await run(prepare)).code).toBe(0);
+    const pinned = check();
+    const temp = join(directory, ".role-mapping.json.1.abcdef123456.tmp");
+    const sync = vi.spyOn(durable, "fsyncDirectory");
+    const write = vi.spyOn(durable, "writeDurable");
+    try {
+      expect((await run(pinned)).code).toBe(0);
+      const bytes = readFileSync(path);
+      writeFileSync(path, bytes.toString().replace("restored-audit", "restored-other"));
+      expect((await run(pinned)).report).toMatchObject({ blocker: "mapping-conflict" });
+      writeFileSync(path, bytes);
+      linkSync(path, temp);
+      const before = inventory(directory);
+      expect((await run(pinned)).report).toMatchObject({ blocker: "mapping-conflict" });
+      expect(inventory(directory)).toEqual(before);
+      expect(sync).not.toHaveBeenCalled();
+      expect(write).not.toHaveBeenCalled();
+    } finally {
+      sync.mockRestore();
+      write.mockRestore();
+    }
+    expect((await run(prepare)).code).toBe(0);
+    expect(readdirSync(directory)).toEqual(["role-mapping.json"]);
+    expect((await run(pinned)).code).toBe(0);
+  });
+
+  it.each([
+    ["registry", "restore-evidence-mismatch"],
+    ["tail", "restore-head-mismatch"],
+    ["checkpoint", "checkpoint-digest-mismatch"],
+  ])("rejects late %s changes during the final replay", async (change, blocker) => {
+    const { approved, copy, directory, journal, prepare, restored } = mappingFixture();
+    const verify = Store.prototype.verify;
+    let count = 0;
+    const spy = vi.spyOn(Store.prototype, "verify").mockImplementation(function (this: Store) {
+      const result = verify.call(this);
+      if (++count === 2) {
+        if (change === "registry") {
+          const registry = JSON.parse(readFileSync(restored.registryFile, "utf8")) as Record<
+            string,
+            unknown
+          >;
+          writeFileSync(restored.registryFile, JSON.stringify({ ...registry, revision: 2 }));
+        } else if (change === "checkpoint") {
+          writeFileSync(
+            join(storePath(restored), "journal", `checkpoint-${approved.selection.id}.json`),
+            "{}",
+          );
+        } else {
+          const batches = join(journal, "batches");
+          renameSync(join(batches, readdirSync(batches)[0]!), join(copy, "removed"));
+        }
+      }
+      return result;
+    });
+    try {
+      expect((await run(prepare)).report).toMatchObject({
+        verified: false,
+        blocker,
+      });
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("projects a pinned restore under the public name across restart without enabling writes", async () => {
     const { check, copy, path, prepare } = mappingFixture();
     const before = inventory(copy);
@@ -383,7 +517,8 @@ describe("persisted role mapping", () => {
     const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((file, data, options) => {
       write(file, data, {
         ...options,
-        onStage(at) {
+        onStage(at, temp) {
+          options?.onStage?.(at, temp);
           if (at === stage) {
             throw new Error("interrupt");
           }

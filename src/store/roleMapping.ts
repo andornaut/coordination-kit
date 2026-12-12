@@ -1,5 +1,15 @@
 // Only the restored audit consumes this version. No registry writer or sender reads this file.
-import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  unlinkSync,
+} from "node:fs";
 import { join, relative } from "node:path";
 
 import { type RoleRoute, routeRecipient } from "../adapters/shared/route.ts";
@@ -13,7 +23,7 @@ import { canonicalJson, sha256 } from "./eventCodec.ts";
 import { identityLookup } from "./roleIdentity.ts";
 import { externalReview, type ReportsEvidence } from "./roleReports.ts";
 import { openHandoffsFor } from "./sessions/handoffs.ts";
-import { ensure } from "./types.ts";
+import { ensure, StoreError } from "./types.ts";
 
 const FILE = "role-mapping.json";
 
@@ -113,11 +123,41 @@ export function mappingAudit(
   };
 }
 
+// Exclusive publication links the synced temp before unlinking its temporary name.
+// Only a prepare retry may finish that exact interrupted link pair.
+function readback(path: string, bytes: Buffer, temps: readonly string[], prepare: boolean) {
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    const sameFile = (name: string) => {
+      const current = lstatSync(name);
+      return current.isFile() && current.dev === stat.dev && current.ino === stat.ino;
+    };
+    const sibling = prepare && stat.nlink === 2 ? temps.find(sameFile) : undefined;
+    ensure(
+      stat.isFile() &&
+        (stat.nlink === 1 || sibling) &&
+        sameFile(path) &&
+        stat.size === bytes.length &&
+        readFileSync(fd).equals(bytes),
+      "mapping-conflict",
+    );
+    if (sibling) {
+      ensure(sameFile(sibling), "mapping-conflict");
+      unlinkSync(sibling);
+    }
+    ensure(fstatSync(fd).nlink === 1 && sameFile(path), "mapping-conflict");
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function mappingArtifact(
   request: MappingRequest,
   evidenceSha256: string,
   surviving: { readonly storedRole: string; readonly publicRole: string },
   audit: ReturnType<typeof mappingAudit>,
+  confirm: () => void,
 ) {
   const { directory, mode } = request;
   const plan = {
@@ -135,13 +175,24 @@ export function mappingArtifact(
   if (request.mode === "check") {
     ensure(request.expected === mappingSha256, "mapping-pin-mismatch");
   }
+  const original = lstatSync(directory);
   ensure(
-    realpathSync(directory) === directory && lstatSync(directory).isDirectory(),
+    realpathSync(directory) === directory && original.isDirectory(),
     "mapping-directory-invalid",
   );
+  function checkDirectory() {
+    const current = lstatSync(directory);
+    ensure(
+      realpathSync(directory) === directory &&
+        original.dev === current.dev &&
+        original.ino === current.ino,
+      "mapping-directory-invalid",
+    );
+  }
   return withLock(
     directory,
     () => {
+      checkDirectory();
       const path = join(directory, FILE);
       const files = readdirSync(directory);
       ensure(
@@ -153,14 +204,29 @@ export function mappingArtifact(
       const exists = files.includes(FILE);
       if (!exists) {
         ensure(mode === "prepare", "mapping-missing");
-        writeDurable(path, bytes);
+        try {
+          writeDurable(path, bytes, {
+            exclusive: true,
+            onStage(stage) {
+              if (stage === "synced") {
+                confirm();
+                checkDirectory();
+              }
+            },
+          });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+            throw new StoreError("mapping-conflict");
+          }
+          throw error;
+        }
+      } else {
+        confirm();
       }
-      const stat = lstatSync(path);
-      ensure(
-        stat.isFile() && stat.nlink === 1 && readFileSync(path).equals(bytes),
-        "mapping-conflict",
-      );
-      // An earlier prepare may have stopped after rename but before the directory sync.
+      checkDirectory();
+      const temps = files.filter((name) => name !== FILE).map((name) => join(directory, name));
+      readback(path, bytes, temps, mode === "prepare");
+      // An earlier prepare may have stopped before the directory sync.
       if (exists && mode === "prepare") {
         fsyncDirectory(directory);
       }

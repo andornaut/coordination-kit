@@ -42,7 +42,8 @@ function mentionsRole(role: string, value: Json, key = ""): boolean {
     return (ROLE_KEYS.has(key) && value === role) || (key === "scope" && value === `role:${role}`);
   }
   if (Array.isArray(value)) {
-    return value.some((item: Json) => mentionsRole(role, item, key === "roles" ? "role" : key));
+    const field = key === "roles" || key === "claudeRoles" ? "role" : key;
+    return value.some((item: Json) => mentionsRole(role, item, field));
   }
   return (
     value !== null &&

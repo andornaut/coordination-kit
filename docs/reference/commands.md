@@ -72,8 +72,11 @@ review route, report recipients and worker parents. Journal counts cover event a
 and selected structured projection fields, including message endpoints, wakes, work
 owners, questions, holds and handoffs. Counts include closed records. The
 `events.roleReferences` count includes each matching event once, including nested
-review wake plans, unread endpoints, retention owners and policy scopes. The command
-does not search free text or print message bodies or native conversation IDs.
+review wake plans, `claudeRoles` arrays, unread endpoints, retention owners and
+policy scopes. The command does not search free text or print message bodies or
+native conversation IDs. Both inventory and restore verification reserve the
+destination names `game-coordinator` and `delivery-kit` even when history has
+been reduced. These keys determine historical reminder and runner routing.
 
 The scan reopens the selected journal and compares a fresh replay with the initial
 sequence, hash and history coverage. A prepared batch blocks inspection under the
@@ -162,11 +165,17 @@ coordination-kit role rename game-coordinator app-coordinator \
 Preparation writes only `PLAN_DIR/role-mapping.json` (mode 0600). Save the returned
 `mapping.mappingSha256` independently for the reviewer. The pin covers canonical
 JSON plus one newline. Preparation locks the directory, syncs a temporary file,
-renames it and syncs the directory. Retry the identical command after interruption.
-An existing plan must match byte for byte. Use a new empty directory for a new plan.
+revalidates the restore and publishes by exclusive hard link. An intervening
+file blocks publication. Preparation removes its temporary name and syncs the
+directory. Retry the identical prepare command after interruption. A retry can
+finish an interrupted link pair only when both names identify the same file
+with the exact expected bytes. Use a new empty directory for a changed plan.
 
-Checking is read-only. It repeats both replays and requires the pinned bytes and
-the reconstructed plan to agree exactly. Schema 1 binds the approved evidence,
+Checking is read-only. It repeats both replays and reads back the plan file to
+compare its exact bytes with the pinned reconstruction. It never syncs or
+repairs the directory. Keep the restore immutable throughout both commands.
+If newly recognised role references change the audit, review the findings and
+prepare a new plan with a new pin. Schema 1 binds the approved evidence,
 surviving checkpoint and head, registry revision, projection digest and stored
 and public role names. Review `mapping.audit` for bus owners, review routing,
 pending questions, holds, handoffs, open work, open messages and the question

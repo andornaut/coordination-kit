@@ -16,6 +16,7 @@ import {
 } from "../core/configuration/layout.ts";
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
+import { reservedRoutingRole } from "../store/files/records.ts";
 import { roleReferences } from "../store/roleReferences.ts";
 import { type RestoreInput, verifyRestoredRole } from "../store/roleRestore.ts";
 import { StoreError } from "../store/types.ts";
@@ -81,6 +82,9 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
   const configured = roleKeys(layout.config);
   if (!Object.hasOwn(registry.roles, source)) {
     blockers.push("source-unregistered");
+  }
+  if (reservedRoutingRole(target)) {
+    blockers.push("target-reserved");
   }
   if (configured.includes(target)) {
     blockers.push("target-configured");
