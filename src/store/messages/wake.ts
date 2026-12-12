@@ -32,16 +32,16 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { type DeliveryAdmission, deliveryStateRoot } from "../deliveryAuthority.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
-import { connectSelectedRecipient } from "../selectedNative.ts";
+import type { DeliveryAdmission } from "../deliveryAuthority.ts";
 import {
   blockerPayload,
   safeWakeBlocker,
   safeWakeReason,
   storedWakeBlocker,
 } from "../projections/messageWake.ts";
+import { connectSelectedRecipient } from "../selectedNative.ts";
 import {
   type Actor,
   ensure,
@@ -453,19 +453,13 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
   if (generation) {
     ensure(text === wakeText(address), "wake-claim-unavailable");
   }
-  const receipt = await transport.send(
-    join(
-      generation === undefined ? storeRoot(layout) : deliveryStateRoot({ admission: generation, env: context.env }, layout),
-      "wake",
-      "codex",
-      `${wake.id}.json`,
-    ),
-    {
-      recipient,
-      requestId: wake.id,
-      text,
-    },
-  );
+  const root = generation ? generation.native?.receiptRoot : storeRoot(layout);
+  ensure(root, "native-state-root");
+  const receipt = await transport.send(join(root, "wake", "codex", `${wake.id}.json`), {
+    recipient,
+    requestId: wake.id,
+    text,
+  });
   const outcome = codexOutcome(receipt);
   let codexReceipt: CodexQueueProof | undefined;
   const { queueId, receiptSha256, status } = receipt;

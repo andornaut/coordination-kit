@@ -21,6 +21,7 @@ import { showBrief } from "../review/storeBrief.ts";
 import { ingestEvents, type IngestResult } from "../store/ingest.ts";
 import { StoreError } from "../store/types.ts";
 import { errorMessage, parseOptions, systemClock } from "./args.ts";
+import { selectedGeneration } from "./store/selected.ts";
 
 const TARGET_OPTIONS = {
   app: { type: "string" },
@@ -81,7 +82,7 @@ function context(
       );
       return EXIT_USAGE;
     }
-    const layout = loadLayout(root);
+    const layout = selectedGeneration(io)?.layout ?? loadLayout(root);
     const ids = Object.keys(layout.config.apps);
     const project = operation === "review" ? layout.project?.project.id : undefined;
     const selected = appId ?? project ?? (ids.length === 1 ? ids[0] : undefined);
@@ -124,8 +125,9 @@ export const reviewDeliver: Handler = async (io, root, args) => {
     process.once("SIGTERM", abort);
   }
   try {
+    const admission = selectedGeneration(io);
     const result = await deliverReview(
-      { clock: systemClock, env: io.env },
+      { clock: systemClock, env: io.env, ...(admission === undefined ? {} : { admission }) },
       resolved.layout,
       resolved.app,
       slot,
@@ -182,8 +184,14 @@ export const eventsIngest: Handler = async (io, root, args) => {
     return resolved;
   }
   try {
+    const admission = selectedGeneration(io);
     const result = await ingestEvents(
-      { clock: systemClock, env: io.env, layout: resolved.layout },
+      {
+        clock: systemClock,
+        env: io.env,
+        layout: resolved.layout,
+        ...(admission === undefined ? {} : { admission }),
+      },
       resolved.app,
     );
     io.out(eventsIngestLine(resolved.cli, resolved.app.id, result));
@@ -221,7 +229,7 @@ export const reviewShow: Handler = (io, root, args) => {
   }
   let layout: Layout;
   try {
-    layout = loadLayout(root);
+    layout = selectedGeneration(io)?.layout ?? loadLayout(root);
     if (appId !== undefined) {
       reviewScope(layout, appId);
     }
@@ -230,10 +238,15 @@ export const reviewShow: Handler = (io, root, args) => {
     return Promise.resolve(error instanceof UnknownApp ? EXIT_USAGE : EXIT_INVALID);
   }
   try {
-    const brief = showBrief(io, layout, {
-      ...(appId === undefined ? {} : { game: appId }),
-      ...(slot === undefined ? {} : { slot }),
-    });
+    const admission = selectedGeneration(io);
+    const brief = showBrief(
+      { env: io.env, ...(admission === undefined ? {} : { admission }) },
+      layout,
+      {
+        ...(appId === undefined ? {} : { game: appId }),
+        ...(slot === undefined ? {} : { slot }),
+      },
+    );
     io.out(
       `${JSON.stringify(
         Object.fromEntries([

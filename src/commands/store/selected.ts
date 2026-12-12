@@ -17,9 +17,11 @@ export interface SelectedAccess {
 }
 
 const READS = new Set<string>([
+  "--version",
   "decision list",
   "hold list",
   "question list",
+  "review show",
   "msg status",
   "msg inbox",
   "inbox",
@@ -32,6 +34,8 @@ const WRITES = new Set([
   "msg transfer",
   "msg decide",
   "msg send",
+  "events ingest",
+  "review deliver",
 ]);
 const GENERATION = Symbol("store generation");
 type ReaderIo = Io & { readonly [GENERATION]?: StoreGeneration };

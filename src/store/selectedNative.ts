@@ -2,6 +2,7 @@
 import { isDeepStrictEqual as equal } from "node:util";
 
 import type { RpcClient } from "../adapters/codex/rpc.ts";
+import { stateRoot } from "../core/configuration/stateRoot.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import type { RoleAdmissionV1 } from "../core/files/roleAdmission.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
@@ -23,6 +24,7 @@ export interface RoleNativeProviderV1 {
     readonly openSha256: string;
     readonly caller: Binding | null;
     readonly recipient: Binding | null;
+    readonly stateRoot: string | null;
     readonly custody: "held";
     readonly unknowns: readonly string[];
   };
@@ -32,7 +34,11 @@ export interface RoleNativeProviderV1 {
 
 export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProviderV1) {
   const witness = structuredClone(provider.current());
-  const { caller, recipient } = witness;
+  const { caller, recipient, stateRoot: receiptRoot } = witness;
+  ensure(
+    recipient === null ? receiptRoot === null : typeof receiptRoot === "string",
+    "native-state-root",
+  );
   for (const binding of [caller, recipient]) {
     ensure(
       binding === null ||
@@ -56,13 +62,16 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
       openSha256: pin.openSha256,
       recipient,
       schema: 1,
+      stateRoot: receiptRoot,
       unknowns: [],
     }),
     "native-custody",
   );
   const connect = provider.connect?.bind(provider);
+  let verifyRoot: (() => void) | undefined;
   function check() {
     ensure(equal(witness, provider.current()), "native-custody");
+    verifyRoot?.();
   }
   const env: NodeJS.ProcessEnv = caller
     ? { [NATIVE_ID_VARIABLES[caller.harness]]: caller.conversation }
@@ -84,9 +93,14 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
         "native-binding",
       );
     }
+    if (recipient) {
+      const worktrees = Object.values(registry.roles).map((record) => record.worktree);
+      verifyRoot = () =>
+        ensure(stateRoot(view.layout, worktrees) === receiptRoot, "native-state-root");
+    }
     check();
   }
-  return { caller, check, connect, env, recipient, verify };
+  return { caller, check, connect, env, receiptRoot, recipient, verify };
 }
 export type SelectedNative = ReturnType<typeof nativeContext>;
 

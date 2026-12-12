@@ -480,13 +480,17 @@ const nativeWitness = {
   openSha256: receipt.openSha256,
   caller: { role: callerRole, harness: callerHarness, conversation: callerId },
   recipient: { role: publicRole, harness: "codex", conversation: recipientId },
+  stateRoot,
   custody: "held",
   unknowns: [],
 };
 ```
 
 Use public role names and the exact effective conversations. Set either binding
-to `null` when unused. Keep this witness stable under the owner's continuous
+to `null` when unused. Pin the canonical receipt state root in `stateRoot`
+when a recipient is supplied, otherwise use `null`. CK checks the resolved
+path against the selected worktrees and this pin throughout the operation.
+Keep this witness stable under the owner's continuous
 exclusion of competing native routes. CK checks active, unique bindings against
 the selected registry and rechecks custody with the generation lease.
 A missing, stale or unknown witness cannot authorise native delivery.
@@ -661,3 +665,51 @@ active Claude session's existing channel process includes its exact conversation
 alongside game bus directories by default.
 Doctor reports the generic reference even if absent; neither the reference nor directory
 presence proves a connected channel. No inactive frontend or additional channel is started.
+
+### Selected runner commands
+
+Delivery Kit invokes the CK package's versioned
+`@andornaut/coordination-kit/build/store` export `runRoleSuccessorV1`.
+For each invocation, keep DK's version 1 admission open with
+`withRoleAdmissionV1(dkBinding, callback)` from
+`@andornaut/coordination-kit/build/shared`. Inside that callback call the
+managed CK entry with the same directory, epoch and open receipt digest.
+Use `consumer: "deliveryKit"` and its own deployed build digest in
+`dkBinding`. Use `consumer: "coordinationKit"` and the deployed CK build
+digest in `ckBinding`.
+
+```ts
+const result = await withRoleAdmissionV1(dkBinding, () =>
+  runRoleSuccessorV1(provider, input, ckBinding, argv, nativeProvider),
+);
+```
+
+Use these argument arrays without workspace overrides.
+
+| Operation       | Arguments                                                  | Selected access |
+| --------------- | ---------------------------------------------------------- | --------------- |
+| Probe           | `["--version", "--json"]`                                  | Inspect         |
+| Deliver         | `["review", "deliver", "--app", appId, "--slot", isoSlot]` | Command         |
+| Ingest          | `["events", "ingest", "--app", appId]`                     | Command         |
+| Inspect a brief | `["review", "show", "--app", appId, "--slot", isoSlot]`    | Inspect         |
+
+Probe each qualified build using the admitted entry without a native provider.
+Its schema 1 response contains the package `version` and `distSha256` of the
+CLI built alongside the managed library. This digest identifies the companion
+CLI bytes. The deployed `buildSha256` separately qualifies the package selected
+by the owner. Install and verify that exact package before calling its library.
+Compare the probe to the qualified artifact and require matching identity on
+the later runner responses. Do not spawn the raw CLI as an alternative path.
+
+Wrong or stale consumer pins, a closed epoch or loss of owner qualification
+refuse the operation. Treat an exception, nonzero exit or lost output as a
+failed or ambiguous call and reconcile the exact operation before retrying.
+Each call retains admission through its journal write, receipt or cursor, and
+fenced output. Retrying the same app and slot returns the saved result after
+checking its recorded brief hash when present.
+
+The optional native provider qualifies only its exact Codex recipient and
+canonical receipt root. Review probes and runner wakes are limited to that
+custody. Other recipients retain their durable messages without a native send,
+and review reports unavailable native coverage. A later admitted review can
+wake a pending recipient under its own qualified custody.

@@ -604,7 +604,8 @@ export async function surveyNative(
     recipients.length === 0
       ? unavailableCollected("recipient_unavailable", request)
       : await (
-          context.collect ?? defaultCollect(context, targets.find(({ recipient }) => recipient !== null)?.role)
+          context.collect ??
+          defaultCollect(context, targets.find(({ recipient }) => recipient !== null)?.role)
         )(request);
   const collectorReason = collected.collection_budget.reason_code;
   const queueUnavailable =

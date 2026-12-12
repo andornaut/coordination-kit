@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import {
+  appendFileSync,
   chmodSync,
   cpSync,
   existsSync,
@@ -18,13 +19,14 @@ import { describe, expect, it, vi } from "vitest";
 
 import { wakeText } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
-import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
+import { appLayout, type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
 import { holdLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
-import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
+import { stateRootFixture, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
+import { reviewBriefKey, reviewResultsDir } from "../review/resultReceipt.ts";
 import { closeRoleAdmissionV1, roleAdmissionLockIdV1 } from "../shared.ts";
 import {
   openRoleSuccessorV1,
@@ -53,7 +55,9 @@ import {
   tailPath,
 } from "../store/files/compaction/generationSource.ts";
 import { readFileJournalFence } from "../store/files/journal.ts";
-import { closeMessage, readInbox, sendMessage } from "../store/messages/messages.ts";
+import { busEventId, CURSOR_FILE, LOG_FILE } from "../store/ingest.ts";
+import { closeMessage, messageRow, readInbox, sendMessage } from "../store/messages/messages.ts";
+import { derivedId } from "../store/messages/notices.ts";
 import { claimedCodexWakeText } from "../store/messages/wake.ts";
 import {
   type CutoverLease,
@@ -109,6 +113,7 @@ function fixture(
     key: "review:1",
     kind: "review.brief",
     payload: {
+      exceptions: [],
       game: GAME,
       messageId: "review",
       recipient: source,
@@ -2476,6 +2481,7 @@ async function nativeFixture(clear = true) {
     openSha256: binding.openSha256,
     caller: route,
     recipient: route,
+    stateRoot: storeRoot(loadLayout(data.input.cutover.root)),
     custody: "held" as const,
     unknowns: [] as string[],
   };
@@ -2607,6 +2613,22 @@ describe("selected message custody", () => {
     await expect(invoke(...send)).rejects.toThrow("native-custody");
     expect(codex.calls).toEqual([]);
   });
+  it("refuses a changed receipt root before native submission", async () => {
+    const { codex, input, invoke, send } = await nativeFixture();
+    const layout = loadLayout(input.cutover.root);
+    const call = codex.client.call;
+    let redirected = "";
+    codex.client.call = (method, params) => {
+      if (method === "thread/queue/list" && !redirected) {
+        redirected = stateRootFixture(layout);
+      }
+      return call(method, params);
+    };
+    expect((await invoke(...send)).code).toBe(1);
+    expect(redirected).not.toBe("");
+    expect(readdirSync(redirected)).toEqual([]);
+    expect(codex.adds()).toHaveLength(0);
+  });
   it("refuses loss during native probes and never repeats a committed original", async () => {
     const { codex, invoke, send, witness } = await nativeFixture();
     const call = codex.client.call;
@@ -2692,4 +2714,149 @@ describe("selected message custody", () => {
       message: { decision: { status: "approved" }, to: target },
     });
   });
+});
+
+it("runs selected delivery and retries an exact review slot under the same pin after restart", async () => {
+  const { binding, codex, input, native, open, provider, request, witness } = await nativeFixture();
+  const built = "@andornaut/coordination-kit/build/store";
+  const entry = existsSync("dist/store.js") ? built : "./src/store.ts";
+  const runPinned: typeof runRoleSuccessorV1 =
+    entry === built ? (await import(entry)).runRoleSuccessorV1 : runRoleSuccessorV1;
+  const layout = loadLayout(request.root);
+  const app = appLayout(layout, GAME);
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const iso = "2026-11-18T15:30:00.000Z";
+  const slot = Date.parse(iso) / 1000;
+  const log = join(app.busDir, LOG_FILE);
+  const version = ["--version", "--json"];
+  const ingest = ["events", "ingest", "--app", GAME];
+  const deliver = ["review", "deliver", "--app", GAME, "--slot", iso];
+  const show = ["review", "show", "--app", GAME, "--slot", iso];
+
+  function event(type: string, kind: string, work: readonly string[] | null = null): string {
+    return `${JSON.stringify({
+      at: "2026-11-18T15:00:00Z",
+      detail: null,
+      game: GAME,
+      id: busEventId(GAME, type, sha),
+      key: sha,
+      kind,
+      schema: 1,
+      sha,
+      status: "ok",
+      type,
+      work,
+    })}\n`;
+  }
+
+  const probe = await runPinned(provider, input, binding, version);
+  expect(probe.code, probe.stderr).toBe(0);
+  const identity = JSON.parse(probe.stdout);
+  expect(identity).toMatchObject({
+    schema: 1,
+    distSha256: entry === built ? sha256(readFileSync("dist/cli.js")) : "0".repeat(64),
+  });
+  for (const argv of [version, ingest, deliver, show]) {
+    // eslint-disable-next-line no-await-in-loop
+    await expect(
+      runPinned(provider, input, { ...binding, buildSha256: digest("wrong") }, argv),
+    ).rejects.toThrow("role-admission");
+    // eslint-disable-next-line no-await-in-loop
+    await expect(
+      runPinned(provider, input, { ...binding, openSha256: digest("stale") }, argv),
+    ).rejects.toThrow("role-admission");
+  }
+  expect(existsSync(log)).toBe(false);
+  expect(codex.calls).toEqual([]);
+  mkdirSync(app.busDir, { recursive: true });
+  writeFileSync(
+    log,
+    event("gate_passed", "gate") + event("push", "push") + event("ci_success", "ci"),
+  );
+  const initial = await runPinned(provider, input, binding, ingest);
+  expect(initial.code, initial.stderr).toBe(0);
+  expect(JSON.parse(initial.stdout)).toMatchObject({ appId: GAME, completed: 0, delivered: 3 });
+  expect(codex.calls).toEqual([]);
+  appendFileSync(log, event("deploy_success", "deploy", ["ck-0157"]));
+  const deployed = await runPinned(provider, input, binding, ingest, native);
+  expect(deployed.code, deployed.stderr).toBe(0);
+  expect(JSON.parse(deployed.stdout)).toMatchObject({ appId: GAME, completed: 1, delivered: 1 });
+  expect(codex.adds()).toEqual([
+    expect.objectContaining({ input: [expect.objectContaining({ text: wakeText(target) })] }),
+  ]);
+  const reviewed = await runPinned(provider, input, binding, deliver, native);
+  expect(reviewed.code, reviewed.stderr).toBe(0);
+  expect(JSON.parse(reviewed.stdout)).toMatchObject({
+    appId: GAME,
+    cli: { distSha256: identity.distSha256, version: identity.version },
+    slot: iso,
+    status: "delivered",
+  });
+  const inspected = await runPinned(provider, input, binding, show);
+  expect(inspected.code, inspected.stderr).toBe(0);
+  expect(JSON.parse(inspected.stdout)).toMatchObject({ appId: GAME, recipient: source, slot: iso });
+
+  const receipt = join(reviewResultsDir(layout, app), `${slot}.json`);
+  const saved = readFileSync(receipt, "utf8");
+  const cursor = readFileSync(join(app.busDir, CURSOR_FILE));
+  const before = open();
+  const head = before.store.head();
+  try {
+    expect(messageRow(before.store, derivedId("complete", GAME, sha))).toMatchObject({
+      from_role: "delivery-kit",
+      to_role: source,
+    });
+    expect(JSON.parse(saved)).toMatchObject({
+      briefHash: before.store.eventByKey(reviewBriefKey(GAME, slot))?.hash,
+      schema: 2,
+    });
+  } finally {
+    before.store.close();
+  }
+
+  // A fresh process with the same disk-backed deployment. Any native connection is a failure.
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+ import {readFileSync} from "node:fs";
+ const {entry,input,binding,owner,witness,commands}=JSON.parse(readFileSync(0,"utf8"));
+ const {runRoleSuccessorV1}=await import(entry);
+ const native={current:()=>witness,connect(){process.exit(8)}};
+ const results=[];
+ for(const argv of commands){
+   results.push(await runRoleSuccessorV1({current:()=>owner},input,binding,argv,native));
+ }
+ process.stdout.write(JSON.stringify(results));`,
+    ],
+    {
+      encoding: "utf8",
+      env: {},
+      input: JSON.stringify({
+        binding,
+        commands: [deliver, show, ingest, version],
+        entry,
+        input,
+        owner: provider.current(),
+        witness,
+      }),
+    },
+  );
+  expect(child.status, child.stderr).toBe(0);
+  const [retried, shown, ingested, probed] = JSON.parse(child.stdout);
+  expect(probed).toEqual(probe);
+  expect(retried).toEqual(reviewed);
+  expect(shown).toEqual(inspected);
+  expect(ingested).toMatchObject({ code: 0, stderr: "" });
+  expect(JSON.parse(ingested.stdout)).toMatchObject({ completed: 0, delivered: 0 });
+  expect(readFileSync(receipt, "utf8")).toBe(saved);
+  expect(readFileSync(join(app.busDir, CURSOR_FILE))).toEqual(cursor);
+  const restarted = open();
+  try {
+    expect(restarted.store.head()).toEqual(head);
+  } finally {
+    restarted.store.close();
+  }
 });

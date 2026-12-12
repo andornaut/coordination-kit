@@ -3,6 +3,7 @@
 // The API bundles share their common modules through dist/chunks/, so a consumer importing several
 // subpaths gets one instance of each module, its classes and its locks.
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -41,8 +42,10 @@ await build({
     ssr: "src/bin.ts",
   },
 });
+const cliSha256 = createHash("sha256").update(readFileSync("dist/cli.js")).digest("hex");
 await build({
   ...COMMON,
+  define: { ...COMMON.define, __CK_DIST_SHA256__: JSON.stringify(cliSha256) },
   build: {
     ...OUTPUT,
     emptyOutDir: false,

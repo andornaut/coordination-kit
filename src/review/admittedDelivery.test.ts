@@ -81,6 +81,7 @@ function selectedDelivery() {
       openSha256: pin.openSha256,
       recipient: { conversation: TECH_CODEX, harness: "codex", role: PUBLIC },
       schema: 1,
+      stateRoot: root,
       unknowns: [],
     }),
   });
@@ -159,7 +160,7 @@ it("resumes selected ingest across restart and derives one COMPLETE at the store
           conversation: TECH_CODEX,
           role: STORED,
           noticeRole: PUBLIC,
-        textFormat: "action-address-v1",
+          textFormat: "action-address-v1",
         }),
       }),
     );

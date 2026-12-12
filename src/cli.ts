@@ -411,22 +411,25 @@ export async function main(
       io.out(`${VERSION}\n`);
       return EXIT_OK;
     }
-    try {
-      const { distSha256, version } = cliIdentity(io.entry);
-      io.out(
-        `${JSON.stringify(
-          Object.fromEntries([
-            ["schema", 1],
-            ["version", version],
-            ["distSha256", distSha256],
-          ]),
-        )}\n`,
-      );
-      return EXIT_OK;
-    } catch (error) {
-      io.err(`coordination-kit: ${errorMessage(error)}\n`);
-      return EXIT_INVALID;
-    }
+    const root = roots["--coordinator-root"] ?? roots["--root"] ?? io.cwd;
+    return withCommandGeneration(io, selected, root, "--version", args, (scoped) => {
+      try {
+        const { distSha256, version } = cliIdentity(scoped.entry);
+        scoped.out(
+          `${JSON.stringify(
+            Object.fromEntries([
+              ["schema", 1],
+              ["version", version],
+              ["distSha256", distSha256],
+            ]),
+          )}\n`,
+        );
+        return EXIT_OK;
+      } catch (error) {
+        scoped.err(`coordination-kit: ${errorMessage(error)}\n`);
+        return EXIT_INVALID;
+      }
+    });
   }
   const found = commandOf(args);
   if (found === undefined) {

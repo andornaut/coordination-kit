@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import type { CliIdentity } from "./outcome.ts";
 
 declare const __CK_VERSION__: string;
+declare const __CK_DIST_SHA256__: string;
 
 /** The version a CLI run from source reports; builds replace it with the package version. */
 const SOURCE_VERSION = "0.0.0-source";
@@ -15,12 +16,15 @@ const SOURCE_DIGEST = "0".repeat(64);
 const digests = new Map<string, string>();
 
 /**
- * The identity of the CLI whose entry file is `entry`. A build hashes that file's bytes once per
- * process; from source, or with no entry, the digest is SOURCE_DIGEST.
+ * Hash the executing CLI when a path is available. The managed library reports the CLI digest
+ * embedded when both artifacts were built together.
  */
 export function cliIdentity(entry: string | undefined): CliIdentity {
-  if (VERSION === SOURCE_VERSION || entry === undefined) {
-    return { distSha256: SOURCE_DIGEST, version: VERSION };
+  if (entry === undefined || VERSION === SOURCE_VERSION) {
+    return {
+      distSha256: typeof __CK_DIST_SHA256__ === "string" ? __CK_DIST_SHA256__ : SOURCE_DIGEST,
+      version: VERSION,
+    };
   }
   let digest = digests.get(entry);
   if (digest === undefined) {
