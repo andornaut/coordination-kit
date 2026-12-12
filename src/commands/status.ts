@@ -6,11 +6,11 @@ import { localGit } from "../core/git.ts";
 import { collectStatus, incomplete, StatusUsageError } from "../status/collect.ts";
 import { DEFAULT_VERIFY_SINCE, STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
-import { errorMessage, parseOptions, usageHint } from "./args.ts";
+import { errorMessage, FORMAT_OPTIONS, parseOptions, usageHint } from "./args.ts";
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
-  format: { type: "string" },
+  ...FORMAT_OPTIONS,
   scope: { type: "string" },
   since: { type: "string" },
   state: { multiple: true, type: "string" },
@@ -22,7 +22,7 @@ export const STATUS_SPEC = {
   group: "status",
   options: STATUS_OPTIONS,
   summary:
-    "read-only status of each registered repository's work items, store records and imported requests",
+    "read-only status of registered work items, store records and imported requests (JSON by default)",
   values: {
     format: "json|markdown",
     scope: "all|workspace|app:ID|kit:ID|role:KEY|NAME",

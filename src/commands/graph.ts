@@ -15,11 +15,11 @@ import {
   why,
 } from "../work/graph.ts";
 import { type Coordinator, openCoordinator } from "../work/live.ts";
-import { Usage, verbFamily } from "./args.ts";
+import { FORMAT_OPTIONS, Usage, verbFamily } from "./args.ts";
 
 export const GRAPH_OPTIONS = {
   depth: { type: "string" },
-  format: { type: "string" },
+  ...FORMAT_OPTIONS,
   work: { type: "string" },
 } as const;
 export const GRAPH_WHY_OPTIONS = { decision: { type: "string" } } as const;

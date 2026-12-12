@@ -3,11 +3,11 @@ import type { Options } from "../core/cli/usage.ts";
 import { systemGit } from "../core/git.ts";
 import { auditDocs } from "../workfiles/docsAudit.ts";
 import { planDocsCompaction } from "../workfiles/docsCompact.ts";
-import { errorMessage, parseOptions, Usage } from "./args.ts";
+import { errorMessage, FORMAT_OPTIONS, parseOptions, Usage } from "./args.ts";
 
 export const DOCS_AUDIT_OPTIONS = {
   area: { type: "string" },
-  format: { type: "string" },
+  ...FORMAT_OPTIONS,
 } as const;
 
 export const DOCS_COMPACT_OPTIONS = {

@@ -117,20 +117,67 @@ const GLOBAL_OPTIONS = {
   "--version": { json: { type: "boolean" }, version: { type: "boolean" } },
   help: {},
 } as const;
+function describeCommand(command: Command): string[] {
+  return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
+}
+
+function rootKind(command: Command) {
+  const { group } = SPECS[command];
+  return group === "work" || group === "project" || group === "docs" ? group : "workspace";
+}
+
+const ROOT_HELP = {
+  docs: "Repository, defaulting to the working directory.",
+  project: "Primary Git checkout, defaulting to the working directory.",
+  work: "Repository, defaulting to the working directory. Store via COORDINATION_KIT_ROOT or DELIVERY_KIT_ROOT.",
+  workspace:
+    "Coordinator workspace, defaulting to COORDINATION_KIT_ROOT, then DELIVERY_KIT_ROOT, then the working directory.",
+};
+
+function topicHelp(words: readonly string[]): string | undefined {
+  const found = commandOf(words);
+  if (found !== undefined && found.rest.length === 0) {
+    const { command } = found;
+    const children = COMMANDS.filter((name) => name.startsWith(`${command} `));
+    return [
+      commandUsage(command),
+      "",
+      SPECS[command].summary,
+      "",
+      `--root DIR or --root=DIR  ${ROOT_HELP[rootKind(command)]}`,
+      ...children.flatMap(describeCommand),
+      "",
+    ].join("\n");
+  }
+  if (words.length !== 1) {
+    return undefined;
+  }
+  const commands = COMMANDS.filter((name) => name.startsWith(`${words[0]} `));
+  if (commands.length === 0) {
+    return undefined;
+  }
+  return [
+    `usage: coordination-kit ${words[0]} VERB [options] [--root DIR]`,
+    "",
+    ...commands.flatMap(describeCommand),
+    "",
+    `Run coordination-kit ${words[0]} VERB --help for root defaults and syntax.`,
+    "",
+  ].join("\n");
+}
+
 /** Help text, generated from each command's parser options and grouped by audience. */
 const USAGE = [
   "usage: coordination-kit COMMAND [options] [--root DIR]",
   ...Object.entries(GROUPS).flatMap(([group, heading]) => [
     "",
     `${heading[0]?.toUpperCase() ?? ""}${heading.slice(1)}:`,
-    ...COMMANDS.filter((command) => SPECS[command].group === group).flatMap((command) => [
-      ...synopsis(command).map((line) => `  ${line}`),
-      `      ${SPECS[command].summary}`,
-    ]),
+    ...COMMANDS.filter((command) => SPECS[command].group === group).flatMap(describeCommand),
   ]),
   "",
-  "  help, --help      print this text",
-  "  COMMAND --help    print help for one command",
+  "  help, -h, --help  print this text",
+  "  help TOPIC        list verbs or show one command, e.g. help work or help work find",
+  "  COMMAND -h        same as COMMAND --help or help COMMAND",
   "  --version         print the version",
   "  --version --json  print {schema, version, distSha256} as one JSON line",
   "",
@@ -175,6 +222,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "msg decide": msgDecide,
   "msg done": msgDone,
   "msg history": msgHistory,
+  "msg inbox": inbox,
   "msg retain": msgRetain,
   "msg send": msgSend,
   "msg status": msgStatus,
@@ -291,6 +339,18 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     return EXIT_USAGE;
   }
   const [word] = args;
+  const last = args.at(-1);
+  if (word === "-h" && args.length === 1) {
+    io.out(USAGE);
+    return EXIT_OK;
+  }
+  if (args.length > 1 && (word === "help" || last === "--help" || last === "-h")) {
+    const help = topicHelp(word === "help" ? args.slice(1) : args.slice(0, -1));
+    if (help !== undefined) {
+      io.out(help);
+      return EXIT_OK;
+    }
+  }
   if (word === "help" || word === "--help" || word === "--version") {
     let json;
     try {
@@ -327,21 +387,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const found = commandOf(args);
   if (found === undefined) {
-    io.err(USAGE);
+    io.err(topicHelp(args) ?? USAGE);
     return EXIT_USAGE;
   }
-  if (found.rest.length === 1 && found.rest[0] === "--help") {
-    io.out(
-      `${commandUsage(found.command)}\n\n${SPECS[found.command].summary}\n\n` +
-        "Use --root DIR or --root=DIR to select the checkout or workspace.\n",
-    );
-    return EXIT_OK;
-  }
-  const group = SPECS[found.command].group;
   const root =
-    group === "work" || group === "project" || group === "docs"
-      ? (extracted.root ?? io.cwd)
-      : (extracted.root ?? coordinatorRoot(io.env) ?? io.cwd);
+    extracted.root ??
+    (rootKind(found.command) === "workspace" ? coordinatorRoot(io.env) : undefined) ??
+    io.cwd;
   try {
     return await HANDLERS[found.command](io, root, found.rest);
   } catch (error) {

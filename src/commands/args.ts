@@ -15,6 +15,11 @@ export const CALLER = {
   worker: { type: "string" },
 } as const;
 
+export const FORMAT_OPTIONS = {
+  format: { type: "string" },
+  json: { type: "boolean" },
+} as const;
+
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
 /** The values `parseArgs` types for `options`. */
@@ -127,6 +132,12 @@ export function parseOptions<const O extends Options>(
       }
       seen.add(token.name);
     }
+  }
+  if (seen.has("json") && options.format !== undefined) {
+    if (seen.has("format")) {
+      throw new Usage("Choose either --json or --format", { kind: "repeated", name: "format" });
+    }
+    (parsed.values as Values).format = "json";
   }
   if (parsed.positionals.length !== positionals) {
     throw new Usage(`expected ${positionals} positional argument(s)`, "positional-count");

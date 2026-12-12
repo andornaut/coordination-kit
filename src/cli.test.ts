@@ -73,6 +73,39 @@ describe("dispatcher", () => {
     });
   });
 
+  it("lists verbs by noun even across different root defaults", async () => {
+    const work = await dispatch("work", "--help");
+    expect(work).toMatchObject({ code: EXIT_OK, err: "" });
+    expect(work.out).toContain("work find DESCRIPTION");
+    expect(work.out).toContain("work show ID");
+    expect(work.out).not.toContain("task find");
+    expect(await dispatch("help", "work")).toEqual(work);
+    expect(await dispatch("work", "-h")).toEqual(work);
+    expect(await dispatch("work")).toEqual({ code: EXIT_USAGE, err: work.out, out: "" });
+    expect((await dispatch("help", "graph")).out).toContain("graph why");
+    expect(await dispatch("-h")).toEqual(await dispatch("--help"));
+  });
+
+  it("describes the actual root for each entry path", async () => {
+    const find = await dispatch("help", "work", "find");
+    expect(find.out).toContain("Coordinator workspace");
+    expect(await dispatch("work", "find", "-h")).toEqual(find);
+    expect((await dispatch("work", "show", "--help")).out).toContain("Repository, defaulting");
+    expect((await dispatch("help", "task", "find")).out).toContain("Primary Git checkout");
+    expect((await dispatch("help", "docs", "audit")).out).toContain("Repository, defaulting");
+  });
+
+  it.each([["status"], ["graph"], ["docs", "audit"], ["docs", "compact"]])(
+    "supports a single JSON selector on %s",
+    async (...command) => {
+      expect(await dispatch(...command, "--json")).toEqual(
+        await dispatch(...command, "--format=json"),
+      );
+      expect((await dispatch(...command, "--json", "--format=json")).code).toBe(EXIT_USAGE);
+      expect((await dispatch(...command, "--json", "--json")).code).toBe(EXIT_USAGE);
+    },
+  );
+
   it("prints the shared usage hint for an unknown status flag", async () => {
     const result = await dispatch("status", "--formt", "json");
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
@@ -122,6 +155,9 @@ describe("dispatcher", () => {
 
   it.each([
     { argv: ["help", "--typo"] },
+    { argv: ["help", "msg", "send", "extra"] },
+    { argv: ["work", "--", "-h"] },
+    { argv: ["help", "unknown"] },
     { argv: ["--help", "--help"] },
     { argv: ["--version", "--version"] },
     { argv: ["--version", "--json", "--json"] },

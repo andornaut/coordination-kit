@@ -75,6 +75,7 @@ it("audits a committed topic and defaults to read-only compaction planning", asy
     const head = git(root, ["rev-parse", "HEAD"]).trim();
 
     const audit = await invoke("docs", "audit", "--area", "gameplay", "--format", "json");
+    expect(await invoke("docs", "audit", "--area", "gameplay", "--json")).toEqual(audit);
     expect(audit).toMatchObject({ code: 0, err: "" });
     expect(JSON.parse(audit.out)).toMatchObject({
       head,

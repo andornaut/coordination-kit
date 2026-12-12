@@ -1,8 +1,16 @@
 # Commands
 
 `coordination-kit --help` lists every form and flag.
-For one command, run `coordination-kit COMMAND --help`, for example
-`coordination-kit msg send --help`.
+Use `coordination-kit help work` to list verbs and `coordination-kit help work find` to see
+one command's syntax and root defaults. The suffixes `-h` and `--help` work at both levels.
+A bare noun that requires a verb prints its verbs to stderr and exits 2.
+
+Use `msg inbox` or `inbox` to collect messages. Both record delivery by default.
+Use `msg inbox --peek` to read unread metadata without recording delivery.
+
+For `status`, `graph`, `docs audit` and `docs compact`, use `--json` as shorthand for
+`--format json`. Supply only one selector. Status and graph default to JSON.
+Both documentation commands default to Markdown.
 
 ## Usage
 
@@ -10,7 +18,9 @@ The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It u
 `flock`, `claude agents --json` for Claude readiness, `gh` or `glab` for optional forge
 workflows, and `tar` for store retirement.
 
-Commands resolve the workspace from
+For `init`, `project`, `skills` and `task`, `--root` selects the primary Git checkout.
+For `docs` it selects the repository. Both default to the working directory.
+Workspace commands resolve the workspace from
 `--root DIR` or `--root=DIR`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`, else the
 working directory. Pass the root at most once, before the `--` option terminator. The runner commands
 `review deliver`, `review show` and `events ingest` use `--app ID`.

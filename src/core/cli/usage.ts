@@ -30,6 +30,9 @@ function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec,
   const value =
     option.type === "string" ? ` ${spec.values?.[name] ?? placeholders[name] ?? "VALUE"}` : "";
   const text = `--${name}${value}${option.multiple === true ? " ..." : ""}`;
+  if (name === "format" && spec.options.json !== undefined) {
+    return `[${text} | --json]`;
+  }
   return optional ? `[${text}]` : text;
 }
 

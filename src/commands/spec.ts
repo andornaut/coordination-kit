@@ -162,6 +162,15 @@ const READY = {
   summary:
     "probe whether this harness can deliver now; prints one JSON line, exits 0 when ready, 1 when not",
 } as const satisfies GroupedSpec;
+const INBOX = {
+  forms: [
+    ["include-body?", "all?", "native-id?", "worker?"],
+    ["peek", "native-id?", "worker?"],
+  ],
+  group: "msg",
+  options: INBOX_OPTIONS,
+  summary: "collect messages, or list unread metadata with --peek without recording delivery",
+} as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
@@ -200,14 +209,16 @@ export const SPECS = {
     forms: [["area?", "format?"]],
     group: "docs",
     options: DOCS_AUDIT_OPTIONS,
-    summary: "audit tracked documentation links and list rules to verify against code",
+    summary:
+      "audit tracked documentation links and list rules to verify against code (Markdown by default)",
     values: { area: "TOPIC", format: "markdown|json" },
   },
   "docs compact": {
     forms: [["plan?", "area?", "format?"]],
     group: "docs",
     options: DOCS_COMPACT_OPTIONS,
-    summary: "prepare a read-only compaction plan for committed documentation",
+    summary:
+      "prepare a read-only compaction plan for committed documentation (Markdown by default)",
     values: { area: "TOPIC", format: "markdown|json" },
   },
   init: {
@@ -357,15 +368,8 @@ export const SPECS = {
     summary: "store a message, then attempt one guarded wake of the recipient",
     values: { id: "UUID" },
   },
-  inbox: {
-    forms: [
-      ["include-body?", "all?", "native-id?", "worker?"],
-      ["peek", "native-id?", "worker?"],
-    ],
-    group: "msg",
-    options: INBOX_OPTIONS,
-    summary: "collect messages, or list unread metadata with --peek without recording delivery",
-  },
+  inbox: INBOX,
+  "msg inbox": INBOX,
   "msg decide": {
     forms: [
       ["ID", "body-sha256", "prompt", "native-id?"],
@@ -910,7 +914,8 @@ export const SPECS = {
     forms: [["format?"], ["work", "depth?", "format?"]],
     group: "graph",
     options: GRAPH_OPTIONS,
-    summary: "print the decision graph, or a work item's neighbourhood with depth 2 by default",
+    summary:
+      "print the decision graph or a work item's neighbourhood (defaults to JSON and depth 2)",
     values: { depth: "N", format: "json|dot", work: "[REPOSITORY:]WORK_ID" },
   },
   "graph why": {
