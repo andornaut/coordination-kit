@@ -5,14 +5,15 @@ A standalone repository can log work against its own Git checks, use its existin
 process and run reviews through a direct Coordination Kit route. The caller supplies the review
 slot. The kit records the brief, guarded wakes and receipt.
 
-Delivery Kit owns delivery configuration, gates, CI watches, deployment, runner state and its
-event stream. Its current runner invokes the workspace-installed Coordination Kit CLI for
-reviews and event ingest. The [runner event seam](../reference/store.md#runner-events) defines
-accepted events and the read cursor.
+Delivery Kit owns delivery configuration, checks, deployment, runner state and its event
+stream. It owns the optional adapter for one-app projects that use both kits. App Coordinator
+owns the adapter for shared workspaces and supplies app mappings, routing and schedules.
+Project maintainers own configuration and pins.
 
-Game Coordinator owns the integration for games that use both kits. The separation work
-keeps the CLI and event contracts at that boundary while moving Delivery Kit off the
-Coordination Kit package dependency. The kits can then evolve and be installed independently.
+Coordination Kit owns the public contracts those callers use, including review delivery
+and event ingest through the workspace-installed CLI. The
+[runner event seam](../reference/store.md#runner-events) defines accepted events and the read
+cursor. Each kit supports standalone installation.
 
 `work check` and `work report` apply the work-file convention to any repository's docs and join
 its milestones with live protocol state. `status` reads every registered repository through local
