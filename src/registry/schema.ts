@@ -26,6 +26,16 @@ export type Harness = (typeof HARNESSES)[number];
 export const TRANSFER_PHASES = ["source-held", "accepted", "active-confirmed"] as const;
 export type TransferPhase = (typeof TRANSFER_PHASES)[number];
 
+/**
+ * Who wrote an event. `role` and `nativeId` come from the registry fence for CLI writers, or are
+ * null for import and maintenance. `worker` is the caller's unverified attribution.
+ */
+export interface Actor {
+  readonly role: string | null;
+  readonly nativeId: string | null;
+  readonly worker?: string;
+}
+
 export interface Activation {
   readonly marker: string;
   /** Path relative to the workspace root. */

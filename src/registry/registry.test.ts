@@ -72,7 +72,6 @@ describe("app operations", () => {
   const config = validateWorkspaceConfig({
     apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
     kits: {},
-    permissions: { operator: { apps: { dashboard: ["delivery:operate"] }, workspace: [] } },
     schema: 1,
     sharedRoles: [],
     timezone: "UTC",

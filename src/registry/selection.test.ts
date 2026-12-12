@@ -79,7 +79,6 @@ describe("resolveSelectedRoles", () => {
     writeFixtureJson(join(root, "config.json"), {
       apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
       kits: {},
-      permissions: {},
       schema: 1,
       sharedRoles: [],
       timezone: "UTC",

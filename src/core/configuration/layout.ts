@@ -38,23 +38,6 @@ export interface KitEntry {
   readonly path: string;
 }
 
-export const PERMISSIONS = [
-  "store:maintain",
-  "policy:manage",
-  "handoff:manage",
-  "messages:read-all",
-  "review:deliver",
-  "events:ingest",
-  "delivery:operate",
-  "registry:manage",
-] as const;
-export type Permission = (typeof PERMISSIONS)[number];
-
-export interface RolePermissions {
-  readonly workspace: readonly Permission[];
-  readonly apps: Readonly<Record<string, readonly Permission[]>>;
-}
-
 export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
@@ -64,7 +47,6 @@ export interface GameCoordinatorConfig {
   readonly appStateDir?: "apps" | "games";
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
   readonly appStateRoot?: "var";
-  readonly permissions?: Readonly<Record<string, RolePermissions>>;
   readonly kits: Readonly<Record<string, KitEntry>>;
   readonly sharedRoles: readonly string[];
 }
@@ -149,44 +131,6 @@ function checkApps(issues: Issues, key: "apps" | "games", value: unknown): void 
   }
 }
 
-function checkPermissions(issues: Issues, config: Json): void {
-  const value = config.permissions;
-  if (!checkMap(issues, "/permissions", value)) {
-    return;
-  }
-  const apps = isObject(config.apps) ? config.apps : {};
-  const roles = new Set<unknown>(Array.isArray(config.sharedRoles) ? config.sharedRoles : []);
-  for (const entry of Object.values(apps)) {
-    if (isObject(entry) && Array.isArray(entry.roles)) {
-      entry.roles.forEach((role: unknown) => roles.add(role));
-    }
-  }
-  const checkGrants = (at: string, grants: unknown) => {
-    if (checkArray(issues, at, { unique: true }, grants)) {
-      grants.forEach((grant, index) => checkEnum(issues, `${at}/${index}`, PERMISSIONS, grant));
-    }
-  };
-  for (const [role, scope] of Object.entries(value)) {
-    const at = `/permissions/${role}`;
-    if (!ROLE_KEY_PATTERN.test(role) || !roles.has(role)) {
-      issues.add(at, "must name a configured role");
-    }
-    if (!checkObject(issues, at, { required: ["workspace", "apps"] }, scope)) {
-      continue;
-    }
-    checkGrants(`${at}/workspace`, scope.workspace);
-    if (checkMap(issues, `${at}/apps`, scope.apps)) {
-      for (const [id, grants] of Object.entries(scope.apps)) {
-        const appAt = `${at}/apps/${id}`;
-        if (!Object.hasOwn(apps, id)) {
-          issues.add(appAt, "must name a configured app");
-        }
-        checkGrants(appAt, grants);
-      }
-    }
-  }
-}
-
 function checkKits(issues: Issues, value: unknown): void {
   if (!checkMap(issues, "/kits", value)) {
     return;
@@ -207,6 +151,9 @@ function configuresApps(config: object): boolean {
 }
 
 function normalizedConfig(config: GameCoordinatorConfig): WorkspaceConfig {
+  const normalized = { ...config };
+  // Accept old configuration files and omit the retired field from the normalized config.
+  Reflect.deleteProperty(normalized, "permissions");
   // Keep compatibility views out of JSON so a serialized config still declares exactly one map.
   if (!configuresApps(config)) {
     const apps = Object.fromEntries(
@@ -215,9 +162,9 @@ function normalizedConfig(config: GameCoordinatorConfig): WorkspaceConfig {
         { ...entry, roles: entry.roles.map((role) => `${id}/${role}`) },
       ]),
     );
-    return Object.defineProperty({ ...config }, "apps", { value: apps }) as WorkspaceConfig;
+    return Object.defineProperty(normalized, "apps", { value: apps }) as WorkspaceConfig;
   }
-  return Object.defineProperty({ ...config }, "games", { value: config.apps }) as WorkspaceConfig;
+  return Object.defineProperty(normalized, "games", { value: config.apps }) as WorkspaceConfig;
 }
 
 export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE): WorkspaceConfig {
@@ -250,13 +197,10 @@ export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE
       if (config.appStateDir !== undefined) {
         checkEnum(issues, "/appStateDir", ["apps", "games"], config.appStateDir);
       }
-      checkPermissions(issues, config);
     } else {
       checkApps(issues, "games", config.games);
-      for (const option of ["appStateDir", "permissions"] as const) {
-        if (Object.hasOwn(config, option)) {
-          issues.add(`/${option}`, "is supported with apps");
-        }
+      if (Object.hasOwn(config, "appStateDir")) {
+        issues.add("/appStateDir", "is supported with apps");
       }
     }
     checkKits(issues, config.kits);

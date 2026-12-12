@@ -74,7 +74,6 @@ describe("loadLayout", () => {
 const appConfig = {
   apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
   kits: {},
-  permissions: { operator: { apps: { dashboard: ["delivery:operate"] }, workspace: [] } },
   schema: 1,
   sharedRoles: [],
   timezone: "UTC",
@@ -143,7 +142,6 @@ describe("app workspace layout", () => {
     expect(layout.mode).toBe("app");
     expect(layout.config.apps.dashboard).toEqual(appConfig.apps.dashboard);
     expect(layout.config.games.dashboard).toEqual(appConfig.apps.dashboard);
-    expect(layout.config.permissions).toEqual(appConfig.permissions);
     expect(roleKeys(layout.config)).toEqual(["operator"]);
     expect(layout.reviewDir).toBe(join(root, "var/reviews"));
     expect(app).toEqual({
@@ -170,7 +168,6 @@ describe("app workspace layout", () => {
       ...appConfig,
       appStateDir: "games",
       apps: old.config.apps,
-      permissions: {},
       sharedRoles: old.config.sharedRoles,
     });
     const current = loadLayout(root);
@@ -182,35 +179,35 @@ describe("app workspace layout", () => {
     expect(roleKeys(current.config)).toEqual(roleKeys(old.config));
   });
 
-  it("rejects ambiguous maps, absent or invalid grants, and app state paths outside var", () => {
+  it("ignores legacy permissions when loading app configuration", () => {
+    const { root } = makeFixture();
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      ...appConfig,
+      permissions: { operator: { apps: { dashboard: ["delivery:operate"] }, workspace: [] } },
+    });
+    const { config } = loadLayout(root);
+    expect(config).not.toHaveProperty("permissions");
+    expect(JSON.parse(JSON.stringify(config))).toEqual(appConfig);
+  });
+
+  it("ignores malformed legacy permissions in app and game configurations", () => {
+    const gameConfig = coordinatorConfig();
+    for (const config of [appConfig, gameConfig]) {
+      const validated = validateWorkspaceConfig({ ...config, permissions: "ignored" });
+      expect(validated).not.toHaveProperty("permissions");
+      expect(JSON.parse(JSON.stringify(validated))).toEqual(config);
+    }
+  });
+
+  it("rejects ambiguous maps and app state paths outside the supported directories", () => {
     expect(() => validateWorkspaceConfig({ ...appConfig, games: {} })).toThrow(
       "/: specify exactly one of apps or games",
     );
-    expect(() => validateWorkspaceConfig({ ...appConfig, permissions: undefined })).toThrow(
-      "/permissions: must be an object",
+    expect(() => validateWorkspaceConfig({ ...appConfig, appStateDir: "../other" })).toThrow(
+      "/appStateDir: must be one of",
     );
-    expect(() =>
-      validateWorkspaceConfig({
-        ...appConfig,
-        appStateDir: "../other",
-        permissions: {
-          outsider: { apps: {}, workspace: [] },
-          operator: {
-            apps: { dashboard: ["grant:anything"], nonexistent: ["review:deliver"] },
-            workspace: ["registry:manage", "registry:manage"],
-          },
-        },
-      }),
-    ).toThrow(
-      expect.objectContaining({
-        issues: expect.arrayContaining([
-          expect.stringContaining("/appStateDir: must be one of"),
-          "/permissions/outsider: must name a configured role",
-          "/permissions/operator/workspace: must not contain duplicates",
-          expect.stringContaining("/permissions/operator/apps/dashboard/0: must be one of"),
-          "/permissions/operator/apps/nonexistent: must name a configured app",
-        ]),
-      }),
+    expect(() => validateWorkspaceConfig({ ...coordinatorConfig(), appStateDir: "games" })).toThrow(
+      "/appStateDir: is supported with apps",
     );
   });
 });

@@ -11,10 +11,7 @@ export {
   type KitEntry,
   type Layout,
   loadLayout,
-  type Permission,
-  PERMISSIONS,
   roleKeys,
-  type RolePermissions,
   UnknownApp,
   UnknownGame,
   validateGameCoordinatorConfig,
@@ -28,10 +25,10 @@ export {
 } from "../core/configuration/layout.ts";
 export { LockBusy, LockError } from "../core/files/lock.ts";
 export { ValidationError } from "../core/validate.ts";
-export { hasPermission, isPermitted } from "./permissions.ts";
 export { resolveConversation, resolveHarness, resolveRole, UnknownRole } from "./resolve.ts";
 export {
   type Activation,
+  type Actor,
   type Adoption,
   type Harness,
   HARNESSES,
