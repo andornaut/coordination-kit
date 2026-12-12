@@ -1,4 +1,4 @@
-// The dispatcher maps preferred and compatible paths to one handler per command.
+// The dispatcher matches the longest command path first.
 import { errorMessage, parseOptions } from "./commands/args.ts";
 import { docsAudit, docsCompact } from "./commands/documentation.ts";
 import { graph, graphWhy } from "./commands/graph.ts";
@@ -28,13 +28,7 @@ import { toolsInstall } from "./commands/project/toolInstall.ts";
 import { roleRename } from "./commands/roleRename.ts";
 import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
-import {
-  type Command,
-  commandUsage,
-  preferredPath,
-  preferredSynopsis,
-  SPECS,
-} from "./commands/spec.ts";
+import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { artifactClose, artifactList, artifactTrack } from "./commands/store/artifacts.ts";
 import {
@@ -119,22 +113,16 @@ import {
 import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
-const PATHS = COMMANDS.flatMap((command) =>
-  [...new Set([preferredPath(command), command])].map((path) => ({
-    command,
-    words: path.split(" "),
-  })),
-).sort((a, b) => b.words.length - a.words.length);
+const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
+  (a, b) => b.words.length - a.words.length,
+);
 const GLOBAL_OPTIONS = {
   "--help": { help: { type: "boolean" } },
   "--version": { json: { type: "boolean" }, version: { type: "boolean" } },
   help: {},
 } as const;
 function describeCommand(command: Command): string[] {
-  return [
-    ...preferredSynopsis(command).map((line) => `  ${line}`),
-    `      ${SPECS[command].summary}`,
-  ];
+  return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
 }
 
 function rootKind(command: Command) {
@@ -174,7 +162,7 @@ function topicHelp(words: readonly string[]): string | undefined {
     return undefined;
   }
   const topic = words.join(" ");
-  const commands = COMMANDS.filter((name) => preferredPath(name).startsWith(`${topic} `));
+  const commands = COMMANDS.filter((name) => name.startsWith(`${topic} `));
   if (commands.length === 0) {
     return undefined;
   }
@@ -237,7 +225,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "hold policy-set": policyHoldSet,
   "hold release": holdRelease,
   "hold set": holdSet,
-  inbox,
   init,
   "msg decide": msgDecide,
   "msg done": msgDone,
@@ -262,21 +249,21 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "skills install": skillsInstall,
   "skills sync": skillsSync,
   status,
-  "store compaction-activate": compactionActivate,
-  "store compaction-archive-read": compactionArchiveRead,
-  "store compaction-cancel": compactionCancel,
-  "store compaction-plan": storeCompactionPlanCommand,
-  "store compaction-policy-list": compactionPolicyList,
-  "store compaction-policy-revoke": compactionPolicyRevoke,
-  "store compaction-policy-set": compactionPolicySet,
-  "store compaction-prepare": compactionPrepare,
-  "store compaction-reserve": compactionReserve,
+  "store compaction activate": compactionActivate,
+  "store compaction archive read": compactionArchiveRead,
+  "store compaction cancel": compactionCancel,
+  "store compaction plan": storeCompactionPlanCommand,
+  "store compaction policy list": compactionPolicyList,
+  "store compaction policy revoke": compactionPolicyRevoke,
+  "store compaction policy set": compactionPolicySet,
+  "store compaction prepare": compactionPrepare,
+  "store compaction reserve": compactionReserve,
   "store export": storeExportCommand,
-  "store history-prune": historyPrune,
-  "store history-reset-activate": historyResetActivate,
-  "store history-reset-plan": historyResetPlan,
-  "store history-reset-prepare": historyResetPrepare,
-  "store history-reset-retire": historyResetRetire,
+  "store history prune": historyPrune,
+  "store history reset activate": historyResetActivate,
+  "store history reset plan": historyResetPlan,
+  "store history reset prepare": historyResetPrepare,
+  "store history reset retire": historyResetRetire,
   "store import": storeImportCommand,
   "store rebuild": storeRebuildCommand,
   "store retire": storeRetireCommand,

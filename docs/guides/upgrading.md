@@ -3,10 +3,10 @@
 ## Prepare scripts for the command migration
 
 Migrate callers on 12.7 before changing the major version. Check shell commands, argument
-arrays, generated briefs and scheduled jobs. The [command reference](../reference/commands.md#ids-and-store-paths)
-lists the accepted 12.x spellings. Preserve roots, options and retry IDs.
+arrays, generated briefs and scheduled jobs. Version 13 rejects the old forms below with exit 2.
+See the [command reference](../reference/commands.md#ids-and-store-paths) for current syntax. Preserve roots, options and retry IDs.
 
-| Existing syntax                 | Preferred syntax                                                                            |
+| Retired syntax                  | Version 13 syntax                                                                           |
 | ------------------------------- | ------------------------------------------------------------------------------------------- |
 | `inbox`                         | `msg inbox`                                                                                 |
 | `store compaction-VERB`         | `store compaction VERB` for plan, reserve, cancel, prepare and activate                     |

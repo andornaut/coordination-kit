@@ -1670,7 +1670,7 @@ it("dispatches selected CLI reads over both generations without delivery or role
   store.close();
   const before = inventory(layout.varDir);
   const roles = ["--role", target];
-  const peek = await invoke(["inbox", "--peek"]);
+  const peek = await invoke(["msg", "inbox", "--peek"]);
   expect(peek).toMatchObject({
     code: 0,
     result: {
@@ -1682,7 +1682,7 @@ it("dispatches selected CLI reads over both generations without delivery or role
       ],
     },
   });
-  expect(await invoke(["inbox", "--peek"])).toEqual(peek);
+  expect(await invoke(["msg", "inbox", "--peek"])).toEqual(peek);
   const status = await invoke(["msg", "status", "after"]);
   expect(status).toMatchObject({
     code: 0,
@@ -1725,7 +1725,7 @@ it("dispatches selected CLI reads over both generations without delivery or role
 
 it("preserves message service results across selection except for typed role names", async () => {
   const { invoke, select } = await commandFixture();
-  const peek = ["inbox", "--peek"];
+  const peek = ["msg", "inbox", "--peek"];
   const status = ["msg", "status", "prior-msg"];
   const previousInbox = await invoke(peek, { legacy: true });
   const previousStatus = await invoke(status, { legacy: true });
@@ -1745,7 +1745,7 @@ it("preserves message service results across selection except for typed role nam
   });
 });
 
-it("routes both selected inbox spellings by public address, repository default and legacy native ID", async () => {
+it("routes selected inbox reads by public address, repository default and legacy native ID", async () => {
   const { actor, invoke, layout, registry, select } = await commandFixture();
   select();
   const before = inventory(layout.varDir);
@@ -1755,7 +1755,11 @@ it("routes both selected inbox spellings by public address, repository default a
     code: 0,
     result: { role: target, count: 1, unread: [{ id: "prior-msg", from: target, to: target }] },
   });
-  expect(await invoke(["inbox", "--peek", "--role", target], { env: {} })).toEqual(explicit);
+  expect(await invoke(["inbox", "--peek", "--role", target], { env: {} })).toMatchObject({
+    code: 2,
+    out: "",
+    err: expect.stringContaining("usage: coordination-kit COMMAND"),
+  });
   const config = (role: string) =>
     systemGit({})(layout.root, ["config", "--local", "coordination-kit.role", role]);
   config(target);
@@ -1787,7 +1791,7 @@ it("denies unsupported selected paths, mismatched roots, stale leases and unboun
   const before = inventory(layout.varDir);
   for (const refusal of await Promise.all(
     [
-      ["inbox"],
+      ["msg", "inbox"],
       ["msg", "inbox", "--role", target],
       ["msg", "status", "prior-msg", "--include-body"],
       ["msg", "send", "--to", target, "--body", "unavailable"],
@@ -1810,7 +1814,7 @@ it("denies unsupported selected paths, mismatched roots, stale leases and unboun
   });
   expect(await invoke([...read, "--role", "unknown-role"])).toMatchObject({ code: 1, out: "" });
   expect(await invoke([...read, "--state", "wrong"])).toMatchObject({ code: 2, out: "" });
-  expect(await invoke(["inbox", "--peek"], { env: {} })).toMatchObject({
+  expect(await invoke(["msg", "inbox", "--peek"], { env: {} })).toMatchObject({
     code: 1,
     out: "",
     err: expect.stringContaining("caller-unidentified"),
@@ -1927,7 +1931,7 @@ it("reopens the selected reader in a fresh dispatcher and keeps process activati
   const { active, actor, layout, request, select } = await commandFixture();
   select();
   const before = inventory(layout.varDir);
-  const args = ["--root", request.root, "inbox", "--peek"];
+  const args = ["--root", request.root, "msg", "inbox", "--peek"];
   const env = { CODEX_THREAD_ID: actor.nativeId };
   const restart = spawnSync(
     process.execPath,
@@ -2689,7 +2693,6 @@ describe("successor admission and dispatcher", () => {
     const blocked = await invoke(
       "question",
       "open",
-      "--id",
       record.decision,
       "--title",
       evidence,
@@ -2704,15 +2707,7 @@ describe("successor admission and dispatcher", () => {
       question: { id: "q-game-coordinator-2", role: target },
     });
     expect(
-      await ok(
-        "question",
-        "cancel",
-        "--id",
-        "q-game-coordinator-2",
-        "--reason",
-        evidence,
-        ...owner,
-      ),
+      await ok("question", "cancel", "q-game-coordinator-2", "--reason", evidence, ...owner),
     ).toMatchObject({
       question: { role: target, state: "cancelled" },
     });
@@ -2720,7 +2715,6 @@ describe("successor admission and dispatcher", () => {
       await ok(
         "question",
         "open",
-        "--id",
         "q-lifecycle",
         "--title",
         evidence,
@@ -2731,14 +2725,14 @@ describe("successor admission and dispatcher", () => {
     ).toMatchObject({
       question: { role: target, title: evidence },
     });
-    const answer = ["question", "answer", "--id", "q-lifecycle", "--text", evidence, ...owner];
+    const answer = ["question", "answer", "q-lifecycle", "--text", evidence, ...owner];
     expect(await ok(...answer)).toMatchObject({
       decision: { id: "ck-0157/D1", role: target, text: evidence },
       wake: { status: "guarded" },
       workFile: { status: "applied", written: true },
     });
     expect(await ok(...answer)).toMatchObject({ duplicate: true, workFile: { written: false } });
-    expect(await ok("question", "project", "--id", "q-lifecycle", ...owner)).toMatchObject({
+    expect(await ok("question", "project", "q-lifecycle", ...owner)).toMatchObject({
       workFile: { status: "applied", written: false },
     });
     expect(readFileSync(join(request.root, workspaceFile), "utf8")).toContain(
@@ -2746,28 +2740,17 @@ describe("successor admission and dispatcher", () => {
     );
     expect(git(request.root, "diff", "--cached", "--name-only")).toBe("");
     expect(
-      await ok(
-        "hold",
-        "set",
-        "--id",
-        "own-lifecycle",
-        "--scope",
-        "role",
-        "--reason",
-        evidence,
-        ...owner,
-      ),
+      await ok("hold", "set", "own-lifecycle", "--scope", "role", "--reason", evidence, ...owner),
     ).toMatchObject({
       hold: { role: target, reason: evidence },
     });
-    expect(await ok("hold", "release", "--id", "own-lifecycle", ...owner)).toMatchObject({
+    expect(await ok("hold", "release", "own-lifecycle", ...owner)).toMatchObject({
       hold: { role: target, state: "released" },
     });
     expect(
       await ok(
         "hold",
         "policy-set",
-        "--id",
         "policy-lifecycle",
         "--scope",
         `role:${target}`,
@@ -2781,15 +2764,7 @@ describe("successor admission and dispatcher", () => {
       hold: { policy: { approval: evidence, issuer: target }, scope: `role:${target}` },
     });
     expect(
-      await ok(
-        "hold",
-        "policy-release",
-        "--id",
-        "policy-lifecycle",
-        "--approval",
-        evidence,
-        ...owner,
-      ),
+      await ok("hold", "policy-release", "policy-lifecycle", "--approval", evidence, ...owner),
     ).toMatchObject({
       hold: { policy: { releaseApproval: evidence }, state: "released" },
     });
@@ -2860,9 +2835,9 @@ describe("successor admission and dispatcher", () => {
         )
       ).code,
     ).toBe(1);
-    expect(JSON.parse((await invoke("inbox", "--peek", "--role", target)).stdout)).toMatchObject({
-      count: 1,
-    });
+    expect(
+      JSON.parse((await invoke("msg", "inbox", "--peek", "--role", target)).stdout),
+    ).toMatchObject({ count: 1 });
   });
 });
 
@@ -2892,7 +2867,7 @@ async function nativeFixture(clear = true, appWorktree?: string) {
   const invoke = (...argv: string[]) =>
     runRoleSuccessorV1(data.provider, data.input, binding, argv, native);
   const id = "00000000-0000-4000-8000-000000000920";
-  const send = ["msg", "send", "--id", id, "--to", target, "--body", "Fixture original"];
+  const send = ["msg", "send", id, "--to", target, "--body", "Fixture original"];
   return { ...data, binding, route, codex, witness, native, invoke, id, send };
 }
 
@@ -2949,7 +2924,6 @@ describe("selected lifecycle wake custody", () => {
         const set = await invoke(
           "hold",
           "set",
-          "--id",
           "wake-hold",
           "--scope",
           "role",
@@ -2957,12 +2931,11 @@ describe("selected lifecycle wake custody", () => {
           "Fixture hold",
         );
         expect(set.code, set.stderr).toBe(0);
-        args = ["hold", operation, "--id", "wake-hold"];
+        args = ["hold", operation, "wake-hold"];
       } else if (operation === "policy-release") {
         const set = await invoke(
           "hold",
           "policy-set",
-          "--id",
           "policy-wake",
           "--scope",
           `role:${target}`,
@@ -2972,12 +2945,11 @@ describe("selected lifecycle wake custody", () => {
           "fixture:hold",
         );
         expect(set.code, set.stderr).toBe(0);
-        args = ["hold", operation, "--id", "policy-wake", "--approval", "fixture:release"];
+        args = ["hold", operation, "policy-wake", "--approval", "fixture:release"];
       } else {
         const opened = await invoke(
           "question",
           "open",
-          "--id",
           "q-lifecycle-wake",
           "--title",
           "Fixture question",
@@ -2986,7 +2958,6 @@ describe("selected lifecycle wake custody", () => {
         args = [
           "question",
           operation,
-          "--id",
           "q-lifecycle-wake",
           operation === "answer" ? "--text" : "--reason",
           "Fixture decision",
@@ -3023,7 +2994,6 @@ describe("selected lifecycle wake custody", () => {
     const opened = await invoke(
       "question",
       "open",
-      "--id",
       "q-unowned-wake",
       "--title",
       "Fixture question",
@@ -3032,7 +3002,6 @@ describe("selected lifecycle wake custody", () => {
     const result = await invoke(
       "question",
       "cancel",
-      "--id",
       "q-unowned-wake",
       "--reason",
       "Fixture decision",
@@ -3070,7 +3039,7 @@ describe("selected message custody", () => {
   it("sends one public notice for a stored actor and replays the original after restart", async () => {
     const { binding, codex, id, input, invoke, open, provider, route, send, witness } =
       await nativeFixture();
-    const result = await invoke("msg", "send", ...send.slice(3));
+    const result = await invoke(...send);
     expect(result.code, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       duplicate: false,
@@ -3130,7 +3099,9 @@ describe("selected message custody", () => {
   });
   it("requires an exact ID and address, and honours a role hold in the successor tail", async () => {
     const { codex, id, invoke, open, route, send } = await nativeFixture();
-    expect((await invoke("msg", "send", ...send.slice(4))).code).toBe(1);
+    expect((await invoke("msg", "send", "--to", target, "--body", "Fixture original")).code).toBe(
+      1,
+    );
     expect((await invoke("msg", "send", id, "--to", source, "--body", "retired")).code).toBe(1);
     const { store } = open();
     try {

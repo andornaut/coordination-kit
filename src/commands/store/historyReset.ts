@@ -254,7 +254,7 @@ function plan(context: StoreServiceContext, values: Values, revision: number) {
 }
 
 export const historyResetPlan: Handler = storeVerb(
-  "store history-reset-plan",
+  "store history reset plan",
   HISTORY_RESET_PLAN_OPTIONS,
   (context, values) =>
     maintenanceLock(context, ({ revision }) => {
@@ -264,7 +264,7 @@ export const historyResetPlan: Handler = storeVerb(
 );
 
 export const historyResetPrepare: Handler = storeVerb(
-  "store history-reset-prepare",
+  "store history reset prepare",
   HISTORY_RESET_PREPARE_OPTIONS,
   (context, values) =>
     maintenanceLock(context, ({ revision }) => {
@@ -289,7 +289,7 @@ export const historyResetPrepare: Handler = storeVerb(
 );
 
 export const historyResetActivate: Handler = storeVerb(
-  "store history-reset-activate",
+  "store history reset activate",
   HISTORY_RESET_ACTIVATE_OPTIONS,
   (context, values) =>
     maintenanceLock(context, ({ revision }) => {
@@ -344,7 +344,7 @@ function readSelection(
 }
 
 export const historyResetRetire: Handler = storeVerb(
-  "store history-reset-retire",
+  "store history reset retire",
   HISTORY_RESET_RETIRE_OPTIONS,
   (context, values) =>
     maintenanceLock(context, ({ revision }) => {

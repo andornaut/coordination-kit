@@ -45,9 +45,7 @@ describe("dispatcher", () => {
     expect(help.out).not.toContain("check-config");
     const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
     const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
-    const expected = Object.keys(SPECS)
-      .filter((name) => name !== "inbox")
-      .map((name) => name.split(" ")[0]);
+    const expected = Object.keys(SPECS).map((name) => name.split(" ")[0]);
     expect(listed.sort()).toEqual([...new Set(expected)].sort());
     expect(await run(root, "scheduled-once")).toMatchObject({ code: EXIT_USAGE });
     expect(await run(root, "run", "--game", "archies-dog-walks")).toMatchObject({
@@ -105,56 +103,70 @@ describe("dispatcher", () => {
     },
   );
 
-  it("keeps ID options in exact help and positional IDs in topics", async () => {
+  it("shows positional IDs in exact help and topics", async () => {
     const topic = await dispatch("help", "question");
     expect(topic.out).toContain("question open [SAFE_ID] --title TEXT");
     expect(topic.out).not.toContain("--id");
     const exact = await dispatch("question", "open", "--help");
     expect(exact.out).toContain(
-      "question open --title TEXT [--id SAFE_ID] [--work WORK_ID] [--option LABEL ...]",
+      "question open [SAFE_ID] --title TEXT [--work WORK_ID] [--option LABEL ...]",
     );
     expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "request", "close")).out).toContain(
-      "request close --id SAFE_ID --reason TEXT [--work WORK_ID]",
+      "request close SAFE_ID --reason TEXT [--work WORK_ID]",
     );
     expect((await dispatch("help", "harness")).out).toContain("harness doctor --role ROLE ...");
     expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
   });
 
-  it("lists nested maintenance paths and reserves compatible spellings for exact help", async () => {
+  it("lists only nested maintenance paths in topic and exact help", async () => {
     const policy = await dispatch("help", "store", "compaction", "policy");
     expect(policy.code).toBe(EXIT_OK);
     expect(policy.out).toContain("store compaction policy set POLICY_ID --scope");
     expect(policy.out).not.toContain("compaction-policy-set");
     expect(policy.out).not.toContain("--id");
     const exact = await dispatch("help", "store", "compaction", "policy", "set");
-    expect(exact.out).toContain("store compaction-policy-set --id POLICY_ID");
+    expect(exact.out).toContain("store compaction policy set POLICY_ID");
+    expect(exact.out).not.toContain("--id");
     expect(policy.out).not.toContain("store compaction reserve");
     expect(await dispatch("store", "compaction", "policy", "-h")).toEqual(policy);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
   });
 
-  it("accepts positional IDs and both 12.x flag forms on every ID command", () => {
+  it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
     expect(commands).toHaveLength(22);
     for (const [name, { options }] of commands) {
       const rest = name === "handoff state" ? ["prepared"] : [];
       const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
       expect(parse("item")).toEqual({ positionals: rest, values: { id: "item" } });
-      expect(parse("--id", "item")).toEqual(parse("item"));
-      expect(parse("--id=-item")).toEqual(parse("--", "-item"));
+      expect(() => parse("--id", "item")).toThrow(Usage);
+      expect(() => parse("--id=-item")).toThrow(Usage);
+      expect(parse("--", "-item")).toEqual({ positionals: rest, values: { id: "-item" } });
       expect(() => parse("item", "--id=item")).toThrow(Usage);
     }
   });
 
-  it("directs invalid legacy calls to canonical help", async () => {
-    expect((await dispatch("inbox", "--unknown")).err).toContain(
-      "coordination-kit msg inbox --help",
+  it("rejects retired ID flags before reading the workspace", async () => {
+    const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
+    await Promise.all(
+      commands.map(async ([name]) => {
+        const words = name.split(" ");
+        const help = await dispatch(...words, "--help");
+        expect(help.code).toBe(EXIT_OK);
+        expect(help.out).not.toContain("--id");
+        const rest = name === "handoff state" ? ["sent"] : [];
+        expect(await dispatch(...words, ...rest, "--id", "item")).toMatchObject({
+          code: EXIT_USAGE,
+          out: "",
+        });
+        expect(await dispatch(...words, ...rest, "--id=item")).toMatchObject({
+          code: EXIT_USAGE,
+          out: "",
+        });
+      }),
     );
-    const invalid = await dispatch("store", "compaction-policy-set", "one", "--id=two");
-    expect(invalid.err).toContain("Give one nonblank ID after the command.");
-    expect(invalid.err).toContain("coordination-kit store compaction policy set --help");
   });
 
   it.each([
@@ -172,15 +184,13 @@ describe("dispatcher", () => {
     "history-reset-prepare",
     "history-reset-activate",
     "history-reset-retire",
-  ])("shares help and option validation for store %s", async (verb) => {
+  ])("accepts nested help and rejects the retired store %s path", async (verb) => {
     const nested = verb.split("-");
     const help = await dispatch("store", ...nested, "--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain(`usage: coordination-kit store ${nested.join(" ")}`);
-    expect(help).toEqual(await dispatch("store", verb, "--help"));
-    expect(await dispatch("store", ...nested, "--unknown")).toEqual(
-      await dispatch("store", verb, "--unknown"),
-    );
+    expect(await dispatch("store", verb, "--help")).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(await dispatch("store", verb)).toMatchObject({ code: EXIT_USAGE, out: "" });
   });
 
   it.each([
@@ -272,6 +282,8 @@ describe("retired commands", () => {
       ["ledger", "show"],
       ["message", "send"],
       ["message", "retire-spool"],
+      ["inbox"],
+      ["inbox", "--help"],
       ["inbox", "snapshot"],
       ["inbox", "ack"],
       ["events", "flush"],
@@ -281,9 +293,7 @@ describe("retired commands", () => {
       const result = await run("/nonexistent", ...argv);
       expect(result, argv.join(" ")).toMatchObject({
         code: EXIT_USAGE,
-        err: expect.stringContaining(
-          argv[0] === "inbox" ? "invalid_store_options (inbox)" : "usage: coordination-kit COMMAND",
-        ),
+        err: expect.stringContaining("usage: coordination-kit COMMAND"),
         out: "",
       });
     }

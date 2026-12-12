@@ -25,7 +25,6 @@ const READS = new Set<string>([
   "review show",
   "msg status",
   "msg inbox",
-  "inbox",
   "status",
   "work check",
   "work history",
@@ -39,7 +38,6 @@ const WRITES = new Set([
   "handoff state",
   "handoff active",
   "harness select",
-  "inbox",
   "msg inbox",
   "msg retain",
   "msg done",
@@ -98,7 +96,7 @@ export async function withCommandGeneration(
     return run(io);
   }
   try {
-    const peek = (command === "inbox" || command === "msg inbox") && args.includes("--peek");
+    const peek = command === "msg inbox" && args.includes("--peek");
     const write = access.successor !== undefined && WRITES.has(command) && !peek;
     ensure(
       READS.has(command) || write || (access.successor !== undefined && command === "handoff show"),

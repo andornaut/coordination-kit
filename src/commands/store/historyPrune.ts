@@ -29,7 +29,7 @@ export const HISTORY_PRUNE_OPTIONS = {
 } as const;
 
 export const historyPrune: Handler = storeVerb(
-  "store history-prune",
+  "store history prune",
   HISTORY_PRUNE_OPTIONS,
   (context, values) => {
     const apply = values.apply === true;

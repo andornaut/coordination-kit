@@ -2,12 +2,10 @@
 
 `coordination-kit --help` shows examples and a topic index. Use `coordination-kit help work`
 to see preferred forms and `coordination-kit help work find` for exact syntax and root defaults.
-Exact help includes compatibility forms where available. For example, `help store compaction`
-shows nested paths and `help store compaction policy set` also shows the older spelling.
 The suffixes `-h` and `--help` work at both levels.
 A bare noun that requires a verb prints its verbs to stderr and exits 2.
 
-Use `msg inbox` to collect messages. The compatible alias `inbox` also records delivery by default.
+Use `msg inbox` to collect messages and record delivery.
 Use `msg inbox --peek` to read unread metadata without recording delivery.
 
 For `status`, `graph`, `docs audit` and `docs compact`, use `--json` as shorthand for
@@ -317,23 +315,18 @@ See [cutover limits](../design/registry.md#cutover-and-recovery-boundary).
 
 ## IDs and store paths
 
-For any command with `--id`, place the ID directly after the verb. Existing `--id ID`
-and `--id=ID` forms remain valid. Supply the ID once. Optional IDs retain their defaults.
-For example, use `question answer q-1 --text Yes`, `hold release h-1` and
-`handoff state h-1 prepared` (previously `handoff state prepared --id h-1`).
+Place the ID directly after the verb. Optional IDs retain their defaults. For example,
+use `question answer q-1 --text Yes`, `hold release h-1` and `handoff state h-1 prepared`.
 Named references such as `--work` and `--policy` keep their meanings.
 
 Use `help store compaction` or `help store history reset` to explore maintenance commands.
-The original hyphenated paths remain valid with either ID form.
+See the [12.x migration table](../guides/upgrading.md#prepare-scripts-for-the-command-migration).
 
 - `store compaction plan|reserve|cancel|prepare|activate`
 - `store compaction policy set|revoke|list`
 - `store compaction archive read`
 - `store history prune`
 - `store history reset plan|prepare|activate|retire`
-
-For example, `store compaction policy revoke p-1 --approval REF` and
-`store compaction-policy-revoke --id p-1 --approval REF` invoke the same operation.
 
 ## Command forms
 
@@ -344,8 +337,8 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | Command                                                                                                                                                                                                                                                                                  | Purpose                                                                                                                            |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `msg send [UUID] --to ROLE (--body-file FILE \| --body TEXT) [--intent queue\|unblock] [--link KIND=REF]...`                                                                                                                                                                             | Store a message, then attempt one guarded wake; see [store](store.md#message-lifecycle).                                           |
-| `msg inbox [--include-body] [--all]`, `inbox [--include-body] [--all]`                                                                                                                                                                                                                   | List your undelivered and open store messages and record them `delivered`.                                                         |
-| `msg inbox --peek`, `inbox --peek`                                                                                                                                                                                                                                                       | Read the current role's unread IDs and wake metadata without recording delivery.                                                   |
+| `msg inbox [--include-body] [--all]`                                                                                                                                                                                                                                                     | List your undelivered and open store messages and record them `delivered`.                                                         |
+| `msg inbox --peek`                                                                                                                                                                                                                                                                       | Read the current role's unread IDs and wake metadata without recording delivery.                                                   |
 | `msg done ID [--work WORK_ID] [--superseded-by ID] [--evidence REF]...`, `msg retain ID --reason TEXT [--until ISO_TIMESTAMP \| --next-review \| --next-boundary TEXT] [--owner ROLE] [--evidence REF]...`                                                                               | Record your own message disposition with optional evidence.                                                                        |
 | `msg transfer ID --to work:REPO:ID\|question:ID\|message:ID --evidence REF [--acceptance MESSAGE_ID]`                                                                                                                                                                                    | Close a collected original and record its still-live destination and owner in one write.                                           |
 | [`msg decide` forms](store.md#unverified-originals)                                                                                                                                                                                                                                      | Record prompt display and the user decision for an [unverified original](store.md#unverified-originals).                           |
@@ -482,7 +475,7 @@ single-value option given more than once is a usage error, exit 2. Only the opti
 shows with `...` repeat, such as `--link`, `--option`, `--depends-on` and `msg done --evidence`.
 
 The store, `task`, `work` and `graph` verbs share one wrapper.
-The family is `store` for the `msg`, `inbox`, `store`, `question`, `hold`, `decision`, `request`,
+The family is `store` for the `msg`, `store`, `question`, `hold`, `decision`, `request`,
 `session` and `handoff` verbs, `work` for `work start|evidence|block|unblock|ready|finish|show|history`
 and `graph` for `graph` and `graph why`. The `task` family covers the standalone task verbs.
 

@@ -302,7 +302,7 @@ function expectedReservation(values: Values): FileJournalReservationRequest {
 
 function reservationCommand(cancel: boolean): Handler {
   return storeVerb(
-    cancel ? "store compaction-cancel" : "store compaction-reserve",
+    cancel ? "store compaction cancel" : "store compaction reserve",
     cancel ? COMPACTION_CANCEL_OPTIONS : COMPACTION_RESERVATION_OPTIONS,
     (context, values) =>
       maintenanceLock(context, ({ revision }) => {
@@ -335,7 +335,7 @@ function wholeNumber(values: Values, key: string, code: string): number {
 }
 
 export const compactionPolicySet: Handler = storeVerb(
-  "store compaction-policy-set",
+  "store compaction policy set",
   COMPACTION_POLICY_SET_OPTIONS,
   (context, values) => {
     const roles = registry(context);
@@ -363,7 +363,7 @@ export const compactionPolicySet: Handler = storeVerb(
 );
 
 export const compactionPolicyRevoke: Handler = storeVerb(
-  "store compaction-policy-revoke",
+  "store compaction policy revoke",
   COMPACTION_POLICY_REVOKE_OPTIONS,
   (context, values) => {
     const actor = resolveOperator(registry(context), context.env, callerOf(values));
@@ -376,7 +376,7 @@ export const compactionPolicyRevoke: Handler = storeVerb(
 );
 
 export const compactionPolicyList: Handler = storeVerb(
-  "store compaction-policy-list",
+  "store compaction policy list",
   COMPACTION_POLICY_LIST_OPTIONS,
   (context) =>
     withStore(context, (store) => ({ policies: closedHistoryPolicies(store), schema: 1 }), {
@@ -837,7 +837,7 @@ function receiptMetadata(
 }
 
 export const compactionPrepare: Handler = storeVerb(
-  "store compaction-prepare",
+  "store compaction prepare",
   COMPACTION_PREPARE_OPTIONS,
   (context, values) =>
     maintenanceLock(context, () => {
@@ -868,7 +868,7 @@ function activationApproval(values: Values): string | undefined {
 }
 
 export const compactionActivate: Handler = storeVerb(
-  "store compaction-activate",
+  "store compaction activate",
   COMPACTION_ACTIVATE_OPTIONS,
   (context, values) => {
     const id = required(values, "id");
@@ -914,7 +914,7 @@ export const compactionActivate: Handler = storeVerb(
 );
 
 export const compactionArchiveRead: Handler = storeVerb(
-  "store compaction-archive-read",
+  "store compaction archive read",
   COMPACTION_ARCHIVE_READ_OPTIONS,
   (context, values) => {
     const { revision } = registry(context);

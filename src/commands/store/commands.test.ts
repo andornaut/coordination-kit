@@ -256,7 +256,6 @@ describe("store message commands", () => {
     expect((generated.json?.message as { id: string }).id).toMatch(/^[0-9a-f-]{36}$/);
 
     const passive = await tech("msg", "inbox", "--peek");
-    expect(await tech("inbox", "--peek")).toEqual(passive);
     expect(passive.code, passive.err).toBe(EXIT_OK);
     expect(passive.json).toMatchObject({
       count: 2,

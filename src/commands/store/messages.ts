@@ -327,7 +327,7 @@ export const msgHistory: Handler = storeVerb(
   },
 );
 
-export const inbox: Handler = storeVerb("inbox", INBOX_OPTIONS, (context, values) => {
+export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) => {
   if (values.peek === true) {
     if (values.all === true || values["include-body"] === true) {
       throw new Usage();

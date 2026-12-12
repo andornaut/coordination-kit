@@ -1,7 +1,7 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
-import { CALLER, preferredPath } from "./args.ts";
+import { CALLER } from "./args.ts";
 import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
 import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { DOCTOR_OPTIONS } from "./harness/doctor.ts";
@@ -372,7 +372,6 @@ export const SPECS = {
     summary: "store a message, then attempt one guarded wake of the recipient",
     values: { id: "UUID" },
   },
-  inbox: INBOX,
   "msg inbox": INBOX,
   "msg decide": {
     forms: [
@@ -448,7 +447,7 @@ export const SPECS = {
     options: STORE_REBUILD_OPTIONS,
     summary: "verify the event hash chain and recreate every projection from the events",
   },
-  "store compaction-plan": {
+  "store compaction plan": {
     forms: [
       [],
       ["closed-history", "cohort", "cohort-sha256", "restore"],
@@ -467,7 +466,7 @@ export const SPECS = {
       restore: "ABSOLUTE_DIR",
     },
   },
-  "store compaction-policy-set": {
+  "store compaction policy set": {
     forms: [["id", "scope", "window", "min-age-days", "approval", "native-id?"]],
     group: "store",
     options: COMPACTION_POLICY_SET_OPTIONS,
@@ -480,20 +479,20 @@ export const SPECS = {
       window: "COUNT",
     },
   },
-  "store compaction-policy-revoke": {
+  "store compaction policy revoke": {
     forms: [["id", "approval", "native-id?"]],
     group: "store",
     options: COMPACTION_POLICY_REVOKE_OPTIONS,
     summary: "revoke a standing closed-history policy; later runs refuse",
     values: { approval: "USER_APPROVAL_REF", id: "POLICY_ID" },
   },
-  "store compaction-policy-list": {
+  "store compaction policy list": {
     forms: [[]],
     group: "store",
     options: COMPACTION_POLICY_LIST_OPTIONS,
     summary: "list standing closed-history policies by ID",
   },
-  "store compaction-reserve": {
+  "store compaction reserve": {
     forms: [["id", "head-seq", "head-hash", "registry-revision", "native-id?"]],
     group: "store",
     options: COMPACTION_RESERVATION_OPTIONS,
@@ -505,7 +504,7 @@ export const SPECS = {
       "registry-revision": "REVISION",
     },
   },
-  "store compaction-cancel": {
+  "store compaction cancel": {
     forms: [["id", "nonce", "head-seq", "head-hash", "registry-revision", "native-id?"]],
     group: "store",
     options: COMPACTION_CANCEL_OPTIONS,
@@ -518,7 +517,7 @@ export const SPECS = {
       "registry-revision": "REVISION",
     },
   },
-  "store compaction-prepare": {
+  "store compaction prepare": {
     forms: [
       ["restore", "evidence", "receipt", "native-id?"],
       ["closed-history", "cohort", "cohort-sha256", "restore", "evidence", "receipt", "native-id?"],
@@ -537,7 +536,7 @@ export const SPECS = {
       restore: "ABSOLUTE_DIR",
     },
   },
-  "store compaction-activate": {
+  "store compaction activate": {
     forms: [
       ["id", "restore", "evidence", "receipt", "approval", "native-id?"],
       [
@@ -568,14 +567,14 @@ export const SPECS = {
       restore: "ABSOLUTE_DIR",
     },
   },
-  "store compaction-archive-read": {
+  "store compaction archive read": {
     forms: [["receipt", "id", "native-id?"]],
     group: "store",
     options: COMPACTION_ARCHIVE_READ_OPTIONS,
     summary: "verify and read one body from the independent restore bound to an activated archive",
     values: { id: "MESSAGE_ID", receipt: "ABSOLUTE_FILE" },
   },
-  "store history-prune": {
+  "store history prune": {
     forms: [
       ["account-path?", "retire-projections?", "target-bytes?", "native-id?"],
       ["retire-wake-receipt", "native-id?"],
@@ -601,21 +600,21 @@ export const SPECS = {
       "target-bytes": "BYTES",
     },
   },
-  "store history-reset-plan": {
+  "store history reset plan": {
     forms: [["restore", "native-id?"]],
     group: "store",
     options: HISTORY_RESET_PLAN_OPTIONS,
     summary: "replay the proposed forward-only message reset from an independent restore",
     values: { restore: "ABSOLUTE_DIR" },
   },
-  "store history-reset-prepare": {
+  "store history reset prepare": {
     forms: [["restore", "plan-sha256", "receipt", "native-id?"]],
     group: "store",
     options: HISTORY_RESET_PREPARE_OPTIONS,
     summary: "write an external receipt for the exact reviewed reset plan",
     values: { "plan-sha256": "SHA256", receipt: "ABSOLUTE_FILE", restore: "ABSOLUTE_DIR" },
   },
-  "store history-reset-activate": {
+  "store history reset activate": {
     forms: [["restore", "receipt", "receipt-sha256", "approval", "native-id?"]],
     group: "store",
     options: HISTORY_RESET_ACTIVATE_OPTIONS,
@@ -627,7 +626,7 @@ export const SPECS = {
       restore: "ABSOLUTE_DIR",
     },
   },
-  "store history-reset-retire": {
+  "store history reset retire": {
     forms: [
       ["restore", "receipt", "receipt-sha256", "selection", "native-id?"],
       [
@@ -977,31 +976,21 @@ export const SPECS = {
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */
 export type Command = keyof typeof SPECS;
-export { preferredPath };
 
-/** Topic help uses nested paths and positional IDs. */
-export function preferredSynopsis(command: Command): string[] {
+/** Render the ID before any other positional argument, including handoff state. */
+export function synopsis(command: Command): string[] {
   const spec: CommandSpec = SPECS[command];
-  const path = preferredPath(command);
   if (spec.options.id === undefined) {
-    return formSynopsis(VALUES, path, spec);
+    return formSynopsis(VALUES, command, spec);
   }
   const id = spec.values?.id ?? VALUES.id!;
   return spec.forms.map((form) => {
     const subject = form.includes("id?") ? `[${id}]` : id;
     const rest = form.filter((token) => token !== "id" && token !== "id?");
-    return formSynopsis(VALUES, `${path} ${subject}`, { ...spec, forms: [rest] })[0]!;
+    return formSynopsis(VALUES, `${command} ${subject}`, { ...spec, forms: [rest] })[0]!;
   });
 }
 
-/** Exact help and usage errors retain compatibility forms. */
-export function synopsis(command: Command): string[] {
-  const spec: CommandSpec = SPECS[command];
-  const preferred = preferredSynopsis(command);
-  return preferredPath(command) === command && spec.options.id === undefined
-    ? preferred
-    : [...preferred, ...formSynopsis(VALUES, command, spec)];
-}
 /** The usage line a command prints with a usage error. */
 export function commandUsage(command: Command): string {
   return usageText(BINARY, synopsis(command));

@@ -93,16 +93,10 @@ function usageAdvice(options: Options, problem: UsageProblem | undefined): strin
   }
 }
 
-/** Use the same maintenance path in help and recovery hints. */
-export function preferredPath(command: string): string {
-  return command.startsWith("store ") ? command.replaceAll("-", " ") : command;
-}
-
 /** Use a registered command name and curated guidance, without rendering the error's message. */
 export function usageHint(command: string, options: Options, error: unknown): string {
   const advice = usageAdvice(options, error instanceof Usage ? error.problem : undefined);
-  const path = command === "inbox" ? "msg inbox" : preferredPath(command);
-  return `Hint: ${advice}Run coordination-kit ${path} --help for accepted syntax.\n`;
+  return `Hint: ${advice}Run coordination-kit ${command} --help for accepted syntax.\n`;
 }
 
 /** The wall clock the command layer passes down to library code. */
@@ -118,12 +112,14 @@ export function parseOptions<const O extends Options>(
   args: readonly string[],
   positionals = 0,
 ): { readonly values: Parsed<O>; readonly positionals: string[] } {
+  // An ID descriptor names the first positional argument, never a flag.
+  const { id, ...flags } = options;
   let parsed;
   try {
     parsed = parseArgs({
-      allowPositionals: positionals > 0 || options.id !== undefined,
+      allowPositionals: positionals > 0 || id !== undefined,
       args: [...args],
-      options,
+      options: flags,
       strict: true,
       tokens: true,
     });
@@ -148,11 +144,7 @@ export function parseOptions<const O extends Options>(
     }
     (parsed.values as Values).format = "json";
   }
-  // Commands with --id take the same ID before any other positional (handoff state).
-  if (options.id !== undefined && parsed.positionals.length === positionals + 1) {
-    if (seen.has("id")) {
-      throw new Usage("Give the ID only once", { kind: "repeated", name: "id" });
-    }
+  if (id !== undefined && parsed.positionals.length === positionals + 1) {
     (parsed.values as Values).id = parsed.positionals.shift()!;
   }
   if (parsed.positionals.length !== positionals) {

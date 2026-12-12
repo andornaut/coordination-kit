@@ -65,7 +65,7 @@ export const storeRebuildCommand: Handler = storeVerb(
 );
 
 export const storeCompactionPlanCommand: Handler = storeVerb(
-  "store compaction-plan",
+  "store compaction plan",
   STORE_COMPACTION_PLAN_OPTIONS,
   (context, values) => {
     if (Object.keys(values).length > 0) {
