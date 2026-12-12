@@ -3,7 +3,7 @@ import { posix } from "node:path";
 
 import type { GitRunner } from "../core/git.ts";
 import { parseDecisions } from "./decisions.ts";
-import { parseFrontMatter } from "./files.ts";
+import { parseFrontMatter, WORK_ID, WORK_PATH } from "./files.ts";
 
 type FindingCode = "broken-anchor" | "broken-link" | "broken-work-ref" | "duplicate-rule";
 type EvidenceKind = "decision" | "external" | "local" | "work";
@@ -65,12 +65,10 @@ const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MARKDOWN = /\.md$/i;
 const SCHEME = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/\/)/;
 const RULE_ID = /^rule-[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const WORK_ID = "[a-z][a-z0-9]*-[0-9]{4,}";
 const DECISION = "D[1-9][0-9]*";
-const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID})\\.md$`);
 const WORK_REF = new RegExp(`(?<!\`)\`(${WORK_ID})(?:/(${DECISION}))?\`(?!\`)`, "g");
 
-export function sensitivePath(path: string): boolean {
+function sensitivePath(path: string): boolean {
   return path
     .split("/")
     .some((part) =>
@@ -82,6 +80,10 @@ export function sensitivePath(path: string): boolean {
 
 export function isFile(entry: Entry | undefined): boolean {
   return entry !== undefined && /^100[0-7]{3}$/.test(entry.mode);
+}
+
+export function isMarkdownFile(entry: Entry, path: string): boolean {
+  return MARKDOWN.test(path) && isFile(entry) && !sensitivePath(path);
 }
 
 /** Enumerate the commit tree; symlinks and submodules are never opened. */
@@ -166,14 +168,23 @@ export function proseLines(text: string): string[] {
     });
 }
 
-export function headingSlug(label: string): string {
-  return label
+export function headingAnchor(used: Set<string>, label: string): string {
+  const slug = label
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/<[^>]+>/g, "")
     .trim()
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}_\-\s]/gu, "")
     .replace(/\s/g, "-");
+  if (slug === "") {
+    return "";
+  }
+  let anchor = slug;
+  for (let suffix = 1; used.has(anchor); suffix += 1) {
+    anchor = `${slug}-${suffix}`;
+  }
+  used.add(anchor);
+  return anchor;
 }
 
 const LINK_DESTINATION =
@@ -274,14 +285,9 @@ function readDocument(path: string, text: string): Document {
           active = undefined;
         }
       }
-      const slug = headingSlug((heading?.[2] ?? line).replace(/\s+#+\s*$/, ""));
-      if (slug !== "") {
-        let unique = slug;
-        for (let suffix = 1; usedSlugs.has(unique); suffix += 1) {
-          unique = `${slug}-${suffix}`;
-        }
-        usedSlugs.add(unique);
-        anchors.add(unique);
+      const anchor = headingAnchor(usedSlugs, (heading?.[2] ?? line).replace(/\s+#+\s*$/, ""));
+      if (anchor !== "") {
+        anchors.add(anchor);
       }
     }
     const plain = line.replace(/(`+).*?\1/g, "");
@@ -374,7 +380,7 @@ export function auditDocs(git: GitRunner, root: string, area?: string): DocsAudi
   const decisions = new Map<string, ReadonlySet<string>>();
   const counts = new Map<string, number>();
   for (const [path, entry] of entries) {
-    if (!MARKDOWN.test(path) || !isFile(entry) || sensitivePath(path)) {
+    if (!isMarkdownFile(entry, path)) {
       continue;
     }
     const body = readBlob(git, root, entry);

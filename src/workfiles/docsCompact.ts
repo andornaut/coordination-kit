@@ -2,20 +2,26 @@ import type { GitRunner } from "../core/git.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
   exactRefs,
-  headingSlug,
+  headingAnchor,
   isFile,
+  isMarkdownFile,
   links,
   localTarget,
   proseLines,
   readBlob,
   selection,
-  sensitivePath,
   snapshot,
 } from "./docsAudit.ts";
-import { fieldIds, parseFrontMatter, STATUSES } from "./files.ts";
+import {
+  fieldIds,
+  githubBlobPrefix,
+  parseFrontMatter,
+  STATUSES,
+  tableCells,
+  WORK_ID,
+  WORK_PATH,
+} from "./files.ts";
 
-const WORK_ID = "[a-z][a-z0-9]*-[0-9]{4,}";
-const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID})\\.md$`);
 const DESIGN_PATH = /^docs\/design\/([A-Za-z0-9_-]+)\.md$/;
 const AREA = /^[A-Za-z0-9_-]+$/;
 const MARKER = new RegExp(`^ {0,3}<!-- compact: superseded by (${WORK_ID}) -->[ \\t]*$`);
@@ -125,15 +131,10 @@ function headings(lines: readonly string[]): Heading[] {
       return;
     }
     const label = (atx?.[2] ?? line).replace(/\s+#+\s*$/, "").trim();
-    const slug = headingSlug(label);
-    if (slug === "") {
+    const anchor = headingAnchor(used, label);
+    if (anchor === "") {
       return;
     }
-    let anchor = slug;
-    for (let suffix = 1; used.has(anchor); suffix += 1) {
-      anchor = `${slug}-${suffix}`;
-    }
-    used.add(anchor);
     result.push({
       anchor,
       label,
@@ -195,22 +196,6 @@ function workRef(work: Work, status: string): WorkRef {
 }
 
 /** Recognize canonical blob links to this repository without reading its remote configuration. */
-function githubBlobPrefix(content: string): string | null {
-  try {
-    const value = (JSON.parse(content) as { repository?: unknown }).repository;
-    const url = typeof value === "object" && value !== null && "url" in value ? value.url : value;
-    if (typeof url !== "string") {
-      return null;
-    }
-    const match =
-      /^(?:git\+)?https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url) ??
-      /^(?:github:)?([\w.-]+\/[\w.-]+)$/.exec(url);
-    return match?.[1] === undefined ? null : `https://github.com/${match[1]}/blob/main/`;
-  } catch {
-    return null;
-  }
-}
-
 function resolveLink(from: string, target: string, blobPrefix: string | null) {
   if (blobPrefix !== null && target.startsWith(blobPrefix)) {
     return localTarget(from, `/${target.slice(blobPrefix.length)}`);
@@ -286,16 +271,6 @@ function evidence(
     inboundLinks: references.get(doc.path) ?? [],
     toLine,
   };
-}
-
-function tableCells(line: string): string[] {
-  const trimmed = line.trim();
-  return trimmed.startsWith("|") && trimmed.endsWith("|")
-    ? trimmed
-        .slice(1, -1)
-        .split("|")
-        .map((part) => part.trim())
-    : [];
 }
 
 function indexes(doc: Document, blobPrefix: string | null) {
@@ -394,7 +369,7 @@ export function planDocsCompaction(
   const docs = new Map<string, Document>();
   const works = new Map<string, Work>();
   for (const [path, entry] of entries) {
-    if (!/\.md$/i.test(path) || sensitivePath(path) || !isFile(entry)) {
+    if (!isMarkdownFile(entry, path)) {
       continue;
     }
     const doc = document(path, entry.oid, readBlob(git, root, entry));

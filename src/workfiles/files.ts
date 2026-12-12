@@ -3,6 +3,8 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
+export const WORK_ID = "[a-z][a-z0-9]*-[0-9]{4,}";
+export const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID})\\.md$`);
 export const WORK_DIR = join("docs", "work");
 export const DESIGN_DIR = join("docs", "design");
 const WORK_INDEX_DIR = join(WORK_DIR, "index");
@@ -141,10 +143,10 @@ export function readWorkFiles(root: string): WorkFile[] {
     });
 }
 
-function cells(line: string): string[] | null {
+export function tableCells(line: string): string[] {
   const trimmed = line.trim();
   if (!trimmed.startsWith("|") || !trimmed.endsWith("|")) {
-    return null;
+    return [];
   }
   return trimmed
     .slice(1, -1)
@@ -159,30 +161,28 @@ const SCHEME = /^[A-Za-z][A-Za-z0-9+.-]*:/;
  * The blob URL prefix of the repository's default branch, `https://github.com/OWNER/REPO/blob/main/`,
  * from the `repository` field of its package.json; null without one or for a non-GitHub repository.
  */
-function repositoryBlobBase(root: string): string | null {
-  let repository: unknown;
+export function githubBlobPrefix(content: string): string | null {
   try {
-    repository = (
-      JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-        repository?: unknown;
-      }
-    ).repository;
+    const value = (JSON.parse(content) as { repository?: unknown }).repository;
+    const url = typeof value === "object" && value !== null && "url" in value ? value.url : value;
+    if (typeof url !== "string") {
+      return null;
+    }
+    const match =
+      /^(?:git\+)?https:\/\/github\.com\/([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url) ??
+      /^(?:github:)?([\w.-]+\/[\w.-]+)$/.exec(url);
+    return match?.[1] === undefined ? null : `https://github.com/${match[1]}/blob/main/`;
   } catch {
     return null;
   }
-  const url =
-    typeof repository === "string"
-      ? repository
-      : typeof repository === "object" && repository !== null && "url" in repository
-        ? repository.url
-        : undefined;
-  if (typeof url !== "string") {
+}
+
+function repositoryBlobBase(root: string): string | null {
+  try {
+    return githubBlobPrefix(readFileSync(join(root, "package.json"), "utf8"));
+  } catch {
     return null;
   }
-  const match =
-    /^(?:git\+)?https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url) ??
-    /^(?:github:)?([\w.-]+)\/([\w.-]+)$/.exec(url);
-  return match === null ? null : `https://github.com/${match[1]}/${match[2]}/blob/main/`;
 }
 
 /** The repository-relative path a link target names, or null when it is outside the repository. */
@@ -214,8 +214,8 @@ function indexRows(root: string, base: string | null, path: string, text: string
   const lines = text.split("\n");
   let inIndex = false;
   lines.forEach((line, index) => {
-    const row = cells(line);
-    if (row === null) {
+    const row = tableCells(line);
+    if (row.length === 0) {
       inIndex = false;
       return;
     }

@@ -19,6 +19,7 @@ import {
   STATUSES,
   UNAPPROVED_STATUSES,
   WORK_DIR,
+  WORK_ID,
   type WorkFile,
 } from "./files.ts";
 
@@ -61,7 +62,7 @@ interface WorkCheck {
 }
 
 /** `<prefix>-` and a zero-padded sequence of at least four digits, for example ck-0001. */
-const ID_PATTERN = /^[a-z][a-z0-9]*-\d{4,}$/;
+const ID_PATTERN = new RegExp(`^${WORK_ID}$`);
 const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
 const SESSION_UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 /** A registry role name, as `owner` names it. */
