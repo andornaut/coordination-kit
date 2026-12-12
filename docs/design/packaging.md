@@ -44,3 +44,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0128 | Patch minimatch in source checks                                 | [ck-0128.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0128.md) |
 | ck-0129 | Patch all minimatch resolutions in source checks                 | [ck-0129.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0129.md) |
 | ck-0130 | Clarify setup and normalize CLI diagnostics                      | [ck-0130.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0130.md) |
+| ck-0137 | Qualify Node 24.24.0 for source checks                           | [ck-0137.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0137.md) |
