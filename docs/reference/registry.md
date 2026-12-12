@@ -459,10 +459,17 @@ const result = await runRoleSuccessorV1(
 The owner entry returns `{ code, stdout, stderr }` from the normal dispatcher.
 Admission and evidence errors may throw. Treat lost output as ambiguous.
 Check status before retrying. The selected command set includes the metadata
-readers above, `msg inbox` (also `inbox`), `msg retain` and `msg done`,
+readers above, `msg inbox`, `msg retain` and `msg done`,
 including existing batch options. Collection records delivery. Use `--peek`
 for read-only inspection. Stored IDs remain authoritative in events. Public
-names appear in typed outputs. No CLI flag or environment variable enables this owner port.
+names appear in typed outputs.
+
+Call the owner port from the existing trusted invocation. Keep the verified
+provider, replacement request and CK admission binding in process. For
+role-addressed inbox collection or peek, use the four-argument dispatcher
+above. Supply the separate native provider only for operations that need
+native custody, such as orientation delivery through the recipient's
+existing Codex endpoint.
 
 ### Launcher discovery on the admitted successor
 
