@@ -6,7 +6,7 @@ import {
   readFileSync,
   realpathSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import {
@@ -163,9 +163,8 @@ function seed(config: StandaloneConfig): Omit<Registry, "revision" | "updatedAt"
   };
 }
 
-function proposedConfig(args: string[]) {
-  const { values } = parseOptions(INIT_OPTIONS, args);
-  const project = required(values, "project");
+function proposedConfig(values: Values, defaultProject: string) {
+  const project = text(values, "project") ?? defaultProject;
   if ((values.provider === undefined) !== (values.repository === undefined)) {
     throw new Usage("--provider and --repository must be supplied together");
   }
@@ -193,7 +192,7 @@ function sameInit(
 ): boolean {
   const { config, values } = requested;
   return (
-    existing.project.id === config.project.id &&
+    (values.project === undefined || existing.project.id === config.project.id) &&
     (values.role === undefined ||
       (existing.project.roles.length === config.project.roles.length &&
         existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
@@ -204,10 +203,7 @@ function sameInit(
   );
 }
 
-function existingConfig(
-  path: string,
-  requested: ReturnType<typeof proposedConfig>,
-): StandaloneConfig | undefined {
+function existingConfig(path: string): StandaloneConfig | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
@@ -216,8 +212,14 @@ function existingConfig(
     validateWorkspaceConfig(source, path);
     throw new Error("this checkout already has a shared workspace layout");
   }
-  const config = validateStandaloneConfig(source);
-  if (!sameInit(config, requested)) {
+  return validateStandaloneConfig(source);
+}
+
+function checkInit(
+  config: StandaloneConfig | undefined,
+  requested: ReturnType<typeof proposedConfig>,
+): StandaloneConfig | undefined {
+  if (config !== undefined && !sameInit(config, requested)) {
     throw new Error(`${STANDALONE_CONFIG_FILE} conflicts with the requested project settings`);
   }
   return config;
@@ -253,6 +255,7 @@ function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
   const starts = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_BEGIN ? [i] : []));
   const ends = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_END ? [i] : []));
   const workDirectory = join(repo, "docs", "work");
+  const ownerOption = config.project.roles.length > 1 ? " --owner ROLE" : "";
   const start = starts[0];
   const end = ends[0];
   let updated: string;
@@ -304,6 +307,10 @@ function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
       },
       localExclude,
       next: [
+        'coordination-kit --root "$primary" task list',
+        `coordination-kit --root "$primary" task propose example${ownerOption} --title "Title" --scope "Scope"`,
+      ],
+      routedSessionSetup: [
         ...config.project.roles.map(
           (role) =>
             `coordination-kit --root "$primary" project register --role ${role}` +
@@ -324,7 +331,9 @@ function projectInstructions(config: StandaloneConfig): string {
     "",
     `Coordination Kit roles: ${config.project.roles.join(", ")}. Review policy: ${config.review}.`,
     "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
-    "including from linked worktrees. Run `session start` in the registered conversation.",
+    "including from linked worktrees. Use `task propose`, `task list` and `task show` immediately.",
+    "For routed session features, use `project register` and run `session start` in the",
+    "registered conversation.",
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
@@ -384,13 +393,14 @@ function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
 
 export const init: Handler = (io, root, args) => {
   try {
-    const requested = proposedConfig(args);
+    const { values } = parseOptions(INIT_OPTIONS, args);
     const git = systemGit(io.env);
     const repo = projectRoot(git, root);
     const configFile = join(repo, STANDALONE_CONFIG_FILE);
     const workspaceConfig = join(repo, CONFIG_FILE);
+    const configured = existingConfig(configFile);
     if (
-      existingConfig(configFile, requested) === undefined &&
+      configured === undefined &&
       existsSync(workspaceConfig) &&
       (existsSync(join(repo, "var", "registry.json")) || matchesWorkspaceConfig(workspaceConfig))
     ) {
@@ -400,7 +410,8 @@ export const init: Handler = (io, root, args) => {
       throw new Error(`${STANDALONE_STATE_DIR}/ already contains tracked files`);
     }
     const varDir = join(repo, STANDALONE_STATE_DIR);
-    const configured = existingConfig(configFile, requested);
+    const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
+    checkInit(configured, requested);
     const planned = scaffoldPlan(git, repo, configured ?? requested.config);
     if (requested.values.preview === true) {
       io.out(
@@ -422,7 +433,7 @@ export const init: Handler = (io, root, args) => {
     return withLock(
       lock,
       () => {
-        const existing = existingConfig(configFile, requested);
+        const existing = checkInit(existingConfig(configFile), requested);
         const registryExists = regularFile(join(varDir, "registry.json"));
         regularFile(join(varDir, "registry.lock"));
         if (registryExists && existing === undefined) {

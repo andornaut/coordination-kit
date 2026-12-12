@@ -77,14 +77,14 @@ describe("standalone project task dispositions", () => {
     );
   }
 
-  it("declines only proposals with a bound recorder, exact decision, and reason", () => {
+  it("declines only proposals with an attributed role, exact decision, and reason", () => {
     propose("original");
     const cancel = { ...CLOSE, state: "cancelled" } as const;
     expect(() => closeProjectTask(store, MAINTAINER, "original", cancel)).toThrow(
       "project-task-not-cancellable",
     );
     expect(() =>
-      closeProjectTask(store, { ...MAINTAINER, nativeId: null }, "original", CLOSE),
+      closeProjectTask(store, { nativeId: null, role: null }, "original", CLOSE),
     ).toThrow("invalid-project-task-actor");
     expect(() =>
       closeProjectTask(store, MAINTAINER, "original", {
@@ -107,9 +107,13 @@ describe("standalone project task dispositions", () => {
       duplicate: true,
       task: closed.task,
     });
-    expect(() => closeProjectTask(store, OWNER, "original", CLOSE)).toThrow(
-      "project-task-closure-conflict",
-    );
+    expect(closeProjectTask(store, OWNER, "original", CLOSE)).toEqual({
+      duplicate: true,
+      task: closed.task,
+    });
+    expect(() =>
+      closeProjectTask(store, OWNER, "original", { ...CLOSE, reason: "Changed" }),
+    ).toThrow("project-task-closure-conflict");
     expect(() => approve("original")).toThrow("project-task-closed");
   });
 

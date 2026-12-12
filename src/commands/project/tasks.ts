@@ -28,6 +28,7 @@ import {
   listProjectTasks,
   mergeProjectTask,
   type ProjectTask,
+  type ProjectTaskActor,
   proposeProjectTask,
   readProjectTask,
   readyProjectTask,
@@ -156,11 +157,33 @@ function withTasks<T>(context: Context, action: (tasks: Store, local: Store) => 
   );
 }
 
+function taskCaller(
+  roles: ReturnType<typeof registry>,
+  env: NodeJS.ProcessEnv,
+  values: Values,
+): ProjectTaskActor | undefined {
+  const options = callerOf(values);
+  try {
+    return resolveCaller(roles, env, options);
+  } catch (error) {
+    if (
+      options.nativeId === undefined &&
+      options.worker === undefined &&
+      error instanceof StoreError &&
+      (error.code === "caller-unidentified" || error.code === "caller-unbound")
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 async function mutate<T extends { readonly task: ProjectTask }>(
   context: Context,
   values: Values,
   id: string,
-  action: (store: Store, actor: ReturnType<typeof resolveCaller>) => T | Promise<T>,
+  route: "maintainer" | "owner",
+  action: (store: Store, actor: ProjectTaskActor) => T | Promise<T>,
 ): Promise<T> {
   try {
     // Keep a task update and its external action ordered. The store itself still uses short
@@ -169,26 +192,50 @@ async function mutate<T extends { readonly task: ProjectTask }>(
       join(context.layout.varDir, "project-tasks.lock"),
       () => {
         const roles = registry(context);
-        const actor = resolveCaller(roles, context.env, callerOf(values));
-        const binding = roles.roles[actor.role];
-        ensure(
-          binding?.ownership === "active" &&
-            binding.phase !== "held" &&
-            binding.phase !== "source-held" &&
-            actor.worker === undefined,
-          "project-actor-inactive",
-        );
+        const caller = taskCaller(roles, context.env, values);
+        const maintainer = context.settings.project.roles[0]!;
+        ensure(caller?.worker === undefined, "invalid-project-task-actor");
         return withStore(context, async (store) => {
-          ensure(
-            holdGuard(store, actor.role, resolveHarness(roles, actor.role), context.layout)
-              .status === "clear",
-            "project-role-held",
-          );
+          const checkRole = (role: string) => {
+            const binding = Object.hasOwn(roles.roles, role) ? roles.roles[role] : undefined;
+            ensure(
+              binding === undefined
+                ? context.settings.project.roles.includes(role)
+                : binding.ownership === "active" &&
+                    binding.phase !== "held" &&
+                    binding.phase !== "source-held",
+              "project-actor-inactive",
+            );
+            const harness = binding === undefined ? null : resolveHarness(roles, role);
+            ensure(
+              holdGuard(store, role, harness, context.layout).status === "clear",
+              "project-role-held",
+            );
+          };
+          if (caller !== undefined) {
+            checkRole(caller.role);
+          }
+          if (route === "maintainer" && caller?.role !== maintainer) {
+            checkRole(maintainer);
+          }
+          const run = (tasks: Store, attributed?: ProjectTaskActor) => {
+            const role = route === "owner" ? exactTask(tasks, id).owner : maintainer;
+            if (route === "owner" && role !== caller?.role) {
+              checkRole(role);
+            }
+            return action(tasks, {
+              nativeId: attributed?.nativeId ?? caller?.nativeId ?? null,
+              role: caller?.role ?? role,
+            });
+          };
           const backend = checkedTaskBackend(context.github, store);
           if (backend === undefined) {
-            return action(store, actor);
+            return run(store);
           }
-          const result = await backend.mutate(context.clock, actor, id, action);
+          const recorder = caller ?? { nativeId: null, role: maintainer };
+          const result = await backend.mutate(context.clock, recorder, id, (tasks, attributed) =>
+            run(tasks, attributed),
+          );
           return { ...result, task: taskView(context, result.task) };
         });
       },
@@ -205,13 +252,8 @@ async function mutate<T extends { readonly task: ProjectTask }>(
   }
 }
 
-function approval(context: Context, values: Values, role: string) {
-  ensure(role === context.settings.project.roles[0], "project-maintainer-required");
+function approval(values: Values) {
   return { kind: "user-decision" as const, ref: required(values, "approval") };
-}
-
-function owner(record: ProjectTask, role: string): void {
-  ensure(record.owner === role, "project-task-not-owner");
 }
 
 function forge(context: Context) {
@@ -492,7 +534,7 @@ export const taskPropose = task(
   "task propose",
   TASK_PROPOSE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, (store, actor) => {
+    mutate(context, values, id!, "maintainer", (store, actor) => {
       const assigned = projectRole(values, "owner", context.settings.project.roles);
       ensure(context.settings.project.roles.includes(assigned), "project-owner-unconfigured");
       return proposeProjectTask(store, actor, {
@@ -510,8 +552,8 @@ export const taskApprove = task(
   "task approve",
   TASK_APPROVE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, (store, actor) =>
-      approveProjectTask(store, actor, id!, approval(context, values, actor.role)),
+    mutate(context, values, id!, "maintainer", (store, actor) =>
+      approveProjectTask(store, actor, id!, approval(values)),
     ),
   1,
 );
@@ -520,7 +562,7 @@ export const taskStart = task(
   "task start",
   TASK_WRITE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, (store, actor) => startProjectTask(store, actor, id!)),
+    mutate(context, values, id!, "owner", (store, actor) => startProjectTask(store, actor, id!)),
   1,
 );
 
@@ -528,8 +570,8 @@ export const taskClose = task(
   "task close",
   TASK_CLOSE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, async (store, actor) => {
-      const decision = approval(context, values, actor.role);
+    mutate(context, values, id!, "maintainer", async (store, actor) => {
+      const decision = approval(values);
       const state = required(values, "as");
       if (state !== "declined" && state !== "cancelled") {
         throw new Usage();
@@ -548,9 +590,9 @@ export const taskReplaceDependency = task(
   "task replace-dependency",
   TASK_REPLACE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, (store, actor) =>
+    mutate(context, values, id!, "maintainer", (store, actor) =>
       replaceProjectDependency(store, actor, id!, {
-        approval: approval(context, values, actor.role),
+        approval: approval(values),
         dependency: required(values, "dependency"),
         replacement: required(values, "replacement"),
       }),
@@ -562,9 +604,8 @@ export const taskReady = task(
   "task ready",
   TASK_READY_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, async (store, actor) => {
+    mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
-      owner(record, actor.role);
       const branch = branchOf(context, values);
       const headSha = required(values, "head");
       const requestedBase = text(values, "base");
@@ -631,7 +672,7 @@ export const taskApproveReview = task(
   "task approve-review",
   TASK_REVIEW_APPROVE_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, (store, actor) => {
+    mutate(context, values, id!, "maintainer", (store, actor) => {
       const record = exactTask(store, id!);
       changedPolicy(context, candidateOf(record));
       return approveProjectReview(
@@ -639,7 +680,7 @@ export const taskApproveReview = task(
         actor,
         record.id,
         required(values, "head"),
-        approval(context, values, actor.role),
+        approval(values),
         text(values, "revision"),
       );
     }),
@@ -651,9 +692,8 @@ export const taskOpenReview = task(
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
     ensure(context.github === undefined, "project-github-use-native-pr");
-    return mutate(context, values, id!, async (store, actor) => {
+    return mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
-      owner(record, actor.role);
       const candidate = candidateOf(record);
       ensure(record.state === "ready" && candidate.review === "pr", "project-pr-review-required");
       changedPolicy(context, candidate);
@@ -691,9 +731,8 @@ export const taskLinkReview = task(
   "task link-review",
   TASK_LINK_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, async (store, actor) => {
+    mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
-      owner(record, actor.role);
       const candidate = candidateOf(record);
       ensure(candidate.review === "pr", "project-pr-review-required");
       changedPolicy(context, candidate);
@@ -762,9 +801,8 @@ export const taskMerge = task(
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
     ensure(context.github === undefined, "project-github-use-native-pr");
-    return mutate(context, values, id!, async (store, actor) => {
+    return mutate(context, values, id!, "owner", async (store) => {
       const record = exactTask(store, id!);
-      owner(record, actor.role);
       const candidate = candidateOf(record);
       ensure(record.state === "ready", "project-task-not-ready");
       changedPolicy(context, candidate);
@@ -807,9 +845,8 @@ export const taskVerify = task(
   "task verify",
   TASK_VERIFY_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, async (store, actor) => {
+    mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
-      owner(record, actor.role);
       if (record.state === "landed") {
         return { duplicate: true, task: record };
       }

@@ -12,9 +12,10 @@ import {
   listProjectTasks,
   PROJECT_TASK_KINDS,
   type ProjectTask,
+  type ProjectTaskActor,
   readProjectTask,
 } from "../../store/projects/tasks.ts";
-import { type Actor, ensure, ROLE, type StoredEvent, StoreError } from "../../store/types.ts";
+import { ensure, ROLE, type StoredEvent, StoreError } from "../../store/types.ts";
 
 type IssueApi = (
   endpoint: string,
@@ -49,8 +50,6 @@ interface Journal {
   readonly receipts: Map<string, Transaction>;
   readonly tasks: Map<string, number>;
 }
-
-type TaskActor = Actor & { readonly role: string; readonly nativeId: string };
 
 const JOURNAL_MARKER = "<!-- coordination-kit:tasks:v1\n";
 const STATUS_MARKER = "<!-- coordination-kit:task-status:v1 ";
@@ -260,9 +259,9 @@ export class GitHubTasks {
 
   async mutate<T>(
     clock: Clock,
-    actor: TaskActor,
+    actor: ProjectTaskActor,
     id: string,
-    action: (store: Store, actor: TaskActor) => T | Promise<T>,
+    action: (store: Store, actor: ProjectTaskActor) => T | Promise<T>,
   ): Promise<T> {
     const writer = number(object(this.#api("user")).id);
     ensure(this.#settings.writers.includes(writer), "project-github-writer-required");

@@ -57,10 +57,10 @@ describe("standalone project tasks", () => {
   });
   afterEach(() => store.close());
 
-  it("records an exact user approval and refuses starts by another role or before dependencies land", () => {
+  it("records an exact user approval and enforces dependencies independently of recorder attribution", () => {
     proposeProjectTask(store, MAINTAINER, proposal("first"));
     expect(() =>
-      proposeProjectTask(store, { nativeId: null, role: OWNER.role }, proposal("unbound")),
+      proposeProjectTask(store, { nativeId: null, role: null }, proposal("unattributed")),
     ).toThrow("invalid-project-task-actor");
     expect(() => proposeProjectTask(store, MAINTAINER, proposal("cycle", ["cycle"]))).toThrow(
       "invalid-project-task-dependency",
@@ -79,7 +79,6 @@ describe("standalone project tasks", () => {
     expect(() => approveProjectTask(store, MAINTAINER, "second", REVIEW_APPROVAL)).toThrow(
       "project-task-approval-conflict",
     );
-    expect(() => startProjectTask(store, MAINTAINER, "second")).toThrow("not-owner");
     expect(() => startProjectTask(store, OWNER, "second")).toThrow(
       "project-task-dependency-unlanded",
     );
@@ -88,8 +87,9 @@ describe("standalone project tasks", () => {
     readyProjectTask(store, OWNER, "first", candidate(FIRST, "off"));
     mergeProjectTask(store, OWNER, "first", FIRST, MERGED);
     landProjectTask(store, MAINTAINER, "first", FIRST, MERGED, EVIDENCE);
-    expect(startProjectTask(store, OWNER, "second").task).toMatchObject({
-      start: { actor: OWNER },
+    expect(startProjectTask(store, MAINTAINER, "second").task).toMatchObject({
+      owner: OWNER.role,
+      start: { actor: MAINTAINER },
       state: "in-progress",
     });
     expect(listProjectTasks(store.index).map(({ id }) => id)).toEqual(["first", "second"]);
@@ -97,7 +97,6 @@ describe("standalone project tasks", () => {
 
   it("binds approval to the exact chat candidate and clears prior evidence when a merged task is revised", () => {
     begin(store, "change");
-    expect(() => readyProjectTask(store, MAINTAINER, "change", candidate())).toThrow("not-owner");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "short" }),
     ).toThrow("invalid-project-policy-sha");
@@ -175,12 +174,11 @@ describe("standalone project tasks", () => {
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, headSha: SECOND }, true),
     ).toThrow("project-policy-refresh-head-mismatch");
-    expect(() => readyProjectTask(store, MAINTAINER, "change", policyB, true)).toThrow("not-owner");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...policyB, targetPolicySha: "short" }, true),
     ).toThrow("invalid-project-target-policy-sha");
 
-    const refreshed = readyProjectTask(store, OWNER, "change", policyB, true).task;
+    const refreshed = readyProjectTask(store, MAINTAINER, "change", policyB, true).task;
     expect(refreshed).toMatchObject({
       candidate: policyB,
       requiresRevisionApproval: true,

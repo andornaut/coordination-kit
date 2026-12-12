@@ -37,8 +37,8 @@ export interface ProjectApproval {
   readonly ref: string;
 }
 
-type BoundActor = Actor & { readonly role: string; readonly nativeId: string };
-type Receipt = { readonly actor: BoundActor; readonly at: string };
+export type ProjectTaskActor = Actor & { readonly role: string };
+type Receipt = { readonly actor: ProjectTaskActor; readonly at: string };
 type ApprovalReceipt = ProjectApproval & Receipt;
 
 export interface ProjectTaskCandidate {
@@ -135,11 +135,10 @@ function requiredTask(index: ProjectionIndex, id: string): ProjectTask {
   return task;
 }
 
-function bound(actor: Actor): asserts actor is BoundActor {
+function checkActor(actor: Actor): asserts actor is ProjectTaskActor {
   ensure(
     actor.role !== null &&
       ROLE.test(actor.role) &&
-      actor.nativeId !== null &&
       actor.nativeId !== "" &&
       actor.worker === undefined,
     "invalid-project-task-actor",
@@ -147,7 +146,7 @@ function bound(actor: Actor): asserts actor is BoundActor {
 }
 
 function applyTask(index: ProjectionIndex, event: StoredEvent): void {
-  bound(event.actor);
+  checkActor(event.actor);
   const receipt = { actor: event.actor, at: event.at };
   const id = event.payload.id as string;
   const payload = event.payload;
@@ -280,13 +279,13 @@ function duplicate(task: ProjectTask): TaskWrite {
   return { duplicate: true, task };
 }
 
-/** The command fences the recorder and verifies that the assigned role is registered. */
+/** The command verifies that the assigned role is configured. */
 export function proposeProjectTask(
   store: Store,
   actor: Actor,
   input: ProjectTaskProposal,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   ensure(TASK_ID.test(input.id), "invalid-project-task-id");
   ensure(ROLE.test(input.owner), "invalid-project-task-owner");
   const title = workText(input.title, "invalid-project-task-title");
@@ -332,21 +331,21 @@ export function isClosedProjectTask(state: ProjectTaskState): state is ClosedPro
 
 export {
   change as appendProjectTaskTransition,
-  bound as assertBoundProjectTaskActor,
+  checkActor as assertProjectTaskActor,
   checkedApproval as checkProjectTaskApproval,
   duplicate as duplicateProjectTask,
   requiredTask as requireProjectTask,
   sameApproval as sameProjectTaskApproval,
 };
 
-/** Record the exact human decision after the command checks the approval recorder. */
+/** Record the exact human decision. */
 export function approveProjectTask(
   store: Store,
   actor: Actor,
   id: string,
   input: ProjectApproval,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   const approval = checkedApproval(input);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
@@ -361,10 +360,9 @@ export function approveProjectTask(
 }
 
 export function startProjectTask(store: Store, actor: Actor, id: string): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
-    ensure(task.owner === actor.role, "not-owner");
     ensure(!isClosedProjectTask(task.state), "project-task-closed");
     if (task.start !== null) {
       return duplicate(task);
@@ -411,11 +409,10 @@ export function readyProjectTask(
   input: ProjectTaskCandidate,
   refreshPolicy = false,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   const candidate = checkedCandidate(input);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
-    ensure(task.owner === actor.role, "not-owner");
     ensure(!isClosedProjectTask(task.state), "project-task-closed");
     const previous = task.candidate;
     if (previous?.headSha === input.headSha) {
@@ -480,7 +477,7 @@ export function approveProjectReview(
   input: ProjectApproval,
   revision?: string,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   const approval = checkedApproval(input);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
@@ -514,7 +511,7 @@ export function linkProjectReview(
   headSha: string,
   input: ProjectReviewLink,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   ensure(Number.isSafeInteger(input.number) && input.number > 0, "invalid-project-review-number");
   const url = workText(input.url, "invalid-project-review-url");
   return store.transaction(() => {
@@ -546,7 +543,7 @@ export function mergeProjectTask(
   headSha: string,
   landedSha: string,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   ensure(FULL_SHA.test(landedSha), "invalid-project-task-sha");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
@@ -587,7 +584,7 @@ export function landProjectTask(
   landedSha: string,
   evidenceRef: string,
 ): TaskWrite {
-  bound(actor);
+  checkActor(actor);
   const evidence = workText(evidenceRef, "invalid-project-landing-evidence");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);

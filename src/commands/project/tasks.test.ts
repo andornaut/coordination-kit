@@ -127,11 +127,10 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       "--scope",
       "Reject blank input.",
     );
-    expect(await invoke(OWNER, "task", "approve", TASK, "--approval", "chat:build")).toMatchObject({
-      code: 1,
-      err: "coordination-kit: project-maintainer-required\n",
+    const approval = await ok(OWNER, "task", "approve", TASK, "--approval", "chat:build");
+    expect(JSON.parse(approval)).toMatchObject({
+      task: { approval: { actor: { nativeId: OWNER, role: "implementation" } } },
     });
-    await setup("task", "approve", TASK, "--approval", "chat:build");
     await ok(OWNER, "task", "start", TASK);
     git("checkout", "-b", "task/input");
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
@@ -402,8 +401,8 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
         "--approval",
         "chat:replacement",
       ];
-      expect(await invoke(OWNER, ...replace)).toMatchObject({ code: 1 });
-      await setup(...replace);
+      expect(JSON.parse(await ok(OWNER, ...replace))).toMatchObject({ duplicate: false });
+      expect(JSON.parse(await setup(...replace))).toMatchObject({ duplicate: true });
       expect(JSON.parse(await ok(OWNER, "task", "start", "dependent"))).toMatchObject({
         task: { dependsOn: [TASK], state: "in-progress" },
       });

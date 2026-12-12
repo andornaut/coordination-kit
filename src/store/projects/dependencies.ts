@@ -3,7 +3,7 @@ import { type Actor, ensure } from "../types.ts";
 import { workText } from "../work-records/work.ts";
 import {
   appendProjectTaskTransition,
-  assertBoundProjectTaskActor,
+  assertProjectTaskActor,
   checkProjectTaskApproval,
   type ClosedProjectTaskState,
   duplicateProjectTask,
@@ -31,9 +31,9 @@ function checkedDecision(input: ProjectApproval) {
   return checkProjectTaskApproval(input);
 }
 
-/** The command verifies maintainer authority and that a ready candidate is unmerged. */
+/** The command verifies that a ready candidate is unmerged. */
 export function closeProjectTask(store: Store, actor: Actor, id: string, input: TaskClosure) {
-  assertBoundProjectTaskActor(actor);
+  assertProjectTaskActor(actor);
   const approval = checkedDecision(input.approval);
   const reason = workText(input.reason, "invalid-project-task-closure-reason");
   ensure(isClosedProjectTask(input.state), "invalid-project-task-closure-state");
@@ -42,7 +42,6 @@ export function closeProjectTask(store: Store, actor: Actor, id: string, input: 
     if (task.closure !== undefined) {
       ensure(
         task.state === input.state &&
-          task.closure.actor.role === actor.role &&
           task.closure.reason === reason &&
           sameProjectTaskApproval(task.closure, input.approval),
         "project-task-closure-conflict",
@@ -84,7 +83,7 @@ export function replaceProjectDependency(
   id: string,
   input: DependencyReplacement,
 ) {
-  assertBoundProjectTaskActor(actor);
+  assertProjectTaskActor(actor);
   const approval = checkedDecision(input.approval);
   const { dependency, replacement } = input;
   return store.transaction(() => {
@@ -92,9 +91,7 @@ export function replaceProjectDependency(
     const previous = task.dependencyReplacements?.find((entry) => entry.dependency === dependency);
     if (previous !== undefined) {
       ensure(
-        previous.replacement === replacement &&
-          previous.actor.role === actor.role &&
-          sameProjectTaskApproval(previous, input.approval),
+        previous.replacement === replacement && sameProjectTaskApproval(previous, input.approval),
         "project-task-dependency-replacement-conflict",
       );
       return duplicateProjectTask(task);

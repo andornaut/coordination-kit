@@ -7,7 +7,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -18,9 +18,12 @@ import { validateStandaloneConfig } from "../../core/configuration/standalone.ts
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
+import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
+import { Store } from "../../store/db.ts";
+import { setHold } from "../../store/decisions/questions.ts";
 import { init, projectRegister } from "./init.ts";
-import { taskPropose } from "./tasks.ts";
+import { taskApprove, taskPropose, taskShow, taskStart } from "./tasks.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const REVIEWER = "00000000-0000-4000-8000-000000000002";
@@ -171,11 +174,146 @@ describe("standalone init", () => {
     expect(existsSync(join(root, ".agents", "skills", "coordination-status"))).toBe(false);
   });
 
-  it("names the missing project option", async () => {
-    expect(await run(init, "/nonexistent")).toEqual({
+  it("infers the project ID and supports tasks immediately after bare init", async () => {
+    const root = join(fixture(false), "sample-project");
+    mkdirSync(root);
+    git(root, ["init", "-q", "-b", "main"]);
+    expect(await run(init, root, "--preview")).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        scaffold: {
+          next: expect.arrayContaining([expect.stringContaining("task propose")]),
+          routedSessionSetup: expect.arrayContaining([expect.stringContaining("session start")]),
+        },
+      },
+    });
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(await run(init, root)).toMatchObject({
+      code: EXIT_OK,
+      json: { project: basename(root), roles: ["maintainer"] },
+    });
+    expect(readJson(join(root, "coordination-kit.json"))).toMatchObject({ review: "off" });
+    expect(
+      await run(taskPropose, root, "fix", "--title", "Fix input", "--scope", "Reject blanks."),
+    ).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        task: {
+          owner: "maintainer",
+          proposal: { actor: { nativeId: null, role: "maintainer" } },
+        },
+      },
+    });
+    expect(await run(taskStart, root, "fix")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("project-task-not-approved"),
+    });
+    expect(await run(taskApprove, root, "fix", "--approval", "chat:build")).toMatchObject({
+      code: EXIT_OK,
+    });
+    expect(await run(taskStart, root, "fix")).toMatchObject({
+      code: EXIT_OK,
+      json: { task: { start: { actor: { nativeId: null, role: "maintainer" } } } },
+    });
+    expect(await run(taskShow, root, "fix")).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        task: {
+          approval: { actor: { nativeId: null, role: "maintainer" }, ref: "chat:build" },
+          state: "in-progress",
+        },
+      },
+    });
+  });
+
+  it("honours the holds of both the assigned owner and the project maintainer", async () => {
+    const root = fixture();
+    await run(
+      init,
+      root,
+      "--project",
+      "sample",
+      "--role",
+      "maintainer",
+      "--role",
+      "reviewer",
+      "--role",
+      "observer",
+    );
+    const propose = (id: string) =>
+      run(taskPropose, root, id, "--owner", "reviewer", "--title", "Review", "--scope", "Check.");
+    const approve = (id: string) => run(taskApprove, root, id, "--approval", `chat:${id}`);
+    const approved = async (id: string) => {
+      expect(await propose(id)).toMatchObject({
+        code: EXIT_OK,
+        json: { task: { owner: "reviewer", proposal: { actor: { role: "maintainer" } } } },
+      });
+      expect(await approve(id)).toMatchObject({ code: EXIT_OK });
+    };
+    await approved("first");
+    await approved("second");
+    expect(await run(taskStart, root, "first")).toMatchObject({
+      code: EXIT_OK,
+      json: { task: { start: { actor: { nativeId: null, role: "reviewer" } } } },
+    });
+    const observer = "00000000-0000-4000-8000-000000000003";
+    expect(
+      await run(
+        projectRegister,
+        root,
+        "--role",
+        "observer",
+        "--harness",
+        "codex",
+        "--native-id",
+        observer,
+      ),
+    ).toMatchObject({ code: EXIT_OK });
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
+    try {
+      setHold(
+        store,
+        { nativeId: REVIEWER, role: "reviewer" },
+        {
+          id: "reviewer-hold",
+          reason: "Waiting for input",
+          scope: "role",
+        },
+      );
+      setHold(
+        store,
+        { nativeId: MAINTAINER, role: "maintainer" },
+        {
+          id: "maintainer-hold",
+          reason: "Waiting for decision",
+          scope: "role",
+        },
+      );
+    } finally {
+      store.close();
+    }
+    expect(await run(taskStart, root, "second")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("project-role-held"),
+    });
+    expect(
+      await run(taskApprove, root, "second", "--approval", "chat:second", "--native-id", observer),
+    ).toMatchObject({ code: EXIT_INVALID, err: expect.stringContaining("project-role-held") });
+  });
+
+  it("validates the inferred name and reuses an existing explicit project ID", async () => {
+    const root = join(fixture(false), "Invalid Project");
+    mkdirSync(root);
+    git(root, ["init", "-q", "-b", "main"]);
+    expect(await run(init, root)).toMatchObject({
       code: EXIT_USAGE,
-      err: "coordination-kit: --project is required\n",
-      json: null,
+      err: expect.stringContaining("/project/id"),
+    });
+    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    expect(await run(init, root)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: true, project: "sample" },
     });
   });
 
@@ -210,13 +348,13 @@ describe("standalone init", () => {
     },
   );
 
-  it("refuses linked task roots and resolves the caller before creating a database", async () => {
+  it("refuses linked task roots and reports missing tasks without a native caller", async () => {
     const root = fixture();
     const cli: Handler = (io, _root, args) => main(io, args);
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     expect(await run(cli, root, "task", "start", "task-001")).toMatchObject({
       code: EXIT_INVALID,
-      err: "coordination-kit: caller-unidentified\n",
+      err: "coordination-kit: project-task-missing\n",
     });
     expect(existsSync(join(root, ".coordination-kit", "coordination.db"))).toBe(false);
 
