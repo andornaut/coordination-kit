@@ -29,8 +29,11 @@ if (!/^[0-9a-f]{40}\n$/.test(commit)) {
 
 mkdirSync(staging);
 cpSync("dist", join(staging, "dist"), { recursive: true });
-// Every other packaged file, as package.json lists it.
-for (const file of manifest.files.filter((path) => path !== "dist")) {
+// Stage explicit inclusions. Exclusions describe files that stay in source.
+for (const file of manifest.files) {
+  if (file === "dist" || file.startsWith("!")) {
+    continue;
+  }
   mkdirSync(dirname(join(staging, file)), { recursive: true });
   copyFileSync(file, join(staging, file));
 }

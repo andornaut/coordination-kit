@@ -63,6 +63,7 @@ describe("actual release package", () => {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }
     expect(existsSync(join(pkg, "docs", "work"))).toBe(false);
+    expect(existsSync(join(pkg, "docs", "design", "simplification.md"))).toBe(false);
     expect(readFileSync(join(pkg, "SOURCE_COMMIT"), "utf8")).toBe(fixtureCommit);
     execFileSync("sha256sum", ["--check", "SHA256SUMS"], { cwd: test.output, stdio: "pipe" });
     execFileSync(
