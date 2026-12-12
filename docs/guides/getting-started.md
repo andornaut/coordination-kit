@@ -59,20 +59,21 @@ ck init
 
 The preview lists the planned changes. In builds from current source, bare `init` infers
 the project ID, defaults to the `maintainer` role and sets review mode to `off`. Task commands
-then work immediately. On 11.2.1, pass `--project ID` to both init commands and register the
-role below before running task commands.
-
-To enable role messaging and session tracking, register the role with its native conversation
-ID and run `session start` from that session. Registration also syncs the managed skills.
-For Claude, pass `--harness claude` and the Claude session ID.
+then work immediately. With the published 11.2.1 archive, pass `--project ID` to both init
+commands and register the `maintainer` role before running task commands.
 
 ```sh
-ck project register --role maintainer --harness codex --native-id "${conversation_id:?}"
-ck session start
+ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
 ```
 
-Continue with the [standalone walkthrough](standalone.md#install-and-initialize) to commit the
-setup and take an approved task through review and landing.
+Use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
+
+Commit `coordination-kit.json` and the ignore rule through the project's normal Git process.
+Keep the runtime state in the primary checkout across sessions and back it up separately.
+The [standalone walkthrough](standalone.md#approve-and-build) shows approval, a committed
+work log and check evidence. Add [two registered roles](standalone.md#add-a-second-agent)
+when you need session tracking and an inbox. The same setup works for Ansible, Go and other
+repositories without adding an npm dependency to the project.
 
 ## Set up an app workspace
 

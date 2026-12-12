@@ -8,9 +8,11 @@ Coordination Kit tracks work and keeps messages and decisions available across a
 Use it in a standalone Git repository or in a shared workspace where a coordinator serves
 multiple repositories.
 
-In a standalone repository, `coordination-kit init` infers the project ID, creates a
-`maintainer` role and defaults to review mode `off`. Task commands can run before native
-session registration. Register roles for routing and role-attributed actions.
+In a standalone repository, run `coordination-kit init`, record explicit approval for a task,
+and commit its work log alongside the change. Record the exact candidate and the results of
+the project's own checks. A small team can also register two agent roles in the same repository
+and use durable messages to hand off reviews and check results. The project owns CI and
+deployment. This workflow runs without Delivery Kit.
 
 - **Git** holds project configuration, tracked work files and the commits people review.
   Use `task` to track a standalone change through landing and `work` to track an assigned
@@ -27,7 +29,8 @@ session registration. Register roles for routing and role-attributed actions.
 <a id="find-work-by-description"></a>
 <a id="clean-up-agent-owned-resources"></a>
 
-Use the [quickstart](docs/guides/getting-started.md) to set up a project or
+Use the [standalone quickstart](docs/guides/getting-started.md#set-up-a-standalone-project) to
+initialize one repository, follow the [task and team walkthrough](docs/guides/standalone.md), or
 [join a shared workspace](docs/guides/getting-started.md#join-an-existing-workspace).
 The [CLI helper](docs/guides/getting-started.md#define-the-cli-helper) keeps the installed
 version and primary checkout explicit from any worktree.
