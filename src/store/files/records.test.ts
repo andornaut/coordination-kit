@@ -40,6 +40,22 @@ function recordMap(events: readonly StoredEvent[], context = CONTEXT) {
 }
 
 describe("filesystem role records", () => {
+  it("keeps a local task receipt under its configured owner without a native ID", () => {
+    const local = event(
+      1,
+      "project-task.proposed",
+      "maintainer",
+      { id: "local", owner: "reviewer" },
+      { nativeId: null },
+    );
+    const records = recordMap([local], {
+      ...CONTEXT,
+      projectRoles: new Set(["maintainer", "reviewer"]),
+    });
+    expect(Object.keys(records)).toEqual(["roles/reviewer/project-tasks/local/1.json"]);
+    expect(Object.keys(recordMap([local]))).toEqual(["legacy/quarantine/1.json"]);
+  });
+
   it("preserves operator attribution after a role leaves the registry", () => {
     const retired = "former-maintainer";
     const records = recordMap([

@@ -34,7 +34,7 @@ import {
   readyProjectTask,
   startProjectTask,
 } from "../../store/projects/tasks.ts";
-import { resolveCaller } from "../../store/sessions/identity.ts";
+import { resolveOperator } from "../../store/sessions/identity.ts";
 import { ensure, StoreError } from "../../store/types.ts";
 import { projectBase, projectCandidate, projectLanding } from "../../work/projectGit.ts";
 import { proseLines } from "../../workfiles/docsAudit.ts";
@@ -162,20 +162,8 @@ function taskCaller(
   env: NodeJS.ProcessEnv,
   values: Values,
 ): ProjectTaskActor | undefined {
-  const options = callerOf(values);
-  try {
-    return resolveCaller(roles, env, options);
-  } catch (error) {
-    if (
-      options.nativeId === undefined &&
-      options.worker === undefined &&
-      error instanceof StoreError &&
-      (error.code === "caller-unidentified" || error.code === "caller-unbound")
-    ) {
-      return undefined;
-    }
-    throw error;
-  }
+  const actor = resolveOperator(roles, env, callerOf(values));
+  return actor.role === null ? undefined : { ...actor, role: actor.role };
 }
 
 async function mutate<T extends { readonly task: ProjectTask }>(

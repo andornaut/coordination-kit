@@ -143,8 +143,9 @@ describe("review deliver", () => {
 });
 
 describe("app runner operations", () => {
-  it("accepts both app runner commands without an operator binding", async () => {
+  it("runs one review from reports-only configuration without an operator binding", async () => {
     const fixture = claudeFixture();
+    fixture.route({ targets: [`${GAME}/tech`] });
     const { apps, kits, schema, sharedRoles, timezone, wakeMinutes } = fixture.layout.config;
     writeFileSync(
       fixture.layout.configFile,
@@ -158,16 +159,18 @@ describe("app runner operations", () => {
         wakeMinutes,
       }),
     );
-    const review = await run(fixture.layout.root, [
-      "review",
-      "deliver",
-      "--app",
-      GAME,
-      "--slot",
-      ISO,
-    ]);
+    const reviewArgs = ["review", "deliver", "--app", GAME, "--slot", ISO];
+    writeFileSync(
+      fixture.game.configFile,
+      JSON.stringify({
+        reports: { recipient: "game-coordinator", scheduledTicks: false, workerParents: [] },
+        schema: 1,
+      }),
+    );
+    const review = await run(fixture.layout.root, reviewArgs, { env: fixture.env });
     expect(review.code, review.err).toBe(EXIT_OK);
-    expect(line(review)).toMatchObject({ appId: GAME, schema: 1 });
+    expect(line(review), review.out).toMatchObject({ appId: GAME, schema: 1, status: "delivered" });
+    expect(await run(fixture.layout.root, reviewArgs)).toEqual(review);
 
     const ingest = await run(fixture.layout.root, ["events", "ingest", "--app", GAME]);
     expect(ingest.code, ingest.err).toBe(EXIT_OK);

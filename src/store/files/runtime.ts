@@ -34,6 +34,9 @@ export function fileLayoutProjection(layout: Layout, target: string): FileProjec
             ? null
             : { recipient: text(row.to_role), sender: text(row.from_role) };
         },
+        ...(layout.project === undefined
+          ? {}
+          : { projectRoles: new Set(layout.project.project.roles) }),
         questionOwner: (id) => text(priorRow("questions", id, "opened_seq")?.role),
         registeredRoles: new Set(Object.keys(registry.roles)),
         requestOwner: (id) => text(priorRow("requests", id, "imported_seq")?.owner),

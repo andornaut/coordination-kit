@@ -32,6 +32,7 @@ interface VerifiedWorkerBinding {
 
 interface FileRecordContext {
   readonly registeredRoles: ReadonlySet<string>;
+  readonly projectRoles?: ReadonlySet<string>;
   /** Lookups supply ownership from preceding committed events when projecting a batch. */
   readonly messageOwner?: (id: string) => MessageOwnership | null;
   readonly questionOwner?: (id: string) => string | null;
@@ -432,11 +433,19 @@ function eventRecords(
     return [quarantine(event, "record-id-unverified")];
   }
   if (PROJECT_TASK_KINDS.has(kind)) {
-    const owner = registered(context, text(payload, "owner"));
-    const reporter = registered(context, event.actor.role);
-    return owner === null || reporter === null || event.actor.nativeId === null
+    const owner = text(payload, "owner");
+    const reporter = event.actor.role;
+    const configured = (role: string | null): role is string =>
+      role !== null && ROLE.test(role) && context?.projectRoles?.has(role) === true;
+    const verifiedOwner = configured(owner) ? owner : registered(context, owner);
+    const attributed =
+      event.actor.worker === undefined &&
+      (event.actor.nativeId === null
+        ? configured(reporter)
+        : configured(reporter) || registered(context, reporter) !== null);
+    return verifiedOwner === null || !attributed
       ? [quarantine(event, "project-task-owner-or-actor-unverified")]
-      : [roleRecord(context, event, owner, `project-tasks/${pathId}/${sequence}`)];
+      : [roleRecord(context, event, verifiedOwner, `project-tasks/${pathId}/${sequence}`)];
   }
   switch (kind) {
     case "msg.sent":
