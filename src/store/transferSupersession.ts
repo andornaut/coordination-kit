@@ -16,7 +16,7 @@ import { openHandoffsFor } from "./sessions/handoffs.ts";
 import { NATIVE_ID_VARIABLES, resolveCaller } from "./sessions/identity.ts";
 import { ensure } from "./types.ts";
 
-function checkpointAbsent(layout: Layout, checkpoint: string) {
+export function checkpointAbsent(layout: Layout, checkpoint: string) {
   let path = layout.root;
   for (const part of checkpoint.split("/")) {
     ensure(
@@ -73,7 +73,7 @@ function unused(layout: Layout, registry: Registry, store: Store, prior: Transfe
   );
 }
 
-function authority(layout: Layout, registry: Registry, store: Store, role: string) {
+export function roleAuthority(layout: Layout, registry: Registry, store: Store, role: string) {
   const record = registry.roles[role];
   ensure(
     Object.hasOwn(registry.roles, role) &&
@@ -133,7 +133,7 @@ export function inspectTransfer(
   );
   unused(layout, registry, store, prior);
   return {
-    authorities: prior.roles.map((role) => authority(layout, registry, store, role)),
+    authorities: prior.roles.map((role) => roleAuthority(layout, registry, store, role)),
     checkpointAbsent: true,
     index,
     journalHandoffAbsent: true,

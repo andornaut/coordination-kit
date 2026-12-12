@@ -270,8 +270,8 @@ export interface RoleIdentityRecovery {
   readonly publicRole: string;
 }
 
-/** Recover an audit-only view by checking the entire pinned plan against two fresh replays. */
-export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleIdentity {
+/** Internal verified inputs. The registry and journal proof never enter the CLI output. */
+export function checkedRolePlan(input: RoleIdentityRecovery) {
   const issues = new Issues();
   checkObject(
     issues,
@@ -313,9 +313,22 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
     layout,
     mapping: checked,
     registry,
+    surviving,
   } = replay({ ...input, expected: input.evidenceSha256, mapping }, storedRole, publicRole);
   ensure(checked, "mapping-missing");
-  const { mappingSha256 } = checked;
+  return {
+    audit: checked.audit,
+    layout,
+    mappingSha256: checked.mappingSha256,
+    registry,
+    surviving,
+  };
+}
+
+/** Recover an audit-only view by checking the entire pinned plan against two fresh replays. */
+export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleIdentity {
+  const { layout, mappingSha256, registry } = checkedRolePlan(input);
+  const { publicRole, storedRole } = input;
   return Object.freeze({
     canApply: false as const,
     consumer: "restored-audit" as const,

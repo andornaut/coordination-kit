@@ -71,25 +71,53 @@ current role and session witnesses are independently pinned. Historical unknowns
 remain visible after recovery. Losing the prior entry would remove evidence
 without addressing stale clients.
 
-The isolated continuation test in `src/commands/roleRestore.test.ts` exercises a
-possible storage transition. It uses a private registry format and a separate
-successor journal. No installed command reads or publishes that format.
+The internal storage contract in `src/store/roleCutover.ts` has two synchronous
+operations. Neither is a CLI command or public package export. Restored audits
+still return `canApply: false`. No production lease provider is installed.
 
-1. Recheck the exact mapping, registry, selector and tail under writer exclusion.
-   A pending registry version rejects schema 1 readers and writers. While both
-   locks are held, fence the old tail at its verified sequence and hash.
-2. After interruption at either fence, keep clients stopped. Resume only the
-   exact pinned transition. Revalidate the predecessor before selecting a
-   successor. A different plan, head, registry or checkpoint requires investigation.
-3. Replay the original reset checkpoint and frozen tail, then append to a
-   separate tail starting at the original head with all prior deduplication keys.
-   Use stored roles for ownership, actors, records and event payloads. Resolve
-   public names at the command boundary.
+1. Drain old writers and readers, including in-flight external effects. Hold
+   exclusive control across selection and recovery. Establish current role
+   authority from active registry bindings and direct session events. Recheck
+   holds, handoffs, route reports and consumer adoption. Pin the independent
+   restored plan against this exact state. Any intervening append or revision
+   requires fresh evidence before starting.
+2. Obtain separate cutover approval for that plan and the three qualified
+   consumer builds. Carry-forward, if needed, requires its own earlier decision.
+   An unresolved acceptance without an approved disposition blocks selection.
+3. Call `selectRoleCutover(context, lease, request)` with the canonical primary
+   checkout `root`, the full pinned `plan` accepted by `recoverRoleIdentity` and
+   an external `approval` with `file` and independently supplied raw SHA-256
+   `expected`. Under the registry and existing tail writer locks CK verifies
+   the primary authority, reset checkpoint, current registry, clean tail, head
+   and replay digest. It publishes a pending schema 2 registry at revision
+   N+1 containing the unchanged registry, fences the predecessor, persists
+   `successor-<id>/role-successor.json` bound to the selected envelope and
+   atomically marks that registry selected at the same revision.
+4. On interruption keep all clients drained. Repeat selection only with the
+   same approval, plan and exclusive control. A pending registry blocks ordinary
+   opens. A selected registry permits exact readback after a lost reply. Never
+   reconstruct a missing selected successor or guess a different approval.
+5. After confirmed selection switch the lease to selected and call
+   `openRoleContinuation(context, lease, request)` on each restart. Keep the
+   restore, plan, evidence, approval, original checkpoint, frozen tail and
+   successor together. Replay starts with the existing reset and all surviving
+   keys. The next event extends the fenced hash. Resolve public names through
+   the returned identity lookup before using the internal store. Structured
+   actors and role references must retain stored IDs. Reduced bodies stay
+   unavailable.
 
-The test preserves all surviving event bytes and projected obligations. Previously
-reduced bodies stay unavailable. It exercises message send, duplicate handling,
-inbox collection and restart. It cannot establish native delivery, worker
-adoption, external file routing, live registry updates or maintenance support.
+The exact schema 1 approval has `action` equal to `approve-role-cutover`, a
+fresh canonical UUID `id`, a distinct `q-...` decision in `decision`, the
+approved `head`, `selection`, `storedRole`, `publicRole`, `authorityDigest`,
+`registryDigest`, `registryRevision`, `mappingSha256` and `consumers`. The
+latter binds nonzero lowercase SHA-256 digests for `coordinationKit`,
+`appCoordinator` and `deliveryKit`. A digest cannot establish authorization.
+The trusted owner must validate the decision and hold a continuous writer
+fence. Its synchronous `lease.current()` must attest the approval file digest
+as `approvalSha256`, the same authority, original registry digest, mapping
+digest and consumer pins, `unknowns: []` and either `phase: "drained"` at
+source revision N or `phase: "selected"` at N+1. Pending recovery retains
+the drained source epoch. Stop on any ambiguity or loss of control.
 
 Before any fence, abandoning the plan leaves the source unchanged. After a fence
 there is no supported in-place rollback. Never remove a fence or restore a
@@ -98,11 +126,19 @@ would discard every later append, registry update and acknowledgement, while
 external deliveries could already have happened. Keep both generations and
 reconcile external effects before resuming. No such loss is authorised here.
 
-Operational publication still requires a production registry and journal
-selector, pinned restart and writer checks on all paths, and migration-aware
-authority, routing, worker, session, queue and maintenance consumers. Drain or
-fence resident processes before activation. A storage lock cannot retract a
-wake already handed to a native transport.
+Operational publication still requires qualified owners.
+
+- CK must connect the lease and selected registry to command identity, scope
+  checks, sessions, worker verification, review, wake and ingest paths. This
+  contract freezes registry changes, binding rotation and maintenance. Existing
+  clients reject schema 2. The returned store is a trusted storage interface
+  and does not authorize command callers.
+- App Coordinator must authenticate approvals, keep stale writers stopped,
+  qualify catalog, session and review routing, pin schema 2 reports separately
+  when applicable, and adopt stored IDs in multi-app grant and receipt checks.
+- Delivery Kit must drain runner and queue effects and qualify single-app
+  grant, native operator, bus owner, addressing and receipt readers. A storage
+  lock cannot retract an external delivery.
 
 ## Work items
 

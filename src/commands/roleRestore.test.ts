@@ -18,7 +18,6 @@ import { describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
-import { withLock } from "../core/files/lock.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
@@ -32,20 +31,18 @@ import {
 } from "../store/files/compaction/generation.ts";
 import { prepareGenerationResetCheckpoint } from "../store/files/compaction/generationResetCheckpoint.ts";
 import {
-  activeSelection,
   digest,
   type FileCheckpointQualifier,
-  generation,
-  journalFor,
   tailPath,
 } from "../store/files/compaction/generationSource.ts";
-import {
-  fenceFileJournal,
-  openFileJournal,
-  retiredFileJournalSnapshot,
-} from "../store/files/journal.ts";
-import { fileLayoutProjection } from "../store/files/runtime.ts";
+import { readFileJournalFence } from "../store/files/journal.ts";
 import { closeMessage, readInbox, sendMessage } from "../store/messages/messages.ts";
+import {
+  type CutoverLease,
+  type CutoverRequest,
+  openRoleContinuation,
+  selectRoleCutover,
+} from "../store/roleCutover.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
 import { startWork } from "../store/work-records/work.ts";
@@ -1217,11 +1214,12 @@ describe("explicit unresolved transfer carry-forward", () => {
   });
 });
 
-// A disposable predecessor and a separate pinned restore. The proposed envelope and
-// continuation path are intentionally private to this test. No runtime writer accepts them.
-it("fences old writers and restarts on a separate tail with stored actors", async () => {
+async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
   const data = unresolvedFixture((draft, store) => {
+    if (mode === "none") {
+      draft.transfers = draft.transfers.slice(1);
+    }
     const actor = { role: source, nativeId: draft.roles[source]!.conversations.codex! };
     startWork(store, actor, {
       ref: { repository: "coordination-kit", id: "ck-0157" },
@@ -1231,9 +1229,8 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
     setHold(store, actor, { scope: "work:ck-0157", id: "independent", reason: "Pending review" });
     sendMessage(store, actor, existing);
   });
-  const { approved, copy, directory, evidence, file, path, prepare, registry, restored, root } =
-    data;
-  const flags = data.carry();
+  const { approved, copy, directory, evidence, file, path, prepare, registry, root } = data;
+  const flags = mode === "carry" ? data.carry() : [];
   const prepared = await run([...prepare, ...flags]);
   expect(prepared.report).toMatchObject({
     verified: true,
@@ -1262,105 +1259,128 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
     mappingSha256: sha256(readFileSync(path)),
     storedRole: source,
     publicRole: target,
-    carryForward: { file, expected: flags[3]! },
+    ...(mode === "carry" ? { carryForward: { file, expected: flags[3]! } } : {}),
   };
   const layout = loadLayout(root);
+
+  const consumers = {
+    appCoordinator: digest("coordinator"),
+    coordinationKit: digest("coordination"),
+    deliveryKit: digest("delivery"),
+  };
+  const binding = {
+    consumers,
+    registryRevision: registry.revision,
+    mappingSha256: recovery.mappingSha256,
+    registryDigest: approved.registryDigest,
+    authorityDigest: approved.authorityDigest,
+  };
+  const approval = {
+    ...binding,
+    schema: 1,
+    action: "approve-role-cutover",
+    decision: "q-select",
+    id: "00000000-0000-4000-8000-000000000111",
+    head: approved.head,
+    selection: approved.selection,
+    storedRole: source,
+    publicRole: target,
+  };
+  const approvalFile = join(copy, "..", "cutover.json");
+  writeFixtureJson(approvalFile, approval);
+  const request: CutoverRequest = {
+    root,
+    plan: recovery,
+    approval: { file: approvalFile, expected: sha256(readFileSync(approvalFile)) },
+  };
+  const drained = {
+    ...binding,
+    phase: "drained" as const,
+    approvalSha256: request.approval.expected,
+    unknowns: [],
+  };
+  const active = {
+    ...drained,
+    registryRevision: registry.revision + 1,
+    phase: "selected" as const,
+  };
+  const select = (lease: CutoverLease = { current: () => drained }) =>
+    selectRoleCutover(TEST_CONTEXT, lease, request);
+  const open = (lease: CutoverLease = { current: () => active }) =>
+    openRoleContinuation(TEST_CONTEXT, lease, request);
+  return { active, approval, drained, existing, layout, open, registry, request, select, approved };
+}
+
+it("requires separate disposition for unresolved transfers only", async () => {
+  const blocked = await selectorFixture("unapproved");
+  expect(() => blocked.select()).toThrow("cutover-handoff-open");
+  expect(readRegistry(blocked.layout)).toEqual(blocked.registry);
+  const clean = await selectorFixture("none");
+  clean.select();
+  const opened = clean.open();
+  expect(opened.store.verify().head).toEqual(clean.approved.head);
+  opened.store.close();
+});
+
+it("fences old writers and restarts on a separate tail with stored actors", async () => {
+  const {
+    approved,
+    existing,
+    layout,
+    open: reopen,
+    registry,
+    select: seal,
+  } = await selectorFixture();
   const original = storePath(layout);
   const stale = Store.forLayout(TEST_CONTEXT, layout);
   const prefix = stale.events();
   const projection = stale.index.replayDigest();
   const bytes = inventory(original).filter((row) => row[2] !== null);
-  const previous = generation(original, approved.selection)!;
-  const tail = journalFor(original, previous);
-  const fence = {
-    id: "00000000-0000-4000-8000-000000000111",
-    head: approved.head,
-    digest: recovery.mappingSha256,
-  };
-  const pending = { schema: 2, revision: registry.revision + 1, registry, fence, phase: "pending" };
-  const envelope = { ...pending, phase: "selected" };
-  const nextPath = join(original, `successor-${fence.id}`);
   const actor = { nativeId: registry.roles[source]!.conversations.codex!, role: source };
   const env = { CODEX_THREAD_ID: actor.nativeId };
 
-  function seal(interrupt?: "pending" | "fenced") {
-    recoverRoleIdentity(recovery);
-    return withLock(layout.registryLock, () => {
-      const current = durable.readJson(layout.registryFile);
-      if (digest(current) === digest(envelope)) {
-        retiredFileJournalSnapshot(tail.path, fence, tail.baseline);
-        return;
+  const publish = durable.writeJsonDurable;
+  function interrupt(phase: string) {
+    const spy = vi.spyOn(durable, "writeJsonDurable").mockImplementation((path, value, options) => {
+      publish(path, value, options);
+      if (path === layout.registryFile && (value as { phase: string }).phase === phase) {
+        throw new Error("interrupted");
       }
-      const resuming = digest(current) === digest(pending);
-      if (!resuming) {
-        expect(digest(readRegistry(layout))).toBe(approved.registryDigest);
-      }
-      expect(activeSelection(original)).toEqual(approved.selection);
-      fenceFileJournal(
-        tail.path,
-        fence,
-        (snapshot) => {
-          expect(snapshot.events).toEqual(prefix.slice(approved.selection.head.seq));
-          if (!resuming) {
-            durable.writeJsonDurable(layout.registryFile, pending);
-          }
-          if (interrupt === "pending") {
-            throw new Error("interrupted after registry fence");
-          }
-        },
-        () => {
-          if (interrupt === "fenced") {
-            throw new Error("interrupted after fence");
-          }
-          durable.writeJsonDurable(layout.registryFile, envelope);
-        },
-        undefined,
-        tail.baseline,
-      );
     });
+    try {
+      expect(() => seal()).toThrow("interrupted");
+    } finally {
+      spy.mockRestore();
+    }
   }
-  function reopen() {
-    const identity = recoverRoleIdentity(recovery);
-    expect(digest(durable.readJson(layout.registryFile))).toBe(digest(envelope));
-    const selected = generation(original, activeSelection(original))!;
-    expect(selected.selection).toEqual(approved.selection);
-    const base = journalFor(original, selected);
-    const frozen = retiredFileJournalSnapshot(base.path, fence, base.baseline).events;
-    const keys = new Set([...base.baseline!.keys, ...frozen.map((event) => event.key)]);
-    const successor = openFileJournal(nextPath, { head: fence.head, keys });
-    const { records } = fileLayoutProjection(restored, storePath(restored), "inspect");
-    const store = Store.openFileProjection(TEST_CONTEXT.clock, nextPath, {
-      checkpoint: { receipt: selected.selection, value: selected.checkpoint },
-      records,
-      journal: {
-        events(after = 0) {
-          return [
-            ...frozen.filter((event) => event.seq > after),
-            ...successor.events(Math.max(after, fence.head.seq)),
-          ];
-        },
-        withWriter(run) {
-          return successor.withWriter((writer) => {
-            expect(digest(durable.readJson(layout.registryFile))).toBe(digest(envelope));
-            return run(writer);
-          });
-        },
-      },
-    });
-    return { identity, store };
-  }
-
-  expect(() => seal("pending")).toThrow("interrupted after registry fence");
+  interrupt("pending");
+  const pending = durable.readJson(layout.registryFile) as Record<string, unknown>;
+  writeFixtureJson(layout.registryFile, { ...pending, mappingSha256: digest("other") });
+  expect(() => seal()).toThrow("cutover-registry");
+  expect(readFileJournalFence(tailPath(original, approved.selection))).toBeUndefined();
+  writeFixtureJson(layout.registryFile, pending);
   expect(() => reopen()).toThrow();
   expect(() => readRegistry(layout)).toThrow();
   expect(() => updateRegistry(TEST_CONTEXT.clock, layout, 68, () => {})).toThrow();
   expect(() => openQuestion(stale, actor, { id: "pending", title: "Denied" })).toThrow();
-  expect(() => seal("fenced")).toThrow("interrupted after fence");
+  // Stop after the journal fence and before selecting the successor.
+  const write = vi.spyOn(durable, "writeJsonDurable").mockImplementation((path, value, options) => {
+    if (path === layout.registryFile) {
+      throw new Error("interrupted after fence");
+    }
+    publish(path, value, options);
+  });
+  try {
+    expect(() => seal()).toThrow("interrupted after fence");
+  } finally {
+    write.mockRestore();
+  }
+  expect(readFileJournalFence(tailPath(original, approved.selection))).toBeDefined();
   expect(() => reopen()).toThrow();
   expect(() => openQuestion(stale, actor, { id: "stale", title: "Denied" })).toThrow();
   expect(() => readRegistry(layout)).toThrow();
-  seal();
-  seal();
+  interrupt("selected");
+  expect(seal()).toMatchObject({ phase: "selected", registryRevision: 69 });
   expect(() => readRegistry(layout)).toThrow();
   expect(() => updateRegistry(TEST_CONTEXT.clock, layout, 68, () => {})).toThrow();
   expect(() => Store.forLayout(TEST_CONTEXT, layout)).toThrow();
@@ -1372,6 +1392,9 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
   expect(store.verify().head).toEqual(approved.head);
   expect(identity.caller(env)).toEqual({ publicName: target, storedRole: source });
   expect(() => identity.storedRole(source)).toThrow("mapping-retired-name");
+  expect(() => sendMessage(store, actor, { ...existing, id: "public", to: target })).toThrow(
+    "cutover-public-reference",
+  );
   const message = { ...existing, id: "next-msg", to: identity.storedRole(target) };
   expect(sendMessage(store, actor, message).duplicate).toBe(false);
   const head = store.verify().head;
@@ -1397,6 +1420,94 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
   expect(final.store.index.get("holds", ["independent"])?.state).toBe("active");
   expect(final.store.compactedEventSequences().size).toBe(1);
   final.store.close();
-  expect(durable.readJson(layout.registryFile)).toEqual(envelope);
+  expect(durable.readJson(layout.registryFile)).toMatchObject({
+    schema: 2,
+    phase: "selected",
+    revision: 69,
+    registry,
+  });
   expect(inventory(original)).toEqual(expect.arrayContaining(bytes));
+});
+
+it("refuses stale drain, approval, consumer adoption, source revision and head before pending", async () => {
+  const { active, approval, drained, layout, registry, request, select } = await selectorFixture();
+  const before = inventory(layout.varDir);
+  for (const patch of [
+    { unknowns: ["queue"] },
+    { phase: active.phase },
+    { registryRevision: 67 },
+    { consumers: { ...drained.consumers, deliveryKit: digest("stale") } },
+  ]) {
+    expect(() => select({ current: () => ({ ...drained, ...patch }) })).toThrow("cutover-lease");
+  }
+  expect(inventory(layout.varDir)).toEqual(before);
+  writeFixtureJson(request.approval.file, { ...approval, decision: "q-current-carry" });
+  const reused = sha256(readFileSync(request.approval.file));
+  expect(() =>
+    selectRoleCutover(
+      TEST_CONTEXT,
+      { current: () => ({ ...drained, approvalSha256: reused }) },
+      { ...request, approval: { ...request.approval, expected: reused } },
+    ),
+  ).toThrow("cutover-separate-approval");
+  writeFixtureJson(request.approval.file, { ...approval, decision: "other" });
+  expect(() => select()).toThrow("cutover-digest");
+  writeFixtureJson(request.approval.file, approval);
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  openQuestion(
+    store,
+    { role: source, nativeId: registry.roles[source]!.conversations.codex! },
+    { id: "later", title: "Changed" },
+  );
+  store.close();
+  expect(() => select()).toThrow("checkpoint-source-head-changed");
+  expect(readRegistry(layout)).toEqual(registry);
+  updateRegistry(TEST_CONTEXT.clock, layout, 68, () => {});
+  expect(() => select()).toThrow("cutover-registry");
+});
+
+it("leaves a prepared source untouched and refuses a missing selected batch directory", async () => {
+  const { approval, approved, layout, open, select } = await selectorFixture();
+  const root = storePath(layout);
+  const journal = join(tailPath(root, approved.selection), "journal");
+  const batches = join(journal, "batches");
+  const intent = join(journal, ".prepare.json");
+  linkSync(join(batches, readdirSync(batches)[0]!), intent);
+  const before = inventory(layout.varDir);
+  expect(() => select()).toThrow("journal-prepared");
+  expect(inventory(layout.varDir)).toEqual(before);
+  renameSync(intent, join(layout.root, "set-aside"));
+  select();
+  const successor = join(root, `successor-${approval.id}`);
+  const selected = join(successor, "journal", "batches");
+  renameSync(selected, `${selected}-lost`);
+  expect(() => open()).toThrow("cutover-successor");
+  expect(() => select()).toThrow("cutover-successor");
+  expect(lstatSync(selected, { throwIfNoEntry: false })).toBeUndefined();
+});
+
+it("loses the lease before selection and rejects a preopened writer after revocation", async () => {
+  const { active, drained, layout, open, registry, select } = await selectorFixture();
+  const current = () =>
+    (durable.readJson(layout.registryFile) as { phase?: string }).phase === "pending"
+      ? { ...drained, unknowns: ["reader"] }
+      : drained;
+  expect(() => select({ current })).toThrow("cutover-lease");
+  expect(() => open()).toThrow("cutover-selector");
+  expect(() => readRegistry(layout)).toThrow();
+  select();
+  let revoked = false;
+  const { store } = open({ current: () => (revoked ? { ...active, unknowns: ["lost"] } : active) });
+  revoked = true;
+  expect(() =>
+    openQuestion(
+      store,
+      { role: source, nativeId: registry.roles[source]!.conversations.codex! },
+      { id: "later", title: "Changed" },
+    ),
+  ).toThrow("cutover-lease");
+  store.close();
+  const fresh = open();
+  expect(fresh.store.index.get("questions", ["later"])).toBeUndefined();
+  fresh.store.close();
 });

@@ -818,6 +818,7 @@ export function fenceFileJournal<T>(
   select: () => T,
   reservation?: FileJournalReservation,
   baseline: JournalBaseline = EMPTY_BASELINE,
+  mode?: "require-clean",
 ): T {
   ensure(
     isCanonicalUuid(fence.id) &&
@@ -845,7 +846,12 @@ export function fenceFileJournal<T>(
     if (original === undefined || reserved !== undefined) {
       assertFileJournalReservation(journal.root, reservation);
     }
-    recover(journal);
+    if (mode === "require-clean") {
+      ensure(!isFile(journal.prepare), "journal-prepared");
+      ensure(reservation === undefined && reserved === undefined, "compaction-reserved");
+    } else {
+      recover(journal);
+    }
     const source = snapshot(journal, batchFiles(journal, original !== undefined));
     const head = source.events.at(-1) ?? baseline.head;
     ensure(

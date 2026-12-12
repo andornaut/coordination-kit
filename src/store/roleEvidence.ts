@@ -13,7 +13,7 @@ export interface PinnedEvidence {
 export function pinnedEvidence(
   root: string,
   origin: string,
-  kind: "reports" | "supersession" | "carry-forward",
+  kind: "reports" | "supersession" | "carry-forward" | "cutover",
   input: PinnedEvidence,
 ): unknown {
   const { expected, file } = input;

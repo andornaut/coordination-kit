@@ -1,5 +1,5 @@
 import type { Store } from "./db.ts";
-import type { Json } from "./types.ts";
+import type { Json, StoredEvent } from "./types.ts";
 
 // Match structured role fields only. Free text, bodies and evidence paths are opaque.
 const ROLE_FIELDS: Record<string, string[]> = {
@@ -56,6 +56,13 @@ function mentionsRole(role: string, value: Json, key = ""): boolean {
   );
 }
 
+export function refersToRole(role: string, { kind, payload }: StoredEvent) {
+  return (
+    mentionsRole(role, payload) ||
+    (kind.startsWith("msg.") && (payload.from === role || payload.to === role))
+  );
+}
+
 export function roleReferences(store: Store, role: string) {
   const counts: Record<string, number> = {};
   for (const [table, fields] of Object.entries(ROLE_FIELDS)) {
@@ -73,11 +80,7 @@ export function roleReferences(store: Store, role: string) {
     counts["events.actor"] = actors;
   }
   // A cleared block or reassigned retention owner may no longer occur in a projection.
-  const mentions = events.filter(
-    ({ kind, payload }) =>
-      mentionsRole(role, payload) ||
-      (kind.startsWith("msg.") && (payload.from === role || payload.to === role)),
-  ).length;
+  const mentions = events.filter((event) => refersToRole(role, event)).length;
   if (mentions) {
     counts["events.roleReferences"] = mentions;
   }
