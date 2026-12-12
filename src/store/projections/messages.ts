@@ -87,12 +87,13 @@ function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
 function collected(index: ProjectionIndex, event: StoredEvent): void {
   const id = text(event.payload, "id");
   const role = text(event.payload, "role");
+  const native = event.key === `msg.collected:${id}` && isCanonicalUuid(event.actor.nativeId);
+  const local = event.key === `msg.collected-local:${id}` && event.actor.nativeId === null;
   if (
     id === null ||
     role === null ||
-    event.key !== `msg.collected:${id}` ||
+    (!native && !local) ||
     event.actor.role !== role ||
-    !isCanonicalUuid(event.actor.nativeId) ||
     event.actor.worker !== undefined
   ) {
     return;

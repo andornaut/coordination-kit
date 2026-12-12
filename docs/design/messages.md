@@ -30,3 +30,4 @@ Reference: [messages](../reference/messages.md), [store wakes](../reference/stor
 | ck-0057 | Allow messages from unbound senders                                    | [ck-0057.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0057.md) |
 | ck-0062 | Make guarded wake and owner disposition evidence actionable            | [ck-0062.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0062.md) |
 | ck-0069 | Preserve a user decision for each unverified original                  | [ck-0069.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0069.md) |
+| ck-0159 | Trust journaled messages and select routine role addresses             | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |

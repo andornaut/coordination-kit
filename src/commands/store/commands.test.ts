@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
+import { systemGit } from "../../core/git.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
@@ -441,34 +442,109 @@ describe("store message commands", () => {
     expect(readdirSync(dispositions)).toHaveLength(5);
   });
 
-  it("records an original with ambiguous attribution and closes it without a sender decision", async () => {
+  it("requires a role choice for ambiguous callers and accepts address-only dispositions", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
-    const mixed = cli(root, base, {
-      CLAUDE_CODE_SESSION_ID: COORDINATOR,
-      CODEX_THREAD_ID: ART,
-    });
+    const mixed = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART });
     const args = ["msg", "send", "--to", TECH_ROLE, "--body", "Trusted original.", "--id", ID];
     expect(await mixed(...args)).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { from: UNBOUND_MESSAGE_SENDER, senderVerification: "unverified" } },
+      code: EXIT_INVALID,
+      err: "coordination-kit: caller-ambiguous\n",
     });
-    const before = await mixed("msg", "status", ID);
-    expect(before.json?.message).not.toHaveProperty("decision");
+    expect(await mixed(...args, "--role", ART_ROLE)).toMatchObject({
+      code: EXIT_OK,
+      json: { message: { from: ART_ROLE, senderVerification: "unverified" } },
+    });
+    expect(await mixed("inbox", "--peek")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: caller-ambiguous\n",
+    });
+
+    systemGit({})(root, ["config", "--local", "coordination-kit.role", TECH_ROLE]);
+    expect(await mixed("inbox", "--peek")).toMatchObject({
+      code: EXIT_OK,
+      json: { role: TECH_ROLE, unread: [{ id: ID }] },
+    });
+    expect(await mixed("inbox", "--peek", "--role", ART_ROLE)).toMatchObject({
+      code: EXIT_OK,
+      json: { role: ART_ROLE, unread: [] },
+    });
+    expect(await mixed("inbox", "--peek", "--native-id", ART)).toMatchObject({
+      code: EXIT_OK,
+      json: { role: ART_ROLE, unread: [] },
+    });
+
+    const retain = [
+      "msg",
+      "retain",
+      ID,
+      "--reason",
+      "Awaiting follow-up",
+      "--next-boundary",
+      "Next review",
+    ];
+    expect(await mixed(...retain)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: false, message: { state: "retained" } },
+    });
+    expect(await mixed(...retain)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: true },
+    });
     const opened = Store.forLayout(TEST_CONTEXT, layout);
     try {
+      expect(opened.event(`msg.collected-local:${ID}`)?.actor).toEqual({
+        nativeId: null,
+        role: TECH_ROLE,
+      });
       expect(opened.rebuild()).toEqual(opened.verify());
     } finally {
       opened.close();
     }
+
     const recipient = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    expect(await recipient("msg", "done", ID)).toMatchObject({
+    const prompt = [
+      "msg",
+      "decide",
+      ID,
+      "--body-sha256",
+      sha256("Trusted original."),
+      "--prompt",
+      "fixture-prompt",
+    ];
+    expect(await recipient(...prompt)).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: message-collect-required\n",
+    });
+    expect(await recipient("inbox", "--native-id", TECH)).toMatchObject({ code: EXIT_OK });
+    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK });
+    expect(await mixed("msg", "done", ID)).toMatchObject({
       code: EXIT_OK,
       json: { duplicate: false, message: { state: "handled" } },
     });
-    expect(await recipient("msg", "done", ID)).toMatchObject({
+  });
+
+  it("infers a sole configured role without a native session", async () => {
+    const { root } = storeFixture();
+    const git = systemGit({});
+    const project = join(root, "single-app");
+    mkdirSync(project);
+    git(project, ["init", "-q", "--initial-branch=main"]);
+    const run = cli(project, project, {});
+    expect(await run("init")).toMatchObject({ code: EXIT_OK });
+    expect(
+      await run("msg", "send", "--to", "maintainer", "--body", "Local.", "--id", ID),
+    ).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: true },
+      json: { message: { from: "maintainer", senderVerification: "unverified" } },
+    });
+    expect(await run("inbox")).toMatchObject({
+      code: EXIT_OK,
+      json: { role: "maintainer", messages: [{ id: ID, state: "delivered" }] },
+    });
+    expect(await run("msg", "done", ID)).toMatchObject({
+      code: EXIT_OK,
+      json: { message: { state: "handled" } },
     });
   });
 

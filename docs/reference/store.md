@@ -269,19 +269,19 @@ The retained journals and restored copy contain the original bodies. There is no
 
 ## Transferring an unresolved message
 
-An authenticated recipient's `msg done` or `msg retain` records collection for
+The addressed recipient's `msg done` or `msg retain` records collection for
 the exact original in the same transaction if closure or retention comes
 before an inbox pull. Other uncollected originals keep their delivery and
 wake state. Retrying a terminal disposition does not create a new receipt.
 A worker-attributed disposition uses an existing collection from the bound
 role owner.
-Exact disposition collection has its own event. It leaves bulk inbox reads
-and their wake-clearing behaviour unchanged during rollout.
+Exact disposition collection has its own event. A role address can record
+collection without claiming native provenance.
 
-Use `msg transfer ID --to TARGET --evidence REF` once the original is collected
+Use `msg transfer ID --to TARGET --evidence REF` once the bound recipient has collected the original
 and the remaining action has a canonical home. A target is approved and
 started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
-(`question:ID`), or an open verified successor (`message:ID`) that links to
+(`question:ID`), or an open successor (`message:ID`) that links to
 the original. The transfer records the destination, owner and evidence in
 the same close event. An identical retry remains a no-op after closure.
 
@@ -289,9 +289,8 @@ When the destination belongs to another role, collect that role's
 authenticated acceptance in the original recipient's inbox. The acceptance
 links the original with `message=ID` and the target with its exact link kind
 and reference, and marks `event-kind=message-transfer-accepted`. Supply its
-ID with `--acceptance`. Unverified or unconfirmed
-originals still require an explicit recorded approval. Keep unresolved
-originals retained with a named owner and a concrete required action.
+ID with `--acceptance`. Keep unresolved originals retained with a named owner
+and a concrete required action.
 
 The scheduled review queues overdue dependencies in one packet per owner.
 The original, owner and required action identify the dependency. A retry or
@@ -747,7 +746,7 @@ The committed journal is append-only.
 | `seq`      | 1, 2, 3, ... in commit order.                                                                             |
 | `key`      | Unique idempotency key, one per command (`msg.sent:<id>`, `msg.closed:<id>`, `msg.imported:<id>`, ...).   |
 | `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                               |
-| `actor`    | The fenced role, native conversation ID and optional worker attribution.                                  |
+| `actor`    | The role address, native conversation ID if recorded, and optional worker attribution.                    |
 | `at`       | ISO 8601 UTC time of the write.                                                                           |
 | `payload`  | The canonical JSON payload: keys sorted at every depth, no whitespace.                                    |
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                          |
@@ -845,6 +844,9 @@ gets a fresh UUID, so a retry that must not duplicate passes `--id`.
 Sender verification describes recorded attribution. A recipient may handle a durable original
 without an extra sender decision, including originals stored before this change. Work, delivery
 and other actions linked by the message still use their own approvals and evidence.
+An imported original can carry `unconfirmed: true` as evidence of uncertain historical
+delivery. Transfer still requires an exact native collection of the source, a live
+destination and any required owner acceptance. The historical flag remains visible.
 
 `msg decide ID --body-sha256 HASH --prompt REF` and its `--approve` and `--decline` forms
 remain available for compatibility. They record the bound recipient’s attestation of the prompt
@@ -872,12 +874,12 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Actions requiring a recipient or owner resolve its current binding. These include `inbox`
-(including `--peek`), `msg done`, `msg retain`, `msg decide`, `request close`, work writes,
+Exact native writers resolve their current binding. These include `msg transfer`,
+`msg decide`, `request close`, work writes,
 own question and hold writes, `session start`, `handoff ready` and `handoff active`.
-`msg send` uses a unique native match for attribution when available. Missing, unmatched
-or ambiguous attribution can still send to a registered recipient. It records `[unbound]` without a native ID or worker attribution and
-uses queue intent even with `--intent unblock`. The guarded wake and recipient lifecycle apply.
+Routine messages accept [role addresses](messages.md#store-messages).
+Sends without a selected role or native match can use `[unbound]`. That address carries
+queue intent and no native ID or worker attribution. The guarded wake and recipient lifecycle apply.
 `msg decide` requires the recipient's own binding with no worker attribution.
 
 The caller is the registry role whose effective harness

@@ -128,6 +128,45 @@ it("transfers a collected unverified original to a live unverified successor", (
   }
 });
 
+it("preserves legacy delivery uncertainty without requiring a sender decision for transfer", () => {
+  const store = open();
+  try {
+    for (const id of [ID, OTHER]) {
+      store.append({
+        actor: COORDINATOR,
+        key: `msg.imported:${id}`,
+        kind: "msg.imported",
+        payload: {
+          body: "Legacy original",
+          bodySha256: createHash("sha256").update("Legacy original").digest("hex"),
+          createdAt: "2026-11-18T12:00:00.000Z",
+          from: ART.role,
+          id,
+          intent: "queue",
+          links: id === OTHER ? [{ kind: "reply", ref: ID }] : [],
+          state: "sent",
+          to: TECH.role,
+          unconfirmed: true,
+        },
+      });
+    }
+    const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
+    const target = { evidence: ["evidence:legacy"], kind: "message" as const, ref: OTHER };
+    expect(() => transferMessage(store, TECH, authority, ID, target)).toThrow(
+      "message-collect-required",
+    );
+    readInbox(store, TECH);
+    expect(transferMessage(store, TECH, authority, ID, target).message).toMatchObject({
+      state: "superseded",
+      supersededBy: OTHER,
+      unconfirmed: true,
+    });
+    expect(messageStatus(store, OTHER).unconfirmed).toBe(true);
+  } finally {
+    store.close();
+  }
+});
+
 describe("sendMessage", () => {
   it("commits the original with its body hash and links, sent and wake-pending", () => {
     const store = open();

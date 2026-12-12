@@ -402,7 +402,6 @@ function transferOwner(
     ensure(
       row !== undefined &&
         OPEN.includes(row.state as MessageState) &&
-        Number(row.unconfirmed) !== 1 &&
         parse<MessageLink[]>(row.links).some(
           (link) => (link.kind === "reply" || link.kind === "message") && link.ref === id,
         ),
@@ -445,11 +444,6 @@ export function transferMessage(
       return { duplicate: true, message: rowView(store, row, false) };
     }
     ensure(collectedBy(store, row, actor.role!), "message-collect-required");
-    ensure(
-      Number(row.unconfirmed) !== 1 ||
-        messageDecision(store, originalOf(row), false)?.status === "approved",
-      "message-decision-required",
-    );
     const owner = transferOwner(store, authority, id, input);
     if (owner !== actor.role) {
       verifyTransferAcceptance(store, actor.role!, owner, row, target);
@@ -483,7 +477,9 @@ function collectedBy(store: Store, row: Row, role: string): boolean {
     ((event.kind === "inbox.read" &&
       Array.isArray(event.payload.delivered) &&
       event.payload.delivered.includes(row.id)) ||
-      (event.kind === "msg.collected" && event.payload.id === row.id)) &&
+      (event.kind === "msg.collected" &&
+        event.key === `msg.collected:${row.id!}` &&
+        event.payload.id === row.id)) &&
     isCanonicalUuid(event.actor.nativeId) &&
     event.actor.worker === undefined
   );
@@ -495,10 +491,18 @@ function collectOriginal(store: Store, actor: Actor, row: Row): boolean {
   if (collectedBy(store, row, role)) {
     return false;
   }
-  ensure(isCanonicalUuid(actor.nativeId) && actor.worker === undefined, "message-collect-required");
+  const local = actor.nativeId === null && actor.worker === undefined;
+  ensure(
+    local || (isCanonicalUuid(actor.nativeId) && actor.worker === undefined),
+    "message-collect-required",
+  );
+  const key = local ? `msg.collected-local:${row.id!}` : `msg.collected:${row.id!}`;
+  if (local && store.event(key) !== undefined) {
+    return false;
+  }
   const { duplicate } = store.append({
     actor,
-    key: `msg.collected:${row.id!}`,
+    key,
     kind: "msg.collected",
     payload: { id: row.id!, role },
   });

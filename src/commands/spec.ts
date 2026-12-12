@@ -160,8 +160,8 @@ const READY = {
 } as const satisfies GroupedSpec;
 const INBOX = {
   forms: [
-    ["include-body?", "all?", "native-id?", "worker?"],
-    ["peek", "native-id?", "worker?"],
+    ["include-body?", "all?", "role?", "native-id?", "worker?"],
+    ["peek", "role?", "native-id?", "worker?"],
   ],
   group: "msg",
   options: INBOX_OPTIONS,
@@ -356,8 +356,8 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "body-file", "intent?", "id?", "link?", "native-id?", "worker?"],
-      ["to", "body", "intent?", "id?", "link?", "native-id?", "worker?"],
+      ["to", "body-file", "intent?", "id?", "link?", "role?", "native-id?", "worker?"],
+      ["to", "body", "intent?", "id?", "link?", "role?", "native-id?", "worker?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
@@ -379,7 +379,7 @@ export const SPECS = {
     values: { "body-sha256": "HASH", prompt: "REF", scope: "TEXT", "user-reply": "REF" },
   },
   "msg done": {
-    forms: [["ID", "work?", "superseded-by?", "evidence?", "native-id?", "worker?"]],
+    forms: [["ID", "work?", "superseded-by?", "evidence?", "role?", "native-id?", "worker?"]],
     group: "msg",
     options: MSG_DONE_OPTIONS,
     summary: "close your own message as handled, or superseded with --superseded-by, in one write",
@@ -394,9 +394,9 @@ export const SPECS = {
   },
   "msg retain": {
     forms: [
-      ["ID", "reason", "next-boundary", "owner?", "evidence?", "native-id?", "worker?"],
-      ["ID", "reason", "until", "owner?", "evidence?", "native-id?", "worker?"],
-      ["ID", "reason", "next-review?", "owner?", "evidence?", "native-id?", "worker?"],
+      ["ID", "reason", "next-boundary", "owner?", "evidence?", "role?", "native-id?", "worker?"],
+      ["ID", "reason", "until", "owner?", "evidence?", "role?", "native-id?", "worker?"],
+      ["ID", "reason", "next-review?", "owner?", "evidence?", "role?", "native-id?", "worker?"],
     ],
     group: "msg",
     options: MSG_RETAIN_OPTIONS,
@@ -404,7 +404,7 @@ export const SPECS = {
     values: { until: "ISO_TIMESTAMP" },
   },
   "msg status": {
-    forms: [["ID"], ["ID", "include-body", "native-id?", "worker?"]],
+    forms: [["ID"], ["ID", "include-body", "role?", "native-id?", "worker?"]],
     group: "msg",
     options: MSG_STATUS_OPTIONS,
     summary: "read exact message and wake metadata, optionally including the body",

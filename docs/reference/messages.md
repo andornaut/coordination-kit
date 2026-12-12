@@ -23,6 +23,18 @@ coordination-kit msg retain 00000000-0000-4000-8000-000000000003 --reason "check
   --until 2026-11-22T18:30:00Z
 ```
 
+Use `--role ROLE` on send, inbox, done, retain and exact body reads to select an address
+without a native ID. Set a checkout-local default with
+`git config --local coordination-kit.role ROLE`. With neither set, a sole configured role
+is inferred. An explicit `--native-id` still selects by the registry for existing scripts
+when `--role` is omitted. In a multi-role workspace with no selected role, a unique ambient
+native binding still works. Conflicting bindings require an explicit choice. A send with
+no binding may still use the unattributed address.
+
+An addressed inbox read records delivery. Use `inbox --native-id ID` for the exact
+native collection evidence required by `msg transfer` or the compatibility
+`msg decide` command.
+
 For `--evidence`, cite a durable artifact, commit, or retained receipt. References start with an
 alphanumeric character. Keep the proof in a dated file under the configured artifact directory
 and reference it as `artifact:OWNER/ITEM/receipt.json`. A live `current.md` is a navigation

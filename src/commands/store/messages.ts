@@ -28,12 +28,14 @@ export const MSG_SEND_OPTIONS = {
   id: { type: "string" },
   intent: { type: "string" },
   link: { multiple: true, type: "string" },
+  role: { type: "string" },
   to: { type: "string" },
 } as const;
 
 export const MSG_DONE_OPTIONS = {
   ...CALLER,
   evidence: { multiple: true, type: "string" },
+  role: { type: "string" },
   "superseded-by": { type: "string" },
   work: { type: "string" },
 } as const;
@@ -62,12 +64,14 @@ export const MSG_RETAIN_OPTIONS = {
   "next-review": { type: "boolean" },
   owner: { type: "string" },
   reason: { type: "string" },
+  role: { type: "string" },
   until: { type: "string" },
 } as const;
 
 export const MSG_STATUS_OPTIONS = {
   ...CALLER,
   "include-body": { type: "boolean" },
+  role: { type: "string" },
 } as const;
 
 export const MSG_HISTORY_OPTIONS = {
@@ -83,7 +87,13 @@ export const INBOX_OPTIONS = {
   all: { type: "boolean" },
   "include-body": { type: "boolean" },
   peek: { type: "boolean" },
+  role: { type: "string" },
 } as const;
+
+function messageCaller(values: Values) {
+  const role = text(values, "role");
+  return { ...callerOf(values), ...(role === undefined ? {} : { role }) };
+}
 
 function links(values: Values): MessageLink[] {
   return ((values.link as string[] | undefined) ?? []).map((value) => {
@@ -116,7 +126,7 @@ export const msgSend: Handler = storeVerb("msg send", MSG_SEND_OPTIONS, (context
     body = bytes.toString("utf8");
   }
   const id = text(values, "id");
-  return storeSend(context, callerOf(values), {
+  return storeSend(context, messageCaller(values), {
     body: body!,
     intent,
     links: parsedLinks,
@@ -131,7 +141,7 @@ export const msgDone: Handler = storeVerb(
   (context, values, [id]) => {
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
-    return storeDone(context, callerOf(values), id!, {
+    return storeDone(context, messageCaller(values), id!, {
       evidence: (values.evidence as string[] | undefined) ?? [],
       ...(supersededBy === undefined ? {} : { supersededBy }),
       ...(work === undefined ? {} : { work }),
@@ -248,7 +258,7 @@ export const msgRetain: Handler = storeVerb(
     if (until !== undefined && deadline === null) {
       throw new Usage();
     }
-    return storeRetain(context, callerOf(values), id!, {
+    return storeRetain(context, messageCaller(values), id!, {
       ...(evidence === undefined ? {} : { evidence }),
       nextBoundary:
         boundary ?? (deadline === null ? NEXT_REVIEW_BOUNDARY : new Date(deadline).toISOString()),
@@ -264,10 +274,15 @@ export const msgStatus: Handler = storeVerb(
   MSG_STATUS_OPTIONS,
   (context, values, [id]) => {
     const includeBody = values["include-body"] === true;
-    if (!includeBody && (values["native-id"] !== undefined || values.worker !== undefined)) {
+    if (
+      !includeBody &&
+      (values["native-id"] !== undefined ||
+        values.worker !== undefined ||
+        values.role !== undefined)
+    ) {
       throw new Usage();
     }
-    return storeStatus(context, id!, includeBody ? callerOf(values) : undefined);
+    return storeStatus(context, id!, includeBody ? messageCaller(values) : undefined);
   },
   1,
 );
@@ -300,9 +315,9 @@ export const inbox: Handler = storeVerb("inbox", INBOX_OPTIONS, (context, values
     if (values.all === true || values["include-body"] === true) {
       throw new Usage();
     }
-    return storeInboxPeek(context, callerOf(values));
+    return storeInboxPeek(context, messageCaller(values));
   }
-  return storeInbox(context, callerOf(values), {
+  return storeInbox(context, messageCaller(values), {
     all: values.all === true,
     includeBody: values["include-body"] === true,
   });

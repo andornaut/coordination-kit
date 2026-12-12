@@ -39,7 +39,8 @@ if (
   args[1] === "core.quotePath=false" &&
   args[2] === "-c" &&
   args[3] === "log.showSignature=false" &&
-  ["rev-parse", "check-ignore", "ls-files"].includes(gitArgs[0])
+  (["rev-parse", "check-ignore", "ls-files"].includes(gitArgs[0]) ||
+    gitArgs.join(" ") === "config --local --get --default : coordination-kit.role")
 ) {
   const PATH = process.env.PATH.split(":").slice(1).join(":");
   process.exit(

@@ -1,12 +1,14 @@
 // Store the original before attempting a wake. Recipient actions use the exact binding.
 import { randomUUID } from "node:crypto";
 
+import { roleKeys } from "../../core/configuration/layout.ts";
+import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import { Store } from "../db.ts";
-import { type CallerOptions, resolveCaller, resolveOperator } from "../sessions/identity.ts";
+import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
   type MessageIntent,
@@ -54,15 +56,58 @@ function registered(roles: Registry, role: string, code: string): string {
   }
 }
 
-function sender(roles: Registry, env: NodeJS.ProcessEnv, options: CallerOptions): Actor {
+interface MessageCallerOptions extends CallerOptions {
+  readonly role?: string;
+}
+
+type AddressedActor = Actor & { readonly role: string };
+
+function messageActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: MessageCallerOptions,
+  fallback?: "sender",
+): AddressedActor;
+function messageActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: MessageCallerOptions,
+  fallback: "viewer",
+): AddressedActor | undefined;
+function messageActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: MessageCallerOptions,
+  fallback?: "sender" | "viewer",
+): AddressedActor | undefined {
+  let role = options.role;
+  if (role === undefined && options.nativeId === undefined) {
+    const local = systemGit(context.env)(context.layout.root, [
+      "config",
+      "--local",
+      "--get",
+      "--default",
+      ":",
+      "coordination-kit.role",
+    ]).replace(/\n$/, "");
+    const configured = roleKeys(context.layout.config);
+    role = local === ":" ? (configured.length === 1 ? configured[0] : undefined) : local;
+  }
+  if (role !== undefined) {
+    return { nativeId: null, role: registered(roles, role, "message-role-unregistered") };
+  }
   try {
-    return resolveCaller(roles, env, options);
+    return resolveCaller(roles, context.env, options);
   } catch (error) {
     if (
+      (fallback === "sender" ||
+        (fallback === "viewer" &&
+          options.nativeId === undefined &&
+          options.worker === undefined)) &&
       error instanceof StoreError &&
-      ["caller-unbound", "caller-unidentified", "caller-ambiguous"].includes(error.code)
+      (error.code === "caller-unbound" || error.code === "caller-unidentified")
     ) {
-      return { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
+      return fallback === "sender" ? { nativeId: null, role: UNBOUND_MESSAGE_SENDER } : undefined;
     }
     throw error;
   }
@@ -86,11 +131,11 @@ interface SendOutput {
 /** Commit the original, then attempt one guarded recipient wake. Repeating it is read-only. */
 export async function storeSend(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
   request: SendRequest,
 ): Promise<SendOutput> {
   const roles = registry(context);
-  const actor = sender(roles, context.env, options);
+  const actor = messageActor(context, roles, options, "sender");
   const to = registered(roles, request.to, "recipient-unregistered");
   const id = request.id ?? randomUUID();
   if (!isCanonicalUuid(id)) {
@@ -140,10 +185,10 @@ interface InboxOutput {
 
 export async function storeInbox(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
   selection: { readonly all?: boolean; readonly includeBody?: boolean },
 ): Promise<InboxOutput> {
-  const actor = caller(context, options);
+  const actor = messageActor(context, registry(context), options);
   return withStore(context, (store) =>
     store.transaction(() => {
       const inbox = readInbox(store, actor, selection);
@@ -160,14 +205,14 @@ export async function storeInbox(
 
 export async function storeInboxPeek(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
 ): Promise<{
   readonly schema: 1;
   readonly role: string;
   readonly count: number;
   readonly unread: readonly UnreadMessage[];
 }> {
-  const { role } = caller(context, options);
+  const { role } = messageActor(context, registry(context), options);
   return withStore(
     context,
     (store) => {
@@ -186,11 +231,11 @@ interface WriteOutput {
 
 export async function storeDone(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
   id: string,
   input: CloseInput,
 ): Promise<WriteOutput> {
-  const actor = caller(context, options);
+  const actor = messageActor(context, registry(context), options);
   return withStore(context, (store) =>
     store.transaction(() => {
       return { ...closeMessage(store, actor, id, input), schema: 1 as const };
@@ -232,7 +277,7 @@ export async function storeMessageDecide(
 
 export async function storeRetain(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: MessageCallerOptions,
   id: string,
   input: {
     readonly reason: string;
@@ -242,7 +287,7 @@ export async function storeRetain(
   },
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  const actor = resolveCaller(roles, context.env, options);
+  const actor = messageActor(context, roles, options);
   const owner = registered(roles, input.owner ?? actor.role, "owner-unregistered");
   return withStore(context, (store) =>
     store.transaction(() => {
@@ -255,7 +300,7 @@ export async function storeRetain(
 export async function storeStatus(
   context: StoreServiceContext,
   id: string,
-  bodyCaller?: CallerOptions,
+  bodyCaller?: MessageCallerOptions,
 ): Promise<{
   readonly schema: 1;
   readonly message: MessageView;
@@ -265,7 +310,7 @@ export async function storeStatus(
   const viewer =
     bodyCaller === undefined
       ? undefined
-      : resolveOperator(registry(context), context.env, bodyCaller).role;
+      : (messageActor(context, registry(context), bodyCaller, "viewer")?.role ?? null);
   if (!MESSAGE_ID.test(id)) {
     throw new StoreError("invalid-id");
   }
