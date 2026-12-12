@@ -49,6 +49,21 @@ export interface PolicyHoldView extends HoldView {
   };
 }
 
+/** Render typed role fields without changing approval or release evidence. */
+export function displayPolicyHold(
+  policy: PolicyHoldView["policy"],
+  publicName: (role: string) => string,
+): PolicyHoldView["policy"] {
+  return {
+    ...policy,
+    issuer: policy.issuer === null ? null : publicName(policy.issuer),
+    target:
+      policy.target.kind === "role"
+        ? { ...policy.target, role: publicName(policy.target.role) }
+        : policy.target,
+  };
+}
+
 export interface PolicyHoldInput {
   readonly approval: string;
   readonly id: string;

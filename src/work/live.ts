@@ -15,9 +15,10 @@ import { resolveConversation } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository } from "../status/collect.ts";
-import { withStore as withStoreService } from "../store/context.ts";
+import { type StoreGeneration, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
+import { displayPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   type CoveringHold,
   type HoldCover,
@@ -71,7 +72,12 @@ export interface Coordinator {
 
 export interface LiveContext extends StoreContext {
   readonly git: GitRunner;
-  /** The coordinator root, from COORDINATION_KIT_ROOT or DELIVERY_KIT_ROOT only. */
+  /** A command-owned reader. The dispatcher retains it through fenced output. */
+  readonly generation?: Pick<
+    StoreGeneration,
+    "assertSnapshot" | "identity" | "layout" | "readRegistry" | "store"
+  >;
+  /** The coordinator root, kept separate from the repository worktree. */
   readonly coordinatorRoot: string | undefined;
   /** The open holds covering an item; defaults to the store's hold records. */
   readonly holds?: HoldLookup;
@@ -91,6 +97,9 @@ export async function withCodexSpawn(
   context: LiveContext,
   options: CallerOptions,
 ): Promise<LiveContext> {
+  if (context.generation) {
+    throw new StoreError("cutover-command-unsupported");
+  }
   const child = context.env[NATIVE_ID_VARIABLES.codex];
   const root = context.coordinatorRoot;
   if (options.nativeId !== undefined || !isCanonicalUuid(child) || root === undefined) {
@@ -132,6 +141,19 @@ export function openCoordinator(git: GitRunner, root: string | undefined): Coord
   } catch {
     throw new StoreError("registry-unavailable");
   }
+  return { layout, registry, repositories: repositories({ git }, layout, registry) };
+}
+
+function liveCoordinator(context: LiveContext): Coordinator {
+  const { coordinatorRoot, generation, git } = context;
+  if (generation === undefined) {
+    return openCoordinator(git, coordinatorRoot);
+  }
+  const { layout } = generation;
+  if (coordinatorRoot !== layout.root) {
+    throw new StoreError("cutover-root");
+  }
+  const registry = generation.readRegistry();
   return { layout, registry, repositories: repositories({ git }, layout, registry) };
 }
 
@@ -262,7 +284,7 @@ function holdCover(at: Target): HoldCover {
 }
 
 function target(context: LiveContext, worktree: string, id: string): Target {
-  const coordinator = openCoordinator(context.git, context.coordinatorRoot);
+  const coordinator = liveCoordinator(context);
   const repository = repositoryAt(context.git, coordinator, worktree);
   const ref = checkRef({ id, repository: repository.name });
   const file = readMainWorkFile(context.git, repository, id);
@@ -283,6 +305,9 @@ function ownerActor(
   options: CallerOptions,
   worker: "start" | "started" | "none" = "none",
 ): Actor {
+  if (context.generation) {
+    throw new StoreError("cutover-command-unsupported");
+  }
   const { layout, registry } = at.coordinator;
   const workerProof =
     worker === "none"
@@ -315,6 +340,19 @@ function withStore<T>(
   body: (store: Store) => T,
   createMissing = true,
 ): T {
+  const { generation } = context;
+  if (generation) {
+    if (generation.layout !== layout) {
+      throw new StoreError("cutover-root");
+    }
+    if (createMissing) {
+      throw new StoreError("cutover-command-unsupported");
+    }
+    generation.assertSnapshot();
+    const result = body(generation.store);
+    generation.assertSnapshot();
+    return result;
+  }
   let store: Store;
   try {
     store = createMissing
@@ -387,8 +425,12 @@ export async function wakeWorkNotice(
   if (notice === undefined || context.coordinatorRoot === undefined) {
     return result;
   }
+  if (context.generation) {
+    throw new StoreError("cutover-command-unsupported");
+  }
   const service = {
-    ...context,
+    clock: context.clock,
+    env: context.env,
     layout: loadLayout(context.coordinatorRoot),
     ...(context.wakePorts === undefined ? {} : { ports: context.wakePorts }),
   };
@@ -585,6 +627,43 @@ interface ShowOutput {
   readonly pendingQuestions?: readonly string[];
 }
 
+function workRoleDisplay(context: LiveContext, at: Target) {
+  const { generation } = context;
+  const { roles } = at.coordinator.registry;
+  return (role: string): string =>
+    generation && Object.hasOwn(roles, role) ? generation.identity.publicName(role) : role;
+}
+
+function displayWork(record: WorkRecord, publicName: (role: string) => string): WorkRecord {
+  const role = (value: string | null) => (value === null ? null : publicName(value));
+  return {
+    ...record,
+    block: record.block && { ...record.block, owner: role(record.block.owner) },
+    evidence: record.evidence.map((item) => ({ ...item, actor: role(item.actor) })),
+    owner: role(record.owner),
+    retained: record.retained.map((item) => ({ ...item, owner: role(item.owner) })),
+  };
+}
+
+function displayWorkHold(hold: CoveringHold, publicName: (role: string) => string): CoveringHold {
+  return {
+    ...hold,
+    owner: hold.owner === null ? null : publicName(hold.owner),
+    ...(hold.policy === undefined ? {} : { policy: displayPolicyHold(hold.policy, publicName) }),
+  };
+}
+
+function displayWorkEvent(event: WorkHistoryEntry, publicName: (role: string) => string) {
+  const key = event.kind === "work.blocked" ? "blockOwner" : "owner";
+  const owner = event.payload[key];
+  return {
+    ...event,
+    actor: event.actor === null ? null : publicName(event.actor),
+    payload:
+      typeof owner === "string" ? { ...event.payload, [key]: publicName(owner) } : event.payload,
+  };
+}
+
 export function workShow(
   context: LiveContext,
   input: { readonly worktree: string; readonly id: string },
@@ -595,12 +674,15 @@ export function workShow(
     at.coordinator.layout,
     (store) => {
       const pendingQuestions = dependentQuestions(store, at.ref);
+      const holds = (context.holds ?? storeHolds)(store, at.ref, holdCover(at));
+      const record = readWorkRecord(store, at.ref);
+      const publicName = workRoleDisplay(context, at);
       return {
-        holds: (context.holds ?? storeHolds)(store, at.ref, holdCover(at)),
+        holds: context.generation ? holds.map((hold) => displayWorkHold(hold, publicName)) : holds,
         id: at.ref.id,
-        owner: at.owner,
+        owner: publicName(at.owner),
         ...(pendingQuestions.length === 0 ? {} : { pendingQuestions }),
-        record: readWorkRecord(store, at.ref),
+        record: context.generation && record ? displayWork(record, publicName) : record,
         repository: at.ref.repository,
         schema: 1 as const,
         workFile: { path: at.file.path, status: at.file.status, title: at.file.title },
@@ -623,12 +705,18 @@ export function workHistoryOf(
   return withStore(
     context,
     at.coordinator.layout,
-    (store) => ({
-      events: workHistory(store, at.ref),
-      id: at.ref.id,
-      repository: at.ref.repository,
-      schema: 1 as const,
-    }),
+    (store) => {
+      const events = workHistory(store, at.ref);
+      const publicName = workRoleDisplay(context, at);
+      return {
+        events: context.generation
+          ? events.map((event) => displayWorkEvent(event, publicName))
+          : events,
+        id: at.ref.id,
+        repository: at.ref.repository,
+        schema: 1 as const,
+      };
+    },
     false,
   );
 }
@@ -673,7 +761,7 @@ export function unrecordedDecisions(
   context: LiveContext,
   worktree: string,
 ): { readonly path: string; readonly decision: string }[] {
-  const coordinator = openCoordinator(context.git, context.coordinatorRoot);
+  const coordinator = liveCoordinator(context);
   const repository = repositoryAt(context.git, coordinator, worktree);
   const files = new Map(
     readWorkFiles(worktree).map((file) => [

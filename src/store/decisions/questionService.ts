@@ -20,6 +20,7 @@ import {
   type WorkFileTarget,
 } from "./decisionLine.ts";
 import {
+  displayPolicyHold,
   type HoldState,
   type HoldView,
   type PolicyHoldInput,
@@ -317,9 +318,10 @@ export async function storePendingQuestionOwner(
 ): Promise<string | null> {
   return withStore(
     context,
-    (store) =>
-      listQuestions(store, { states: ["pending"] }).find((question) => question.id === id)?.role ??
-      null,
+    (store) => {
+      const question = listQuestions(store, { states: ["pending"] }).find((row) => row.id === id);
+      return question === undefined ? null : displayQuestion(context, question).role;
+    },
     { createMissing: false },
   );
 }
@@ -375,19 +377,12 @@ function displayHold(context: StoreServiceContext, value: HoldView): HoldView {
   if (!policy) {
     return { ...value, role };
   }
-  const target =
-    policy.target.kind === "role"
-      ? { ...policy.target, role: publicName(policy.target.role) }
-      : policy.target;
+  const displayed = displayPolicyHold(policy, publicName);
   return {
     ...value,
-    policy: {
-      ...policy,
-      issuer: policy.issuer === null ? null : publicName(policy.issuer),
-      target,
-    },
+    policy: displayed,
     role,
-    scope: target.kind === "role" ? `role:${target.role}` : value.scope,
+    scope: displayed.target.kind === "role" ? `role:${displayed.target.role}` : value.scope,
   };
 }
 
