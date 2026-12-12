@@ -1,7 +1,4 @@
 // Schema 2 review routes need an independently pinned extract, never a live app path.
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
-import { relative } from "node:path";
-
 import { type RoleRoute, routeRecipient } from "../adapters/shared/route.ts";
 import { validateReportsConfig } from "../core/configuration/delivery.ts";
 import type { Layout } from "../core/configuration/layout.ts";
@@ -9,13 +6,8 @@ import { isRecord } from "../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { resolveConversation } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
-import { sha256 } from "./eventCodec.ts";
+import { type PinnedEvidence, pinnedEvidence } from "./roleEvidence.ts";
 import { ensure } from "./types.ts";
-
-export interface ReportsEvidence {
-  readonly file: string;
-  readonly expected: string;
-}
 
 export function externalReview(
   layout: Layout,
@@ -23,20 +15,11 @@ export function externalReview(
   origin: string,
   route: RoleRoute,
   evidenceSha256: string,
-  input: ReportsEvidence,
+  input: PinnedEvidence,
   source: string,
   display: (key: string) => string,
 ) {
-  const { expected, file } = input;
-  for (const root of [layout.root, origin]) {
-    ensure(relative(root, file).startsWith("../"), "reports-location");
-  }
-  ensure(realpathSync(file) === file, "reports-location");
-  const stat = lstatSync(file);
-  ensure(stat.isFile() && stat.nlink === 1, "reports-location");
-  const bytes = readFileSync(file);
-  ensure(sha256(bytes) === expected, "reports-digest");
-  const value: unknown = JSON.parse(bytes.toString("utf8"));
+  const value = pinnedEvidence(layout.root, origin, "reports", input);
   ensure(
     isRecord(value) &&
       Object.keys(value).sort().join(",") === "evidenceSha256,host,kind,reports,schema" &&
@@ -59,7 +42,7 @@ export function externalReview(
   return {
     host: route.host,
     recipient: display(recipient),
-    reportsSha256: expected,
+    reportsSha256: input.expected,
     scheduledTicks: reports.scheduledTicks,
     state: route.state,
     targets: route.targets.map(display),

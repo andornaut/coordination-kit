@@ -120,6 +120,12 @@ after restart or changed inputs. No mapping is installed in the registry.
 Existing registry exports, selectors, durable event keys and live commands keep
 schema 1 semantics. The recovered snapshot is for consumer qualification only.
 
+For a plan containing a [transfer supersession](commands.md#qualify-a-stale-accepted-transfer),
+also supply `supersession: { file: approvalFile, expected: approvalSha256 }` to
+`recoverRoleIdentity`. Recovery checks the original entry, current authorities
+and independent approval again. A registry-only reader still sees the accepted
+entry and every subsequent transfer unchanged.
+
 ## Send-time resolution
 
 Route, configuration, briefs and events name roles, never conversation IDs. Each send, wake and

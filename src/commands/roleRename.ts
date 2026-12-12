@@ -29,8 +29,11 @@ export const RENAME_OPTIONS = {
   "expect-evidence": { type: "string" },
   "expect-mapping": { type: "string" },
   "expect-reports": { type: "string" },
+  "expect-supersession": { type: "string" },
+  "inspect-transfer": { type: "string" },
   "prepare-mapping": { type: "string" },
   "reports-evidence": { type: "string" },
+  supersession: { type: "string" },
   "verify-restored": { type: "string" },
 } as const;
 
@@ -214,16 +217,26 @@ export const roleRename: Handler = (io, root, args) => {
         "check-mapping": check,
         "expect-mapping": pin,
         "expect-reports": reportsPin,
+        "expect-supersession": supersessionPin,
+        "inspect-transfer": inspectTransfer,
         "prepare-mapping": prepare,
         "reports-evidence": reports,
+        supersession,
       } = parsed.values;
+      function pinned(file: string | undefined, pin: string | undefined) {
+        if (file === undefined && pin === undefined) {
+          return undefined;
+        }
+        if (!file?.trim() || (!prepare && !check) || !pin || !/^[a-f0-9]{64}$/.test(pin)) {
+          throw new Error("invalid evidence pair");
+        }
+        return { expected: pin, file: resolve(io.cwd, file) };
+      }
+      const external = pinned(reports, reportsPin);
+      const approval = pinned(supersession, supersessionPin);
       if (
-        (reports !== undefined &&
-          (!reports.trim() ||
-            (!prepare && !check) ||
-            !reportsPin ||
-            !/^[a-f0-9]{64}$/.test(reportsPin))) ||
-        (reportsPin !== undefined && reports === undefined) ||
+        (inspectTransfer !== undefined &&
+          (!inspectTransfer.trim() || prepare !== undefined || check !== undefined)) ||
         (prepare !== undefined && (check !== undefined || !prepare.trim())) ||
         (check !== undefined && (!check.trim() || !pin || !/^[a-f0-9]{64}$/.test(pin))) ||
         (pin !== undefined && check === undefined)
@@ -231,9 +244,9 @@ export const roleRename: Handler = (io, root, args) => {
         throw new Error("invalid mapping mode");
       }
       restore = {
-        ...(reports && reportsPin
-          ? { reports: { expected: reportsPin, file: resolve(io.cwd, reports) } }
-          : {}),
+        ...(inspectTransfer ? { inspectTransfer } : {}),
+        ...(external ? { reports: external } : {}),
+        ...(approval ? { supersession: approval } : {}),
         ...(prepare
           ? { mapping: { directory: resolve(io.cwd, prepare), mode: "prepare" as const } }
           : {}),

@@ -20,9 +20,11 @@ import type { Registry } from "../registry/schema.ts";
 import type { Store } from "./db.ts";
 import { listHolds, questionHoldGuard } from "./decisions/questions.ts";
 import { canonicalJson, sha256 } from "./eventCodec.ts";
+import type { PinnedEvidence } from "./roleEvidence.ts";
 import { identityLookup } from "./roleIdentity.ts";
-import { externalReview, type ReportsEvidence } from "./roleReports.ts";
+import { externalReview } from "./roleReports.ts";
 import { openHandoffsFor } from "./sessions/handoffs.ts";
+import { qualifySupersession } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
 
 const FILE = "role-mapping.json";
@@ -45,7 +47,8 @@ export function mappingAudit(
   origin: string,
   request: MappingRequest,
   evidenceSha256: string,
-  reports: ReportsEvidence | undefined,
+  reports: PinnedEvidence | undefined,
+  approval: PinnedEvidence | undefined,
   storedRole: string,
   publicRole: string,
 ) {
@@ -59,11 +62,26 @@ export function mappingAudit(
     activationBlockers.push("app-consumers-unqualified");
   }
   ensure(route?.schema === 2 || reports === undefined, "reports-route-mismatch");
+  const supersession =
+    approval &&
+    qualifySupersession(
+      layout,
+      registry,
+      store,
+      origin,
+      evidenceSha256,
+      approval,
+      reports?.expected ?? null,
+      role,
+    );
   const handoffs = openHandoffsFor(store, role);
   if (
     handoffs.length ||
     registry.transfers.some(
-      (entry) => entry.roles.includes(role) && entry.phase !== "active-confirmed",
+      (entry, index) =>
+        index !== supersession?.index &&
+        entry.roles.includes(role) &&
+        entry.phase !== "active-confirmed",
     )
   ) {
     activationBlockers.push("handoff-open");
@@ -93,6 +111,7 @@ export function mappingAudit(
   }
   const review = reviewRoute();
   return {
+    ...(supersession ? { supersession } : {}),
     activationBlockers,
     busOwners: Object.keys(registry.operations)
       .sort()

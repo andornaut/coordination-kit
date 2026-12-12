@@ -47,6 +47,22 @@ approval, selector, head, config, registry, target absence and consumer evidence
 Recovery must select one durable identity version across those paths. A detached
 plan lock protects only plan publication. No runtime reader loads this file.
 
+### Transfer supersession in a restored audit
+
+A registry acceptance alone proves neither activation nor abandonment. The
+[detached supersession record](../reference/commands.md#qualify-a-stale-accepted-transfer)
+qualifies one exact accepted entry that includes the stored role. Each member
+needs active ownership, an unambiguous effective binding and a later, direct
+journal session with matching actor and payload. A worker session cannot substitute.
+
+A remaining checkpoint, matching journal handoff, open handoff for a participant,
+related active role or app hold, shared marker or checkpoint, activation reference
+or overlapping unresolved transfer blocks qualification. Separate confirmed
+transfers and unrelated work holds remain in force. The operator must independently
+establish acceptance time and external clearance. Approval is scoped to this
+detached migration audit. The journal, registry and historical markers stay intact.
+No live handoff, selection or release guard consumes the record.
+
 ## Work items
 
 | ID      | Title                                              | Link                                                                                       |

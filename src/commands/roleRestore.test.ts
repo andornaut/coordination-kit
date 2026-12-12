@@ -16,12 +16,14 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { main } from "../cli.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
+import type { RegistryDraft, Transfer } from "../registry/schema.ts";
+import { readRegistry } from "../registry/store.ts";
 import { recoverRoleIdentity } from "../store.ts";
 import { Store, storePath } from "../store/db.ts";
-import { openQuestion } from "../store/decisions/questions.ts";
+import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sha256 } from "../store/eventCodec.ts";
 import {
   prepareFileHistoryReset,
@@ -34,13 +36,17 @@ import {
   tailPath,
 } from "../store/files/compaction/generationSource.ts";
 import { closeMessage, readInbox, sendMessage } from "../store/messages/messages.ts";
+import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
 
 const source = "game-coordinator";
 const target = "app-coordinator";
 const command = ["role", "rename", source, target];
 
-function fixture(occupied: boolean | "claudeRoles" = false) {
+function fixture(
+  occupied: boolean | "claudeRoles" = false,
+  configure?: (layout: Layout, store: Store) => void,
+) {
   const { base, layout, root } = storeFixture();
   const actor = { nativeId: COORDINATOR, role: source };
   const path = storePath(layout);
@@ -85,6 +91,7 @@ function fixture(occupied: boolean | "claudeRoles" = false) {
       ...(occupied === "claudeRoles" ? { native: { claudeRoles: [target] } } : {}),
     },
   });
+  configure?.(layout, next);
   const head = next.head();
   next.close();
   const route = { host: GAME, recipient: source, schema: 3, state: "active", targets: [] };
@@ -97,7 +104,7 @@ function fixture(occupied: boolean | "claudeRoles" = false) {
     kind: "role-rename-restore",
     publicRole: target,
     registryDigest: digest(durable.readJson(layout.registryFile)),
-    registryRevision: 1,
+    registryRevision: readRegistry(layout).revision,
     routeDigest: digest(route),
     schema: 1,
     selection,
@@ -741,5 +748,353 @@ describe("restored audit consumer", () => {
     expect((await run([...check, ...changed])).report).toMatchObject({
       blocker: "mapping-pin-mismatch",
     });
+  });
+});
+
+function transferFixture(change?: (registry: RegistryDraft, store: Store) => void) {
+  const sessions = new Map<
+    string,
+    { sessionAt: string; sessionHash: string; sessionSeq: number }
+  >();
+  const data = fixture(false, (layout, store) => {
+    const draft = durable.readJson(layout.registryFile) as RegistryDraft;
+    draft.revision = 68;
+    draft.harness = "codex";
+    const roles = roleKeys(layout.config);
+    for (const [index, role] of roles.entries()) {
+      const nativeId = `00000000-0000-4000-8000-${String(700 + index).padStart(12, "0")}`;
+      draft.roles[role] = {
+        ownership: "active",
+        phase: "active",
+        worktree: ".",
+        conversations: { codex: nativeId },
+      };
+      const session = recordSession(
+        store,
+        { role, nativeId },
+        { cwd: ".", key: role, harness: "codex", version: "12.3.0" },
+      );
+      sessions.set(role, {
+        sessionAt: session.at,
+        sessionHash: session.hash,
+        sessionSeq: session.seq,
+      });
+    }
+    const prior = {
+      checkpoint: "var/handoffs/prior.json",
+      from: "claude",
+      to: "codex",
+      roles,
+      marker: "prior",
+      phase: "accepted",
+    } satisfies Transfer;
+    draft.transfers = [
+      prior,
+      ...["later-one", "later-two"].map((marker) => ({
+        ...prior,
+        marker,
+        phase: "active-confirmed" as const,
+        checkpoint: `var/handoffs/${marker}.json`,
+      })),
+    ];
+    change?.(draft, store);
+    writeFixtureJson(layout.registryFile, draft);
+  });
+  const argv = data.args();
+  const directory = join(data.copy, "..", "plan");
+  mkdirSync(directory);
+  const path = join(directory, "role-mapping.json");
+  const file = join(data.copy, "..", "supersession.json");
+  const registry = readRegistry(data.restored);
+  const prior = registry.transfers[0]!;
+  const proof = {
+    acceptedAt: "2026-10-01T00:00:00.000Z",
+    authorities: prior.roles.map((role) => ({
+      role,
+      harness: "codex",
+      roleDigest: digest(registry.roles[role]),
+      ...sessions.get(role),
+    })),
+    checkpointAbsent: true,
+    externalConsumers: [],
+    externalHolds: [],
+    journalHandoffAbsent: true,
+    prior,
+    registryRevision: registry.revision,
+    reportsSha256: null,
+    restoreSha256: sha256(readFileSync(data.evidence)),
+    unknowns: [],
+  };
+  const pin = (changes: Record<string, unknown> = {}, envelope: Record<string, unknown> = {}) => {
+    const evidence = { ...proof, ...changes };
+    writeFixtureJson(file, {
+      schema: 1,
+      action: "approve-transfer-supersession",
+      decision: "q-ck-stale-transfer",
+      evidence,
+      evidenceSha256: digest(evidence),
+      ...envelope,
+    });
+    return ["--supersession", file, "--expect-supersession", sha256(readFileSync(file))];
+  };
+  return {
+    ...data,
+    argv,
+    directory,
+    file,
+    path,
+    pin,
+    prepare: [...argv, "--prepare-mapping", directory],
+    proof,
+    registry,
+  };
+}
+
+describe("detached accepted transfer supersession", () => {
+  it("qualifies one exact accepted transfer and leaves the original and both later confirmations intact", async () => {
+    const { argv, copy, directory, evidence, file, path, pin, prepare, proof, registry, restored } =
+      transferFixture();
+    const before = inventory(copy);
+    const inspection = await run([...argv, "--inspect-transfer", "prior"]);
+    expect(inspection.report).toMatchObject({
+      verified: true,
+      canApply: false,
+      transfer: {
+        authorities: proof.authorities,
+        marker: "prior",
+        priorSha256: digest(proof.prior),
+        registryRevision: 68,
+      },
+    });
+    expect(inspection.out).not.toContain("00000000-0000-4000-8000-");
+    expect((await run([...prepare, "--inspect-transfer", "prior"])).code).toBe(2);
+    expect((await run([...argv, "--inspect-transfer", "later-one"])).code).toBe(1);
+    const old = join(copy, "..", "old");
+    mkdirSync(old);
+    const ordinary = [...argv, "--prepare-mapping", old];
+    const unchanged = await run(ordinary);
+    expect(unchanged.report).toMatchObject({
+      mapping: { audit: { activationBlockers: expect.arrayContaining(["handoff-open"]) } },
+    });
+    const flags = pin();
+    const result = await run([...prepare, ...flags]);
+    expect(result.code, result.out).toBe(0);
+    expect(result.report).toMatchObject({
+      verified: true,
+      apply: false,
+      canApply: false,
+      incomplete: true,
+      mapping: {
+        audit: {
+          activationBlockers: [
+            "registry-readers-unqualified",
+            "writer-fence-unavailable",
+            "app-consumers-unqualified",
+          ],
+          supersession: {
+            schema: 1,
+            marker: "prior",
+            registryRevision: 68,
+            authorityCount: 10,
+            decision: "q-ck-stale-transfer",
+            approvalSha256: flags[3],
+            evidenceSha256: digest(proof),
+            priorSha256: digest(proof.prior),
+          },
+          obligations: { pendingQuestions: 1, wakeGuard: "blocked" },
+        },
+      },
+    });
+    expect(await run([...prepare, ...flags])).toEqual(result);
+    const mappingSha256 = sha256(readFileSync(path));
+    const check = [...argv, "--check-mapping", directory, "--expect-mapping", mappingSha256];
+    expect((await run(check)).code).toBe(1);
+    const restart = spawnSync(process.execPath, ["src/bin.ts", ...check, ...flags], {
+      encoding: "utf8",
+      env: {},
+    });
+    expect(restart.status, restart.stdout + restart.stderr).toBe(0);
+    const input = {
+      schema: 1 as const,
+      consumer: "restored-audit" as const,
+      directory: copy,
+      evidence,
+      evidenceSha256: proof.restoreSha256,
+      planDirectory: directory,
+      mappingSha256,
+      storedRole: source,
+      publicRole: target,
+      supersession: { file, expected: flags[3]! },
+    };
+    expect(recoverRoleIdentity(input).storedRole(target)).toBe(source);
+    expect(await run(ordinary)).toEqual(unchanged);
+    expect(readRegistry(restored)).toEqual(registry);
+    expect(inventory(copy)).toEqual(before);
+    writeFileSync(file, "{}");
+    expect(() => recoverRoleIdentity(input)).toThrow("supersession-digest");
+    expect((await run([...check, ...flags])).code).toBe(1);
+    expect(sha256(readFileSync(path))).toBe(mappingSha256);
+  });
+
+  it("binds the reports extract and rejects changed approval during publication", async () => {
+    const { approved, args, copy, directory, evidence, file, pin, restored } = transferFixture();
+    const route = { schema: 2, host: GAME, state: "active", targets: [`${GAME}/tech`] };
+    writeFixtureJson(restored.routeFile, route);
+    const base = args({ ...approved, routeDigest: digest(route) });
+    const restoreSha256 = sha256(readFileSync(evidence));
+    const reportsFile = join(copy, "..", "reports.json");
+    writeFixtureJson(reportsFile, {
+      schema: 1,
+      kind: "role-rename-reports",
+      host: GAME,
+      evidenceSha256: restoreSha256,
+      reports: { recipient: source, scheduledTicks: true, workerParents: [source] },
+    });
+    const reportsSha256 = sha256(readFileSync(reportsFile));
+    const prepare = [
+      ...base,
+      "--prepare-mapping",
+      directory,
+      "--reports-evidence",
+      reportsFile,
+      "--expect-reports",
+      reportsSha256,
+    ];
+    expect((await run([...prepare, ...pin({ restoreSha256 })])).report).toMatchObject({
+      blocker: "supersession-evidence",
+    });
+    const flags = pin({ restoreSha256, reportsSha256 });
+    const write = durable.writeDurable;
+    const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((path, data, options) => {
+      write(path, data, {
+        ...options,
+        onStage(stage, temp) {
+          if (stage === "synced") {
+            writeFileSync(file, "{}");
+          }
+          options?.onStage?.(stage, temp);
+        },
+      });
+    });
+    try {
+      expect((await run([...prepare, ...flags])).report).toMatchObject({
+        blocker: "supersession-digest",
+      });
+      expect(readdirSync(directory)).toEqual([]);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(
+      (await run([...prepare, ...pin({ restoreSha256, reportsSha256 })])).report,
+    ).toMatchObject({ verified: true, canApply: false });
+  });
+
+  it("requires exact approval, prior entry, revision, authorities and empty external clearance", async () => {
+    const { argv, directory, pin, prepare, proof, restored } = transferFixture();
+    expect((await run([...argv, ...pin()])).code).toBe(2);
+    expect((await run([...prepare, ...pin().slice(0, 2)])).code).toBe(2);
+    for (const changes of [
+      { registryRevision: 67 },
+      { restoreSha256: "0".repeat(64) },
+      { prior: { ...proof.prior, checkpoint: "different" } },
+      { authorities: proof.authorities.slice(1) },
+      { authorities: proof.authorities.toReversed() },
+      { externalHolds: ["hold"] },
+      { externalConsumers: ["reader"] },
+      { unknowns: ["missing"] },
+      { acceptedAt: "2026-11-25T12:00:00.000Z" },
+      { checkpointAbsent: false },
+      { journalHandoffAbsent: false },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run([...prepare, ...pin(changes)])).code).toBe(1);
+    }
+    for (const envelope of [
+      { schema: 2 },
+      { action: "apply" },
+      { decision: "" },
+      { evidenceSha256: "0".repeat(64) },
+      { extra: true },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run([...prepare, ...pin({}, envelope)])).code).toBe(1);
+    }
+    mkdirSync(restored.handoffsDir, { recursive: true });
+    writeFileSync(join(restored.root, proof.prior.checkpoint), "pending");
+    expect((await run([...prepare, ...pin()])).report).toMatchObject({
+      blocker: "supersession-checkpoint-present",
+    });
+    expect(readdirSync(directory)).toEqual([]);
+  });
+
+  it.each([
+    "hold",
+    "consumer",
+    "overlap",
+    "duplicate",
+    "missing-session",
+    "ambiguous",
+    "matching-handoff",
+    "pending-approval",
+    "operation",
+    "active",
+    "held",
+    "handoff",
+    "traversal",
+  ])("refuses %s on any member", async (change) => {
+    const { directory, pin, prepare } = transferFixture((draft, store) => {
+      const role = `${GAME}/tech`;
+      const record = draft.roles[role]!;
+      const actor = { role, nativeId: record.conversations.codex! };
+      const prior = draft.transfers[0]!;
+      if (change === "hold") {
+        setHold(store, actor, { scope: "role", id: "blocked", reason: "hold" });
+      }
+      if (change === "consumer") {
+        record.activation = { marker: prior.marker };
+      }
+      if (change === "overlap") {
+        draft.transfers[1]!.phase = "source-held";
+      }
+      if (change === "duplicate") {
+        draft.transfers[1]!.marker = prior.marker;
+      }
+      if (change === "ambiguous") {
+        record.conversations.codex = draft.roles[`${GAME}/art`]!.conversations.codex!;
+      }
+      if (change === "matching-handoff") {
+        openHandoff(store, actor, {
+          id: prior.marker,
+          to: "claude",
+          roles: [{ role, from: "codex" }],
+        });
+      }
+      if (change === "pending-approval") {
+        openQuestion(store, actor, { id: "q-ck-stale-transfer", title: "Pending" });
+      }
+      if (change === "operation") {
+        draft.operations[GAME] = { busOwner: role, activation: { marker: prior.marker } };
+      }
+      if (change === "missing-session") {
+        record.conversations.codex = COORDINATOR;
+      }
+      if (change === "active") {
+        prior.phase = "active-confirmed";
+      }
+      if (change === "held") {
+        record.phase = "held";
+      }
+      if (change === "handoff") {
+        openHandoff(store, actor, { id: "other", to: "claude", roles: [{ role, from: "codex" }] });
+      }
+      if (change === "traversal") {
+        prior.checkpoint = "../outside";
+      }
+    });
+    expect((await run([...prepare, ...pin()])).report).toMatchObject({
+      verified: false,
+      canApply: false,
+    });
+    expect(readdirSync(directory)).toEqual([]);
   });
 });

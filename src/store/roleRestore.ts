@@ -30,14 +30,17 @@ import {
 } from "./files/compaction/generationSource.ts";
 import { openFileJournal, readFileJournalReservation } from "./files/journal.ts";
 import { fileRecords, reservedRoutingRole } from "./files/records.ts";
+import type { PinnedEvidence } from "./roleEvidence.ts";
 import { identityLookup, type RestoredRoleIdentity } from "./roleIdentity.ts";
 import { mappingArtifact, mappingAudit, type MappingRequest } from "./roleMapping.ts";
 import { roleReferences } from "./roleReferences.ts";
-import type { ReportsEvidence } from "./roleReports.ts";
+import { inspectTransfer } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
 
 export interface RestoreInput {
-  readonly reports?: ReportsEvidence;
+  readonly inspectTransfer?: string;
+  readonly reports?: PinnedEvidence;
+  readonly supersession?: PinnedEvidence;
   readonly mapping?: MappingRequest;
   readonly directory: string;
   readonly evidence: string;
@@ -213,10 +216,14 @@ function inspect(input: RestoreInput, source: string, target: string, final: boo
         mapping,
         input.expected,
         input.reports,
+        input.supersession,
         source,
         target,
       );
-    return { audit, layout, registry, surviving };
+    const transfer =
+      input.inspectTransfer &&
+      inspectTransfer(layout, registry, store, input.expected, source, input.inspectTransfer);
+    return { audit, layout, registry, surviving, transfer };
   } finally {
     store.close();
   }
@@ -253,7 +260,8 @@ export interface RoleIdentityRecovery {
   readonly directory: string;
   readonly evidence: string;
   readonly evidenceSha256: string;
-  readonly reports?: ReportsEvidence;
+  readonly reports?: PinnedEvidence;
+  readonly supersession?: PinnedEvidence;
   readonly planDirectory: string;
   readonly mappingSha256: string;
   readonly storedRole: string;
@@ -267,7 +275,7 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
     issues,
     "",
     {
-      optional: ["reports"],
+      optional: ["reports", "supersession"],
       required: [
         "schema",
         "consumer",
@@ -284,6 +292,9 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
   );
   if (input.reports !== undefined) {
     checkObject(issues, "/reports", { required: ["file", "expected"] }, input.reports);
+  }
+  if (input.supersession !== undefined) {
+    checkObject(issues, "/supersession", { required: ["file", "expected"] }, input.supersession);
   }
   issues.throwIfAny("role identity recovery");
   ensure(input.schema === 1 && input.consumer === "restored-audit", "mapping-consumer");
@@ -329,11 +340,12 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
     ],
   };
   try {
-    const { mapping, surviving } = replay(input, source, target);
+    const { mapping, surviving, transfer } = replay(input, source, target);
     return {
       ...base,
       evidenceSha256: input.expected,
       ...(mapping ? { mapping } : {}),
+      ...(transfer ? { transfer } : {}),
       surviving,
       verified: true,
     };

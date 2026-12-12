@@ -209,6 +209,67 @@ sole consumer. See `mapping.audit.activationBlockers` and the
 [registry design](../design/registry.md#stable-role-identity) for remaining gates.
 There is no apply command. Runtime resolution, stored keys and routing stay unchanged.
 
+### Qualify a stale accepted transfer
+
+Use this only on the [independent restore](#verify-a-restored-workspace). Preserve
+the exact transfer entry, marker and checkpoint location. Restore that location
+faithfully, including an absent checkpoint. Never remove a checkpoint to qualify.
+
+```sh
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --inspect-transfer MARKER
+```
+
+Inspection returns `transfer` with the zero-based registry index, marker,
+canonical prior-entry digest (`priorSha256`), revision, restore pin, absence checks
+and the ordered role authorities. It reports no native IDs and grants no approval.
+Check these against independent acceptance and current authority records.
+If they cannot be reconciled, stop with the original entry intact.
+
+Supply an independently approved JSON file outside the restore, origin and plan
+directory. Pin its exact bytes through the approval channel. Its only fields are
+`schema` (1), `action` (`approve-transfer-supersession`), `decision` (the authorising
+`q-` ID), `evidence` and `evidenceSha256` (the canonical JSON digest of
+`evidence`, without a newline). The complete evidence object has these fields.
+
+- `restoreSha256` is the exact restore evidence pin. `reportsSha256` is the
+  schema 2 reports pin, otherwise JSON `null`.
+- `registryRevision` is the exact numeric revision. `prior` is the original
+  transfer object with `marker`, `from`, `to`, `phase` (`accepted`), `roles` in
+  original order and `checkpoint`. Do not add the index or prior digest.
+- `acceptedAt` is the independently established acceptance time in UTC
+  (`YYYY-MM-DDTHH:mm:ss.sssZ`), no later than the registry update. Do not infer
+  it from a session or file timestamp.
+- `authorities` is the exact inspected array in transfer order. Each entry
+  contains `role`, effective `harness`, canonical registry role digest `roleDigest`,
+  and the latest matching session's `sessionAt`, `sessionSeq` and `sessionHash`.
+  Every session must be later than acceptance.
+- `checkpointAbsent` and `journalHandoffAbsent` must both be true.
+  `externalHolds`, `externalConsumers` and `unknowns` must each be empty arrays
+  after independent clearance. The pin attests to those findings. The verifier
+  cannot query external readers or authenticate the approver.
+
+```sh
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --prepare-mapping PLAN_DIR \
+  --supersession APPROVAL_FILE --expect-supersession APPROVAL_SHA256
+
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256 \
+  --supersession APPROVAL_FILE --expect-supersession APPROVAL_SHA256
+```
+
+For schema 2 routes also append `--reports-evidence REPORTS_FILE --expect-reports REPORTS_SHA256`
+to both mapping commands. Preserve the independently supplied approvals for
+restart. The versioned record at `mapping.audit.supersession` binds the original
+entry and approval to this plan. Only this entry is excluded from the migration
+handoff blocker. Missing or different pins cannot verify the plan. A fresh
+audit without supersession still sees the accepted transfer. Exit codes and
+`canApply: false` remain unchanged.
+
 ## IDs and store paths
 
 For any command with `--id`, place the ID directly after the verb. Existing `--id ID`
