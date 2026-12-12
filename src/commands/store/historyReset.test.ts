@@ -4,6 +4,7 @@ import fs, {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -17,6 +18,7 @@ import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
 import { gameLayout } from "../../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { deliverReview } from "../../review/deliver.ts";
+import { legacyReviewResultsDir, reviewResultsDir } from "../../review/resultReceipt.ts";
 import { Store } from "../../store/db.ts";
 import {
   listHolds,
@@ -25,7 +27,7 @@ import {
   releaseHold,
   setHold,
 } from "../../store/decisions/questions.ts";
-import { sha256 } from "../../store/eventCodec.ts";
+import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import type { CheckpointHead } from "../../store/files/compaction/checkpoint.ts";
 import { readFileJournalFence, readFileJournalReservation } from "../../store/files/journal.ts";
 import { busEventId, CURSOR_FILE, ingestEvents, LOG_FILE } from "../../store/ingest.ts";
@@ -213,6 +215,7 @@ async function fixture({ copyRestore = true } = {}) {
   const plan = () =>
     json<{
       planSha256: string;
+      cursors: string;
       proof: { head: CheckpointHead; stateEquivalent: boolean };
       retirement: { digest: string; files: { path: string; sha256: string }[] };
     }>("history-reset-plan", ...restoreArgs);
@@ -280,7 +283,7 @@ it("resumes a selected reset and verifies live state after physical retirement",
     expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
     const cursorBefore = readFileSync(test.cursor);
     const logBefore = readFileSync(test.log);
-    const reviewPath = join(test.game.busDir, "unblock", "review-deliver", `${START}.json`);
+    const reviewPath = join(test.base, "external-state", "review-deliver", GAME, `${START}.json`);
     const reviewBefore = readFileSync(reviewPath);
     expect(JSON.parse(reviewBefore.toString("utf8"))).toMatchObject({ schema: 2 });
     const previousReview = await test.review(START);
@@ -388,6 +391,41 @@ it("resumes a selected reset and verifies live state after physical retirement",
   }
 });
 
+it("accepts the legacy reset digest until workspace receipt bytes enter custody", async () => {
+  const test = await fixture();
+  const { layout } = test.context;
+  const current = reviewResultsDir(layout, test.game);
+  const legacy = legacyReviewResultsDir(test.game);
+  const names = [`${START}.json`, `${START + 3600}.json`];
+  for (const name of names) {
+    renameSync(join(current, name), join(legacy, name));
+  }
+  const oldRows = Object.keys(layout.config.games)
+    .sort()
+    .map((id) => ({
+      cursor: id === GAME ? sha256(readFileSync(test.cursor)) : null,
+      id,
+      outbox: id === GAME ? sha256(readFileSync(test.log)) : null,
+      review:
+        id === GAME ? names.map((name) => [name, sha256(readFileSync(join(legacy, name)))]) : [],
+    }));
+  const plan = await test.plan();
+  expect(plan.cursors).toBe(sha256(canonicalJson(oldRows)));
+  const { receiptSha256 } = await test.prepare(plan.planSha256);
+  const activate = test.activate(receiptSha256);
+  const name = names[0]!;
+  cpSync(join(legacy, name), join(current, name));
+  expect(await test.run(...activate)).toMatchObject({
+    code: EXIT_INVALID,
+    err: expect.stringContaining("generation-reset-cursors-changed"),
+  });
+  rmSync(join(current, name));
+  const selected = await test.json(...activate);
+  expect(await test.json(...activate)).toEqual(selected);
+  expect(await test.review(START)).toMatchObject({ status: "delivered" });
+  expect(existsSync(join(current, name))).toBe(false);
+});
+
 it("refuses changed cursor custody or a journal append after an exact reset receipt", async () => {
   const test = await fixture();
   const plan = await test.plan();
@@ -401,6 +439,15 @@ it("refuses changed cursor custody or a journal append after an exact reset rece
     out: "",
   });
   writeFileSync(test.cursor, cursor);
+  const receipt = join(reviewResultsDir(test.context.layout, test.game), `${START}.json`);
+  const bytes = readFileSync(receipt);
+  writeFileSync(receipt, Buffer.concat([bytes, Buffer.from("\n")]));
+  expect(await test.run(...activate)).toMatchObject({
+    code: EXIT_INVALID,
+    err: expect.stringContaining("generation-reset-cursors-changed"),
+    out: "",
+  });
+  writeFileSync(receipt, bytes);
   const later = test.use((store) => {
     session(store, "append-after-approval");
     return store.head();

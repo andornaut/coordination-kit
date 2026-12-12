@@ -15,6 +15,7 @@ import type { Handler } from "../../core/cli/io.ts";
 import { gameLayout, type Layout } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
+import { legacyReviewResultsDir, reviewResultsDir } from "../../review/resultReceipt.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import { canonicalJson, REF, sha256 } from "../../store/eventCodec.ts";
 import type {
@@ -113,30 +114,40 @@ function digestFile(path: string): string | null {
   }
 }
 
-/** These runner-owned files remain in place. Bind their read-only state at each operation. */
+function receiptDigests(directory: string) {
+  const folder = lstatSync(directory, { throwIfNoEntry: false });
+  if (folder === undefined) {
+    return [];
+  }
+  ensure(
+    folder.isDirectory() && realpathSync(directory) === directory,
+    "reset-artifact-path-invalid",
+  );
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+    .map((name) => {
+      const digest = digestFile(join(directory, name));
+      ensure(digest !== null, "reset-artifact-changed");
+      return [name, digest];
+    });
+}
+
+/** Bind live bus cursors, outboxes and both receipt locations by their exact bytes. */
 export function cursorDigest(layout: Layout): string {
   return hash(
     Object.keys(layout.config.games)
       .sort()
       .map((id) => {
-        const { busDir } = gameLayout(layout, id);
-        const review = join(busDir, "unblock", "review-deliver");
-        const folder = lstatSync(review, { throwIfNoEntry: false });
-        ensure(
-          folder === undefined || (folder.isDirectory() && realpathSync(review) === review),
-          "reset-artifact-path-invalid",
-        );
-        const slots =
-          folder === undefined
-            ? []
-            : readdirSync(review)
-                .filter((name) => name.endsWith(".json"))
-                .sort();
+        const game = gameLayout(layout, id);
+        const receipts = receiptDigests(reviewResultsDir(layout, game));
         return {
-          cursor: digestFile(join(busDir, CURSOR_FILE)),
+          cursor: digestFile(join(game.busDir, CURSOR_FILE)),
           id,
-          outbox: digestFile(join(busDir, LOG_FILE)),
-          review: slots.map((name) => [name, digestFile(join(review, name))]),
+          outbox: digestFile(join(game.busDir, LOG_FILE)),
+          review: receiptDigests(legacyReviewResultsDir(game)),
+          // Keep the old digest for prepared resets while no new receipts exist.
+          ...(receipts.length === 0 ? {} : { reviewReceipts: receipts }),
         };
       }),
   );

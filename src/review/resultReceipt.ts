@@ -1,7 +1,9 @@
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { REASON_TOKENS, type ReasonToken, type ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
+import { stateRoot } from "../core/configuration/stateRoot.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { Store, type StoreContext } from "../store/db.ts";
@@ -11,13 +13,14 @@ import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 const STATUSES: ReadonlySet<string> = new Set(["delivered", "deferred", "skipped"]);
 const SHA256 = /^[a-f0-9]{64}$/;
 
-/** One receipt per slot and a lock shared by both receipt formats. */
-export function reviewResultsDir(game: GameLayout): string {
+/** Legacy receipts and the lock shared with older review deliver processes. */
+export function legacyReviewResultsDir(game: GameLayout): string {
   return join(game.busDir, "unblock", "review-deliver");
 }
 
-function recordPath(game: GameLayout, slot: number): string {
-  return join(reviewResultsDir(game), `${slot}.json`);
+/** Coordination Kit's per-app receipt directory under the selected workspace state root. */
+export function reviewResultsDir(layout: Layout, game: GameLayout): string {
+  return join(stateRoot(layout), "review-deliver", game.id);
 }
 
 export function reviewBriefKey(game: string, slot: number): string {
@@ -76,8 +79,13 @@ export function readReviewResult(
   game: GameLayout,
   slot: number,
 ): ReviewResult | undefined {
-  const path = recordPath(game, slot);
-  const value = readJsonIfExists(path);
+  const name = `${slot}.json`;
+  let path = join(reviewResultsDir(layout, game), name);
+  let value = readJsonIfExists(path);
+  if (value === undefined) {
+    path = join(legacyReviewResultsDir(game), name);
+    value = readJsonIfExists(path);
+  }
   if (value === undefined) {
     return undefined;
   }
@@ -104,7 +112,7 @@ export function readReviewResult(
   return result;
 }
 
-/** Called only after the review has finished its wake processing under the slot lock. */
+/** Called only after the review has finished its wake processing under the shared delivery lock. */
 export function writeReviewResult(
   context: Pick<StoreContext, "env">,
   layout: Layout,
@@ -112,7 +120,9 @@ export function writeReviewResult(
   slot: number,
   result: ReviewResult,
 ): void {
-  const path = recordPath(game, slot);
+  const directory = reviewResultsDir(layout, game);
+  mkdirSync(directory, { recursive: true });
+  const path = join(directory, `${slot}.json`);
   const identity = { game: game.id, kind: "review-deliver", slot };
   if (
     context.env.COORDINATION_KIT_REVIEW_RESULT_REFERENCES !== "0" &&

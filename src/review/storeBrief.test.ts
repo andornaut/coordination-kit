@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -11,6 +19,7 @@ import { main } from "../cli.ts";
 import { EXIT_OK } from "../core/cli/io.ts";
 import { gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { stateRoot } from "../core/configuration/stateRoot.ts";
+import { holdLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import { clockAt, TEST_CLOCK, TEST_CONTEXT, TEST_HOST, TEST_NOW } from "../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
@@ -48,6 +57,7 @@ import { ART, COORDINATOR, fakeCodex, GAME, storeFixture, TECH } from "../store/
 import { blockWork, finishWork, readyWork, startWork } from "../store/work-records/work.ts";
 import { deliverReview } from "./deliver.ts";
 import { coordinationEmit } from "./emit.ts";
+import { legacyReviewResultsDir, reviewResultsDir } from "./resultReceipt.ts";
 import {
   BRIEF_MAX_BYTES,
   BRIEF_MAX_LINES,
@@ -75,9 +85,8 @@ function wakeSeq(path: string): number | "absent" {
     : "absent";
 }
 
-/** The per-slot result `review deliver` records under the game's bus. */
-function deliverRecord(game: { readonly busDir: string }, slot: number): string {
-  return join(game.busDir, "unblock", "review-deliver", `${slot}.json`);
+function deliverRecord(layout: Layout, game: ReturnType<typeof gameLayout>, slot: number): string {
+  return join(reviewResultsDir(layout, game), `${slot}.json`);
 }
 
 function uuid(n: number): string {
@@ -289,22 +298,58 @@ describe("stored review brief", () => {
     expect(brief(layout, SLOT)).toContain("Open messages: 2 (sent 2, delivered 0, retained 0)");
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
-    expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(deliverRecord(layout, game, SLOT), "utf8"))).toMatchObject({
       briefHash: expect.stringMatching(/^[a-f0-9]{64}$/),
       schema: 2,
     });
     expect(await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, SLOT)).toEqual(result);
     expect(wake()).toBe(2);
     // Without the per-slot receipt the journal still answers.
-    rmSync(deliverRecord(game, SLOT));
+    rmSync(deliverRecord(layout, game, SLOT));
     expect(await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT)).toEqual(result);
-    expect(existsSync(deliverRecord(game, SLOT))).toBe(true);
+    expect(existsSync(deliverRecord(layout, game, SLOT))).toBe(true);
     expect(briefs(layout)).toEqual([]);
     expect(wake()).toBe(2);
     const nextResult = await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, NEXT);
-    expect(JSON.parse(readFileSync(deliverRecord(game, NEXT), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(deliverRecord(layout, game, NEXT), "utf8"))).toMatchObject({
       ...nextResult,
       schema: 1,
+    });
+  });
+
+  it.each([1, 2])("reuses a legacy schema %i receipt without rewriting it", async (schema) => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const context = schema === 1 ? FULL_RECEIPT_CONTEXT : TEST_CONTEXT;
+    const first = await deliverReview(context, layout, game, SLOT);
+    const current = deliverRecord(layout, game, SLOT);
+    const legacy = join(legacyReviewResultsDir(game), `${SLOT}.json`);
+    expect(existsSync(legacy)).toBe(false);
+    const saved = readFileSync(current);
+    expect(JSON.parse(saved.toString())).toMatchObject({ schema });
+    renameSync(current, legacy);
+    expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toEqual(first);
+    expect(readFileSync(legacy)).toEqual(saved);
+    expect(existsSync(current)).toBe(false);
+  });
+
+  it("defers without writing while an older process holds the bus lock", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const legacy = legacyReviewResultsDir(game);
+    mkdirSync(legacy, { recursive: true });
+    const lock = holdLock(join(legacy, "deliver.lock"));
+    try {
+      expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toMatchObject({
+        reason: "recipient-busy",
+        status: "deferred",
+      });
+      expect(existsSync(deliverRecord(layout, game, SLOT))).toBe(false);
+    } finally {
+      lock.release();
+    }
+    expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toMatchObject({
+      status: "delivered",
     });
   });
 
@@ -312,7 +357,7 @@ describe("stored review brief", () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
     const result = await deliverReview(TEST_CONTEXT, layout, game, SLOT);
-    const path = deliverRecord(game, SLOT);
+    const path = deliverRecord(layout, game, SLOT);
     const reference = JSON.parse(readFileSync(path, "utf8"));
     const selected = Store.readLayout(TEST_CONTEXT, layout)!;
     try {
@@ -374,7 +419,7 @@ describe("stored review brief", () => {
         codex.adds().length,
         wakeSeq(wakeFilePath(layout, TECH_ROLE)),
       ];
-      expect(existsSync(deliverRecord(game, SLOT))).toBe(false);
+      expect(existsSync(deliverRecord(layout, game, SLOT))).toBe(false);
       const recorded = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: SLOT });
       expect(recorded.wakePlan?.map(({ role }) => role)).toEqual([ART_ROLE, TECH_ROLE]);
       expect(wakes()).toEqual(["absent", 2, 1]);
@@ -401,7 +446,7 @@ describe("stored review brief", () => {
       expect(await deliverReview(options, layout, game, SLOT)).toEqual(recorded.result);
       expect(wakes()).toEqual(["absent", 2, 2]);
       expect(briefs(layout)).toEqual([]);
-      expect(JSON.parse(readFileSync(deliverRecord(game, SLOT), "utf8"))).toMatchObject({
+      expect(JSON.parse(readFileSync(deliverRecord(layout, game, SLOT), "utf8"))).toMatchObject({
         briefHash: expect.stringMatching(/^[a-f0-9]{64}$/),
         schema: 2,
       });
@@ -962,7 +1007,7 @@ describe("stored review brief", () => {
     const other = gameLayout(layout, "chibis-way-home");
     const result = await deliverReview(TEST_CONTEXT, layout, other, SLOT);
     expect(result).toMatchObject({ reason: "nothing-due", status: "skipped" });
-    expect(JSON.parse(readFileSync(deliverRecord(other, SLOT), "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(deliverRecord(layout, other, SLOT), "utf8"))).toMatchObject({
       ...result,
       schema: 1,
     });
