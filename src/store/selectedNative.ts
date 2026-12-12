@@ -89,3 +89,42 @@ export function nativeContext(pin: RoleAdmissionV1, provider: RoleNativeProvider
   return { caller, check, connect, env, recipient, verify };
 }
 export type SelectedNative = ReturnType<typeof nativeContext>;
+
+export type NativeGeneration = Pick<StoreGeneration, "identity" | "native">;
+
+/** Match the public address while keeping the journal role in stored form. */
+export function hasSelectedRecipient(generation: NativeGeneration, role: string): boolean {
+  const native = generation.native;
+  return (
+    native?.connect !== undefined &&
+    native.recipient?.harness === "codex" &&
+    generation.identity.storedRole(native.recipient.role) === role
+  );
+}
+
+export async function connectSelectedRecipient(
+  generation: NativeGeneration,
+  role: string,
+  conversation: string,
+  beforeAdd?: () => boolean,
+): Promise<RpcClient> {
+  const native = generation.native;
+  ensure(
+    hasSelectedRecipient(generation, role) &&
+      native?.connect &&
+      native.recipient?.conversation === conversation,
+    "native-recipient",
+  );
+  native.check();
+  const client = await native.connect();
+  return {
+    call(method, params, deadline) {
+      native.check();
+      if (method === "thread/queue/add") {
+        ensure(beforeAdd?.() === true, "native-clearance");
+      }
+      return client.call(method, params, deadline);
+    },
+    close: () => client.close(),
+  };
+}

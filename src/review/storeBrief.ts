@@ -5,10 +5,18 @@ import { readRoleRoute, RouteError, routeRecipient } from "../adapters/shared/ro
 import type { ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { resolveRole } from "../registry/resolve.ts";
-import { readRegistry } from "../registry/store.ts";
-import { Store, type StoreContext } from "../store/db.ts";
+import type { Store, StoreContext } from "../store/db.ts";
 import { policyHoldEntries, type PolicyHoldView } from "../store/decisions/policyHolds.ts";
 import { holdGuard } from "../store/decisions/questions.ts";
+import {
+  checkDeliveryAccess,
+  closeDeliveryStore,
+  configuredDeliveryRole,
+  type DeliveryAccess,
+  deliveryRegistry,
+  readDeliveryStore,
+  writeDeliveryStore,
+} from "../store/deliveryAuthority.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { messageRow, messageRows } from "../store/messages/messages.ts";
 import { clean, derivedId, storeNotice } from "../store/messages/notices.ts";
@@ -23,6 +31,7 @@ import {
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import type { ProjectionRow } from "../store/projectionIndex.ts";
 import { secretShape } from "../store/secrets.ts";
+import { hasSelectedRecipient } from "../store/selectedNative.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 import {
   type Json,
@@ -46,7 +55,7 @@ import {
 export const BRIEF_MAX_LINES = 60;
 export const BRIEF_MAX_BYTES = 4096;
 
-interface StoreReviewContext extends StoreContext {
+interface StoreReviewContext extends StoreContext, DeliveryAccess {
   readonly layout: Layout;
   readonly ports?: WakePorts;
   /** Test hook: replaces the Codex control connection and the legacy collectors. */
@@ -59,11 +68,17 @@ interface RouteTarget {
 }
 
 /** The route recipient and members for this game's slot, or the typed result that ends it. */
-function routeFor(layout: Layout, game: GameLayout): RouteTarget | ReviewResult {
+function routeFor(context: StoreReviewContext, game: GameLayout): RouteTarget | ReviewResult {
+  const { admission, layout } = context;
+  const selected = admission === undefined ? undefined : deliveryRegistry(context, layout);
+  const mapRole =
+    selected === undefined || admission === undefined
+      ? undefined
+      : configuredDeliveryRole(admission, selected);
   let recipient: string;
   let targets: readonly string[];
   try {
-    const route = readRoleRoute(layout);
+    const route = readRoleRoute(layout, mapRole);
     if (route === null || route.host !== game.id) {
       return {
         detail: route === null ? "no review route" : "this game does not host the review route",
@@ -74,7 +89,7 @@ function routeFor(layout: Layout, game: GameLayout): RouteTarget | ReviewResult 
     if (route.state === "held") {
       return { detail: "review route held", reason: "held", status: "skipped" };
     }
-    recipient = routeRecipient(layout, route);
+    recipient = routeRecipient(layout, route, mapRole);
     targets = route.targets;
   } catch (error) {
     if (error instanceof RouteError) {
@@ -88,7 +103,7 @@ function routeFor(layout: Layout, game: GameLayout): RouteTarget | ReviewResult 
     throw error;
   }
   try {
-    const registry = readRegistry(layout);
+    const registry = selected ?? deliveryRegistry(context, layout);
     for (const target of targets) {
       resolveRole(registry, target);
     }
@@ -960,13 +975,18 @@ async function wakeBrief(
     env: context.env,
     layout: context.layout,
     store,
+    ...(context.admission === undefined ? {} : { generation: context.admission }),
   };
   for (const { outstanding, respectQuestions, role } of wakePlan) {
+    if (context.admission !== undefined && !hasSelectedRecipient(context.admission, role)) {
+      continue;
+    }
     const attempt = {
       key: `wake.rearmed:review:${messageId}:${role}`,
       outstanding,
       ...(throughSeq === undefined ? {} : { throughSeq }),
     };
+    checkDeliveryAccess(context, context.layout, true);
     if (rearmWake(store, DELIVERY_KIT_ACTOR, role, `review ${game} ${slot}`, attempt)) {
       // eslint-disable-next-line no-await-in-loop
       await wakeRecipient(
@@ -989,12 +1009,13 @@ export async function storeReview(
   game: GameLayout,
   slot: number,
 ): Promise<ReviewResult> {
-  const route = routeFor(context.layout, game);
+  checkDeliveryAccess(context, context.layout, true);
+  const route = routeFor(context, game);
   if (!("recipient" in route)) {
     return route;
   }
   const { recipient, registeredRoles } = route;
-  const beforeSurvey = Store.forLayout(context, context.layout);
+  const beforeSurvey = writeDeliveryStore(context, context.layout);
   let previousWorkers: NativeSurvey["workers"] | undefined;
   try {
     const earlier = recordedBrief(beforeSurvey, game.id, slot);
@@ -1004,7 +1025,7 @@ export async function storeReview(
     }
     previousWorkers = previousBrief(beforeSurvey, game.id, slot)?.native?.workers ?? undefined;
   } finally {
-    beforeSurvey.close();
+    closeDeliveryStore(context, beforeSurvey);
   }
   // Native checks run outside the transaction. Select the current store after they finish.
   const native = await surveyNative(
@@ -1012,13 +1033,14 @@ export async function storeReview(
       clock: context.clock,
       env: context.env,
       layout: context.layout,
+      ...(context.admission === undefined ? {} : { admission: context.admission }),
       ...(context.collect === undefined ? {} : { collect: context.collect }),
       ...(context.ports?.connect === undefined ? {} : { connect: context.ports.connect }),
     },
     slot,
     previousWorkers,
   );
-  const store = Store.forLayout(context, context.layout);
+  const store = writeDeliveryStore(context, context.layout);
   try {
     const record = store.transaction((): BriefRecord => {
       const recorded = recordedBrief(store, game.id, slot);
@@ -1084,17 +1106,17 @@ export async function storeReview(
     await wakeBrief(context, store, record, recipient);
     return record.result;
   } finally {
-    store.close();
+    closeDeliveryStore(context, store);
   }
 }
 
 /** The recorded brief for a slot, or the latest one (of a game, or of any game). */
 export function showBrief(
-  context: Pick<StoreContext, "env">,
+  context: DeliveryAccess,
   layout: Layout,
   selection: { readonly game?: string; readonly slot?: number },
 ): BriefRecord & { readonly body: string; readonly at: string } {
-  const store = Store.readLayout(context, layout);
+  const store = readDeliveryStore(context, layout);
   if (store === null) {
     throw new StoreError("brief-missing");
   }
@@ -1127,6 +1149,6 @@ export function showBrief(
       body,
     };
   } finally {
-    store.close();
+    closeDeliveryStore(context, store);
   }
 }

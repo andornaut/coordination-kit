@@ -8,6 +8,7 @@ import { type CliIdentity, cliMember, type ReviewResult } from "../core/cli/outc
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import type { StoreContext } from "../store/db.ts";
+import { checkDeliveryAccess, type DeliveryAccess } from "../store/deliveryAuthority.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
 import {
   legacyReviewResultsDir,
@@ -19,7 +20,7 @@ import { storeReview } from "./storeBrief.ts";
 import type { NativeCollect } from "./storeNative.ts";
 
 /** The store clock, and the environment and wake ports for the brief's wakes. */
-export interface ReviewOptions extends StoreContext {
+export interface ReviewOptions extends StoreContext, DeliveryAccess {
   readonly wakePorts?: WakePorts;
   /** Test hook: replaces the native connection and collectors. */
   readonly collect?: NativeCollect;
@@ -43,9 +44,12 @@ export async function deliverReview(
   slot: number,
   signal?: AbortSignal,
 ): Promise<ReviewResult | undefined> {
+  checkDeliveryAccess(options, layout, true);
   // Shared workspaces keep the lock older CLI callers use. Standalone has no bus.
   const directory =
-    layout.mode === "standalone" ? reviewResultsDir(layout, game) : legacyReviewResultsDir(game);
+    layout.mode === "standalone"
+      ? reviewResultsDir(layout, game, options)
+      : legacyReviewResultsDir(game);
   mkdirSync(directory, { recursive: true });
   let lock: LockHandle;
   try {
@@ -69,6 +73,7 @@ export async function deliverReview(
         clock: options.clock,
         env: options.env,
         layout,
+        ...(options.admission === undefined ? {} : { admission: options.admission }),
         ...(options.wakePorts === undefined ? {} : { ports: options.wakePorts }),
         ...(options.collect === undefined ? {} : { collect: options.collect }),
       },

@@ -17,10 +17,19 @@ import {
 import { join } from "node:path";
 
 import type { ReasonToken, SeamStatus } from "../core/cli/outcome.ts";
+import { loadReportsConfig } from "../core/configuration/delivery.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
-import { Store, type StoreContext } from "./db.ts";
+import type { Store, StoreContext } from "./db.ts";
+import {
+  checkDeliveryAccess,
+  closeDeliveryStore,
+  type DeliveryAccess,
+  deliveryRegistry,
+  deliveryRole,
+  writeDeliveryStore,
+} from "./deliveryAuthority.ts";
 import { REF } from "./eventCodec.ts";
 import { matchesLegacyCompletion } from "./legacyArchive.ts";
 import {
@@ -34,6 +43,7 @@ import {
   storeNotice,
 } from "./messages/notices.ts";
 import { type WakePorts, wakeRecipient } from "./messages/wake.ts";
+import { hasSelectedRecipient } from "./selectedNative.ts";
 import { DELIVERY_KIT_ACTOR } from "./sessions/identity.ts";
 import type { Json, JsonObject, MessageLink } from "./types.ts";
 
@@ -329,7 +339,7 @@ export interface IngestResult {
   readonly completed: number;
 }
 
-export interface IngestContext extends StoreContext {
+export interface IngestContext extends StoreContext, DeliveryAccess {
   readonly layout: Layout;
   readonly ports?: WakePorts;
   /** Test hook: a step between opening the live file and listing rotations. */
@@ -569,6 +579,7 @@ export async function ingestEvents(
   context: IngestContext,
   game: GameLayout,
 ): Promise<IngestResult> {
+  checkDeliveryAccess(context, context.layout, true);
   const { busDir } = game;
   const hasLog =
     existsSync(busDir) &&
@@ -592,9 +603,15 @@ export async function ingestEvents(
     } catch {
       return result("deferred", "outbox-unreadable", "bus/events.cursor is unreadable");
     }
+    const { admission } = context;
+    const selected =
+      admission === undefined ? undefined : deliveryRegistry(context, context.layout);
     let to: string;
     try {
-      to = reportsRecipient(context.layout, game);
+      to =
+        admission === undefined || selected === undefined
+          ? reportsRecipient(context.layout, game)
+          : deliveryRole(admission, selected, loadReportsConfig(game.configFile).reports.recipient);
     } catch {
       return result("deferred", "recipient-unavailable", "reports.recipient does not resolve");
     }
@@ -606,7 +623,7 @@ export async function ingestEvents(
     const start = resolveStart(files, cursor);
     const consumed = consume(game.id, files, start);
     const ingested = consumed.valid.length + consumed.malformed.length;
-    const store = Store.forLayout(context, context.layout);
+    const store = writeDeliveryStore(context, context.layout);
     let delivered = 0;
     let completed = 0;
     let notified = false;
@@ -641,20 +658,23 @@ export async function ingestEvents(
           }
         }
       });
-      if (notified) {
+      if (notified && (admission === undefined || hasSelectedRecipient(admission, to))) {
+        checkDeliveryAccess(context, context.layout, true);
         await wakeRecipient(
           {
             env: context.env,
             layout: context.layout,
             store,
+            ...(admission === undefined ? {} : { generation: admission }),
             ...(context.ports === undefined ? {} : { ports: context.ports }),
           },
           to,
         );
       }
     } finally {
-      store.close();
+      closeDeliveryStore(context, store);
     }
+    checkDeliveryAccess(context, context.layout, true);
     appendQuarantine(busDir, consumed.malformed);
     const next: Cursor = {
       at: context.clock().toISOString(),

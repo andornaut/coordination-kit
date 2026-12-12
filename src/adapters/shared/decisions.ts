@@ -110,16 +110,22 @@ function inspectDecisionRecord(marker: unknown, recipient: string): DecisionMark
 }
 
 /** The bus `unblock` directory holding a role's local decision markers, or null. */
-export function decisionDirectory(layout: Layout, role: string): string | null {
+export function decisionDirectory(
+  layout: Layout,
+  role: string,
+  mapRole?: (name: string) => string,
+): string | null {
   try {
-    const apps = Object.entries(layout.config.apps).filter(([, app]) => app.roles.includes(role));
+    const includesRole = (roles: readonly string[]): boolean =>
+      roles.some((name) => (mapRole?.(name) ?? name) === role);
+    const apps = Object.entries(layout.config.apps).filter(([, app]) => includesRole(app.roles));
     if (apps.length === 1) {
       return join(appLayout(layout, apps[0]![0]).busDir, "unblock");
     }
-    if (apps.length !== 0 || !layout.config.sharedRoles.includes(role)) {
+    if (apps.length !== 0 || !includesRole(layout.config.sharedRoles)) {
       return null;
     }
-    const route = readRoleRoute(layout);
+    const route = readRoleRoute(layout, mapRole);
     return route?.state === "active" ? join(appLayout(layout, route.host).busDir, "unblock") : null;
   } catch {
     return null;

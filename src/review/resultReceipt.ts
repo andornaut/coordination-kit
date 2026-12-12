@@ -3,10 +3,15 @@ import { join } from "node:path";
 
 import { REASON_TOKENS, type ReasonToken, type ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
-import { stateRoot } from "../core/configuration/stateRoot.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
-import { Store, type StoreContext } from "../store/db.ts";
+import {
+  checkDeliveryAccess,
+  closeDeliveryStore,
+  type DeliveryAccess,
+  deliveryStateRoot,
+  readDeliveryStore,
+} from "../store/deliveryAuthority.ts";
 import { derivedId } from "../store/messages/notices.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 
@@ -19,8 +24,12 @@ export function legacyReviewResultsDir(game: GameLayout): string {
 }
 
 /** Coordination Kit's per-app receipt directory under the selected workspace state root. */
-export function reviewResultsDir(layout: Layout, game: GameLayout): string {
-  return join(stateRoot(layout), "review-deliver", game.id);
+export function reviewResultsDir(
+  layout: Layout,
+  game: GameLayout,
+  context: DeliveryAccess = { env: {} },
+): string {
+  return join(deliveryStateRoot(context, layout), "review-deliver", game.id);
 }
 
 export function reviewBriefKey(game: string, slot: number): string {
@@ -45,12 +54,12 @@ function resultOf(value: unknown): ReviewResult | undefined {
 }
 
 function verifiedBrief(
-  context: Pick<StoreContext, "env">,
+  context: DeliveryAccess,
   layout: Layout,
   game: string,
   slot: number,
 ): { readonly hash: string; readonly result: ReviewResult } | undefined {
-  const store = Store.readLayout(context, layout);
+  const store = readDeliveryStore(context, layout);
   try {
     const event = store?.eventByKey(reviewBriefKey(game, slot));
     if (
@@ -69,23 +78,24 @@ function verifiedBrief(
       ? { hash: event.hash, result }
       : undefined;
   } finally {
-    store?.close();
+    closeDeliveryStore(context, store);
   }
 }
 
 export function readReviewResult(
-  context: Pick<StoreContext, "env">,
+  context: DeliveryAccess,
   layout: Layout,
   game: GameLayout,
   slot: number,
 ): ReviewResult | undefined {
+  checkDeliveryAccess(context, layout);
   const name = `${slot}.json`;
   const current = readReceipt(
     context,
     layout,
     game,
     slot,
-    join(reviewResultsDir(layout, game), name),
+    join(reviewResultsDir(layout, game, context), name),
   );
   if (layout.mode === "standalone") {
     return current;
@@ -104,7 +114,7 @@ export function readReviewResult(
 }
 
 function readReceipt(
-  context: Pick<StoreContext, "env">,
+  context: DeliveryAccess,
   layout: Layout,
   game: GameLayout,
   slot: number,
@@ -139,13 +149,14 @@ function readReceipt(
 
 /** Called only after the review has finished its wake processing under the shared delivery lock. */
 export function writeReviewResult(
-  context: Pick<StoreContext, "env">,
+  context: DeliveryAccess,
   layout: Layout,
   game: GameLayout,
   slot: number,
   result: ReviewResult,
 ): void {
-  const directory = reviewResultsDir(layout, game);
+  checkDeliveryAccess(context, layout, true);
+  const directory = reviewResultsDir(layout, game, context);
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `${slot}.json`);
   const identity = { game: game.id, kind: "review-deliver", slot };

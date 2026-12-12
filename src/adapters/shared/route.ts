@@ -12,6 +12,8 @@ import {
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJson } from "../../core/files/durable.ts";
 
+type MapRole = (name: string) => string;
+
 interface RouteScope {
   readonly state: "active" | "held";
   /** The app or standalone project whose slot is reviewed. */
@@ -43,6 +45,7 @@ export function validateRoleRoute(
   value: unknown,
   mode: Layout["mode"] = "legacy",
   projectId?: string,
+  mapRole?: MapRole,
 ): RoleRoute {
   if (isRecord(value) && (value.schema === 1 || Object.hasOwn(value, "monitor"))) {
     throw new RouteError(ROUTE_SCHEMA_1);
@@ -67,8 +70,10 @@ export function validateRoleRoute(
   ) {
     throw new RouteError("invalid review route schema");
   }
-  const roles = new Set(roleKeys(config));
-  const targets = value.targets as unknown[];
+  const roles = new Set(roleKeys(config).map((role) => mapRole?.(role) ?? role));
+  const targets = (value.targets as unknown[]).map((target) =>
+    typeof target === "string" ? (mapRole?.(target) ?? target) : target,
+  );
   if (targets.some((target) => typeof target !== "string" || !roles.has(target))) {
     throw new RouteError("every route target must be a configured workspace role");
   }
@@ -84,7 +89,7 @@ export function validateRoleRoute(
 }
 
 /** Read the workspace review route and validate it against the loaded configuration. */
-export function readRoleRoute(layout: Layout): RoleRoute | null {
+export function readRoleRoute(layout: Layout, mapRole?: MapRole): RoleRoute | null {
   if (!existsSync(layout.routeFile)) {
     return null;
   }
@@ -94,18 +99,22 @@ export function readRoleRoute(layout: Layout): RoleRoute | null {
   } catch {
     throw new RouteError("review route is unreadable");
   }
-  return validateRoleRoute(layout.config, value, layout.mode, layout.project?.project.id);
+  return validateRoleRoute(layout.config, value, layout.mode, layout.project?.project.id, mapRole);
 }
 
 /** A configured app's scheduled-review recipient. */
-export function configuredReviewRecipient(layout: Layout, appId: string): string {
+export function configuredReviewRecipient(
+  layout: Layout,
+  appId: string,
+  mapRole?: MapRole,
+): string {
   let recipient: string;
   try {
     recipient = loadReportsConfig(appLayout(layout, appId).configFile).reports.recipient;
   } catch {
     throw new RouteError(`the route host ${appId} has no readable reports.recipient`);
   }
-  return eligibleRecipient(layout, appId, recipient, layout.mode === "app");
+  return eligibleRecipient(layout, appId, recipient, layout.mode === "app", mapRole);
 }
 
 function eligibleRecipient(
@@ -113,23 +122,31 @@ function eligibleRecipient(
   appId: string,
   recipient: string,
   appScoped: boolean,
+  mapRole?: MapRole,
 ): string {
   const roles = appScoped
     ? [...appRoleKeys(layout.config, appId), ...layout.config.sharedRoles]
     : roleKeys(layout.config);
-  if (!roles.includes(recipient)) {
+  const stored = mapRole?.(recipient) ?? recipient;
+  if (!roles.some((role) => (mapRole?.(role) ?? role) === stored)) {
     const scope = appScoped ? `app ${appId} or sharedRoles` : "the workspace configuration";
     throw new RouteError(`the route recipient ${recipient} is not a role in ${scope}`);
   }
-  return recipient;
+  return stored;
 }
 
 /** The host's eligible recipient, which an active route excludes from its additional targets. */
-export function routeRecipient(layout: Layout, route: RoleRoute): string {
+export function routeRecipient(layout: Layout, route: RoleRoute, mapRole?: MapRole): string {
   const recipient =
     route.schema === 3
-      ? eligibleRecipient(layout, route.host, route.recipient, layout.mode !== "standalone")
-      : configuredReviewRecipient(layout, route.host);
+      ? eligibleRecipient(
+          layout,
+          route.host,
+          route.recipient,
+          layout.mode !== "standalone",
+          mapRole,
+        )
+      : configuredReviewRecipient(layout, route.host, mapRole);
   if (route.state === "active" && route.targets.includes(recipient)) {
     throw new RouteError(`active route targets must not include the recipient ${recipient}`);
   }

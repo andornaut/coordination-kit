@@ -29,11 +29,11 @@ interface ChannelStatus {
   readonly argv: readonly string[];
 }
 
-function channelStatusPath(layout: Layout, role: string): string {
+function channelStatusPath(layout: Layout, role: string, root?: string): string {
   if (!ROLE.test(role)) {
     throw new Error("channel status needs a role name");
   }
-  return join(stateRoot(layout), "channel", "roles", `${role}.json`);
+  return join(root ?? stateRoot(layout), "channel", "roles", `${role}.json`);
 }
 
 /** Write the status atomically; a failure never stops the channel. */
@@ -54,10 +54,10 @@ type ChannelStatusRead =
   | { readonly state: "unreadable" }
   | { readonly state: "read"; readonly status: ChannelStatus };
 
-function readChannelStatusFile(layout: Layout, role: string): ChannelStatusRead {
+function readChannelStatusFile(layout: Layout, role: string, root?: string): ChannelStatusRead {
   let value: unknown;
   try {
-    value = readJsonIfExists(channelStatusPath(layout, role));
+    value = readJsonIfExists(channelStatusPath(layout, role, root));
   } catch {
     return { state: "unreadable" };
   }
@@ -103,8 +103,9 @@ export function channelResolution(
   layout: Layout,
   role: string,
   binding: string | null,
+  root?: string,
 ): ChannelResolution {
-  const read = readChannelStatusFile(layout, role);
+  const read = readChannelStatusFile(layout, role, root);
   if (read.state !== "read") {
     return read;
   }

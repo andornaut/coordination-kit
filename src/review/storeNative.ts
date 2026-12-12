@@ -23,7 +23,13 @@ import { isRecord } from "../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, RoleRecord } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
+import {
+  configuredDeliveryRole,
+  type DeliveryAccess,
+  deliveryRegistry,
+  deliveryStateRoot,
+} from "../store/deliveryAuthority.ts";
+import { connectSelectedRecipient, hasSelectedRecipient } from "../store/selectedNative.ts";
 
 type Json = Record<string, unknown>;
 
@@ -164,25 +170,33 @@ interface NativeRoleQueue extends ParentQueueInventory {
 /** The collectors' entry point; the default connects and runs `collectAll`. */
 export type NativeCollect = (request: CollectRequest) => Promise<Collected>;
 
-interface NativeContext {
+interface NativeContext extends DeliveryAccess {
   readonly clock: Clock;
   readonly layout: Layout;
-  readonly env: NodeJS.ProcessEnv;
   /** The Codex control connection, as for wakes; defaults to the resolved control socket. */
   readonly connect?: () => Promise<RpcClient>;
   /** Test hook: replaces the connection and collectors. */
   readonly collect?: NativeCollect;
 }
 
-function defaultCollect(context: NativeContext): NativeCollect {
+function defaultCollect(context: NativeContext, selectedRole?: string): NativeCollect {
   return async (request) => {
+    const { admission } = context;
     const deadline = performance.now() + CONNECT_MS;
     let client: RpcClient;
     try {
-      client = await (
-        context.connect ??
-        (() => connectControl(deadline, resolveCodexControlSocket({ env: context.env }).path))
-      )();
+      if (admission !== undefined) {
+        const [recipient] = request.recipients;
+        if (selectedRole === undefined || recipient === undefined) {
+          return unavailableCollected("control_unavailable", request);
+        }
+        client = await connectSelectedRecipient(admission, selectedRole, recipient);
+      } else {
+        client = await (
+          context.connect ??
+          (() => connectControl(deadline, resolveCodexControlSocket({ env: context.env }).path))
+        )();
+      }
     } catch {
       return unavailableCollected("control_unavailable", request);
     }
@@ -496,8 +510,14 @@ function unavailableRecipient(
 }
 
 /** One role's channel status file; a file or directory it cannot read is `unreadable`. */
-function channelStatus(layout: Layout, role: string, binding: string | null): NativeChannel {
-  const resolution = channelResolution(layout, role, binding);
+function channelStatus(
+  context: NativeContext,
+  role: string,
+  binding: string | null,
+): NativeChannel {
+  const root =
+    context.admission === undefined ? undefined : deliveryStateRoot(context, context.layout);
+  const resolution = channelResolution(context.layout, role, binding, root);
   const status = "status" in resolution ? resolution.status : null;
   return {
     binding,
@@ -516,8 +536,9 @@ export async function surveyNative(
   slot: number,
   previousWorkers: readonly NativeWorker[] = [],
 ): Promise<NativeSurvey> {
-  const { layout } = context;
-  const registry = readRegistry(layout);
+  const { admission, layout } = context;
+  const registry = deliveryRegistry(context, layout);
+  const mapRole = admission === undefined ? undefined : configuredDeliveryRole(admission, registry);
   const roles = Object.keys(registry.roles)
     .sort()
     .map((role) => ({
@@ -533,9 +554,14 @@ export async function surveyNative(
     }
   }
   const targets = roles.map(({ conversation, harness, record, role }) => {
-    const reason = unavailableRecipient(bindingCounts, record, harness, conversation);
+    const unavailable = unavailableRecipient(bindingCounts, record, harness, conversation);
+    const reason =
+      unavailable ??
+      (admission !== undefined && !hasSelectedRecipient(admission, role)
+        ? "native_custody_unavailable"
+        : null);
     const recipient = reason === null ? conversation : null;
-    const directory = recipient === null ? null : decisionDirectory(layout, role);
+    const directory = recipient === null ? null : decisionDirectory(layout, role, mapRole);
     const marker =
       directory === null || recipient === null ? null : inspectDecisionMarker(directory, recipient);
     return { conversation, harness, marker, reason, recipient, role };
@@ -577,7 +603,9 @@ export async function surveyNative(
   const collected =
     recipients.length === 0
       ? unavailableCollected("recipient_unavailable", request)
-      : await (context.collect ?? defaultCollect(context))(request);
+      : await (
+          context.collect ?? defaultCollect(context, targets.find(({ recipient }) => recipient !== null)?.role)
+        )(request);
   const collectorReason = collected.collection_budget.reason_code;
   const queueUnavailable =
     collectorReason === "control_unavailable" || collectorReason === "collector_unavailable"
@@ -586,7 +614,7 @@ export async function surveyNative(
   return {
     channels: roles
       .filter(({ harness, record }) => harness === "claude" && active(record))
-      .map(({ conversation, role }) => channelStatus(layout, role, conversation)),
+      .map(({ conversation, role }) => channelStatus(context, role, conversation)),
     claudeRoles: roles.filter(({ harness }) => harness === "claude").map(({ role }) => role),
     questions: targets.map(({ marker, reason, recipient, role }) =>
       questionStatus(

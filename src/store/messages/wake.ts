@@ -32,9 +32,10 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
-import type { StoreGeneration } from "../context.ts";
+import { type DeliveryAdmission, deliveryStateRoot } from "../deliveryAuthority.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
+import { connectSelectedRecipient } from "../selectedNative.ts";
 import {
   blockerPayload,
   safeWakeBlocker,
@@ -78,7 +79,7 @@ export interface WakePorts {
 }
 
 export interface WakeContext {
-  readonly generation?: StoreGeneration;
+  readonly generation?: DeliveryAdmission;
   readonly layout: Layout;
   readonly env: NodeJS.ProcessEnv;
   readonly store: Store;
@@ -413,31 +414,10 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
   };
   const transport = codexQueueTransport({
     canConnect: locallyClear,
-    connect: async () => {
-      if (!generation) {
-        return wakeConnection(context);
-      }
-      const native = generation.native;
-      ensure(
-        native?.connect &&
-          native.recipient?.conversation === recipient &&
-          native.recipient.role === address &&
-          native.recipient.harness === "codex",
-        "native-recipient",
-      );
-      native.check();
-      const client = await native.connect();
-      return {
-        call(method, params, deadline) {
-          native.check();
-          if (method === "thread/queue/add") {
-            ensure(locallyClear(), "native-clearance");
-          }
-          return client.call(method, params, deadline);
-        },
-        close: () => client.close(),
-      };
-    },
+    connect: () =>
+      generation === undefined
+        ? wakeConnection(context)
+        : connectSelectedRecipient(generation, role, recipient, locallyClear),
     guards: {
       beforeAdd: async (client): Promise<QueueClearance> => {
         if (!locallyClear()) {
@@ -474,7 +454,12 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
     ensure(text === wakeText(address), "wake-claim-unavailable");
   }
   const receipt = await transport.send(
-    join(storeRoot(layout), "wake", "codex", `${wake.id}.json`),
+    join(
+      generation === undefined ? storeRoot(layout) : deliveryStateRoot({ admission: generation, env: context.env }, layout),
+      "wake",
+      "codex",
+      `${wake.id}.json`,
+    ),
     {
       recipient,
       requestId: wake.id,

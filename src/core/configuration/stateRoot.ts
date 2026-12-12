@@ -110,7 +110,7 @@ function registeredWorktrees(layout: Layout): string[] {
 }
 
 /** The configured external state root, or the selected runtime directory when unset. */
-export function stateRoot(layout: Layout): string {
+export function stateRoot(layout: Layout, worktrees?: readonly string[]): string {
   const configured = configuredStateRoot(layout);
   if (configured === null) {
     return layout.varDir;
@@ -123,7 +123,7 @@ export function stateRoot(layout: Layout): string {
     layout.root,
     ...Object.values(layout.config.apps).map((app) => resolve(layout.root, app.path)),
     ...Object.values(layout.config.kits).map((kit) => resolve(layout.root, kit.path)),
-    ...registeredWorktrees(layout),
+    ...(worktrees?.map((path) => resolve(layout.root, path)) ?? registeredWorktrees(layout)),
   ].map(canonical);
   if (
     sources.some((source) => contains(source, target) || contains(target, source)) ||
