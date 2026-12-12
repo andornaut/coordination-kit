@@ -218,7 +218,7 @@ async function withSuccessorView<T>(
         view.store.close();
       }
     }
-    return body({ pin, native, check, inspect });
+    return body({ check, inspect, native, pin });
   });
 }
 
@@ -265,10 +265,10 @@ export function readRoleSuccessorRegistryV1(
             publicName,
             {
               ...record,
+              conversation: resolveConversation(registry, storedRole),
+              effectiveHarness: resolveHarness(registry, storedRole),
               publicName,
               storedRole,
-              effectiveHarness: resolveHarness(registry, storedRole),
-              conversation: resolveConversation(registry, storedRole),
             },
           ] as const;
         }),
@@ -283,15 +283,15 @@ export function readRoleSuccessorRegistryV1(
         check();
         view.assertSnapshot();
         return {
-          schema: 1 as const,
           epoch: pin.epoch,
-          openSha256: pin.openSha256,
-          selectorSha256: view.audit.selectorSha256,
-          revision: registry.revision,
           harness: registry.harness,
           host: registry.host,
-          roles,
+          openSha256: pin.openSha256,
           operations,
+          revision: registry.revision,
+          roles,
+          schema: 1 as const,
+          selectorSha256: view.audit.selectorSha256,
         };
       });
     }),
