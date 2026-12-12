@@ -134,6 +134,45 @@ is configured.
 
 For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace).
 
+### Add Delivery Kit to an existing standalone project
+
+Keep the standalone checkout and its task records at their current root. To
+coordinate delivery for that checkout, create a separate Git workspace beside
+it. Install the two pinned tools in the workspace with
+[`tools install`](#install-pinned-archives-in-a-checkout).
+
+For example, if the existing checkout is `../sample` relative to the new
+workspace, write this `coordination-kit.json` in the workspace:
+
+```json
+{
+  "schema": 1,
+  "timezone": "UTC",
+  "wakeMinutes": [],
+  "apps": {
+    "sample": { "name": "Sample", "path": "../sample", "roles": ["maintainer"] }
+  },
+  "kits": {},
+  "sharedRoles": []
+}
+```
+
+1. Use the [registry setup](../reference/configuration.md#registry-seed-example) to bind
+   the workspace role to its operator conversation. Set the role's worktree to
+   `../sample` and `operations.sample.busOwner` to `maintainer`.
+2. Add `delivery-kit.json` in the app checkout with the repository's gate,
+   delivery settings and report recipient. Configure the packaged adapter
+   in the workspace using the installed Delivery Kit guide.
+3. Run Delivery Kit's configuration check from the workspace:
+
+   ```sh
+   node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check-config --app sample
+   ```
+
+Continue using the original checkout as the root for its standalone `task`
+commands. Use the new workspace root for coordination and delivery commands.
+Configure and approve delivery separately before starting a runner.
+
 ## Start or resume a registered session
 
 ### Join an existing workspace
