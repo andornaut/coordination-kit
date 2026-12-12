@@ -63,6 +63,47 @@ establish acceptance time and external clearance. Approval is scoped to this
 detached migration audit. The journal, registry and historical markers stay intact.
 No live handoff, selection or release guard consumes the record.
 
+### Cutover and recovery boundary
+
+[Unresolved carry-forward](../reference/commands.md#carry-forward-an-unresolved-accepted-transfer)
+retains an acceptance without asserting it was completed or superseded. The
+current role and session witnesses are independently pinned. Historical unknowns
+remain visible after recovery. Losing the prior entry would remove evidence
+without addressing stale clients.
+
+The isolated continuation test in `src/commands/roleRestore.test.ts` exercises a
+possible storage transition. It uses a private registry format and a separate
+successor journal. No installed command reads or publishes that format.
+
+1. Recheck the exact mapping, registry, selector and tail under writer exclusion.
+   A pending registry version rejects schema 1 readers and writers. While both
+   locks are held, fence the old tail at its verified sequence and hash.
+2. After interruption at either fence, keep clients stopped. Resume only the
+   exact pinned transition. Revalidate the predecessor before selecting a
+   successor. A different plan, head, registry or checkpoint requires investigation.
+3. Replay the original reset checkpoint and frozen tail, then append to a
+   separate tail starting at the original head with all prior deduplication keys.
+   Use stored roles for ownership, actors, records and event payloads. Resolve
+   public names at the command boundary.
+
+The test preserves all surviving event bytes and projected obligations. Previously
+reduced bodies stay unavailable. It exercises message send, duplicate handling,
+inbox collection and restart. It cannot establish native delivery, worker
+adoption, external file routing, live registry updates or maintenance support.
+
+Before any fence, abandoning the plan leaves the source unchanged. After a fence
+there is no supported in-place rollback. Never remove a fence or restore a
+registry alone. Restoring a complete pre-cutover snapshot after successor writes
+would discard every later append, registry update and acknowledgement, while
+external deliveries could already have happened. Keep both generations and
+reconcile external effects before resuming. No such loss is authorised here.
+
+Operational publication still requires a production registry and journal
+selector, pinned restart and writer checks on all paths, and migration-aware
+authority, routing, worker, session, queue and maintenance consumers. Drain or
+fence resident processes before activation. A storage lock cannot retract a
+wake already handed to a native transport.
+
 ## Work items
 
 | ID      | Title                                              | Link                                                                                       |

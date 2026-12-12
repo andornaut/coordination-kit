@@ -24,7 +24,7 @@ import type { PinnedEvidence } from "./roleEvidence.ts";
 import { identityLookup } from "./roleIdentity.ts";
 import { externalReview } from "./roleReports.ts";
 import { openHandoffsFor } from "./sessions/handoffs.ts";
-import { qualifySupersession } from "./transferSupersession.ts";
+import { qualifyTransferDisposition } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
 
 const FILE = "role-mapping.json";
@@ -48,7 +48,7 @@ export function mappingAudit(
   request: MappingRequest,
   evidenceSha256: string,
   reports: PinnedEvidence | undefined,
-  approval: PinnedEvidence | undefined,
+  disposition: { supersession?: PinnedEvidence; carryForward?: PinnedEvidence },
   storedRole: string,
   publicRole: string,
 ) {
@@ -62,14 +62,17 @@ export function mappingAudit(
     activationBlockers.push("app-consumers-unqualified");
   }
   ensure(route?.schema === 2 || reports === undefined, "reports-route-mismatch");
-  const supersession =
+  ensure(!(disposition.supersession && disposition.carryForward), "transfer-disposition-conflict");
+  const approval = disposition.supersession ?? disposition.carryForward;
+  const qualified =
     approval &&
-    qualifySupersession(
+    qualifyTransferDisposition(
       layout,
       registry,
       store,
       origin,
       evidenceSha256,
+      disposition.carryForward ? "carry-forward" : "supersession",
       approval,
       reports?.expected ?? null,
       role,
@@ -79,7 +82,7 @@ export function mappingAudit(
     handoffs.length ||
     registry.transfers.some(
       (entry, index) =>
-        index !== supersession?.index &&
+        index !== qualified?.index &&
         entry.roles.includes(role) &&
         entry.phase !== "active-confirmed",
     )
@@ -111,7 +114,11 @@ export function mappingAudit(
   }
   const review = reviewRoute();
   return {
-    ...(supersession ? { supersession } : {}),
+    ...(qualified
+      ? disposition.carryForward
+        ? { unresolvedTransfer: qualified }
+        : { supersession: qualified }
+      : {}),
     activationBlockers,
     busOwners: Object.keys(registry.operations)
       .sort()

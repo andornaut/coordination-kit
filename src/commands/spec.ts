@@ -743,6 +743,8 @@ export const SPECS = {
           [],
           ["reports-evidence", "expect-reports"],
           ["supersession", "expect-supersession"],
+          ["carry-forward", "expect-carry-forward"],
+          ["reports-evidence", "expect-reports", "carry-forward", "expect-carry-forward"],
           ["reports-evidence", "expect-reports", "supersession", "expect-supersession"],
         ].map((extra) => [
           "FROM",
@@ -759,6 +761,8 @@ export const SPECS = {
     options: RENAME_OPTIONS,
     summary: "inventory role references, verify a restore or prepare and check a mapping plan",
     values: {
+      "carry-forward": "APPROVAL_FILE",
+      "expect-carry-forward": "SHA256",
       "check-mapping": "PLAN_DIR",
       evidence: "FILE",
       "expect-evidence": "SHA256",

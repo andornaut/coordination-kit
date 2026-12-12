@@ -1,4 +1,4 @@
-// Supersession qualifies one accepted entry for one detached audit. It never changes the registry.
+// A detached audit can supersede or explicitly retain one unresolved transfer. Neither changes the registry.
 import { lstatSync } from "node:fs";
 import { join, normalize } from "node:path";
 import { isDeepStrictEqual } from "node:util";
@@ -144,17 +144,18 @@ export function inspectTransfer(
   };
 }
 
-export function qualifySupersession(
+export function qualifyTransferDisposition(
   layout: Layout,
   registry: Registry,
   store: Store,
   origin: string,
   restoreSha256: string,
+  mode: "supersession" | "carry-forward",
   input: PinnedEvidence,
   reportsSha256: string | null,
   source: string,
 ) {
-  const value = pinnedEvidence(layout.root, origin, "supersession", input);
+  const value = pinnedEvidence(layout.root, origin, mode, input);
   ensure(
     isRecord(value) && isRecord(value.evidence) && isRecord(value.evidence.prior),
     "supersession-schema",
@@ -185,35 +186,43 @@ export function qualifySupersession(
   );
   const prior = registry.transfers[index]!;
   ensure(isDeepStrictEqual(prior, evidence.prior), "supersession-prior");
+  const carry = mode === "carry-forward";
   const { acceptedAt } = evidence;
-  ensure(
-    typeof acceptedAt === "string" &&
-      Number.isFinite(Date.parse(acceptedAt)) &&
-      new Date(acceptedAt).toISOString() === acceptedAt &&
-      Date.parse(acceptedAt) <= Date.parse(registry.updatedAt),
-    "supersession-acceptance",
-  );
-  ensure(
-    authorities.every((entry) => Date.parse(entry.sessionAt) > Date.parse(acceptedAt)),
-    "supersession-session",
-  );
+  if (!carry) {
+    ensure(
+      typeof acceptedAt === "string" &&
+        Number.isFinite(Date.parse(acceptedAt)) &&
+        new Date(acceptedAt).toISOString() === acceptedAt &&
+        Date.parse(acceptedAt) <= Date.parse(registry.updatedAt),
+      "supersession-acceptance",
+    );
+    ensure(
+      authorities.every((entry) => Date.parse(entry.sessionAt) > Date.parse(acceptedAt)),
+      "supersession-session",
+    );
+  }
   const expected = {
-    acceptedAt,
+    ...(carry
+      ? {
+          currentConsumers: [],
+          currentHolds: [],
+          currentUnknowns: [],
+          historicalClearance: "unknown",
+        }
+      : { externalConsumers: [], externalHolds: [], unknowns: [] }),
+    acceptedAt: carry ? null : acceptedAt,
     authorities,
     checkpointAbsent: true,
-    externalConsumers: [],
-    externalHolds: [],
     journalHandoffAbsent: true,
     prior,
     registryRevision: registry.revision,
     reportsSha256,
     restoreSha256,
-    unknowns: [],
   };
   const evidenceSha256 = digest(expected);
   ensure(
     isDeepStrictEqual(value, {
-      action: "approve-transfer-supersession",
+      action: carry ? "approve-unresolved-transfer-carry-forward" : "approve-transfer-supersession",
       decision,
       evidence: expected,
       evidenceSha256,
@@ -227,7 +236,8 @@ export function qualifySupersession(
     decision,
     evidenceSha256,
     index,
-    kind: "accepted-transfer-supersession",
+    kind: carry ? "unresolved-accepted-transfer" : "accepted-transfer-supersession",
+    ...(carry ? { acceptedAt: null, historicalClearance: "unknown", phase: "accepted" } : {}),
     marker: prior.marker,
     priorSha256,
     registryRevision: registry.revision,

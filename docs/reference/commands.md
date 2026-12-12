@@ -270,6 +270,49 @@ handoff blocker. Missing or different pins cannot verify the plan. A fresh
 audit without supersession still sees the accepted transfer. Exit codes and
 `canApply: false` remain unchanged.
 
+### Carry forward an unresolved accepted transfer
+
+Use this alternative only with explicit approval to preserve the original
+acceptance as unresolved history. The prior entry stays `accepted`. The detached
+audit evaluates present authority separately. It makes no claim about the
+historical acceptance time or historical clearance.
+
+Run [transfer inspection](#qualify-a-stale-accepted-transfer) first. Provide a
+new, independently pinned approval file. A supersession approval cannot be
+reused. The only top-level fields are `schema` (1), `action`
+(`approve-unresolved-transfer-carry-forward`), the authorising `decision` ID,
+`evidence` and its canonical digest `evidenceSha256`. Supply these evidence fields.
+
+- `prior`, `registryRevision`, `restoreSha256`, `reportsSha256`, `authorities`,
+  `checkpointAbsent` and `journalHandoffAbsent` use the same exact values and
+  checks as supersession.
+- `acceptedAt` must be JSON `null`. `historicalClearance` must be `"unknown"`.
+- `currentHolds`, `currentConsumers` and `currentUnknowns` must each be empty
+  arrays. These attest to independent checks for current dependencies on this
+  transfer. Confirm current authority for every member. A registry binding or
+  a session record alone cannot establish external clearance.
+
+```sh
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --prepare-mapping PLAN_DIR \
+  --carry-forward APPROVAL_FILE --expect-carry-forward APPROVAL_SHA256
+
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256 \
+  --carry-forward APPROVAL_FILE --expect-carry-forward APPROVAL_SHA256
+```
+
+Schema 2 routes still require the separately pinned reports extract on both
+commands. The audit records `mapping.audit.unresolvedTransfer`, excludes only
+that entry from the open-handoff count for migration qualification and lists
+both historical unknowns in `unchecked`. All current handoff, hold, consumer,
+registry and writer checks still apply. For programmatic recovery pass
+`carryForward: { file: approvalFile, expected: approvalSha256 }` in place of
+`supersession`. The modes are mutually exclusive. No command activates a name.
+See [cutover limits](../design/registry.md#cutover-and-recovery-boundary).
+
 ## IDs and store paths
 
 For any command with `--id`, place the ID directly after the verb. Existing `--id ID`

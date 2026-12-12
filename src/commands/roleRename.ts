@@ -23,9 +23,11 @@ import { StoreError } from "../store/types.ts";
 import { parseOptions } from "./args.ts";
 
 export const RENAME_OPTIONS = {
+  "carry-forward": { type: "string" },
   "check-mapping": { type: "string" },
   "dry-run": { type: "boolean" },
   evidence: { type: "string" },
+  "expect-carry-forward": { type: "string" },
   "expect-evidence": { type: "string" },
   "expect-mapping": { type: "string" },
   "expect-reports": { type: "string" },
@@ -214,7 +216,9 @@ export const roleRename: Handler = (io, root, args) => {
         throw new Error("missing evidence");
       }
       const {
+        "carry-forward": carry,
         "check-mapping": check,
+        "expect-carry-forward": carryPin,
         "expect-mapping": pin,
         "expect-reports": reportsPin,
         "expect-supersession": supersessionPin,
@@ -234,7 +238,9 @@ export const roleRename: Handler = (io, root, args) => {
       }
       const external = pinned(reports, reportsPin);
       const approval = pinned(supersession, supersessionPin);
+      const carryForward = pinned(carry, carryPin);
       if (
+        (approval && carryForward) ||
         (inspectTransfer !== undefined &&
           (!inspectTransfer.trim() || prepare !== undefined || check !== undefined)) ||
         (prepare !== undefined && (check !== undefined || !prepare.trim())) ||
@@ -247,6 +253,7 @@ export const roleRename: Handler = (io, root, args) => {
         ...(inspectTransfer ? { inspectTransfer } : {}),
         ...(external ? { reports: external } : {}),
         ...(approval ? { supersession: approval } : {}),
+        ...(carryForward ? { carryForward } : {}),
         ...(prepare
           ? { mapping: { directory: resolve(io.cwd, prepare), mode: "prepare" as const } }
           : {}),

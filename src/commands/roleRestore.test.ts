@@ -18,9 +18,10 @@ import { describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
+import { withLock } from "../core/files/lock.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
+import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { recoverRoleIdentity } from "../store.ts";
 import { Store, storePath } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
@@ -31,13 +32,23 @@ import {
 } from "../store/files/compaction/generation.ts";
 import { prepareGenerationResetCheckpoint } from "../store/files/compaction/generationResetCheckpoint.ts";
 import {
+  activeSelection,
   digest,
   type FileCheckpointQualifier,
+  generation,
+  journalFor,
   tailPath,
 } from "../store/files/compaction/generationSource.ts";
+import {
+  fenceFileJournal,
+  openFileJournal,
+  retiredFileJournalSnapshot,
+} from "../store/files/journal.ts";
+import { fileLayoutProjection } from "../store/files/runtime.ts";
 import { closeMessage, readInbox, sendMessage } from "../store/messages/messages.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
+import { startWork } from "../store/work-records/work.ts";
 
 const source = "game-coordinator";
 const target = "app-coordinator";
@@ -1097,4 +1108,295 @@ describe("detached accepted transfer supersession", () => {
     });
     expect(readdirSync(directory)).toEqual([]);
   });
+});
+
+function unresolvedFixture(change?: (registry: RegistryDraft, store: Store) => void) {
+  const data = transferFixture(change);
+  const { authorities, prior, registryRevision, reportsSha256, restoreSha256 } = data.proof;
+  const carry = (
+    changes: Record<string, unknown> = {},
+    action = "approve-unresolved-transfer-carry-forward",
+  ) => {
+    const evidence = {
+      acceptedAt: null,
+      historicalClearance: "unknown",
+      currentHolds: [],
+      currentConsumers: [],
+      currentUnknowns: [],
+      authorities,
+      prior,
+      registryRevision,
+      restoreSha256,
+      reportsSha256,
+      checkpointAbsent: true,
+      journalHandoffAbsent: true,
+      ...changes,
+    };
+    writeFixtureJson(data.file, {
+      schema: 1,
+      action,
+      decision: "q-current-carry",
+      evidence,
+      evidenceSha256: digest(evidence),
+    });
+    return [
+      "--carry-forward",
+      data.file,
+      "--expect-carry-forward",
+      sha256(readFileSync(data.file)),
+    ];
+  };
+  return { ...data, carry };
+}
+
+describe("explicit unresolved transfer carry-forward", () => {
+  it("keeps unknown history explicit and never infers approval or clears current guards", async () => {
+    const { argv, carry, directory, path, pin, prepare } = unresolvedFixture();
+    expect((await run([...prepare, ...pin(), ...carry()])).code).toBe(2);
+    expect((await run([...prepare, ...carry({}, "approve-transfer-supersession")])).code).toBe(1);
+    for (const mismatch of [
+      { acceptedAt: "2026-01-01T00:00:00.000Z" },
+      { historicalClearance: "clear" },
+      { currentUnknowns: ["owner"] },
+      { currentHolds: ["hold"] },
+      { currentConsumers: ["runner"] },
+      { registryRevision: 67 },
+      { authorities: [] },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run([...prepare, ...carry(mismatch)])).code).toBe(1);
+    }
+    expect(readdirSync(directory)).toEqual([]);
+    const flags = carry();
+    const result = await run([...prepare, ...flags]);
+    expect(result.report).toMatchObject({
+      canApply: false,
+      incomplete: true,
+      mapping: {
+        audit: {
+          activationBlockers: [
+            "registry-readers-unqualified",
+            "writer-fence-unavailable",
+            "app-consumers-unqualified",
+          ],
+          unresolvedTransfer: {
+            kind: "unresolved-accepted-transfer",
+            marker: "prior",
+            phase: "accepted",
+            authorityCount: 10,
+            acceptedAt: null,
+            historicalClearance: "unknown",
+          },
+        },
+      },
+    });
+    expect(result.out).not.toContain("accepted-transfer-supersession");
+    const check = [
+      ...argv,
+      "--check-mapping",
+      directory,
+      "--expect-mapping",
+      sha256(readFileSync(path)),
+    ];
+    const restart = spawnSync(process.execPath, ["src/bin.ts", ...check, ...flags], {
+      encoding: "utf8",
+      env: {},
+    });
+    expect(restart.status, restart.stdout + restart.stderr).toBe(0);
+    expect((await run([...check, ...pin()])).code).toBe(1);
+  });
+
+  it("still refuses a current hold or stale authority", async () => {
+    const { carry, prepare } = unresolvedFixture((draft, store) => {
+      const actor = { role: source, nativeId: draft.roles[source]!.conversations.codex! };
+      setHold(store, actor, { scope: "role", id: "current-hold", reason: "Hold" });
+    });
+    expect((await run([...prepare, ...carry()])).report).toMatchObject({
+      blocker: "supersession-hold",
+    });
+  });
+});
+
+// A disposable predecessor and a separate pinned restore. The proposed envelope and
+// continuation path are intentionally private to this test. No runtime writer accepts them.
+it("fences old writers and restarts on a separate tail with stored actors", async () => {
+  const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
+  const data = unresolvedFixture((draft, store) => {
+    const actor = { role: source, nativeId: draft.roles[source]!.conversations.codex! };
+    startWork(store, actor, {
+      ref: { repository: "coordination-kit", id: "ck-0157" },
+      parent: null,
+      owner: source,
+    });
+    setHold(store, actor, { scope: "work:ck-0157", id: "independent", reason: "Pending review" });
+    sendMessage(store, actor, existing);
+  });
+  const { approved, copy, directory, evidence, file, path, prepare, registry, restored, root } =
+    data;
+  const flags = data.carry();
+  const prepared = await run([...prepare, ...flags]);
+  expect(prepared.report).toMatchObject({
+    verified: true,
+    canApply: false,
+    mapping: {
+      audit: {
+        obligations: {
+          activeHolds: 1,
+          openWork: 1,
+          openMessages: 1,
+          pendingQuestions: 1,
+          wakeGuard: "blocked",
+          role: target,
+        },
+      },
+    },
+    surviving: { reminders: { coordinator: 2, quarantined: 0 }, reduced: 1 },
+  });
+  const recovery = {
+    schema: 1 as const,
+    consumer: "restored-audit" as const,
+    directory: copy,
+    evidence,
+    evidenceSha256: data.proof.restoreSha256,
+    planDirectory: directory,
+    mappingSha256: sha256(readFileSync(path)),
+    storedRole: source,
+    publicRole: target,
+    carryForward: { file, expected: flags[3]! },
+  };
+  const layout = loadLayout(root);
+  const original = storePath(layout);
+  const stale = Store.forLayout(TEST_CONTEXT, layout);
+  const prefix = stale.events();
+  const projection = stale.index.replayDigest();
+  const bytes = inventory(original).filter((row) => row[2] !== null);
+  const previous = generation(original, approved.selection)!;
+  const tail = journalFor(original, previous);
+  const fence = {
+    id: "00000000-0000-4000-8000-000000000111",
+    head: approved.head,
+    digest: recovery.mappingSha256,
+  };
+  const pending = { schema: 2, revision: registry.revision + 1, registry, fence, phase: "pending" };
+  const envelope = { ...pending, phase: "selected" };
+  const nextPath = join(original, `successor-${fence.id}`);
+  const actor = { nativeId: registry.roles[source]!.conversations.codex!, role: source };
+  const env = { CODEX_THREAD_ID: actor.nativeId };
+
+  function seal(interrupt?: "pending" | "fenced") {
+    recoverRoleIdentity(recovery);
+    return withLock(layout.registryLock, () => {
+      const current = durable.readJson(layout.registryFile);
+      if (digest(current) === digest(envelope)) {
+        retiredFileJournalSnapshot(tail.path, fence, tail.baseline);
+        return;
+      }
+      const resuming = digest(current) === digest(pending);
+      if (!resuming) {
+        expect(digest(readRegistry(layout))).toBe(approved.registryDigest);
+      }
+      expect(activeSelection(original)).toEqual(approved.selection);
+      fenceFileJournal(
+        tail.path,
+        fence,
+        (snapshot) => {
+          expect(snapshot.events).toEqual(prefix.slice(approved.selection.head.seq));
+          if (!resuming) {
+            durable.writeJsonDurable(layout.registryFile, pending);
+          }
+          if (interrupt === "pending") {
+            throw new Error("interrupted after registry fence");
+          }
+        },
+        () => {
+          if (interrupt === "fenced") {
+            throw new Error("interrupted after fence");
+          }
+          durable.writeJsonDurable(layout.registryFile, envelope);
+        },
+        undefined,
+        tail.baseline,
+      );
+    });
+  }
+  function reopen() {
+    const identity = recoverRoleIdentity(recovery);
+    expect(digest(durable.readJson(layout.registryFile))).toBe(digest(envelope));
+    const selected = generation(original, activeSelection(original))!;
+    expect(selected.selection).toEqual(approved.selection);
+    const base = journalFor(original, selected);
+    const frozen = retiredFileJournalSnapshot(base.path, fence, base.baseline).events;
+    const keys = new Set([...base.baseline!.keys, ...frozen.map((event) => event.key)]);
+    const successor = openFileJournal(nextPath, { head: fence.head, keys });
+    const { records } = fileLayoutProjection(restored, storePath(restored), "inspect");
+    const store = Store.openFileProjection(TEST_CONTEXT.clock, nextPath, {
+      checkpoint: { receipt: selected.selection, value: selected.checkpoint },
+      records,
+      journal: {
+        events(after = 0) {
+          return [
+            ...frozen.filter((event) => event.seq > after),
+            ...successor.events(Math.max(after, fence.head.seq)),
+          ];
+        },
+        withWriter(run) {
+          return successor.withWriter((writer) => {
+            expect(digest(durable.readJson(layout.registryFile))).toBe(digest(envelope));
+            return run(writer);
+          });
+        },
+      },
+    });
+    return { identity, store };
+  }
+
+  expect(() => seal("pending")).toThrow("interrupted after registry fence");
+  expect(() => reopen()).toThrow();
+  expect(() => readRegistry(layout)).toThrow();
+  expect(() => updateRegistry(TEST_CONTEXT.clock, layout, 68, () => {})).toThrow();
+  expect(() => openQuestion(stale, actor, { id: "pending", title: "Denied" })).toThrow();
+  expect(() => seal("fenced")).toThrow("interrupted after fence");
+  expect(() => reopen()).toThrow();
+  expect(() => openQuestion(stale, actor, { id: "stale", title: "Denied" })).toThrow();
+  expect(() => readRegistry(layout)).toThrow();
+  seal();
+  seal();
+  expect(() => readRegistry(layout)).toThrow();
+  expect(() => updateRegistry(TEST_CONTEXT.clock, layout, 68, () => {})).toThrow();
+  expect(() => Store.forLayout(TEST_CONTEXT, layout)).toThrow();
+  expect(() => sendMessage(stale, actor, { ...existing, id: "stale" })).toThrow();
+  stale.close();
+  const { identity, store } = reopen();
+  expect(store.events()).toEqual(prefix);
+  expect(store.index.replayDigest()).toBe(projection);
+  expect(store.verify().head).toEqual(approved.head);
+  expect(identity.caller(env)).toEqual({ publicName: target, storedRole: source });
+  expect(() => identity.storedRole(source)).toThrow("mapping-retired-name");
+  const message = { ...existing, id: "next-msg", to: identity.storedRole(target) };
+  expect(sendMessage(store, actor, message).duplicate).toBe(false);
+  const head = store.verify().head;
+  expect(head.seq).toBe(approved.head.seq + 1);
+  store.close();
+
+  const restarted = reopen();
+  expect(restarted.store.verify().head).toEqual(head);
+  expect(restarted.store.events().slice(0, prefix.length)).toEqual(prefix);
+  expect(restarted.store.eventAt(head.seq)).toMatchObject({
+    actor,
+    prevHash: approved.head.hash,
+    payload: { to: source },
+  });
+  expect(sendMessage(restarted.store, actor, message).duplicate).toBe(true);
+  const inbox = readInbox(restarted.store, actor);
+  expect(inbox.messages.map((item) => item.id).sort()).toEqual(["next-msg", "prior-msg"]);
+  const after = restarted.store.verify().head;
+  restarted.store.close();
+  const final = reopen();
+  expect(final.store.verify().head).toEqual(after);
+  expect(final.store.index.get("questions", ["q1"])?.state).toBe("pending");
+  expect(final.store.index.get("holds", ["independent"])?.state).toBe("active");
+  expect(final.store.compactedEventSequences().size).toBe(1);
+  final.store.close();
+  expect(durable.readJson(layout.registryFile)).toEqual(envelope);
+  expect(inventory(original)).toEqual(expect.arrayContaining(bytes));
 });

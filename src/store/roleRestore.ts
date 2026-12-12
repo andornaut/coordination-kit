@@ -41,6 +41,7 @@ export interface RestoreInput {
   readonly inspectTransfer?: string;
   readonly reports?: PinnedEvidence;
   readonly supersession?: PinnedEvidence;
+  readonly carryForward?: PinnedEvidence;
   readonly mapping?: MappingRequest;
   readonly directory: string;
   readonly evidence: string;
@@ -216,7 +217,7 @@ function inspect(input: RestoreInput, source: string, target: string, final: boo
         mapping,
         input.expected,
         input.reports,
-        input.supersession,
+        input,
         source,
         target,
       );
@@ -262,6 +263,7 @@ export interface RoleIdentityRecovery {
   readonly evidenceSha256: string;
   readonly reports?: PinnedEvidence;
   readonly supersession?: PinnedEvidence;
+  readonly carryForward?: PinnedEvidence;
   readonly planDirectory: string;
   readonly mappingSha256: string;
   readonly storedRole: string;
@@ -275,7 +277,7 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
     issues,
     "",
     {
-      optional: ["reports", "supersession"],
+      optional: ["reports", "supersession", "carryForward"],
       required: [
         "schema",
         "consumer",
@@ -295,6 +297,9 @@ export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleId
   }
   if (input.supersession !== undefined) {
     checkObject(issues, "/supersession", { required: ["file", "expected"] }, input.supersession);
+  }
+  if (input.carryForward !== undefined) {
+    checkObject(issues, "/carryForward", { required: ["file", "expected"] }, input.carryForward);
   }
   issues.throwIfAny("role identity recovery");
   ensure(input.schema === 1 && input.consumer === "restored-audit", "mapping-consumer");
@@ -329,6 +334,9 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
     mode: "verify-restored",
     schema: 1,
     unchecked: [
+      ...(input.carryForward
+        ? ["historical-transfer-acceptance", "historical-transfer-clearance"]
+        : []),
       "retired-history",
       "archives",
       "historical-companions",
