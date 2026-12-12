@@ -31,8 +31,10 @@ import { openFileJournal, readFileJournalReservation } from "../store/files/jour
 import { fileRecords } from "../store/files/records.ts";
 import { roleReferences } from "../store/roleReferences.ts";
 import { ensure, StoreError } from "../store/types.ts";
+import { mappingArtifact, mappingAudit, type MappingRequest } from "./roleMapping.ts";
 
-interface RestoreInput {
+export interface RestoreInput {
+  readonly mapping?: MappingRequest;
   readonly directory: string;
   readonly evidence: string;
   readonly expected: string;
@@ -67,7 +69,13 @@ function evidence({ directory, evidence, expected }: RestoreInput) {
   return value;
 }
 
-function inspect(root: string, source: string, target: string, approved: Record<string, unknown>) {
+function inspect(
+  root: string,
+  source: string,
+  target: string,
+  approved: Record<string, unknown>,
+  mapping?: MappingRequest,
+) {
   ensure(realpathSync(root) === root && lstatSync(root).isDirectory(), "restore-directory-invalid");
   for (const name of [LEGACY_STATE_DIR, STANDALONE_STATE_DIR]) {
     directory(join(root, name));
@@ -161,7 +169,7 @@ function inspect(root: string, source: string, target: string, approved: Record<
     ).length;
     assertCurrentJournal(path);
     ensure(sameSelection(selection, activeSelection(authority.path)), "restore-selection-changed");
-    return {
+    const surviving = {
       ...metadata,
       harness,
       head: verified,
@@ -170,6 +178,10 @@ function inspect(root: string, source: string, target: string, approved: Record<
       reset: store.generationResetHead(),
       sourceReferences: roleReferences(store, source),
     };
+    const audit =
+      mapping &&
+      mappingAudit(layout, registry, store, route, authority.receipt.root, mapping, source, target);
+    return { audit, surviving };
   } finally {
     store.close();
   }
@@ -196,10 +208,19 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
   try {
     ensure(ID_PATTERN.test(source) && ID_PATTERN.test(target), "restore-shared-roles-only");
     const approved = evidence(input);
-    const first = inspect(input.directory, source, target, approved);
-    const fresh = inspect(input.directory, source, target, evidence(input));
+    const first = inspect(input.directory, source, target, approved, input.mapping);
+    const fresh = inspect(input.directory, source, target, evidence(input), input.mapping);
     ensure(isDeepStrictEqual(first, fresh), "restore-changed");
-    return { ...base, evidenceSha256: input.expected, surviving: fresh, verified: true };
+    const { audit, surviving } = fresh;
+    const mapping =
+      audit && input.mapping && mappingArtifact(input.mapping, input.expected, surviving, audit);
+    return {
+      ...base,
+      evidenceSha256: input.expected,
+      ...(mapping ? { mapping } : {}),
+      surviving,
+      verified: true,
+    };
   } catch (error) {
     return {
       ...base,

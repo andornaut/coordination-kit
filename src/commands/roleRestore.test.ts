@@ -310,3 +310,154 @@ describe("restored role evidence", () => {
     }
   });
 });
+
+function mappingFixture() {
+  const restored = fixture();
+  const directory = join(restored.copy, "..", "plan");
+  mkdirSync(directory);
+  const path = join(directory, "role-mapping.json");
+  const argv = restored.args();
+  const prepare = [...argv, "--prepare-mapping", directory];
+  const check = (pin = sha256(readFileSync(path))) => [
+    ...argv,
+    "--check-mapping",
+    directory,
+    "--expect-mapping",
+    pin,
+  ];
+  return { ...restored, argv, directory, path, prepare, check };
+}
+
+describe("persisted role mapping", () => {
+  it("projects a pinned restore under the public name across restart without enabling writes", async () => {
+    const { check, copy, path, prepare } = mappingFixture();
+    const before = inventory(copy);
+    const result = await run(prepare);
+    expect(result.code, result.out).toBe(0);
+    const bytes = readFileSync(path);
+    const audit = {
+      activationBlockers: expect.arrayContaining([
+        "registry-readers-unqualified",
+        "writer-fence-unavailable",
+        "app-consumers-unqualified",
+      ]),
+      obligations: { pendingQuestions: 1, role: target, wakeGuard: "blocked", openMessages: 0 },
+      review: { recipient: target, state: "active" },
+      projectionDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
+    };
+    expect(JSON.parse(bytes.toString())).toMatchObject({
+      schema: 1,
+      consumer: "restored-audit",
+      canApply: false,
+      audit,
+      mapping: { storedRole: source, publicRole: target },
+      fence: { reduced: 1, reminders: { coordinator: 2, quarantined: 0 } },
+    });
+    expect(bytes.toString()).not.toContain(COORDINATOR);
+    expect(bytes.toString()).not.toContain("PRIVATE TITLE");
+    expect(result.report).toMatchObject({
+      mapping: { audit, mappingSha256: sha256(bytes), mode: "prepare" },
+    });
+    const stat = lstatSync(path);
+    expect(stat.mode & 0o777).toBe(0o600);
+    expect(await run(prepare)).toEqual(result);
+    expect(lstatSync(path).ino).toBe(stat.ino);
+    const checked = spawnSync(process.execPath, ["src/bin.ts", ...check()], {
+      encoding: "utf8",
+      env: {},
+    });
+    expect(checked.status, checked.stderr + checked.stdout).toBe(0);
+    expect(JSON.parse(checked.stdout)).toMatchObject({
+      mapping: { mode: "check", audit },
+      canApply: false,
+      apply: false,
+      incomplete: true,
+    });
+    expect(inventory(copy)).toEqual(before);
+  });
+
+  it.each(["synced", "renamed"] as const)("recovers after interruption at %s", async (stage) => {
+    const { check, path, prepare } = mappingFixture();
+    const write = durable.writeDurable;
+    const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((file, data, options) => {
+      write(file, data, {
+        ...options,
+        onStage(at) {
+          if (at === stage) {
+            throw new Error("interrupt");
+          }
+        },
+      });
+    });
+    try {
+      expect((await run(prepare)).code).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(Boolean(lstatSync(path, { throwIfNoEntry: false }))).toBe(stage === "renamed");
+    expect((await run(prepare)).code).toBe(0);
+    expect((await run(check())).code).toBe(0);
+  });
+
+  it("rejects external recipients and changed route evidence even with a new evidence pin", async () => {
+    const { approved, args, check, directory, path, prepare, restored } = mappingFixture();
+    const route = { host: GAME, schema: 2, state: "held", targets: [] };
+    writeFixtureJson(restored.routeFile, route);
+    const legacy = args({ ...approved, routeDigest: digest(route) });
+    expect((await run([...legacy, "--prepare-mapping", directory])).report).toMatchObject({
+      blocker: "mapping-external-review-recipient",
+    });
+    expect(readdirSync(directory)).toEqual([]);
+    const direct = { ...route, schema: 3, recipient: source, state: "active" };
+    writeFixtureJson(restored.routeFile, direct);
+    args();
+    expect((await run(prepare)).code).toBe(0);
+    const bytes = readFileSync(path);
+    const changed = { ...direct, state: "held" };
+    writeFixtureJson(restored.routeFile, changed);
+    expect((await run(check())).report).toMatchObject({ blocker: "restore-evidence-mismatch" });
+    const updated = args({ ...approved, routeDigest: digest(changed) });
+    expect(
+      (await run([...updated, "--check-mapping", directory, "--expect-mapping", sha256(bytes)]))
+        .report,
+    ).toMatchObject({ blocker: "mapping-pin-mismatch" });
+    expect((await run([...updated, "--prepare-mapping", directory])).report).toMatchObject({
+      blocker: "mapping-conflict",
+    });
+    expect(readFileSync(path)).toEqual(bytes);
+  });
+
+  it("rejects conflicting plans, altered consumers and unpinned activation", async () => {
+    const { argv, check, copy, directory, path, prepare } = mappingFixture();
+    const invalid = [
+      ["--apply"],
+      ["--check-mapping", directory],
+      ["--expect-mapping", "0".repeat(64)],
+      [
+        "--prepare-mapping",
+        directory,
+        "--check-mapping",
+        directory,
+        "--expect-mapping",
+        "0".repeat(64),
+      ],
+    ];
+    for (const result of await Promise.all(invalid.map((options) => run([...argv, ...options])))) {
+      expect(result.code).toBe(2);
+    }
+    expect((await run([...argv, "--prepare-mapping", copy])).report).toMatchObject({
+      blocker: "mapping-directory-overlap",
+    });
+    expect((await run(prepare)).code).toBe(0);
+    const pinned = check();
+    expect((await run(check("0".repeat(64)))).report).toMatchObject({
+      blocker: "mapping-pin-mismatch",
+    });
+    const tampered = readFileSync(path, "utf8").replace("restored-audit", "runtime");
+    writeFileSync(path, tampered);
+    for (const result of await Promise.all([pinned, check(), prepare].map(run))) {
+      expect(result.report).toMatchObject({ verified: false, canApply: false });
+      expect(readFileSync(path, "utf8")).toBe(tampered);
+    }
+  });
+});

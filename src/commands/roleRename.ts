@@ -19,12 +19,15 @@ import { Store } from "../store/db.ts";
 import { roleReferences } from "../store/roleReferences.ts";
 import { StoreError } from "../store/types.ts";
 import { parseOptions } from "./args.ts";
-import { verifyRestoredRole } from "./roleRestore.ts";
+import { type RestoreInput, verifyRestoredRole } from "./roleRestore.ts";
 
 export const RENAME_OPTIONS = {
+  "check-mapping": { type: "string" },
   "dry-run": { type: "boolean" },
   evidence: { type: "string" },
   "expect-evidence": { type: "string" },
+  "expect-mapping": { type: "string" },
+  "prepare-mapping": { type: "string" },
   "verify-restored": { type: "string" },
 } as const;
 
@@ -174,7 +177,7 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
 export const roleRename: Handler = (io, root, args) => {
   let source: string | undefined;
   let target: string | undefined;
-  let restore: { directory: string; evidence: string; expected: string } | undefined;
+  let restore: RestoreInput | undefined;
   try {
     const parsed = parseOptions(RENAME_OPTIONS, args, 2);
     [source, target] = parsed.positionals;
@@ -201,7 +204,27 @@ export const roleRename: Handler = (io, root, args) => {
       ) {
         throw new Error("missing evidence");
       }
+      const {
+        "check-mapping": check,
+        "expect-mapping": pin,
+        "prepare-mapping": prepare,
+      } = parsed.values;
+      if (
+        (prepare !== undefined && (check !== undefined || !prepare.trim())) ||
+        (check !== undefined && (!check.trim() || !pin || !/^[a-f0-9]{64}$/.test(pin))) ||
+        (pin !== undefined && check === undefined)
+      ) {
+        throw new Error("invalid mapping mode");
+      }
       restore = {
+        ...(prepare
+          ? { mapping: { directory: resolve(io.cwd, prepare), mode: "prepare" as const } }
+          : {}),
+        ...(check && pin
+          ? {
+              mapping: { directory: resolve(io.cwd, check), expected: pin, mode: "check" as const },
+            }
+          : {}),
         directory: resolve(io.cwd, directory),
         evidence: resolve(io.cwd, evidence),
         expected,
@@ -210,7 +233,8 @@ export const roleRename: Handler = (io, root, args) => {
   } catch {
     io.err(
       "coordination-kit: usage: coordination-kit role rename FROM TO " +
-        "(--dry-run | --verify-restored DIR --evidence FILE --expect-evidence SHA256)\n",
+        "(--dry-run | --verify-restored DIR --evidence FILE --expect-evidence SHA256)\n" +
+        "See role rename --help for mapping preparation and verification.\n",
     );
     return EXIT_USAGE;
   }

@@ -141,7 +141,42 @@ coordinator versus quarantined reminder counts. Exit 1 reports a blocker. Both
 results set `incomplete: true`, `apply: false` and `canApply: false`. Exit 2 indicates
 invalid usage. Retired content, historical companion files, external reports and
 routes, work files, transport and activation remain outside this check. The original
-dry run retains `full-history-unverified`. No receipt, alias or apply mode is created.
+dry run retains `full-history-unverified`. Plain verification creates no files.
+
+### Prepare and check a role mapping plan
+
+Use these options on the same independent restore to review the impact of a public
+name before any change. Create an empty, private directory outside both the restore
+and the recorded origin. Keep the evidence file separate.
+
+```sh
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --prepare-mapping PLAN_DIR
+
+coordination-kit role rename game-coordinator app-coordinator \
+  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
+  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256
+```
+
+Preparation writes only `PLAN_DIR/role-mapping.json` (mode 0600). Save the returned
+`mapping.mappingSha256` independently for the reviewer. The pin covers canonical
+JSON plus one newline. Preparation locks the directory, syncs a temporary file,
+renames it and syncs the directory. Retry the identical command after interruption.
+An existing plan must match byte for byte. Use a new empty directory for a new plan.
+
+Checking is read-only. It repeats both replays and requires the pinned bytes and
+the reconstructed plan to agree exactly. Schema 1 binds the approved evidence,
+surviving checkpoint and head, registry revision, projection digest and stored
+and public role names. Review `mapping.audit` for bus owners, review routing,
+pending questions, holds, handoffs, open work, open messages and the question
+and hold guard under the public name. Schema 2 review routes depend on external
+app files and block plan creation and checking. Plain verification remains available.
+
+Exit 0 confirms the restored audit only. The plan names `restored-audit` as its
+sole consumer. See `mapping.audit.activationBlockers` and the
+[registry design](../design/registry.md#stable-role-identity) for remaining gates.
+There is no apply command. Runtime resolution, stored keys and routing stay unchanged.
 
 ## IDs and store paths
 

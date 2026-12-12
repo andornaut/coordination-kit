@@ -15,6 +15,29 @@ other case keeps the existing fence refusals, and Codex is unchanged.
 
 Reference: [registry](../reference/registry.md).
 
+## Stable role identity
+
+The [restored mapping plan](../reference/commands.md#prepare-and-check-a-role-mapping-plan)
+pairs one public name with one immutable stored shared role. The audit resolves the
+public name to the existing key before evaluating obligations and projects typed
+route endpoints back to the public name. The projection digest covers each table's
+ordered lookup keys and rows after replay. Journal bytes, historical actors, reminder
+dispositions, handoff hold IDs and active conversation bindings remain intact.
+
+Activation requires a versioned registry contract enforced by all readers and
+writers. Session identity, work ownership, review, message and wake paths must
+resolve public input consistently and keep stored keys on append and replay.
+An old client must refuse the new format. Delivery Kit and coordinator consumers
+must attest to the same mapping digest and registry revision for app routes,
+report recipients, worker parents, native queues and bus ownership. CLI version
+and executable digest alone cannot establish that adoption.
+
+Before publication a writer must exclude concurrent selection, append, registry
+and route changes, drain outstanding handoffs and deliveries, and recheck the
+approval, selector, head, config, registry, target absence and consumer evidence.
+Recovery must select one durable identity version across those paths. A detached
+plan lock protects only plan publication. No runtime reader loads this file.
+
 ## Work items
 
 | ID      | Title                                              | Link                                                                                       |

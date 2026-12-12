@@ -737,12 +737,28 @@ export const SPECS = {
   "role rename": {
     forms: [
       ["FROM", "TO", "dry-run"],
-      ["FROM", "TO", "verify-restored", "evidence", "expect-evidence"],
+      ["FROM", "TO", "verify-restored", "evidence", "expect-evidence", "prepare-mapping?"],
+      [
+        "FROM",
+        "TO",
+        "verify-restored",
+        "evidence",
+        "expect-evidence",
+        "check-mapping",
+        "expect-mapping",
+      ],
     ],
     group: "session",
     options: RENAME_OPTIONS,
-    summary: "inventory role references or verify an independent restore against pinned evidence",
-    values: { evidence: "FILE", "expect-evidence": "SHA256", "verify-restored": "DIR" },
+    summary: "inventory role references, verify a restore or prepare and check a mapping plan",
+    values: {
+      "check-mapping": "PLAN_DIR",
+      evidence: "FILE",
+      "expect-evidence": "SHA256",
+      "expect-mapping": "SHA256",
+      "prepare-mapping": "PLAN_DIR",
+      "verify-restored": "DIR",
+    },
   },
   "session start": {
     forms: [["native-id?", "worker?"]],

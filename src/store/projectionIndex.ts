@@ -1,3 +1,7 @@
+import { createHash } from "node:crypto";
+
+import { canonicalJson } from "./eventCodec.ts";
+
 /** Disposable keyed rows derived from the authoritative event journal. */
 export type Cell = string | number | null;
 export type ProjectionRow = Readonly<Record<string, Cell>>;
@@ -18,6 +22,17 @@ export class ProjectionIndex {
 
   rows(table: string): readonly ProjectionRow[] {
     return [...(this.#tables.get(table)?.values() ?? [])];
+  }
+
+  /** Commit to both lookup keys and values, including the iteration order of each table. */
+  replayDigest(): string {
+    const hash = createHash("sha256");
+    for (const table of [...this.#tables.keys()].sort()) {
+      for (const [key, row] of this.#tables.get(table)!) {
+        hash.update(canonicalJson([table, key, row])).update("\n");
+      }
+    }
+    return hash.digest("hex");
   }
 
   put(table: string, key: readonly Cell[], row: ProjectionRow): void {
