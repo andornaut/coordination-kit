@@ -6,7 +6,14 @@ import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import {
+  optionalRegistry,
+  registry,
+  roleAddress,
+  roleFilter,
+  type StoreServiceContext,
+  withStore,
+} from "../context.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -67,6 +74,22 @@ function registered(roles: Registry, role: string, code: string): string {
   }
 }
 
+function addressed(
+  context: StoreServiceContext,
+  roles: Registry,
+  name: string,
+  code: string,
+): string {
+  if (context.generation) {
+    return context.generation.identity.storedRole(name);
+  }
+  try {
+    return roleAddress(context, roles).storedRole(name);
+  } catch {
+    throw new StoreError(code);
+  }
+}
+
 interface MessageCallerOptions extends CallerOptions {
   readonly role?: string;
 }
@@ -122,7 +145,7 @@ function messageActor(
     }
   }
   if (role !== undefined) {
-    const stored = context.generation?.identity.storedRole(role) ?? role;
+    const stored = addressed(context, roles, role, "message-role-unregistered");
     return { nativeId: null, role: registered(roles, stored, "message-role-unregistered") };
   }
   try {
@@ -165,6 +188,7 @@ export async function storeSend(
 ): Promise<SendOutput> {
   const roles = registry(context);
   const actor = messageActor(context, roles, options, "sender");
+  const { publicName } = roleAddress(context, roles);
   const generation = context.generation;
   if (generation) {
     ensure(request.id !== undefined, "message-id-required");
@@ -178,7 +202,7 @@ export async function storeSend(
   }
   const to = registered(
     roles,
-    generation?.identity.storedRole(request.to) ?? request.to,
+    addressed(context, roles, request.to, "recipient-unregistered"),
     "recipient-unregistered",
   );
   const id = request.id ?? randomUUID();
@@ -216,9 +240,9 @@ export async function storeSend(
             : evidence.outcome;
     return {
       duplicate: sent.duplicate,
-      message: displayMessage(context, message),
+      message: displayMessage(publicName, message),
       schema: 1,
-      wake: { evidence: displayWake(context, evidence), status: attempt?.status ?? previous },
+      wake: { evidence: displayWake(publicName, evidence), status: attempt?.status ?? previous },
     };
   });
 }
@@ -236,17 +260,17 @@ export async function storeInbox(
   options: MessageCallerOptions,
   selection: { readonly all?: boolean; readonly includeBody?: boolean },
 ): Promise<InboxOutput> {
-  const actor = messageActor(context, registry(context), options);
+  const roles = registry(context);
+  const actor = messageActor(context, roles, options);
+  const publicName = roleAddress(context, roles).publicName;
   return withStore(context, (store) =>
     store.transaction(() => {
       const inbox = readInbox(store, actor, selection);
       return {
         count: inbox.messages.length,
         delivered: inbox.delivered,
-        messages: context.generation
-          ? inbox.messages.map((message) => displayMessage(context, message))
-          : inbox.messages,
-        role: displayRole(context, inbox.role),
+        messages: inbox.messages.map((message) => displayMessage(publicName, message)),
+        role: publicName(inbox.role),
         schema: 1,
       };
     }),
@@ -254,39 +278,38 @@ export async function storeInbox(
 }
 
 // Project only typed endpoints after looking up message and wake evidence by stored ID.
-function displayRole(context: StoreServiceContext, role: string) {
-  return context.generation && role !== UNBOUND_MESSAGE_SENDER
-    ? context.generation.identity.publicName(role)
-    : role;
+type PublicName = (role: string) => string;
+
+function statusPublicName(context: StoreServiceContext): PublicName {
+  const roles = optionalRegistry(context);
+  return roles ? roleAddress(context, roles).publicName : (role) => role;
 }
+
 function displayWake<T extends Omit<MessageWakeView, "nextAction">>(
-  context: StoreServiceContext,
+  publicName: PublicName,
   value: T,
 ): T {
   const { blocker } = value;
-  if (!context.generation || !blocker || blocker.owner === null) {
+  if (!blocker || blocker.owner === null) {
     return value;
   }
   return {
     ...value,
     blocker: {
       ...blocker,
-      ...(blocker.kind === "registry" ? { id: displayRole(context, blocker.id) } : {}),
-      owner: displayRole(context, blocker.owner),
+      ...(blocker.kind === "registry" ? { id: publicName(blocker.id) } : {}),
+      owner: publicName(blocker.owner),
     },
   };
 }
-function displayMessage(context: StoreServiceContext, message: MessageView): MessageView {
-  if (!context.generation) {
-    return message;
-  }
+function displayMessage(publicName: PublicName, message: MessageView): MessageView {
   const { retention, transfer } = message;
   return {
     ...message,
-    from: displayRole(context, message.from),
-    retention: retention && { ...retention, owner: displayRole(context, retention.owner) },
-    to: displayRole(context, message.to),
-    ...(transfer ? { transfer: { ...transfer, owner: displayRole(context, transfer.owner) } } : {}),
+    from: publicName(message.from),
+    retention: retention && { ...retention, owner: publicName(retention.owner) },
+    to: publicName(message.to),
+    ...(transfer ? { transfer: { ...transfer, owner: publicName(transfer.owner) } } : {}),
   };
 }
 
@@ -299,23 +322,23 @@ export async function storeInboxPeek(
   readonly count: number;
   readonly unread: readonly UnreadMessage[];
 }> {
-  const { role } = messageActor(context, registry(context), options);
+  const roles = registry(context);
+  const { role } = messageActor(context, roles, options);
+  const { publicName } = roleAddress(context, roles);
   return withStore(
     context,
     (store) => {
       const unread = unreadMessages(store, role);
       return {
         count: unread.length,
-        role: displayRole(context, role),
+        role: publicName(role),
         schema: 1 as const,
-        unread: context.generation
-          ? unread.map((row) => ({
-              ...row,
-              from: displayRole(context, row.from),
-              to: displayRole(context, row.to),
-              wake: displayWake(context, row.wake),
-            }))
-          : unread,
+        unread: unread.map((row) => ({
+          ...row,
+          from: publicName(row.from),
+          to: publicName(row.to),
+          wake: displayWake(publicName, row.wake),
+        })),
       };
     },
     { createMissing: false },
@@ -328,8 +351,8 @@ interface WriteOutput {
   readonly duplicate: boolean;
 }
 
-function displayWrite(context: StoreServiceContext, result: WriteResult) {
-  return { ...result, message: displayMessage(context, result.message) };
+function displayWrite(publicName: PublicName, result: WriteResult) {
+  return { ...result, message: displayMessage(publicName, result.message) };
 }
 export async function storeDone(
   context: StoreServiceContext,
@@ -338,12 +361,14 @@ export async function storeDone(
   input: CloseInput,
   additional: readonly string[] = [],
 ): Promise<WriteOutput | { readonly schema: 1; readonly results: readonly WriteResult[] }> {
-  const actor = messageActor(context, registry(context), options);
+  const roles = registry(context);
+  const { publicName } = roleAddress(context, roles);
+  const actor = messageActor(context, roles, options);
   return withStore(context, (store) =>
     store.transaction(() => {
       if (additional.length === 0) {
         return {
-          ...displayWrite(context, closeMessage(store, actor, id, input)),
+          ...displayWrite(publicName, closeMessage(store, actor, id, input)),
           schema: 1 as const,
         };
       }
@@ -353,7 +378,7 @@ export async function storeDone(
       }
       return {
         results: originals.map((original) =>
-          displayWrite(context, closeMessage(store, actor, original, input)),
+          displayWrite(publicName, closeMessage(store, actor, original, input)),
         ),
         schema: 1 as const,
       };
@@ -373,12 +398,13 @@ export async function storeTransfer(
     ensure(context.generation.native?.caller?.conversation === options.nativeId, "native-caller");
   }
   const actor = messageActor(context, roles, options);
+  const { publicName } = roleAddress(context, roles);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
     workOwner: (ref: WorkRef) => workOwner(roles, ref),
   };
   return withStore(context, (store) => ({
-    ...displayWrite(context, transferMessage(store, actor, authority, id, input)),
+    ...displayWrite(publicName, transferMessage(store, actor, authority, id, input)),
     schema: 1 as const,
   }));
 }
@@ -390,8 +416,9 @@ export async function storeMessageDecide(
   input: MessageDecisionInput,
 ): Promise<WriteOutput> {
   const actor = caller(context, options);
+  const { publicName } = roleAddress(context, registry(context));
   return withStore(context, (store) => ({
-    ...displayWrite(context, decideMessage(store, actor, id, input)),
+    ...displayWrite(publicName, decideMessage(store, actor, id, input)),
     schema: 1 as const,
   }));
 }
@@ -409,17 +436,18 @@ export async function storeRetain(
 ): Promise<WriteOutput> {
   const roles = registry(context);
   const actor = messageActor(context, roles, options);
+  const { publicName } = roleAddress(context, roles);
   const owner = registered(
     roles,
     input.owner === undefined
       ? actor.role
-      : (context.generation?.identity.storedRole(input.owner) ?? input.owner),
+      : addressed(context, roles, input.owner, "owner-unregistered"),
     "owner-unregistered",
   );
   return withStore(context, (store) =>
     store.transaction(() => {
       const result = retainMessage(store, actor, id, { ...input, owner });
-      return { ...displayWrite(context, result), schema: 1 as const };
+      return { ...displayWrite(publicName, result), schema: 1 as const };
     }),
   );
 }
@@ -437,6 +465,7 @@ export async function storeStatus(
   if (context.generation && bodyCaller !== undefined) {
     throw new StoreError("cutover-command-unsupported");
   }
+  const publicName = statusPublicName(context);
   const viewer =
     bodyCaller === undefined
       ? undefined
@@ -451,10 +480,10 @@ export async function storeStatus(
         viewer === undefined ? messageStatus(store, id) : messageWithBody(store, id, viewer);
       const first = firstMessageWake(store, id, message.to);
       return {
-        firstWake: first && displayWake(context, first),
-        message: displayMessage(context, message),
+        firstWake: first && displayWake(publicName, first),
+        message: displayMessage(publicName, message),
         schema: 1 as const,
-        wake: displayWake(context, messageWake(store, id, message.to, message.state)),
+        wake: displayWake(publicName, messageWake(store, id, message.to, message.state)),
       };
     },
     { createMissing: false },
@@ -473,12 +502,13 @@ export async function storeHistory(
     readonly includeBody?: boolean;
   },
 ): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
+  const filter = roleFilter(context, selection);
   return withStore(
     context,
     (store) => ({
       events: messageHistory(store, {
         ...(selection.limit === undefined ? {} : { limit: selection.limit }),
-        ...(selection.role === undefined ? {} : { role: selection.role }),
+        ...(filter.role === undefined ? {} : { role: filter.role }),
         ...(selection.since === undefined ? {} : { since: selection.since }),
         includeBody: selection.includeBody === true,
       }),

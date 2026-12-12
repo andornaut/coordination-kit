@@ -25,7 +25,14 @@ export {
 } from "../core/configuration/layout.ts";
 export { LockBusy, LockError } from "../core/files/lock.ts";
 export { ValidationError } from "../core/validate.ts";
-export { resolveConversation, resolveHarness, resolveRole, UnknownRole } from "./resolve.ts";
+export {
+  publicRoleName,
+  resolveConversation,
+  resolveHarness,
+  resolvePublicRole,
+  resolveRole,
+  UnknownRole,
+} from "./resolve.ts";
 export {
   type Activation,
   type Actor,

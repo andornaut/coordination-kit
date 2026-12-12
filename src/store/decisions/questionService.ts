@@ -6,7 +6,14 @@ import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
-import { registry, roleFilter, type StoreServiceContext, withStore } from "../context.ts";
+import {
+  optionalRegistry,
+  registry,
+  roleAddress,
+  roleFilter,
+  type StoreServiceContext,
+  withStore,
+} from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
@@ -299,9 +306,9 @@ function answerProjection(
   const request = step.request;
   const by = request?.by;
   let storedBy = by;
-  if (context.generation && by !== undefined && by !== "user") {
+  if (by !== undefined && by !== "user") {
     try {
-      storedBy = context.generation.identity.storedRole(by);
+      storedBy = roleAddress(context, roles).storedRole(by);
     } catch (error) {
       if (!(error instanceof UnknownRole)) {
         throw error;
@@ -332,7 +339,7 @@ function answerProjection(
           );
     const display = {
       ...projected,
-      decision: projected.decision && displayDecision(context, projected.decision),
+      decision: projected.decision && displayDecision(roleDisplay(context), projected.decision),
       question: displayQuestion(context, projected.question),
     };
     return step.wake ? { ...display, wake: await wakeOwner(context, store, actor.role) } : display;
@@ -424,9 +431,11 @@ export async function storeQuestionCloseLegacy(
 type PublicRole = (role: string) => string;
 
 function roleDisplay(context: StoreServiceContext): PublicRole {
+  const roles = optionalRegistry(context);
+  const address = roles && roleAddress(context, roles);
   return (role) => {
     try {
-      return context.generation?.identity.publicName(role) ?? role;
+      return address?.publicName(role) ?? role;
     } catch (error) {
       if (error instanceof UnknownRole) {
         return role;
@@ -452,7 +461,7 @@ export function publicQuestion(row: QuestionView, publicName: PublicRole): Quest
 }
 
 function displayQuestion(context: StoreServiceContext, row: QuestionView): QuestionView {
-  return context.generation ? publicQuestion(row, roleDisplay(context)) : row;
+  return publicQuestion(row, roleDisplay(context));
 }
 
 export function publicHold(value: HoldView, publicName: PublicRole): HoldView {
@@ -471,14 +480,10 @@ export function publicHold(value: HoldView, publicName: PublicRole): HoldView {
 }
 
 function displayHold(context: StoreServiceContext, row: HoldView): HoldView {
-  return context.generation ? publicHold(row, roleDisplay(context)) : row;
+  return publicHold(row, roleDisplay(context));
 }
 
-function displayDecision(context: StoreServiceContext, row: DecisionRow): DecisionRow {
-  if (!context.generation) {
-    return row;
-  }
-  const publicName = roleDisplay(context);
+function displayDecision(publicName: PublicRole, row: DecisionRow): DecisionRow {
   return {
     ...row,
     by: row.by === "user" ? "user" : publicName(row.by),
@@ -490,11 +495,12 @@ export async function storeQuestionList(
   context: StoreServiceContext,
   filter: { readonly role?: string; readonly states?: readonly QuestionState[] },
 ): Promise<{ readonly schema: 1; readonly questions: readonly QuestionView[] }> {
+  const publicName = roleDisplay(context);
   return withStore(
     context,
     (store) => ({
       questions: listQuestions(store, roleFilter(context, filter)).map((row) =>
-        displayQuestion(context, row),
+        publicQuestion(row, publicName),
       ),
       schema: 1 as const,
     }),
@@ -542,10 +548,17 @@ export async function storePolicyHoldSet(
   requireLifecycleCaller(context, options);
   const actor = resolveOperator(roles, context.env, options);
   const target = policyHoldTarget(request.scope);
-  const scope =
-    context.generation && target.kind === "role"
-      ? `role:${context.generation.identity.storedRole(target.role)}`
-      : request.scope;
+  let scope = request.scope;
+  if (target.kind === "role") {
+    try {
+      scope = `role:${roleAddress(context, roles).storedRole(target.role)}`;
+    } catch (error) {
+      if (context.generation === undefined && error instanceof UnknownRole) {
+        throw new StoreError("policy-role-unregistered");
+      }
+      throw error;
+    }
+  }
   const storedTarget = policyHoldTarget(scope);
   const { apps, games, kits } = context.layout.config;
   if (storedTarget.kind === "role" && !Object.hasOwn(roles.roles, storedTarget.role)) {
@@ -609,11 +622,12 @@ export async function storeHoldList(
   context: StoreServiceContext,
   filter: { readonly role?: string; readonly states?: readonly HoldState[] },
 ): Promise<{ readonly schema: 1; readonly holds: readonly HoldView[] }> {
+  const publicName = roleDisplay(context);
   return withStore(
     context,
     (store) => ({
       holds: listHolds(store, roleFilter(context, filter), context.layout).map((row) =>
-        displayHold(context, row),
+        publicHold(row, publicName),
       ),
       schema: 1 as const,
     }),
@@ -627,11 +641,12 @@ export async function storeDecisionList(
   context: StoreServiceContext,
   filter: { readonly work?: string; readonly role?: string },
 ): Promise<{ readonly schema: 1; readonly decisions: readonly DecisionRow[] }> {
+  const publicName = roleDisplay(context);
   return withStore(
     context,
     (store) => ({
       decisions: listDecisions(store, roleFilter(context, filter)).map((row) =>
-        displayDecision(context, row),
+        displayDecision(publicName, row),
       ),
       schema: 1 as const,
     }),

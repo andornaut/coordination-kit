@@ -9,10 +9,16 @@ import { join, relative } from "node:path";
 
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
-import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { resolveConversation, resolveHarness, UnknownRole } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { RevisionConflict, updateRegistry } from "../../registry/store.ts";
-import { registry, type StoreServiceContext, withStore } from "../context.ts";
+import {
+  optionalRegistry,
+  registry,
+  roleAddress,
+  type StoreServiceContext,
+  withStore,
+} from "../context.ts";
 import { activePolicyHoldsForRole, type HoldView } from "../decisions/policyHolds.ts";
 import { listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
@@ -197,10 +203,11 @@ function operator(context: StoreServiceContext, roles: Registry, options: Caller
 }
 
 function publicHandoff(context: StoreServiceContext, handoff: HandoffView): HandoffView {
-  if (!context.generation) {
+  const roles = optionalRegistry(context);
+  if (!roles) {
     return handoff;
   }
-  const { publicName } = context.generation.identity;
+  const { publicName } = roleAddress(context, roles);
   return {
     ...handoff,
     roles: handoff.roles.map((entry) => ({ ...entry, role: publicName(entry.role) })),
@@ -240,6 +247,7 @@ export async function storeSessionStart(
   request: { readonly version: string; readonly cwd: string },
 ): Promise<SessionOutput> {
   const { actor, roles, rotation } = await bindCaller(context, options, registry(context));
+  const { publicName } = roleAddress(context, roles);
   const record = roles.roles[actor.role]!;
   if (record.phase === "held" || record.phase === "source-held") {
     throw new ReasonedStoreError("session-held", `phase ${record.phase}`);
@@ -309,7 +317,7 @@ export async function storeSessionStart(
             questionRecovery: {
               pending: pending.map((question) => ({
                 ...question,
-                role: context.generation?.identity.publicName(question.role) ?? question.role,
+                role: publicName(question.role),
               })),
               unread: inbox.filter((message) => message.state === "sent").length,
             },
@@ -319,7 +327,7 @@ export async function storeSessionStart(
         phase: record.phase ?? null,
         revision: roles.revision,
       },
-      role: context.generation?.identity.publicName(actor.role) ?? actor.role,
+      role: publicName(actor.role),
       ...(rotation === undefined ? {} : { rotation }),
       schema: 1 as const,
       session: { at: event.at, cwd: request.cwd, seq: event.seq, version: request.version },
@@ -343,13 +351,17 @@ export async function storeHandoffOpen(
   if (all && request.scope.length > 1) {
     throw new StoreError("invalid-scope");
   }
-  const names = all
-    ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
-    : [
-        ...new Set(
-          request.scope.map((role) => context.generation?.identity.storedRole(role) ?? role),
-        ),
-      ];
+  let names: string[];
+  try {
+    names = all
+      ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
+      : [...new Set(request.scope.map(roleAddress(context, roles).storedRole))];
+  } catch (error) {
+    if (context.generation === undefined && error instanceof UnknownRole) {
+      throw new StoreError("role-unregistered");
+    }
+    throw error;
+  }
   for (const role of names) {
     if (!Object.hasOwn(roles.roles, role)) {
       throw new StoreError("role-unregistered");
@@ -418,13 +430,15 @@ export async function storeHandoffState(
   options: CallerOptions,
   request: { readonly id: string; readonly state: HandoffState },
 ): Promise<HandoffOutput & { readonly released: readonly string[] }> {
-  const actor = operator(context, registry(context), options);
+  const roles = registry(context);
+  const actor = operator(context, roles, options);
+  const { publicName } = roleAddress(context, roles);
   return withStore(context, async (store) => {
     const result = setHandoffState(store, actor, request.id, request.state);
     if (context.generation) {
       return {
         ...output(context, result),
-        released: result.released.map(context.generation.identity.publicName),
+        released: result.released.map(publicName),
       };
     }
     for (const role of result.released) {
@@ -432,7 +446,7 @@ export async function storeHandoffState(
       // eslint-disable-next-line no-await-in-loop
       await wakeOwner(context, store, role);
     }
-    return { ...result, schema: 1 as const };
+    return { ...output(context, result), released: result.released.map(publicName) };
   });
 }
 
@@ -445,6 +459,8 @@ export async function storeHandoffShow(
   readonly handoff: HandoffView | null;
   readonly holds: readonly HoldView[];
 }> {
+  const roles = optionalRegistry(context);
+  const publicName = roles ? roleAddress(context, roles).publicName : (role: string) => role;
   return withStore(
     context,
     (store) => {
@@ -460,10 +476,7 @@ export async function storeHandoffShow(
             ? []
             : handoffHolds(store, handoff).map((hold) => ({
                 ...hold,
-                role:
-                  hold.role && context.generation
-                    ? context.generation.identity.publicName(hold.role)
-                    : hold.role,
+                role: hold.role === null ? null : publicName(hold.role),
               })),
         schema: 1 as const,
       };

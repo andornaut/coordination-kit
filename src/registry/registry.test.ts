@@ -18,11 +18,13 @@ import {
 import { ValidationError } from "../core/validate.ts";
 import {
   createRegistry,
+  publicRoleName,
   readRegistry,
   type Registry,
   RegistryExists,
   RegistrySchema,
   resolveConversation,
+  resolvePublicRole,
   RevisionConflict,
   updateRegistry,
 } from "./index.ts";
@@ -58,6 +60,23 @@ function runChild(
 }
 
 describe("createRegistry and readRegistry", () => {
+  it("renames a public address while retaining its stored conversation", () => {
+    const layout = setup();
+    const next = updateRegistry(NOW, layout, 1, (draft) => {
+      draft.roles["game-coordinator"]!.publicName = "games-workspace";
+    });
+    expect(resolvePublicRole(next, "games-workspace")).toBe("game-coordinator");
+    expect(publicRoleName(next, "game-coordinator")).toBe("games-workspace");
+    expect(() => resolvePublicRole(next, "game-coordinator")).toThrow();
+    expect(resolveConversation(next, "game-coordinator")).toBe(CLAUDE_COORDINATOR);
+    expect(() =>
+      updateRegistry(NOW, layout, 2, (draft) => {
+        draft.roles["game-coordinator"]!.publicName = "art-kit";
+      }),
+    ).toThrow(ValidationError);
+    expect(readRegistry(layout)).toEqual(next);
+  });
+
   it("creates revision 1 once and reads a validated snapshot", () => {
     const layout = setup();
     const registry = readRegistry(layout);

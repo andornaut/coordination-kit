@@ -63,8 +63,16 @@ with `doctor_configuration_unavailable`. Harness selection always needs explicit
 ## Role rename preflight
 
 Run `coordination-kit role rename FROM TO --dry-run` with the coordinator root.
-This command only inventories references. There is no apply mode. It never starts
-sessions, acknowledges messages, rewrites history or changes routing.
+This mode inventories references without changing the workspace.
+
+For an ordinary workspace, upgrade the installed Coordination Kit and qualify
+its registry readers before publishing a new address. During the agreed
+maintenance window, run `coordination-kit role rename FROM TO --apply --expect-revision REVISION`
+with the workspace root and current registry revision. The operation changes the
+public address in the registry. The stored role key continues to identify the
+binding, journal records and checkpoints. Use the new address in role arguments
+after publication. Verify the binding, inbox, outstanding questions and
+scheduled review before closing the window.
 
 The schema 1 JSON report records the registry revision, verified journal head,
 source and destination role references, app operations, handoff directory presence,

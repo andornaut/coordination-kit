@@ -1,11 +1,12 @@
 import type { Layout } from "../core/configuration/layout.ts";
+import { publicRoleName, resolvePublicRole, UnknownRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
 import type { openRoleContinuation } from "./roleCutover.ts";
 import type { SelectedNative } from "./selectedNative.ts";
-import { ensure, StoreError } from "./types.ts";
+import { ensure, StoreError, UNBOUND_MESSAGE_SENDER } from "./types.ts";
 
 export type StoreGeneration = ReturnType<typeof openRoleContinuation> & {
   readonly native?: SelectedNative;
@@ -51,10 +52,35 @@ export function roleFilter<T extends { readonly role?: string }>(
   filter: T,
 ): T {
   const { generation } = context;
-  if (!generation || filter.role === undefined) {
+  if (filter.role === undefined) {
     return filter;
   }
-  return { ...filter, role: generation.identity.storedRole(filter.role) };
+  if (generation) {
+    return { ...filter, role: generation.identity.storedRole(filter.role) };
+  }
+  const roles = optionalRegistry(context);
+  if (!roles) {
+    return filter;
+  }
+  try {
+    return { ...filter, role: resolvePublicRole(roles, filter.role) };
+  } catch (error) {
+    if (error instanceof UnknownRole && publicRoleName(roles, filter.role) === filter.role) {
+      return filter;
+    }
+    throw error;
+  }
+}
+
+export function roleAddress(context: StoreServiceContext, roles: Registry) {
+  const identity = context.generation?.identity;
+  return {
+    publicName: (role: string) =>
+      role === UNBOUND_MESSAGE_SENDER
+        ? role
+        : (identity?.publicName(role) ?? publicRoleName(roles, role)),
+    storedRole: (name: string) => identity?.storedRole(name) ?? resolvePublicRole(roles, name),
+  };
 }
 
 export function registry(context: StoreServiceContext): Registry {
@@ -66,5 +92,16 @@ export function registry(context: StoreServiceContext): Registry {
     return readRegistry(context.layout);
   } catch {
     throw new StoreError("registry-unavailable");
+  }
+}
+
+export function optionalRegistry(context: StoreServiceContext): Registry | undefined {
+  try {
+    return registry(context);
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "registry-unavailable") {
+      return undefined;
+    }
+    throw error;
   }
 }

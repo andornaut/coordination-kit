@@ -741,6 +741,7 @@ export const SPECS = {
   },
   "role rename": {
     forms: [
+      ["FROM", "TO", "apply", "expect-revision"],
       ["FROM", "TO", "dry-run"],
       ["FROM", "TO", "verify-restored", "evidence", "expect-evidence", "inspect-transfer?"],
       ...[["prepare-mapping"], ["check-mapping", "expect-mapping"]].flatMap((mode) =>
@@ -774,6 +775,7 @@ export const SPECS = {
       "expect-mapping": "SHA256",
       "reports-evidence": "FILE",
       "expect-reports": "SHA256",
+      "expect-revision": "REVISION",
       "expect-supersession": "SHA256",
       "inspect-transfer": "MARKER",
       supersession: "APPROVAL_FILE",

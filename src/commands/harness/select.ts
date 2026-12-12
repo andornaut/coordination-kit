@@ -2,7 +2,9 @@
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { dumpsJson } from "../../core/encoding/pyjson.ts";
+import { publicRoleName, resolvePublicRole } from "../../registry/resolve.ts";
 import { type HarnessSelection, selectHarness } from "../../registry/selection.ts";
+import { readRegistry } from "../../registry/store.ts";
 import { errorMessage, parseOptions, systemClock } from "../args.ts";
 import { commandUsage, SPECS } from "../spec.ts";
 import { selectedGeneration } from "../store/selected.ts";
@@ -29,16 +31,21 @@ export const harnessSelect: Handler = (io, root, args) => {
   }
   try {
     const generation = selectedGeneration(io);
+    const layout = generation?.layout ?? loadLayout(root);
+    const current = generation?.readRegistry() ?? readRegistry(layout);
     const scope: HarnessSelection = {
       ...(app === undefined ? {} : { apps: app }),
       harness,
-      ...(role === undefined ? {} : { roles: role }),
+      ...(role === undefined
+        ? {}
+        : { roles: generation ? role : role.map((name) => resolvePublicRole(current, name)) }),
     };
     const registry = generation
       ? generation.selectHarness(Number(revision), scope)
-      : selectHarness(systemClock, loadLayout(root), Number(revision), scope);
-    if (generation) {
-      const { publicName } = generation.identity;
+      : selectHarness(systemClock, layout, Number(revision), scope);
+    if (generation || Object.values(registry.roles).some((entry) => entry.publicName)) {
+      const publicName =
+        generation?.identity.publicName ?? ((key: string) => publicRoleName(registry, key));
       const output = {
         ...registry,
         operations: Object.fromEntries(

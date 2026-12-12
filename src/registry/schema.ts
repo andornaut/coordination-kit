@@ -43,6 +43,8 @@ export interface Activation {
 }
 
 export interface RoleRecord {
+  /** The address used by callers. The registry key remains the durable identity. */
+  readonly publicName?: string;
   /** Transport override only; activation is recorded separately. */
   readonly harness?: Harness;
   readonly ownership: string;
@@ -135,7 +137,7 @@ const DUTIES_REMOVED =
 
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness"],
+    optional: ["branch", "phase", "activation", "harness", "publicName"],
     required: ["ownership", "worktree", "conversations"],
   };
   if (typeof value === "object" && value !== null && Object.hasOwn(value, "duties")) {
@@ -149,6 +151,9 @@ function checkRole(issues: Issues, at: string, value: unknown): void {
     return;
   }
   checkString(issues, `${at}/ownership`, TOKEN_PATTERN, value.ownership);
+  if (value.publicName !== undefined) {
+    checkString(issues, `${at}/publicName`, ROLE_KEY_PATTERN, value.publicName);
+  }
   checkRelativePath(issues, `${at}/worktree`, value.worktree);
   if (value.branch !== undefined) {
     checkName(issues, `${at}/branch`, /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/, value.branch);
@@ -314,8 +319,25 @@ export function validateRegistry(
   value: unknown,
 ): Registry {
   const issues = new Issues();
-  if (checkStructure(issues, value) && config !== undefined) {
-    checkAgainstConfig(issues, config, value);
+  if (checkStructure(issues, value)) {
+    const unavailable = new Set([
+      ...Object.keys(value.roles),
+      ...(config === undefined ? [] : roleKeys(config)),
+      "all",
+      "delivery-kit",
+    ]);
+    for (const [key, role] of Object.entries(value.roles)) {
+      if (role.publicName === undefined) {
+        continue;
+      }
+      if (unavailable.has(role.publicName)) {
+        issues.add(`/roles/${key}/publicName`, "must use an unoccupied role name");
+      }
+      unavailable.add(role.publicName);
+    }
+    if (config !== undefined) {
+      checkAgainstConfig(issues, config, value);
+    }
   }
   issues.throwIfAny("registry.json");
   return value as Registry;

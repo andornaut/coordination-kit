@@ -14,6 +14,7 @@ import {
   readMainFiles,
   repositoryRoot,
 } from "../core/git.ts";
+import { publicRoleName } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import type { StoreGeneration } from "../store/context.ts";
@@ -803,9 +804,7 @@ function selectScope(
   const kit = Object.hasOwn(layout.config.kits, id);
   const storedRole =
     generation === undefined
-      ? Object.hasOwn(registry.roles, id)
-        ? id
-        : undefined
+      ? Object.keys(registry.roles).find((role) => publicRoleName(registry, role) === id)
       : type === "role"
         ? generation.identity.storedRole(id)
         : Object.keys(registry.roles).find((role) => generation.identity.publicName(role) === id);
@@ -1051,11 +1050,13 @@ export function collectStatus(
     unmatchedRequests,
     unread,
   };
-  if (generation === undefined) {
+  if (generation === undefined && !Object.values(registry.roles).some((role) => role.publicName)) {
     return report;
   }
   const publicName = (role: string) =>
-    Object.hasOwn(registry.roles, role) ? generation.identity.publicName(role) : role;
+    Object.hasOwn(registry.roles, role)
+      ? (generation?.identity.publicName(role) ?? publicRoleName(registry, role))
+      : role;
   const publicRole = (role: string | null) => (role === null ? null : publicName(role));
   const publicRequest = (entry: RequestEntry): RequestEntry => ({
     ...entry,

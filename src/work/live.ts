@@ -11,7 +11,12 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
-import { resolveConversation } from "../registry/resolve.ts";
+import {
+  publicRoleName,
+  resolveConversation,
+  resolvePublicRole,
+  UnknownRole,
+} from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository } from "../status/collect.ts";
@@ -384,7 +389,7 @@ function output(context: LiveContext, at: Target, written: WorkWrite): WorkOutpu
     duplicate: written.duplicate,
     id: at.ref.id,
     owner: publicName(at.owner),
-    record: context.generation ? displayWork(written.record, publicName) : written.record,
+    record: displayWork(written.record, publicName),
     repository: at.ref.repository,
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
@@ -544,12 +549,18 @@ export function workBlock(
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options);
-  const owner =
-    input.owner === undefined
-      ? null
-      : (context.generation?.identity.storedRole(input.owner) ?? input.owner);
-  if (owner !== null && !Object.hasOwn(at.coordinator.registry.roles, owner)) {
-    throw new StoreError("owner-unregistered");
+  let owner = null;
+  if (input.owner !== undefined) {
+    try {
+      owner =
+        context.generation?.identity.storedRole(input.owner) ??
+        resolvePublicRole(at.coordinator.registry, input.owner);
+    } catch (error) {
+      if (context.generation === undefined && error instanceof UnknownRole) {
+        throw new StoreError("owner-unregistered");
+      }
+      throw error;
+    }
   }
   return withStore(context, at.coordinator.layout, (store) =>
     store.transaction(() => {
@@ -646,9 +657,11 @@ interface ShowOutput {
 
 function workRoleDisplay(context: LiveContext, at: Target) {
   const { generation } = context;
-  const { roles } = at.coordinator.registry;
+  const { registry } = at.coordinator;
   return (role: string): string =>
-    generation && Object.hasOwn(roles, role) ? generation.identity.publicName(role) : role;
+    generation && Object.hasOwn(registry.roles, role)
+      ? generation.identity.publicName(role)
+      : publicRoleName(registry, role);
 }
 
 function displayWorkHold(hold: CoveringHold, publicName: (role: string) => string): CoveringHold {
@@ -684,11 +697,11 @@ export function workShow(
       const record = readWorkRecord(store, at.ref);
       const publicName = workRoleDisplay(context, at);
       return {
-        holds: context.generation ? holds.map((hold) => displayWorkHold(hold, publicName)) : holds,
+        holds: holds.map((hold) => displayWorkHold(hold, publicName)),
         id: at.ref.id,
         owner: publicName(at.owner),
         ...(pendingQuestions.length === 0 ? {} : { pendingQuestions }),
-        record: context.generation && record ? displayWork(record, publicName) : record,
+        record: record ? displayWork(record, publicName) : record,
         repository: at.ref.repository,
         schema: 1 as const,
         workFile: { path: at.file.path, status: at.file.status, title: at.file.title },
@@ -715,9 +728,7 @@ export function workHistoryOf(
       const events = workHistory(store, at.ref);
       const publicName = workRoleDisplay(context, at);
       return {
-        events: context.generation
-          ? events.map((event) => displayWorkEvent(event, publicName))
-          : events,
+        events: events.map((event) => displayWorkEvent(event, publicName)),
         id: at.ref.id,
         repository: at.ref.repository,
         schema: 1 as const,

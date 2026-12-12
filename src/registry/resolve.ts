@@ -19,6 +19,21 @@ export function resolveRole(registry: Registry, role: string): string {
   return role;
 }
 
+/** Resolve an address at a caller boundary. Renamed stored keys are internal. */
+export function resolvePublicRole(registry: Registry, name: string): string {
+  for (const [key, record] of Object.entries(registry.roles)) {
+    if ((record.publicName ?? key) === name) {
+      return key;
+    }
+  }
+  throw new UnknownRole(name);
+}
+
+/** Display a stored role without changing its binding or journal identity. */
+export function publicRoleName(registry: Registry, key: string): string {
+  return Object.hasOwn(registry.roles, key) ? (registry.roles[key]?.publicName ?? key) : key;
+}
+
 /** The role's selected transport, falling back to the global default. */
 export function resolveHarness(registry: Registry, role: string): Harness {
   return registry.roles[resolveRole(registry, role)]?.harness ?? registry.harness;

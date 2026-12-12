@@ -29,7 +29,7 @@ import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { publicRoleName, resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { type Store, storeRoot } from "../db.ts";
@@ -96,6 +96,7 @@ export interface WakeResult {
 }
 
 interface Target {
+  readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
 }
@@ -143,7 +144,11 @@ function wakeTarget(
     const conversation = resolveConversation(registry, role);
     return conversation === null
       ? { harness, reason: "recipient-unbound" }
-      : { conversation, harness };
+      : {
+          address: context.generation?.identity.publicName(role) ?? publicRoleName(registry, role),
+          conversation,
+          harness,
+        };
   } catch {
     return { harness: null, reason: "registry-unavailable" };
   }
@@ -153,6 +158,7 @@ function sameTarget(context: WakeContext, role: string, target: Target): boolean
   const current = wakeTarget(context, role);
   return (
     "conversation" in current &&
+    current.address === target.address &&
     current.conversation === target.conversation &&
     current.harness === target.harness
   );
@@ -414,7 +420,7 @@ async function noticeQueueGuard(
 
 const codexWake: WakeAdapter = async (context, role, target, wake) => {
   const { generation, layout } = context;
-  const address = generation?.identity.publicName(role) ?? role;
+  const { address } = target;
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
   const locallyClear = (): boolean => {
@@ -594,9 +600,9 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         role,
         ...(generation?.native?.claude ?? {}),
         ...(target.harness === "codex"
-          ? address === role
+          ? target.address === role
             ? { textFormat: WAKE_TEXT_FORMAT }
-            : { noticeRole: address, textFormat: ADDRESSED_WAKE }
+            : { noticeRole: target.address, textFormat: ADDRESSED_WAKE }
           : {}),
         wake,
       },
