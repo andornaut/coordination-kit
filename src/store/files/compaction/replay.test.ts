@@ -255,12 +255,10 @@ describe("qualified compacted store replay", () => {
         sendMessage(source, actor, { body, id, intent: "queue", to: RECIPIENT.role });
       const declined = append("pending-decline", "Decline fixture.").message;
       const approved = append("pending-approve", "Approve fixture.", runnerLookalike).message;
+      const noReceipt = append("no-decision", "No legacy decision.", runnerLookalike).message;
       const generated = append("generated", "Runner fixture.", RUNNER).message;
       expect(approved).toMatchObject({ senderVerification: "unverified" });
       expect(generated).toMatchObject({ senderVerification: "verified" });
-      expect(() => closeMessage(source, RECIPIENT, declined.id)).toThrow(
-        "message-decision-required",
-      );
       readInbox(source, RECIPIENT);
       closeMessage(source, RECIPIENT, generated.id);
       for (const original of [declined, approved]) {
@@ -294,9 +292,19 @@ describe("qualified compacted store replay", () => {
       const projection = { ...journal(tail), checkpoint: { receipt, value: checkpoint } };
       const reopened = Store.openFileProjection(clockAt(CLOCK), MEMORY, projection);
       try {
+        expect(closeMessage(reopened, RECIPIENT, noReceipt.id)).toMatchObject({
+          duplicate: false,
+          message: { state: "handled", senderVerification: "unverified" },
+        });
+        expect(closeMessage(reopened, RECIPIENT, noReceipt.id).duplicate).toBe(true);
+        const beforeDecline = tail.length;
         expect(readInbox(reopened, RECIPIENT).messages).toMatchObject([
           {
-            decision: { display: "attested", id: declined.decision?.id, status: "pending" },
+            decision: {
+              display: "attested",
+              id: expect.stringMatching(/^q-msg-/),
+              status: "pending",
+            },
             id: declined.id,
           },
           { decision: { scope: "Inspect the fixture", status: "approved" }, id: approved.id },
@@ -315,11 +323,14 @@ describe("qualified compacted store replay", () => {
         });
         expect(decideMessage(reopened, RECIPIENT, declined.id, input).duplicate).toBe(true);
         expect(() => closeMessage(reopened, RECIPIENT, declined.id)).toThrow("message-declined");
-        expect(tail.map(({ kind }) => kind)).toEqual(["msg.decision", "msg.closed"]);
+        expect(tail.slice(beforeDecline).map(({ kind }) => kind)).toEqual([
+          "msg.decision",
+          "msg.closed",
+        ]);
         expect(readInbox(reopened, RECIPIENT).messages.map(({ id }) => id)).toEqual([approved.id]);
         reopened.rebuild();
         expect(messageStatus(reopened, declined.id)).toMatchObject({
-          decision: { id: declined.decision?.id, status: "declined" },
+          decision: { id: expect.stringMatching(/^q-msg-/), status: "declined" },
           senderVerification: "unverified",
         });
       } finally {

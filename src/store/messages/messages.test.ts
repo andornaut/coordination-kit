@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
+import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
 import {
   closeMessage,
@@ -96,6 +97,35 @@ it("moves a retained original to authenticated live work once and keeps the cano
   finishWork(store, ART, { owner: ART.role, ref });
   expect(transferMessage(store, TECH, authority, ID, accepted).duplicate).toBe(true);
   store.close();
+});
+
+it("transfers a collected unverified original to a live unverified successor", () => {
+  const store = open();
+  try {
+    const sender = { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
+    sendMessage(store, sender, { body: "Original", id: ID, intent: "queue", to: TECH.role });
+    sendMessage(store, sender, {
+      body: "Follow-up",
+      id: OTHER,
+      intent: "queue",
+      links: [{ kind: "reply", ref: ID }],
+      to: TECH.role,
+    });
+    readInbox(store, TECH);
+    const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
+    expect(
+      transferMessage(store, TECH, authority, ID, {
+        evidence: ["evidence:follow-up"],
+        kind: "message",
+        ref: OTHER,
+      }),
+    ).toMatchObject({
+      duplicate: false,
+      message: { senderVerification: "unverified", state: "superseded", supersededBy: OTHER },
+    });
+  } finally {
+    store.close();
+  }
 });
 
 describe("sendMessage", () => {

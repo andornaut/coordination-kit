@@ -86,7 +86,8 @@ function rowView(
 ): MessageView {
   const original = originalOf(row);
   const verified = verifiedSender(store, original);
-  const decision = verified ? undefined : messageDecision(store, original, includeDecisionEvidence);
+  const recorded = messageDecision(store, original, includeDecisionEvidence);
+  const decision = recorded?.display === "attested" ? recorded : undefined;
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
     bodySha256: row.body_sha256 as string,
@@ -326,12 +327,6 @@ export function closeMessage(
       );
       return { duplicate: true, message: rowView(store, row, false) };
     }
-    const original = originalOf(row);
-    ensure(
-      verifiedSender(store, original) ||
-        messageDecision(store, original, false)?.status === "approved",
-      "message-decision-required",
-    );
     if (input.supersededBy !== undefined) {
       ensure(
         input.supersededBy !== id && messageRow(store, input.supersededBy) !== undefined,
@@ -408,7 +403,6 @@ function transferOwner(
       row !== undefined &&
         OPEN.includes(row.state as MessageState) &&
         Number(row.unconfirmed) !== 1 &&
-        verifiedSender(store, originalOf(row)) &&
         parse<MessageLink[]>(row.links).some(
           (link) => (link.kind === "reply" || link.kind === "message") && link.ref === id,
         ),
@@ -451,10 +445,9 @@ export function transferMessage(
       return { duplicate: true, message: rowView(store, row, false) };
     }
     ensure(collectedBy(store, row, actor.role!), "message-collect-required");
-    const original = originalOf(row);
     ensure(
-      (Number(row.unconfirmed) !== 1 && verifiedSender(store, original)) ||
-        messageDecision(store, original, false)?.status === "approved",
+      Number(row.unconfirmed) !== 1 ||
+        messageDecision(store, originalOf(row), false)?.status === "approved",
       "message-decision-required",
     );
     const owner = transferOwner(store, authority, id, input);

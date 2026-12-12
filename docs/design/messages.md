@@ -11,8 +11,8 @@ while preserving Codex native input checks and queue deduplication.
 Native or channel acceptance records a wake result. The recipient's inbox pull records message
 delivery. The recipient records handling or an explicit deferral with its next boundary and
 available evidence. Exact status shows the first associated wake and the latest one.
-The recipient collects an [explicit user decision](../reference/store.md#unverified-originals)
-before recording handling of an unverified original.
+Sender attribution and [recorded decisions](../reference/store.md#unverified-originals) remain
+available as evidence. The shared store accepts originals independently of sender attribution.
 
 Reference: [messages](../reference/messages.md), [store wakes](../reference/store.md#wakes),
 [commands](../reference/commands.md#command-semantics).

@@ -329,6 +329,9 @@ describe("filesystem role records", () => {
     expect(records["legacy/quarantine/1.json"]).toMatchObject({
       quarantine: "message-sender-unverified",
     });
+    expect(records[`${TECH_PATH}/messages/dispositions/forged/1.json`]).toMatchObject({
+      payload: { from: ART, id: "forged", state: "sent", to: TECH },
+    });
     expect(records["legacy/quarantine/2.json"]).toMatchObject({
       quarantine: "record-id-unverified",
     });

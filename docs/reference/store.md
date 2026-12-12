@@ -842,20 +842,15 @@ gets a fresh UUID, so a retry that must not duplicate passes `--id`.
 
 ### Unverified originals
 
-The recipient can collect and retain an unverified original. For each such original, the store
-tracks a separate decision tied to its message ID and body SHA-256. After collecting the exact
-original, the bound recipient displays the user prompt and records its reference with
-`msg decide ID --body-sha256 HASH --prompt REF`. The pending decision starts with display
-`unknown` and records display as `attested` on that write.
+Sender verification describes recorded attribution. A recipient may handle a durable original
+without an extra sender decision, including originals stored before this change. Work, delivery
+and other actions linked by the message still use their own approvals and evidence.
 
-After the user replies, the same recipient records
-`msg decide ID --body-sha256 HASH --approve --scope TEXT --user-reply REF` or
-`msg decide ID --body-sha256 HASH --decline --user-reply REF`. The reply reference is distinct
-from the prompt reference. Approval applies only to the recorded scope for this original.
-`msg done` requires approval for an unverified original. Decline closes it with the recorded
-decision `declined`. Older readers see the existing terminal state `handled`, which here means
-the original is closed without taking up the request. Check the decision in `msg status` or
-the inbox when verifying what happened.
+`msg decide ID --body-sha256 HASH --prompt REF` and its `--approve` and `--decline` forms
+remain available for compatibility. They record the bound recipient’s attestation of the prompt
+and exact user reply for that original. Existing receipts remain visible in the inbox and
+`msg status`. A recorded decline closes the original without taking up the request. Older
+readers see the terminal state `handled` and can distinguish the decline using the receipt.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body or retention text that matches
 a secret shape (`secret-shaped-body`). The shapes favour recall over precision; a refused body
@@ -877,11 +872,11 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Actions attributed to a role resolve its current binding. These include `msg send`, `inbox`
+Actions requiring a recipient or owner resolve its current binding. These include `inbox`
 (including `--peek`), `msg done`, `msg retain`, `msg decide`, `request close`, work writes,
 own question and hold writes, `session start`, `handoff ready` and `handoff active`.
-`msg send` also accepts `caller-unbound` and `caller-unidentified` as a local unbound sender
-to a registered recipient. It records `[unbound]` without a native ID or worker attribution and
+`msg send` uses a unique native match for attribution when available. Missing, unmatched
+or ambiguous attribution can still send to a registered recipient. It records `[unbound]` without a native ID or worker attribution and
 uses queue intent even with `--intent unblock`. The guarded wake and recipient lifecycle apply.
 `msg decide` requires the recipient's own binding with no worker attribution.
 

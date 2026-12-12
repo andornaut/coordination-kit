@@ -60,7 +60,7 @@ function sender(roles: Registry, env: NodeJS.ProcessEnv, options: CallerOptions)
   } catch (error) {
     if (
       error instanceof StoreError &&
-      (error.code === "caller-unbound" || error.code === "caller-unidentified")
+      ["caller-unbound", "caller-unidentified", "caller-ambiguous"].includes(error.code)
     ) {
       return { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
     }

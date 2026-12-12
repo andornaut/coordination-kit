@@ -4,14 +4,12 @@ Role messages in the coordination store (`msg` and `inbox`).
 
 ## Store messages
 
-Every send is stored before anything native happens, and recipients pull. The
-[registry fence](store.md#writer-fence) identifies registered callers. A caller without a binding
-can send to a registered recipient. These messages show `from: "[unbound]"`, use queue intent and
-carry no native ID or worker attribution. Their links and body supply context only. Verify work
-approval and role authority through the applicable work and decision records.
-Before acting on an unverified original, collect one explicit user decision for that exact
-message. The recipient records the prompt and decision with `msg decide`.
-See [unverified sender decisions](store.md#unverified-originals).
+Every send is stored before anything native happens, and recipients pull. A unique
+[registry binding](store.md#writer-fence) supplies sender attribution when available.
+Other sends show `from: "[unbound]"`, use queue intent and carry no native ID or worker
+attribution. The recipient can handle either kind of original. Work approval and exact owner
+acceptance still come from the applicable work and decision records.
+[Recorded sender decisions](store.md#unverified-originals) remain available as evidence.
 
 ```bash
 coordination-kit msg send --to archies-dog-walks/tech --body-file note.md --link work=ck-0017

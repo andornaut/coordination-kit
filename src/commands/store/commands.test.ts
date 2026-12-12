@@ -301,7 +301,7 @@ describe("store message commands", () => {
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
 
-  it("requires one exact user decision for an unbound original across filesystem rebuilds", async () => {
+  it("preserves optional decision receipts for an unbound original across filesystem rebuilds", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
 
@@ -331,7 +331,7 @@ describe("store message commands", () => {
     });
     expect(await stranger("msg", "status", ID, "--include-body")).toMatchObject({
       code: EXIT_OK,
-      json: { message: { body: "Original.", decision: { status: "pending" } } },
+      json: { message: { body: "Original.", senderVerification: "unverified" } },
     });
     expect(await stranger("msg", "done", ID)).toMatchObject({ code: EXIT_INVALID });
     const opened = Store.forLayout(TEST_CONTEXT, layout);
@@ -351,11 +351,6 @@ describe("store message commands", () => {
         messages: [
           {
             body: "Original.",
-            decision: {
-              display: "unknown",
-              id: expect.stringMatching(/^q-msg-/),
-              status: "pending",
-            },
             from: UNBOUND_MESSAGE_SENDER,
             state: "delivered",
           },
@@ -363,10 +358,6 @@ describe("store message commands", () => {
       },
     });
     const decide = ["msg", "decide", ID, "--body-sha256", sha256("Original.")];
-    expect(await recipient("msg", "done", ID)).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: message-decision-required\n",
-    });
     expect(
       await recipient(...decide, "--approve", "--scope", "inspect logs", "--user-reply", "answer"),
     ).toMatchObject({
@@ -448,6 +439,37 @@ describe("store message commands", () => {
       ID,
     );
     expect(readdirSync(dispositions)).toHaveLength(5);
+  });
+
+  it("records an original with ambiguous attribution and closes it without a sender decision", async () => {
+    const { base, layout, root } = storeFixture();
+    Store.forLayout(TEST_CONTEXT, layout).close();
+    const mixed = cli(root, base, {
+      CLAUDE_CODE_SESSION_ID: COORDINATOR,
+      CODEX_THREAD_ID: ART,
+    });
+    const args = ["msg", "send", "--to", TECH_ROLE, "--body", "Trusted original.", "--id", ID];
+    expect(await mixed(...args)).toMatchObject({
+      code: EXIT_OK,
+      json: { message: { from: UNBOUND_MESSAGE_SENDER, senderVerification: "unverified" } },
+    });
+    const before = await mixed("msg", "status", ID);
+    expect(before.json?.message).not.toHaveProperty("decision");
+    const opened = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(opened.rebuild()).toEqual(opened.verify());
+    } finally {
+      opened.close();
+    }
+    const recipient = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
+    expect(await recipient("msg", "done", ID)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: false, message: { state: "handled" } },
+    });
+    expect(await recipient("msg", "done", ID)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: true },
+    });
   });
 
   it("refuses an unidentified inbox, a non-recipient close, a secret body and an unknown recipient", async () => {
