@@ -16,6 +16,12 @@ export {
   runRoleSuccessorV1,
   serveRoleClaudeChannelV1,
 } from "./roleSuccessor.ts";
+export {
+  type CheckoutRebindOperationV1,
+  type CheckoutRebindProviderV1,
+  type CheckoutRebindRequestV1,
+  runCheckoutRebindV1,
+} from "./store/checkoutRebind.ts";
 export type { StoreServiceContext } from "./store/context.ts";
 export type { AppendResult, VerifyResult } from "./store/db.ts";
 export { Store, type StoreContext, storePath, storeRoot } from "./store/db.ts";

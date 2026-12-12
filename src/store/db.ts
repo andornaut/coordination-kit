@@ -7,7 +7,7 @@ import { stateRoot } from "../core/configuration/stateRoot.ts";
 import { systemGit } from "../core/git.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
-import { fileAuthority } from "./files/authority.ts";
+import { assertCheckoutBinding, fileAuthority } from "./files/authority.ts";
 import {
   type CompactionCheckpoint,
   verifyCompactionCheckpoint,
@@ -207,7 +207,12 @@ export class Store {
     { path, receipt }: NonNullable<ReturnType<typeof fileAuthority>>,
     mode?: "inspect",
   ): Store {
-    const store = Store.openFileProjection(clock, path, fileLayoutProjection(layout, path, mode));
+    const binding = () => assertCheckoutBinding(layout, legacyStorePath(layout), receipt);
+    const store = Store.openFileProjection(
+      clock,
+      path,
+      fileLayoutProjection(layout, path, binding, mode),
+    );
     const { hash, seq } = receipt.head;
     if (seq !== 0 && store.eventAt(seq)?.hash !== hash) {
       throw new StoreError("migration-file-origin-mismatch");

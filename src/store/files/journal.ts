@@ -135,12 +135,14 @@ function isDirectory(path: string): boolean {
   return true;
 }
 
-function ensureDirectory(path: string): void {
+function ensureDirectory(path: string, recursive = true): void {
   if (isDirectory(path)) {
     return;
   }
   const parent = dirname(path);
-  ensureDirectory(parent);
+  if (recursive) {
+    ensureDirectory(parent);
+  }
   try {
     mkdirSync(path, { mode: 0o700 });
   } catch (error) {
@@ -510,12 +512,12 @@ function commitBatch(
   files.push(filename);
 }
 
-function locked<T>(paths: Paths, shared: boolean, run: () => T): T {
+function locked<T>(paths: Paths, shared: boolean, run: () => T, existing = false): T {
   let lock;
   isFile(paths.lock);
   try {
     lock = holdLock(paths.lock, {
-      readOnly: shared,
+      readOnly: shared || existing,
       shared,
       timeoutSeconds: WRITE_TIMEOUT_SECONDS,
     });
@@ -628,7 +630,7 @@ function withExistingWriter<T>(
     scopedDirectory(journal.root, journal.batches) && isFile(journal.lock),
     "checkpoint-source-unavailable",
   );
-  return locked(journal, false, () => run(journal));
+  return locked(journal, false, () => run(journal), true);
 }
 
 function snapshot(paths: Paths, files: readonly string[]): ReturnType<FileJournal["snapshot"]> {
@@ -636,6 +638,19 @@ function snapshot(paths: Paths, files: readonly string[]): ReturnType<FileJourna
     events: readEvents(paths, files, 0),
     records: files.flatMap((filename) => readBatch(paths, filename).records),
   };
+}
+
+/** Inspect without recovery and publish move evidence while the existing writer is excluded. */
+export function withCheckoutJournal<T>(
+  root: string,
+  baseline: JournalBaseline | undefined,
+  run: (events: readonly StoredEvent[]) => T,
+): T {
+  return withExistingWriter(root, baseline ?? EMPTY_BASELINE, (journal) => {
+    assertFileJournalReservation(root);
+    ensure(!isFile(journal.prepare), "journal-prepared");
+    return run(readEvents(journal, batchFiles(journal), 0));
+  });
 }
 
 type Acquisition = "acquired" | "held" | "head-changed" | "reserved";
@@ -881,6 +896,7 @@ export function openFileJournal(
   root: string,
   baseline: JournalBaseline = EMPTY_BASELINE,
   mode?: "inspect",
+  checkBinding?: () => void,
 ): FileJournal {
   const { hash, seq } = baseline.head;
   ensure(
@@ -888,6 +904,17 @@ export function openFileJournal(
     "journal-baseline-invalid",
   );
   const journal = paths(resolve(root), { head: { hash, seq }, keys: new Set(baseline.keys) });
+  // Never recreate a missing managed writer lock. During first bootstrap the checkout
+  // already exists, so directory creation must not recurse into a missing parent.
+  function writerIdentity() {
+    const stat = lstatSync(journal.lock, { bigint: true, throwIfNoEntry: false });
+    if (!stat) {
+      return undefined;
+    }
+    ensure(stat.isFile() && stat.nlink === 1n, "journal-path-conflict");
+    return [stat.dev, stat.ino].join(":");
+  }
+  let existing = checkBinding && writerIdentity();
   function read<T>(inspect: (files: readonly string[]) => T): T {
     if (!scopedDirectory(journal.root, journal.journal)) {
       return inspect([]);
@@ -919,32 +946,46 @@ export function openFileJournal(
     },
     withWriter<T>(run: (writer: JournalWriter) => T): T {
       ensure(mode !== "inspect", "store-read-only");
-      ensureDirectory(journal.root);
-      scopedDirectory(journal.root, journal.journal, true);
-      return locked(journal, false, () => {
-        assertFileJournalReservation(journal.root);
-        scopedDirectory(journal.root, journal.batches, true);
-        scopedDirectory(journal.root, journal.keys, true);
-        recover(journal);
-        const files = batchFiles(journal);
-        let active = true;
-        try {
-          const result = run({
-            commit(events, records = []) {
-              ensure(active, "journal-writer-closed");
-              commitBatch(journal, files, events, records);
-            },
-            events(afterSeq = 0) {
-              ensure(active, "journal-writer-closed");
-              return readEvents(journal, files, afterSeq);
-            },
-          });
-          ensure(!(result instanceof Promise), "journal-async-writer");
-          return result;
-        } finally {
-          active = false;
-        }
-      });
+      checkBinding?.();
+      if (!existing) {
+        ensureDirectory(journal.root, !checkBinding);
+        ensureDirectory(journal.journal, !checkBinding);
+      }
+      return locked(
+        journal,
+        false,
+        () => {
+          if (checkBinding) {
+            const identity = writerIdentity();
+            ensure(identity && (!existing || existing === identity), "journal-writer-changed");
+            existing = identity;
+            checkBinding();
+          }
+          assertFileJournalReservation(journal.root);
+          scopedDirectory(journal.root, journal.batches, true);
+          scopedDirectory(journal.root, journal.keys, true);
+          recover(journal);
+          const files = batchFiles(journal);
+          let active = true;
+          try {
+            const result = run({
+              commit(events, records = []) {
+                ensure(active, "journal-writer-closed");
+                commitBatch(journal, files, events, records);
+              },
+              events(afterSeq = 0) {
+                ensure(active, "journal-writer-closed");
+                return readEvents(journal, files, afterSeq);
+              },
+            });
+            ensure(!(result instanceof Promise), "journal-async-writer");
+            return result;
+          } finally {
+            active = false;
+          }
+        },
+        Boolean(existing),
+      );
     },
   };
 }

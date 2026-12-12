@@ -1,8 +1,9 @@
 // Read and revision-check writes to the registry and lock selected by the workspace layout.
-import { mkdirSync, readdirSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import type { Clock } from "../core/clock.ts";
+import { assertRegistryCheckout } from "../core/configuration/checkoutBinding.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
@@ -84,22 +85,30 @@ function removeStaleTemps(path: string): void {
 }
 
 function lockAndWrite<T>(layout: Layout, options: UpdateOptions, write: () => T): T {
-  mkdirSync(layout.varDir, { mode: 0o700, recursive: true });
+  assertRegistryCheckout(layout);
+  if (!lstatSync(layout.varDir, { throwIfNoEntry: false })) {
+    try {
+      mkdirSync(layout.varDir, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+        throw error;
+      }
+    }
+  }
+  function guardedWrite() {
+    assertRegistryCheckout(layout);
+    removeStaleTemps(layout.registryFile);
+    return write();
+  }
   if (options.held !== undefined) {
     if (options.held.path !== layout.registryLock) {
       throw new LockError(options.held.path, `is not ${layout.registryLock}`);
     }
-    removeStaleTemps(layout.registryFile);
-    return write();
+    return guardedWrite();
   }
-  return withLock(
-    layout.registryLock,
-    () => {
-      removeStaleTemps(layout.registryFile);
-      return write();
-    },
-    { timeoutSeconds: options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS },
-  );
+  return withLock(layout.registryLock, guardedWrite, {
+    timeoutSeconds: options.timeoutSeconds ?? DEFAULT_TIMEOUT_SECONDS,
+  });
 }
 
 /** Both registry backends call this inside their writer lock. */

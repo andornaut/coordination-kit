@@ -226,6 +226,129 @@ force through route publication and recovery. The predecessor stays retired.
 Do not restore an open file or remove a stop record. A successor deployment
 requires separate authority and qualified routes.
 
+### Rebind a primary checkout before selection
+
+The owner-only `runCheckoutRebindV1` export in
+`@andornaut/coordination-kit/build/store` qualifies a single same-filesystem
+rename under **held** admission. Use the owner entry from a stationary
+checkout or installed package. CK never moves the checkout, changes a route,
+launches a service or opens admission here. Existing authority and source-fence
+bytes remain the origin proof, including the historical root. The authority
+digest for [selection](#exact-owner-inputs) stays unchanged.
+
+Require the schema-1 workspace registry, primary Git checkout with a commit
+and no linked worktrees, active file authority, existing registry and active
+journal writer locks, and a schema-2 work-protocol pointer to an existing
+external directory. The origin's `legacyPath` must be exactly
+`<stateRoot>/coordination.db`. Both roots must be absolute, canonical and
+disjoint. Only one can exist. The admission directory, external state and
+approval file must remain outside both roots.
+
+1. Stop all writers and drain native and external effects. Close admission
+   as above and keep independent continuous exclusion through preparation,
+   rename, recovery and selection. Cover older binaries, raw filesystem and
+   `Store.open` users, launchers and runners. The per-call locks cannot prove
+   exclusion between calls. A gap or an unknown blocks continuation.
+2. Independently qualify the checkout-local inventory, including unchanged
+   bus bytes and pending effects. Local relative addresses move with the
+   checkout, including `var/games/<app>/bus` when configured. Sibling app and
+   kit repositories and worktrees must retain their absolute addresses.
+   CK checks directory identity, role worktrees, host root, bus and handoff
+   directories and both activation and transfer checkpoint references.
+   Missing paths retain the same missing suffix under the same existing
+   ancestor. CK does not inspect bus or checkpoint payloads.
+3. Supply the following exact approval JSON at a stationary regular file.
+   Pin its raw SHA-256 independently in `approval.expected`. Use the same
+   canonical JSON digests and journal evidence as the restored mapping.
+   `authoritySha256` and `sourceFenceSha256` additionally hash the original
+   file bytes, including whitespace. `gitHead` is the checked-out Git commit.
+   `selection` is the active checkpoint selection or null, and an absent
+   route uses the canonical digest of null. `evidenceSha256` pins the
+   independent drain and inventory proof.
+
+```ts
+const held = { epoch, admissionSha256, consumers };
+const paths = { from, to, directory, stateRoot };
+const approved = {
+  schema: 1,
+  action: "approve-checkout-rebind",
+  decision,
+  ...paths,
+  ...held,
+  evidenceSha256,
+  gitHead,
+  authorityDigest,
+  authoritySha256,
+  sourceFenceSha256,
+  head,
+  selection,
+  registryRevision,
+  registryDigest,
+  configDigest,
+  routeDigest,
+};
+```
+
+Use the original held epoch, admission file digest and exact three consumer
+builds. The trusted provider's `current()` must independently verify this
+witness on every call, including after restart. Never infer it from a file.
+
+```ts
+const witness = {
+  schema: 1,
+  ...held,
+  approvalSha256: approval.expected,
+  writers: "excluded",
+  externalEffects: "drained",
+  nativeCustody: "drained",
+  inFlight: 0,
+  unknowns: [],
+};
+```
+
+Use `CheckoutRebindProviderV1`, `CheckoutRebindRequestV1` and
+`CheckoutRebindOperationV1` from the store export. Retain the exact returned
+pin outside the checkout. Each result includes `schema: 1`, `phase`, current
+`root`, `preparedSha256`, `authorityDigest`, `head`, `registryRevision` and
+the held fields.
+
+```ts
+import { runCheckoutRebindV1 } from "@andornaut/coordination-kit/build/store";
+
+const request = { schema: 1 as const, ...paths, approval };
+const { preparedSha256 } = await runCheckoutRebindV1(provider, request, { kind: "prepare" });
+const verify = () => runCheckoutRebindV1(provider, request, { kind: "verify", preparedSha256 });
+await verify();
+// Separate owner action under continuous exclusion. Rename once and recheck the inventory.
+await verify();
+await runCheckoutRebindV1(provider, request, { kind: "activate", preparedSha256 });
+await verify();
+```
+
+Preparation publishes `<stateRoot>/checkout-rebind-<authority-id>.json`.
+Keep it permanently after activation. The pending intent blocks ordinary
+managed store and registry writes. Verify is read-only. At the destination,
+activation syncs the rename parents and publishes `checkout-rebind.json` in
+the checkout's ignored runtime directory. This is the forward-only boundary.
+After verifying `active`, use the destination as the role cutover request
+root with the same independently qualified selection pins. Any intervening
+append or revision change requires fresh role evidence.
+
+For a lost reply, keep the exclusion and retry only the identical operation
+and evidence. Retry prepare at the source. At the destination, verify or
+retry activation before further writes. After activation, never reverse the
+move, even before the first append. After journal advancement use normal
+authority checks and fresh evidence. Do not retry the stale head.
+
+Only before activation, with the original exclusion uninterrupted, the
+owner can rename the same directory back, verify `prepared` at the source,
+then call `runCheckoutRebindV1(provider, request, { kind: "cancel", preparedSha256 })`.
+Cancellation retains the intent under a `.cancelled` name keyed by authority
+and canonical approval digest. It refuses reuse of the cancelled approval.
+Admission remains held. A stopped predecessor cannot be reopened by this
+operation. A lost cancellation reply permits only the same cancellation retry.
+Never delete an intent, witness or stop file to resolve a refusal.
+
 ### Exact owner inputs
 
 Use absolute canonical paths. Keep the same three build digests and the

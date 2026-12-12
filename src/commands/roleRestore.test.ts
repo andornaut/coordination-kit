@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
@@ -22,11 +22,12 @@ import { wakeText } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
 import { appLayout, type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
+import * as lockModule from "../core/files/lock.ts";
 import { holdLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import { stateRootFixture, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
-import { readRegistry, updateRegistry } from "../registry/store.ts";
+import { createRegistry, readRegistry, updateRegistry } from "../registry/store.ts";
 import { reviewBriefKey, reviewResultsDir } from "../review/resultReceipt.ts";
 import { closeRoleAdmissionV1, roleAdmissionLockIdV1, withRoleAdmissionV1 } from "../shared.ts";
 import {
@@ -34,6 +35,7 @@ import {
   openRoleSuccessorV1,
   readRoleSuccessorRegistryV1,
   recoverRoleIdentity,
+  runCheckoutRebindV1,
   runRoleCutoverV1,
   runRoleSuccessorV1,
   serveRoleClaudeChannelV1,
@@ -78,11 +80,34 @@ const source = "game-coordinator";
 const target = "app-coordinator";
 const command = ["role", "rename", source, target];
 
+function movableWorkspace() {
+  const { base, layout, root } = storeFixture();
+  const config = { ...layout.config };
+  Reflect.deleteProperty(config, "games");
+  renameSync(layout.varDir, join(root, ".coordination-kit"));
+  renameSync(layout.configFile, join(root, "prior-config.json"));
+  writeFixtureJson(join(root, "coordination-kit.json"), {
+    ...config,
+    apps: layout.config.apps,
+    appStateDir: "games",
+    appStateRoot: "var",
+  });
+  writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
+  const current = loadLayout(root);
+  stateRootFixture(current);
+  mkdirSync(join(base, "art-kit", ".worktrees", "coordinator"), { recursive: true });
+  const bus = appLayout(current, GAME).busDir;
+  mkdirSync(bus, { recursive: true });
+  writeFileSync(join(bus, "events.jsonl"), "fixture\n");
+  commit(root, "Fixture primary checkout", {});
+  return { base, layout: current, root };
+}
+
 function fixture(
-  occupied: boolean | "claudeRoles" = false,
+  occupied: boolean | "claudeRoles" | "move" = false,
   configure?: (layout: Layout, store: Store) => void,
 ) {
-  const { base, layout, root } = storeFixture();
+  const { base, layout, root } = occupied === "move" ? movableWorkspace() : storeFixture();
   const actor = { nativeId: COORDINATOR, role: source };
   const path = storePath(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -149,10 +174,11 @@ function fixture(
   };
   const copy = join(base, "copy");
   mkdirSync(copy);
-  cpSync(layout.configFile, join(copy, "config.json"));
-  cpSync(layout.varDir, join(copy, "var"), { recursive: true });
+  cpSync(layout.configFile, join(copy, relative(root, layout.configFile)));
+  const state = join(copy, relative(root, layout.varDir));
+  cpSync(layout.varDir, state, { recursive: true });
   // Following the copied external pointer would invalidate this test.
-  writeFileSync(join(copy, "var", "work-protocol.json"), "{");
+  writeFileSync(join(state, "work-protocol.json"), "{");
   const restored = loadLayout(copy);
   const journal = join(tailPath(storePath(restored), selection), "journal");
   const args = (value: unknown = approved, directory = copy) => {
@@ -787,12 +813,12 @@ describe("restored audit consumer", () => {
   });
 });
 
-function transferFixture(change?: (registry: RegistryDraft, store: Store) => void) {
+function transferFixture(change?: (registry: RegistryDraft, store: Store) => void, move = false) {
   const sessions = new Map<
     string,
     { sessionAt: string; sessionHash: string; sessionSeq: number }
   >();
-  const data = fixture(false, (layout, store) => {
+  const data = fixture(move ? "move" : false, (layout, store) => {
     const draft = durable.readJson(layout.registryFile) as RegistryDraft;
     draft.revision = 68;
     draft.harness = "codex";
@@ -1135,8 +1161,8 @@ describe("detached accepted transfer supersession", () => {
   });
 });
 
-function unresolvedFixture(change?: (registry: RegistryDraft, store: Store) => void) {
-  const data = transferFixture(change);
+function unresolvedFixture(change?: (registry: RegistryDraft, store: Store) => void, move = false) {
+  const data = transferFixture(change, move);
   const { authorities, prior, registryRevision, reportsSha256, restoreSha256 } = data.proof;
   const carry = (
     changes: Record<string, unknown> = {},
@@ -1243,13 +1269,13 @@ describe("explicit unresolved transfer carry-forward", () => {
 });
 
 async function selectorFixture(
-  mode: "carry" | "none" | "unapproved" = "carry",
+  mode: "carry" | "none" | "unapproved" | "move" = "carry",
   clearQuestion = false,
   dual?: "distinct" | "same" | "launcher",
   appWorktree?: string,
 ) {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
-  const data = unresolvedFixture((draft, store) => {
+  const configure = (draft: RegistryDraft, store: Store) => {
     if (dual) {
       draft.roles[source]!.conversations.claude =
         dual === "same" ? draft.roles[source]!.conversations.codex! : COORDINATOR;
@@ -1258,6 +1284,10 @@ async function selectorFixture(
       draft.roles[source]!.branch = "coordinator";
       draft.roles[source]!.activation = { marker: "current", checkpoint: "var/current.md" };
       draft.operations[GAME] = { busOwner: source, activation: { marker: "current" } };
+    }
+    if (mode === "move") {
+      draft.roles["art-kit"]!.worktree = "../art-kit/.worktrees/coordinator";
+      draft.roles[source]!.activation = { marker: "local-check", checkpoint: "var/local-check.md" };
     }
     if (mode === "none") {
       draft.transfers = draft.transfers.slice(1);
@@ -1276,9 +1306,10 @@ async function selectorFixture(
       answerQuestion("", store, actor, "q1", { by: source, text: "Fixture", work: "ck-0157" });
     }
     sendMessage(store, actor, existing);
-  });
+  };
+  const data = unresolvedFixture(configure, mode === "move");
   const { approved, copy, directory, evidence, file, path, prepare, registry, root } = data;
-  const flags = mode === "carry" ? data.carry() : [];
+  const flags = mode === "carry" || mode === "move" ? data.carry() : [];
   const prepared = await run([...prepare, ...flags]);
   expect(prepared.report).toMatchObject({
     verified: true,
@@ -1307,7 +1338,7 @@ async function selectorFixture(
     mappingSha256: sha256(readFileSync(path)),
     storedRole: source,
     publicRole: target,
-    ...(mode === "carry" ? { carryForward: { file, expected: flags[3]! } } : {}),
+    ...(flags.length ? { carryForward: { file, expected: flags[3]! } } : {}),
   };
   const layout = loadLayout(root);
 
@@ -3886,4 +3917,392 @@ it("observes only the latest exact selected review lineage for the native parent
   } finally {
     store.close();
   }
+});
+
+async function moveFixture() {
+  const data = await selectorFixture("move");
+  const { approved, gate: directory, layout, record } = data;
+  const from = layout.root;
+  const to = join(dirname(from), target);
+  const stateRoot = storeRoot(layout);
+  const { admissionSha256, consumers, epoch } = record;
+  const held = { admissionSha256, consumers, epoch };
+  const file = join(directory, "checkout-approval.json");
+  const {
+    authorityDigest,
+    configDigest,
+    head,
+    registryDigest,
+    registryRevision,
+    routeDigest,
+    selection,
+  } = approved;
+  const approval = {
+    ...held,
+    action: "approve-checkout-rebind",
+    authoritySha256: sha256(readFileSync(join(layout.varDir, "coordination-authority.json"))),
+    sourceFenceSha256: sha256(readFileSync(join(storePath(layout), "source-fence.json"))),
+    authorityDigest,
+    configDigest,
+    decision: "q-ck-absolute-checkout-path",
+    directory,
+    evidenceSha256: digest("continuous drain and local data inventory"),
+    from,
+    gitHead: git(from, "rev-parse", "HEAD"),
+    head,
+    registryDigest,
+    registryRevision,
+    routeDigest,
+    schema: 1,
+    selection,
+    stateRoot,
+    to,
+  };
+  writeFixtureJson(file, approval);
+  const expected = sha256(readFileSync(file));
+  const request = {
+    approval: { expected, file },
+    directory,
+    from,
+    schema: 1 as const,
+    stateRoot,
+    to,
+  };
+  const witness = {
+    ...held,
+    approvalSha256: expected,
+    externalEffects: "drained" as const,
+    inFlight: 0 as const,
+    nativeCustody: "drained" as const,
+    schema: 1 as const,
+    unknowns: [] as string[],
+    writers: "excluded" as const,
+  };
+  const provider = { current: () => witness };
+  const entry = "@andornaut/coordination-kit/build/store";
+  const runMove: typeof runCheckoutRebindV1 = existsSync("dist/store.js")
+    ? (await import(entry)).runCheckoutRebindV1
+    : runCheckoutRebindV1;
+  const prepare = () => runMove(provider, request, { kind: "prepare" });
+  const perform = (kind: "activate" | "cancel" | "verify", preparedSha256: string) =>
+    runMove(provider, request, { kind, preparedSha256 });
+  return { approval, data, from, layout, perform, prepare, request, stateRoot, to, witness };
+}
+
+describe("checkout rebind", () => {
+  it("fences existing writers, resumes the same primary checkout and appends to the surviving reset", async () => {
+    const { data, from, layout, perform, prepare, to } = await moveFixture();
+    const stale = Store.forLayout(TEST_CONTEXT, layout);
+    const before = stale.verify();
+    const authority = (at: Layout) => [
+      readFileSync(join(at.varDir, "coordination-authority.json")),
+      readFileSync(join(storePath(at), "source-fence.json")),
+    ];
+    const original = authority(layout);
+    const append = (store: Store) =>
+      openQuestion(store, { nativeId: null, role: source }, { id: "q-after", title: "After move" });
+    const prepared = await prepare();
+    const pin = prepared.preparedSha256;
+    expect(await prepare()).toEqual(prepared);
+    expect(await perform("verify", pin)).toEqual(prepared);
+    expect(() => append(stale)).toThrow("rebind-incomplete");
+    expect(() => Store.forLayout(TEST_CONTEXT, layout)).toThrow("rebind-incomplete");
+    await expect(perform("activate", pin)).rejects.toThrow("rebind-phase");
+    renameSync(from, to);
+    const current = loadLayout(to);
+    expect(() => append(stale)).toThrow();
+    stale.close();
+    expect(existsSync(from)).toBe(false);
+    expect(() => Store.forLayout(TEST_CONTEXT, current)).toThrow("rebind-incomplete");
+    expect(await perform("verify", pin)).toMatchObject({ phase: "prepared", root: to });
+    await expect(perform("activate", digest("wrong"))).rejects.toThrow("rebind-pin");
+    const active = await perform("activate", pin);
+    expect(await perform("activate", pin)).toEqual(active);
+    expect(await perform("verify", pin)).toEqual(active);
+    expect(active).toMatchObject({
+      phase: "active",
+      authorityDigest: data.approved.authorityDigest,
+      head: before.head,
+    });
+    expect(authority(current)).toEqual(original);
+    expect(readFileSync(join(to, "var", "games", GAME, "bus", "events.jsonl"), "utf8")).toBe(
+      "fixture\n",
+    );
+    const store = Store.forLayout(TEST_CONTEXT, current);
+    expect(store.verify()).toEqual(before);
+    append(store);
+    const next = store.verify().head;
+    expect(store.eventAt(next.seq)?.prevHash).toBe(before.head.hash);
+    expect(next.seq).toBe(before.head.seq + 1);
+    store.close();
+    const reopened = Store.readLayout(TEST_CONTEXT, current, "inspect")!;
+    expect(reopened.verify().head).toEqual(next);
+    reopened.close();
+    await expect(perform("activate", pin)).rejects.toThrow("rebind-approval");
+    expect(authority(current)).toEqual(original);
+  });
+
+  it("recovers exact interrupted publications in a fresh process without repairing on verify", async () => {
+    const { from, perform, prepare, request, stateRoot, to, witness } = await moveFixture();
+    const prepared = await prepare();
+    const action = { kind: "activate", preparedSha256: prepared.preparedSha256 };
+    const intent = readdirSync(stateRoot).find((name) => name.startsWith("checkout-rebind-"))!;
+    const extra = join(stateRoot, `.${intent}.123.000000000000.tmp`);
+    linkSync(join(stateRoot, intent), extra);
+    await expect(perform("verify", prepared.preparedSha256)).rejects.toThrow();
+    expect(existsSync(extra)).toBe(true);
+    expect(await prepare()).toEqual(prepared);
+    expect(existsSync(extra)).toBe(false);
+    renameSync(from, to);
+    const entry = existsSync("dist/store.js")
+      ? "@andornaut/coordination-kit/build/store"
+      : "./src/store.ts";
+    const activate = () =>
+      spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `
+      import {readFileSync} from "node:fs";
+      const {entry,action,request,witness}=JSON.parse(readFileSync(0,"utf8"));
+      const {runCheckoutRebindV1}=await import(entry);
+      const result=await runCheckoutRebindV1({current:()=>witness},request,action);
+      process.stdout.write(JSON.stringify(result));
+    `,
+        ],
+        { env: {}, encoding: "utf8", input: JSON.stringify({ entry, action, request, witness }) },
+      );
+    const first = activate();
+    expect(first.status, first.stderr).toBe(0);
+    const dir = loadLayout(to).varDir;
+    const interrupted = join(dir, ".checkout-rebind.json.123.000000000000.tmp");
+    linkSync(join(dir, "checkout-rebind.json"), interrupted);
+    const retry = activate();
+    expect(retry.status, retry.stderr).toBe(0);
+    expect(retry.stdout).toEqual(first.stdout);
+    expect(existsSync(interrupted)).toBe(false);
+  });
+
+  it("fences ordinary harness selection, held registry updates and root recreation", async () => {
+    const { from, layout, prepare, to } = await moveFixture();
+    const registry = readRegistry(layout);
+    await prepare();
+    expect(
+      await run([
+        "--coordinator-root",
+        from,
+        "harness",
+        "select",
+        "--role",
+        source,
+        "--expected-revision",
+        "68",
+        "--harness",
+        "codex",
+      ]),
+    ).toMatchObject({ code: 1, err: expect.stringContaining("rebind-incomplete") });
+    const held = holdLock(layout.registryLock);
+    try {
+      expect(() =>
+        updateRegistry(TEST_CONTEXT.clock, layout, 68, () => undefined, { held }),
+      ).toThrow("rebind-incomplete");
+      expect(() => createRegistry(TEST_CONTEXT.clock, layout, registry, { held })).toThrow(
+        "rebind-incomplete",
+      );
+    } finally {
+      held.release();
+    }
+    expect(readRegistry(layout)).toEqual(registry);
+    renameSync(from, to);
+    expect(() => updateRegistry(TEST_CONTEXT.clock, layout, 68, () => undefined)).toThrow(
+      "rebind-root",
+    );
+    expect(existsSync(from)).toBe(false);
+    expect(() => updateRegistry(TEST_CONTEXT.clock, loadLayout(to), 68, () => undefined)).toThrow(
+      "rebind-incomplete",
+    );
+  });
+
+  it("does not recreate a journal moved between the transaction precheck and lock acquisition", async () => {
+    const { from, layout, to } = await moveFixture();
+    const stale = Store.forLayout(TEST_CONTEXT, layout);
+    const acquire = lockModule.holdLock;
+    const spy = vi.spyOn(lockModule, "holdLock").mockImplementationOnce((path, options) => {
+      renameSync(from, to);
+      return acquire(path, options);
+    });
+    try {
+      expect(() => stale.transaction(() => undefined)).toThrow();
+      expect(spy).toHaveBeenCalledOnce();
+      expect(existsSync(from)).toBe(false);
+    } finally {
+      spy.mockRestore();
+      stale.close();
+    }
+  });
+
+  it("rechecks the stationary intent under the writer lock before recovering prepared bytes", async () => {
+    const { data, layout, prepare, stateRoot } = await moveFixture();
+    const stale = Store.forLayout(TEST_CONTEXT, layout);
+    await prepare();
+    const file = join(
+      stateRoot,
+      readdirSync(stateRoot).find((n) => n.startsWith("checkout-rebind-"))!,
+    );
+    const staged = `${file}.staged`;
+    renameSync(file, staged);
+    const pending = join(
+      tailPath(storePath(layout), data.approved.selection),
+      "journal",
+      ".prepare.json",
+    );
+    writeFileSync(pending, "unrecovered");
+    const acquire = lockModule.holdLock;
+    const spy = vi.spyOn(lockModule, "holdLock").mockImplementationOnce((path, options) => {
+      renameSync(staged, file);
+      return acquire(path, options);
+    });
+    try {
+      expect(() => stale.transaction(() => undefined)).toThrow("rebind-incomplete");
+      expect(readFileSync(pending, "utf8")).toBe("unrecovered");
+    } finally {
+      spy.mockRestore();
+      stale.close();
+    }
+  });
+
+  it("requires independently approved authority and fence bytes even before preparation", async () => {
+    const { layout, prepare } = await moveFixture();
+    for (const path of [
+      join(layout.varDir, "coordination-authority.json"),
+      join(storePath(layout), "source-fence.json"),
+    ]) {
+      const original = readFileSync(path);
+      appendFileSync(path, " ");
+      // eslint-disable-next-line no-await-in-loop
+      await expect(prepare()).rejects.toThrow("rebind-approval");
+      writeFileSync(path, original);
+    }
+    updateRegistry(TEST_CONTEXT.clock, layout, 68, () => undefined);
+    await expect(prepare()).rejects.toThrow("rebind-approval");
+  });
+
+  it("refuses a replaced sibling worktree and changed activation or transfer checkpoint targets", async () => {
+    const { from, layout, perform, prepare } = await moveFixture();
+    const checkpoints = [
+      join(from, "var", "local-check.md"),
+      join(from, readRegistry(layout).transfers[0]!.checkpoint),
+    ];
+    mkdirSync(dirname(checkpoints[1]!), { recursive: true });
+    const { preparedSha256 } = await prepare();
+    const check = () => perform("verify", preparedSha256);
+    for (const path of checkpoints) {
+      symlinkSync(layout.configFile, path);
+      // eslint-disable-next-line no-await-in-loop
+      await expect(check()).rejects.toThrow("rebind-checkpoint");
+      renameSync(path, `${path}.saved`);
+    }
+    expect(await check()).toMatchObject({ phase: "prepared" });
+    const sibling = join(dirname(from), "art-kit", ".worktrees", "coordinator");
+    renameSync(sibling, `${sibling}.saved`);
+    mkdirSync(sibling);
+    await expect(check()).rejects.toThrow("rebind-pin");
+  });
+
+  it("preserves the original selection approval and refuses any post-selection rebind", async () => {
+    const { data, from, perform, prepare, to } = await moveFixture();
+    const { preparedSha256 } = await prepare();
+    renameSync(from, to);
+    await perform("activate", preparedSha256);
+    const request = { ...data.request, root: to };
+    const result = await runRoleCutoverV1({ current: () => data.drained }, request, {
+      kind: "select",
+    });
+    expect(result).toMatchObject({
+      phase: "selected",
+      sourceHead: data.approved.head,
+      registryRevision: 69,
+    });
+    expect(
+      await runRoleCutoverV1({ current: () => data.active }, request, { kind: "verify" }),
+    ).toMatchObject({ head: data.approved.head });
+    await expect(perform("activate", preparedSha256)).rejects.toThrow();
+  });
+
+  it("allows exact cancellation only after moving back and retains the held admission", async () => {
+    const { from, layout, perform, prepare, request, to } = await moveFixture();
+    const file = join(request.directory, "admission.json");
+    const held = readFileSync(file);
+    const { preparedSha256 } = await prepare();
+    renameSync(from, to);
+    await expect(perform("cancel", preparedSha256)).rejects.toThrow("rebind-phase");
+    renameSync(to, from);
+    await expect(perform("cancel", digest("wrong"))).rejects.toThrow("rebind-pin");
+    const result = await perform("cancel", preparedSha256);
+    expect(result.phase).toBe("cancelled");
+    expect(await perform("cancel", preparedSha256)).toEqual(result);
+    expect(readFileSync(file)).toEqual(held);
+    await expect(prepare()).rejects.toThrow("rebind-cancelled");
+    appendFileSync(layout.registryFile, " ");
+    await expect(prepare()).rejects.toThrow("rebind-cancelled");
+    const store = Store.readLayout(TEST_CONTEXT, layout, "inspect")!;
+    expect(store.verify().head).toEqual(result.head);
+    store.close();
+  });
+
+  it("rejects copies, duplicate originals, reversed activation and lost external custody", async () => {
+    const { from, perform, prepare, to, witness } = await moveFixture();
+    const { preparedSha256 } = await prepare();
+    cpSync(from, to, { recursive: true });
+    await expect(perform("activate", preparedSha256)).rejects.toThrow("rebind-location");
+    const parked = `${from}-parked`;
+    renameSync(from, parked);
+    await expect(perform("activate", preparedSha256)).rejects.toThrow("rebind-pin");
+    renameSync(to, `${to}-copy`);
+    renameSync(parked, to);
+    witness.unknowns.push("external");
+    await expect(perform("activate", preparedSha256)).rejects.toThrow("rebind-custody");
+    witness.unknowns.pop();
+    await perform("activate", preparedSha256);
+    cpSync(`${to}-copy`, from, { recursive: true });
+    expect(() => Store.forLayout(TEST_CONTEXT, loadLayout(from))).toThrow("rebind-incomplete");
+    expect(() => Store.forLayout(TEST_CONTEXT, loadLayout(to))).toThrow("rebind-binding");
+    renameSync(from, `${from}-duplicate`);
+    renameSync(to, from);
+    await expect(perform("cancel", preparedSha256)).rejects.toThrow("rebind-forward-only");
+    expect(() => Store.forLayout(TEST_CONTEXT, loadLayout(from))).toThrow("rebind-binding");
+  });
+
+  it("refuses stale inputs, extra worktrees and pending journal publication", async () => {
+    const { data, from, layout, perform, prepare, request, to } = await moveFixture();
+    const pending = join(
+      tailPath(storePath(layout), data.approved.selection),
+      "journal",
+      ".prepare.json",
+    );
+    writeFileSync(pending, "unchanged");
+    await expect(prepare()).rejects.toThrow("journal-prepared");
+    expect(readFileSync(pending, "utf8")).toBe("unchanged");
+    renameSync(pending, `${pending}.saved`);
+    const { preparedSha256 } = await prepare();
+    const verify = () => perform("verify", preparedSha256);
+    for (const file of [
+      layout.registryFile,
+      layout.configFile,
+      layout.routeFile,
+      join(layout.varDir, "work-protocol.json"),
+      join(layout.varDir, "coordination-authority.json"),
+      join(storePath(layout), "source-fence.json"),
+      request.approval.file,
+    ]) {
+      const bytes = readFileSync(file);
+      appendFileSync(file, " ");
+      // eslint-disable-next-line no-await-in-loop
+      await expect(verify()).rejects.toThrow();
+      writeFileSync(file, bytes);
+    }
+    git(from, "worktree", "add", "--detach", `${to}-linked`, "HEAD");
+    await expect(verify()).rejects.toThrow("rebind-linked-worktrees");
+  });
 });

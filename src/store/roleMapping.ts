@@ -1,15 +1,5 @@
 // Only the restored audit consumes this version. No registry writer or sender reads this file.
-import {
-  closeSync,
-  constants,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  unlinkSync,
-} from "node:fs";
+import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 
 import { type RoleRoute, routeRecipient } from "../adapters/shared/route.ts";
@@ -20,7 +10,7 @@ import type { Registry } from "../registry/schema.ts";
 import type { Store } from "./db.ts";
 import { listHolds, questionHoldGuard } from "./decisions/questions.ts";
 import { canonicalJson, sha256 } from "./eventCodec.ts";
-import type { PinnedEvidence } from "./roleEvidence.ts";
+import { type PinnedEvidence, readback } from "./roleEvidence.ts";
 import { identityLookup } from "./roleIdentity.ts";
 import { externalReview } from "./roleReports.ts";
 import { openHandoffsFor } from "./sessions/handoffs.ts";
@@ -149,35 +139,6 @@ export function mappingAudit(
   };
 }
 
-// Exclusive publication links the synced temp before unlinking its temporary name.
-// Only a prepare retry may finish that exact interrupted link pair.
-function readback(path: string, bytes: Buffer, temps: readonly string[], prepare: boolean) {
-  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = fstatSync(fd);
-    const sameFile = (name: string) => {
-      const current = lstatSync(name);
-      return current.isFile() && current.dev === stat.dev && current.ino === stat.ino;
-    };
-    const sibling = prepare && stat.nlink === 2 ? temps.find(sameFile) : undefined;
-    ensure(
-      stat.isFile() &&
-        (stat.nlink === 1 || sibling) &&
-        sameFile(path) &&
-        stat.size === bytes.length &&
-        readFileSync(fd).equals(bytes),
-      "mapping-conflict",
-    );
-    if (sibling) {
-      ensure(sameFile(sibling), "mapping-conflict");
-      unlinkSync(sibling);
-    }
-    ensure(fstatSync(fd).nlink === 1 && sameFile(path), "mapping-conflict");
-  } finally {
-    closeSync(fd);
-  }
-}
-
 export function mappingArtifact(
   request: MappingRequest,
   evidenceSha256: string,
@@ -251,7 +212,7 @@ export function mappingArtifact(
       }
       checkDirectory();
       const temps = files.filter((name) => name !== FILE).map((name) => join(directory, name));
-      readback(path, bytes, temps, mode === "prepare");
+      readback(path, bytes, temps, mode === "prepare", "mapping-conflict");
       // An earlier prepare may have stopped before the directory sync.
       if (exists && mode === "prepare") {
         fsyncDirectory(directory);

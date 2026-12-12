@@ -21,6 +21,7 @@ function text(value: unknown): string | null {
 export function fileLayoutProjection(
   layout: Layout,
   target: string,
+  checkBinding: () => void,
   mode?: "inspect",
 ): FileProjection {
   // A pending cutover can precede the journal fence after a crash.
@@ -29,17 +30,21 @@ export function fileLayoutProjection(
     ensure(!isRecord(registry) || registry.schema !== 2, "cutover-reader-required");
   }
   assertLegacy();
-  const projection = selectedFileCheckpoint(target, mode) ?? {
+  const projection = selectedFileCheckpoint(target, mode, checkBinding) ?? {
     assertCurrent: () => assertCurrentJournal(target),
-    journal: openFileJournal(target, undefined, mode),
+    journal: openFileJournal(target, undefined, mode, checkBinding),
   };
   return {
     ...projection,
     assertCurrent() {
+      checkBinding();
       assertLegacy();
       projection.assertCurrent?.();
     },
-    records: recordWriter(layout, () => readRegistry(layout)),
+    records: recordWriter(layout, () => {
+      checkBinding();
+      return readRegistry(layout);
+    }),
   };
 }
 

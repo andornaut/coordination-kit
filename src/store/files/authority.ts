@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, type Stats } from "node:fs";
 import { isAbsolute, join, relative, resolve } from "node:path";
 
+import { rebound } from "../../core/configuration/checkoutBinding.ts";
 import { CONFIG_FILE, type Layout, LEGACY_STATE_DIR } from "../../core/configuration/layout.ts";
 import {
   STANDALONE_CONFIG_FILE,
@@ -166,14 +167,38 @@ function assertBinding(layout: Layout, legacyPath: string, receipt: CutoverRecei
   }
 }
 
+/** A cached writer must not recreate a moved checkout or bypass a pending move. */
+export function assertCheckoutBinding(layout: Layout, legacyPath: string, receipt: CutoverReceipt) {
+  if (!statIfPresent(layout.varDir)?.isDirectory()) {
+    throw new StoreError("file-authority-binding-mismatch");
+  }
+  if (!rebound(layout, legacyPath, receipt)) {
+    assertBinding(layout, legacyPath, receipt);
+  }
+}
+
 function activeAuthority(
   layout: Layout,
   legacyPath: string,
   path: string,
   receipt: CutoverReceipt,
 ): ActiveFileAuthority {
-  assertBinding(layout, legacyPath, receipt);
+  assertCheckoutBinding(layout, legacyPath, receipt);
   return verifiedAuthority(path, receipt);
+}
+
+/** Only the closed-admission move protocol can inspect the historical origin at either address. */
+export function checkoutOrigin(git: GitRunner, layout: Layout, from: string, legacyPath: string) {
+  const state =
+    layout.configFile === join(layout.root, STANDALONE_CONFIG_FILE)
+      ? STANDALONE_STATE_DIR
+      : LEGACY_STATE_DIR;
+  assertIgnoredTarget(git, layout, state);
+  const receipt = readReceipt(join(layout.varDir, MARKER));
+  if (!receipt || receipt.root !== from || receipt.legacyPath !== legacyPath) {
+    throw new StoreError("file-authority-binding-mismatch");
+  }
+  return verifiedAuthority(join(layout.varDir, TARGET), receipt);
 }
 
 /** A copied receipt still names its origin. Never resolve that path or open its legacy store. */
