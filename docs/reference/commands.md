@@ -39,8 +39,8 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `msg transfer ID --to work:REPO:ID\|question:ID\|message:ID --evidence REF [--acceptance MESSAGE_ID]`                                                                                                                                                                                    | Close a collected original and record its still-live destination and owner in one write.                                           |
 | [`msg decide` forms](store.md#unverified-originals)                                                                                                                                                                                                                                      | Record prompt display and the user decision for an [unverified original](store.md#unverified-originals).                           |
 | `msg status ID`, `msg history [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                         | Read a message's metadata and wake evidence, or message events in order, without bodies.                                           |
-| `msg status ID --include-body`                                                                                                                                                                                                                                                           | Read one exact body as its sender, recipient or an authorized workspace reader without recording delivery.                         |
-| `msg history --include-body [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                           | Message events with the bodies the fenced caller may read; see [store](store.md#message-history).                                  |
+| `msg status ID --include-body`                                                                                                                                                                                                                                                           | Read one exact body as a workspace operator without recording delivery.                                                            |
+| `msg history --include-body [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                           | Message events with available message bodies; see [store](store.md#message-history).                                               |
 | `question open --title TEXT [--id ID] [--work WORK_ID] [--option LABEL]...`, `question answer --id ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel --id ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project --id ID [--work WORK_ID]`                                                                                                                                                                                                                                              | Supply the work item for your recorded answer, or retry its Markdown writeback.                                                    |
 | `question close-legacy --id ID --reason TEXT --approval REF`                                                                                                                                                                                                                             | Close your own pending question opened under Codex, citing the user approval; see [questions](store.md#questions).                 |
@@ -71,10 +71,14 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 
 ## Standalone setup and work files
 
-- `init --project ID [--role ROLE] [--review off|chat|pr] [--preview]` sets up a primary
-  standalone checkout. It establishes the project config, local registry, `docs/work/`,
+- `init [--project ID] [--role ROLE] [--review off|chat|pr] [--preview]` sets up a primary
+  standalone checkout. The defaults are an inferred project ID, the `maintainer` role and review
+  mode `off`. It establishes the project config, local registry, `docs/work/`,
   and the managed section in local project instructions. It reports the separate
   registration and startup commands. Preview reports the plan without creating files.
+- Standalone `task` commands can run without native session registration. Register roles for
+  role routing and actions attributed to a native session. Task approval references, recorded
+  ownership and review evidence remain part of the lifecycle.
 - `task work-file ID [--write [--worktree PATH]]` prints the approved snapshot by
   default. Write mode creates a new file in the current checkout or explicitly selected
   worktree, refuses an existing destination and returns its path as JSON.
@@ -208,7 +212,7 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
   fencing. `released` reports whether a reservation was recorded. It does not revoke a prepared
   receipt.
 
-Reserve, prepare, activate and cancel require the active workspace `store:maintain` binding. See the
+For reservation, preparation, activation and cancellation procedures, see the
 [filesystem compaction runbook](store.md#filesystem-compaction-runbook).
 
 ### One-time closed-history compaction
@@ -254,7 +258,7 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 - `store compaction-activate --policy POLICY_ID --id RECEIPT_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
   takes no `--approval`. Its output's `approval` is the policy's approval reference.
 
-Set and revoke require the active workspace `store:maintain` binding. Plan, prepare and activate
+Plan, prepare and activate
 refuse with `compaction-policy-missing`, `compaction-policy-revoked` or `compaction-policy-changed`
 unless the revision active at the restore head is still active in the live journal.
 See the [standing policy runbook](store.md#standing-closed-history-policy).
@@ -288,8 +292,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   [wake file](review.md#wake-files) and emits one notification per seq increase, so it keeps
   serving the role after `session start` rebinds it after `/clear`. The server identifies itself
   to the session as `delivery-kit-channel`, the name existing channel configurations use.
-- `msg send`, `inbox`, `msg done`, `msg retain`, `request close`, `store import` and
-  `store retire --apply` identify
+- `msg send`, `inbox`, `msg done`, `msg retain`, `request close` identify
   the caller through the [registry fence](store.md#writer-fence): `--native-id ID`, else
   `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` for the role's effective harness. `--worker NAME`
   is an unverified attribution. Each prints one JSON object; a refusal prints
@@ -300,8 +303,8 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   `msg send` also accepts [unbound senders](messages.md) for ordinary queued messages.
   `msg retain` defaults to the next scheduled review. A workspace without scheduled reviews
   requires an explicit boundary.
-- `msg status ID --include-body` and `msg history --include-body` identify the caller
-  through the same registry fence and apply message-body visibility.
+- `msg status ID --include-body` and `msg history --include-body` read available bodies
+  without marking originals delivered.
 - `question open|answer|project|cancel|close-legacy`, `hold set|release` identify the caller
   through the same registry fence. Only the owning role answers, projects, cancels or releases its
   own records (`not-owner`), from whichever binding the registry currently holds for it, on either
@@ -319,12 +322,11 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   the explicit user approval in `--approval`.
 - In either harness, use `question open` before presenting the form and record the user's explicit
   answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
-- `hold policy-set` and `hold policy-release` require an active `policy:manage` binding and the
-  exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
+- `hold policy-set` and `hold policy-release` require the exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
   target as `role:ROLE`, `app:APP` or `work:REPOSITORY:WORK_ID`. Release names its exact policy
   ID. See [user policy holds](store.md#user-policy-holds).
 - `session start`, `handoff ready` and `handoff active` identify the caller through the registry
-  fence. `handoff open` and `handoff state` also require the workspace `handoff:manage` grant.
+  fence. Operators use `handoff open` and `handoff state` to manage the transfer.
   `session start` refuses a held role with `session-held: phase held` (or `source-held`).
   An unbound Claude caller without `--native-id` is rebound when its transcript proves a `/clear`
   of exactly one role's current Claude binding; the output then adds
@@ -340,12 +342,11 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - `review show`: prints the recorded brief for `--slot` (default: the latest) of `--app`
   (default: any app) as one JSON line. It exits 1 with `brief-missing` when there is none.
 - `store retire` defaults to a dry run, which takes no caller and writes nothing. The optional
-  `--dry-run` flag uses the same preview. Applying requires `--apply` and the workspace
-  `store:maintain` grant. See
+  `--dry-run` flag uses the same preview. Use `--apply` to perform the retirement. See
   [retirement](store.md#retirement).
 - `store compaction-archive-read --receipt ABSOLUTE_FILE --id MESSAGE_ID` verifies the
   activated receipt and its independent restore before returning one original body.
-  It requires `store:maintain` and writes nothing. See
+  It writes nothing. See
   [one-time legacy archive](store.md#one-time-legacy-archive).
 - `--version --json` prints `{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of
   the running `dist/cli.js` bytes, or 64 zeros from source. Plain `--version` prints `V` alone.

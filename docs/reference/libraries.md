@@ -59,10 +59,6 @@ come first and the subject last.
   `roleKeys(config)` and `validateGameCoordinatorConfig(value)` remain compatible with
   `GameCoordinatorConfig`. `GameDevConfig` and `validateGameDevConfig` remain identical aliases
   for readers that still use those names.
-- `isPermitted(layout, registry, actor, permission, appId?)` checks the active native binding
-  and the configured grant for a privileged action. `hasPermission` checks configuration
-  alone. Policy hold writers take a `PolicyHoldAuthority` with the layout and registry before
-  the actor. See [app mode permissions](store.md#app-mode-permissions).
 - `readRegistry(layout)`: a validated snapshot carrying its `revision`; `RegistryMissing` when
   absent.
 - `updateRegistry(clock, layout, expectedRevision, mutate, options)` and

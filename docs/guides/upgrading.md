@@ -4,12 +4,17 @@
 
 1. Qualify the exact Coordination Kit CLI and Delivery Kit runner versions against a restore.
    Check the runner’s supported CLI range and bundled library version independently.
-2. Adopt a runner that supports the target CLI’s command and response formats. For new callers,
+2. Before adopting the Coordination Kit version that removes role grants, qualify and adopt
+   a compatible Delivery Kit build and pin. Delivery Kit builds whose operator command
+   imports `isPermitted` from `@andornaut/coordination-kit/build/registry` are incompatible
+   with the new API. Check the runner's bundled dependency as well as its configured CLI pin.
+   Other consumers of the removed grant helpers also need compatible builds.
+3. Adopt a runner that supports the target CLI’s command and response formats. For new callers,
    use `--app ID` and read `appId` in review and ingest results. Where applicable, update
    `delivery-kit.json` to use `deploy.mode: cloudflare` with the runner that supports it.
-3. Update the coordinator’s pinned CLI and lockfile after qualifying every resident consumer.
+4. Update the coordinator’s pinned CLI and lockfile after qualifying every resident consumer.
    Verify the installed digest, inbox, status, event ingest and the next scheduled review.
-4. Before selecting a new checkpoint, confirm that every journal reader and writer supports its
+5. Before selecting a new checkpoint, confirm that every journal reader and writer supports its
    format and follow the [compaction runbook](../reference/store.md#filesystem-compaction-runbook).
 
 ## Migrate an existing workspace

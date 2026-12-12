@@ -43,9 +43,8 @@ checkpoint and changes as work progresses.
   path between roles.
 - Output is one JSON object, identical for Claude and Codex callers. `msg status ID` and
   `msg history` show metadata by default. `msg status ID --include-body` reads one exact original
-  without recording delivery. Its registered sender and recipient can see the body. Workspace
-  `messages:read-all` also grants access. `msg history --include-body` applies the same visibility
-  rule to each body's events.
+  without recording delivery. `msg history --include-body` includes available bodies in
+  the selected history. Inbox and dispositions remain recipient actions.
 - `msg status ID` shows the earliest exact association in `firstWake` and the latest outcome,
   reason code, blocker reference and next safe action in `wake`. A coalesced original
   references the outstanding wake and has its own outcome. Older messages without an exact

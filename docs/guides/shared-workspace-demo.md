@@ -31,8 +31,7 @@ printf 'Coordinator: %s\nDashboard: %s\n' "$workspace" "$app"
 
 ### Operator: install the kit and configure the roles
 
-This workspace has one app and two exact role keys. The roles can use their own inboxes
-without privileged grants. Scheduled reviews are disabled for the demo.
+This workspace has one app and two exact role keys. Each role uses its registered binding to read its own inbox. Scheduled reviews are disabled for the demo.
 
 ```sh
 cd "$workspace"
@@ -52,8 +51,7 @@ cat > coordination-kit.json <<'JSON'
     }
   },
   "kits": {},
-  "sharedRoles": [],
-  "permissions": {}
+  "sharedRoles": []
 }
 JSON
 git add .gitignore package.json package-lock.json coordination-kit.json

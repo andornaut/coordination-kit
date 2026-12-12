@@ -153,7 +153,7 @@ receipt. The query index checks each reduced entry against that receipt and chec
 ordinary events against their original hashes. Rebuild repeats these checks.
 The first tail event must extend the original checkpoint head by one sequence.
 Projected closed messages keep their identity, links, dates and disposition.
-An authorized body lookup or history entry reports `bodyExpired: true` when its
+A body lookup or history entry reports `bodyExpired: true` when its
 body was removed. A legacy empty string remains a present body. Export keeps
 replayable sends in `messages` and puts expired send metadata in `expiredMessages`
 when present. Close evidence stays in `closes`.
@@ -168,7 +168,7 @@ copies and backups through the review. Pruning after that review requires a sepa
 
 ## Filesystem compaction runbook
 
-Run these commands from the primary workspace checkout as an active `store:maintain` operator.
+Run these commands from the primary workspace checkout.
 Use the existing scheduled review and operator approval lane.
 
 Verify journal writer custody independently of deployment outcome. A runner's
@@ -628,8 +628,7 @@ carries a compatibility window of 100 per recipient and `zeroFloor: true`. Earli
 replay the event with that floor. Qualifying the zero-window selection requires a reader that
 understands the marker. See [upgrading Coordination Kit](../guides/upgrading.md).
 
-As the active workspace `store:maintain` operator, use the user's explicit approval to record a
-policy such as the following.
+Use the user's explicit approval to record a policy such as the following.
 
 ```sh
 coordination-kit --root "$workspace" store compaction-policy-set \
@@ -850,7 +849,7 @@ from the prompt reference. Approval applies only to the recorded scope for this 
 `msg done` requires approval for an unverified original. Decline closes it with the recorded
 decision `declined`. Older readers see the existing terminal state `handled`, which here means
 the original is closed without taking up the request. Check the decision in `msg status` or
-the inbox when verifying what happened. Approval does not grant any registry permission.
+the inbox when verifying what happened.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body or retention text that matches
 a secret shape (`secret-shaped-body`). The shapes favour recall over precision; a refused body
@@ -872,18 +871,15 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Every writing verb (`msg send`, `inbox`, `msg done`, `msg retain`, `store import`, the `work`
-writes, `question open|answer|project|cancel|close-legacy`, `hold set|release`, `request close`,
-`store retire --apply`, `session start` and `handoff open|ready|state|active`) identifies its
-caller before opening the store. `msg send` accepts `caller-unbound` and `caller-unidentified`
-as a local unbound sender to a registered recipient. It stores `[unbound]` as the sender, keeps
-no native ID or worker attribution, and uses queue intent even when `--intent unblock` was
-supplied. The existing guarded wake and recipient lifecycle apply. Sender identity, work
-authorization and every other command's registry requirements are independent of this queue
-entry. `inbox --peek` identifies the recipient for its read-only view.
+Actions attributed to a role resolve its current binding. These include `msg send`, `inbox`
+(including `--peek`), `msg done`, `msg retain`, `msg decide`, `request close`, work writes,
+own question and hold writes, `session start`, `handoff ready` and `handoff active`.
+`msg send` also accepts `caller-unbound` and `caller-unidentified` as a local unbound sender
+to a registered recipient. It records `[unbound]` without a native ID or worker attribution and
+uses queue intent even with `--intent unblock`. The guarded wake and recipient lifecycle apply.
 `msg decide` requires the recipient's own binding with no worker attribution.
-`msg status` and `msg history` also identify the caller when
-passed `--include-body`. The caller is the registry role whose effective harness
+
+The caller is the registry role whose effective harness
 conversation ID equals the caller's native ID. The native ID is `--native-id ID`, else, for each
 role, the variable of that role's effective harness: `CLAUDE_CODE_SESSION_ID` for Claude and
 `CODEX_THREAD_ID` for Codex. A Claude ID in `CODEX_THREAD_ID`, or the reverse, binds nothing.
@@ -904,12 +900,6 @@ A worker writes under its parent's binding. `--worker NAME` records an attributi
 role on the event and the message. It is not verified: any caller bound to the role may name any
 worker, so it is a label for reading history, not an identity. A Codex child has its own
 `CODEX_THREAD_ID`, which binds no role; see [Codex workers](#codex-workers).
-
-Reads (`msg status` and `msg history` without `--include-body`, `question list`, `hold list`,
-`decision list`, `store import --dry-run`,
-`store retire --dry-run`, `work show`,
-`work history`, `handoff show` and the `graph` commands) take no caller.
-Legacy game mode also allows `store export` and `store rebuild` without a caller.
 
 ### Codex workers
 
@@ -933,26 +923,17 @@ item, needs the role's own binding. An explicit `--native-id`, a worker label, a
 parent, a spawn source that names another parent or an unreachable control socket leaves the
 caller `caller-unbound`.
 
-### App-mode permissions
+## Operator commands
 
-In an [app workspace](configuration.md#workspace-configuration), privileged operations check
-the caller's exact current native binding and active ownership. Held bindings cannot exercise
-these grants. A workspace grant applies across the workspace. An app grant applies only to
-checks for that app ID. A workspace-only check requires a workspace grant.
+Coordination Kit assumes operators with access to the workspace and its state are authorized.
+Operator commands can run outside a registered conversation. Examples include store export
+and maintenance, message status and history with bodies, runner review delivery and event
+ingest, policy holds, harness selection, and opening or advancing a handoff. The workspace
+registry still resolves target roles, routes and bindings.
 
-- `review deliver` and `events ingest` require `review:deliver` and `events:ingest`
-  respectively for the selected app. Provision the active runner binding explicitly.
-  Unattended legacy game runners retain their established
-  route and operation checks.
-- `delivery:operate` grants the app permission for manual delivery. Delivery still requires
-  the existing verified operator check. The operation's `busOwner` is a registry reference.
-- `messages:read-all` is the workspace grant for reading other roles' message bodies. A
-  role's own inbox and dispositions retain the recipient checks above. `store export`
-  requires the same workspace grant.
-- Workspace-level administration uses `store:maintain` for store writes such as rebuild,
-  ledger import, migration and compaction, `handoff:manage` for coordinating cross-role handoffs,
-  and `registry:manage` for harness selection. A `policy:manage` grant can be scoped to
-  an app for its policy holds. Workspace-wide policy operations require a workspace grant.
+Filesystem access and locking, registry revisions, journal writer coordination, lifecycle
+approval references, holds and wake guards still apply. Configure filesystem access to the
+store and its backups for the people and processes trusted to operate the workspace.
 
 ## Wakes
 
@@ -1026,11 +1007,9 @@ delivery and handling to the recipient. Recorded reason codes from earlier wake 
 
 ## Message history
 
-`msg history` prints message events in seq order without bodies. With `--include-body` the caller
-is resolved through the [writer fence](#writer-fence), and the `msg.sent` and `msg.imported`
-events of messages it sent or received carry their `body`. The workspace `messages:read-all`
-grant allows access to all bodies.
-Other events stay metadata, and a caller the fence refuses gets no output.
+`msg history` prints message events in seq order without bodies. With `--include-body`,
+`msg.sent` and `msg.imported` events in the selected history include available bodies.
+Other events stay metadata.
 
 ## Questions, holds and decisions
 
@@ -1146,11 +1125,8 @@ while active is a no-op; any other reuse of the ID, including after release, is 
 
 ### User policy holds
 
-Use `hold policy-set --id H --scope S --reason R --approval REF` as an active
-`policy:manage` operator to record an explicit user instruction. An app grant covers its
-app and work scopes. A role scope requires a workspace grant. In legacy mode, the active
-registered game-coordinator holds this permission. `REF` cites the explicit user instruction
-for the action. `H` is a distinct `policy-` ID.
+Use `hold policy-set --id H --scope S --reason R --approval REF` to record an explicit user
+instruction. `REF` cites that instruction. `H` is a distinct `policy-` ID.
 Set appends `hold.policy-set` with the ID, issuer, scope, reason and approval reference.
 
 | Scope                     | Work starts covered                 | Wakes covered        |
@@ -1215,18 +1191,18 @@ record of the rebind; `session.started` keeps its existing payload. Codex caller
 verb are unchanged.
 
 A handoff moves a scope of roles from their current harness to `--to`.
-The coordinator in the table uses the workspace `handoff:manage` grant. In a legacy workspace
-this is the configured `game-coordinator`.
+The operator opens the handoff and records its state transitions. Each participating role records
+its own readiness and activation.
 
 | Command                    | Caller                    | From state                      | To state    | Requires                                  |
 | -------------------------- | ------------------------- | ------------------------------- | ----------- | ----------------------------------------- |
-| `handoff open --scope ...` | Coordinator               | none                            | `preparing` | No open handoff covering any role.        |
+| `handoff open --scope ...` | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
 | `handoff ready`            | each role, source binding | `preparing`                     | unchanged   | Sets the hold `handoff-<id>-<role>`.      |
-| `handoff state prepared`   | Coordinator               | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
-| `handoff state sent`       | Coordinator               | `prepared`                      | `sent`      |                                           |
+| `handoff state prepared`   | Operator                  | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
+| `handoff state sent`       | Operator                  | `prepared`                      | `sent`      |                                           |
 | `handoff active`           | each role, target binding | `sent`                          | unchanged   | Releases the role's handoff hold.         |
-| `handoff state completed`  | Coordinator               | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
-| `handoff state cancelled`  | Coordinator               | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
+| `handoff state completed`  | Operator                  | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
+| `handoff state cancelled`  | Operator                  | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
 
 - `--scope all` takes every registered role not already on the target harness; a named role
   already on it is `already-on-target`. Without `--id` the ID is `h-<n>`. Repeating `open` with
@@ -1238,10 +1214,10 @@ this is the configured `game-coordinator`.
 - The handoff hold is a `role` hold owned by the role, so the [wake guard](#wakes) withholds wakes
   while the role sits ready and idle on its source harness. Once `harness select` binds the role on
   the handoff's target harness, the guard skips that hold, so the target session can be woken to
-  run `handoff active`. The role's `handoff active` or the coordinator's `cancelled` releases it,
+  run `handoff active`. The role's `handoff active` or the operator's `cancelled` releases it,
   then attempts one guarded wake.
-- Order to complete: after `sent`, a caller with `registry:manage` runs `harness select`
-  for the scope, then each target session runs `session start` and `handoff active`, then the coordinator sets
+- Order to complete: after `sent`, the operator runs `harness select`
+  for the scope, then each target session runs `session start` and `handoff active`, then the operator sets
   `completed`. The fence admits a target session only after select, which also fences out the
   source sessions (`caller-unbound`).
 - `handoff show [--id ID]` prints the handoff, else the latest, with per-role ready and active
@@ -1250,8 +1226,7 @@ this is the configured `game-coordinator`.
 ## Runner events
 
 `events ingest` reads the selected app's runner log into the store. From the primary
-workspace checkout, use the installed CLI as follows. Run delivery and ingest under the
-[authorized binding](#app-mode-permissions).
+workspace checkout, use the installed CLI as follows.
 
 ```sh
 node node_modules/@andornaut/coordination-kit/dist/cli.js review deliver \
@@ -1526,7 +1501,7 @@ Both commands return schema 2 JSON and read Git and the selected store on every 
 `store import --approval-ledger FILE` maps each entry of the frozen approval ledger
 (`schemaVersion: 1`, `entries` as a list or keyed object, `independentHolds`) to a work item.
 `--dry-run` takes no caller and writes nothing (it reads the store when one exists, else uses an
-in-memory one). A real import requires `store:maintain`, records everything in one transaction,
+in-memory one). A real import records everything in one transaction,
 and repeats as a no-op.
 
 | Ledger                                                     | Imported as                                                                                                                                                                                                                                                                                     |
@@ -1647,7 +1622,6 @@ protect originals.
 `store retire` previews the import and archival of frozen protocol state.
 
 - The default preview and explicit `--dry-run` take no caller and read the existing store without writing.
-- `--apply` requires `store:maintain` through the [writer fence](#writer-fence).
 
 It reads the frozen request ledger from `<stateRoot>/accounting/checkpoint.json`, which must be
 intact and cover every journal event (`ledger-checkpoint-stale`), and counts the pending intake

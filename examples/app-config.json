@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "timezone": "UTC",
+  "wakeMinutes": [],
+  "apps": {
+    "dashboard": {
+      "name": "Dashboard",
+      "path": "../dashboard",
+      "roles": ["planner", "builder"]
+    }
+  },
+  "kits": {},
+  "sharedRoles": []
+}

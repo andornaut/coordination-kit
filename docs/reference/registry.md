@@ -46,7 +46,7 @@ top-level `harness`, preserving the global-only schema 1 behaviour. Selection re
 choice, not activation, target startup, ownership acceptance, delivery control or permission to
 clear a hold or question. Changing selection requires the caller's explicit authority for that
 exact scope.
-In app mode, the caller also needs an active binding with the workspace `registry:manage` grant.
+This operator command uses the current registry and its expected revision.
 
 Older schema 1 readers reject the new role field. Upgrade every reader of the shared registry
 through a reviewed consumer pin before writing any override. A successful readiness probe does

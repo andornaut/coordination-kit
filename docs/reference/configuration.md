@@ -38,9 +38,7 @@ to move an existing workspace.
   The kit expands each name to `<game>/<role>`. See the
   [legacy example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).
 - `kits.<id>.path` and `sharedRoles`.
-- `permissions` is required with `apps`. Each listed role has a `workspace` array and an
-  `apps` map of app IDs to grant arrays. An omitted role has no grants.
-  [Permission checks](store.md#app-mode-permissions) describe how grants apply.
+- Older `permissions` properties are ignored and can be removed after upgrading all readers.
 - `appStateDir` is optional with `apps`. It selects the `apps/` or `games/` directory name
   under the app state root. It defaults to `apps`. A `games` configuration always uses `games/`.
 - App state follows the workspace state directory by default. Set `appStateRoot: "var"`
@@ -82,27 +80,14 @@ This kit uses only `reports`:
 
 Follow [Getting started](../guides/getting-started.md#set-up-an-app-workspace) to install the
 published CLI, create a registry and collect your first message. The example works
-with a single app and no delivery runner.
+with a single app and no delivery runner. See the
+[app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json).
 
 For scheduled delivery and reviews, commit a `delivery-kit.json` in each participating
 app. Use the exact configured recipient key in `reports.recipient`, set `wakeMinutes`
 in workspace configuration, and add the [local review route](review.md#review-route).
-Grant the active runner `review:deliver` and `events:ingest` for the selected app.
-For the example app, the grants in `permissions` could be:
-
-```json
-{
-  "operator": {
-    "workspace": ["store:maintain"],
-    "apps": { "dashboard": ["review:deliver", "events:ingest", "delivery:operate"] }
-  }
-}
-```
-
-Grant `store:maintain` to the workspace maintainer for
-[store maintenance](store.md#filesystem-compaction-runbook).
-Grant `delivery:operate` only to an operator authorized for manual delivery. See
-[app-mode permissions](store.md#app-mode-permissions) for scope and identity checks.
+The runner uses the installed CLI for review delivery and event ingest. Keep the existing route,
+recipient bindings and runner controls. See [runner compatibility](../guides/upgrading.md#upgrade-a-shared-workspace).
 
 ### Migrate a legacy coordinator in place
 
@@ -111,12 +96,11 @@ Grant `delivery:operate` only to an operator authorized for manual delivery. See
    and scheduled cutover boundary.
 2. In the existing workspace config, replace `games` with `apps` and replace each role name with its
    current full registry key. For example, `games.dashboard.roles: ["tech"]` becomes
-   `apps.dashboard.roles: ["dashboard/tech"]`. Set `appStateDir: "games"` and add explicit
-   grants for the existing owners and the runner's verified binding.
+   `apps.dashboard.roles: ["dashboard/tech"]`. Set `appStateDir: "games"` to preserve existing state paths.
 3. Retain the app IDs, checkout paths, registry bindings, `operations.<id>.busOwner`, route,
    event and cursor files, and current store authority. The `games` setting preserves the
    `games/<id>/bus/` and `game-dev/` subdirectory names. The live workspace owner adopts the
-   config and pins after verifying the exact bindings and permissions.
+   config and pins after verifying the exact bindings and runner ownership.
 
 Adopting app mode is separate from [moving the workspace paths](../guides/upgrading.md#migrate-an-existing-workspace).
 An existing `games` config can move to `coordination-kit.json` without changing its role model.
@@ -202,7 +186,7 @@ numeric writer account IDs. The registry and non-task records remain local.
 
 | Location                                                                                             | Git                  | Content                                                                                                 |
 | ---------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json`                                         | Tracked              | Project or workspace definitions, role grants and the kit pin for npm installs.                         |
+| `coordination-kit.json`, `package.json`, `package-lock.json`                                         | Tracked              | Project or workspace definitions, role definitions and the kit pin for npm installs.                    |
 | `delivery-kit.json` and app work files                                                               | Tracked              | Delivery and reporting configuration, work definitions and decision lines.                              |
 | `registry.json`, `registry.lock`, `route.json`, `handoffs/` in the state directory                   | Ignored              | Native bindings, review routing and role checkpoints.                                                   |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock.   |

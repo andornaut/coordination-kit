@@ -50,18 +50,25 @@ the app repository itself, use the [CLI root rules](../reference/commands.md#usa
 ## Set up a standalone project
 
 From the primary checkout of an existing Git repository, use the helper above with the
-verified archive. Set `conversation_id` to the ID of the Codex session that will own the role.
-For Claude, use the Claude session ID and pass `--harness claude`.
+verified archive.
 
 ```sh
-ck init --project example --role maintainer --review chat --preview
-ck init --project example --role maintainer --review chat
+ck init --preview
+ck init
+```
+
+The preview lists the planned changes. Bare `init` infers the project ID, defaults to the
+`maintainer` role and sets review mode to `off`. You can run task commands immediately.
+
+To enable role messaging and session tracking, register the role with its native conversation
+ID and run `session start` from that session. Registration also syncs the managed skills.
+For Claude, pass `--harness claude` and the Claude session ID.
+
+```sh
 ck project register --role maintainer --harness codex --native-id "${conversation_id:?}"
 ck session start
 ```
 
-The preview lists the planned changes. Registration binds the session and syncs its managed
-skills. Run `session start` in the bound session and expect it to report `maintainer`.
 Continue with the [standalone walkthrough](standalone.md#install-and-initialize) to commit the
 setup and take an approved task through review and landing.
 

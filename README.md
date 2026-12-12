@@ -8,6 +8,10 @@ Coordination Kit tracks work and keeps messages and decisions available across a
 Use it in a standalone Git repository or in a shared workspace where a coordinator serves
 multiple repositories.
 
+In a standalone repository, `coordination-kit init` infers the project ID, creates a
+`maintainer` role and defaults to review mode `off`. Task commands can run before native
+session registration. Register roles for routing and role-attributed actions.
+
 - **Git** holds project configuration, tracked work files and the commits people review.
   Use `task` to track a standalone change through landing and `work` to track an assigned
   work file in a shared workspace.

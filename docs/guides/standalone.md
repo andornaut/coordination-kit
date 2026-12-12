@@ -18,8 +18,18 @@ works for Go, Ansible and other repositories without an npm dependency.
 Use the [CLI helper](getting-started.md#define-the-cli-helper) with the repository’s primary
 checkout as the root, including when working in a task worktree.
 
+Bare `ck init` infers the project ID, uses `maintainer` and defaults to review mode `off`.
+The walkthrough uses two named roles and chat review to show the review workflow.
+
 ```sh
 ck init --project examples --role maintainer --role implementation --review chat
+```
+
+Task commands use the configured project and its recorded task owners. Native registration is
+optional for task operations. Register each role when using role routing, session tracking or
+other actions attributed to its native binding.
+
+```sh
 ck project register --role maintainer --harness codex \
   --native-id "$maintainer_thread" --native-project-id "$native_project"
 ck project register --role implementation --harness codex \
@@ -30,10 +40,8 @@ ck session start
 Use the actual conversation IDs from the harness. For Claude, pass `--harness claude` and
 the Claude session ID. `--worktree PATH` names an existing linked worktree of the same
 Git repository by its path relative to the primary checkout, for example
-`--worktree ../implementation`. Run `session start` in each registered session. The first configured role is
-the maintainer that records the user's explicit decisions. These commands assume the operator
-trusts the people and processes with write access to the local coordination state. Normal Git
-and forge permissions still apply.
+`--worktree ../implementation`. Run `session start` in each registered session. Coordination Kit trusts operators with
+access to the local coordination state. Git and forge authentication and access rules still apply.
 
 Registration defaults to the sole configured project role. In a project with multiple roles,
 pass `--role` explicitly. Registration syncs the lifecycle, status, handoff and recovery skills
@@ -74,11 +82,11 @@ See [discovery results](../reference/commands.md#task-and-work-discovery).
 
 ## Approve and build
 
-The maintainer records the user's approval to build. A reviewer can ask for revisions by
+Record the user's explicit approval to build. A reviewer can ask for revisions by
 messaging the task owner. An owner starts approved work and retains responsibility through
 integration and successful checks on the landed commit.
 
-In the registered maintainer session, propose the task and record the user's approval.
+Propose the task, then cite the user's approval.
 
 ```sh
 ck task propose task-0001 --owner implementation --title "Validate input" \
@@ -86,8 +94,7 @@ ck task propose task-0001 --owner implementation --title "Validate input" \
 ck task approve task-0001 --approval chat:build-decision
 ```
 
-Switch to the registered implementation session. Use the primary checkout as the root,
-including from the task worktree.
+Start the approved task using the primary checkout as the root, including from the task worktree.
 
 ```sh
 primary=/absolute/path/to/primary-checkout
@@ -109,8 +116,8 @@ alongside the implementation and fetch the default branch before preparing the r
 A dependency declared with repeatable `--depends-on TASK_ID` must already exist. An owner can
 start a dependent task once those tasks have landed.
 
-Maintainers can decline a proposal or cancel approved, unmerged work with an explicit decision.
-A dependant waits until the maintainer records a replacement for the closed prerequisite
+Operators can decline a proposal or cancel approved, unmerged work with an explicit decision.
+A dependant waits until an operator records a replacement for the closed prerequisite
 and the replacement lands. The task record keeps the original dependency and approval.
 
 ```sh
@@ -145,11 +152,11 @@ are included in the review description.
 
 Set one of these policies in `coordination-kit.json`.
 
-| Policy | Owner action                                                                                                                                                                                                                        |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `off`  | Run `task merge` after project checks. Git accepts only a normal fast-forward update to the configured target.                                                                                                                      |
-| `chat` | Present the ready packet to the user. The maintainer records `task approve-review ID --head SHA --approval REF` after explicit approval. The owner then runs `task merge`.                                                          |
-| `pr`   | Push the candidate branch and run `task open-review ID`. A human can merge in the forge. For an agent-initiated merge, the maintainer records `task approve-review ID --head SHA --approval REF`, then the owner runs `task merge`. |
+| Policy | Owner action                                                                                                                                                                                                                      |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `off`  | Run `task merge` after project checks. Git accepts only a normal fast-forward update to the configured target.                                                                                                                    |
+| `chat` | Present the ready packet to the user. The operator records `task approve-review ID --head SHA --approval REF` after explicit approval. The owner then runs `task merge`.                                                          |
+| `pr`   | Push the candidate branch and run `task open-review ID`. A human can merge in the forge. For an agent-initiated merge, the operator records `task approve-review ID --head SHA --approval REF`, then the owner runs `task merge`. |
 
 A correction that changes the head needs a new ready packet and any required approval. An
 existing PR or MR for that exact branch and head can be linked with `task link-review ID --number N`.

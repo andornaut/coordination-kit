@@ -57,8 +57,8 @@ exactly one stdout line, shown expanded here:
 store and prints the same keys with `kind` `events-ingest` and the counts `delivered`, `held`,
 `ingested`, `quarantined` and `completed`; see [runner events](store.md#runner-events).
 
-Both commands use `--app A` and return `appId`. In app mode they require the active
-bound runner and the respective [app grant](store.md#app-mode-permissions).
+Both commands use `--app A` and return `appId`. The runner calls them as [operator commands](store.md#operator-commands). Workspace routing,
+recipient bindings and runner controls still apply.
 
 - `status` is `delivered`, `deferred` or `skipped`.
 - `reason` is `null` for `delivered`, otherwise a token from `REASON_TOKENS` (below).
