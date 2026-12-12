@@ -44,6 +44,7 @@
     "docs/reference/messages.md",
     "docs/reference/registry.md",
     "docs/reference/review.md",
+    "docs/guides/shared-workspace-demo.md",
     "docs/guides/standalone.md",
     "docs/reference/store.md",
     "docs/guides/upgrading.md",

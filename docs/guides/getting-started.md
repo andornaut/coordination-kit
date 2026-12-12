@@ -168,6 +168,8 @@ Repeat `--adopt` for each approved conflict. See [sync options](../reference/com
 
 ## Set up an app workspace
 
+For an annotated example with two roles, follow the [shared workspace demos](shared-workspace-demo.md).
+
 Use a primary workspace Git checkout and at least one app checkout. The example app is the
 sibling directory `../dashboard`. Give additional apps their own entries and use the exact
 configured role keys in the registry. You can start with coordination and inboxes, then
