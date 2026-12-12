@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+checkout=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
+# shellcheck source=tests/container/stock
+source "${checkout}/tests/container/stock"
+: "${NODE_IMAGE:?}" "${SHELLCHECK_IMAGE:?}"
+stock_begin "${checkout}"
+node_image=
+shellcheck_image=
+stock_image shellcheck_image "${SHELLCHECK_IMAGE}"
+stock_readonly "${shellcheck_image}" /bin/shellcheck -x -P SCRIPTDIR \
+    tests/container/stock tests/container/check-stock tests/container/markdown
+stock_image node_image "${NODE_IMAGE}"
+STOCK_NETWORK=bridge stock_run "${node_image}" -- sh tests/container/markdown
+stock_finish

@@ -1,0 +1,50 @@
+{
+  "name": "@andornaut/app-coordinator",
+  "version": "0.1.0",
+  "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
+  "type": "module",
+  "engines": {
+    "node": ">=24.24.0"
+  },
+  "bin": {
+    "app-coordinator": "./bin/app-coordinator.mjs"
+  },
+  "exports": {
+    "./sessions": "./scripts/sessions.mjs",
+    "./start": "./scripts/start.mjs",
+    "./owner": "./scripts/role-admission.mjs",
+    "./delivery": "./scripts/delivery-adapter.mjs"
+  },
+  "files": [
+    "bin",
+    "scripts",
+    "README.md"
+  ],
+  "scripts": {
+    "prepare": "husky",
+    "test": "node --test --test-concurrency=4 tests/*.test.mjs"
+  },
+  "peerDependencies": {
+    "@andornaut/coordination-kit": ">=13.2.1 <14",
+    "@andornaut/delivery-kit": ">=11.6.0 <12"
+  },
+  "peerDependenciesMeta": {
+    "@andornaut/delivery-kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v13.2.1/coordination-kit-13.2.1.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v11.6.0/delivery-kit-11.6.0.tgz",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.6.0",
+    "markdownlint-cli2": "0.24.2",
+    "prettier": "^3.9.10"
+  },
+  "overrides": {
+    "markdownlint-cli2@0.24.2": {
+      "markdownlint": "0.42.1",
+      "katex": "0.19.1"
+    }
+  }
+}
