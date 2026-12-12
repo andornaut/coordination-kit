@@ -126,6 +126,237 @@ also supply `supersession: { file: approvalFile, expected: approvalSha256 }` to
 and independent approval again. A registry-only reader still sees the accepted
 entry and every subsequent transfer unchanged.
 
+## Control a role cutover
+
+`@andornaut/coordination-kit/build/store` exports `runRoleCutoverV1`,
+`RoleCutoverProviderV1`, `RoleCutoverRequestV1`, `RoleCutoverOperationV1`
+and `RoleCutoverResultV1`. Use a trusted owner process. There is no CLI switch,
+automatic adoption, default provider or CK service to maintain external exclusion.
+**Selection changes the primary registry and fences the old journal.** Ordinary
+clients cannot open the successor. Keep all unqualified paths stopped.
+
+### Owner prerequisites
+
+1. Obtain independent authority for the migration and any historical transfer
+   disposition. Retain the original accepted record and unresolved history.
+2. Establish durable exclusion of new work across all affected processes.
+   Drain in-flight CK writers, sessions, review, outbox, runner and native queue
+   effects. The admission hold must survive process death and prevent stale
+   clients from restarting. Require the native custodian to account for every
+   queued or in-flight effect. Unknown ownership or a lost hold blocks the call.
+3. Qualify the exact consumer builds and routes. Authenticate current owner
+   evidence, including runner and native custody. Pin that evidence separately.
+   An inventory, response count, free lock or receipt cannot establish control.
+4. While drained, take an independent restore and prepare an exact
+   [mapping plan](commands.md#prepare-and-check-a-role-mapping-plan).
+   Keep the full `RoleIdentityRecovery` object as `plan`, including reports and
+   the applicable `carryForward` or `supersession` pin. Any change before
+   selection requires new evidence. Use the original plan for forward recovery.
+
+### Shared admission before selection
+
+The owner must first disable entry paths that can bypass admission and
+verify their drain. Include direct CLI and library access, old binaries,
+launchers, scheduled starts, children, queued submissions and native effects.
+A stopped runner can restart. Bare CK commands do not consult this directory.
+Keep each path disabled until its replacement is qualified. Unknown coverage
+blocks migration.
+
+Provision one dedicated, durable, canonical absolute directory outside both
+checkouts. Require the same path, filesystem identity and working cross-process
+flock for every participant. Limit writes to the trusted controller. Provision
+empty single-link regular files `control.lock` and `admission.lock` once.
+Never replace, touch or truncate them. Set `lockFile` to the absolute path of
+`control.lock`. Give participants read access to all control files.
+
+Before first use, with all paths stopped, the controller creates the following
+`admission.json` once using `writeJsonDurable` with exclusive creation.
+Use a fresh canonical UUID for `openEpoch` and the exact qualified build
+digests for all three consumers. Distribute its raw SHA-256 as `openSha256`
+and the epoch independently. Bind the actual installed artifact at launch.
+Never adopt pins by reading the current record on restart.
+
+```ts
+import {
+  closeRoleAdmissionV1,
+  roleAdmissionLockIdV1,
+  withRoleAdmissionV1,
+} from "@andornaut/coordination-kit/build/shared";
+
+const openRecord = {
+  schema: 1,
+  phase: "open",
+  epoch: openEpoch,
+  lockId: roleAdmissionLockIdV1(directory),
+  consumers: { appCoordinator, coordinationKit, deliveryKit },
+};
+await withRoleAdmissionV1(
+  { directory, epoch: openEpoch, openSha256, consumer, buildSha256 },
+  async () => runThroughFinalReceipt(),
+);
+```
+
+Each CK, DK and coordinator invocation uses its own consumer key and verified
+build digest. Acquire admission before component locks, reads, claims or
+effects. Keep it through completion, reconciliation and final receipts. Gate
+launcher and child independently. A child cannot rely on an inherited lock.
+Record outstanding effects durably before submission so custody survives a
+crash. Refuse on any error. Never retry outside the gate.
+
+With separate authority to stop admission, choose the cutover UUID `epoch`
+once and preserve it before invoking the controller.
+
+```ts
+const { admissionSha256 } = closeRoleAdmissionV1({ directory, epoch, openSha256 });
+```
+
+The controller takes `control.lock`, durably retires the open digest in
+`closed-<openSha256>.json`, writes `closing` and tries exclusive
+`admission.lock`. A busy controller proves nothing. Busy admission leaves
+new work blocked while existing shared holders finish. Retry with the same
+pins after contention or interruption. Only success confirms `held` and
+returns the held file digest. Preserve both records across restarts.
+This establishes exclusion for participating paths only. Independently
+reconcile native and external effects that could outlive a holder.
+
+Selection, recovery and selected reads take controller then exclusive admission
+before CK locks. Both locks release between calls. Durable closure remains in
+force through route publication and recovery. No reopen operation is supplied.
+Do not restore an open file or remove a stop record. A successor deployment
+requires separate authority and qualified routes.
+
+### Exact owner inputs
+
+Use absolute canonical paths. Keep the same three build digests and the
+cutover UUID returned by closure. Do not prelock either control file.
+
+Use the following exact JSON shapes. Each digest is lowercase SHA-256.
+Use the approved restore's checkpoint `selection`, journal `head`, authority,
+registry digest and source revision N. Supply the verified mapping digest,
+the cutover UUID `epoch`, and independent pins for the three builds.
+`evidenceSha256` pins the owner's complete authenticated drain evidence.
+
+```ts
+const consumers = { appCoordinator, coordinationKit, deliveryKit };
+const binding = {
+  authorityDigest,
+  registryDigest,
+  registryRevision,
+  mappingSha256,
+  consumers,
+};
+const drainRecord = {
+  schema: 1,
+  action: "hold-role-cutover",
+  ...binding,
+  epoch,
+  lockFile,
+  head,
+  admission: "held",
+  admissionSha256,
+  inFlight: 0,
+  nativeCustody: "drained",
+  externalEffects: "drained",
+  evidenceSha256,
+  unknowns: [],
+};
+```
+
+Publish the drain record outside both checkouts. Obtain separate cutover
+approval for its exact file digest `drainSha256`. The `decision` must be a
+distinct approved `q-...` decision. Publish the approval outside both checkouts.
+
+```ts
+const approvalRecord = {
+  schema: 1,
+  action: "approve-role-cutover",
+  ...binding,
+  id: epoch,
+  decision,
+  head,
+  selection,
+  storedRole,
+  publicRole,
+  drainSha256,
+};
+```
+
+The owner supplies a synchronous `provider.current()`. At every call it must
+independently verify the continuing admission hold, decisions, original
+evidence and consumer pins. Throw on loss of custody or return the actual
+unknowns. CK checks an exact witness with these fields.
+
+```ts
+const witness = {
+  schema: 1,
+  epoch,
+  phase,
+  approvalSha256,
+  drainSha256,
+  mappingSha256,
+  authorityDigest,
+  registryDigest,
+  registryRevision,
+  consumers,
+  unknowns: [],
+};
+```
+
+Keep the original registry digest in both phases. Use `phase: "drained"` at N
+through selection and lost-reply recovery. After confirmed selection use
+`phase: "selected"` at N+1. Neither phase permits releasing the owner hold.
+A provider that echoes request data violates this contract. CK cannot observe
+or authenticate external controls. The callback can run under CK locks and
+must not acquire them or call CK recursively.
+
+### Calling and recovering
+
+```ts
+import {
+  runRoleCutoverV1,
+  type RoleCutoverRequestV1,
+} from "@andornaut/coordination-kit/build/store";
+
+const request: RoleCutoverRequestV1 = {
+  schema: 1,
+  root,
+  plan,
+  lockFile,
+  drain: { file: drainFile, expected: drainSha256 },
+  approval: { file: approvalFile, expected: approvalSha256 },
+};
+const selected = await runRoleCutoverV1(provider, request, { kind: "select" });
+```
+
+`root` is the primary checkout. Both `expected` values are independent raw
+file digests. Record the returned schema, kind, epoch, admission, approval, drain and
+mapping digests, `registryRevision`, `sourceHead` and `selectorSha256` in owner
+evidence. Selection returns `phase: "selected"`. Transition the owner witness
+to selected only after checking that receipt. Verify before publishing routes.
+
+```ts
+const verified = await runRoleCutoverV1(provider, request, { kind: "verify" });
+const peek = await runRoleCutoverV1(provider, request, {
+  kind: "read",
+  argv: ["msg", "inbox", "--peek", "--role", publicRole],
+});
+```
+
+Verification and reads return the same binding and current replayed `head`.
+A read also returns `result` from the ordinary command service. Use canonical
+`question list`, `hold list`, `decision list`, `msg inbox --peek` or
+`msg status ID` with metadata only. No ambient caller environment is supplied.
+No operation returns a writable store, changes a native route, grants a role,
+releases an admission hold or starts a runner.
+
+A rejection can follow a durable write. Keep all clients excluded, inspect
+the exact original evidence and retry `select` with the same drained epoch
+only while continuity remains established. A lost selected reply can be read
+back this way. With a confirmed selected witness use `verify` on restart.
+On broken continuity, incompatible pins or corruption stop for owner recovery.
+Never clear a fence, substitute a new approval or roll back the registry alone.
+See [cutover and recovery](../design/registry.md#cutover-and-recovery-boundary).
+
 ## Send-time resolution
 
 Route, configuration, briefs and events name roles, never conversation IDs. Each send, wake and

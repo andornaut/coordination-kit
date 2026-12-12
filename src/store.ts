@@ -1,6 +1,11 @@
 // @andornaut/coordination-kit/build/store: the file journal, its message lifecycle,
 // wakes, the registry writer fence, runner event ingest, the retirement, imported requests, work
 // records, and questions, holds and decisions.
+export {
+  type RoleCutoverOperationV1,
+  type RoleCutoverResultV1,
+  runRoleCutoverV1,
+} from "./commands/roleControl.ts";
 export type { StoreServiceContext } from "./store/context.ts";
 export type { AppendResult, VerifyResult } from "./store/db.ts";
 export { Store, type StoreContext, storePath, storeRoot } from "./store/db.ts";
@@ -147,6 +152,10 @@ export { MESSAGES_PROJECTION } from "./store/projections/messages.ts";
 export { QUESTIONS_PROJECTION } from "./store/projections/questions.ts";
 export { REQUESTS_PROJECTION } from "./store/projections/requests.ts";
 export { WORK_KINDS, WORK_PROJECTION } from "./store/projections/work.ts";
+export type {
+  CutoverLease as RoleCutoverProviderV1,
+  CutoverRequest as RoleCutoverRequestV1,
+} from "./store/roleCutover.ts";
 export type { RestoredRoleIdentity } from "./store/roleIdentity.ts";
 export { recoverRoleIdentity, type RoleIdentityRecovery } from "./store/roleRestore.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";

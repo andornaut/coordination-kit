@@ -2,6 +2,7 @@ import { spawnSync } from "node:child_process";
 import {
   chmodSync,
   cpSync,
+  existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -18,11 +19,13 @@ import { describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { type Layout, loadLayout, roleKeys } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
+import { holdLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
-import { recoverRoleIdentity } from "../store.ts";
+import { closeRoleAdmissionV1, roleAdmissionLockIdV1 } from "../shared.ts";
+import { recoverRoleIdentity, runRoleCutoverV1 } from "../store.ts";
 import { registry as serviceRegistry, withStore } from "../store/context.ts";
 import { Store, storePath } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
@@ -1283,12 +1286,50 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
     registryDigest: approved.registryDigest,
     authorityDigest: approved.authorityDigest,
   };
+  const epoch = "00000000-0000-4000-8000-000000000111";
+  const gate = join(copy, "..", "control");
+  mkdirSync(gate);
+  const lockFile = join(gate, "control.lock");
+  writeFileSync(lockFile, "");
+  writeFileSync(join(gate, "admission.lock"), "");
+  const admission = join(gate, "admission.json");
+  writeFixtureJson(admission, {
+    consumers,
+    epoch: "00000000-0000-4000-8000-000000000110",
+    lockId: roleAdmissionLockIdV1(gate),
+    phase: "open",
+    schema: 1,
+  });
+  const { admissionSha256 } = closeRoleAdmissionV1({
+    directory: gate,
+    epoch,
+    openSha256: sha256(readFileSync(admission)),
+  });
+  const drainFile = join(copy, "..", "drain.json");
+  const record = {
+    ...binding,
+    action: "hold-role-cutover",
+    admissionSha256,
+    admission: "held",
+    epoch,
+    evidenceSha256: digest("synthetic owner custody"),
+    externalEffects: "drained",
+    head: approved.head,
+    inFlight: 0,
+    lockFile,
+    nativeCustody: "drained",
+    schema: 1,
+    unknowns: [],
+  };
+  writeFixtureJson(drainFile, record);
+  const drain = { file: drainFile, expected: sha256(readFileSync(drainFile)) };
   const approval = {
     ...binding,
+    drainSha256: drain.expected,
     schema: 1,
     action: "approve-role-cutover",
     decision: "q-select",
-    id: "00000000-0000-4000-8000-000000000111",
+    id: epoch,
     head: approved.head,
     selection: approved.selection,
     storedRole: source,
@@ -1297,12 +1338,17 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
   const approvalFile = join(copy, "..", "cutover.json");
   writeFixtureJson(approvalFile, approval);
   const request: CutoverRequest = {
+    schema: 1,
+    drain,
+    lockFile,
     root,
     plan: recovery,
     approval: { file: approvalFile, expected: sha256(readFileSync(approvalFile)) },
   };
   const drained = {
     ...binding,
+    epoch,
+    drainSha256: drain.expected,
     schema: 1 as const,
     phase: "drained" as const,
     approvalSha256: request.approval.expected,
@@ -1317,7 +1363,19 @@ async function selectorFixture(mode: "carry" | "none" | "unapproved" = "carry") 
     selectRoleCutover(TEST_CONTEXT, lease, request);
   const open = (lease: CutoverLease = { current: () => active }) =>
     openRoleContinuation(TEST_CONTEXT, lease, request);
-  return { active, approval, drained, existing, layout, open, registry, request, select, approved };
+  return {
+    active,
+    approval,
+    drained,
+    existing,
+    layout,
+    open,
+    registry,
+    request,
+    select,
+    approved,
+    record,
+  };
 }
 
 it("requires separate disposition for unresolved transfers only", async () => {
@@ -1894,4 +1952,241 @@ it("refuses a prepared continuation without recovery or fsync", async () => {
     sync.mockRestore();
   }
   expect(inventory(layout.varDir)).toEqual(before);
+});
+
+describe("owner-controlled role cutover v1", () => {
+  it("selects and verifies through the consumer entry in separate processes", async () => {
+    const { active, approved, drained, request } = await selectorFixture();
+    const entry = existsSync("dist/store.js")
+      ? "@andornaut/coordination-kit/build/store"
+      : "./src/store.ts";
+    function invoke(current: CutoverLease["current"], kind: "select" | "verify") {
+      const child = spawnSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          `
+        import { readFileSync } from "node:fs";
+        const { entry, request, witness, kind } = JSON.parse(readFileSync(0, "utf8"));
+        const { runRoleCutoverV1 } = await import(entry);
+        const result = await runRoleCutoverV1({ current: () => witness }, request, { kind });
+        process.stdout.write(JSON.stringify(result));
+      `,
+        ],
+        {
+          env: {},
+          encoding: "utf8",
+          input: JSON.stringify({ entry, request, witness: current(), kind }),
+        },
+      );
+      expect(child.status, child.stderr).toBe(0);
+      return JSON.parse(child.stdout) as { selectorSha256: string };
+    }
+    const selected = invoke(() => drained, "select");
+    expect(invoke(() => active, "verify")).toMatchObject({
+      head: approved.head,
+      selectorSha256: selected.selectorSha256,
+    });
+  });
+
+  it("serializes calls and resumes a pending selection only under the original epoch", async () => {
+    const { active, approved, drained, layout, registry, request } = await selectorFixture();
+    const select = { kind: "select" } as const;
+    const owner = { current: () => drained };
+    const held = holdLock(request.lockFile, { readOnly: true });
+    try {
+      await expect(runRoleCutoverV1(owner, request, select)).rejects.toThrow("held");
+    } finally {
+      held.release();
+    }
+    expect(readRegistry(layout)).toEqual(registry);
+    const interrupt = {
+      current: () =>
+        (durable.readJson(layout.registryFile) as { phase?: string }).phase === "pending"
+          ? { ...drained, unknowns: ["external hold lost"] }
+          : drained,
+    };
+    await expect(runRoleCutoverV1(interrupt, request, select)).rejects.toThrow("cutover-lease");
+    expect(durable.readJson(layout.registryFile)).toMatchObject({
+      phase: "pending",
+      registry,
+      drainSha256: drained.drainSha256,
+    });
+    await expect(
+      runRoleCutoverV1({ current: () => ({ ...drained, epoch: target }) }, request, select),
+    ).rejects.toThrow("cutover-lease");
+    const selected = await runRoleCutoverV1(owner, request, select);
+    expect(selected).toMatchObject({
+      kind: "select",
+      schema: 1,
+      phase: "selected",
+      epoch: drained.epoch,
+      registryRevision: 69,
+      sourceHead: approved.head,
+      drainSha256: drained.drainSha256,
+    });
+    expect(await runRoleCutoverV1(owner, request, select)).toEqual(selected);
+    await expect(runRoleCutoverV1(owner, request, { kind: "verify" })).rejects.toThrow(
+      "cutover-lease",
+    );
+    const before = inventory(layout.varDir);
+    const current = () => active;
+    expect(await runRoleCutoverV1({ current }, request, { kind: "verify" })).toMatchObject({
+      kind: "verify",
+      selectorSha256: selected.selectorSha256,
+      head: approved.head,
+    });
+    const peek = await runRoleCutoverV1({ current }, request, {
+      kind: "read",
+      argv: ["msg", "inbox", "--peek", "--role", target],
+    });
+    expect(peek).toMatchObject({
+      kind: "read",
+      head: approved.head,
+      result: { role: target, unread: [{ id: "prior-msg", to: target }] },
+    });
+    expect(
+      await runRoleCutoverV1({ current }, request, {
+        kind: "read",
+        argv: ["question", "list", "--role", target],
+      }),
+    ).toMatchObject({ result: { questions: [{ id: "q1", role: target }] } });
+    for (const refusal of await Promise.all(
+      [
+        ["msg", "inbox"],
+        ["msg", "send"],
+        ["msg", "status", "prior-msg", "--include-body"],
+        ["session", "start"],
+        ["--help"],
+      ].map((argv) =>
+        runRoleCutoverV1({ current }, request, { kind: "read", argv }).catch(
+          (error: unknown) => error,
+        ),
+      ),
+    )) {
+      expect(refusal).toMatchObject({ code: "cutover-command-unsupported" });
+    }
+    expect(inventory(layout.varDir)).toEqual(before);
+  });
+
+  it("rejects unknown custody, stale owner pins, unsupported schema and replaced lock before publication", async () => {
+    const { approval, drained, layout, record, request } = await selectorFixture();
+    const before = inventory(layout.varDir);
+    const select = { kind: "select" } as const;
+    const owner = { current: () => drained };
+    await expect(
+      runRoleCutoverV1(owner, { ...request, schema: 2 } as unknown as CutoverRequest, select),
+    ).rejects.toThrow("cutover-schema");
+    await expect(
+      runRoleCutoverV1(
+        { current: () => ({ ...drained, unknowns: ["native custody"] }) },
+        request,
+        select,
+      ),
+    ).rejects.toThrow("cutover-lease");
+    await expect(
+      runRoleCutoverV1(
+        { current: () => ({ ...drained, drainSha256: digest("stale") }) },
+        request,
+        select,
+      ),
+    ).rejects.toThrow("cutover-lease");
+
+    writeFixtureJson(request.drain.file, { ...record, nativeCustody: "unknown" });
+    await expect(runRoleCutoverV1(owner, request, select)).rejects.toThrow("drain-digest");
+    const drainSha256 = sha256(readFileSync(request.drain.file));
+    writeFixtureJson(request.approval.file, { ...approval, drainSha256 });
+    const approvalSha256 = sha256(readFileSync(request.approval.file));
+    await expect(
+      runRoleCutoverV1(
+        { current: () => ({ ...drained, drainSha256, approvalSha256 }) },
+        {
+          ...request,
+          drain: { ...request.drain, expected: drainSha256 },
+          approval: { ...request.approval, expected: approvalSha256 },
+        },
+        select,
+      ),
+    ).rejects.toThrow("cutover-drain");
+    async function rejectReplacement(replacement: Partial<typeof record>) {
+      const changed = { ...record, ...replacement };
+      writeFixtureJson(request.drain.file, changed);
+      const newDrain = sha256(readFileSync(request.drain.file));
+      writeFixtureJson(request.approval.file, {
+        ...approval,
+        consumers: changed.consumers,
+        drainSha256: newDrain,
+      });
+      const newApproval = sha256(readFileSync(request.approval.file));
+      await expect(
+        runRoleCutoverV1(
+          {
+            current: () => ({
+              ...drained,
+              consumers: changed.consumers,
+              drainSha256: newDrain,
+              approvalSha256: newApproval,
+            }),
+          },
+          {
+            ...request,
+            drain: { ...request.drain, expected: newDrain },
+            approval: { ...request.approval, expected: newApproval },
+          },
+          select,
+        ),
+      ).rejects.toThrow("cutover-admission");
+    }
+    await rejectReplacement({ admissionSha256: digest("another hold") });
+    await rejectReplacement({
+      consumers: { ...record.consumers, deliveryKit: digest("another build") },
+    });
+    writeFixtureJson(request.drain.file, record);
+    writeFixtureJson(request.approval.file, approval);
+    const swapped = {
+      current() {
+        renameSync(request.lockFile, `${request.lockFile}.old`);
+        writeFileSync(request.lockFile, "");
+        return drained;
+      },
+    };
+    await expect(runRoleCutoverV1(swapped, request, select)).rejects.toThrow(
+      "role-admission-refused",
+    );
+    expect(inventory(layout.varDir)).toEqual(before);
+  });
+
+  it("keeps the owner hold through lost publication and reads a later stored append on restart", async () => {
+    const { active, drained, layout, open, registry, request } = await selectorFixture();
+    const current = () =>
+      (durable.readJson(layout.registryFile) as { phase?: string }).phase === "selected"
+        ? { ...drained, unknowns: ["lost"] }
+        : drained;
+    await expect(runRoleCutoverV1({ current }, request, { kind: "select" })).rejects.toThrow(
+      "cutover-lease",
+    );
+    expect(durable.readJson(layout.registryFile)).toMatchObject({ phase: "selected" });
+    await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
+    const { store } = open();
+    openQuestion(
+      store,
+      { role: source, nativeId: registry.roles[source]!.conversations.codex! },
+      { id: "q-restart", title: "After" },
+    );
+    const head = store.verify().head;
+    store.close();
+    expect(
+      await runRoleCutoverV1({ current: () => active }, request, { kind: "verify" }),
+    ).toMatchObject({ head });
+    expect(
+      await runRoleCutoverV1({ current: () => active }, request, {
+        kind: "read",
+        argv: ["question", "list", "--role", target],
+      }),
+    ).toMatchObject({
+      head,
+      result: { questions: [{ id: "q1" }, { id: "q-restart", role: target }] },
+    });
+  });
 });

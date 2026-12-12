@@ -173,6 +173,8 @@ function checkPackage(
       "import * as shared from '@andornaut/coordination-kit/build/shared'; " +
       "if (![readRegistry, resolveConversation, updateRegistry].every(value => typeof value === 'function')) process.exit(1); " +
       "if (shared.LockBusy !== LockBusy) throw new Error('API subpaths must share module instances'); " +
+      "if ('withClosedAdmission' in shared || !['closeRoleAdmissionV1', 'roleAdmissionLockIdV1', 'withRoleAdmissionV1']" +
+      ".every(name => typeof shared[name] === 'function')) throw new Error('bad admission API');" +
       "if (!['addressedRoles', 'gameRecipients', 'loadReportsConfig', 'validateReportsConfig']" +
       ".every(name => typeof shared[name] === 'function')) throw new Error('reports API is missing'); " +
       "if (['loadProjectConfig', 'validateProjectConfig'].some(name => name in shared))" +
@@ -180,7 +182,10 @@ function checkPackage(
   ]);
   node(pkg, "--input-type=module", [
     "-e",
-    "import { deliverReview, readRoleRoute, routeRecipient, storeReview } from '@andornaut/coordination-kit/build/review'; " +
+    "import * as api from '@andornaut/coordination-kit/build/store'; " +
+      "if (typeof api.runRoleCutoverV1 !== 'function' || 'openRoleContinuation' in api || 'selectRoleCutover' in api)" +
+      " throw new Error('role cutover API differs'); " +
+      "import { deliverReview, readRoleRoute, routeRecipient, storeReview } from '@andornaut/coordination-kit/build/review'; " +
       "import { Store, storeRetire, closeRequest, readRequests } from '@andornaut/coordination-kit/build/store'; " +
       "if (![deliverReview, readRoleRoute, routeRecipient, storeReview, Store, storeRetire, closeRequest, readRequests]" +
       ".every(value => typeof value === 'function')) process.exit(1);",
@@ -207,6 +212,11 @@ import type { DeployMode } from "@andornaut/coordination-kit/build/shared";
 // @ts-expect-error Delivery Kit owns gate steps.
 import type { GateStep } from "@andornaut/coordination-kit/build/shared";
 import { Store, storeRetire, type RetireOutput } from "@andornaut/coordination-kit/build/store";
+import {
+  runRoleCutoverV1, type RoleCutoverRequestV1, type RoleCutoverProviderV1, type RoleCutoverResultV1,
+} from "@andornaut/coordination-kit/build/store";
+const verifyCutover = (provider: RoleCutoverProviderV1, request: RoleCutoverRequestV1): Promise<RoleCutoverResultV1> =>
+  runRoleCutoverV1(provider, request, { kind: "verify" });
 const revision: (registry: Registry) => number = registry => registry.revision;
 // @ts-expect-error Registry declarations must preserve the numeric revision type.
 const wrongRevision: (registry: Registry) => string = registry => registry.revision;
@@ -226,7 +236,7 @@ const durable = (path: string) => writeJsonDurable(path, {});
 const retired = (output: RetireOutput): boolean => output.applied;
 const retire = storeRetire;
 const open = (path: string): Store => Store.open(clock, path);
-export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
+export { verifyCutover, revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
   review, route, lock, reports, validate, roles, recipients, durable, retired, retire, open };
 `;
   writeFileSync(source, consumerSource);

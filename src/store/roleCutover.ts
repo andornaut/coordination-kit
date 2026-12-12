@@ -34,6 +34,9 @@ import { checkpointAbsent, inspectTransfer, roleAuthority } from "./transferSupe
 import { ensure, type StoredEvent, StoreError } from "./types.ts";
 
 export interface CutoverRequest {
+  readonly schema: 1;
+  readonly drain: PinnedEvidence;
+  readonly lockFile: string;
   readonly root: string;
   readonly plan: RoleIdentityRecovery;
   readonly approval: PinnedEvidence;
@@ -44,6 +47,8 @@ export interface CutoverRequest {
 export interface CutoverLease {
   current(): {
     readonly schema: 1;
+    readonly epoch: string;
+    readonly drainSha256: string;
     readonly phase: "drained" | "selected";
     readonly approvalSha256: string;
     readonly mappingSha256: string;
@@ -68,7 +73,8 @@ function qualify(
   request: CutoverRequest,
   phase: "drained" | "selected",
 ) {
-  const { approval, plan, root } = structuredClone(request);
+  const { approval, drain, lockFile, plan, root } = structuredClone(request);
+  ensure(request.schema === 1, "cutover-schema");
   const { audit, mappingSha256, registry, surviving: proof } = checkedRolePlan(plan);
   ensure(
     audit.activationBlockers.every((item) =>
@@ -118,11 +124,39 @@ function qualify(
     storedRole,
   } = proof;
   const binding = { authorityDigest, consumers, mappingSha256, registryDigest, registryRevision };
+  const drainValue = () => pinnedEvidence(plan.directory, root, "drain", drain);
+  const record = drainValue();
+  ensure(
+    isRecord(record) &&
+      typeof record.admissionSha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(record.admissionSha256) &&
+      !/^0+$/.test(record.admissionSha256) &&
+      typeof record.evidenceSha256 === "string" &&
+      /^[a-f0-9]{64}$/.test(record.evidenceSha256) &&
+      !/^0+$/.test(record.evidenceSha256) &&
+      equal(record, {
+        ...binding,
+        action: "hold-role-cutover",
+        admission: "held",
+        admissionSha256: record.admissionSha256,
+        epoch: id,
+        evidenceSha256: record.evidenceSha256,
+        externalEffects: "drained",
+        head,
+        inFlight: 0,
+        lockFile,
+        nativeCustody: "drained",
+        schema: 1,
+        unknowns: [],
+      }),
+    "cutover-drain",
+  );
   ensure(
     equal(value, {
       ...binding,
       action: "approve-role-cutover",
       decision,
+      drainSha256: drain.expected,
       head,
       id,
       publicRole,
@@ -135,6 +169,8 @@ function qualify(
   const expected = {
     ...binding,
     approvalSha256: approval.expected,
+    drainSha256: drain.expected,
+    epoch: id,
     phase,
     registryRevision: registryRevision + (phase === "selected" ? 1 : 0),
     schema: 1,
@@ -143,6 +179,7 @@ function qualify(
   function guard() {
     ensure(equal(lease.current(), expected), "cutover-lease");
     ensure(equal(approvalValue(), value), "cutover-approval");
+    ensure(equal(drainValue(), record), "cutover-drain");
   }
   guard();
   const git = systemGit(context.env);
@@ -160,6 +197,7 @@ function qualify(
   const fence = { digest: approval.expected, head, id };
   const pending = {
     approvalSha256: approval.expected,
+    drainSha256: drain.expected,
     fence,
     mappingSha256,
     phase: "pending",
@@ -282,6 +320,17 @@ function qualify(
   verifyInputs();
   return {
     assertSelector,
+    audit: {
+      admissionSha256: record.admissionSha256,
+      approvalSha256: approval.expected,
+      drainSha256: drain.expected,
+      epoch: id,
+      mappingSha256,
+      registryRevision: selected.revision,
+      schema: 1 as const,
+      selectorSha256: receipt.selectorSha256,
+      sourceHead: head,
+    },
     authority,
     fence,
     head,
@@ -315,14 +364,14 @@ export function selectRoleCutover(
     () => {
       const current = readRegular(layout.registryFile);
       const result = {
-        id: fence.id,
+        ...state.audit,
         phase: "selected" as const,
-        registryRevision: selected.revision,
       };
       if (equal(current, selected)) {
         state.assertSelector();
         state.verifyPrefix(retiredFileJournalSnapshot(tail.path, fence, tail.baseline).events);
         fsyncDirectory(layout.varDir);
+        state.assertSelector();
         return result;
       }
       const resume = equal(current, pending);
@@ -450,14 +499,14 @@ export function openRoleContinuation(
           store.refresh();
           ensure(equal(openedHead, store.head()), "cutover-read-changed");
         }
-        function publish(output: () => void) {
-          withLock(
+        function publish<T>(output: () => T): T {
+          return withLock(
             layout.registryLock,
             () => {
               state.authority();
               generation(state.path, selection);
               assertSnapshot();
-              output();
+              return output();
             },
             shared,
           );
@@ -466,7 +515,15 @@ export function openRoleContinuation(
           assertSnapshot();
           return structuredClone({ ...registry, revision: state.selected.revision });
         }
-        return { assertSnapshot, identity, layout, publish, readRegistry, store };
+        return {
+          assertSnapshot,
+          audit: state.audit,
+          identity,
+          layout,
+          publish,
+          readRegistry,
+          store,
+        };
       } catch (error) {
         store.close();
         throw error;

@@ -8,14 +8,13 @@ import {
 } from "../../store/roleCutover.ts";
 import { ensure } from "../../store/types.ts";
 import { refusalCode, systemClock } from "../args.ts";
-import type { Command } from "../spec.ts";
 
 export interface SelectedAccess {
   readonly lease: CutoverLease;
   readonly request: CutoverRequest;
 }
 
-const READS = new Set<Command>([
+const READS = new Set<string>([
   "decision list",
   "hold list",
   "question list",
@@ -29,11 +28,19 @@ export function selectedGeneration(io: ReaderIo) {
   return io[GENERATION];
 }
 
+export function generationIo(io: Io, view: StoreGeneration): ReaderIo {
+  return {
+    ...io,
+    [GENERATION]: view,
+    out: (text) => view.publish(() => io.out(text)),
+  };
+}
+
 export async function withCommandGeneration(
   io: Io,
   access: SelectedAccess | undefined,
   root: string,
-  command: Command,
+  command: string,
   run: (io: Io) => number | Promise<number>,
 ) {
   if (!access) {
@@ -49,12 +56,7 @@ export async function withCommandGeneration(
       "inspect",
     );
     try {
-      const scoped: ReaderIo = {
-        ...io,
-        [GENERATION]: view,
-        out: (text) => view.publish(() => io.out(text)),
-      };
-      return await run(scoped);
+      return await run(generationIo(io, view));
     } finally {
       view.store.close();
     }

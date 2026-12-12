@@ -20,5 +20,12 @@ export * from "./core/configuration/layout.ts";
 export * from "./core/encoding/pyjson.ts";
 export * from "./core/files/durable.ts";
 export * from "./core/files/lock.ts";
+export {
+  closeRoleAdmissionV1,
+  roleAdmissionLockIdV1,
+  type RoleAdmissionV1,
+  type RoleClosureV1,
+  withRoleAdmissionV1,
+} from "./core/files/roleAdmission.ts";
 export * from "./core/ids.ts";
 export * from "./core/validate.ts";

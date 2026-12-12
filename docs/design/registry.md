@@ -71,9 +71,14 @@ current role and session witnesses are independently pinned. Historical unknowns
 remain visible after recovery. Losing the prior entry would remove evidence
 without addressing stale clients.
 
-The internal storage contract in `src/store/roleCutover.ts` has two synchronous
-operations. Neither is a CLI command or public package export. Restored audits
-still return `canApply: false`. No production lease provider is installed.
+Use the [owner-controlled cutover API](../reference/registry.md#control-a-role-cutover)
+for selection, forward recovery and selected reads. The synchronous storage
+operations below are internal. Restored audits still return `canApply: false`.
+No production lease provider is installed. The
+[shared admission protocol](../reference/registry.md#shared-admission-before-selection)
+serializes closure and drains participating operations with flock. Its durable
+stop survives lock release. External effects and legacy paths still require
+independent owner control.
 
 1. Drain old writers and readers, including in-flight external effects. Hold
    exclusive control across selection and recovery. Establish current role
@@ -86,8 +91,7 @@ still return `canApply: false`. No production lease provider is installed.
    An unresolved acceptance without an approved disposition blocks selection.
 3. Call `selectRoleCutover(context, lease, request)` with the canonical primary
    checkout `root`, the full pinned `plan` accepted by `recoverRoleIdentity` and
-   an external `approval` with `file` and independently supplied raw SHA-256
-   `expected`. Under the registry and existing tail writer locks CK verifies
+   the pinned `drain` and `approval` files and the owner operation lock. Under the registry and existing tail writer locks CK verifies
    the primary authority, reset checkpoint, current registry, clean tail, head
    and replay digest. It publishes a pending schema 2 registry at revision
    N+1 containing the unchanged registry, fences the predecessor, persists
@@ -109,12 +113,13 @@ still return `canApply: false`. No production lease provider is installed.
 The exact schema 1 approval has `action` equal to `approve-role-cutover`, a
 fresh canonical UUID `id`, a distinct `q-...` decision in `decision`, the
 approved `head`, `selection`, `storedRole`, `publicRole`, `authorityDigest`,
-`registryDigest`, `registryRevision`, `mappingSha256` and `consumers`. The
+`registryDigest`, `registryRevision`, `mappingSha256`, `drainSha256` and `consumers`. The
 latter binds nonzero lowercase SHA-256 digests for `coordinationKit`,
 `appCoordinator` and `deliveryKit`. A digest cannot establish authorization.
 The trusted owner must validate the decision and hold a continuous writer
 fence. Its synchronous `lease.current()` must return `schema: 1` and attest the approval file digest
-as `approvalSha256`, the same authority, original registry digest, mapping
+as `approvalSha256`, the approval UUID as `epoch`, `drainSha256`, the same
+authority, original registry digest, mapping
 digest and consumer pins, `unknowns: []` and either `phase: "drained"` at
 source revision N or `phase: "selected"` at N+1. Pending recovery retains
 the drained source epoch. Stop on any ambiguity or loss of control.
