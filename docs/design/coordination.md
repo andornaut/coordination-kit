@@ -6,9 +6,9 @@ resident runner, departures, the gate container, CI watches, deployment, schedul
 resource sampling, the pin guard, status and source and gate identity.
 
 The dependency runs one way: delivery-kit imports this kit and this kit never imports
-delivery-kit. The runner decides when a scheduled review slot is due and calls
-`review deliver` on the workspace-installed CLI. The kit composes and records the brief
-and attempts delivery. The runner writes its events and calls `events ingest` to record
+delivery-kit. A caller supplies the review slot to `review deliver` on the workspace-installed CLI.
+Delivery Kit supplies that call when it manages cadence. Coordination Kit composes and
+records the brief and attempts delivery. The runner writes its events and calls `events ingest` to record
 them in the store. The utilities both kits need (durable files, locks, the
 layout, validation, `delivery-kit.json` loading and the command contract) are exported once from
 `build/shared`, and the API bundles share module instances so locks and error classes are the
@@ -18,8 +18,8 @@ event spellings and the persisted cursor.
 `work check` and `work report` apply the work-file convention to any repository's docs and join
 its milestones with live protocol state. `status` reads every registered repository through local
 Git refs only and derives one status per item from front matter, protocol and ledger state, the
-landing commit on `main`, and the runner COMPLETE event, last deployed SHA or release tag that
-contains it.
+landing commit on `main`, and shipment evidence when available. Shipment evidence can be
+a runner completion, a deployed revision or a release tag.
 
 Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](../reference/libraries.md),
 [work files](../reference/work-files.md), [status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
@@ -141,3 +141,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0143 | Demonstrate shared workspace setup and collaboration           | [ck-0143.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0143.md) |
 | ck-0144 | Scaffold standalone setup and write task files                 | [ck-0144.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0144.md) |
 | ck-0146 | Keep routine lifecycle operation quiet                         | [ck-0146.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0146.md) |
+| ck-0150 | Support one-shot reviews with reports-only configuration       | [ck-0150.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0150.md) |

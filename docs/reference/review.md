@@ -19,20 +19,31 @@ Keep it in the [workspace state directory](configuration.md#state), normally
 
 - `state` is `active` or `held`. A held route, or no route, delivers no scheduled review, and a
   held route also defers events addressed to its recipient.
-- `host` is the app whose runner dispatches scheduled reviews at the configured
-  `wakeMinutes`. In an `apps` workspace, the host's `reports.recipient` must be an exact role key in
+- `host` selects the app for the review and its saved result. In an `apps` workspace,
+  the host's `reports.recipient` must be an exact role key in
   the host app's `roles` or in the workspace's `sharedRoles`.
 - Every target must be a distinct role key in the [workspace configuration](configuration.md#workspace-configuration).
   An active route's targets exclude its recipient. An `apps` workspace accepts an empty target
   list. A `games` workspace requires at least one target for an active route.
 - The file has exactly these four keys. A schema 1 route is refused with the edit it needs.
 
+## Run one review
+
+An app with a [review route](#review-route) and
+[reports configuration](configuration.md#app-delivery-kitjson) can run a review directly:
+
+```sh
+ck review deliver --app dashboard --slot "$(date -u +%Y-%m-%dT%H:%M:00Z)"
+```
+
+Use the coordinator's pinned CLI and a whole-minute slot. A repeat with the same app and slot
+returns the recorded result. Use `review show --app dashboard` to inspect a stored brief.
+
 ## Scheduled review seam
 
-The runner owns cadence: it reads the clock, decides which `wakeMinutes` slot is due, never
-replays a missed slot and logs the outcome. This kit owns everything after that. The runner calls
-the coordinator-installed CLI as a child process, so one code copy reads and writes coordination
-state. This kit never imports delivery-kit.
+The caller selects the slot. In a workspace using Delivery Kit, its runner reads the clock,
+chooses a configured `wakeMinutes` slot and invokes the same command. Coordination Kit owns
+brief creation, guarded wakes and the slot result. It starts no scheduler.
 
 ### CLI seam
 

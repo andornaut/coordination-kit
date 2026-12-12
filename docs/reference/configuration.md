@@ -51,20 +51,27 @@ Keep GitHub workflows, issue forms and pull request templates in their native `.
 
 ## App `delivery-kit.json`
 
-An app using Delivery Kit commits a schema-1 `delivery-kit.json`. Delivery Kit documents
+An app that uses reviews or runner reports has a schema-1 `delivery-kit.json`. Delivery Kit documents
 its delivery sections: `git`, `schedule`, `gate`, `resources`, `ci` and `deploy`.
 
-| Reader                                                         | Validates                                    |
-| -------------------------------------------------------------- | -------------------------------------------- |
-| coordination-kit commands, scheduled reviews and event flushes | the top-level shape and `reports`            |
-| delivery-kit, through `loadProjectConfig` from `build/shared`  | every section, with the same top-level shape |
+| Reader                                                         | Validates              |
+| -------------------------------------------------------------- | ---------------------- |
+| coordination-kit commands, scheduled reviews and event flushes | `schema` and `reports` |
+| delivery-kit, through `loadProjectConfig` from `build/shared`  | every section          |
 
-The top-level shape is an object holding exactly `schema` (1), the six delivery sections and
-`reports`, with no secret-like key. This kit's readers (`loadReportsConfig`) pass the delivery
-sections through unread, so a new delivery-kit setting does not refuse a
-scheduled review or an event ingest. `loadProjectConfig` and `validateProjectConfig` keep the full
-rules that delivery-kit loads its configuration with ([libraries](libraries.md)). They accept
-`deploy.mode` `cloudflare`, for the hosted Cloudflare deployment route, or `none`.
+Coordination Kit accepts a file with only `schema` and `reports`. For a manual review without a
+delivery runner, use the host app's registered recipient:
+
+```json
+{
+  "schema": 1,
+  "reports": { "scheduledTicks": false, "recipient": "operator", "workerParents": [] }
+}
+```
+
+Delivery Kit still requires all sections and checks their contents through `loadProjectConfig`
+and `validateProjectConfig` ([libraries](libraries.md)). Its `deploy.mode` accepts `cloudflare`
+or `none`.
 
 This kit uses only `reports`:
 
@@ -83,7 +90,7 @@ published CLI, create a registry and collect your first message. The example wor
 with a single app and no delivery runner. See the
 [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json).
 
-For scheduled delivery and reviews, commit a `delivery-kit.json` in each participating
+For Delivery Kit-managed scheduling and delivery, commit a `delivery-kit.json` in each participating
 app. Use the exact configured recipient key in `reports.recipient`, set `wakeMinutes`
 in workspace configuration, and add the [local review route](review.md#review-route).
 The runner uses the installed CLI for review delivery and event ingest. Keep the existing route,
