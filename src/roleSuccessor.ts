@@ -11,6 +11,8 @@ import {
   withRoleAdmissionV1,
 } from "./core/files/roleAdmission.ts";
 import { isCanonicalUuid } from "./core/ids.ts";
+import { resolveConversation, resolveHarness } from "./registry/resolve.ts";
+import type { Harness, Registry, RoleRecord } from "./registry/schema.ts";
 import type { StoreGeneration } from "./store/context.ts";
 import { READ_ONLY_CLOCK } from "./store/db.ts";
 import { latestStoreReview } from "./store/eventCodec.ts";
@@ -176,31 +178,32 @@ export function openRoleSuccessorV1(
   );
 }
 
-async function withNativeView<T>(
+async function withSuccessorView<T>(
   provider: RoleSuccessorProviderV1,
   input: RoleSuccessorRequestV1,
   binding: RoleAdmissionV1,
-  nativeProvider: RoleNativeProviderV1,
-  body: (
-    native: ReturnType<typeof nativeContext>,
-    check: () => void,
-    inspect: <R>(run: (view: StoreGeneration) => R) => R,
-  ) => T | Promise<T>,
+  nativeProvider: RoleNativeProviderV1 | undefined,
+  body: (context: {
+    pin: RoleAdmissionV1;
+    native: ReturnType<typeof nativeContext> | undefined;
+    check: () => void;
+    inspect: <R>(run: (view: StoreGeneration) => R) => R;
+  }) => T | Promise<T>,
 ) {
   const pin = structuredClone(binding);
   ensure(pin.consumer === "coordinationKit", "replacement-consumer");
   return withRoleAdmissionV1(pin, async () => {
     const state = qualify(provider, structuredClone(input), "open");
     ensure(state.directory === pin.directory, "replacement-directory");
-    const native = nativeContext(pin, nativeProvider);
+    const native = nativeProvider ? nativeContext(pin, nativeProvider) : undefined;
     const currentLease = state.lease(() => {
-      native.check();
+      native?.check();
       checkDeployment(pin.directory, state.deployment, pin.openSha256);
     });
     const lease = { ...currentLease, openSha256: pin.openSha256 };
     const initial = lease.current();
     const check = () => ensure(equal(lease.current(), initial), "native-lease-stale");
-    return body(native, check, (run) => {
+    function inspect<R>(run: (view: StoreGeneration) => R) {
       const view = openRoleContinuation(
         { clock: READ_ONLY_CLOCK, env: {} },
         lease,
@@ -209,13 +212,90 @@ async function withNativeView<T>(
       );
       try {
         state.verify(view);
-        native.verify(view);
+        native?.verify(view);
         return run(view);
       } finally {
         view.store.close();
       }
-    });
+    }
+    return body({ pin, native, check, inspect });
   });
+}
+
+export interface RoleSuccessorRegistryV1 {
+  readonly schema: 1;
+  readonly epoch: string;
+  readonly openSha256: string;
+  readonly selectorSha256: string;
+  readonly revision: number;
+  readonly harness: Harness;
+  readonly host: Registry["host"];
+  readonly operations: Registry["operations"];
+  readonly roles: Readonly<
+    Record<
+      string,
+      RoleRecord & {
+        readonly publicName: string;
+        readonly storedRole: string;
+        readonly effectiveHarness: Harness;
+        readonly conversation: string | null;
+      }
+    >
+  >;
+}
+
+/** Launcher discovery under owner admission, before a native session exists. */
+export function readRoleSuccessorRegistryV1(
+  provider: RoleSuccessorProviderV1,
+  input: RoleSuccessorRequestV1,
+  binding: RoleAdmissionV1,
+  expectedRevision: number | null,
+): Promise<RoleSuccessorRegistryV1> {
+  return withSuccessorView(provider, input, binding, undefined, ({ check, inspect, pin }) =>
+    inspect((view) => {
+      const registry = view.readRegistry();
+      ensure(
+        expectedRevision === null || registry.revision === expectedRevision,
+        "successor-registry-revision",
+      );
+      const roles = Object.fromEntries(
+        Object.entries(registry.roles).map(([storedRole, record]) => {
+          const publicName = view.identity.publicName(storedRole);
+          return [
+            publicName,
+            {
+              ...record,
+              publicName,
+              storedRole,
+              effectiveHarness: resolveHarness(registry, storedRole),
+              conversation: resolveConversation(registry, storedRole),
+            },
+          ] as const;
+        }),
+      );
+      const operations = Object.fromEntries(
+        Object.entries(registry.operations).map(([app, operation]) => [
+          app,
+          { ...operation, busOwner: view.identity.publicName(operation.busOwner) },
+        ]),
+      );
+      return view.publish(() => {
+        check();
+        view.assertSnapshot();
+        return {
+          schema: 1 as const,
+          epoch: pin.epoch,
+          openSha256: pin.openSha256,
+          selectorSha256: view.audit.selectorSha256,
+          revision: registry.revision,
+          harness: registry.harness,
+          host: registry.host,
+          roles,
+          operations,
+        };
+      });
+    }),
+  );
 }
 
 /** Serve only the existing stream of the proved Claude session. */
@@ -226,8 +306,15 @@ export function serveRoleClaudeChannelV1(
   nativeProvider: RoleNativeProviderV1,
   stream: RoleClaudeStreamV1,
 ) {
-  return withNativeView(provider, input, binding, nativeProvider, (native, check, inspect) =>
-    serveSelectedClaude(native, check, inspect, stream),
+  return withSuccessorView(
+    provider,
+    input,
+    binding,
+    nativeProvider,
+    ({ check, inspect, native }) => {
+      ensure(native, "native-custody");
+      return serveSelectedClaude(native, check, inspect, stream);
+    },
   );
 }
 
@@ -239,8 +326,9 @@ export function inspectRoleWorkerV1(
   nativeProvider: RoleNativeProviderV1,
   workerNativeId: string,
 ) {
-  return withNativeView(provider, input, binding, nativeProvider, (native, check, inspect) =>
+  return withSuccessorView(provider, input, binding, nativeProvider, ({ check, inspect, native }) =>
     inspect((view) => {
+      ensure(native, "native-custody");
       const caller = native.caller;
       ensure(caller?.harness === "codex" && native.recipient === null, "worker-parent");
       const registry = view.readRegistry();

@@ -464,6 +464,45 @@ including existing batch options. Collection records delivery. Use `--peek`
 for read-only inspection. Stored IDs remain authoritative in events. Public
 names appear in typed outputs. No CLI flag or environment variable enables this owner port.
 
+### Launcher discovery on the admitted successor
+
+Use `readRoleSuccessorRegistryV1` from `@andornaut/coordination-kit/build/store`
+for the selected workspace. The schema-2 file is a selector. Reading it as
+a normal registry misses the journal's subsequent harness changes.
+
+```ts
+import { withRoleAdmissionV1 } from "@andornaut/coordination-kit/build/shared";
+import { readRoleSuccessorRegistryV1 } from "@andornaut/coordination-kit/build/store";
+
+await withRoleAdmissionV1(appBinding, async () => {
+  const read = (expectedRevision: number | null) =>
+    readRoleSuccessorRegistryV1(provider, input, ckBinding, expectedRevision);
+  const plan = await read(null);
+  const current = await read(plan.revision);
+  const role = current.roles[publicName];
+  if (!role?.conversation) throw new Error("Unbound launcher target");
+  // Use role.storedRole for the existing physical checkpoint.
+});
+```
+
+Keep the launcher's own admission through the entire operation. Supply the
+same open provider, request and inner Coordination Kit binding as
+`runRoleSuccessorV1`. Discovery requires no native session. Pass `null` only
+to discover the effective revision, then await a pinned read at each fresh
+planning and effect boundary. A stale revision rejects with
+`successor-registry-revision`. On any refusal stop and re-plan under verified
+admission. The detached snapshot grants no launch authority or native custody.
+
+The `RoleSuccessorRegistryV1` result has `schema: 1`, deployment `epoch` and
+`openSha256`, `selectorSha256`, replayed `revision`, default `harness`, `host`
+(including `root`), `operations` with public `busOwner` names and `roles` keyed
+only by public name. Each role retains its optional `harness` override,
+`conversations`, `ownership`, `worktree` and any `branch`, `phase` and
+`activation`. It adds `effectiveHarness`, selected `conversation` (null if
+unbound), `publicName` and `storedRole`. Resolve checkpoints under
+`<handoffsDir>/<storedRole>/current.md`. Keep transfer history in the
+authoritative store. Never persist this projection as a registry.
+
 ### Sessions on the admitted successor
 
 Use the same entry for `session start`, `handoff open|ready|state|show|active`
@@ -484,7 +523,8 @@ expected revision and appends one schema-1 `registry.harness-selected` event
 with the stored roles, harness, new revision, selector and open admission
 digests and both registry digests. The event commits the change. Reopening
 replays these deltas and checks every pin. A stale view must reopen.
-Use the revision from session output or the last successful selection.
+Use the [admitted launcher projection](#launcher-discovery-on-the-admitted-successor),
+session output or the last successful selection for the revision.
 
 Existing selectors need no rewrite. Qualify Delivery Kit and App Coordinator
 against this replay before the first selection. Older readers can miss the

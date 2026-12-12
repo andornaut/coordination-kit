@@ -9,7 +9,9 @@ export {
 export {
   inspectRoleWorkerV1,
   openRoleSuccessorV1,
+  readRoleSuccessorRegistryV1,
   type RoleSuccessorProviderV1,
+  type RoleSuccessorRegistryV1,
   type RoleSuccessorRequestV1,
   runRoleSuccessorV1,
   serveRoleClaudeChannelV1,

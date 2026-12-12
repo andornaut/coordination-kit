@@ -32,6 +32,7 @@ import { closeRoleAdmissionV1, roleAdmissionLockIdV1, withRoleAdmissionV1 } from
 import {
   inspectRoleWorkerV1,
   openRoleSuccessorV1,
+  readRoleSuccessorRegistryV1,
   recoverRoleIdentity,
   runRoleCutoverV1,
   runRoleSuccessorV1,
@@ -1244,14 +1245,19 @@ describe("explicit unresolved transfer carry-forward", () => {
 async function selectorFixture(
   mode: "carry" | "none" | "unapproved" = "carry",
   clearQuestion = false,
-  dual?: "distinct" | "same",
+  dual?: "distinct" | "same" | "launcher",
   appWorktree?: string,
 ) {
   const existing = { id: "prior-msg", body: "Original", intent: "queue" as const, to: source };
   const data = unresolvedFixture((draft, store) => {
     if (dual) {
       draft.roles[source]!.conversations.claude =
-        dual === "distinct" ? COORDINATOR : draft.roles[source]!.conversations.codex!;
+        dual === "same" ? draft.roles[source]!.conversations.codex! : COORDINATOR;
+    }
+    if (dual === "launcher") {
+      draft.roles[source]!.branch = "coordinator";
+      draft.roles[source]!.activation = { marker: "current", checkpoint: "var/current.md" };
+      draft.operations[GAME] = { busOwner: source, activation: { marker: "current" } };
     }
     if (mode === "none") {
       draft.transfers = draft.transfers.slice(1);
@@ -2240,7 +2246,7 @@ async function successorFixture({
   appWorktree?: string;
   clearQuestion?: boolean;
   decision?: string;
-  dual?: "distinct" | "same";
+  dual?: "distinct" | "same" | "launcher";
 } = {}) {
   const { active, approval, drained, gate, layout, open, predecessor, registry, request } =
     await selectorFixture("carry", clearQuestion, dual, appWorktree);
@@ -2304,6 +2310,131 @@ async function successorFixture({
 }
 
 describe("successor admission and dispatcher", () => {
+  it("projects public launcher bindings from the admitted replay before native startup", async () => {
+    const { input, layout, provider, record, registry, start } = await successorFixture({
+      dual: "launcher",
+    });
+    const { binding, invoke } = start();
+    const app = {
+      ...binding,
+      consumer: "appCoordinator" as const,
+      buildSha256: record.consumers.appCoordinator,
+    };
+    const entry = "@andornaut/coordination-kit/build/store";
+    const read: typeof readRoleSuccessorRegistryV1 = existsSync("dist/store.js")
+      ? (await import(entry)).readRoleSuccessorRegistryV1
+      : readRoleSuccessorRegistryV1;
+    const project = (revision: number | null) =>
+      withRoleAdmissionV1(app, () => read(provider, input, binding, revision));
+    const selector = readFileSync(layout.registryFile);
+    const before = inventory(layout.varDir);
+    const initial = await project(null);
+    expect(initial).toMatchObject({
+      schema: 1,
+      revision: 69,
+      harness: "codex",
+      host: registry.host,
+      epoch: binding.epoch,
+      openSha256: binding.openSha256,
+      selectorSha256: digest(JSON.parse(selector.toString())),
+      operations: { [GAME]: { busOwner: target, activation: { marker: "current" } } },
+      roles: {
+        [target]: {
+          ...registry.roles[source],
+          publicName: target,
+          storedRole: source,
+          effectiveHarness: "codex",
+          conversation: registry.roles[source]!.conversations.codex,
+        },
+        [`${GAME}/tech`]: { publicName: `${GAME}/tech`, storedRole: `${GAME}/tech` },
+      },
+    });
+    expect(Object.hasOwn(initial.roles, source)).toBe(false);
+    expect(initial.roles[target]).not.toHaveProperty("harness");
+    expect(join(layout.handoffsDir, initial.roles[target]!.storedRole, "current.md")).toBe(
+      join(layout.handoffsDir, source, "current.md"),
+    );
+    expect(initial).not.toHaveProperty("transfers");
+    expect(await project(69)).toEqual(initial);
+    expect(inventory(layout.varDir)).toEqual(before);
+    const selected = await invoke(
+      "harness",
+      "select",
+      "--role",
+      target,
+      "--expected-revision",
+      "69",
+      "--harness",
+      "claude",
+    );
+    expect(selected.code, selected.stderr).toBe(0);
+    const after = inventory(layout.varDir);
+    await expect(project(69)).rejects.toThrow("successor-registry-revision");
+    const current = await project(70);
+    expect(current.roles[target]).toEqual({
+      ...initial.roles[target],
+      harness: "claude",
+      effectiveHarness: "claude",
+      conversation: COORDINATOR,
+    });
+    expect(current).toMatchObject({
+      revision: 70,
+      selectorSha256: initial.selectorSha256,
+      epoch: initial.epoch,
+      openSha256: initial.openSha256,
+    });
+    expect(await project(null)).toEqual(current);
+    expect(readFileSync(layout.registryFile)).toEqual(selector);
+    expect(inventory(layout.varDir)).toEqual(after);
+  });
+
+  it("refuses mismatched registry reader pins, unknown custody and closed admission", async () => {
+    const { input, provider, start } = await successorFixture();
+    const { binding } = start();
+    const read = (pin: typeof binding) => readRoleSuccessorRegistryV1(provider, input, pin, null);
+    await expect(read({ ...binding, buildSha256: digest("old") })).rejects.toThrow(
+      "role-admission",
+    );
+    await expect(read({ ...binding, openSha256: digest("old") })).rejects.toThrow("role-admission");
+    await expect(
+      readRoleSuccessorRegistryV1(
+        provider,
+        input,
+        { ...binding, consumer: "appCoordinator" },
+        null,
+      ),
+    ).rejects.toThrow("replacement-consumer");
+    const unknown = { current: () => ({ ...provider.current(), unknowns: ["owner"] }) };
+    await expect(readRoleSuccessorRegistryV1(unknown, input, binding, null)).rejects.toThrow(
+      "replacement-lease",
+    );
+    closeRoleAdmissionV1({ ...binding, epoch: "00000000-0000-4000-8000-000000000998" });
+    await expect(read(binding)).rejects.toThrow("role-admission");
+  });
+
+  it("withholds registry projection if publication loses the replayed snapshot", async () => {
+    const { input, open, provider, registry, start } = await successorFixture();
+    const { binding } = start();
+    const writer = open();
+    const actor = { role: source, nativeId: registry.roles[source]!.conversations.codex! };
+    const refresh = Store.prototype.refresh;
+    const spy = vi
+      .spyOn(Store.prototype, "refresh")
+      .mockImplementationOnce(refresh)
+      .mockImplementationOnce(function (this: Store) {
+        openQuestion(writer.store, actor, { id: "q-race", title: "Changed" });
+        refresh.call(this);
+      });
+    try {
+      await expect(readRoleSuccessorRegistryV1(provider, input, binding, 69)).rejects.toThrow(
+        "cutover-read-changed",
+      );
+    } finally {
+      spy.mockRestore();
+      writer.store.close();
+    }
+  });
+
   it("rejects an explicit native ID shared by both harnesses", async () => {
     const { registry, start } = await successorFixture({ dual: "same" });
     const { invoke } = start();
