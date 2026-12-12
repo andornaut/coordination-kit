@@ -578,8 +578,8 @@ const sent = await runRoleSuccessorV1(
 );
 ```
 
-Pin a fresh message UUID before the first send. The compatible `--id` form also
-works. Preserve the exact original for replay. A duplicate never calls the
+Pin a fresh message UUID before the first send and pass it after `msg send`.
+Preserve the exact original for replay. A duplicate never calls the
 transport. The original commits before guarded delivery. A pending question or
 hold can leave it queued without a wake. Preserve the claim and native receipt
 if custody changes. Reconcile unknown outcomes by message and wake ID without
