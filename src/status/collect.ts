@@ -16,11 +16,13 @@ import {
 } from "../core/git.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
+import type { StoreGeneration } from "../store/context.ts";
 import type { HoldView } from "../store/decisions/policyHolds.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
-import type { UnreadMessage } from "../store/types.ts";
+import { publicHold, publicQuestion } from "../store/decisions/questionService.ts";
+import { ensure, type UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
-import type { WorkRecord } from "../store/work-records/work.ts";
+import { displayWork, type WorkRecord } from "../store/work-records/work.ts";
 import {
   CONVENTION_FILE,
   fieldIds,
@@ -186,6 +188,7 @@ export interface StatusReport {
 
 interface StatusContext {
   readonly io: Pick<Io, "env">;
+  readonly generation?: StoreGeneration;
   readonly git: GitRunner;
 }
 
@@ -781,6 +784,7 @@ function selectScope(
   registry: Registry,
   repos: readonly Repository[],
   scope: string,
+  generation?: StoreGeneration,
 ): { repositories: ReadonlySet<Repository>; role: string | null } {
   const select = (matches: (repo: Repository) => boolean, role: string | null = null) => ({
     repositories: new Set(repos.filter(matches)),
@@ -797,10 +801,19 @@ function selectScope(
   const id = delimiter === -1 ? scope : scope.slice(delimiter + 1);
   const app = Object.hasOwn(layout.config.apps, id);
   const kit = Object.hasOwn(layout.config.kits, id);
-  const role = Object.hasOwn(registry.roles, id);
+  const storedRole =
+    generation === undefined
+      ? Object.hasOwn(registry.roles, id)
+        ? id
+        : undefined
+      : type === "role"
+        ? generation.identity.storedRole(id)
+        : Object.keys(registry.roles).find((role) => generation.identity.publicName(role) === id);
+  const role = storedRole !== undefined;
   const isApp = (repo: Repository) => repo.kind === "game" && repo.name === id;
   const isKit = (repo: Repository) => repo.kind === "kit" && repo.name === id;
-  const ownsRole = (repo: Repository) => repo.roles.includes(id);
+  const ownsRole = (repo: Repository) =>
+    storedRole !== undefined && repo.roles.includes(storedRole);
   if (type === "app" && app) {
     return select(isApp);
   }
@@ -808,7 +821,7 @@ function selectScope(
     return select(isKit);
   }
   if (type === "role" && role) {
-    return select(ownsRole, id);
+    return select(ownsRole, storedRole);
   }
   if (type === null) {
     const workspace = repos.find((repo) => repo.kind === "coordinator" && repo.name === id);
@@ -837,7 +850,7 @@ function selectScope(
       return select(isKit);
     }
     if (role) {
-      return select(ownsRole, id);
+      return select(ownsRole, storedRole);
     }
     if (workspace !== undefined) {
       return select((repo) => repo === workspace);
@@ -854,11 +867,13 @@ export function collectStatus(
   coordinatorRoot: string,
   options: StatusOptions,
 ): StatusReport {
-  const layout = loadLayout(coordinatorRoot);
-  const registry = readRegistry(layout);
+  const { generation } = context;
+  ensure(generation === undefined || generation.layout.root === coordinatorRoot, "cutover-root");
+  const layout = generation?.layout ?? loadLayout(coordinatorRoot);
+  const registry = generation?.readRegistry() ?? readRegistry(layout);
   const repos = repositories(context, layout, registry);
-  const selected = selectScope(layout, registry, repos, options.scope);
-  const storeWork = readStoreWork(context.io.env, layout);
+  const selected = selectScope(layout, registry, repos, options.scope, generation);
+  const storeWork = readStoreWork(context.io.env, layout, generation);
   const repositoriesByName = Map.groupBy(repos, (repo) => repo.name);
   const repositoriesByRole = new Map(
     repos.flatMap((repo) => repo.roles.map((role) => [role, repo])),
@@ -1020,7 +1035,7 @@ export function collectStatus(
         return recent(at) ? [{ at, id: item.id, repository: item.repository }] : [];
       })
       .sort((left, right) => right.at.localeCompare(left.at));
-  return {
+  const report: StatusReport = {
     activeHolds,
     coordinator: {
       root: layout.root,
@@ -1035,6 +1050,51 @@ export function collectStatus(
     schema: STATUS_SCHEMA,
     unmatchedRequests,
     unread,
+  };
+  if (generation === undefined) {
+    return report;
+  }
+  const publicName = (role: string) =>
+    Object.hasOwn(registry.roles, role) ? generation.identity.publicName(role) : role;
+  const publicRole = (role: string | null) => (role === null ? null : publicName(role));
+  const publicRequest = (entry: RequestEntry): RequestEntry => ({
+    ...entry,
+    owner: publicName(entry.owner),
+    requiredOwner: publicRole(entry.requiredOwner),
+  });
+  return {
+    ...report,
+    activeHolds: report.activeHolds.map((hold) => publicHold(hold, publicName)),
+    items: report.items.map((item) => ({
+      ...item,
+      owner: publicRole(item.owner),
+      requests: item.requests.map(publicRequest),
+      [statusWorkOwner]: publicRole(item[statusWorkOwner] ?? null),
+      store: item.store && displayWork(item.store, publicName),
+    })),
+    pendingQuestions: report.pendingQuestions.map((question) =>
+      publicQuestion(question, publicName),
+    ),
+    repositories: report.repositories.map((repo) => ({
+      ...repo,
+      roles: repo.roles.map(publicName),
+    })),
+    unmatchedRequests: report.unmatchedRequests.map((entry) => ({
+      ...entry,
+      ...publicRequest(entry),
+    })),
+    unread: report.unread.map((message) => ({
+      ...message,
+      from: publicName(message.from),
+      to: publicName(message.to),
+      wake: {
+        ...message.wake,
+        blocker: message.wake.blocker && {
+          ...message.wake.blocker,
+          owner: publicRole(message.wake.blocker.owner),
+        },
+      },
+    })),
   };
 }
 

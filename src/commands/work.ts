@@ -40,6 +40,7 @@ import {
   type Values,
   verbFamily,
 } from "./args.ts";
+import { selectedGeneration } from "./store/selected.ts";
 
 export const WORK_OPTIONS = {} as const;
 export const WORK_CHECK_OPTIONS = { decisions: { type: "boolean" } } as const;
@@ -110,7 +111,9 @@ export const workReport: Handler = (io, root, args) => {
 };
 
 function liveContext(io: Io): LiveContext {
+  const generation = selectedGeneration(io);
   return {
+    ...(generation === undefined ? {} : { generation }),
     clock: systemClock,
     coordinatorRoot: io.coordinatorRoot ?? coordinatorRoot(io.env),
     env: io.env,

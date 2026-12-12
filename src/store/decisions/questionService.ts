@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
-import { resolveHarness } from "../../registry/resolve.ts";
+import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
 import { registry, roleFilter, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
@@ -95,6 +95,14 @@ export async function wakeOwner(
   store: Store,
   role: string,
 ): Promise<OwnerWake> {
+  // The selected registry is available through the admitted generation. The legacy wake
+  // adapter reopens the registry from disk, so leave originals queued for a safe inbox pull.
+  if (context.generation) {
+    const count = messageRows(store, role, ["sent"]).length;
+    return count === 0
+      ? { status: "none" }
+      : { inboxPending: { command: "msg inbox --include-body", count }, status: "guarded" };
+  }
   const wake = await wakeRecipient(
     {
       env: context.env,
@@ -113,7 +121,7 @@ export async function wakeOwner(
 }
 
 export async function storeQuestionOpen(
-  context: StoreServiceContext,
+  context: StoreServiceContext & { readonly reservedQuestionId?: string },
   options: CallerOptions,
   request: {
     readonly id?: string;
@@ -134,7 +142,10 @@ export async function storeQuestionOpen(
           harness,
         }
       : { ...request, harness };
-  return withStore(context, (store) => ({ ...openQuestion(store, actor, input), schema: 1 }));
+  return withStore(context, (store) => {
+    const result = openQuestion(store, actor, input, context.reservedQuestionId);
+    return { ...result, question: displayQuestion(context, result.question), schema: 1 };
+  });
 }
 
 function fileResult<T>(operation: () => T): { value: T } | { reason: string } {
@@ -260,8 +271,26 @@ function answerProjection(
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
   const actor = resolveCaller(roles, context.env, options);
+  const request = step.request;
+  const by = request?.by;
+  let storedBy = by;
+  if (context.generation && by !== undefined && by !== "user") {
+    try {
+      storedBy = context.generation.identity.storedRole(by);
+    } catch (error) {
+      if (!(error instanceof UnknownRole)) {
+        throw error;
+      }
+    }
+  }
   return withStore(context, async (store) => {
-    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, step.request);
+    const recorded = recordQuestionAnswer(
+      context.hostname,
+      store,
+      actor,
+      id,
+      request && storedBy !== undefined ? { ...request, by: storedBy } : request,
+    );
     const result =
       step.work === undefined
         ? recorded
@@ -276,9 +305,12 @@ function answerProjection(
         : projectAnswer(store, actor, result, () =>
             mainWorkFile(systemGit(context.env), context.layout, roles, actor.role, work),
           );
-    return step.wake
-      ? { ...projected, wake: await wakeOwner(context, store, actor.role) }
-      : projected;
+    const display = {
+      ...projected,
+      decision: projected.decision && displayDecision(context, projected.decision),
+      question: displayQuestion(context, projected.question),
+    };
+    return step.wake ? { ...display, wake: await wakeOwner(context, store, actor.role) } : display;
   });
 }
 
@@ -335,7 +367,12 @@ export async function storeQuestionCancel(
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = cancelQuestion(store, actor, id, reason);
-    return { ...result, schema: 1 as const, wake: await wakeOwner(context, store, actor.role) };
+    return {
+      ...result,
+      question: displayQuestion(context, result.question),
+      schema: 1 as const,
+      wake: await wakeOwner(context, store, actor.role),
+    };
   });
 }
 
@@ -348,30 +385,50 @@ export async function storeQuestionCloseLegacy(
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = closeLegacyQuestion(store, actor, request);
-    return { ...result, schema: 1 as const, wake: await wakeOwner(context, store, actor.role) };
+    return {
+      ...result,
+      question: displayQuestion(context, result.question),
+      schema: 1 as const,
+      wake: await wakeOwner(context, store, actor.role),
+    };
   });
 }
 
-function displayAuthor(context: StoreServiceContext, by: string) {
-  return context.generation && by !== "user" ? context.generation.identity.publicName(by) : by;
-}
+type PublicRole = (role: string) => string;
 
-function displayQuestion(context: StoreServiceContext, row: QuestionView): QuestionView {
-  if (!context.generation) {
-    return row;
-  }
-  return {
-    ...row,
-    role: context.generation.identity.publicName(row.role),
-    ...(row.answer ? { answer: { ...row.answer, by: displayAuthor(context, row.answer.by) } } : {}),
+function roleDisplay(context: StoreServiceContext): PublicRole {
+  return (role) => {
+    try {
+      return context.generation?.identity.publicName(role) ?? role;
+    } catch (error) {
+      if (error instanceof UnknownRole) {
+        return role;
+      }
+      throw error;
+    }
   };
 }
 
-function displayHold(context: StoreServiceContext, value: HoldView): HoldView {
-  if (!context.generation) {
-    return value;
-  }
-  const { publicName } = context.generation.identity;
+export function publicQuestion(row: QuestionView, publicName: PublicRole): QuestionView {
+  return {
+    ...row,
+    role: publicName(row.role),
+    ...(row.answer
+      ? {
+          answer: {
+            ...row.answer,
+            by: row.answer.by === "user" ? "user" : publicName(row.answer.by),
+          },
+        }
+      : {}),
+  };
+}
+
+function displayQuestion(context: StoreServiceContext, row: QuestionView): QuestionView {
+  return context.generation ? publicQuestion(row, roleDisplay(context)) : row;
+}
+
+export function publicHold(value: HoldView, publicName: PublicRole): HoldView {
   const role = value.role === null ? null : publicName(value.role);
   const { policy } = value;
   if (!policy) {
@@ -383,6 +440,22 @@ function displayHold(context: StoreServiceContext, value: HoldView): HoldView {
     policy: displayed,
     role,
     scope: displayed.target.kind === "role" ? `role:${displayed.target.role}` : value.scope,
+  };
+}
+
+function displayHold(context: StoreServiceContext, row: HoldView): HoldView {
+  return context.generation ? publicHold(row, roleDisplay(context)) : row;
+}
+
+function displayDecision(context: StoreServiceContext, row: DecisionRow): DecisionRow {
+  if (!context.generation) {
+    return row;
+  }
+  const publicName = roleDisplay(context);
+  return {
+    ...row,
+    by: row.by === "user" ? "user" : publicName(row.by),
+    role: publicName(row.role),
   };
 }
 
@@ -408,7 +481,10 @@ export async function storeHoldSet(
   request: { readonly id: string; readonly scope: string; readonly reason: string },
 ): Promise<HoldOutput> {
   const actor = resolveCaller(registry(context), context.env, options);
-  return withStore(context, (store) => ({ ...setHold(store, actor, request), schema: 1 as const }));
+  return withStore(context, (store) => {
+    const result = setHold(store, actor, request);
+    return { ...result, hold: displayHold(context, result.hold), schema: 1 };
+  });
 }
 
 export async function storeHoldRelease(
@@ -419,7 +495,12 @@ export async function storeHoldRelease(
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
-    return { ...result, schema: 1 as const, wake: await wakeOwner(context, store, actor.role) };
+    return {
+      ...result,
+      hold: displayHold(context, result.hold),
+      schema: 1 as const,
+      wake: await wakeOwner(context, store, actor.role),
+    };
   });
 }
 
@@ -431,8 +512,13 @@ export async function storePolicyHoldSet(
   const roles = registry(context);
   const actor = resolveOperator(roles, context.env, options);
   const target = policyHoldTarget(request.scope);
+  const scope =
+    context.generation && target.kind === "role"
+      ? `role:${context.generation.identity.storedRole(target.role)}`
+      : request.scope;
+  const storedTarget = policyHoldTarget(scope);
   const { apps, games, kits } = context.layout.config;
-  if (target.kind === "role" && !Object.hasOwn(roles.roles, target.role)) {
+  if (storedTarget.kind === "role" && !Object.hasOwn(roles.roles, storedTarget.role)) {
     throw new StoreError("policy-role-unregistered");
   }
   if (target.kind === "app" && !Object.hasOwn(apps, target.app)) {
@@ -447,10 +533,13 @@ export async function storePolicyHoldSet(
   ) {
     throw new StoreError("policy-repository-unregistered");
   }
-  return withStore(context, (store) => ({
-    ...setPolicyHold(store, { layout: context.layout, registry: roles }, actor, request),
-    schema: 1,
-  }));
+  return withStore(context, (store) => {
+    const result = setPolicyHold(store, { layout: context.layout, registry: roles }, actor, {
+      ...request,
+      scope,
+    });
+    return { ...result, hold: displayHold(context, result.hold), schema: 1 };
+  });
 }
 
 export async function storePolicyHoldRelease(
@@ -474,10 +563,14 @@ export async function storePolicyHoldRelease(
     const targets = Object.keys(roles.roles)
       .sort()
       .filter((role) => policyTargetCoversRole(result.hold.policy.target, role, context.layout));
+    const publicName = roleDisplay(context);
     const wakes = await Promise.all(
-      targets.map(async (role) => ({ role, ...(await wakeOwner(context, store, role)) })),
+      targets.map(async (role) => ({
+        role: publicName(role),
+        ...(await wakeOwner(context, store, role)),
+      })),
     );
-    return { ...result, schema: 1, wakes };
+    return { ...result, hold: displayHold(context, result.hold), schema: 1, wakes };
   });
 }
 
@@ -507,13 +600,7 @@ export async function storeDecisionList(
     context,
     (store) => ({
       decisions: listDecisions(store, roleFilter(context, filter)).map((row) =>
-        context.generation
-          ? {
-              ...row,
-              by: displayAuthor(context, row.by),
-              role: context.generation.identity.publicName(row.role),
-            }
-          : row,
+        displayDecision(context, row),
       ),
       schema: 1 as const,
     }),

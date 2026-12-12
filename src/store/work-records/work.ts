@@ -69,6 +69,17 @@ export interface WorkRecord extends WorkRef {
   readonly updatedAt: string;
 }
 
+export function displayWork(record: WorkRecord, publicName: (role: string) => string): WorkRecord {
+  const role = (value: string | null) => (value === null ? null : publicName(value));
+  return {
+    ...record,
+    block: record.block && { ...record.block, owner: role(record.block.owner) },
+    evidence: record.evidence.map((item) => ({ ...item, actor: role(item.actor) })),
+    owner: role(record.owner),
+    retained: record.retained.map((item) => ({ ...item, owner: role(item.owner) })),
+  };
+}
+
 type Row = ProjectionRow;
 type Reader = Pick<Store, "index" | "event">;
 

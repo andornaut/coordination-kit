@@ -1,12 +1,13 @@
 // Read the coordinator's status projections in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
+import type { StoreGeneration } from "../store/context.ts";
 import { Store } from "../store/db.ts";
 import type { HoldView } from "../store/decisions/policyHolds.ts";
 import { listHolds, listQuestions, type QuestionView } from "../store/decisions/questions.ts";
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import type { ProjectionIndex } from "../store/projectionIndex.ts";
-import type { UnreadMessage } from "../store/types.ts";
+import { ensure, type UnreadMessage } from "../store/types.ts";
 import { readRequests, type RequestRecord } from "../store/work-records/requests.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 import { type DeployPoint, storedDeployPoint } from "./delivery.ts";
@@ -65,26 +66,36 @@ function readDeployments(index: ProjectionIndex): ReadonlyMap<string, readonly D
   return byGame;
 }
 
-/**
- * Read work records and imported requests from one snapshot without creating or migrating state.
- */
-export function readStoreWork(env: NodeJS.ProcessEnv, layout: Layout): StoreWorkSnapshot {
+function snapshot(store: Store): StoreWorkSnapshot {
+  const { index } = store;
+  return {
+    deployments: readDeployments(index),
+    holds: listHolds(store, { states: ["active"] }),
+    questions: listQuestions(store),
+    records: readWorkRecords(store),
+    requests: new Map(readRequests(index).map((request) => [request.id, request])),
+    state: { status: "available" },
+    unread: unreadMessages(store, null),
+  };
+}
+
+/** Read projections without creating or migrating state. A selected snapshot is caller-owned. */
+export function readStoreWork(
+  env: NodeJS.ProcessEnv,
+  layout: Layout,
+  generation?: StoreGeneration,
+): StoreWorkSnapshot {
+  if (generation) {
+    ensure(generation.layout === layout, "cutover-root");
+    generation.assertSnapshot();
+    const result = snapshot(generation.store);
+    generation.assertSnapshot();
+    return result;
+  }
   let store: Store | null = null;
   try {
     store = Store.readLayout({ env }, layout);
-    if (store === null) {
-      return empty({ status: "absent" });
-    }
-    const { index } = store;
-    return {
-      deployments: readDeployments(index),
-      holds: listHolds(store, { states: ["active"] }),
-      questions: listQuestions(store),
-      records: readWorkRecords(store),
-      requests: new Map(readRequests(index).map((request) => [request.id, request])),
-      state: { status: "available" },
-      unread: unreadMessages(store, null),
-    };
+    return store === null ? empty({ status: "absent" }) : snapshot(store);
   } catch (error) {
     return empty({
       reason: error instanceof StateRootError ? error.message : "store-unreadable",

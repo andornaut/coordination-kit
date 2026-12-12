@@ -100,11 +100,14 @@ it("reuses an inspected lifecycle snapshot across repository and coordinator roo
           selectorSha256: SHA,
           sourceHead: head,
         },
+        dispositionDecision: undefined,
         identity,
         layout,
         publish: (output) => output(),
         readRegistry: () => registry,
+        selection: {} as StoreGeneration["selection"],
         store,
+        writable: false,
       };
       const context = {
         ...live(fixture, IDS.coordinator),

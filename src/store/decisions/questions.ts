@@ -229,7 +229,7 @@ function optionsKey(options: readonly QuestionOption[] | null): string {
 }
 
 /** The next role-scoped ID, `q-<role>-<n>`, with `/` in a game role written as `-`. */
-function nextQuestionId(store: Store, role: string): string {
+function nextQuestionId(store: Store, role: string, reservedId?: string): string {
   const prefix = `q-${role.replaceAll("/", "-")}-`;
   const rows = store.index.rows("questions").filter((row) => (row.id as string).startsWith(prefix));
   let max = 0;
@@ -239,7 +239,8 @@ function nextQuestionId(store: Store, role: string): string {
       max = Math.max(max, Number(rest));
     }
   }
-  return `${prefix}${max + 1}`;
+  const id = `${prefix}${max + 1}`;
+  return id === reservedId ? `${prefix}${max + 2}` : id;
 }
 
 export interface OpenInput {
@@ -263,9 +264,15 @@ export interface QuestionResult {
  * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
-export function openQuestion(store: Store, actor: Actor, input: OpenInput): QuestionResult {
+export function openQuestion(
+  store: Store,
+  actor: Actor,
+  input: OpenInput,
+  reservedId?: string,
+): QuestionResult {
   const role = ownerOf(actor);
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
+  ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
   const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
   const nativePrompt = input.harness !== undefined || codex !== undefined;
@@ -282,7 +289,7 @@ export function openQuestion(store: Store, actor: Actor, input: OpenInput): Ques
   }
   const options = input.options === undefined ? null : normalizeOptions(input.options);
   return store.transaction(() => {
-    const id = input.id ?? nextQuestionId(store, role);
+    const id = input.id ?? nextQuestionId(store, role, reservedId);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
       const prior = readCodexQuestion(store, id);
