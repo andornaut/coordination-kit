@@ -147,6 +147,8 @@ export { MESSAGES_PROJECTION } from "./store/projections/messages.ts";
 export { QUESTIONS_PROJECTION } from "./store/projections/questions.ts";
 export { REQUESTS_PROJECTION } from "./store/projections/requests.ts";
 export { WORK_KINDS, WORK_PROJECTION } from "./store/projections/work.ts";
+export type { RestoredRoleIdentity } from "./store/roleIdentity.ts";
+export { recoverRoleIdentity, type RoleIdentityRecovery } from "./store/roleRestore.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";
 export {
   activeHandoff,

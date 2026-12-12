@@ -17,9 +17,9 @@ import {
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { roleReferences } from "../store/roleReferences.ts";
+import { type RestoreInput, verifyRestoredRole } from "../store/roleRestore.ts";
 import { StoreError } from "../store/types.ts";
 import { parseOptions } from "./args.ts";
-import { type RestoreInput, verifyRestoredRole } from "./roleRestore.ts";
 
 export const RENAME_OPTIONS = {
   "check-mapping": { type: "string" },
@@ -27,7 +27,9 @@ export const RENAME_OPTIONS = {
   evidence: { type: "string" },
   "expect-evidence": { type: "string" },
   "expect-mapping": { type: "string" },
+  "expect-reports": { type: "string" },
   "prepare-mapping": { type: "string" },
+  "reports-evidence": { type: "string" },
   "verify-restored": { type: "string" },
 } as const;
 
@@ -207,9 +209,17 @@ export const roleRename: Handler = (io, root, args) => {
       const {
         "check-mapping": check,
         "expect-mapping": pin,
+        "expect-reports": reportsPin,
         "prepare-mapping": prepare,
+        "reports-evidence": reports,
       } = parsed.values;
       if (
+        (reports !== undefined &&
+          (!reports.trim() ||
+            (!prepare && !check) ||
+            !reportsPin ||
+            !/^[a-f0-9]{64}$/.test(reportsPin))) ||
+        (reportsPin !== undefined && reports === undefined) ||
         (prepare !== undefined && (check !== undefined || !prepare.trim())) ||
         (check !== undefined && (!check.trim() || !pin || !/^[a-f0-9]{64}$/.test(pin))) ||
         (pin !== undefined && check === undefined)
@@ -217,6 +227,9 @@ export const roleRename: Handler = (io, root, args) => {
         throw new Error("invalid mapping mode");
       }
       restore = {
+        ...(reports && reportsPin
+          ? { reports: { expected: reportsPin, file: resolve(io.cwd, reports) } }
+          : {}),
         ...(prepare
           ? { mapping: { directory: resolve(io.cwd, prepare), mode: "prepare" as const } }
           : {}),

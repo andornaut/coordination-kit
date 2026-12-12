@@ -74,6 +74,52 @@ conversation IDs, worktrees,
 activation markers, operations, delivery state and schedules remain unchanged. No provider is
 started and no runner is restarted by selection.
 
+## Recover a restored identity
+
+Use the [pinned mapping plan](commands.md#prepare-and-check-a-role-mapping-plan)
+to check a consumer against a detached workspace. The store API exposes an
+immutable schema 1 lookup snapshot. Use absolute canonical paths and independently
+approved pins.
+
+```ts
+import { recoverRoleIdentity } from "@andornaut/coordination-kit/build/store";
+
+const identity = recoverRoleIdentity({
+  schema: 1,
+  consumer: "restored-audit",
+  directory,
+  evidence,
+  evidenceSha256,
+  planDirectory,
+  mappingSha256,
+  storedRole: "game-coordinator",
+  publicRole: "app-coordinator",
+  // Only for schema 2 review routes
+  reports: { file: reportsFile, expected: reportsSha256 },
+});
+
+identity.storedRole("app-coordinator"); // game-coordinator
+identity.publicName("game-coordinator"); // app-coordinator
+identity.select({ roles: ["app-coordinator"] }); // ["game-coordinator"]
+```
+
+Recovery validates the registry, checks both replays and compares the complete
+plan against its pin and expected bytes. It throws on mismatch. The snapshot
+exposes `mappingSha256`, `registryRevision` and `canApply: false`. Recover again
+after restart or changed inputs. No mapping is installed in the registry.
+
+- `storedRole` accepts public names only. The previous name is retired at this
+  boundary. `publicName` accepts registered stored keys only. Other registered
+  roles keep their names.
+- `select` converts explicit public roles before the existing harness scope check.
+  App expansion uses configured stored keys and returns sorted unique stored keys.
+- `caller(env)` matches supplied native IDs against the snapshot's effective
+  harness bindings. It returns only `{ storedRole, publicName }` and refuses
+  ambiguous or unbound callers. It confers no permissions or worker proof.
+
+Existing registry exports, selectors, durable event keys and live commands keep
+schema 1 semantics. The recovered snapshot is for consumer qualification only.
+
 ## Send-time resolution
 
 Route, configuration, briefs and events name roles, never conversation IDs. Each send, wake and

@@ -12,12 +12,12 @@ import {
 } from "../core/configuration/layout.ts";
 import { STANDALONE_CONFIG_FILE, STANDALONE_STATE_DIR } from "../core/configuration/standalone.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
-import { ID_PATTERN } from "../core/validate.ts";
+import { checkObject, ID_PATTERN, Issues } from "../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import { readRegistry } from "../registry/store.ts";
-import { READ_ONLY_CLOCK, Store } from "../store/db.ts";
-import { sha256 } from "../store/eventCodec.ts";
-import { restoredAuthority } from "../store/files/authority.ts";
+import { READ_ONLY_CLOCK, Store } from "./db.ts";
+import { sha256 } from "./eventCodec.ts";
+import { restoredAuthority } from "./files/authority.ts";
 import {
   activeSelection,
   assertCurrentJournal,
@@ -26,14 +26,17 @@ import {
   journalFor,
   readRegular,
   sameSelection,
-} from "../store/files/compaction/generationSource.ts";
-import { openFileJournal, readFileJournalReservation } from "../store/files/journal.ts";
-import { fileRecords } from "../store/files/records.ts";
-import { roleReferences } from "../store/roleReferences.ts";
-import { ensure, StoreError } from "../store/types.ts";
+} from "./files/compaction/generationSource.ts";
+import { openFileJournal, readFileJournalReservation } from "./files/journal.ts";
+import { fileRecords } from "./files/records.ts";
+import { identityLookup, type RestoredRoleIdentity } from "./roleIdentity.ts";
 import { mappingArtifact, mappingAudit, type MappingRequest } from "./roleMapping.ts";
+import { roleReferences } from "./roleReferences.ts";
+import type { ReportsEvidence } from "./roleReports.ts";
+import { ensure, StoreError } from "./types.ts";
 
 export interface RestoreInput {
+  readonly reports?: ReportsEvidence;
   readonly mapping?: MappingRequest;
   readonly directory: string;
   readonly evidence: string;
@@ -70,12 +73,12 @@ function evidence({ directory, evidence, expected }: RestoreInput) {
 }
 
 function inspect(
-  root: string,
+  input: RestoreInput,
   source: string,
   target: string,
   approved: Record<string, unknown>,
-  mapping?: MappingRequest,
 ) {
+  const { directory: root, mapping } = input;
   ensure(realpathSync(root) === root && lstatSync(root).isDirectory(), "restore-directory-invalid");
   for (const name of [LEGACY_STATE_DIR, STANDALONE_STATE_DIR]) {
     directory(join(root, name));
@@ -180,11 +183,96 @@ function inspect(
     };
     const audit =
       mapping &&
-      mappingAudit(layout, registry, store, route, authority.receipt.root, mapping, source, target);
-    return { audit, surviving };
+      mappingAudit(
+        layout,
+        registry,
+        store,
+        route,
+        authority.receipt.root,
+        mapping,
+        input.expected,
+        input.reports,
+        source,
+        target,
+      );
+    return { audit, layout, registry, surviving };
   } finally {
     store.close();
   }
+}
+
+function replay(input: RestoreInput, source: string, target: string) {
+  ensure(
+    ID_PATTERN.test(source) && ID_PATTERN.test(target) && source !== target,
+    "restore-shared-roles-only",
+  );
+  const first = inspect(input, source, target, evidence(input));
+  const fresh = inspect(input, source, target, evidence(input));
+  ensure(isDeepStrictEqual(first, fresh), "restore-changed");
+  return fresh;
+}
+
+export interface RoleIdentityRecovery {
+  readonly schema: 1;
+  readonly consumer: "restored-audit";
+  readonly directory: string;
+  readonly evidence: string;
+  readonly evidenceSha256: string;
+  readonly reports?: ReportsEvidence;
+  readonly planDirectory: string;
+  readonly mappingSha256: string;
+  readonly storedRole: string;
+  readonly publicRole: string;
+}
+
+/** Recover an audit-only view by checking the entire pinned plan against two fresh replays. */
+export function recoverRoleIdentity(input: RoleIdentityRecovery): RestoredRoleIdentity {
+  const issues = new Issues();
+  checkObject(
+    issues,
+    "",
+    {
+      optional: ["reports"],
+      required: [
+        "schema",
+        "consumer",
+        "directory",
+        "evidence",
+        "evidenceSha256",
+        "planDirectory",
+        "mappingSha256",
+        "storedRole",
+        "publicRole",
+      ],
+    },
+    input,
+  );
+  if (input.reports !== undefined) {
+    checkObject(issues, "/reports", { required: ["file", "expected"] }, input.reports);
+  }
+  issues.throwIfAny("role identity recovery");
+  ensure(input.schema === 1 && input.consumer === "restored-audit", "mapping-consumer");
+  const mapping = {
+    directory: input.planDirectory,
+    expected: input.mappingSha256,
+    mode: "check",
+  } as const;
+  const { publicRole, storedRole } = input;
+  const { audit, layout, registry, surviving } = replay(
+    { ...input, expected: input.evidenceSha256, mapping },
+    storedRole,
+    publicRole,
+  );
+  ensure(audit, "mapping-missing");
+  const { mappingSha256 } = mappingArtifact(mapping, input.evidenceSha256, surviving, audit);
+  return Object.freeze({
+    canApply: false as const,
+    consumer: "restored-audit" as const,
+    mappingSha256,
+    registryRevision: registry.revision,
+    schema: 1 as const,
+    ...identityLookup(layout, registry, storedRole, publicRole),
+  });
 }
 
 export function verifyRestoredRole(input: RestoreInput, source: string, target: string) {
@@ -206,12 +294,7 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
     ],
   };
   try {
-    ensure(ID_PATTERN.test(source) && ID_PATTERN.test(target), "restore-shared-roles-only");
-    const approved = evidence(input);
-    const first = inspect(input.directory, source, target, approved, input.mapping);
-    const fresh = inspect(input.directory, source, target, evidence(input), input.mapping);
-    ensure(isDeepStrictEqual(first, fresh), "restore-changed");
-    const { audit, surviving } = fresh;
+    const { audit, surviving } = replay(input, source, target);
     const mapping =
       audit && input.mapping && mappingArtifact(input.mapping, input.expected, surviving, audit);
     return {

@@ -170,8 +170,30 @@ the reconstructed plan to agree exactly. Schema 1 binds the approved evidence,
 surviving checkpoint and head, registry revision, projection digest and stored
 and public role names. Review `mapping.audit` for bus owners, review routing,
 pending questions, holds, handoffs, open work, open messages and the question
-and hold guard under the public name. Schema 2 review routes depend on external
-app files and block plan creation and checking. Plain verification remains available.
+and hold guard under the public name. Plain verification remains available
+without any reports input.
+
+For a schema 2 review route, append both flags below to **each** mapping command.
+An absent route or a schema 3 route rejects these flags.
+
+```sh
+--reports-evidence REPORTS_FILE --expect-reports REPORTS_SHA256
+```
+
+Provide a separately approved JSON extract outside both workspaces and the plan
+directory. Pin its exact bytes, including any newline. Use only these five fields.
+
+- `schema` is 1 and `kind` is `role-rename-reports`.
+- `host` is the exact route host. `evidenceSha256` equals the approved restore pin,
+  which covers the route digest, registry and journal evidence.
+- `reports` is the host's schema 1 Delivery Kit reports object, including
+  `scheduledTicks`, `recipient` and `workerParents`, with optional `project`.
+
+This migration requires the stored role as recipient. Active targets must exclude
+it. Each worker parent must resolve to a distinct canonical conversation ID.
+The plan records the reports pin and public endpoints. A changed extract requires
+a new plan. The verifier never follows app paths or proves consumer adoption.
+See [identity recovery](registry.md#recover-a-restored-identity) for programmatic use.
 
 Exit 0 confirms the restored audit only. The plan names `restored-audit` as its
 sole consumer. See `mapping.audit.activationBlockers` and the

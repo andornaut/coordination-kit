@@ -32,6 +32,15 @@ must attest to the same mapping digest and registry revision for app routes,
 report recipients, worker parents, native queues and bus ownership. CLI version
 and executable digest alone cannot establish that adoption.
 
+The [recovery API](../reference/registry.md#recover-a-restored-identity) lets
+consumers test name conversion on the same pinned evidence. Both the single-app
+Delivery Kit adapter and the multi-app coordinator adapter must preserve native
+operator matching, stored bus ownership and permission checks. Translate external
+report recipients and worker parents before registry lookup. Keep conversation
+uniqueness checks and stored receipt identity. The coordinator must also scope
+session contacts, role catalogues and checkpoint paths by stored identity.
+A verified reports extract covers one host and cannot attest to running readers.
+
 Before publication a writer must exclude concurrent selection, append, registry
 and route changes, drain outstanding handoffs and deliveries, and recheck the
 approval, selector, head, config, registry, target absence and consumer evidence.

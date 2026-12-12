@@ -19,6 +19,7 @@ import { main } from "../cli.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
 import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
+import { recoverRoleIdentity } from "../store.ts";
 import { Store, storePath } from "../store/db.ts";
 import { openQuestion } from "../store/decisions/questions.ts";
 import { sha256 } from "../store/eventCodec.ts";
@@ -459,5 +460,151 @@ describe("persisted role mapping", () => {
       expect(result.report).toMatchObject({ verified: false, canApply: false });
       expect(readFileSync(path, "utf8")).toBe(tampered);
     }
+  });
+});
+
+describe("restored audit consumer", () => {
+  it("recovers caller and harness scope under a pinned public name, with unchanged app expansion", async () => {
+    const { copy, directory, evidence, journal, path, prepare } = mappingFixture();
+    expect((await run(prepare)).code).toBe(0);
+    const input = {
+      schema: 1 as const,
+      consumer: "restored-audit" as const,
+      directory: copy,
+      planDirectory: directory,
+      evidence,
+      evidenceSha256: sha256(readFileSync(evidence)),
+      mappingSha256: sha256(readFileSync(path)),
+      storedRole: source,
+      publicRole: target,
+    };
+    const before = inventory(copy);
+    expect(() =>
+      recoverRoleIdentity({ ...input, consumer: "runtime" as "restored-audit" }),
+    ).toThrow("mapping-consumer");
+    expect(() => recoverRoleIdentity({ ...input, schema: 2 as 1 })).toThrow("mapping-consumer");
+    expect(() =>
+      recoverRoleIdentity({
+        ...input,
+        reports: { file: evidence, expected: input.evidenceSha256 },
+      }),
+    ).toThrow("reports-route-mismatch");
+    const identity = recoverRoleIdentity(input);
+    expect(identity).toMatchObject({
+      schema: 1,
+      consumer: "restored-audit",
+      registryRevision: 1,
+      canApply: false,
+    });
+    expect(identity.caller({ CLAUDE_CODE_SESSION_ID: COORDINATOR })).toEqual({
+      storedRole: source,
+      publicName: target,
+    });
+    expect(() => identity.caller({ CODEX_THREAD_ID: COORDINATOR })).toThrow("caller-unbound");
+    expect(identity.select({ apps: [GAME], roles: [target] })).toEqual([
+      `${GAME}/art`,
+      `${GAME}/gameplay`,
+      `${GAME}/tech`,
+      source,
+    ]);
+    expect(identity.storedRole(target)).toBe(source);
+    expect(identity.publicName(source)).toBe(target);
+    expect(() => identity.select({ roles: [source] })).toThrow("mapping-retired-name");
+    expect(() => identity.select({ roles: [target, target] })).toThrow();
+    expect(() => identity.select({ apps: ["absent"] })).toThrow();
+    expect(() => identity.publicName(target)).toThrow();
+    expect(() => recoverRoleIdentity({ ...input, mappingSha256: "0".repeat(64) })).toThrow(
+      "mapping-pin-mismatch",
+    );
+    expect(inventory(copy)).toEqual(before);
+    const batches = join(journal, "batches");
+    renameSync(join(batches, readdirSync(batches)[0]!), join(copy, "detached"));
+    expect(() => recoverRoleIdentity(input)).toThrow("restore-head-mismatch");
+  });
+
+  it("binds legacy reports to the same host and evidence and preserves the worker parent guard", async () => {
+    const { approved, args, copy, directory, evidence, path, restored } = mappingFixture();
+    const route = { schema: 2, host: GAME, state: "active", targets: [`${GAME}/tech`] };
+    writeFixtureJson(restored.routeFile, route);
+    const argv = args({ ...approved, routeDigest: digest(route) });
+    const file = join(copy, "..", "reports.json");
+    const reports = {
+      scheduledTicks: true,
+      recipient: source,
+      workerParents: [source, `${GAME}/tech`],
+    };
+    const value = {
+      schema: 1,
+      kind: "role-rename-reports",
+      host: GAME,
+      evidenceSha256: sha256(readFileSync(evidence)),
+      reports,
+    };
+    const flags = (data: unknown) => {
+      writeFixtureJson(file, data);
+      return ["--reports-evidence", file, "--expect-reports", sha256(readFileSync(file))];
+    };
+    const prepare = [...argv, "--prepare-mapping", directory];
+    expect((await run([...prepare, "--reports-evidence", file])).code).toBe(2);
+    for (const wrong of [
+      { host: "other" },
+      { evidenceSha256: "0".repeat(64) },
+      { schema: 2 },
+      { reports: { ...reports, recipient: `${GAME}/art` } },
+      { reports: { ...reports, workerParents: ["missing"] } },
+      { reports: { ...reports, workerParents: [source, source] } },
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run([...prepare, ...flags({ ...value, ...wrong })])).code).toBe(1);
+    }
+    expect(readdirSync(directory)).toEqual([]);
+    const pins = flags(value);
+    const link = join(copy, "..", "reports-link");
+    symlinkSync(file, link);
+    expect(
+      (await run([...prepare, "--reports-evidence", link, "--expect-reports", pins[3]!])).report,
+    ).toMatchObject({ blocker: "reports-location" });
+    const result = await run([...prepare, ...pins]);
+    expect(result.report).toMatchObject({
+      verified: true,
+      canApply: false,
+      mapping: {
+        audit: {
+          review: {
+            host: GAME,
+            recipient: target,
+            workerParents: [target, `${GAME}/tech`],
+            reportsSha256: pins[3],
+          },
+        },
+      },
+    });
+    const mappingSha256 = sha256(readFileSync(path));
+    const check = [...argv, "--check-mapping", directory, "--expect-mapping", mappingSha256];
+    expect((await run(check)).code).toBe(1);
+    expect((await run([...check, ...pins])).code).toBe(0);
+    const input = {
+      schema: 1 as const,
+      consumer: "restored-audit" as const,
+      directory: copy,
+      planDirectory: directory,
+      evidence,
+      evidenceSha256: value.evidenceSha256,
+      mappingSha256,
+      storedRole: source,
+      publicRole: target,
+      reports: { file, expected: pins[3]! },
+    };
+    expect(recoverRoleIdentity(input).storedRole(target)).toBe(source);
+    const restarted = spawnSync(process.execPath, ["src/bin.ts", ...check, ...pins], {
+      encoding: "utf8",
+      env: {},
+    });
+    expect(restarted.status, restarted.stderr + restarted.stdout).toBe(0);
+    const changed = flags({ ...value, reports: { ...reports, scheduledTicks: false } });
+    expect(() => recoverRoleIdentity(input)).toThrow("reports-digest");
+    expect((await run([...check, ...changed])).report).toMatchObject({
+      blocker: "mapping-pin-mismatch",
+    });
   });
 });

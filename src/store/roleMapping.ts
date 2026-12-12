@@ -6,14 +6,14 @@ import { type RoleRoute, routeRecipient } from "../adapters/shared/route.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { fsyncDirectory, writeDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
-import { resolveRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
-import type { Store } from "../store/db.ts";
-import { listHolds, questionHoldGuard } from "../store/decisions/questions.ts";
-import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { openHandoffsFor } from "../store/sessions/handoffs.ts";
-import { DELIVERY_KIT_ROLE } from "../store/sessions/identity.ts";
-import { ensure } from "../store/types.ts";
+import type { Store } from "./db.ts";
+import { listHolds, questionHoldGuard } from "./decisions/questions.ts";
+import { canonicalJson, sha256 } from "./eventCodec.ts";
+import { identityLookup } from "./roleIdentity.ts";
+import { externalReview, type ReportsEvidence } from "./roleReports.ts";
+import { openHandoffsFor } from "./sessions/handoffs.ts";
+import { ensure } from "./types.ts";
 
 const FILE = "role-mapping.json";
 
@@ -34,26 +34,21 @@ export function mappingAudit(
   route: RoleRoute | null,
   origin: string,
   request: MappingRequest,
+  evidenceSha256: string,
+  reports: ReportsEvidence | undefined,
   storedRole: string,
   publicRole: string,
 ) {
   separate(layout.root, request.directory);
   separate(origin, request.directory);
-  ensure(![storedRole, publicRole].includes(DELIVERY_KIT_ROLE), "mapping-reserved-role");
-  const display = (key: string) => (resolveRole(registry, key) === storedRole ? publicRole : key);
-  const lookup = (name: string) => {
-    ensure(name !== storedRole, "mapping-retired-name");
-    return resolveRole(registry, name === publicRole ? storedRole : name);
-  };
-  // Project typed endpoints only. In particular, do not recompute handoff hold IDs.
-  const role = lookup(publicRole);
-  ensure(display(role) === publicRole, "mapping-roundtrip");
+  const identity = identityLookup(layout, registry, storedRole, publicRole);
+  const display = identity.publicName;
+  const role = identity.storedRole(publicRole);
   const activationBlockers = ["registry-readers-unqualified", "writer-fence-unavailable"];
   if (Object.keys(layout.config.apps).length) {
     activationBlockers.push("app-consumers-unqualified");
   }
-  // Schema 2 needs an external reports file. Never follow that path.
-  ensure(route?.schema !== 2, "mapping-external-review-recipient");
+  ensure(route?.schema === 2 || reports === undefined, "reports-route-mismatch");
   const handoffs = openHandoffsFor(store, role);
   if (
     handoffs.length ||
@@ -63,14 +58,30 @@ export function mappingAudit(
   ) {
     activationBlockers.push("handoff-open");
   }
-  const review =
-    route === null
-      ? null
-      : {
-          recipient: display(routeRecipient(layout, route)),
-          state: route.state,
-          targets: route.targets.map(display),
-        };
+  function reviewRoute() {
+    if (!route) {
+      return null;
+    }
+    if (route.schema === 2) {
+      ensure(reports, "mapping-external-review-recipient");
+      return externalReview(
+        layout,
+        registry,
+        origin,
+        route,
+        evidenceSha256,
+        reports,
+        role,
+        display,
+      );
+    }
+    return {
+      recipient: display(routeRecipient(layout, route)),
+      state: route.state,
+      targets: route.targets.map(display),
+    };
+  }
+  const review = reviewRoute();
   return {
     activationBlockers,
     busOwners: Object.keys(registry.operations)
