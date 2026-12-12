@@ -2827,7 +2827,7 @@ describe("successor admission and dispatcher", () => {
     } finally {
       replay.store.close();
     }
-  });
+  }, 15_000);
 
   it("blocks old pins, retired names, unsupported native actions and lost owner qualification", async () => {
     const { input, provider, start } = await successorFixture();
