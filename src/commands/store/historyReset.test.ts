@@ -22,6 +22,7 @@ import {
   listHolds,
   listQuestions,
   openQuestion,
+  releaseHold,
   setHold,
 } from "../../store/decisions/questions.ts";
 import { sha256 } from "../../store/eventCodec.ts";
@@ -37,7 +38,12 @@ import {
 import { recordSession } from "../../store/sessions/handoffs.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
 import { StoreError } from "../../store/types.ts";
-import { blockWork, readWorkRecord, startWork } from "../../store/work-records/work.ts";
+import {
+  blockWork,
+  readWorkRecord,
+  retainWorkItem,
+  startWork,
+} from "../../store/work-records/work.ts";
 
 vi.setConfig({ testTimeout: 15_000 });
 
@@ -597,6 +603,72 @@ it("prunes without a restore copy and resumes the same approval after partial re
   } finally {
     original.close();
   }
+});
+
+it("retires only an exact legacy body while preserving the live work retention", async () => {
+  const test = await fixture({ copyRestore: false });
+  const id = RETIRED_LATER;
+  const body = RETIRED_LATER_BODY;
+  const digest = sha256(body);
+  const proof = test.use((store) => {
+    store.append({
+      actor: COORDINATOR_ACTOR,
+      key: `msg.imported:${id}`,
+      kind: "msg.imported",
+      payload: {
+        body,
+        bodySha256: digest,
+        id,
+        intent: "queue",
+        links: [],
+        state: "handled",
+        to: OWNER.role,
+      },
+    });
+    retainWorkItem(store, COORDINATOR_ACTOR, {
+      entry: "adoption",
+      nextBoundary: "next scheduled review",
+      owner: ARTIST.role,
+      reason: `Historical adoption remains unknown. See message:${id}.`,
+      ref: WORK,
+      source: "approval-ledger",
+    });
+    const event = store.events({ kinds: ["work.retained"] }).at(-1)!;
+    return { event, work: readWorkRecord(store, WORK) };
+  });
+  const spec = `${id}:${digest}:${proof.event.seq}:${proof.event.hash}`;
+  const args = ["history-prune", "--retire-retained-body", spec];
+  const wrongHash = `${spec.slice(0, -64)}${"0".repeat(64)}`;
+  expect(await test.run(...args.slice(0, -1), wrongHash)).toMatchObject({
+    code: EXIT_INVALID,
+    err: expect.stringContaining("history-prune-retained-body-proof-mismatch"),
+  });
+  const holdId = "independent-source";
+  test.use((store) =>
+    setHold(store, OWNER, {
+      id: holdId,
+      reason: `See message:${id}.`,
+      scope: "role",
+    }),
+  );
+  expect(await test.run(...args)).toMatchObject({
+    code: EXIT_INVALID,
+    err: expect.stringContaining("history-prune-retained-body-still-protected"),
+  });
+  test.use((store) => releaseHold(store, OWNER, holdId));
+  const plan = await test.json<{ planSha256: string }>(...args);
+  expect(plan).toMatchObject({
+    plan: { proof: { retiredMessages: 1, retiredTransport: 0, stateEquivalent: true } },
+  });
+  await test.json(...args, "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256);
+  test.use((store) => {
+    const retired = messageStatus(store, id, true);
+    expect(retired).toMatchObject({ bodySha256: digest, id, state: "handled" });
+    expect(retired.body).toBeUndefined();
+    expect(messageStatus(store, RETIRED, true).body).toBe(RETIRED_BODY);
+    expect(store.eventByKey(proof.event.key)).toEqual(proof.event);
+    expect(readWorkRecord(store, WORK)).toEqual(proof.work);
+  });
 });
 
 it("refuses an in-place prune before staging when storage is full or its plan is stale", async () => {

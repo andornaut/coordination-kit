@@ -5,10 +5,17 @@ import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { codexWakeProof } from "../../messages/codexWakeProof.ts";
 import { messageDecision } from "../../messages/decisions.ts";
 import type { ProjectionIndex, ProjectionRow } from "../../projectionIndex.ts";
-import type { StoredEvent } from "../../types.ts";
+import { ensure, type StoredEvent } from "../../types.ts";
 import { messageReferenceTokens } from "./closedHistoryRequestReferences.ts";
 
 type Reader = Pick<Store, "events" | "head" | "index">;
+
+export interface RetainedBodyRetirement {
+  readonly id: string;
+  readonly bodySha256: string;
+  readonly retentionSeq: number;
+  readonly retentionHash: string;
+}
 
 const TERMINAL_MESSAGES = new Set(["handled", "superseded"]);
 const TERMINAL_REQUESTS = new Set(["answered", "cancelled", "closed", "declined", "superseded"]);
@@ -174,6 +181,7 @@ function liveLedgerReferences(
   index: ProjectionIndex,
   events: readonly StoredEvent[],
   add: (ref: string) => void,
+  exact?: RetainedBodyRetirement,
 ): void {
   const work = index.rows("work").filter((row) => row.state !== "finished");
   const liveWork = new Set(work.map(workKey));
@@ -193,7 +201,7 @@ function liveLedgerReferences(
   const liveTasks = ids(
     index.rows("project_tasks").filter((row) => !TERMINAL_TASKS.has(String(row.state))),
   );
-  for (const { kind, payload } of events) {
+  for (const { kind, payload, seq } of events) {
     const id = payload.id;
     if (typeof id !== "string") {
       continue;
@@ -208,7 +216,17 @@ function liveLedgerReferences(
       (kind.startsWith("handoff.") && liveHandoffs.has(id)) ||
       (kind.startsWith("project-task.") && liveTasks.has(id))
     ) {
-      visitReferences(payload, add);
+      if (exact !== undefined && seq === exact.retentionSeq) {
+        const { reason, ...otherFields } = payload;
+        visitReferences(otherFields, add);
+        visitReferences(reason, (ref) => {
+          if (ref !== exact.id) {
+            add(ref);
+          }
+        });
+      } else {
+        visitReferences(payload, add);
+      }
     }
   }
 }
@@ -323,7 +341,10 @@ function supplyTransport(
 }
 
 /** Build one exact, read-only retirement scope from a complete replay. */
-export function generationResetScope(store: Reader): GenerationResetScope {
+export function generationResetScope(
+  store: Reader,
+  exact?: RetainedBodyRetirement,
+): GenerationResetScope {
   const events = store.events();
   const byKey = new Map(events.map((event) => [event.key, event]));
   const originals = new Map(
@@ -334,6 +355,23 @@ export function generationResetScope(store: Reader): GenerationResetScope {
         : [];
     }),
   );
+  if (exact !== undefined) {
+    const original = originals.get(exact.id);
+    const citation = events.find(({ seq }) => seq === exact.retentionSeq);
+    const reason = citation?.payload.reason;
+    ensure(
+      original !== undefined &&
+        typeof original.payload.body === "string" &&
+        original.payload.bodySha256 === exact.bodySha256 &&
+        sha256(original.payload.body) === exact.bodySha256 &&
+        citation?.kind === "work.retained" &&
+        citation.seq > original.seq &&
+        citation.hash === exact.retentionHash &&
+        typeof reason === "string" &&
+        [...messageReferenceTokens(reason)].includes(exact.id),
+      "history-prune-retained-body-proof-mismatch",
+    );
+  }
   const keepMessageIds = new Set<string>();
   const needed: string[] = [];
   const add = (id: string) => {
@@ -365,7 +403,7 @@ export function generationResetScope(store: Reader): GenerationResetScope {
       visitReferences(event.payload.messages, add);
     }
   }
-  liveLedgerReferences(store.index, events, add);
+  liveLedgerReferences(store.index, events, add, exact);
   for (let offset = 0; offset < needed.length; offset++) {
     const id = needed[offset]!;
     const row = store.index.get("messages", [id]);
@@ -385,12 +423,21 @@ export function generationResetScope(store: Reader): GenerationResetScope {
   let retireBodyBytes = 0;
   for (const [id, event] of originals) {
     const { body } = event.payload;
-    if (!keepMessageIds.has(id) && typeof body === "string") {
+    if (exact !== undefined && id !== exact.id) {
+      keepMessageIds.add(id);
+    } else if (!keepMessageIds.has(id) && typeof body === "string") {
       retireMessageIds.add(id);
       retireBodyBytes += Buffer.byteLength(body, "utf8");
     }
   }
+  ensure(
+    exact === undefined || retireMessageIds.has(exact.id),
+    "history-prune-retained-body-still-protected",
+  );
   const transport = supplyTransport(events, store.index, keepMessageIds);
+  if (exact !== undefined) {
+    transport.retireWakeSequences.clear();
+  }
   const footprint = { ...transport, keepMessageIds };
   const protectedWithoutBody = [...keepMessageIds]
     .filter((id) => typeof originals.get(id)?.payload.body !== "string")

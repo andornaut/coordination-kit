@@ -1,4 +1,5 @@
 import type { Handler } from "../../core/cli/io.ts";
+import { isCanonicalUuid } from "../../core/ids.ts";
 import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
@@ -22,6 +23,7 @@ export const HISTORY_PRUNE_OPTIONS = {
   "native-id": { type: "string" },
   "plan-sha256": { type: "string" },
   "retire-projections": { type: "boolean" },
+  "retire-retained-body": { type: "string" },
   "retire-wake-receipt": { type: "string" },
   "target-bytes": { type: "string" },
 } as const;
@@ -42,6 +44,30 @@ export const historyPrune: Handler = storeVerb(
     const accounts = values["account-path"];
     const targetText = text(values, "target-bytes");
     const wake = text(values, "retire-wake-receipt");
+    const retained = text(values, "retire-retained-body");
+    if (retained !== undefined && (wake !== undefined || values["retire-projections"] === true)) {
+      throw new Usage();
+    }
+    let exact;
+    if (retained !== undefined) {
+      const [id, bodySha256, seq, retentionHash, ...extra] = retained.split(":");
+      const retentionSeq = Number(seq);
+      const hash = /^[a-f0-9]{64}$/;
+      if (
+        !isCanonicalUuid(id) ||
+        bodySha256 === undefined ||
+        !hash.test(bodySha256) ||
+        !Number.isSafeInteger(retentionSeq) ||
+        retentionSeq <= 0 ||
+        String(retentionSeq) !== seq ||
+        retentionHash === undefined ||
+        !hash.test(retentionHash) ||
+        extra.length > 0
+      ) {
+        throw new Usage();
+      }
+      exact = { bodySha256, id, retentionHash, retentionSeq };
+    }
     if (
       wake !== undefined &&
       (accounts !== undefined || targetText !== undefined || values["retire-projections"] === true)
@@ -84,6 +110,7 @@ export const historyPrune: Handler = storeVerb(
             accounts: paths,
             authority: current,
             cursors: cursorDigest(layout),
+            ...(exact === undefined ? {} : { exact }),
             ...(policy.measureStorage ? { measureStorage: true } : {}),
             ...(policy.retireProjections ? { retireProjections: true } : {}),
             stateRoot: storeRoot(layout),
@@ -96,7 +123,7 @@ export const historyPrune: Handler = storeVerb(
           "history-prune-custody-changed",
         );
       const qualify = (source: FileCheckpointSource) =>
-        qualifyGenerationReset(receipt.head, revision, source);
+        qualifyGenerationReset(receipt.head, revision, source, exact);
       const budget = (bytes: number) => historyPruneBudget(layout, path, bytes, paths);
       const kind = "file-history-prune";
       const schema = 1;

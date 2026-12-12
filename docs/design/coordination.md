@@ -133,3 +133,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0131 | Clarify the COMPLETE notice work list                          | [ck-0131.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0131.md) |
 | ck-0132 | Clarify status, wake notices, and check inputs                 | [ck-0132.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0132.md) |
 | ck-0135 | Name the Cloudflare deploy mode without the CLI                | [ck-0135.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0135.md) |
+| ck-0136 | Retire one closed body cited by retained work                  | [ck-0136.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0136.md) |

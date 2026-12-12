@@ -335,6 +335,15 @@ fences the old writer and removes verified eligible history files. It writes
 the selected checkpoint, a
 temporary path-and-digest inventory for recovery and a compact result receipt.
 
+For an explicitly approved single body cited by a live imported work retention, pass
+`--retire-retained-body ID:BODY_SHA256:RETENTION_SEQ:RETENTION_EVENT_HASH` to both
+preview and apply. The exception applies only to that ID in the authenticated
+`work.retained.reason` field. The recorded reason, owner, next boundary and
+original metadata remain in the journal. Other live references still protect
+the body. This mode preserves unrelated bodies and transport events.
+It refuses when the selected checkpoint still carries recoverable archived bodies.
+It cannot be combined with projection or wake receipt retirement.
+
 If interrupted, rerun apply with the exact plan, approval and accounting paths.
 Once selection is committed, retirement can resume even if the new journal has
 accepted writes. Hold or question state, current deduplication, unresolved
