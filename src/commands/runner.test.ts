@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +7,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { REASON_TOKENS } from "../core/cli/outcome.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { TEST_CLOCK, TEST_GIT, writeFixtureJson } from "../core/testFixtures.ts";
+import { createRegistry } from "../registry/index.ts";
 import { type ClaudeFixture, claudeFixture, GAME, SLOT } from "../review/fixtures.ts";
 
 const ISO = new Date(SLOT * 1000).toISOString();
@@ -175,6 +179,88 @@ describe("app runner operations", () => {
     const ingest = await run(fixture.layout.root, ["events", "ingest", "--app", GAME]);
     expect(ingest.code, ingest.err).toBe(EXIT_OK);
     expect(line(ingest)).toMatchObject({ appId: GAME, schema: 1 });
+  });
+});
+
+describe("direct reviews", () => {
+  it("uses the selected app and replays its exact slot after a route change", async () => {
+    const fixture = claudeFixture();
+    rmSync(fixture.game.configFile);
+    const route = { recipient: "game-coordinator", schema: 3, targets: [] };
+    fixture.route(route);
+    const args = ["review", "deliver", "--app", GAME, "--slot", ISO];
+    const review = await run(fixture.layout.root, args, { env: fixture.env });
+    expect(review.code, review.err).toBe(EXIT_OK);
+    expect(line(review)).toMatchObject({ appId: GAME, status: "delivered" });
+
+    const other = await run(fixture.layout.root, [
+      ...args.slice(0, 3),
+      "chibis-way-home",
+      "--slot",
+      ISO,
+    ]);
+    expect(other.code, other.err).toBe(EXIT_OK);
+    expect(line(other)).toMatchObject({ reason: "nothing-due", status: "skipped" });
+
+    fixture.route({ ...route, state: "held" });
+    expect(await run(fixture.layout.root, args)).toEqual(review);
+    const next = await run(fixture.layout.root, [
+      ...args.slice(0, -1),
+      new Date((SLOT + 60) * 1000).toISOString(),
+    ]);
+    expect(next.code, next.err).toBe(EXIT_OK);
+    expect(line(next)).toMatchObject({ reason: "held", status: "skipped" });
+    expect(existsSync(fixture.game.configFile)).toBe(false);
+  });
+
+  it("uses only the configured standalone project ID as the review scope", async () => {
+    const root = mkdtempSync(join(tmpdir(), "direct-review-"));
+    TEST_GIT(root, ["init", "-q", "--initial-branch=main"]);
+    writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
+    const id = "standalone-example";
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      project: { id, roles: ["maintainer"] },
+      review: "chat",
+      schema: 1,
+    });
+    const layout = loadLayout(root);
+    createRegistry(TEST_CLOCK, layout, {
+      harness: "claude",
+      host: { nativeProjectId: id, root: "." },
+      operations: {},
+      roles: {
+        maintainer: {
+          conversations: { claude: "00000000-0000-4000-8000-000000000001" },
+          ownership: "active",
+          worktree: ".",
+        },
+      },
+      schema: 1,
+      transfers: [],
+    });
+    const args = ["review", "deliver", "--app", id, "--slot", ISO];
+    const route = { host: id, recipient: "maintainer", schema: 3, state: "active", targets: [] };
+    writeFixtureJson(layout.routeFile, { ...route, host: GAME });
+    const invalid = await run(root, args);
+    expect(invalid.code, invalid.err).toBe(EXIT_OK);
+    expect(line(invalid)).toMatchObject({ reason: "route-unavailable", status: "deferred" });
+
+    writeFixtureJson(layout.routeFile, route);
+    const nextSlot = new Date((SLOT + 60) * 1000).toISOString();
+    const nextArgs = [...args.slice(0, -1), nextSlot];
+    const result = await run(root, nextArgs);
+    expect(result.code, result.err).toBe(EXIT_OK);
+    expect(line(result)).toMatchObject({ appId: id, slot: nextSlot, status: "delivered" });
+    expect(await run(root, nextArgs)).toEqual(result);
+    const show = await run(root, ["review", "show", "--app", id, "--slot", nextSlot]);
+    expect(show.code, show.err).toBe(EXIT_OK);
+    expect(line(show)).toMatchObject({ appId: id, recipient: "maintainer", slot: nextSlot });
+
+    expect((await run(root, ["review", "deliver", "--app", GAME, "--slot", ISO])).code).toBe(
+      EXIT_USAGE,
+    );
+    expect((await run(root, ["events", "ingest", "--app", id])).code).toBe(EXIT_USAGE);
+    expect(existsSync(join(root, "delivery-kit.json"))).toBe(false);
   });
 });
 

@@ -321,6 +321,22 @@ export function appLayout(layout: Layout, appId: string): AppLayout {
   return { ...layoutForEntry(layout, appId, layout.config.apps[appId]!), appId };
 }
 
+/** Resolve the exact review scope without adding a runner app to a standalone project. */
+export function reviewScope(layout: Layout, id: string): GameLayout {
+  if (layout.project?.project.id !== id) {
+    return appLayout(layout, id);
+  }
+  const stateDir = resolve(layout.varDir, "reviews", id);
+  return {
+    busDir: stateDir,
+    configFile: layout.configFile,
+    id,
+    name: id,
+    repo: layout.root,
+    stateDir,
+  };
+}
+
 export function gameLayout(layout: Layout, game: string): GameLayout {
   if (!Object.hasOwn(layout.config.games, game)) {
     throw new UnknownGame(game);

@@ -1,5 +1,4 @@
-// The schema 2 review route names roles. Each send resolves their current harness through the
-// workspace registry. The review recipient comes from the host app's reports.recipient.
+// Review routes name roles. Each send resolves their current harness through the registry.
 import { existsSync } from "node:fs";
 
 import { loadReportsConfig } from "../../core/configuration/delivery.ts";
@@ -13,13 +12,15 @@ import {
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJson } from "../../core/files/durable.ts";
 
-export interface RoleRoute {
-  readonly schema: 2;
+interface RouteScope {
   readonly state: "active" | "held";
-  /** The app whose runner dispatches the scheduled review. */
+  /** The app or standalone project whose slot is reviewed. */
   readonly host: string;
   readonly targets: readonly string[];
 }
+
+export type RoleRoute = RouteScope &
+  ({ readonly schema: 2 } | { readonly schema: 3; readonly recipient: string });
 
 export class RouteError extends Error {
   constructor(message: string) {
@@ -28,34 +29,45 @@ export class RouteError extends Error {
   }
 }
 
-const ROUTE_KEYS = ["host", "schema", "state", "targets"];
+const LEGACY_KEYS = "host,schema,state,targets";
+const DIRECT_KEYS = "host,recipient,schema,state,targets";
 
 /** The edit a schema 1 route needs. */
 export const ROUTE_SCHEMA_1 =
   'review route schema 1 is not supported: remove "monitor" and set "schema" to 2; ' +
   "scheduled reviews go to the host app's reports.recipient";
 
-/** Validate a schema 2 route against the workspace configuration. */
+/** Validate a route against the workspace or standalone project configuration. */
 export function validateRoleRoute(
   config: GameCoordinatorConfig,
   value: unknown,
   mode: Layout["mode"] = "legacy",
+  projectId?: string,
 ): RoleRoute {
   if (isRecord(value) && (value.schema === 1 || Object.hasOwn(value, "monitor"))) {
     throw new RouteError(ROUTE_SCHEMA_1);
   }
-  const roles = new Set(roleKeys(config));
+  if (!isRecord(value)) {
+    throw new RouteError("invalid review route schema");
+  }
+  const keys = Object.keys(value).sort().join(",");
+  const legacy = value.schema === 2 && keys === LEGACY_KEYS && mode !== "standalone";
+  const recipient =
+    value.schema === 3 && keys === DIRECT_KEYS && typeof value.recipient === "string"
+      ? value.recipient
+      : undefined;
   if (
-    !isRecord(value) ||
-    Object.keys(value).sort().join() !== ROUTE_KEYS.join() ||
-    value.schema !== 2 ||
+    (!legacy && recipient === undefined) ||
     (value.state !== "active" && value.state !== "held") ||
     typeof value.host !== "string" ||
-    !Object.hasOwn(config.apps ?? config.games, value.host) ||
+    !(mode === "standalone"
+      ? value.host === projectId
+      : Object.hasOwn(config.apps ?? config.games, value.host)) ||
     !Array.isArray(value.targets)
   ) {
     throw new RouteError("invalid review route schema");
   }
+  const roles = new Set(roleKeys(config));
   const targets = value.targets as unknown[];
   if (targets.some((target) => typeof target !== "string" || !roles.has(target))) {
     throw new RouteError("every route target must be a configured workspace role");
@@ -64,10 +76,11 @@ export function validateRoleRoute(
   if (new Set(names).size !== names.length) {
     throw new RouteError("route targets must be distinct");
   }
-  if (mode !== "app" && value.state === "active" && names.length === 0) {
+  if (legacy && mode === "legacy" && value.state === "active" && names.length === 0) {
     throw new RouteError("an active route needs at least one target");
   }
-  return { host: value.host, schema: 2, state: value.state, targets: names };
+  const scope = { host: value.host, state: value.state, targets: names } as const;
+  return recipient === undefined ? { ...scope, schema: 2 } : { ...scope, recipient, schema: 3 };
 }
 
 /** Read the workspace review route and validate it against the loaded configuration. */
@@ -81,7 +94,7 @@ export function readRoleRoute(layout: Layout): RoleRoute | null {
   } catch {
     throw new RouteError("review route is unreadable");
   }
-  return validateRoleRoute(layout.config, value, layout.mode);
+  return validateRoleRoute(layout.config, value, layout.mode, layout.project?.project.id);
 }
 
 /** A configured app's scheduled-review recipient. */
@@ -92,12 +105,20 @@ export function configuredReviewRecipient(layout: Layout, appId: string): string
   } catch {
     throw new RouteError(`the route host ${appId} has no readable reports.recipient`);
   }
-  const appMode = layout.mode === "app";
-  const roles = appMode
+  return eligibleRecipient(layout, appId, recipient, layout.mode === "app");
+}
+
+function eligibleRecipient(
+  layout: Layout,
+  appId: string,
+  recipient: string,
+  appScoped: boolean,
+): string {
+  const roles = appScoped
     ? [...appRoleKeys(layout.config, appId), ...layout.config.sharedRoles]
     : roleKeys(layout.config);
   if (!roles.includes(recipient)) {
-    const scope = appMode ? `app ${appId} or sharedRoles` : "the workspace configuration";
+    const scope = appScoped ? `app ${appId} or sharedRoles` : "the workspace configuration";
     throw new RouteError(`the route recipient ${recipient} is not a role in ${scope}`);
   }
   return recipient;
@@ -105,7 +126,10 @@ export function configuredReviewRecipient(layout: Layout, appId: string): string
 
 /** The host's eligible recipient, which an active route excludes from its additional targets. */
 export function routeRecipient(layout: Layout, route: RoleRoute): string {
-  const recipient = configuredReviewRecipient(layout, route.host);
+  const recipient =
+    route.schema === 3
+      ? eligibleRecipient(layout, route.host, route.recipient, layout.mode !== "standalone")
+      : configuredReviewRecipient(layout, route.host);
   if (route.state === "active" && route.targets.includes(recipient)) {
     throw new RouteError(`active route targets must not include the recipient ${recipient}`);
   }

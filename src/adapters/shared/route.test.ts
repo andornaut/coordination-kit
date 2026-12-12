@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -131,5 +131,31 @@ describe("app review routes", () => {
   it("accepts an explicitly shared workspace recipient", () => {
     const layout = appRoute("workspace-reviewer");
     expect(routeRecipient(layout, readRoleRoute(layout)!)).toBe("workspace-reviewer");
+  });
+
+  it("uses the direct recipient with no Delivery configuration", () => {
+    const layout = appRoute("auditor");
+    const app = appLayout(layout, "example-app");
+    rmSync(app.configFile);
+    const route = {
+      host: app.id,
+      recipient: "operator",
+      schema: 3,
+      state: "active",
+      targets: [],
+    };
+    writeFixtureJson(layout.routeFile, route);
+    expect(readRoleRoute(layout)).toEqual(route);
+    expect(routeRecipient(layout, readRoleRoute(layout)!)).toBe("operator");
+
+    writeFixtureJson(layout.routeFile, { ...route, recipient: "auditor" });
+    expect(() => routeRecipient(layout, readRoleRoute(layout)!)).toThrow(
+      "the route recipient auditor is not a role in app example-app or sharedRoles",
+    );
+
+    writeFixtureJson(layout.routeFile, { ...route, targets: ["operator"] });
+    expect(() => routeRecipient(layout, readRoleRoute(layout)!)).toThrow(
+      "active route targets must not include the recipient operator",
+    );
   });
 });
