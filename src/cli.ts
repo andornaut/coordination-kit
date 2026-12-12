@@ -86,6 +86,7 @@ import {
   questionProject,
 } from "./commands/store/questions.ts";
 import { requestClose } from "./commands/store/requests.ts";
+import { type SelectedAccess, selectedCommand } from "./commands/store/selected.ts";
 import {
   handoffActive,
   handoffOpen,
@@ -367,7 +368,11 @@ function commandOf(args: readonly string[]) {
     ? undefined
     : { command: match.command, rest: args.slice(match.words.length) };
 }
-export async function main(io: Io, argv: readonly string[]): Promise<number> {
+export async function main(
+  io: Io,
+  argv: readonly string[],
+  selected?: SelectedAccess,
+): Promise<number> {
   const args = [...argv];
   let roots;
   try {
@@ -430,6 +435,20 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   try {
     const resolved = resolveRoots(io, roots, found.command);
+    if (selected) {
+      if (roots["--coordinator-root"] === undefined && roots["--root"] === undefined) {
+        io.err("coordination-kit: cutover-root\n");
+        return EXIT_INVALID;
+      }
+      return await selectedCommand(
+        resolved.io,
+        selected,
+        HANDLERS[found.command],
+        resolved.root,
+        found.command,
+        found.rest,
+      );
+    }
     return await HANDLERS[found.command](resolved.io, resolved.root, found.rest);
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);

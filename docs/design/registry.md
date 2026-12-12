@@ -128,8 +128,8 @@ reconcile external effects before resuming. No such loss is authorised here.
 
 Operational publication still requires qualified owners.
 
-- CK must connect the lease and selected registry to command identity, scope
-  checks, sessions, worker verification, review, wake and ingest paths. This
+- CK must qualify the remaining commands, including session and worker
+  verification, review, wake, ingest and all mutating paths. This
   contract freezes registry changes, binding rotation and maintenance. Existing
   clients reject schema 2. The returned store is a trusted storage interface
   and does not authorize command callers.
@@ -139,6 +139,39 @@ Operational publication still requires qualified owners.
 - Delivery Kit must drain runner and queue effects and qualify single-app
   grant, native operator, bus owner, addressing and receipt readers. A storage
   lock cannot retract an external delivery.
+
+### Selected command readers
+
+The internal dispatcher accepts `main(io, argv, { lease, request })` for a
+selected epoch. Each invocation requires the explicit canonical primary path
+via `--coordinator-root` or `--root`. It reopens the pinned plan and registry,
+checks the immutable predecessor, and inspects the continuation read-only.
+A prepared continuation blocks the read without sync or recovery. CK rechecks
+the authority, checkpoint, selector, lease and head before emitting JSON.
+A changed head requires a fresh invocation. The CLI process never obtains
+this port from arguments, environment variables or a receipt.
+
+- `question list`, `hold list` and `decision list` resolve public `--role`
+  before filtering. They translate owners, decision authors and role policy
+  targets on output.
+- `inbox --peek` resolves the native environment against the stored binding
+  and returns unread metadata without collection. Explicit identity, worker
+  and body options are unavailable.
+- `msg status ID` reads metadata, retention, transfer and wake evidence by
+  stored identity. Body access is unavailable.
+
+Existing JSON schema 1 and option parsing apply. Public names appear in typed
+role fields. Record IDs, prose, evidence, links and journal bytes stay unchanged.
+A retired input name, unsupported command, unqualified reader or lost lease
+returns exit 1 with no result. Parser usage errors return exit 2. Ordinary
+clients cannot use the pending registry before the journal fence or open the
+selected continuation. No selected command writes, wakes or acknowledges.
+
+App Coordinator must provide continuous exclusion across resident clients and
+external effects. CK's registry and journal locks cover local storage only.
+Delivery Kit must hold its runner and queue drain through the same transition.
+Each consumer must attest its exact build, epoch and routing coverage before
+the owner supplies the lease. Consumer digests alone cannot grant access.
 
 ## Work items
 

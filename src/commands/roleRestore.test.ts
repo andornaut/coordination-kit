@@ -23,7 +23,13 @@ import type { RegistryDraft, Transfer } from "../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../registry/store.ts";
 import { recoverRoleIdentity } from "../store.ts";
 import { Store, storePath } from "../store/db.ts";
-import { openQuestion, setHold } from "../store/decisions/questions.ts";
+import { setPolicyHold } from "../store/decisions/policyHolds.ts";
+import {
+  answerQuestion,
+  openQuestion,
+  recordQuestionAnswer,
+  setHold,
+} from "../store/decisions/questions.ts";
 import { sha256 } from "../store/eventCodec.ts";
 import {
   prepareFileHistoryReset,
@@ -1354,6 +1360,7 @@ it("fences old writers and restarts on a separate tail with stored actors", asyn
     }
   }
   interrupt("pending");
+  expect((await run(["--root", layout.root, "question", "list"])).code).toBe(1);
   const pending = durable.readJson(layout.registryFile) as Record<string, unknown>;
   writeFixtureJson(layout.registryFile, { ...pending, mappingSha256: digest("other") });
   expect(() => seal()).toThrow("cutover-registry");
@@ -1510,4 +1517,264 @@ it("loses the lease before selection and rejects a preopened writer after revoca
   const fresh = open();
   expect(fresh.store.index.get("questions", ["later"])).toBeUndefined();
   fresh.store.close();
+});
+
+async function commandFixture() {
+  const data = await selectorFixture();
+  const { active, registry, request } = data;
+  const native = registry.roles[source]!.conversations.codex!;
+  const actor = { role: source, nativeId: native };
+  const lease = { current: () => active };
+  async function invoke(
+    args: string[],
+    options: {
+      env?: NodeJS.ProcessEnv;
+      lease?: CutoverLease;
+      root?: string;
+      legacy?: boolean;
+    } = {},
+  ) {
+    let out = "",
+      err = "";
+    const code = await main(
+      {
+        cwd: request.root,
+        env: options.env ?? { CODEX_THREAD_ID: native },
+        out: (s) => (out += s),
+        err: (s) => (err += s),
+      },
+      [
+        ...(options.root === "" ? [] : ["--coordinator-root", options.root ?? request.root]),
+        ...args,
+      ],
+      options.legacy ? undefined : { request, lease: options.lease ?? lease },
+    );
+    return { code, out, err, result: out ? (JSON.parse(out) as unknown) : null };
+  }
+  return { ...data, actor, invoke };
+}
+it("dispatches selected CLI reads over both generations without delivery or role substitution in text", async () => {
+  const { actor, invoke, layout, open, registry, select } = await commandFixture();
+  select();
+  const { store } = open();
+  const original = `Keep ${source} in prose`;
+  openQuestion(store, actor, { id: "q-decision", title: original });
+  answerQuestion("", store, actor, "q-decision", { by: source, text: original, work: "ck-0157" });
+  recordQuestionAnswer("", store, actor, "q-decision");
+  setPolicyHold(store, { layout, registry }, actor, {
+    id: "policy-stop",
+    scope: `role:${source}`,
+    approval: "q-example",
+    reason: original,
+  });
+  sendMessage(store, actor, { id: "after", to: source, intent: "queue", body: original });
+  const head = store.verify().head;
+  store.close();
+  const before = inventory(layout.varDir);
+  const roles = ["--role", target];
+  const peek = await invoke(["inbox", "--peek"]);
+  expect(peek).toMatchObject({
+    code: 0,
+    result: {
+      count: 2,
+      role: target,
+      unread: [
+        { id: "prior-msg", from: target, to: target },
+        { id: "after", from: target, to: target },
+      ],
+    },
+  });
+  expect(await invoke(["inbox", "--peek"])).toEqual(peek);
+  const status = await invoke(["msg", "status", "after"]);
+  expect(status).toMatchObject({
+    code: 0,
+    result: { message: { from: target, to: target, state: "sent" } },
+  });
+  expect(status.out).not.toContain(original);
+  expect(await invoke(["question", "list", ...roles, "--state", "pending"])).toMatchObject({
+    code: 0,
+    result: { questions: [{ id: "q1", role: target }] },
+  });
+  expect(await invoke(["question", "list", "--state", "answered"])).toMatchObject({
+    code: 0,
+    result: { questions: [{ title: original, role: target, answer: { by: target } }] },
+  });
+  expect(await invoke(["decision", "list", ...roles, "--work", "ck-0157"])).toMatchObject({
+    code: 0,
+    result: { decisions: [{ role: target, by: target, text: original }] },
+  });
+  expect(await invoke(["hold", "list", ...roles])).toMatchObject({
+    code: 0,
+    result: {
+      holds: [
+        { id: "independent", role: target },
+        {
+          id: "policy-stop",
+          role: target,
+          scope: `role:${target}`,
+          reason: original,
+          policy: { issuer: target, target: { role: target } },
+        },
+      ],
+    },
+  });
+  expect(inventory(layout.varDir)).toEqual(before);
+  const restarted = open();
+  expect(restarted.store.verify().head).toEqual(head);
+  expect(restarted.store.index.get("questions", ["q-decision"])?.role).toBe(source);
+  restarted.store.close();
+});
+
+it("denies unsupported selected paths, mismatched roots, stale leases and unbound callers before output", async () => {
+  const { active, actor, invoke, layout, request, select } = await commandFixture();
+  select();
+  const before = inventory(layout.varDir);
+  for (const refusal of await Promise.all(
+    [
+      ["inbox"],
+      ["inbox", "--peek", "--native-id", actor.nativeId],
+      ["msg", "status", "prior-msg", "--include-body"],
+      ["msg", "send", "--to", target, "--body", "unavailable"],
+      ["session", "start"],
+      ["hold", "release", "independent"],
+      ["msg", "history"],
+    ].map((args) => invoke(args)),
+  )) {
+    expect(refusal).toMatchObject({
+      code: 1,
+      out: "",
+      err: expect.stringContaining("cutover-command-unsupported"),
+    });
+  }
+  const read = ["question", "list"];
+  expect(await invoke([...read, "--role", source])).toMatchObject({
+    code: 1,
+    out: "",
+    err: expect.stringContaining("mapping-retired-name"),
+  });
+  expect(await invoke([...read, "--role", "unknown-role"])).toMatchObject({ code: 1, out: "" });
+  expect(await invoke([...read, "--state", "wrong"])).toMatchObject({ code: 2, out: "" });
+  expect(await invoke(["inbox", "--peek"], { env: {} })).toMatchObject({
+    code: 1,
+    out: "",
+    err: expect.stringContaining("caller-unidentified"),
+  });
+  for (const refusal of await Promise.all(
+    ["", request.plan.directory].map((root) => invoke(read, { root })),
+  )) {
+    expect(refusal).toMatchObject({
+      code: 1,
+      out: "",
+      err: expect.stringContaining("cutover-root"),
+    });
+  }
+  expect(await invoke(read, { legacy: true })).toMatchObject({ code: 1, out: "" });
+  let revoked = false;
+  const refresh = Store.prototype.refresh;
+  const spy = vi.spyOn(Store.prototype, "refresh").mockImplementation(function (this: Store) {
+    revoked = true;
+    refresh.call(this);
+  });
+  try {
+    expect(
+      await invoke(read, {
+        lease: { current: () => (revoked ? { ...active, unknowns: ["lost"] } : active) },
+      }),
+    ).toMatchObject({ code: 1, out: "", err: expect.stringContaining("cutover-lease") });
+  } finally {
+    spy.mockRestore();
+  }
+  expect(inventory(layout.varDir)).toEqual(before);
+});
+
+it("withholds a result if another append overtakes the command snapshot", async () => {
+  const { actor, invoke, open, select } = await commandFixture();
+  select();
+  const writer = open();
+  const refresh = Store.prototype.refresh;
+  const spy = vi.spyOn(Store.prototype, "refresh").mockImplementationOnce(function (this: Store) {
+    openQuestion(writer.store, actor, { id: "q-race", title: "Changed" });
+    refresh.call(this);
+  });
+  try {
+    expect(await invoke(["question", "list"])).toMatchObject({
+      code: 1,
+      err: expect.stringContaining("cutover-read-changed"),
+      out: "",
+    });
+  } finally {
+    spy.mockRestore();
+    writer.store.close();
+  }
+  expect(await invoke(["question", "list"])).toMatchObject({
+    code: 0,
+    result: { questions: [{ id: "q1" }, { id: "q-race", role: target }] },
+  });
+});
+
+it("reopens the selected reader in a fresh dispatcher and keeps process activation unavailable", async () => {
+  const { active, actor, layout, request, select } = await commandFixture();
+  select();
+  const before = inventory(layout.varDir);
+  const args = ["--root", request.root, "inbox", "--peek"];
+  const env = { CODEX_THREAD_ID: actor.nativeId };
+  const restart = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+        import { readFileSync } from "node:fs";
+        import { main } from "./src/cli.ts";
+        const { active, args, request } = JSON.parse(readFileSync(0, "utf8"));
+        const io = {
+          cwd: process.cwd(),
+          env: process.env,
+          err: (text) => process.stderr.write(text),
+          out: (text) => process.stdout.write(text),
+        };
+        process.exitCode = await main(io, args, { request, lease: { current: () => active } });
+      `,
+    ],
+    { encoding: "utf8", env, input: JSON.stringify({ active, args, request }) },
+  );
+  expect(restart.status, restart.stderr).toBe(0);
+  expect(JSON.parse(restart.stdout)).toMatchObject({
+    role: target,
+    count: 1,
+    unread: [{ id: "prior-msg", to: target }],
+  });
+  const denied = spawnSync(
+    process.execPath,
+    ["src/bin.ts", "--root", request.root, "question", "list"],
+    { encoding: "utf8", env },
+  );
+  expect(denied.status, denied.stderr).toBe(1);
+  expect(denied.stdout).toBe("");
+  expect(denied.stderr).toContain("cutover-reader-required");
+  expect(inventory(layout.varDir)).toEqual(before);
+});
+
+it("refuses a prepared continuation without recovery or fsync", async () => {
+  const { actor, approval, invoke, layout, open, select } = await commandFixture();
+  select();
+  const { store } = open();
+  openQuestion(store, actor, { id: "q-after", title: "After" });
+  store.close();
+  const journal = join(storePath(layout), `successor-${approval.id}`, "journal");
+  const batches = join(journal, "batches");
+  linkSync(join(batches, readdirSync(batches)[0]!), join(journal, ".prepare.json"));
+  const before = inventory(layout.varDir);
+  const sync = vi.spyOn(durable, "fsyncDirectory");
+  try {
+    expect(await invoke(["question", "list"])).toMatchObject({
+      code: 1,
+      out: "",
+      err: expect.stringContaining("journal-prepared"),
+    });
+    expect(sync).not.toHaveBeenCalled();
+  } finally {
+    sync.mockRestore();
+  }
+  expect(inventory(layout.varDir)).toEqual(before);
 });

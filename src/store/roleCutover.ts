@@ -371,6 +371,7 @@ export function openRoleContinuation(
   context: StoreContext,
   lease: CutoverLease,
   request: CutoverRequest,
+  mode?: "inspect",
 ) {
   const state = qualify(context, lease, request, "selected");
   const { fence, layout, previous, registry, selection, successor, tail } = state;
@@ -382,7 +383,7 @@ export function openRoleContinuation(
       const frozen = retiredFileJournalSnapshot(tail.path, fence, tail.baseline).events;
       state.verifyPrefix(frozen);
       const keys = new Set([...tail.baseline!.keys, ...frozen.map((event) => event.key)]);
-      const next = openFileJournal(successor, { head: fence.head, keys });
+      const next = openFileJournal(successor, { head: fence.head, keys }, mode);
       const identity = identityLookup(layout, registry, state.storedRole, state.publicRole);
       function checked<T extends readonly StoredEvent[]>(events: T): T {
         ensure(
@@ -394,50 +395,68 @@ export function openRoleContinuation(
         );
         return events;
       }
-      const store = Store.openFileProjection(context.clock, successor, {
-        assertCurrent: state.assertSelector,
-        checkpoint: { receipt: selection, value: previous.checkpoint },
-        journal: {
-          events(after = 0) {
-            state.assertSelector();
-            return [
-              ...frozen.filter((event) => event.seq > after),
-              ...checked(next.events(Math.max(after, fence.head.seq))),
-            ];
-          },
-          withWriter(run) {
-            return withLock(
-              layout.registryLock,
-              () => {
-                state.assertSelector();
-                return next.withWriter((writer) => {
+      const store = Store.openFileProjection(
+        mode === "inspect" ? READ_ONLY_CLOCK : context.clock,
+        successor,
+        {
+          assertCurrent: state.assertSelector,
+          checkpoint: { receipt: selection, value: previous.checkpoint },
+          journal: {
+            events(after = 0) {
+              state.assertSelector();
+              return [
+                ...frozen.filter((event) => event.seq > after),
+                ...checked(next.events(Math.max(after, fence.head.seq))),
+              ];
+            },
+            withWriter(run) {
+              return withLock(
+                layout.registryLock,
+                () => {
                   state.assertSelector();
-                  return run({
-                    commit(events, records) {
-                      state.authority();
-                      generation(state.path, selection);
-                      state.assertSelector();
-                      writer.commit(checked(events), records);
-                    },
-                    events(after) {
-                      return checked(writer.events(after));
-                    },
+                  return next.withWriter((writer) => {
+                    state.assertSelector();
+                    return run({
+                      commit(events, records) {
+                        state.authority();
+                        generation(state.path, selection);
+                        state.assertSelector();
+                        writer.commit(checked(events), records);
+                      },
+                      events(after) {
+                        return checked(writer.events(after));
+                      },
+                    });
                   });
-                });
-              },
-              shared,
-            );
+                },
+                shared,
+              );
+            },
           },
+          records: recordWriter(layout, () => {
+            state.assertSelector();
+            return registry;
+          }),
         },
-        records: recordWriter(layout, () => {
-          state.assertSelector();
-          return registry;
-        }),
-      });
+      );
       try {
         state.assertSelector();
         store.verify();
-        return { identity, store };
+        function publish(output: () => void) {
+          withLock(
+            layout.registryLock,
+            () => {
+              state.authority();
+              generation(state.path, selection);
+              const before = store.head();
+              store.refresh();
+              ensure(equal(before, store.head()), "cutover-read-changed");
+              output();
+            },
+            shared,
+          );
+        }
+        return { identity, publish, store };
       } catch (error) {
         store.close();
         throw error;

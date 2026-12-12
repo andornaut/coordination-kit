@@ -1,9 +1,15 @@
 import type { Layout } from "../../core/configuration/layout.ts";
+import { isRecord } from "../../core/encoding/pyjson.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { latestStoreReview, payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
-import { assertCurrentJournal, selectedFileCheckpoint } from "./compaction/generationSource.ts";
+import { ensure } from "../types.ts";
+import {
+  assertCurrentJournal,
+  readRegular,
+  selectedFileCheckpoint,
+} from "./compaction/generationSource.ts";
 import { openFileJournal } from "./journal.ts";
 import { fileRecords } from "./records.ts";
 import { verifiedWorkerForEvent } from "./workerProof.ts";
@@ -17,6 +23,9 @@ export function fileLayoutProjection(
   target: string,
   mode?: "inspect",
 ): FileProjection {
+  // A pending cutover can precede the journal fence after a crash.
+  const registry = readRegular(layout.registryFile);
+  ensure(!isRecord(registry) || registry.schema !== 2, "cutover-reader-required");
   return {
     ...(selectedFileCheckpoint(target, mode) ?? {
       assertCurrent: () => assertCurrentJournal(target),
