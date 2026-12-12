@@ -66,7 +66,9 @@ commands and register the `maintainer` role before running task commands.
 ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
 ```
 
-Use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
+With current source, run `ck project register` from the sole role’s session when exactly one
+native harness ID is present. See [session defaults](../reference/commands.md#session-defaults).
+For explicit registration, use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
 
 Commit `coordination-kit.json` and the ignore rule through the project's normal Git process.
 Keep the runtime state in the primary checkout across sessions and back it up separately.

@@ -49,6 +49,27 @@ async function run(handler: Handler, root: string, ...args: string[]) {
 }
 
 describe("standalone init", () => {
+  it("registers only an unambiguous native session for the configured role", async () => {
+    const root = fixture();
+    await run(init, root, "--project", "sample", "--role", "builder");
+    const register = (env: NodeJS.ProcessEnv, ...args: string[]) =>
+      run((io, repo, argv) => projectRegister({ ...io, env }, repo, argv), root, ...args);
+    const both = { CLAUDE_CODE_SESSION_ID: REVIEWER, CODEX_THREAD_ID: MAINTAINER };
+    expect((await register(both)).code).toBe(EXIT_USAGE);
+    expect((await register({ CODEX_THREAD_ID: "malformed" })).code).toBe(EXIT_USAGE);
+    expect(readRegistry(loadLayout(root)).revision).toBe(1);
+    expect(await register({ CLAUDE_CODE_SESSION_ID: REVIEWER })).toMatchObject({
+      code: EXIT_OK,
+      json: { role: "builder", harness: "claude", nativeId: REVIEWER, revision: 2 },
+    });
+    expect(await register(both, "--harness", "claude")).toMatchObject({
+      json: { duplicate: true },
+    });
+    expect(await register(both, "--native-id", REVIEWER)).toMatchObject({
+      json: { duplicate: true },
+    });
+    expect((await register(both, "--harness", "codex")).code).toBe(EXIT_INVALID);
+  });
   it("previews without writes, then updates only its local managed section", async () => {
     const root = fixture();
     const path = join(root, "AGENTS.md");

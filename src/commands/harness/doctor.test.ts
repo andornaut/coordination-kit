@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { makeFixture, registryInput, TEST_CLOCK } from "../../core/testFixtures.ts";
+import {
+  makeFixture,
+  registryInput,
+  TEST_CLOCK,
+  writeFixtureJson,
+} from "../../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../../registry/index.ts";
 import { synopsis } from "../spec.ts";
 import { harnessDoctor } from "./doctor.ts";
@@ -46,6 +51,31 @@ describe("harness doctor handler", () => {
       err: `coordination-kit: invalid_doctor_scope\n${usage}\nHint: ${hint}\n`,
       out: "",
     });
+  });
+
+  it("defaults only to a sole configured role", async () => {
+    const { root } = makeFixture();
+    const layout = loadLayout(root);
+    const input = registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">;
+    const role = "game-coordinator";
+    createRegistry(TEST_CLOCK, layout, {
+      ...input,
+      harness: "codex",
+      operations: {},
+      roles: { [role]: input.roles[role]! },
+    });
+    expect((await run(root)).code).toBe(2);
+    writeFixtureJson(layout.configFile, {
+      apps: {},
+      kits: {},
+      schema: 1,
+      sharedRoles: [role],
+      timezone: "UTC",
+      wakeMinutes: [],
+    });
+    const implicit = await run(root);
+    expect(implicit.out).toContain(role);
+    expect(implicit).toEqual(await run(root, "--role", role));
   });
 
   it("emits one schema 1 JSON line and exits nonzero for an observed failure", async () => {

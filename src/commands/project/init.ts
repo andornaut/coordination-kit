@@ -31,6 +31,7 @@ import { type GitRunner, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN, isObject, ValidationError } from "../../core/validate.ts";
 import { type Harness, HARNESSES, type Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry, updateRegistry } from "../../registry/store.ts";
+import { NATIVE_ID_VARIABLES } from "../../store/sessions/identity.ts";
 import {
   errorMessage,
   parseOptions,
@@ -529,12 +530,21 @@ async function syncRegisteredSkills(io: Io, checkout: string, harness: Harness) 
 export const projectRegister: Handler = async (io, root, args) => {
   try {
     const { values } = parseOptions(PROJECT_REGISTER_OPTIONS, args);
-    const harness = HARNESSES.find((value) => value === values.harness);
-    const nativeId = required(values, "native-id");
+    const matching = HARNESSES.filter((name) => {
+      const current = io.env[NATIVE_ID_VARIABLES[name]];
+      return current && (values["native-id"] === undefined || current === values["native-id"]);
+    });
+    const harness =
+      values.harness === undefined
+        ? matching.length === 1
+          ? matching[0]
+          : undefined
+        : HARNESSES.find((name) => name === values.harness);
     if (harness === undefined) {
       throw new Usage("--harness must be claude or codex");
     }
-    if (!CONVERSATION_ID_PATTERN.test(nativeId)) {
+    const nativeId = values["native-id"] ?? io.env[NATIVE_ID_VARIABLES[harness]];
+    if (!nativeId || !CONVERSATION_ID_PATTERN.test(nativeId)) {
       throw new Usage("--native-id must be a canonical conversation ID");
     }
     if (

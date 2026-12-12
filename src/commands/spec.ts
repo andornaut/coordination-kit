@@ -253,10 +253,10 @@ export const SPECS = {
     values: { adopt: "SKILL=SHA256", harness: "codex|claude", scope: "project" },
   },
   "project register": {
-    forms: [["role?", "harness", "native-id", "native-project-id?", "worktree?"]],
+    forms: [["role?", "harness?", "native-id?", "native-project-id?", "worktree?"]],
     group: "project",
     options: PROJECT_REGISTER_OPTIONS,
-    summary: "register a session with the sole configured role by default",
+    summary: "register the sole configured role and unique native session by default",
     values: { harness: "claude|codex", "native-project-id": "ID", worktree: "PATH" },
   },
   "task propose": {
@@ -781,10 +781,10 @@ export const SPECS = {
   "claude ready": READY,
   "codex ready": READY,
   "harness doctor": {
-    forms: [["app", "role?"], ["role"]],
+    forms: [["app", "role?"], ["role"], []],
     group: "harness",
     options: DOCTOR_OPTIONS,
-    summary: "diagnose explicitly selected roles without sending or activating",
+    summary: "diagnose selected roles or the sole configured role without sending or activating",
   },
   "harness ready": {
     forms: [["app?", "role?"]],
@@ -818,10 +818,10 @@ export const SPECS = {
       "the stdio server the Claude recipient session starts; emits one notification per wake",
   },
   "review deliver": {
-    forms: [["app", "slot"]],
+    forms: [["app?", "slot"]],
     group: "review",
     options: REVIEW_DELIVER_OPTIONS,
-    summary: "deliver the scheduled review for one slot once; prints one typed JSON result line",
+    summary: "deliver one slot for the selected app, sole app or standalone project",
   },
   "review show": {
     forms: [["app?", "slot?"]],
@@ -830,10 +830,10 @@ export const SPECS = {
     summary: "print a stored review brief's full record: the slot's, else the latest",
   },
   "events ingest": {
-    forms: [["app"]],
+    forms: [["app?"]],
     group: "review",
     options: EVENTS_INGEST_OPTIONS,
-    summary: "ingest the app's runner event log from its cursor; prints one typed JSON result line",
+    summary: "ingest the selected or sole app's runner event log from its cursor",
   },
   status: STATUS_SPEC,
   "work check": {

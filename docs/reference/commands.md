@@ -32,14 +32,27 @@ coordination-kit work report --repository-root /path/to/repo --coordinator-root 
 coordination-kit work find "Report latency" --coordinator-root /path/to/workspace
 ```
 
-The runner commands
-`review deliver`, `review show` and `events ingest` use `--app ID`.
+For `review deliver` and `events ingest`, omit `--app ID` only with one configured app.
+Standalone `review deliver` defaults to the configured project ID. Standalone projects
+have no event bus. Keep explicit selectors in runner calls. An unscoped `review show`
+still reads across scopes.
 See [runner examples](store.md#runner-events).
 
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
 read or work-check findings, and 2 for a usage error or an unexpected failure. `review deliver`
 and `events ingest` exit 0 for every typed result, 2 for a usage error and 1 for any other failure.
 Errors go to stderr prefixed `coordination-kit:`. Commands with a JSON result keep it on stdout.
+
+## Session defaults
+
+In a standalone checkout, `project register` uses the sole declared role and the unique
+native session from `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`. With both present,
+supply `--harness` or a matching `--native-id` to disambiguate. To register another
+session, specify both flags. Multiple configured roles require `--role`.
+The registration checks for conflicting bindings still apply.
+
+Bare `harness doctor` diagnoses the sole configured role. For multiple roles, supply
+`--role` or `--app`. Harness selection always needs explicit scope and revision.
 
 ## IDs and store paths
 

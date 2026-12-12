@@ -61,23 +61,24 @@ interface Context {
   readonly layout: Layout;
 }
 
-function requiredApp(app: string | undefined): string {
-  if (app === undefined) {
-    throw new Usage("--app is required");
-  }
-  return app;
-}
-
 /** Resolve the exact app before touching runner state. */
 function context(
   io: Io,
   root: string,
-  appId: string,
-  resolveScope: (layout: Layout, id: string) => GameLayout,
+  appId: string | undefined,
+  operation: "review" | "events",
 ): Context | number {
   try {
     const layout = loadLayout(root);
-    const app = resolveScope(layout, appId);
+    const ids = Object.keys(layout.config.apps);
+    const project = operation === "review" ? layout.project?.project.id : undefined;
+    const selected = appId ?? project ?? (ids.length === 1 ? ids[0] : undefined);
+    if (selected === undefined) {
+      io.err("coordination-kit: --app is required without a unique configured scope\n");
+      return EXIT_USAGE;
+    }
+    const app =
+      operation === "review" ? reviewScope(layout, selected) : appLayout(layout, selected);
     return { app, cli: cliIdentity(io.entry), layout };
   } catch (error) {
     io.err(`coordination-kit: ${error instanceof StoreError ? error.code : errorMessage(error)}\n`);
@@ -87,11 +88,11 @@ function context(
 
 export const reviewDeliver: Handler = async (io, root, args) => {
   let values;
-  let appId: string;
+  let appId: string | undefined;
   let slot: number;
   try {
     ({ values } = parseOptions(REVIEW_DELIVER_OPTIONS, args));
-    appId = requiredApp(values.app);
+    appId = values.app;
     if (values.slot === undefined) {
       throw new Usage("--slot is required");
     }
@@ -100,7 +101,7 @@ export const reviewDeliver: Handler = async (io, root, args) => {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;
   }
-  const resolved = context(io, root, appId, reviewScope);
+  const resolved = context(io, root, appId, "review");
   if (typeof resolved === "number") {
     return resolved;
   }
@@ -157,14 +158,14 @@ function eventsIngestLine(cli: CliIdentity, appId: string, result: IngestResult)
 }
 
 export const eventsIngest: Handler = async (io, root, args) => {
-  let appId: string;
+  let appId: string | undefined;
   try {
-    appId = requiredApp(parseOptions(EVENTS_INGEST_OPTIONS, args).values.app);
+    appId = parseOptions(EVENTS_INGEST_OPTIONS, args).values.app;
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;
   }
-  const resolved = context(io, root, appId, appLayout);
+  const resolved = context(io, root, appId, "events");
   if (typeof resolved === "number") {
     return resolved;
   }
@@ -173,12 +174,12 @@ export const eventsIngest: Handler = async (io, root, args) => {
       { clock: systemClock, env: io.env, layout: resolved.layout },
       resolved.app,
     );
-    io.out(eventsIngestLine(resolved.cli, appId, result));
+    io.out(eventsIngestLine(resolved.cli, resolved.app.id, result));
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StoreError && error.code === RESERVED.reason) {
       io.out(
-        eventsIngestLine(resolved.cli, appId, {
+        eventsIngestLine(resolved.cli, resolved.app.id, {
           ...RESERVED,
           completed: 0,
           delivered: 0,

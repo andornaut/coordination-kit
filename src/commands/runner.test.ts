@@ -65,8 +65,8 @@ function deliver(fixture: ClaudeFixture, slot = ISO, ...extra: string[]): Promis
 describe("help", () => {
   it("lists the seam commands and no retired command", async () => {
     const help = await run(claudeFixture().layout.root, ["--help"]);
-    expect(help.out).toContain("review deliver --app ID --slot ISO_TIMESTAMP\n");
-    expect(help.out).toContain("events ingest --app ID\n");
+    expect(help.out).toContain("review deliver [--app ID] --slot ISO_TIMESTAMP\n");
+    expect(help.out).toContain("events ingest [--app ID]\n");
     expect(help.out).toContain("store retire [--dry-run]");
     for (const retired of [
       "events flush",
@@ -148,6 +148,28 @@ describe("review deliver", () => {
 });
 
 describe("app runner operations", () => {
+  it("defaults to a sole app for review and ingest, preserving explicit selection", async () => {
+    const fixture = claudeFixture();
+    const { config, configFile, root } = fixture.layout;
+    writeFixtureJson(configFile, {
+      appStateDir: "games",
+      apps: { [GAME]: config.apps[GAME] },
+      kits: {},
+      schema: 1,
+      sharedRoles: config.sharedRoles,
+      timezone: config.timezone,
+      wakeMinutes: [],
+    });
+    fixture.route({ state: "held", targets: [] });
+    const implicit = await run(root, ["review", "deliver", "--slot", ISO]);
+    expect(line(implicit)).toMatchObject({ appId: GAME, status: "skipped" });
+    expect(await run(root, ["review", "deliver", "--app", GAME, "--slot", ISO])).toEqual(implicit);
+    const events = await run(root, ["events", "ingest"]);
+    expect(events.code, events.err).toBe(EXIT_OK);
+    expect(line(events)).toMatchObject({ appId: GAME });
+    expect((await run(root, ["events", "ingest", "--app", "unknown"])).code).toBe(EXIT_USAGE);
+  });
+
   it("runs one review from reports-only configuration without an operator binding", async () => {
     const fixture = claudeFixture();
     fixture.route({ targets: [`${GAME}/tech`] });
@@ -254,6 +276,8 @@ describe("direct reviews", () => {
     expect(result.code, result.err).toBe(EXIT_OK);
     expect(line(result)).toMatchObject({ appId: id, slot: nextSlot, status: "delivered" });
     expect(await run(root, nextArgs)).toEqual(result);
+    expect(await run(root, ["review", "deliver", "--slot", nextSlot])).toEqual(result);
+    expect((await run(root, ["events", "ingest"])).code).toBe(EXIT_USAGE);
     const show = await run(root, ["review", "show", "--app", id, "--slot", nextSlot]);
     expect(show.code, show.err).toBe(EXIT_OK);
     expect(line(show)).toMatchObject({ appId: id, recipient: "maintainer", slot: nextSlot });
