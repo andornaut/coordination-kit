@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "./cli.ts";
+import { SPECS } from "./commands/spec.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
@@ -36,20 +37,17 @@ describe("dispatcher", () => {
     const { root } = makeFixture();
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("store retire [--dry-run]");
-    expect(help.out).toContain("request close --id SAFE_ID --reason TEXT [--work WORK_ID]");
-    expect(help.out).not.toContain("reminder");
-    expect(help.out).not.toContain("decision marker");
-    expect(help.out).not.toContain("decision resolve");
-    expect(help.out).not.toContain("--game");
-    expect(help.out).toContain("harness doctor --role ROLE ...");
-    expect(help.out).not.toContain("harness doctor [");
-    expect(help.out).toContain(
-      "question open --title TEXT [--id SAFE_ID] [--work WORK_ID] [--option LABEL ...]",
-    );
-    expect(help.out).not.toContain("--options-file");
-    expect(help.out).toContain("work check [--decisions]\n");
+    expect(help.out).toContain("coordination-kit msg inbox --peek");
+    expect(help.out).toContain("coordination-kit help work find");
+    expect(help.out).not.toContain("store retire");
+    expect(help.out).not.toContain("--id");
     expect(help.out).not.toContain("check-config");
+    const topics = help.out.split("Topics:\n")[1]!.split("\n\n")[0]!;
+    const listed = topics.split("\n").flatMap((line) => line.trim().split(/ {2,}/)[1]!.split(", "));
+    const expected = Object.keys(SPECS)
+      .filter((name) => name !== "inbox")
+      .map((name) => name.split(" ")[0]);
+    expect(listed.sort()).toEqual([...new Set(expected)].sort());
     expect(await run(root, "scheduled-once")).toMatchObject({ code: EXIT_USAGE });
     expect(await run(root, "run", "--game", "archies-dog-walks")).toMatchObject({
       code: EXIT_USAGE,
@@ -106,11 +104,30 @@ describe("dispatcher", () => {
     },
   );
 
-  it("lists nested maintenance paths and compatible spellings", async () => {
+  it("keeps ID options in exact help and positional IDs in topics", async () => {
+    const topic = await dispatch("help", "question");
+    expect(topic.out).toContain("question open [SAFE_ID] --title TEXT");
+    expect(topic.out).not.toContain("--id");
+    const exact = await dispatch("question", "open", "--help");
+    expect(exact.out).toContain(
+      "question open --title TEXT [--id SAFE_ID] [--work WORK_ID] [--option LABEL ...]",
+    );
+    expect(exact.out).not.toContain("--options-file");
+    expect((await dispatch("help", "request", "close")).out).toContain(
+      "request close --id SAFE_ID --reason TEXT [--work WORK_ID]",
+    );
+    expect((await dispatch("help", "harness")).out).toContain("harness doctor --role ROLE ...");
+    expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
+  });
+
+  it("lists nested maintenance paths and reserves compatible spellings for exact help", async () => {
     const policy = await dispatch("help", "store", "compaction", "policy");
     expect(policy.code).toBe(EXIT_OK);
     expect(policy.out).toContain("store compaction policy set POLICY_ID --scope");
-    expect(policy.out).toContain("store compaction-policy-set --id POLICY_ID");
+    expect(policy.out).not.toContain("compaction-policy-set");
+    expect(policy.out).not.toContain("--id");
+    const exact = await dispatch("help", "store", "compaction", "policy", "set");
+    expect(exact.out).toContain("store compaction-policy-set --id POLICY_ID");
     expect(policy.out).not.toContain("store compaction reserve");
     expect(await dispatch("store", "compaction", "policy", "-h")).toEqual(policy);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);

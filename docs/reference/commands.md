@@ -1,8 +1,10 @@
 # Commands
 
-`coordination-kit --help` lists every form and flag.
-Use `coordination-kit help work` to list verbs and `coordination-kit help work find` to see
-one command's syntax and root defaults. The suffixes `-h` and `--help` work at both levels.
+`coordination-kit --help` shows examples and a topic index. Use `coordination-kit help work`
+to see preferred forms and `coordination-kit help work find` for exact syntax and root defaults.
+Exact help includes compatibility forms where available. For example, `help store compaction`
+shows nested paths and `help store compaction policy set` also shows the older spelling.
+The suffixes `-h` and `--help` work at both levels.
 A bare noun that requires a verb prints its verbs to stderr and exits 2.
 
 Use `msg inbox` or `inbox` to collect messages. Both record delivery by default.

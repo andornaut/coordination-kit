@@ -1,5 +1,5 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
-// command accepts always appears in `coordination-kit --help`.
+// command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { CALLER } from "./args.ts";
 import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
@@ -132,25 +132,20 @@ const VALUES: Readonly<Record<string, string>> = {
   work: "WORK_ID",
   worker: "NAME",
 };
-/** Help groups, in help order. */
-/* eslint-disable sort-keys -- Group order is the public help order. */
-export const GROUPS = {
-  msg: "store messages (caller identified by the registry fence)",
-  store: "coordination store maintenance",
-  decisions: "questions, holds and decisions (owner writes fenced by the registry)",
-  session: "sessions and harness handoffs (writes fenced by the registry)",
-  request: "imported requests (owner closes, fenced by the registry)",
-  harness: "harness (claude, codex)",
-  project: "standalone project setup and task workflow",
-  review: "runner seam (delivery-kit)",
-  status: "cross-repository status",
-  work: "repository work files",
-  docs: "documentation audit and compaction planning",
-  graph: "decision graph",
-} as const;
-/* eslint-enable sort-keys */
 interface GroupedSpec extends CommandSpec {
-  readonly group: keyof typeof GROUPS;
+  readonly group:
+    | "msg"
+    | "store"
+    | "decisions"
+    | "session"
+    | "request"
+    | "harness"
+    | "project"
+    | "review"
+    | "status"
+    | "work"
+    | "docs"
+    | "graph";
 }
 const SCOPE = {
   app: { multiple: true, type: "string" },
@@ -976,21 +971,28 @@ export function preferredPath(command: Command): string {
   return command.startsWith("store ") ? command.replaceAll("-", " ") : command;
 }
 
-/** Show positional IDs first, retaining the original synopsis for existing scripts. */
-export function synopsis(command: Command): string[] {
+/** Topic help uses nested paths and positional IDs. */
+export function preferredSynopsis(command: Command): string[] {
   const spec: CommandSpec = SPECS[command];
   const path = preferredPath(command);
-  const legacy = formSynopsis(VALUES, command, spec);
   if (spec.options.id === undefined) {
-    return path === command ? legacy : [...formSynopsis(VALUES, path, spec), ...legacy];
+    return formSynopsis(VALUES, path, spec);
   }
   const id = spec.values?.id ?? VALUES.id!;
-  const preferred = spec.forms.map((form) => {
+  return spec.forms.map((form) => {
     const subject = form.includes("id?") ? `[${id}]` : id;
     const rest = form.filter((token) => token !== "id" && token !== "id?");
     return formSynopsis(VALUES, `${path} ${subject}`, { ...spec, forms: [rest] })[0]!;
   });
-  return [...preferred, ...legacy];
+}
+
+/** Exact help and usage errors retain compatibility forms. */
+export function synopsis(command: Command): string[] {
+  const spec: CommandSpec = SPECS[command];
+  const preferred = preferredSynopsis(command);
+  return preferredPath(command) === command && spec.options.id === undefined
+    ? preferred
+    : [...preferred, ...formSynopsis(VALUES, command, spec)];
 }
 /** The usage line a command prints with a usage error. */
 export function commandUsage(command: Command): string {

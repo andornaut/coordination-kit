@@ -654,7 +654,8 @@ describe("store message commands", () => {
 
   it("lists the store verbs in help with their positional IDs", async () => {
     const { base, root } = storeFixture();
-    const help = await cli(root, base, {})("--help");
+    const command = cli(root, base, {});
+    const help = await command("msg", "--help");
     expect(help.out).toContain(
       "msg done ID [--work WORK_ID] [--superseded-by ID] [--evidence REF ...]",
     );
@@ -668,12 +669,13 @@ describe("store message commands", () => {
       "msg retain ID --reason TEXT [--next-review] [--owner ROLE] [--evidence REF ...]",
     );
     expect(help.out).toContain("msg status ID --include-body");
-    expect(help.out).toContain(
+    expect((await command("msg", "send", "--help")).out).toContain(
       "msg send --to ROLE --body-file FILE [--intent queue|unblock] [--id UUID] [--link KIND=REF ...]",
     );
     expect(help.out).toContain("inbox [--include-body] [--all]");
     expect(help.out).toContain("inbox --peek");
-    expect(help.out).toContain("store import --approval-ledger FILE [--dry-run]");
-    expect(help.out).toContain("store retire [--dry-run]");
+    const store = await command("store", "--help");
+    expect(store.out).toContain("store import --approval-ledger FILE [--dry-run]");
+    expect(store.out).toContain("store retire [--dry-run]");
   });
 });

@@ -52,3 +52,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0152 | Stage the move of full delivery configuration validation         | [ck-0152.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0152.md) |
 | ck-0156 | Make CLI command forms consistent                                | [ck-0156.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0156.md) |
 | ck-0157 | Prepare and verify a stable coordinator role identity            | [ck-0157.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0157.md) |
+| ck-0158 | Simplify CLI help and stage command consolidation                | [ck-0158.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0158.md) |

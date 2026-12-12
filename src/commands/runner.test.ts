@@ -64,10 +64,14 @@ function deliver(fixture: ClaudeFixture, slot = ISO, ...extra: string[]): Promis
 
 describe("help", () => {
   it("lists the seam commands and no retired command", async () => {
-    const help = await run(claudeFixture().layout.root, ["--help"]);
-    expect(help.out).toContain("review deliver [--app ID] --slot ISO_TIMESTAMP\n");
-    expect(help.out).toContain("events ingest [--app ID]\n");
-    expect(help.out).toContain("store retire [--dry-run]");
+    const root = claudeFixture().layout.root;
+    const results = await Promise.all(
+      [[], ["review"], ["events"], ["store"]].map((topic) => run(root, [...topic, "--help"])),
+    );
+    const help = results.map(({ out }) => out).join("\n");
+    expect(help).toContain("review deliver [--app ID] --slot ISO_TIMESTAMP\n");
+    expect(help).toContain("events ingest [--app ID]\n");
+    expect(help).toContain("store retire [--dry-run]");
     for (const retired of [
       "events flush",
       "message send",
@@ -78,9 +82,9 @@ describe("help", () => {
       "--capture",
       "--game",
     ]) {
-      expect(help.out).not.toContain(retired);
+      expect(help).not.toContain(retired);
     }
-    expect(help.out).toContain("--version --json");
+    expect(help).toContain("--version --json");
   });
 });
 

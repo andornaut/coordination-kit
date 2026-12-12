@@ -30,10 +30,9 @@ import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import {
   type Command,
   commandUsage,
-  GROUPS,
   preferredPath,
+  preferredSynopsis,
   SPECS,
-  synopsis,
 } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { artifactClose, artifactList, artifactTrack } from "./commands/store/artifacts.ts";
@@ -130,7 +129,10 @@ const GLOBAL_OPTIONS = {
   help: {},
 } as const;
 function describeCommand(command: Command): string[] {
-  return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
+  return [
+    ...preferredSynopsis(command).map((line) => `  ${line}`),
+    `      ${SPECS[command].summary}`,
+  ];
 }
 
 function rootKind(command: Command) {
@@ -184,27 +186,27 @@ function topicHelp(words: readonly string[]): string | undefined {
   ].join("\n");
 }
 
-/** Help text, generated from each command's parser options and grouped by audience. */
 const USAGE = [
   "usage: coordination-kit COMMAND [options] [--root DIR]",
-  ...Object.entries(GROUPS).flatMap(([group, heading]) => [
-    "",
-    `${heading[0]?.toUpperCase() ?? ""}${heading.slice(1)}:`,
-    ...COMMANDS.filter((command) => SPECS[command].group === group).flatMap(describeCommand),
-  ]),
   "",
-  "  help, -h, --help  print this text",
-  "  help TOPIC        list verbs or show one command, e.g. help work or help work find",
-  "  COMMAND -h        same as COMMAND --help or help COMMAND",
-  "  --version         print the version",
-  "  --version --json  print {schema, version, distSha256} as one JSON line",
+  "Examples:",
+  "  coordination-kit init --preview     Preview standalone setup",
+  "  coordination-kit task list          List standalone tasks",
+  "  coordination-kit work check         Validate repository work files",
+  "  coordination-kit msg inbox --peek   Check unread messages without recording delivery",
+  "  coordination-kit status             Show workspace progress",
   "",
-  "Use --repository-root DIR for init, project, skills, task, docs and repository work.",
-  "Repository roots default to the working directory. work find uses only the coordinator.",
-  "Use --coordinator-root DIR for coordinator commands and live data in repository work.",
-  "It defaults to COORDINATION_KIT_ROOT then DELIVERY_KIT_ROOT. Coordinator commands",
-  "also fall back to the working directory.",
-  "--root selects the primary root as before. Supply each root once before -- as --flag DIR or --flag=DIR.",
+  "Topics:",
+  "  Project setup       init, project, skills",
+  "  Tasks and work      task, work, docs, status, graph",
+  "  Coordination        msg, question, hold, decision, request",
+  "  Sessions            session, handoff, role, harness, claude, codex",
+  "  Maintenance         store, artifact",
+  "  Delivery Kit        review, events",
+  "",
+  "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
+  "Try coordination-kit help work or coordination-kit help work find.",
+  "Use -h or --help after any command. Use --version or --version --json for version details.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
