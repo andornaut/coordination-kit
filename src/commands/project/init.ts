@@ -1,15 +1,12 @@
 import {
   appendFileSync,
   existsSync,
-  linkSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   realpathSync,
-  rmSync,
 } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import {
@@ -24,9 +21,9 @@ import {
   validateStandaloneConfig,
 } from "../../core/configuration/standalone.ts";
 import {
-  fsyncDirectory,
   JsonFileError,
   readJson,
+  writeDurable,
   writeJsonDurable,
 } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
@@ -46,6 +43,7 @@ import {
 import { syncProjectSkills } from "../managedSkills.ts";
 
 export const INIT_OPTIONS = {
+  preview: { type: "boolean" },
   project: { type: "string" },
   provider: { type: "string" },
   repository: { type: "string" },
@@ -110,8 +108,7 @@ function regularFile(path: string): boolean {
   }
 }
 
-function stateDirectory(root: string): string {
-  const path = join(root, STANDALONE_STATE_DIR);
+export function ensureProjectDirectory(path: string): void {
   try {
     mkdirSync(path, { mode: 0o700 });
   } catch (error) {
@@ -122,7 +119,6 @@ function stateDirectory(root: string): string {
   if (!lstatSync(path).isDirectory()) {
     throw new Error(`${path}: expected a directory`);
   }
-  return path;
 }
 
 function isIgnored(git: GitRunner, root: string, path: string): boolean {
@@ -148,19 +144,6 @@ function ignoreRuntime(git: GitRunner, root: string): void {
     const line = previous.includes("\r\n") ? "\r\n" : "\n";
     const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
     appendFileSync(path, `${prefix}${rules.join(line)}${line}`, { mode: 0o644 });
-  }
-}
-
-/** Publish a synced file exclusively. A conflicting entry is left untouched. */
-function createConfig(path: string, root: string, varDir: string, value: StandaloneConfig): void {
-  const temp = mkdtempSync(join(varDir, "init-"));
-  try {
-    const candidate = join(temp, STANDALONE_CONFIG_FILE);
-    writeJsonDurable(candidate, value, { mode: 0o644 });
-    linkSync(candidate, path);
-    fsyncDirectory(root);
-  } finally {
-    rmSync(temp, { force: true, recursive: true });
   }
 }
 
@@ -252,6 +235,151 @@ function matchesWorkspaceConfig(path: string): boolean {
   }
 }
 
+const INSTRUCTIONS = "AGENTS.md";
+const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
+const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
+
+function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
+  const path = join(repo, INSTRUCTIONS);
+  const tracked = git(repo, ["ls-files", "--", INSTRUCTIONS]) !== "";
+  const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
+  const newline = existing?.includes("\r\n") ? "\r\n" : "\n";
+  const content = [
+    INSTRUCTIONS_BEGIN,
+    projectInstructions(config).trimEnd().replaceAll("\n", newline),
+    INSTRUCTIONS_END,
+  ].join(newline);
+  const lines = existing?.split(/(?<=\n)/) ?? [];
+  const starts = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_BEGIN ? [i] : []));
+  const ends = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_END ? [i] : []));
+  const workDirectory = join(repo, "docs", "work");
+  const start = starts[0];
+  const end = ends[0];
+  let updated: string;
+  if (starts.length === 0 && ends.length === 0) {
+    const prefix = existing
+      ? existing + (existing.endsWith("\n") ? newline : newline + newline)
+      : "";
+    updated = prefix + content + newline;
+  } else {
+    if (
+      starts.length !== 1 ||
+      ends.length !== 1 ||
+      start === undefined ||
+      end === undefined ||
+      start >= end
+    ) {
+      throw new Error(`${INSTRUCTIONS} has invalid Coordination Kit section markers`);
+    }
+    const prefixMarkers = lines
+      .slice(0, start)
+      .filter((line) => /^<!-- (?:BEGIN|END) faramir:/.test(line));
+    if (
+      prefixMarkers.at(-1)?.startsWith("<!-- BEGIN") === true ||
+      lines.slice(start + 1, end).some((line) => /^<!-- (?:BEGIN|END) faramir:/.test(line))
+    ) {
+      throw new Error(`${INSTRUCTIONS} has overlapping managed instruction sections`);
+    }
+    const endLine = lines[end]!.endsWith("\n") ? newline : "";
+    updated = lines.slice(0, start).join("") + content + endLine + lines.slice(end + 1).join("");
+  }
+  const localExclude =
+    tracked || isIgnored(git, repo, INSTRUCTIONS)
+      ? null
+      : git(repo, ["rev-parse", "--path-format=absolute", "--git-path", "info/exclude"]).trimEnd();
+  return {
+    existing,
+    report: {
+      createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
+      instructions: {
+        action: tracked
+          ? "preserve-tracked"
+          : existing === undefined
+            ? "create"
+            : existing === updated
+              ? "preserve"
+              : "update",
+        content,
+        path,
+      },
+      localExclude,
+      next: [
+        ...config.project.roles.map(
+          (role) =>
+            `coordination-kit --root "$primary" project register --role ${role}` +
+            ' --harness "$harness" --native-id "$native_id"',
+        ),
+        'coordination-kit --root "$primary" session start',
+      ],
+      workDirectory,
+    },
+    tracked,
+    updated,
+  };
+}
+
+function projectInstructions(config: StandaloneConfig): string {
+  return [
+    `## Coordination Kit for ${config.project.id}`,
+    "",
+    `Coordination Kit roles: ${config.project.roles.join(", ")}. Review policy: ${config.review}.`,
+    "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
+    "including from linked worktrees. Run `session start` in the registered conversation.",
+    "",
+    "Use `task find` and `task show` to locate an existing item. Record explicit user approval",
+    "before `task start`. In the task worktree, run `task work-file ID --write`.",
+    "Preserve the approved scope, fill in Verification before running checks, and commit",
+    "the work file with the implementation.",
+    "",
+    "Run the project's documented checks and record exact candidate evidence with `task ready`.",
+    "Follow the configured review policy, then verify the integrated revision with `task verify`.",
+    "Record separately authorised deployment and live checks against the deployed revision.",
+    "",
+  ].join("\n");
+}
+
+function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
+  const { existing, report, tracked, updated } = scaffoldPlan(git, repo, config);
+  ensureProjectDirectory(dirname(report.workDirectory));
+  ensureProjectDirectory(report.workDirectory);
+  if (tracked) {
+    return report;
+  }
+  if (report.localExclude !== null) {
+    ensureProjectDirectory(dirname(report.localExclude));
+    const previous = regularFile(report.localExclude)
+      ? readFileSync(report.localExclude, "utf8")
+      : "";
+    const line = previous.includes("\r\n") ? "\r\n" : "\n";
+    const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
+    appendFileSync(report.localExclude, `${prefix}/${INSTRUCTIONS}${line}`, { mode: 0o644 });
+  }
+  if (!isIgnored(git, repo, INSTRUCTIONS)) {
+    throw new Error(`${INSTRUCTIONS} must be ignored before scaffolding`);
+  }
+  const { path } = report.instructions;
+  if (updated !== existing) {
+    writeDurable(
+      path,
+      updated,
+      existing === undefined
+        ? { exclusive: true, mode: 0o644 }
+        : {
+            mode: lstatSync(path).mode & 0o777,
+            onStage(stage) {
+              if (
+                stage === "synced" &&
+                (!regularFile(path) || readFileSync(path, "utf8") !== existing)
+              ) {
+                throw new Error(`${INSTRUCTIONS} changed during setup`);
+              }
+            },
+          },
+    );
+  }
+  return report;
+}
+
 export const init: Handler = (io, root, args) => {
   try {
     const requested = proposedConfig(args);
@@ -269,7 +397,24 @@ export const init: Handler = (io, root, args) => {
     if (git(repo, ["ls-files", "--", STANDALONE_STATE_DIR]) !== "") {
       throw new Error(`${STANDALONE_STATE_DIR}/ already contains tracked files`);
     }
-    const varDir = stateDirectory(repo);
+    const varDir = join(repo, STANDALONE_STATE_DIR);
+    const configured = existingConfig(configFile, requested);
+    const planned = scaffoldPlan(git, repo, configured ?? requested.config);
+    if (requested.values.preview === true) {
+      io.out(
+        `${JSON.stringify({
+          configFile,
+          createConfig: configured === undefined,
+          createRegistry: !regularFile(join(varDir, "registry.json")),
+          preview: true,
+          registryFile: join(varDir, "registry.json"),
+          scaffold: planned.report,
+          schema: 1,
+        })}\n`,
+      );
+      return EXIT_OK;
+    }
+    ensureProjectDirectory(varDir);
     const lock = join(varDir, "init.lock");
     regularFile(lock);
     return withLock(
@@ -287,10 +432,11 @@ export const init: Handler = (io, root, args) => {
         ignoreRuntime(git, repo);
         const project = existing ?? requested.config;
         if (existing === undefined) {
-          createConfig(configFile, repo, varDir, project);
+          writeJsonDurable(configFile, project, { exclusive: true, mode: 0o644 });
         }
         const layout = loadLayout(repo);
         const registry = current ?? createRegistry(systemClock, layout, seed(project));
+        const scaffold = applyScaffold(git, repo, project);
         io.out(
           `${JSON.stringify({
             configFile,
@@ -299,6 +445,7 @@ export const init: Handler = (io, root, args) => {
             registryFile: layout.registryFile,
             revision: registry.revision,
             roles: project.project.roles,
+            scaffold,
             schema: 1,
           })}\n`,
         );
@@ -311,7 +458,7 @@ export const init: Handler = (io, root, args) => {
   }
 };
 
-function qualifyWorktree(git: GitRunner, root: string, worktree: string): string {
+export function qualifyWorktree(git: GitRunner, root: string, worktree: string): string {
   if (isAbsolute(worktree) || worktree.startsWith("~") || /[\0\r\n]/.test(worktree)) {
     throw new Usage("--worktree must be a Git worktree path relative to the project root");
   }

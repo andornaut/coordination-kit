@@ -139,3 +139,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0141 | Clarify role transitions in the standalone walkthrough         | [ck-0141.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0141.md) |
 | ck-0142 | Add a participant entry point and guide to coordination state  | [ck-0142.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0142.md) |
 | ck-0143 | Demonstrate shared workspace setup and collaboration           | [ck-0143.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0143.md) |
+| ck-0144 | Scaffold standalone setup and write task files                 | [ck-0144.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0144.md) |

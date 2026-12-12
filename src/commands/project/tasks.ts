@@ -1,7 +1,7 @@
 // The standalone lifecycle. The project owner performs external actions explicitly, using
 // the task's recorded candidate and review policy as the merge fence.
 import { createHash } from "node:crypto";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { createForge, ForgeError } from "../../adapters/forge/index.ts";
 import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
@@ -12,6 +12,7 @@ import {
   validateStandaloneConfig,
 } from "../../core/configuration/standalone.ts";
 import { findNamedWork } from "../../core/discovery.ts";
+import { writeDurable } from "../../core/files/durable.ts";
 import { LockBusy, withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
@@ -47,9 +48,13 @@ import {
   verbFamily,
 } from "../args.ts";
 import { checkedTaskBackend, type IssueLink, projectTaskBackend } from "./githubTasks.ts";
-import { projectRole, projectRoot } from "./init.ts";
+import { ensureProjectDirectory, projectRole, projectRoot, qualifyWorktree } from "./init.ts";
 
 export const TASK_READ_OPTIONS = {} as const;
+export const TASK_WORK_FILE_OPTIONS = {
+  worktree: { type: "string" },
+  write: { type: "boolean" },
+} as const;
 export const TASK_FIND_OPTIONS = { owner: { type: "string" } } as const;
 export const TASK_WRITE_OPTIONS = CALLER;
 export const TASK_PROPOSE_OPTIONS = {
@@ -106,6 +111,7 @@ const task = verbFamily("task", (io, root) => {
   return {
     branch,
     clock: systemClock,
+    cwd: io.cwd,
     env: io.env,
     git,
     github,
@@ -452,12 +458,33 @@ export const taskShow = task(
 
 export const taskWorkFile = task(
   "task work-file",
-  TASK_READ_OPTIONS,
-  (context, _values, [id]) =>
-    withTasks(
-      context,
-      (store) => `${approvedTaskFile(exactTask(store, id!), false)}${VERIFICATION_STUB}`,
-    ),
+  TASK_WORK_FILE_OPTIONS,
+  (context, values, [id]) => {
+    const worktree = text(values, "worktree");
+    if (values.write !== true && worktree !== undefined) {
+      throw new Usage("--worktree requires --write");
+    }
+    return withTasks(context, (store) => {
+      const record = exactTask(store, id!);
+      const content = `${approvedTaskFile(record, false)}${VERIFICATION_STUB}`;
+      if (values.write !== true) {
+        return content;
+      }
+      const root = context.layout.root;
+      const selected =
+        worktree ??
+        relative(root, context.git(context.cwd, ["rev-parse", "--show-toplevel"]).trimEnd());
+      const checkout = join(root, qualifyWorktree(context.git, root, selected || "."));
+      const docs = join(checkout, "docs");
+      const directory = join(docs, "work");
+      for (const path of [docs, directory]) {
+        ensureProjectDirectory(path);
+      }
+      const path = join(directory, `${record.id}.md`);
+      writeDurable(path, content, { exclusive: true, mode: 0o644 });
+      return { id: record.id, path, schema: 1 };
+    });
+  },
   1,
 );
 

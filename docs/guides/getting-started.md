@@ -34,7 +34,7 @@ You need Node 24.21.0 or later, Git and `flock`. Set the release variables below
 setup. Download the archive and verification files from the same [public release][release].
 
 ```sh
-kit_version=11.1.0
+kit_version=11.2.0
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 ```
@@ -79,6 +79,14 @@ ck --root "$primary" project register --role maintainer --harness codex \
   --native-id "${conversation_id:?}"
 ck --root "$primary" session start
 ```
+
+Run the same `init` command with `--preview` first to inspect the planned files and
+instruction section. Applying `init` creates the local state and `docs/work/`, writes or refreshes
+the Coordination Kit section in the local `AGENTS.md`, and prints the separate registration and
+startup commands. In those commands, set `primary` to the primary checkout, `harness` to the
+selected harness, and `native_id` to the verified conversation for the role. Setup preserves
+surrounding instructions and reports a tracked file without editing it. Git's local exclude file
+keeps the generated instructions out of commits.
 
 The start result names the `maintainer` role. Registration syncs the managed skills for the
 chosen harness. Commit the generated `coordination-kit.json`, the `.gitignore` change, and

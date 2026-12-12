@@ -1,5 +1,14 @@
 # Upgrading
 
+## Coordination Kit 11.2
+
+Standalone `init` now writes or refreshes the managed portion of the local
+instructions and creates `docs/work/`. Use `init --preview` with your project
+options to inspect the plan. Registration still uses `project register`.
+Use `task work-file ID --write` to create a new approved work file in the chosen
+checkout. The command continues to print the snapshot when called without
+`--write`. See [standalone setup](getting-started.md#set-up-a-standalone-project).
+
 ## Coordination Kit 11.0
 
 `loadProjectConfig` and `validateProjectConfig` accept `deploy.mode` `cloudflare` or `none`

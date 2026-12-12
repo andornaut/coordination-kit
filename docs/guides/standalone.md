@@ -122,8 +122,7 @@ ck task replace-dependency task-0003 --dependency task-0002 --replacement task-0
 ```
 
 ```sh
-mkdir -p docs/work
-ck --root "$primary" task work-file task-0001 > docs/work/task-0001.md
+ck --root "$primary" task work-file task-0001 --write
 # Fill in Verification before implementing and running the checks.
 git add docs/work/task-0001.md
 # Stage the implementation and commit it with the work file.
@@ -131,6 +130,11 @@ git fetch origin
 ck --root "$primary" task ready task-0001 --branch task/validate-input \
   --head "$(git rev-parse HEAD)" --summary "Rejects blank names." --evidence checks:focused
 ```
+
+With `--write`, the command creates `docs/work/` in the current worktree and returns
+the path to the new file. Use `--worktree PATH` to select another linked checkout by a path
+relative to the primary checkout. Existing files stay in place. Omit `--write` to print the
+approved snapshot to stdout.
 
 `task ready` records the exact head, approved base, review policy, summary, check evidence
 and changed paths. Pass `--base SHA` when the approved base differs from the current

@@ -69,6 +69,17 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `graph [--work [REPOSITORY:]ID] [--depth N] [--format json\|dot]`, `graph why --decision ID`                                                                                                                                                                                             | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
 | `help`, `--help`, `--version`, `--version --json`                                                                                                                                                                                                                                        | Usage, the version, and the version with the `dist/cli.js` sha256 as one JSON line.                                                |
 
+## Standalone setup and work files
+
+- `init --project ID [--role ROLE] [--review off|chat|pr] [--preview]` sets up a primary
+  standalone checkout. It establishes the project config, local registry, `docs/work/`,
+  and the managed section in local project instructions. It reports the separate
+  registration and startup commands. Preview reports the plan without creating files.
+- `task work-file ID [--write [--worktree PATH]]` prints the approved snapshot by
+  default. Write mode creates a new file in the current checkout or explicitly selected
+  worktree, refuses an existing destination and returns its path as JSON.
+  The selected worktree must belong to the primary repository.
+
 ## Task and work discovery
 
 Quote the description so it is one argument. Use a standalone primary checkout as the root

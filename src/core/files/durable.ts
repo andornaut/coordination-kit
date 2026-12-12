@@ -6,6 +6,7 @@ import {
   constants,
   fchmodSync,
   fsyncSync,
+  linkSync,
   openSync,
   readFileSync,
   renameSync,
@@ -19,6 +20,8 @@ export type DurableStage = "synced" | "renamed";
 export interface DurableOptions {
   /** File mode of the result, applied with fchmod so the umask does not narrow it. */
   readonly mode?: number;
+  /** Publish only if the destination does not already exist. */
+  readonly exclusive?: boolean;
   /** Test hook: called after the temp file is synced and after the rename. */
   readonly onStage?: (stage: DurableStage, tempPath: string) => void;
 }
@@ -44,7 +47,7 @@ export function writeDurable(
   data: string | Uint8Array,
   options: DurableOptions = {},
 ): void {
-  const { mode = DEFAULT_MODE, onStage } = options;
+  const { exclusive = false, mode = DEFAULT_MODE, onStage } = options;
   const directory = dirname(path);
   const temp = join(
     directory,
@@ -65,7 +68,12 @@ export function writeDurable(
       closeSync(fd);
     }
     onStage?.("synced", temp);
-    renameSync(temp, path);
+    if (exclusive) {
+      linkSync(temp, path);
+      unlinkSync(temp);
+    } else {
+      renameSync(temp, path);
+    }
     renamed = true;
     fsyncDirectory(directory);
     onStage?.("renamed", temp);

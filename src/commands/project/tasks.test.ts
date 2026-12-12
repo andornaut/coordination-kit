@@ -137,6 +137,27 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
     const workFile = join(repo, "docs", "work", `${TASK}.md`);
     const rendered = await setup("task", "work-file", TASK);
+    if (mode === "chat") {
+      const linked = join(scratch, "linked");
+      git("worktree", "add", "--detach", linked);
+      const result = await ok(
+        OWNER,
+        "task",
+        "work-file",
+        TASK,
+        "--write",
+        "--worktree",
+        "../linked",
+      );
+      const written = join(linked, "docs", "work", `${TASK}.md`);
+      expect(JSON.parse(result)).toMatchObject({ id: TASK, path: written });
+      expect(readFileSync(written, "utf8")).toBe(rendered);
+      writeFileSync(written, `${rendered}Keep this note.\n`);
+      expect(
+        await invoke(OWNER, "task", "work-file", TASK, "--write", "--worktree", "../linked"),
+      ).toMatchObject({ code: 1 });
+      expect(readFileSync(written, "utf8")).toBe(`${rendered}Keep this note.\n`);
+    }
     const verification = "\n\n## Verification\n\n";
     expect(rendered).toContain(verification);
     expect(rendered.indexOf("## Outcome")).toBeGreaterThan(rendered.indexOf("## Verification"));

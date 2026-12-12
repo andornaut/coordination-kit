@@ -17,6 +17,7 @@ import {
   TASK_REPLACE_OPTIONS,
   TASK_REVIEW_APPROVE_OPTIONS,
   TASK_VERIFY_OPTIONS,
+  TASK_WORK_FILE_OPTIONS,
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
 import { EVENTS_INGEST_OPTIONS, REVIEW_DELIVER_OPTIONS, REVIEW_SHOW_OPTIONS } from "./runner.ts";
@@ -211,8 +212,8 @@ export const SPECS = {
   },
   init: {
     forms: [
-      ["project", "role?", "review?"],
-      ["project", "role?", "review?", "provider", "repository"],
+      ["project", "role?", "review?", "preview?"],
+      ["project", "role?", "review?", "provider", "repository", "preview?"],
     ],
     group: "project",
     options: INIT_OPTIONS,
@@ -280,10 +281,11 @@ export const SPECS = {
     values: { dependency: "TASK_ID", replacement: "TASK_ID" },
   },
   "task work-file": {
-    forms: [["ID"]],
+    forms: [["ID"], ["ID", "write", "worktree?"]],
     group: "project",
-    options: TASK_READ_OPTIONS,
-    summary: "render the approved work file for the task branch",
+    options: TASK_WORK_FILE_OPTIONS,
+    summary: "print the approved work file or create it in a task worktree",
+    values: { worktree: "PATH" },
   },
   "task ready": {
     forms: [

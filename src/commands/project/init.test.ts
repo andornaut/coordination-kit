@@ -46,6 +46,69 @@ async function run(handler: Handler, root: string, ...args: string[]) {
 }
 
 describe("standalone init", () => {
+  it("previews without writes, then updates only its local managed section", async () => {
+    const root = fixture();
+    const path = join(root, "AGENTS.md");
+    const custom = [
+      "# Local instructions",
+      "<!-- BEGIN faramir: credentials -->",
+      "Use configured credential references.",
+      "<!-- END faramir: credentials -->",
+      "",
+    ].join("\r\n");
+    writeFileSync(path, custom);
+    expect(await run(init, root, "--project", "sample", "--preview")).toMatchObject({
+      code: EXIT_OK,
+      json: { preview: true, scaffold: { instructions: { action: "update", path } } },
+    });
+    expect(readFileSync(path, "utf8")).toBe(custom);
+    for (const name of ["docs", "coordination-kit.json", ".coordination-kit", ".gitignore"]) {
+      expect(existsSync(join(root, name))).toBe(false);
+    }
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    const first = readFileSync(path, "utf8");
+    expect(first.startsWith(custom)).toBe(true);
+    expect(first).toContain("Review policy: off.");
+    expect(existsSync(join(root, "docs", "work"))).toBe(true);
+    expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
+    expect(await run(init, root, "--project", "sample")).toMatchObject({
+      code: EXIT_OK,
+      json: { scaffold: { instructions: { action: "preserve" } } },
+    });
+    expect(readFileSync(path, "utf8")).toBe(first);
+    writeFileSync(
+      path,
+      `${first.replace("Review policy: off.", "Stale managed instructions.")}After.\r\n`,
+    );
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
+    const brokerEnd = "<!-- END faramir: credentials -->\r\n";
+    const overlap = `${first.replace(brokerEnd, "")}${brokerEnd}`;
+    writeFileSync(path, overlap);
+    expect(await run(init, root, "--project", "sample")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("overlapping managed instruction sections"),
+    });
+    expect(readFileSync(path, "utf8")).toBe(overlap);
+  });
+
+  it("creates local instructions and preserves an independently tracked file", async () => {
+    const root = fixture();
+    expect(await run(init, root, "--project", "sample")).toMatchObject({
+      code: EXIT_OK,
+      json: { scaffold: { instructions: { action: "create" } } },
+    });
+    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("task work-file ID --write");
+    const other = fixture();
+    writeFileSync(join(other, "AGENTS.md"), "# Tracked instructions\n");
+    git(other, ["add", "AGENTS.md"]);
+    expect(await run(init, other, "--project", "sample")).toMatchObject({
+      code: EXIT_OK,
+      json: { scaffold: { instructions: { action: "preserve-tracked" } } },
+    });
+    expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
+  });
+
   it.each([
     ["codex", ".agents", ".claude"],
     ["claude", ".claude", ".agents"],
