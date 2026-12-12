@@ -69,6 +69,8 @@ describe("standalone init", () => {
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
     expect(first).toContain("Review policy: off.");
+    expect(first).toContain("skip routine lifecycle skill announcements.");
+    expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
     expect(git(root, ["check-ignore", "--", "AGENTS.md"])).toContain("AGENTS.md");
     expect(await run(init, root, "--project", "sample")).toMatchObject({

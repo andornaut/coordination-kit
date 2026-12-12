@@ -1008,13 +1008,14 @@ binding once.
 The scheduled review is the rearm backstop. After storing its brief, it can rearm the wake of
 each recipient with actionable unread originals and send one wake through its adapter.
 Generic inbox copies of earlier scheduled briefs remain readable and are passive.
-A pending question withholds send-time wakes only: the review's wake pass skips the question check
-and keeps the hold and policy hold checks, so a pending question delays a wake by at most one
-review slot and cannot silence its role. The guard applies to `--intent unblock` messages too. A
-wake never answers or clears a prompt or hold. When the owner answers or cancels its question or
-releases its hold, that command attempts one guarded wake for it, which goes out only if no other
-guard remains. An answer without a work ID closes the question too, so it clears this guard. A
-refused `question answer` leaves the question pending: its refusal adds a `Hint:` line naming the
+Pending questions withhold send-time wakes and the review's wakes to peer roles, including
+`--intent unblock` messages. The scheduled brief recipient retains its review backstop.
+Role holds, policy holds and native input guards still apply. A wake never answers or clears
+a prompt or hold. When the owner answers or cancels its question or releases its hold, the
+command attempts one guarded wake. If that wake is deferred and originals are still unread,
+the result reports their count under `wake.inboxPending` and names the inbox command to run
+at a safe boundary. The hint leaves the messages unread. An answer without a work ID closes
+the question too. A refused `question answer` leaves the question pending and adds a `Hint:` line naming the
 question and the role whose send-time wakes it still withholds. The scheduled brief reports a
 role whose own pending question withheld send-time wakes for originals still unread as
 [`wake-question-guarded`](review.md#stored-brief).

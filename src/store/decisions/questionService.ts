@@ -8,6 +8,7 @@ import { systemGit } from "../../core/git.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
+import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import { requirePermission } from "../sessions/permissions.ts";
@@ -74,8 +75,14 @@ interface AnswerProjectionOutput extends QuestionOutput {
   };
 }
 
+interface OwnerWake {
+  readonly status: WakeStatus;
+  /** When a direct wake could not surface the originals, the caller can pull them when safe. */
+  readonly inboxPending?: { readonly count: number; readonly command: "inbox --include-body" };
+}
+
 export interface AnswerOutput extends AnswerProjectionOutput {
-  readonly wake: { readonly status: WakeStatus };
+  readonly wake: OwnerWake;
 }
 
 export interface HoldOutput {
@@ -89,7 +96,7 @@ export async function wakeOwner(
   context: StoreServiceContext,
   store: Store,
   role: string,
-): Promise<{ readonly status: WakeStatus }> {
+): Promise<OwnerWake> {
   const wake = await wakeRecipient(
     {
       env: context.env,
@@ -99,7 +106,12 @@ export async function wakeOwner(
     },
     role,
   );
-  return { status: wake.status };
+  const deferred = wake.status !== "accepted" && wake.status !== "none";
+  const count = deferred ? messageRows(store, role, ["sent"]).length : 0;
+  return {
+    ...(count > 0 ? { inboxPending: { command: "inbox --include-body" as const, count } } : {}),
+    status: wake.status,
+  };
 }
 
 export async function storeQuestionOpen(
@@ -320,7 +332,7 @@ export async function storeQuestionCancel(
   options: CallerOptions,
   id: string,
   reason: string,
-): Promise<QuestionOutput & { readonly wake: { readonly status: WakeStatus } }> {
+): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = cancelQuestion(store, actor, id, reason);
@@ -333,9 +345,7 @@ export async function storeQuestionCloseLegacy(
   context: StoreServiceContext,
   options: CallerOptions,
   request: { readonly id: string; readonly reason: string; readonly approval: string },
-): Promise<
-  QuestionOutput & { readonly approval: string; readonly wake: { readonly status: WakeStatus } }
-> {
+): Promise<QuestionOutput & { readonly approval: string; readonly wake: OwnerWake }> {
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = closeLegacyQuestion(store, actor, request);
@@ -374,7 +384,7 @@ export async function storeHoldRelease(
   context: StoreServiceContext,
   options: CallerOptions,
   id: string,
-): Promise<HoldOutput & { readonly wake: { readonly status: WakeStatus } }> {
+): Promise<HoldOutput & { readonly wake: OwnerWake }> {
   const actor = resolveCaller(registry(context), context.env, options);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
@@ -424,7 +434,7 @@ export async function storePolicyHoldRelease(
   request: { readonly id: string; readonly approval: string },
 ): Promise<
   HoldOutput & {
-    readonly wakes: readonly { readonly role: string; readonly status: WakeStatus }[];
+    readonly wakes: readonly (OwnerWake & { readonly role: string })[];
   }
 > {
   const { actor, authority } = policyIssuer(context, options);

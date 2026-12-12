@@ -445,14 +445,6 @@ function routeOverdue(
   return due.map(({ episode, id, owner }) => ({ episode, id, owner }));
 }
 
-function retentionWakeRecipients(store: Store): ReadonlySet<string> {
-  return new Set(
-    messageRows(store, null, ["sent"])
-      .filter((row) => retentionNotice(noticeLinks(row)))
-      .map((row) => row.to_role as string),
-  );
-}
-
 /** Keep the coordinator backstop for a new action without a registered direct owner. */
 function unassignedReviewActions(
   current: Pick<BriefRecord, "exceptions" | "readyHandoffs">,
@@ -677,12 +669,16 @@ function survey(
   }
   // `guarded` counts each role a guard withholds: its latest attempt, or its own pending question.
   const guarded = new Set(starvedRoles);
+  const pendingQuestionRoles = new Set(decisions.pending.map(({ role }) => role));
   for (const role of pendingWakeRoles(store)) {
     if (wakeState(store, role).outstanding !== null) {
       continue;
     }
     const last = latestWakes.get(role);
-    if (last?.outcome === "guarded") {
+    if (
+      last?.outcome === "guarded" &&
+      (last.detail !== "recipient-question-pending" || pendingQuestionRoles.has(role))
+    ) {
       guarded.add(role);
       const detail = (last.detail as string | null) ?? "guarded";
       if (!(starvedRoles.has(role) && detail === "recipient-question-pending")) {
@@ -959,7 +955,7 @@ async function wakeBrief(
   // It cannot rearm recipients of messages that arrived after the brief was saved.
   const throughSeq =
     boundary !== undefined && recordedSeq <= boundary.seq ? recordedSeq : undefined;
-  // A review ignores pending questions in the store, while role and policy holds still apply.
+  // The scheduled brief recipient keeps the review backstop. Peer wakes respect questions.
   const wake = {
     env: context.env,
     layout: context.layout,
@@ -977,7 +973,7 @@ async function wakeBrief(
         {
           ...wake,
           ports:
-            respectQuestions === true
+            role !== recipient || respectQuestions === true
               ? { ...context.ports }
               : { ...context.ports, storeGuard: context.ports?.storeGuard ?? holdGuard },
         },
@@ -1051,7 +1047,6 @@ export async function storeReview(
         storeNotice(store, { body, fallback: body, id: messageId, links: actions, to: recipient });
       }
       const retentionRoutes = routeOverdue(store, registeredRoles, slot, surveyed.exceptions);
-      const retentionRecipients = retentionWakeRecipients(store);
       const result: ReviewResult = {
         detail:
           `brief ${messageId} stored for ${recipient}: ${String(surveyed.counts.open)} open, ` +
@@ -1074,9 +1069,7 @@ export async function storeReview(
           .sort((a, b) => Number(b === recipient) - Number(a === recipient))
           .map((role) => ({
             outstanding: wakeState(store, role).outstanding,
-            ...(role !== recipient && retentionRecipients.has(role)
-              ? { respectQuestions: true as const }
-              : {}),
+            ...(role === recipient ? {} : { respectQuestions: true as const }),
             role,
           })),
       };

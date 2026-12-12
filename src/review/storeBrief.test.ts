@@ -36,6 +36,7 @@ import {
 import {
   closeMessage,
   messageStatus,
+  readInbox,
   retainMessage,
   sendMessage,
 } from "../store/messages/messages.ts";
@@ -512,7 +513,7 @@ describe("stored review brief", () => {
     }
   });
 
-  it("wakes past a pending question at the review boundary but not past a role hold", async () => {
+  it("keeps peer wakes guarded until both the role hold and question clear", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
     const owner = { nativeId: TECH, role: TECH_ROLE };
@@ -529,10 +530,15 @@ describe("stored review brief", () => {
     releaseHold(again, owner, "h-paused");
     again.close();
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
+    expect(wake()).toBe("absent");
+    const answering = Store.forLayout(TEST_CONTEXT, layout);
+    recordQuestionAnswer(TEST_HOST, answering, owner, "q-forgotten", { text: "Proceed." });
+    answering.close();
+    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, LATER);
     expect(wake()).toBe(1);
   });
 
-  it("reports a role starved by its own pending question after a review wake", async () => {
+  it("reports guarded peer originals until the next eligible review", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
     const owner = { nativeId: TECH, role: TECH_ROLE };
@@ -552,14 +558,13 @@ describe("stored review brief", () => {
     expect(first.counts.wakes).toMatchObject({ guarded: 1, outstanding: 0, questionGuarded: 1 });
     expect(first.exceptions).toContainEqual(expect.objectContaining(starved));
     expect(first.exceptions.map(({ kind }) => kind)).not.toContain("wake-guarded");
-    // The review wakes past the question, and a later send coalesces behind that wake.
-    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe(1);
-    const coalesced = await storeSend(
+    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe("absent");
+    const guarded = await storeSend(
       { clock: TEST_CLOCK, env: SENDER, layout },
       {},
       { body: "Task 2.", id: uuid(2), to: TECH_ROLE },
     );
-    expect(coalesced).toMatchObject({ wake: { status: "coalesced" } });
+    expect(guarded).toMatchObject({ wake: { status: "guarded" } });
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
     const next = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: NEXT });
     expect(next.counts.wakes).toMatchObject({ guarded: 1, questionGuarded: 1 });
@@ -581,6 +586,63 @@ describe("stored review brief", () => {
     ]);
     expect(later.decisions.pending).toEqual([]);
     expect(later.body).not.toContain("The north route.");
+    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe(1);
+    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, LATER);
+    expect(wakeSeq(wakeFilePath(layout, TECH_ROLE))).toBe(1);
+  });
+
+  it("retries an input-guarded coordinator original once at the eligible review", async () => {
+    const { layout } = await storeModeFixture();
+    const game = gameLayout(layout, GAME);
+    const role = "game-coordinator";
+    const conversation = uuid(600);
+    updateRegistry(TEST_CLOCK, layout, 1, (registry) => {
+      registry.roles[role]!.harness = "codex";
+      registry.roles[role]!.conversations.codex = conversation;
+    });
+    const codex = fakeCodex(conversation);
+    let available = false;
+    const client = {
+      ...codex.client,
+      call: (method: string, params?: unknown) =>
+        method === "thread/read" && !available
+          ? Promise.resolve({ thread: { canAcceptDirectInput: false, id: conversation } })
+          : codex.client.call(method, params),
+    };
+    const connect = () => Promise.resolve(client);
+    const id = uuid(601);
+    const sent = await storeSend(
+      { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: TECH }, layout, ports: { connect } },
+      {},
+      { body: "Please review the shipping handoff.", id, to: role },
+    );
+    expect(sent).toMatchObject({
+      message: { id, state: "sent" },
+      wake: { evidence: { reason: "input-unavailable" }, status: "guarded" },
+    });
+    const context = { ...TEST_CONTEXT, env: {}, wakePorts: { connect } };
+    await deliverReview(context, layout, game, SLOT);
+    expect(codex.adds()).toHaveLength(0);
+    available = true;
+    await deliverReview(context, layout, game, NEXT);
+    await deliverReview(context, layout, game, NEXT);
+    expect(codex.adds()).toHaveLength(1);
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(messageStatus(store, id)).toMatchObject({ id, state: "sent" });
+      const owner = { nativeId: conversation, role };
+      expect(readInbox(store, owner).messages).toContainEqual(
+        expect.objectContaining({ id, state: "delivered" }),
+      );
+      retainMessage(store, owner, id, {
+        nextBoundary: "Shipping review",
+        owner: role,
+        reason: "Review pending.",
+      });
+      expect(messageStatus(store, id)).toMatchObject({ id, state: "retained" });
+    } finally {
+      store.close();
+    }
   });
 
   it("stores one bounded brief per slot with the new stall count and exact details", async () => {

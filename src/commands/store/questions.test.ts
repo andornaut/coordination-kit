@@ -549,7 +549,10 @@ describe("question commands", () => {
         },
         state: "answered",
       },
-      wake: { status: "guarded" },
+      wake: {
+        inboxPending: { command: "inbox --include-body", count: 1 },
+        status: "guarded",
+      },
       workFile: { path: null, written: false },
     });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({

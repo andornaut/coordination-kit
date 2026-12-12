@@ -325,6 +325,8 @@ function projectInstructions(config: StandaloneConfig): string {
     `Coordination Kit roles: ${config.project.roles.join(", ")}. Review policy: ${config.review}.`,
     "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
     "including from linked worktrees. Run `session start` in the registered conversation.",
+    "Follow the workflow quietly and skip routine lifecycle skill announcements.",
+    "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
     "Use `task find` and `task show` to locate an existing item. Record explicit user approval",
     "before `task start`. In the task worktree, run `task work-file ID --write`.",
