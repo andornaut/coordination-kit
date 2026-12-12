@@ -9,7 +9,7 @@ remain in charge. Delivery Kit is optional.
 ## Install and initialize
 
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
-the CLI and preview and run bare `ck init`. From current source, it infers the project ID,
+the CLI and preview and run bare `ck init`. It infers the project ID,
 configures the `maintainer` role and uses review mode `off`. Use the
 [CLI helper](getting-started.md#define-the-cli-helper) with the primary checkout as its root
 even in a task worktree. Native registration is optional for task commands.

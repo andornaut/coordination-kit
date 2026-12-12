@@ -11,7 +11,7 @@ verification files from the same [public release][release]. If you are joining a
 skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
 
 ```sh
-kit_version=11.2.1
+kit_version=12.0.0
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 kit_dir="$HOME/.local/share/coordination-kit/$kit_version"
@@ -57,16 +57,14 @@ ck init --preview
 ck init
 ```
 
-The preview lists the planned changes. In builds from current source, bare `init` infers
-the project ID, defaults to the `maintainer` role and sets review mode to `off`. Task commands
-then work immediately. With the published 11.2.1 archive, pass `--project ID` to both init
-commands and register the `maintainer` role before running task commands.
+The preview lists the planned changes. Bare `init` infers the project ID, defaults to the `maintainer` role and sets review mode to `off`. Task commands
+then work immediately.
 
 ```sh
 ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
 ```
 
-With current source, run `ck project register` from the sole role’s session when exactly one
+Run `ck project register` from the sole role’s session when exactly one
 native harness ID is present. See [session defaults](../reference/commands.md#session-defaults).
 For explicit registration, use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
 
