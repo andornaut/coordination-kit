@@ -142,3 +142,5 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0144 | Scaffold standalone setup and write task files                 | [ck-0144.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0144.md) |
 | ck-0146 | Keep routine lifecycle operation quiet                         | [ck-0146.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0146.md) |
 | ck-0150 | Support one-shot reviews with reports-only configuration       | [ck-0150.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0150.md) |
+| ck-0154 | Make standalone coordination independent of Delivery Kit       | [ck-0154.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0154.md) |
+| ck-0155 | Decouple the Delivery Kit package from Coordination Kit        | [ck-0155.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0155.md) |
