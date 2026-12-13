@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -414,24 +414,47 @@ describe("work verbs", () => {
     ]);
   });
 
-  it("finishes only an item that is done on main", () => {
+  it("finishes approved kit work once its recorded merge ships without editing the file", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const input = { id: "sk-0001", worktree: fixture.kit };
+    const path = join(fixture.kit, "docs/work/sk-0001.md");
+    const approved = readFileSync(path, "utf8");
+    const finish = () => workFinish(kit, {}, input);
     workStart(kit, {}, input);
-    expect(code(() => workFinish(kit, {}, input))).toBe("work-not-done");
-    commit(fixture.kit, "Land sk-0001", {
-      "docs/work/sk-0001.md": workFile("sk-0001", "Approved item", "done"),
+    expect(finish).toThrow(
+      expect.objectContaining({
+        code: "work-shipment-unverified",
+        reason: expect.stringMatching(/\S/),
+      }),
+    );
+    expect(workHistoryOf(kit, input).events.map(({ kind }) => kind)).toEqual(["work.started"]);
+
+    const sha = commit(fixture.kit, "Land sk-0001", {
+      "src/change.ts": "export const value = 1;\n",
     });
-    const finished = workFinish(kit, {}, input);
-    expect(finished.record).toMatchObject({ state: "finished" });
+    workEvidence(kit, {}, { ...input, sha, stage: "merged" });
+    expect(code(finish)).toBe("work-shipment-unverified");
+    git(fixture.kit, "tag", "v1.0.0", sha);
+    const finished = finish();
+    expect(finished.duplicate).toBe(false);
+    expect(finished.record).toMatchObject({ finishedStatus: "done", state: "finished" });
     expect(finished.record.finishedAt).not.toBeNull();
-    expect(workFinish(kit, {}, input).duplicate).toBe(true);
+    expect(finish().duplicate).toBe(true);
+    expect(readFileSync(path, "utf8")).toBe(approved);
+    expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
+
+    const io = liveIo(fixture, fixture.root);
+    const exit = await main(io, ["status", "--scope", `kit:${KIT}`, "--state", "done"]);
+    expect(exit, io.output().err).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out).items).toContainEqual(
+      expect.objectContaining({ deliveryVerified: true, id: input.id, status: "done" }),
+    );
     expect(code(() => workBlock(kit, {}, { ...input, reason: "Late" }))).toBe("work-finished");
     // Acceptance stages continue after finish.
     expect(
-      workEvidence(kit, {}, { ...input, sha: SHA, stage: "published" }).record.evidence,
-    ).toHaveLength(1);
+      workEvidence(kit, {}, { ...input, sha, stage: "published" }).record.evidence,
+    ).toHaveLength(2);
     expect(
       workFinish(kit, {}, { id: "sk-0003", worktree: fixture.kit }).record.startedAt,
     ).toBeNull();
@@ -475,6 +498,9 @@ describe("work verbs", () => {
     commit(fixture.kit, "Close sk-0011", {
       "docs/work/sk-0011.md": workFile("sk-0011", "Replaced item", status),
     });
+    if (status === "done") {
+      git(fixture.kit, "tag", "v1.0.0");
+    }
     const finished = workFinish(kit, {}, input);
     expect(finished.workFile.status).toBe(status);
     expect(finished.record).toMatchObject({ state: "finished", ...expected });
@@ -484,6 +510,54 @@ describe("work verbs", () => {
     // A done finish keeps the payload written before finish recorded a status.
     expect(event.payload).toEqual({ id: "sk-0011", owner: KIT, repository: KIT, ...payload });
     expect(workShow(live(fixture), input).record).toMatchObject(expected);
+  });
+
+  it("requires a covering deployment for a done game file but never rechecks a finished retry", () => {
+    const fixture = kitFixture();
+    const tech = live(fixture, IDS.tech);
+    const input = { id: "sg-0001", worktree: fixture.game };
+    workStart(tech, {}, input);
+    workReady(tech, {}, input);
+    const earlier = git(fixture.game, "rev-parse", "HEAD");
+    const landed = commit(fixture.game, "Land sg-0001", {
+      "docs/work/sg-0001.md": workFile(input.id, "Tech item", "done"),
+    });
+    const bus = join(fixture.root, "var", "games", GAME, "bus");
+    mkdirSync(bus, { recursive: true });
+    const deploy = (sha: string) => writeFileSync(join(bus, "last-deploy.sha"), `${sha}\n`);
+    const finish = () => workFinish(tech, {}, input);
+    const history = () => workHistoryOf(tech, input).events;
+    const before = history();
+    deploy(earlier);
+    expect(code(finish)).toBe("work-shipment-unverified");
+    expect(history()).toEqual(before);
+    expect(workShow(tech, input).record).toMatchObject({ finishedAt: null, state: "ready" });
+    deploy(landed);
+    expect(finish()).toMatchObject({ duplicate: false, record: { state: "finished" } });
+    deploy(earlier);
+    expect(finish().duplicate).toBe(true);
+    expect(history().filter(({ kind }) => kind === "work.finished")).toHaveLength(1);
+  });
+
+  it("requires shipment for workspace work only when the file declares a path", () => {
+    const fixture = liveFixture({
+      coordinator: {
+        "gc-0001": workFile("gc-0001", "Local policy", "done"),
+        "gc-0002": workFile("gc-0002", "Published source", "done").replace(
+          "status: done",
+          "status: done\nshipment: source",
+        ),
+      },
+    });
+    const context = live(fixture, IDS.coordinator);
+    const input = { id: "gc-0002", worktree: fixture.root };
+    expect(workFinish(context, {}, { ...input, id: "gc-0001" }).duplicate).toBe(false);
+    const sha = git(fixture.root, "rev-parse", "HEAD");
+    git(fixture.root, "update-ref", "refs/remotes/origin/main", sha);
+    workEvidence(context, {}, { ...input, sha, stage: "merged" });
+    expect(code(() => workFinish(context, {}, input))).toBe("work-shipment-unverified");
+    workEvidence(context, {}, { ...input, sha, stage: "verified" });
+    expect(workFinish(context, {}, input).record.state).toBe("finished");
   });
 
   it("refuses a superseded item that no work file on main supersedes", () => {
