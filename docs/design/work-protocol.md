@@ -25,3 +25,4 @@ Shared work uses [tracked work files](../reference/work-files.md) and
 | ck-0087 | Let a verified worker start its parent's approved work     | [ck-0087.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0087.md) |
 | ck-0127 | Close work when it ships                                   | [ck-0127.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0127.md) |
 | ck-0166 | Record reviewed historical shipment                        | [ck-0166.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0166.md) |
+| ck-0167 | Check shipment evidence before closing work                | [ck-0167.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0167.md) |
