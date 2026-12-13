@@ -35,7 +35,6 @@ import {
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import type { ProjectionRow } from "../store/projectionIndex.ts";
 import { secretShape } from "../store/secrets.ts";
-import { hasSelectedRecipient } from "../store/selectedNative.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 import {
   type Json,
@@ -982,10 +981,9 @@ async function wakeBrief(
     env: context.env,
     layout: context.layout,
     store,
-    ...(context.admission === undefined ? {} : { generation: context.admission }),
   };
   for (const { outstanding, respectQuestions, role } of wakePlan) {
-    if (context.admission !== undefined && !hasSelectedRecipient(context.admission, role)) {
+    if (context.admission !== undefined) {
       continue;
     }
     const attempt = {

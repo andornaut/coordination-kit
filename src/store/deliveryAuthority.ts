@@ -10,7 +10,7 @@ import { ensure } from "./types.ts";
 /** Borrow a selected view for the duration of the caller's admission. */
 export type DeliveryAdmission = Pick<
   StoreGeneration,
-  "assertSnapshot" | "identity" | "layout" | "native" | "readRegistry" | "store" | "writable"
+  "assertSnapshot" | "identity" | "layout" | "readRegistry" | "store" | "writable"
 >;
 
 export interface DeliveryAccess extends Pick<StoreContext, "env"> {

@@ -967,10 +967,9 @@ delivers the notice to the role's current binding:
 - Claude: the store writes the role's [wake file](review.md#wake-files) through `writeWakeFile`,
   which advances `seq` by one. The file is keyed by role, so the channel serving the role
   announces it whichever conversation the role is bound to, including after a
-  [rebind after /clear](#rebind-after-clear). For a [selected Claude channel](registry.md#selected-claude-notifications),
-  the same file format lives under the pinned channel directory. The claim
-  binds `channelId` and `sessionHash`. An accepted completion records `claudeSeq`.
-  Notification receipts are separate. The selected stream cannot follow a rebind.
+  [rebind after /clear](#rebind-after-clear). Historical selected Claude
+  claims retain `channelId` and `sessionHash`. An accepted completion can record
+  `claudeSeq`. Notification receipts remain separate.
 - Codex: one control-socket `thread/queue/add` through the guarded queue path, with a receipt at
   `wake/codex/<wake-id>.json` beside the store.
 
@@ -982,8 +981,7 @@ An unknown format cannot reconstruct a receipt. All three forms suppress another
 wake for the same role in the native queue. Older clients cannot reconstruct
 `action-v1` proofs. Upgrade queue readers before mixing versions.
 
-For a [selected native send](registry.md#selected-messages-and-native-custody)
-to a renamed recipient, a new `action-address-v1` claim keeps the stored key
+For a renamed recipient, an `action-address-v1` claim keeps the stored key
 in `role` and the exact public notice address in `noticeRole`. Reconstruct
 the action notice from that address. Queue guards check both addresses.
 Existing claims and receipts keep their original bytes. Require readers

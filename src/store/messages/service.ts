@@ -28,7 +28,6 @@ import {
   type UnreadMessage,
   type WorkRef,
 } from "../types.ts";
-import { activeClaudeChannel } from "./claudeChannel.ts";
 import {
   type CloseInput,
   closeMessage,
@@ -97,14 +96,6 @@ function messageActor(
   options: MessageCallerOptions,
   fallback?: "sender" | "viewer",
 ): AddressedActor | undefined {
-  const native = context.generation?.native;
-  if (native && options.nativeId !== undefined) {
-    ensure(options.nativeId === native.caller?.conversation, "native-caller");
-  }
-  if (native?.caller && options.role === undefined) {
-    ensure(options.worker === undefined, "native-caller");
-    return resolveCaller(roles, context.env, options);
-  }
   let role = options.role;
   if (role === undefined && options.nativeId === undefined && options.worker === undefined) {
     const local = systemGit(context.env)(context.layout.root, [
@@ -172,17 +163,7 @@ export async function storeSend(
   const roles = registry(context);
   const actor = messageActor(context, roles, options, "sender");
   const { publicName } = roleAddress(context, roles);
-  const generation = context.generation;
-  if (generation) {
-    ensure(request.id !== undefined, "message-id-required");
-    ensure(
-      generation.native?.recipient?.role === request.to &&
-        (generation.native.claude ||
-          (generation.native.recipient.harness === "codex" && generation.native.connect)),
-      "native-recipient",
-    );
-    ensure(options.worker === undefined, "native-caller");
-  }
+  ensure(!context.generation, "cutover-command-unsupported");
   const to = registered(
     roles,
     addressed(context, roles, request.to, "recipient-unregistered"),
@@ -193,9 +174,6 @@ export async function storeSend(
     throw new StoreError("invalid-id");
   }
   return withStore(context, async (store) => {
-    if (generation?.native?.claude && !store.event(`msg.sent:${id}`)) {
-      activeClaudeChannel(generation.native);
-    }
     const sent = sendMessage(store, actor, {
       body: request.body,
       id,
@@ -204,7 +182,6 @@ export async function storeSend(
       to,
     });
     const ports = {
-      ...(generation ? { generation } : {}),
       env: context.env,
       layout: context.layout,
       store,
@@ -377,9 +354,7 @@ export async function storeTransfer(
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  if (context.generation && options.nativeId !== undefined) {
-    ensure(context.generation.native?.caller?.conversation === options.nativeId, "native-caller");
-  }
+  ensure(!context.generation, "cutover-command-unsupported");
   const actor = messageActor(context, roles, options);
   const { publicName } = roleAddress(context, roles);
   const authority = {

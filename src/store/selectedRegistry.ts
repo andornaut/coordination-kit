@@ -1,4 +1,4 @@
-// The successor journal is the sole mutable authority. The selector remains the replay base.
+// Replay historical successor selections against the pinned selector and deployment.
 import { isDeepStrictEqual as equal } from "node:util";
 
 import type { Layout } from "../core/configuration/layout.ts";
@@ -9,7 +9,6 @@ import { reviseRegistry } from "../registry/store.ts";
 import type { Store } from "./db.ts";
 import { digest } from "./files/compaction/generationSource.ts";
 import { identityLookup } from "./roleIdentity.ts";
-import { openHandoffsFor } from "./sessions/handoffs.ts";
 import { resolveCaller } from "./sessions/identity.ts";
 import { ensure, type StoredEvent } from "./types.ts";
 
@@ -38,7 +37,6 @@ export function selectedRegistry(
   let current = initial;
   let identity = lookup(current);
   let opened = false;
-  let writing = false;
   const selectedAt = new Map<string, number>();
 
   function change(
@@ -89,10 +87,8 @@ export function selectedRegistry(
   }
 
   return {
-    check(events: readonly StoredEvent[], commit: boolean) {
-      if (opened && events.some((event) => event.kind === KIND)) {
-        ensure(commit && writing && events.length === 1, "cutover-registry-changed");
-      }
+    check(events: readonly StoredEvent[]) {
+      ensure(!opened || !events.some((event) => event.kind === KIND), "cutover-registry-changed");
     },
     get identity() {
       return identity;
@@ -121,37 +117,8 @@ export function selectedRegistry(
       }
       opened = true;
     },
-    selectHarness(store: Store, revision: number, selection: HarnessSelection) {
-      const { harness, ...scope } = selection;
-      const roles = [...identity.select(scope)];
-      writing = true;
-      try {
-        const { install, seq } = store.transaction(() => {
-          for (const role of roles) {
-            for (const handoff of openHandoffsFor(store, role)) {
-              ensure(
-                handoff.state === "sent" &&
-                  handoff.to === (harness === "default" ? current.harness : harness),
-                "handoff-not-sent",
-              );
-            }
-          }
-          const update = change(store.now(), revision, harness, roles);
-          const result = store.append(update.event);
-          ensure(!result.duplicate, "cutover-registry-event");
-          return { install: update.install, seq: result.event.seq };
-        });
-        install(seq);
-        return structuredClone(current);
-      } finally {
-        writing = false;
-      }
-    },
     selectedAt(role: string) {
       return selectedAt.get(role);
-    },
-    get writing() {
-      return writing;
     },
   };
 }

@@ -105,9 +105,6 @@ it("reuses an inspected lifecycle snapshot across repository and coordinator roo
         layout,
         publish: (output) => output(),
         readRegistry: () => registry,
-        selectHarness() {
-          throw new Error("read-only fixture");
-        },
         selectedAt: () => undefined,
         selection: {} as StoreGeneration["selection"],
         store,

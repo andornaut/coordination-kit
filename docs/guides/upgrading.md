@@ -1,5 +1,38 @@
 # Upgrading
 
+## Retire selected successor admission
+
+The next major release removes these package exports.
+
+- `build/shared` removes `withRoleAdmissionV1`, `closeRoleAdmissionV1`,
+  `roleAdmissionLockIdV1`, `RoleAdmissionV1` and `RoleClosureV1`.
+- `build/store` removes `openRoleSuccessorV1`, `runRoleSuccessorV1`,
+  `readRoleSuccessorRegistryV1`, `inspectRoleWorkerV1`, `serveRoleClaudeChannelV1`,
+  `RoleSuccessorProviderV1`, `RoleSuccessorRequestV1`, `RoleSuccessorRegistryV1`,
+  `RoleNativeProviderV1` and `RoleClaudeStreamV1`.
+
+1. Inventory launchers, library imports, admission pins and selected journals.
+   Retain the exact previously qualified 13.x archive, digest and compatible
+   consumer builds for each deployment. A different build can fail the pin.
+2. For selected state, preserve the source, selector, checkpoint, tail,
+   external receipts and custody evidence. Verify replay and any required
+   exports on an independent restore with the pinned reader. Keep that reader
+   until migration has been independently qualified. Historical
+   `registry.harness-selected` events require the exact successor deployment
+   digest. The held cutover verifier lacks that pin and refuses replay with
+   `cutover-registry-admission`. Use the original qualified successor reader
+   for that history. Ordinary clients cannot
+   open a fenced successor. Never clear a fence or rewrite historical events.
+3. Upgrade ordinary offline consumers together, including Workspace Kit and
+   Delivery Kit. Verify launch, role resolution, inbox, pending work, questions,
+   holds, delivery cursors and scheduled review after restart. Keep a selected
+   deployment on its qualified pins while any dependency remains.
+
+`recoverRoleIdentity`, `runRoleCutoverV1` and `runCheckoutRebindV1` remain
+available. [Owner-controlled recovery](../reference/registry.md#control-a-role-cutover)
+requires its original evidence. Held admission verification cannot reopen
+a deployment. Journal event formats and ordinary store exports are unchanged.
+
 ## Migrate explicit message decisions
 
 The next major release removes `msg decide`. Change callers that displayed

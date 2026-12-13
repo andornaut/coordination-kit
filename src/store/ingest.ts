@@ -43,7 +43,6 @@ import {
   storeNotice,
 } from "./messages/notices.ts";
 import { type WakePorts, wakeRecipient } from "./messages/wake.ts";
-import { hasSelectedRecipient } from "./selectedNative.ts";
 import { DELIVERY_KIT_ACTOR } from "./sessions/identity.ts";
 import type { Json, JsonObject, MessageLink } from "./types.ts";
 
@@ -658,14 +657,13 @@ export async function ingestEvents(
           }
         }
       });
-      if (notified && (admission === undefined || hasSelectedRecipient(admission, to))) {
+      if (notified && admission === undefined) {
         checkDeliveryAccess(context, context.layout, true);
         await wakeRecipient(
           {
             env: context.env,
             layout: context.layout,
             store,
-            ...(admission === undefined ? {} : { generation: admission }),
             ...(context.ports === undefined ? {} : { ports: context.ports }),
           },
           to,

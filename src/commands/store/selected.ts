@@ -10,9 +10,6 @@ import { ensure } from "../../store/types.ts";
 import { refusalCode, systemClock } from "../args.ts";
 
 export interface SelectedAccess {
-  readonly native?: StoreGeneration["native"];
-  readonly successor?: (view: StoreGeneration) => void;
-  readonly successorDecision?: string;
   readonly lease: CutoverLease;
   readonly request: CutoverRequest;
 }
@@ -31,54 +28,16 @@ const READS = new Set<string>([
   "work report",
   "work show",
 ]);
-const WRITES = new Set([
-  "session start",
-  "handoff open",
-  "handoff ready",
-  "handoff state",
-  "handoff active",
-  "harness select",
-  "msg inbox",
-  "msg retain",
-  "msg done",
-  "msg transfer",
-  "msg send",
-  "events ingest",
-  "review deliver",
-  "work start",
-  "work evidence",
-  "work block",
-  "work unblock",
-  "work ready",
-  "work finish",
-  "question open",
-  "question answer",
-  "question project",
-  "question cancel",
-  "question close-legacy",
-  "hold set",
-  "hold release",
-  "hold policy-set",
-  "hold policy-release",
-]);
 const GENERATION = Symbol("store generation");
-const SUCCESSOR_DECISION = Symbol("successor decision");
-type ReaderIo = Io & {
-  readonly [GENERATION]?: StoreGeneration;
-  readonly [SUCCESSOR_DECISION]?: string;
-};
-export function successorDecision(io: ReaderIo) {
-  return io[SUCCESSOR_DECISION];
-}
+type ReaderIo = Io & { readonly [GENERATION]?: StoreGeneration };
 export function selectedGeneration(io: ReaderIo) {
   return io[GENERATION];
 }
 
-export function generationIo(io: Io, view: StoreGeneration, decision?: string): ReaderIo {
+export function generationIo(io: Io, view: StoreGeneration): ReaderIo {
   return {
     ...io,
     [GENERATION]: view,
-    ...(decision === undefined ? {} : { [SUCCESSOR_DECISION]: decision }),
     out: (text) => view.publish(() => io.out(text)),
   };
 }
@@ -95,40 +54,20 @@ export async function withCommandGeneration(
     return run(io);
   }
   try {
-    const peek = command === "msg inbox" && args.includes("--peek");
-    const write = access.successor !== undefined && WRITES.has(command) && !peek;
     ensure(
-      READS.has(command) || write || (access.successor !== undefined && command === "handoff show"),
+      READS.has(command) && (command !== "msg inbox" || args.includes("--peek")),
       "cutover-command-unsupported",
     );
-    if (command === "msg send") {
-      ensure(
-        access.native?.claude ||
-          (access.native?.recipient?.harness === "codex" && access.native.connect),
-        "native-recipient",
-      );
-    }
     const coordinator = command.startsWith("work ") ? io.coordinatorRoot : root;
     ensure(!io.inheritedWorkspaceRoot && coordinator === access.request.root, "cutover-root");
     const view = openRoleContinuation(
       { clock: systemClock, env: io.env },
       access.lease,
       access.request,
-      write ? "command" : "inspect",
+      "inspect",
     );
     try {
-      access.successor?.(view);
-      access.native?.verify(view);
-      const generation = access.native
-        ? {
-            ...view,
-            get identity() {
-              return view.identity;
-            },
-            native: access.native,
-          }
-        : view;
-      return await run(generationIo(io, generation, access.successorDecision));
+      return await run(generationIo(io, view));
     } finally {
       view.store.close();
     }

@@ -29,7 +29,6 @@ import {
   deliveryRegistry,
   deliveryStateRoot,
 } from "../store/deliveryAuthority.ts";
-import { connectSelectedRecipient, hasSelectedRecipient } from "../store/selectedNative.ts";
 
 type Json = Record<string, unknown>;
 
@@ -179,24 +178,19 @@ interface NativeContext extends DeliveryAccess {
   readonly collect?: NativeCollect;
 }
 
-function defaultCollect(context: NativeContext, selectedRole?: string): NativeCollect {
+function defaultCollect(context: NativeContext): NativeCollect {
   return async (request) => {
     const { admission } = context;
     const deadline = performance.now() + CONNECT_MS;
     let client: RpcClient;
     try {
       if (admission !== undefined) {
-        const [recipient] = request.recipients;
-        if (selectedRole === undefined || recipient === undefined) {
-          return unavailableCollected("control_unavailable", request);
-        }
-        client = await connectSelectedRecipient(admission, selectedRole, recipient);
-      } else {
-        client = await (
-          context.connect ??
-          (() => connectControl(deadline, resolveCodexControlSocket({ env: context.env }).path))
-        )();
+        return unavailableCollected("control_unavailable", request);
       }
+      client = await (
+        context.connect ??
+        (() => connectControl(deadline, resolveCodexControlSocket({ env: context.env }).path))
+      )();
     } catch {
       return unavailableCollected("control_unavailable", request);
     }
@@ -555,11 +549,7 @@ export async function surveyNative(
   }
   const targets = roles.map(({ conversation, harness, record, role }) => {
     const unavailable = unavailableRecipient(bindingCounts, record, harness, conversation);
-    const reason =
-      unavailable ??
-      (admission !== undefined && !hasSelectedRecipient(admission, role)
-        ? "native_custody_unavailable"
-        : null);
+    const reason = unavailable ?? (admission !== undefined ? "native_custody_unavailable" : null);
     const recipient = reason === null ? conversation : null;
     const directory = recipient === null ? null : decisionDirectory(layout, role, mapRole);
     const marker =
@@ -603,10 +593,7 @@ export async function surveyNative(
   const collected =
     recipients.length === 0
       ? unavailableCollected("recipient_unavailable", request)
-      : await (
-          context.collect ??
-          defaultCollect(context, targets.find(({ recipient }) => recipient !== null)?.role)
-        )(request);
+      : await (context.collect ?? defaultCollect(context))(request);
   const collectorReason = collected.collection_budget.reason_code;
   const queueUnavailable =
     collectorReason === "control_unavailable" || collectorReason === "collector_unavailable"

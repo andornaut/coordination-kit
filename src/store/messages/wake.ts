@@ -41,7 +41,6 @@ import {
   safeWakeReason,
   storedWakeBlocker,
 } from "../projections/messageWake.ts";
-import { connectSelectedRecipient } from "../selectedNative.ts";
 import {
   type Actor,
   ensure,
@@ -52,7 +51,6 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
-import { activeClaudeChannel } from "./claudeChannel.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
@@ -107,7 +105,6 @@ interface WakeClaim {
 }
 
 interface Delivery {
-  readonly claudeSeq?: number;
   readonly codexReceipt?: CodexQueueProof;
   readonly outcome: WakeOutcome;
   readonly detail: string | null;
@@ -128,7 +125,7 @@ function wakeTarget(
   role: string,
 ): Target | { readonly reason: string; readonly harness: Harness | null } {
   try {
-    const registry = context.generation?.readRegistry() ?? readRegistry(context.layout);
+    const registry = readRegistry(context.layout);
     const record = registry.roles[role];
     if (record === undefined) {
       return { harness: null, reason: "recipient-unregistered" };
@@ -145,7 +142,7 @@ function wakeTarget(
     return conversation === null
       ? { harness, reason: "recipient-unbound" }
       : {
-          address: context.generation?.identity.publicName(role) ?? publicRoleName(registry, role),
+          address: publicRoleName(registry, role),
           conversation,
           harness,
         };
@@ -166,9 +163,12 @@ function sameTarget(context: WakeContext, role: string, target: Target): boolean
 
 function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
   context.store.refresh();
-  return (
-    context.generation ? questionHoldGuard : (context.ports?.storeGuard ?? questionHoldGuard)
-  )(context.store, role, harness, context.layout);
+  return (context.ports?.storeGuard ?? questionHoldGuard)(
+    context.store,
+    role,
+    harness,
+    context.layout,
+  );
 }
 
 const SYSTEM: Actor = { nativeId: null, role: null };
@@ -281,25 +281,6 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
       detail: safeWakeReason(guard.reason, "store-guard"),
       outcome: "guarded",
     });
-  }
-  const native = context.generation?.native;
-  if (native?.claude) {
-    const channel = activeClaudeChannel(native);
-    const claudeSeq = writeWakeFile(
-      context.layout,
-      { count: wake.count, role },
-      channel.directory,
-      () => {
-        ensure(
-          sameTarget(context, role, target) &&
-            wakeState(context.store, role).outstanding === wake.id &&
-            checkStoreGuard(context, role, target.harness).status === "clear",
-          "claude-wake-stale",
-        );
-        activeClaudeChannel(native);
-      },
-    );
-    return Promise.resolve({ blocker: null, claudeSeq, detail: null, outcome: "accepted" });
   }
   writeWakeFile(context.layout, { count: wake.count, role });
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
@@ -419,15 +400,12 @@ async function noticeQueueGuard(
 }
 
 const codexWake: WakeAdapter = async (context, role, target, wake) => {
-  const { generation, layout } = context;
+  const { layout } = context;
   const { address } = target;
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
   const locallyClear = (): boolean => {
-    if (
-      !sameTarget(context, role, target) ||
-      (generation && wakeState(context.store, role).outstanding !== wake.id)
-    ) {
+    if (!sameTarget(context, role, target)) {
       refused = {
         blocker: { id: role, kind: "registry", owner: role },
         reason: "recipient-binding-changed",
@@ -441,10 +419,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
   };
   const transport = codexQueueTransport({
     canConnect: locallyClear,
-    connect: () =>
-      generation === undefined
-        ? wakeConnection(context)
-        : connectSelectedRecipient(generation, role, recipient, locallyClear),
+    connect: () => wakeConnection(context),
     guards: {
       beforeAdd: async (client): Promise<QueueClearance> => {
         if (!locallyClear()) {
@@ -477,11 +452,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
     throw new StoreError("wake-claim-unavailable");
   }
   const text = claimedCodexWakeText(claim);
-  if (generation) {
-    ensure(text === wakeText(address), "wake-claim-unavailable");
-  }
-  const root = generation ? generation.native?.receiptRoot : storeRoot(layout);
-  ensure(root, "native-state-root");
+  const root = storeRoot(layout);
   const receipt = await transport.send(join(root, "wake", "codex", `${wake.id}.json`), {
     recipient,
     requestId: wake.id,
@@ -520,28 +491,11 @@ const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = { claude: claudeWake, c
  * when a guard refuses the operation.
  */
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
-  const { generation, store } = context;
-  const address = generation?.identity.publicName(role) ?? role;
-  if (generation) {
-    ensure(
-      generation.store === store &&
-        generation.layout === context.layout &&
-        generation.native?.recipient?.role === address &&
-        (generation.native.claude || generation.native.recipient.harness === "codex"),
-      "native-recipient",
-    );
-  }
+  ensure(context.generation === undefined, "cutover-command-unsupported");
+  const { store } = context;
   const wake = randomUUID();
   const claim = store.transaction<WakeResult | WakeClaim>(() => {
     const target = wakeTarget(context, role);
-    if (generation) {
-      ensure(
-        "conversation" in target &&
-          target.harness === generation.native?.recipient?.harness &&
-          generation.native.recipient.conversation === target.conversation,
-        "native-recipient",
-      );
-    }
     const state = wakeState(store, role);
     const messages = undeliveredIds(store, role);
     const count = messages.length;
@@ -598,7 +552,6 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
-        ...(generation?.native?.claude ?? {}),
         ...(target.harness === "codex"
           ? target.address === role
             ? { textFormat: WAKE_TEXT_FORMAT }
@@ -623,7 +576,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     delivery = {
       blocker: null,
       detail: safeWakeReason(error instanceof StoreError ? error.code : null, "wake-error"),
-      outcome: target.harness === "claude" && !generation ? "failed" : "ambiguous",
+      outcome: target.harness === "claude" ? "failed" : "ambiguous",
     };
   }
   store.append({
@@ -632,7 +585,6 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     kind: "wake.completed",
     payload: {
       blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
-      ...(delivery.claudeSeq === undefined ? {} : { claudeSeq: delivery.claudeSeq }),
       ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
       detail: delivery.detail,
       outcome: delivery.outcome,

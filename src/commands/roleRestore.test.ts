@@ -14,7 +14,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -24,24 +23,15 @@ import { appLayout, type Layout, loadLayout, roleKeys } from "../core/configurat
 import * as durable from "../core/files/durable.ts";
 import * as lockModule from "../core/files/lock.ts";
 import { holdLock } from "../core/files/lock.ts";
+import { roleAdmissionLockIdV1 } from "../core/files/roleAdmission.ts";
 import { systemGit } from "../core/git.ts";
 import { stateRootFixture, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import type { RegistryDraft, Transfer } from "../registry/schema.ts";
-import { createRegistry, readRegistry, updateRegistry } from "../registry/store.ts";
-import { reviewBriefKey, reviewResultsDir } from "../review/resultReceipt.ts";
-import { closeRoleAdmissionV1, roleAdmissionLockIdV1, withRoleAdmissionV1 } from "../shared.ts";
-import {
-  inspectRoleWorkerV1,
-  openRoleSuccessorV1,
-  readRoleSuccessorRegistryV1,
-  recoverRoleIdentity,
-  runCheckoutRebindV1,
-  runRoleCutoverV1,
-  runRoleSuccessorV1,
-  serveRoleClaudeChannelV1,
-} from "../store.ts";
+import { applyHarnessSelection } from "../registry/selection.ts";
+import { createRegistry, readRegistry, reviseRegistry, updateRegistry } from "../registry/store.ts";
+import { recoverRoleIdentity, runCheckoutRebindV1, runRoleCutoverV1 } from "../store.ts";
 import { registry as serviceRegistry, withStore } from "../store/context.ts";
-import { Store, storePath, storeRoot } from "../store/db.ts";
+import { MEMORY, Store, storePath, storeRoot } from "../store/db.ts";
 import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   answerQuestion,
@@ -61,9 +51,7 @@ import {
   tailPath,
 } from "../store/files/compaction/generationSource.ts";
 import { readFileJournalFence } from "../store/files/journal.ts";
-import { busEventId, CURSOR_FILE, LOG_FILE } from "../store/ingest.ts";
-import { closeMessage, messageRow, readInbox, sendMessage } from "../store/messages/messages.ts";
-import { derivedId } from "../store/messages/notices.ts";
+import { closeMessage, exportSince, readInbox, sendMessage } from "../store/messages/messages.ts";
 import { claimedCodexWakeText } from "../store/messages/wake.ts";
 import {
   type CutoverLease,
@@ -71,8 +59,9 @@ import {
   openRoleContinuation,
   selectRoleCutover,
 } from "../store/roleCutover.ts";
+import { selectedRegistry } from "../store/selectedRegistry.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
-import { COORDINATOR, fakeCodex, GAME, storeFixture } from "../store/testStore.ts";
+import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
 import {
   blockWork,
   finishWork,
@@ -1369,21 +1358,18 @@ async function selectorFixture(
   writeFileSync(lockFile, "");
   writeFileSync(join(gate, "admission.lock"), "");
   const admission = join(gate, "admission.json");
+  // Historical held bytes, created by the pinned predecessor before the owner operation.
+  const openSha256 = sha256("prior admission");
+  writeFixtureJson(join(gate, `closed-${openSha256}.json`), { schema: 1, epoch, openSha256 });
   writeFixtureJson(admission, {
-    consumers,
-    epoch: "00000000-0000-4000-8000-000000000110",
-    lockId: roleAdmissionLockIdV1(gate),
-    phase: "open",
     schema: 1,
-  });
-  const predecessorFile = join(gate, "predecessor.json");
-  cpSync(admission, predecessorFile);
-  const predecessor = { file: predecessorFile, expected: sha256(readFileSync(predecessorFile)) };
-  const { admissionSha256 } = closeRoleAdmissionV1({
-    directory: gate,
+    consumers,
     epoch,
-    openSha256: sha256(readFileSync(admission)),
+    lockId: roleAdmissionLockIdV1(gate),
+    phase: "held",
+    openSha256,
   });
+  const admissionSha256 = sha256(readFileSync(admission));
   const drainFile = join(copy, "..", "drain.json");
   const record = {
     ...binding,
@@ -1445,7 +1431,6 @@ async function selectorFixture(
   return {
     active,
     approval,
-    predecessor,
     gate,
     drained,
     existing,
@@ -2004,15 +1989,137 @@ it("reopens the selected reader in a fresh dispatcher and keeps process activati
     count: 1,
     unread: [{ id: "prior-msg", to: target }],
   });
-  const denied = spawnSync(
-    process.execPath,
-    ["src/bin.ts", "--root", request.root, "question", "list"],
-    { encoding: "utf8", env },
-  );
-  expect(denied.status, denied.stderr).toBe(1);
-  expect(denied.stdout).toBe("");
-  expect(denied.stderr).toContain("cutover-reader-required");
+  const external = inventory(storeRoot(layout));
+  for (const entry of ["src/bin.ts", ...(existsSync("dist/cli.js") ? ["dist/cli.js"] : [])]) {
+    for (const command of [
+      ["question", "list"],
+      ["question", "open", "q-denied", "--title", "Denied?"],
+      ["msg", "inbox"],
+    ]) {
+      const denied = spawnSync(process.execPath, [entry, "--root", request.root, ...command], {
+        encoding: "utf8",
+        env,
+      });
+      expect(denied.status, denied.stderr).toBe(1);
+      expect(denied.stdout).toBe("");
+      expect(denied.stderr).toContain(
+        command[1] === "list" ? "cutover-reader-required" : "registry-unavailable",
+      );
+    }
+  }
+  expect(inventory(storeRoot(layout))).toEqual(external);
   expect(inventory(layout.varDir)).toEqual(before);
+});
+
+it("requires the original successor pin to replay a historical harness selection", async () => {
+  const { layout, registry, select } = await selectorFixture("carry", false, "distinct");
+  const { selectorSha256 } = select();
+  const initial = { ...registry, revision: registry.revision + 1 };
+  const harness = "claude";
+  const roles = [source];
+  const openSha256 = digest("historical deployment");
+  const store = Store.open(TEST_CONTEXT.clock, MEMORY);
+  try {
+    const after = store.head().seq;
+    const at = store.now();
+    const next = reviseRegistry(
+      () => new Date(at),
+      layout,
+      initial,
+      initial.revision,
+      (draft) => applyHarnessSelection(layout, draft, { harness, roles }),
+    );
+    const kind = "registry.harness-selected";
+    const { event } = store.append({
+      actor: { nativeId: null, role: null },
+      at,
+      key: `${kind}:${next.revision}`,
+      kind,
+      payload: {
+        harness,
+        openSha256,
+        previousSha256: digest(initial),
+        registrySha256: digest(next),
+        revision: next.revision,
+        roles,
+        schema: 1,
+        selectorSha256,
+      },
+    });
+    const replay = (pin?: string) => {
+      const reader = selectedRegistry(layout, initial, source, target, selectorSha256, pin);
+      reader.replay(store, after);
+      return reader;
+    };
+    expect(() => replay()).toThrow("cutover-registry-admission");
+    expect(() => replay(digest("other"))).toThrow("cutover-registry-event");
+    const reader = replay(openSha256);
+    expect(reader.registry).toEqual(next);
+    expect(reader.selectedAt(source)).toBe(event.seq);
+  } finally {
+    store.close();
+  }
+});
+
+it("verifies selected wake evidence and exports original messages after restart", async () => {
+  const { open, registry, select } = await selectorFixture();
+  select();
+  const { store } = open();
+  const actor = { nativeId: null, role: null };
+  const conversation = registry.roles[source]!.conversations.codex!;
+  const wake = "00000000-0000-4000-8000-000000000031";
+  const claude = "00000000-0000-4000-8000-000000000032";
+  const payload = { conversation, count: 1, messages: ["prior-msg"], role: source };
+  store.append({
+    actor,
+    key: `wake.claimed:${wake}`,
+    kind: "wake.claimed",
+    payload: {
+      ...payload,
+      wake,
+      harness: "codex",
+      noticeRole: target,
+      textFormat: "action-address-v1",
+    },
+  });
+  store.append({
+    actor,
+    key: `wake.completed:${wake}`,
+    kind: "wake.completed",
+    payload: { wake, role: source, outcome: "guarded" },
+  });
+  store.append({
+    actor,
+    key: `wake.claimed:${claude}`,
+    kind: "wake.claimed",
+    payload: {
+      ...payload,
+      wake: claude,
+      harness: "claude",
+      channelId: claude,
+      sessionHash: "1".repeat(64),
+    },
+  });
+  store.append({
+    actor,
+    key: `wake.completed:${claude}`,
+    kind: "wake.completed",
+    payload: { wake: claude, role: source, outcome: "accepted", claudeSeq: 1 },
+  });
+  const events = store.events();
+  const head = store.verify().head;
+  store.close();
+  const reopened = open().store;
+  try {
+    expect(reopened.verify().head).toEqual(head);
+    expect(reopened.events()).toEqual(events);
+    expect(claimedCodexWakeText(reopened.event(`wake.claimed:${wake}`))).toBe(wakeText(target));
+    expect(exportSince(reopened, "2000-01-01T00:00:00Z").messages).toContainEqual(
+      expect.objectContaining({ id: "prior-msg", body: "Original", to: source }),
+    );
+  } finally {
+    reopened.close();
+  }
 });
 
 it("refuses a prepared continuation without recovery or fsync", async () => {
@@ -2274,1662 +2381,6 @@ describe("owner-controlled role cutover v1", () => {
       result: { questions: [{ id: "q1" }, { id: "q-restart", role: target }] },
     });
   });
-});
-
-async function successorFixture({
-  appWorktree,
-  clearQuestion = false,
-  decision = "q-replace",
-  dual,
-}: {
-  appWorktree?: string;
-  clearQuestion?: boolean;
-  decision?: string;
-  dual?: "distinct" | "same" | "launcher";
-} = {}) {
-  const { active, approval, drained, gate, layout, open, predecessor, registry, request } =
-    await selectorFixture("carry", clearQuestion, dual, appWorktree);
-  const selected = await runRoleCutoverV1({ current: () => drained }, request, { kind: "select" });
-  const consumers = {
-    appCoordinator: digest("app2"),
-    coordinationKit: digest("ck2"),
-    deliveryKit: digest("dk2"),
-  };
-  const epoch = "00000000-0000-4000-8000-000000000112";
-  const file = join(gate, "replacement.json");
-  const record = {
-    schema: 1,
-    action: "open-role-successor",
-    decision,
-    consumers,
-    epoch,
-    previousOpenSha256: predecessor.expected,
-    selection: approval.selection,
-    selected,
-    evidenceSha256: digest("owner verification"),
-    unknowns: [],
-  };
-  function prepare(value = record) {
-    writeFixtureJson(file, value);
-    const expected = sha256(readFileSync(file));
-    const input = {
-      schema: 1 as const,
-      cutover: request,
-      predecessor,
-      approval: { file, expected },
-    };
-    const witness = {
-      consumers: value.consumers,
-      epoch: value.epoch,
-      replacementSha256: expected,
-      schema: 1 as const,
-      selected: active,
-      unknowns: [],
-    };
-    const opening = { current: () => ({ ...witness, phase: "opening" as const }) };
-    const provider = { current: () => ({ ...witness, phase: "open" as const }) };
-    const activate = () => openRoleSuccessorV1(opening, input);
-    return { activate, input, opening, provider };
-  }
-  const prepared = prepare();
-  const start = () => {
-    const receipt = prepared.activate();
-    const binding = {
-      directory: gate,
-      epoch,
-      openSha256: receipt.openSha256,
-      consumer: "coordinationKit" as const,
-      buildSha256: consumers.coordinationKit,
-    };
-    const invoke = (...args: string[]) =>
-      runRoleSuccessorV1(prepared.provider, prepared.input, binding, args);
-    return { binding, invoke, receipt };
-  };
-  return { ...prepared, gate, record, prepare, start, active, request, registry, layout, open };
-}
-
-describe("successor admission and dispatcher", () => {
-  it("projects public launcher bindings from the admitted replay before native startup", async () => {
-    const { input, layout, provider, record, registry, start } = await successorFixture({
-      dual: "launcher",
-    });
-    const { binding, invoke } = start();
-    const app = {
-      ...binding,
-      consumer: "appCoordinator" as const,
-      buildSha256: record.consumers.appCoordinator,
-    };
-    const entry = "@andornaut/coordination-kit/build/store";
-    const read: typeof readRoleSuccessorRegistryV1 = existsSync("dist/store.js")
-      ? (await import(entry)).readRoleSuccessorRegistryV1
-      : readRoleSuccessorRegistryV1;
-    const project = (revision: number | null) =>
-      withRoleAdmissionV1(app, () => read(provider, input, binding, revision));
-    const selector = readFileSync(layout.registryFile);
-    const before = inventory(layout.varDir);
-    const initial = await project(null);
-    expect(initial).toMatchObject({
-      schema: 1,
-      revision: 69,
-      harness: "codex",
-      host: registry.host,
-      epoch: binding.epoch,
-      openSha256: binding.openSha256,
-      selectorSha256: digest(JSON.parse(selector.toString())),
-      operations: { [GAME]: { busOwner: target, activation: { marker: "current" } } },
-      roles: {
-        [target]: {
-          ...registry.roles[source],
-          publicName: target,
-          storedRole: source,
-          effectiveHarness: "codex",
-          conversation: registry.roles[source]!.conversations.codex,
-        },
-        [`${GAME}/tech`]: { publicName: `${GAME}/tech`, storedRole: `${GAME}/tech` },
-      },
-    });
-    expect(Object.hasOwn(initial.roles, source)).toBe(false);
-    expect(initial.roles[target]).not.toHaveProperty("harness");
-    expect(join(layout.handoffsDir, initial.roles[target]!.storedRole, "current.md")).toBe(
-      join(layout.handoffsDir, source, "current.md"),
-    );
-    expect(initial).not.toHaveProperty("transfers");
-    expect(await project(69)).toEqual(initial);
-    expect(inventory(layout.varDir)).toEqual(before);
-    const selected = await invoke(
-      "harness",
-      "select",
-      "--role",
-      target,
-      "--expected-revision",
-      "69",
-      "--harness",
-      "claude",
-    );
-    expect(selected.code, selected.stderr).toBe(0);
-    const after = inventory(layout.varDir);
-    await expect(project(69)).rejects.toThrow("successor-registry-revision");
-    const current = await project(70);
-    expect(current.roles[target]).toEqual({
-      ...initial.roles[target],
-      harness: "claude",
-      effectiveHarness: "claude",
-      conversation: COORDINATOR,
-    });
-    expect(current).toMatchObject({
-      revision: 70,
-      selectorSha256: initial.selectorSha256,
-      epoch: initial.epoch,
-      openSha256: initial.openSha256,
-    });
-    expect(await project(null)).toEqual(current);
-    expect(readFileSync(layout.registryFile)).toEqual(selector);
-    expect(inventory(layout.varDir)).toEqual(after);
-  });
-
-  it("refuses mismatched registry reader pins, unknown custody and closed admission", async () => {
-    const { input, provider, start } = await successorFixture();
-    const { binding } = start();
-    const read = (pin: typeof binding) => readRoleSuccessorRegistryV1(provider, input, pin, null);
-    await expect(read({ ...binding, buildSha256: digest("old") })).rejects.toThrow(
-      "role-admission",
-    );
-    await expect(read({ ...binding, openSha256: digest("old") })).rejects.toThrow("role-admission");
-    await expect(
-      readRoleSuccessorRegistryV1(
-        provider,
-        input,
-        { ...binding, consumer: "appCoordinator" },
-        null,
-      ),
-    ).rejects.toThrow("replacement-consumer");
-    const unknown = { current: () => ({ ...provider.current(), unknowns: ["owner"] }) };
-    await expect(readRoleSuccessorRegistryV1(unknown, input, binding, null)).rejects.toThrow(
-      "replacement-lease",
-    );
-    closeRoleAdmissionV1({ ...binding, epoch: "00000000-0000-4000-8000-000000000998" });
-    await expect(read(binding)).rejects.toThrow("role-admission");
-  });
-
-  it("withholds registry projection if publication loses the replayed snapshot", async () => {
-    const { input, open, provider, registry, start } = await successorFixture();
-    const { binding } = start();
-    const writer = open();
-    const actor = { role: source, nativeId: registry.roles[source]!.conversations.codex! };
-    const refresh = Store.prototype.refresh;
-    const spy = vi
-      .spyOn(Store.prototype, "refresh")
-      .mockImplementationOnce(refresh)
-      .mockImplementationOnce(function (this: Store) {
-        openQuestion(writer.store, actor, { id: "q-race", title: "Changed" });
-        refresh.call(this);
-      });
-    try {
-      await expect(readRoleSuccessorRegistryV1(provider, input, binding, 69)).rejects.toThrow(
-        "cutover-read-changed",
-      );
-    } finally {
-      spy.mockRestore();
-      writer.store.close();
-    }
-  });
-
-  it("rejects an explicit native ID shared by both harnesses", async () => {
-    const { registry, start } = await successorFixture({ dual: "same" });
-    const { invoke } = start();
-    const native = registry.roles[source]!.conversations.codex!;
-    expect(await invoke("session", "start", "--native-id", native)).toMatchObject({
-      code: 1,
-      stderr: expect.stringContaining("caller-ambiguous"),
-    });
-    expect(
-      await invoke(
-        "harness",
-        "select",
-        "--role",
-        target,
-        "--expected-revision",
-        "69",
-        "--harness",
-        "claude",
-      ),
-    ).toMatchObject({ code: 1, stdout: "" });
-  });
-
-  it("replays selected harness revisions and requires the newly effective target session", async () => {
-    const { active, layout, registry, request, start } = await successorFixture({
-      dual: "distinct",
-    });
-    const { binding, invoke } = start();
-    const selector = readFileSync(layout.registryFile);
-    const from = ["--native-id", registry.roles[source]!.conversations.codex!];
-    const to = ["--native-id", COORDINATOR];
-    const id = ["move"];
-    const select = [
-      "harness",
-      "select",
-      "--expected-revision",
-      String(registry.revision + 1),
-      "--harness",
-      "claude",
-      "--role",
-      target,
-    ];
-    async function ok(...argv: string[]) {
-      const result = await invoke(...argv);
-      expect(result.code, result.stderr).toBe(0);
-      return JSON.parse(result.stdout) as unknown;
-    }
-    async function refused(...argv: string[]) {
-      expect(await invoke(...argv)).toMatchObject({ code: 1, stdout: "" });
-    }
-    await refused("session", "start");
-    await refused("handoff", "open", ...id, "--scope", target, "--to", "claude", ...to);
-    await refused("session", "start", ...to);
-    await refused("session", "start", ...from, "--worker", "child");
-    expect(await ok("session", "start", ...from)).toMatchObject({
-      role: target,
-      harness: "codex",
-      registry: { revision: 69 },
-    });
-    await refused("handoff", "open", ...id, "--scope", source, "--to", "claude");
-    expect(await ok("handoff", "open", ...id, "--scope", target, "--to", "claude")).toMatchObject({
-      handoff: { scope: [target], roles: [{ role: target }] },
-    });
-    await refused(...select);
-    await refused("handoff", "ready", ...id, ...to);
-    await ok("handoff", "ready", ...id, ...from);
-    await ok("handoff", "state", ...id, "prepared");
-    await ok("handoff", "state", ...id, "sent");
-    await refused(...select, "--role", "delivery-kit");
-    const old = openRoleContinuation(
-      TEST_CONTEXT,
-      { current: () => active, openSha256: binding.openSha256 },
-      request,
-      "command",
-    );
-    try {
-      expect(await ok(...select)).toMatchObject({
-        revision: 70,
-        roles: { [target]: { harness: "claude" } },
-      });
-      expect(() => old.readRegistry()).toThrow("cutover-registry-changed");
-      expect(() =>
-        old.store.transaction(() => {
-          throw new Error("stale writer entered");
-        }),
-      ).toThrow("cutover-registry-changed");
-    } finally {
-      old.store.close();
-    }
-    expect(() =>
-      openRoleContinuation(
-        TEST_CONTEXT,
-        { current: () => active, openSha256: digest("wrong") },
-        request,
-        "inspect",
-      ),
-    ).toThrow("cutover-registry-event");
-    await refused(...select);
-    await refused("session", "start", ...from);
-    await refused("handoff", "active", ...id, ...to);
-    expect(await ok("handoff", "show", ...id)).toMatchObject({
-      holds: [{ role: target, state: "active" }],
-    });
-    expect(await ok("session", "start", ...to)).toMatchObject({
-      role: target,
-      harness: "claude",
-      registry: { revision: 70 },
-    });
-    expect(await ok("handoff", "active", ...id, ...to)).toMatchObject({
-      duplicate: false,
-      wake: null,
-    });
-    expect(await ok("handoff", "active", ...id, ...to)).toMatchObject({ duplicate: true });
-    await ok("handoff", "state", ...id, "completed");
-    expect(await ok("handoff", "show", ...id)).toMatchObject({ handoff: { state: "completed" } });
-    expect(await ok("hold", "list", "--role", target)).toMatchObject({
-      holds: expect.arrayContaining([
-        expect.objectContaining({ id: "independent", state: "active" }),
-      ]),
-    });
-    await ok("handoff", "open", "cancel", "--scope", target, "--to", "codex");
-    await ok("handoff", "ready", "cancel", ...to);
-    expect(await ok("handoff", "state", "cancel", "cancelled")).toMatchObject({
-      released: [target],
-    });
-    expect(
-      await ok(
-        "harness",
-        "select",
-        "--harness",
-        "default",
-        "--role",
-        target,
-        "--expected-revision",
-        "70",
-      ),
-    ).toMatchObject({ revision: 71 });
-    await refused("session", "start", ...to);
-    expect(await ok("session", "start", ...from)).toMatchObject({
-      role: target,
-      harness: "codex",
-      registry: { revision: 71 },
-    });
-    expect(readFileSync(layout.registryFile)).toEqual(selector);
-  }, 15_000);
-
-  it("opens only the approved replacement and retains the old stop across retries", async () => {
-    const { active, gate, input, opening, prepare, record, request } = await successorFixture();
-    const stop = join(gate, `closed-${input.predecessor.expected}.json`);
-    const original = readFileSync(stop);
-    const file = join(gate, "admission.json");
-    const held = readFileSync(file);
-    expect(() =>
-      openRoleSuccessorV1(
-        { current: () => ({ ...opening.current(), unknowns: ["native"] }) },
-        input,
-      ),
-    ).toThrow("replacement-lease");
-    expect(prepare({ ...record, epoch: "00000000-0000-4000-8000-000000000110" }).activate).toThrow(
-      "role-admission-refused",
-    );
-    expect(prepare({ ...record, epoch: active.epoch }).activate).toThrow("role-admission-refused");
-    expect(prepare({ ...record, decision: "q-current-carry" }).activate).toThrow(
-      "replacement-approval",
-    );
-    expect(prepare({ ...record, decision: "q-select" }).activate).toThrow("replacement-approval");
-    expect(
-      prepare({ ...record, selected: { ...record.selected, selectorSha256: digest("other") } })
-        .activate,
-    ).toThrow("replacement-approval");
-    expect(
-      prepare({ ...record, selection: { ...record.selection, digest: digest("other") } }).activate,
-    ).toThrow("replacement-approval");
-    expect(readFileSync(file)).toEqual(held);
-    const { activate } = prepare();
-    const real = durable.writeJsonDurable;
-    const crash = vi
-      .spyOn(durable, "writeJsonDurable")
-      .mockImplementation((path, value, options) => {
-        if (path === file) {
-          throw new Error("before publication");
-        }
-        real(path, value, options);
-      });
-    try {
-      expect(activate).toThrow("before publication");
-    } finally {
-      crash.mockRestore();
-    }
-    expect(readFileSync(file)).toEqual(held);
-    expect(
-      prepare({ ...record, consumers: { ...record.consumers, deliveryKit: digest("changed") } })
-        .activate,
-    ).toThrow("role-admission-refused");
-    const retry = prepare();
-    const receipt = retry.activate();
-    expect(retry.activate()).toEqual(receipt);
-    expect(readFileSync(stop)).toEqual(original);
-    await expect(
-      runRoleCutoverV1({ current: () => active }, request, { kind: "verify" }),
-    ).rejects.toThrow("role-admission-refused");
-    expect(
-      closeRoleAdmissionV1({
-        directory: gate,
-        epoch: "00000000-0000-4000-8000-000000000113",
-        openSha256: receipt.openSha256,
-      }),
-    ).toMatchObject({ epoch: "00000000-0000-4000-8000-000000000113" });
-    expect(retry.activate).toThrow("role-admission-refused");
-  });
-
-  it("rechecks custody after the durable intent and before opening", async () => {
-    const { activate, gate, input, opening } = await successorFixture();
-    const interrupted = {
-      current: () => ({
-        ...opening.current(),
-        unknowns: existsSync(join(gate, `replacement-${input.predecessor.expected}.json`))
-          ? ["lost"]
-          : [],
-      }),
-    };
-    expect(() => openRoleSuccessorV1(interrupted, input)).toThrow("replacement-lease");
-    expect(durable.readJson(join(gate, "admission.json"))).toMatchObject({ phase: "held" });
-    expect(activate().schema).toBe(1);
-  });
-
-  it("dispatches inbox collection, retention, completion and status after a process restart", async () => {
-    const { input, provider, start } = await successorFixture();
-    const { binding, invoke } = start();
-    const role = ["--role", target];
-    const peek = await invoke("msg", "inbox", "--peek", ...role);
-    expect(peek.code, peek.stderr).toBe(0);
-    expect(JSON.parse(peek.stdout)).toMatchObject({ count: 1, role: target });
-    const inbox = await invoke("msg", "inbox", "--include-body", ...role);
-    expect(inbox.code, inbox.stderr).toBe(0);
-    expect(JSON.parse(inbox.stdout)).toMatchObject({
-      role: target,
-      delivered: 1,
-      messages: [{ id: "prior-msg", from: target, to: target, body: "Original" }],
-    });
-    const retained = await invoke(
-      "msg",
-      "retain",
-      "prior-msg",
-      ...role,
-      "--owner",
-      target,
-      "--reason",
-      source,
-      "--next-boundary",
-      "review",
-    );
-    expect(retained.code, retained.stderr).toBe(0);
-    expect(JSON.parse(retained.stdout)).toMatchObject({
-      message: { retention: { owner: target, reason: source } },
-    });
-    const entry = existsSync("dist/store.js")
-      ? "@andornaut/coordination-kit/build/store"
-      : "./src/store.ts";
-    const child = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
- import {readFileSync} from "node:fs";
- const {entry,input,binding,witness,args}=JSON.parse(readFileSync(0,"utf8"));
- const {runRoleSuccessorV1}=await import(entry);
- const result=await runRoleSuccessorV1({current:()=>witness},input,binding,args);
- process.stderr.write(result.stderr);
- process.stdout.write(result.stdout);
- process.exitCode=result.code;`,
-      ],
-      {
-        env: {},
-        encoding: "utf8",
-        input: JSON.stringify({
-          entry,
-          input,
-          binding,
-          witness: provider.current(),
-          args: ["msg", "done", "prior-msg", ...role],
-        }),
-      },
-    );
-    expect(child.status, child.stderr).toBe(0);
-    expect(JSON.parse(child.stdout)).toMatchObject({
-      duplicate: false,
-      message: { state: "handled", to: target },
-    });
-    expect(JSON.parse((await invoke("msg", "done", "prior-msg", ...role)).stdout)).toMatchObject({
-      duplicate: true,
-    });
-    expect(JSON.parse((await invoke("msg", "status", "prior-msg")).stdout)).toMatchObject({
-      message: { state: "handled", to: target },
-    });
-  });
-
-  it("dispatches selected work, question and hold mutations and replays exact role evidence", async () => {
-    const { active, record, registry, request, start } = await successorFixture({
-      appWorktree: `../${GAME}`,
-      decision: "q-game-coordinator-1",
-    });
-    const { invoke } = start();
-    const role = `${GAME}/tech`;
-    const tech = ["--native-id", registry.roles[role]!.conversations.codex!];
-    const owner = ["--native-id", registry.roles[source]!.conversations.codex!];
-    const app = join(dirname(request.root), GAME);
-    const appRoot = ["--repository-root", app];
-    const appFile = "docs/work/app-0001.md";
-    const workspaceFile = "docs/work/ck-0157.md";
-    const evidence = `artifact:${source}/checked`;
-    git(app, "init", "-q", "-b", "main");
-    const sha = commit(app, "App fixture", {
-      [appFile]: workFile("app-0001", "App work", "approved", { owner: role }),
-    });
-    commit(request.root, "Workspace fixture", {
-      [workspaceFile]: workFile("ck-0157", "Workspace work", "approved", { owner: source }),
-    });
-    async function ok(...args: string[]) {
-      const result = await invoke(...args);
-      expect(result.code, result.stderr).toBe(0);
-      return JSON.parse(result.stdout);
-    }
-
-    expect(await ok("work", "start", "app-0001", ...appRoot, ...tech)).toMatchObject({
-      owner: role,
-      record: { owner: role, state: "started" },
-      repository: GAME,
-    });
-    const workEvidence = [
-      "work",
-      "evidence",
-      "app-0001",
-      ...appRoot,
-      ...tech,
-      "--stage",
-      "implemented",
-      "--sha",
-      sha,
-      "--ref",
-      evidence,
-    ];
-    await ok(...workEvidence);
-    expect(await ok(...workEvidence)).toMatchObject({ duplicate: true });
-    expect(
-      await ok(
-        "work",
-        "block",
-        "app-0001",
-        ...appRoot,
-        ...tech,
-        "--owner",
-        target,
-        "--reason",
-        evidence,
-      ),
-    ).toMatchObject({
-      notice: { recipient: target },
-      record: { block: { owner: target, reason: evidence } },
-    });
-    expect((await invoke("work", "unblock", "app-0001", ...appRoot, ...owner)).stderr).toContain(
-      "not-owner",
-    );
-    expect(await ok("work", "show", "app-0001", ...appRoot)).toMatchObject({
-      record: { block: { owner: target }, evidence: [{ ref: evidence, sha }] },
-    });
-    expect(await ok("status", "--scope", `role:${role}`)).toMatchObject({
-      items: [{ id: "app-0001", owner: target, repository: GAME }],
-    });
-    expect(await ok("status", "--scope", `role:${target}`)).toMatchObject({
-      activeHolds: [{ id: "independent", role: target }],
-      items: [{ id: "ck-0157" }],
-      repositories: [{ roles: expect.arrayContaining([target]) }],
-    });
-    expect(await ok("work", "show", "ck-0157")).toMatchObject({ owner: target });
-    expect((await invoke("status", "--scope", `role:${source}`)).code).toBe(1);
-    await ok("work", "unblock", "app-0001", ...appRoot, ...tech);
-    expect(await ok("work", "ready", "app-0001", ...appRoot, ...tech)).toMatchObject({
-      record: { state: "ready" },
-    });
-    commit(app, "Finish app fixture", {
-      [appFile]: workFile("app-0001", "App work", "done", { owner: role }),
-    });
-    expect(await ok("work", "finish", "app-0001", ...appRoot, ...tech)).toMatchObject({
-      record: { finishedStatus: "done", state: "finished" },
-    });
-    const blocked = await invoke(
-      "question",
-      "open",
-      record.decision,
-      "--title",
-      evidence,
-      ...owner,
-    );
-    expect(blocked).toMatchObject({
-      code: 1,
-      stderr: "coordination-kit: question-id-reserved\n",
-      stdout: "",
-    });
-    expect(await ok("question", "open", "--title", evidence, ...owner)).toMatchObject({
-      question: { id: "q-game-coordinator-2", role: target },
-    });
-    expect(
-      await ok("question", "cancel", "q-game-coordinator-2", "--reason", evidence, ...owner),
-    ).toMatchObject({
-      question: { role: target, state: "cancelled" },
-    });
-    expect(
-      await ok(
-        "question",
-        "open",
-        "q-lifecycle",
-        "--title",
-        evidence,
-        "--work",
-        "ck-0157",
-        ...owner,
-      ),
-    ).toMatchObject({
-      question: { role: target, title: evidence },
-    });
-    const answer = ["question", "answer", "q-lifecycle", "--text", evidence, ...owner];
-    expect(await ok(...answer)).toMatchObject({
-      decision: { id: "ck-0157/D1", role: target, text: evidence },
-      wake: { status: "guarded" },
-      workFile: { status: "applied", written: true },
-    });
-    expect(await ok(...answer)).toMatchObject({ duplicate: true, workFile: { written: false } });
-    expect(await ok("question", "project", "q-lifecycle", ...owner)).toMatchObject({
-      workFile: { status: "applied", written: false },
-    });
-    expect(readFileSync(join(request.root, workspaceFile), "utf8")).toContain(
-      `; answers q-lifecycle): ${evidence}`,
-    );
-    expect(git(request.root, "diff", "--cached", "--name-only")).toBe("");
-    expect(
-      await ok("hold", "set", "own-lifecycle", "--scope", "role", "--reason", evidence, ...owner),
-    ).toMatchObject({
-      hold: { role: target, reason: evidence },
-    });
-    expect(await ok("hold", "release", "own-lifecycle", ...owner)).toMatchObject({
-      hold: { role: target, state: "released" },
-    });
-    expect(
-      await ok(
-        "hold",
-        "policy-set",
-        "policy-lifecycle",
-        "--scope",
-        `role:${target}`,
-        "--reason",
-        evidence,
-        "--approval",
-        evidence,
-        ...owner,
-      ),
-    ).toMatchObject({
-      hold: { policy: { approval: evidence, issuer: target }, scope: `role:${target}` },
-    });
-    expect(
-      await ok("hold", "policy-release", "policy-lifecycle", "--approval", evidence, ...owner),
-    ).toMatchObject({
-      hold: { policy: { releaseApproval: evidence }, state: "released" },
-    });
-    const history = await ok("work", "history", "app-0001", ...appRoot);
-    expect(history.events).toContainEqual(
-      expect.objectContaining({
-        kind: "work.blocked",
-        payload: expect.objectContaining({ blockOwner: target, reason: evidence }),
-      }),
-    );
-
-    const replay = openRoleContinuation(
-      TEST_CONTEXT,
-      { current: () => active },
-      request,
-      "inspect",
-    );
-    try {
-      expect(replay.store.verify().head).toEqual(replay.store.head());
-      expect(replay.store.index.get("questions", ["q-lifecycle"])).toMatchObject({
-        role: source,
-        state: "answered",
-      });
-      expect(replay.store.index.get("policy_holds", ["policy-lifecycle"])).toMatchObject({
-        issuer: source,
-        release_approval: evidence,
-        scope: `role:${source}`,
-      });
-      expect(replay.store.events({ kinds: ["work.blocked"] })).toContainEqual(
-        expect.objectContaining({
-          payload: expect.objectContaining({ blockOwner: source, reason: evidence }),
-        }),
-      );
-      expect(replay.store.events({ kinds: ["work.evidence"] })).toHaveLength(1);
-    } finally {
-      replay.store.close();
-    }
-  }, 15_000);
-
-  it("blocks old pins, retired names, unsupported native actions and lost owner qualification", async () => {
-    const { input, provider, start } = await successorFixture();
-    const { binding, invoke } = start();
-    const args = ["msg", "inbox", "--role", target];
-    await expect(
-      runRoleSuccessorV1(
-        provider,
-        input,
-        {
-          ...binding,
-          openSha256: input.predecessor.expected,
-          epoch: "00000000-0000-4000-8000-000000000110",
-        },
-        args,
-      ),
-    ).rejects.toThrow("role-admission-refused");
-    await expect(
-      runRoleSuccessorV1(provider, input, { ...binding, buildSha256: digest("wrong") }, args),
-    ).rejects.toThrow("role-admission-refused");
-    expect((await invoke("msg", "inbox", "--role", source)).code).toBe(1);
-    expect((await invoke("msg", "send", "--to", target, "--body", "stop")).code).toBe(1);
-    expect(
-      (
-        await runRoleSuccessorV1(
-          { current: () => ({ ...provider.current(), unknowns: ["lost"] }) },
-          input,
-          binding,
-          args,
-        )
-      ).code,
-    ).toBe(1);
-    expect(
-      JSON.parse((await invoke("msg", "inbox", "--peek", "--role", target)).stdout),
-    ).toMatchObject({ count: 1 });
-  });
-});
-
-async function nativeFixture(clear = true, appWorktree?: string) {
-  const data = await successorFixture({
-    ...(appWorktree === undefined ? {} : { appWorktree }),
-    clearQuestion: clear,
-  });
-  const { binding } = data.start();
-  const route = {
-    role: target,
-    harness: "codex" as const,
-    conversation: data.registry.roles[source]!.conversations.codex!,
-  };
-  const codex = fakeCodex(route.conversation);
-  const witness = {
-    schema: 1 as const,
-    epoch: binding.epoch,
-    openSha256: binding.openSha256,
-    caller: route,
-    recipient: route,
-    stateRoot: storeRoot(loadLayout(data.input.cutover.root)),
-    custody: "held" as const,
-    unknowns: [] as string[],
-  };
-  const native = { current: () => witness, connect: async () => codex.client };
-  const invoke = (...argv: string[]) =>
-    runRoleSuccessorV1(data.provider, data.input, binding, argv, native);
-  const id = "00000000-0000-4000-8000-000000000920";
-  const send = ["msg", "send", id, "--to", target, "--body", "Fixture original"];
-  return { ...data, binding, route, codex, witness, native, invoke, id, send };
-}
-
-describe("selected lifecycle wake custody", () => {
-  it("wakes the qualified public recipient of a cross-repository work notice", async () => {
-    const { binding, codex, input, open, provider, registry, request, route, witness } =
-      await nativeFixture(true, `../${GAME}`);
-    const role = `${GAME}/tech`;
-    const caller = {
-      role,
-      conversation: registry.roles[role]!.conversations.codex!,
-      harness: "codex" as const,
-    };
-    const native = { current: () => ({ ...witness, caller }), connect: async () => codex.client };
-    const invoke = (...args: string[]) =>
-      runRoleSuccessorV1(provider, input, binding, args, native);
-    const app = join(dirname(request.root), GAME);
-    git(app, "init", "-q", "-b", "main");
-    commit(app, "App fixture", {
-      "docs/work/app-0001.md": workFile("app-0001", "App work", "approved", { owner: role }),
-    });
-    const roots = ["--repository-root", app];
-    const started = await invoke("work", "start", "app-0001", ...roots);
-    expect(started.code, started.stderr).toBe(0);
-    const block = ["work", "block", "app-0001", ...roots, "--owner", target, "--reason", source];
-    const refused = await invoke(...block, "--native-id", route.conversation);
-    expect(refused).toMatchObject({ code: 1, stderr: "coordination-kit: native-caller\n" });
-    const result = await invoke(...block);
-    expect(result.code, result.stderr).toBe(0);
-    const { notice } = JSON.parse(result.stdout);
-    expect(notice).toMatchObject({ recipient: target });
-    expect(codex.adds()).toMatchObject([
-      { threadId: route.conversation, input: [{ text: wakeText(target) }] },
-    ]);
-    expect(JSON.parse((await invoke(...block)).stdout)).toMatchObject({ duplicate: true });
-    expect(codex.adds()).toHaveLength(1);
-    const { store } = open();
-    try {
-      expect(store.event(`msg.sent:${notice.id}`)).toMatchObject({
-        actor: { role, nativeId: caller.conversation },
-        payload: { to: source },
-      });
-    } finally {
-      store.close();
-    }
-  });
-
-  it.each(["answer", "cancel", "release", "policy-release"] as const)(
-    "wakes through qualified recipient custody after %s",
-    async (operation) => {
-      const { codex, invoke, route } = await nativeFixture();
-      let args: string[];
-      if (operation === "release") {
-        const set = await invoke(
-          "hold",
-          "set",
-          "wake-hold",
-          "--scope",
-          "role",
-          "--reason",
-          "Fixture hold",
-        );
-        expect(set.code, set.stderr).toBe(0);
-        args = ["hold", operation, "wake-hold"];
-      } else if (operation === "policy-release") {
-        const set = await invoke(
-          "hold",
-          "policy-set",
-          "policy-wake",
-          "--scope",
-          `role:${target}`,
-          "--reason",
-          "Fixture policy",
-          "--approval",
-          "fixture:hold",
-        );
-        expect(set.code, set.stderr).toBe(0);
-        args = ["hold", operation, "policy-wake", "--approval", "fixture:release"];
-      } else {
-        const opened = await invoke(
-          "question",
-          "open",
-          "q-lifecycle-wake",
-          "--title",
-          "Fixture question",
-        );
-        expect(opened.code, opened.stderr).toBe(0);
-        args = [
-          "question",
-          operation,
-          "q-lifecycle-wake",
-          operation === "answer" ? "--text" : "--reason",
-          "Fixture decision",
-        ];
-      }
-      expect(codex.adds()).toHaveLength(0);
-      const result = await invoke(...args);
-      expect(result.code, result.stderr).toBe(0);
-      expect(JSON.parse(result.stdout)).toMatchObject(
-        operation === "policy-release"
-          ? { wakes: [{ role: target, status: "accepted" }] }
-          : { wake: { status: "accepted" } },
-      );
-      expect(codex.adds()).toMatchObject([
-        { threadId: route.conversation, input: [{ text: wakeText(target) }] },
-      ]);
-    },
-  );
-
-  it("keeps the durable original unread when custody names another recipient", async () => {
-    const { binding, codex, input, open, provider, registry, witness } = await nativeFixture();
-    const role = `${GAME}/tech`;
-    const recipient = {
-      role,
-      conversation: registry.roles[role]!.conversations.codex!,
-      harness: "codex" as const,
-    };
-    const native = {
-      current: () => ({ ...witness, recipient }),
-      connect: async () => codex.client,
-    };
-    const invoke = (...args: string[]) =>
-      runRoleSuccessorV1(provider, input, binding, args, native);
-    const opened = await invoke(
-      "question",
-      "open",
-      "q-unowned-wake",
-      "--title",
-      "Fixture question",
-    );
-    expect(opened.code, opened.stderr).toBe(0);
-    const result = await invoke(
-      "question",
-      "cancel",
-      "q-unowned-wake",
-      "--reason",
-      "Fixture decision",
-    );
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      question: { role: target, state: "cancelled" },
-      wake: { inboxPending: { count: 1 }, status: "guarded" },
-    });
-    expect(codex.calls).toEqual([]);
-    const { store } = open();
-    try {
-      expect(store.index.get("messages", ["prior-msg"])).toMatchObject({
-        state: "sent",
-        to_role: source,
-      });
-      expect(store.events({ kinds: ["wake.claimed"] })).toHaveLength(0);
-    } finally {
-      store.close();
-    }
-  });
-});
-
-describe("selected message custody", () => {
-  it("refuses a participant selector outside the qualified native custody", async () => {
-    const { invoke, registry } = await nativeFixture();
-    const other = registry.roles[`${GAME}/tech`]!.conversations.codex!;
-    expect(await invoke("session", "start", "--native-id", other)).toMatchObject({
-      code: 1,
-      stderr: "coordination-kit: native-caller\n",
-      stdout: "",
-    });
-  });
-
-  it("sends one public notice for a stored actor and replays the original after restart", async () => {
-    const { binding, codex, id, input, invoke, open, provider, route, send, witness } =
-      await nativeFixture();
-    const result = await invoke(...send);
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      duplicate: false,
-      message: { from: target, to: target, senderVerification: "verified" },
-      wake: { status: "accepted" },
-    });
-    expect(codex.adds()).toMatchObject([
-      { threadId: route.conversation, input: [{ text: wakeText(target) }] },
-    ]);
-    const { store } = open();
-    try {
-      expect(store.event(`msg.sent:${id}`)).toMatchObject({
-        actor: { role: source, nativeId: route.conversation },
-        payload: { from: source, to: source },
-      });
-      const claim = store.event(`wake.claimed:${String(codex.adds()[0]!.clientUserMessageId)}`);
-      expect(claimedCodexWakeText(claim)).toBe(wakeText(target));
-      expect(claim?.payload).toMatchObject({
-        role: source,
-        noticeRole: target,
-        textFormat: "action-address-v1",
-      });
-    } finally {
-      store.close();
-    }
-    const entry = existsSync("dist/store.js")
-      ? "@andornaut/coordination-kit/build/store"
-      : "./src/store.ts";
-    const child = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
- import {readFileSync} from "node:fs";
- const {entry,input,binding,owner,witness,send}=JSON.parse(readFileSync(0,"utf8"));
- const {runRoleSuccessorV1}=await import(entry);
- const native={current:()=>witness,connect(){process.exit(8)}};
- const result=await runRoleSuccessorV1({current:()=>owner},input,binding,send,native);
- process.stderr.write(result.stderr);
- process.stdout.write(result.stdout);
- process.exitCode=result.code;`,
-      ],
-      {
-        env: {},
-        input: JSON.stringify({ entry, input, binding, owner: provider.current(), witness, send }),
-        encoding: "utf8",
-      },
-    );
-    expect(child.status, child.stderr).toBe(0);
-    expect(JSON.parse(child.stdout)).toMatchObject({
-      duplicate: true,
-      wake: { status: "coalesced" },
-    });
-    expect((await invoke(...send.slice(0, -1), "Conflict")).code).toBe(1);
-    expect(codex.adds()).toHaveLength(1);
-  });
-  it("requires an exact ID and address, and honours a role hold in the successor tail", async () => {
-    const { codex, id, invoke, open, route, send } = await nativeFixture();
-    expect((await invoke("msg", "send", "--to", target, "--body", "Fixture original")).code).toBe(
-      1,
-    );
-    expect((await invoke("msg", "send", id, "--to", source, "--body", "retired")).code).toBe(1);
-    const { store } = open();
-    try {
-      expect(store.event(`msg.sent:${id}`)).toBeUndefined();
-      setHold(
-        store,
-        { role: source, nativeId: route.conversation },
-        { id: "native-hold", scope: "role", reason: "Synthetic hold" },
-      );
-    } finally {
-      store.close();
-    }
-    const guarded = await invoke(...send);
-    expect(guarded.code, guarded.stderr).toBe(0);
-    expect(JSON.parse(guarded.stdout)).toMatchObject({
-      wake: { status: "guarded", evidence: { blocker: { owner: target, id: "native-hold" } } },
-    });
-    expect(codex.calls).toEqual([]);
-  });
-  it.each([source, target])("recognizes an already queued notice for %s", async (role) => {
-    const { codex, invoke, send } = await nativeFixture();
-    const call = codex.client.call;
-    codex.client.call = (method, params) =>
-      method === "thread/queue/list"
-        ? Promise.resolve({
-            data: [
-              {
-                clientUserMessageId: "earlier",
-                id: "earlier",
-                input: [{ type: "text", text: wakeText(role) }],
-              },
-            ],
-          })
-        : call(method, params);
-    const guarded = await invoke(...send);
-    expect(guarded.code, guarded.stderr).toBe(0);
-    expect(JSON.parse(guarded.stdout)).toMatchObject({
-      wake: { status: "guarded", evidence: { reason: "native-notice-already-queued" } },
-    });
-    expect(codex.adds()).toHaveLength(0);
-  });
-
-  it("keeps a pending question guarded and refuses a stale native binding", async () => {
-    const { codex, invoke, send, witness } = await nativeFixture(false);
-    const guarded = await invoke(...send);
-    expect(guarded.code, guarded.stderr).toBe(0);
-    expect(JSON.parse(guarded.stdout)).toMatchObject({
-      wake: { status: "guarded", evidence: { blocker: { owner: target, id: "q1" } } },
-    });
-    witness.recipient = { ...witness.recipient, conversation: COORDINATOR };
-    expect((await invoke(...send)).code).toBe(1);
-    witness.unknowns.push("lost");
-    await expect(invoke(...send)).rejects.toThrow("native-custody");
-    expect(codex.calls).toEqual([]);
-  });
-  it("refuses a changed receipt root before native submission", async () => {
-    const { codex, input, invoke, send } = await nativeFixture();
-    const layout = loadLayout(input.cutover.root);
-    const call = codex.client.call;
-    let redirected = "";
-    codex.client.call = (method, params) => {
-      if (method === "thread/queue/list" && !redirected) {
-        redirected = stateRootFixture(layout);
-      }
-      return call(method, params);
-    };
-    expect((await invoke(...send)).code).toBe(1);
-    expect(redirected).not.toBe("");
-    expect(readdirSync(redirected)).toEqual([]);
-    expect(codex.adds()).toHaveLength(0);
-  });
-  it("refuses loss during native probes and never repeats a committed original", async () => {
-    const { codex, invoke, send, witness } = await nativeFixture();
-    const call = codex.client.call;
-    codex.client.call = (method, params) => {
-      if (method === "thread/queue/list") {
-        witness.unknowns.push("lost");
-      }
-      return call(method, params);
-    };
-    expect((await invoke(...send)).code).toBe(1);
-    witness.unknowns = [];
-    const result = await invoke(...send);
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      duplicate: true,
-      wake: { evidence: { nextAction: "reconcile-without-resending" } },
-    });
-    expect(codex.adds()).toEqual([]);
-  });
-  it("preserves the native receipt across custody loss after submission without a second add", async () => {
-    const { codex, input, invoke, send, witness } = await nativeFixture();
-    const call = codex.client.call;
-    codex.client.call = async (method, params) => {
-      const result = await call(method, params);
-      if (method === "thread/queue/add") {
-        witness.unknowns.push("lost");
-      }
-      return result;
-    };
-    expect((await invoke(...send)).code).toBe(1);
-    expect(codex.adds()).toHaveLength(1);
-    const id = String(codex.adds()[0]!.clientUserMessageId);
-    const path = join(storeRoot(loadLayout(input.cutover.root)), "wake", "codex", `${id}.json`);
-    expect(durable.readJson(path)).toMatchObject({
-      status: "accepted",
-      recipient: witness.recipient.conversation,
-    });
-    witness.unknowns = [];
-    const retry = await invoke(...send);
-    expect(JSON.parse(retry.stdout)).toMatchObject({
-      duplicate: true,
-      wake: { evidence: { nextAction: "reconcile-without-resending" } },
-    });
-    expect(codex.adds()).toHaveLength(1);
-  });
-
-  it("transfers a collected original and closes another with a linked user answer", async () => {
-    const { id, invoke, send } = await nativeFixture(false);
-    const sent = await invoke(...send, "--role", target);
-    expect(sent.code, sent.stderr).toBe(0);
-    const body = JSON.parse(sent.stdout).message.bodySha256 as string;
-    expect((await invoke("msg", "inbox")).code).toBe(0);
-    const transfer = [
-      "msg",
-      "transfer",
-      "prior-msg",
-      "--to",
-      "question:q1",
-      "--evidence",
-      "fixture:handled",
-    ];
-    const moved = await invoke(...transfer);
-    expect(moved.code, moved.stderr).toBe(0);
-    expect(JSON.parse(moved.stdout)).toMatchObject({
-      message: { transfer: { owner: target, ref: "q1" } },
-    });
-    const prompt = await invoke(
-      "question",
-      "open",
-      "q-linked",
-      "--title",
-      "Inspect?",
-      "--message",
-      id,
-    );
-    expect(prompt.code, prompt.stderr).toBe(0);
-    expect(JSON.parse(prompt.stdout)).toMatchObject({
-      question: { message: { id, bodySha256: body } },
-    });
-    const answer = await invoke("question", "answer", "q-linked", "--text", "Inspect only.");
-    expect(answer.code, answer.stderr).toBe(0);
-    const retired = await invoke("msg", "done", id, "--question", "q-linked", "--role", source);
-    expect(retired.code, retired.stderr).toBe(1);
-    const done = await invoke("msg", "done", id, "--question", "q-linked");
-    expect(done.code, done.stderr).toBe(0);
-    expect(JSON.parse(done.stdout)).toMatchObject({
-      duplicate: false,
-      message: { evidence: ["question:q-linked"], to: target },
-    });
-  });
-});
-
-it("runs selected delivery and retries an exact review slot under the same pin after restart", async () => {
-  const { binding, codex, input, native, open, provider, record, request, witness } =
-    await nativeFixture();
-  const built = "@andornaut/coordination-kit/build/store";
-  const entry = existsSync("dist/store.js") ? built : "./src/store.ts";
-  const runPinned: typeof runRoleSuccessorV1 =
-    entry === built ? (await import(entry)).runRoleSuccessorV1 : runRoleSuccessorV1;
-  const dkBinding = {
-    ...binding,
-    buildSha256: record.consumers.deliveryKit,
-    consumer: "deliveryKit" as const,
-  };
-  const runRunner = (argv: string[], custody?: typeof native) =>
-    withRoleAdmissionV1(dkBinding, () => runPinned(provider, input, binding, argv, custody));
-  const layout = loadLayout(request.root);
-  const app = appLayout(layout, GAME);
-  const sha = "0123456789abcdef0123456789abcdef01234567";
-  const iso = "2026-11-18T15:30:00.000Z";
-  const slot = Date.parse(iso) / 1000;
-  const log = join(app.busDir, LOG_FILE);
-  const version = ["--version", "--json"];
-  const ingest = ["events", "ingest", "--app", GAME];
-  const deliver = ["review", "deliver", "--app", GAME, "--slot", iso];
-  const show = ["review", "show", "--app", GAME, "--slot", iso];
-
-  function event(type: string, kind: string, work: readonly string[] | null = null): string {
-    return `${JSON.stringify({
-      at: "2026-11-18T15:00:00Z",
-      detail: null,
-      game: GAME,
-      id: busEventId(GAME, type, sha),
-      key: sha,
-      kind,
-      schema: 1,
-      sha,
-      status: "ok",
-      type,
-      work,
-    })}\n`;
-  }
-
-  const denied = vi.fn(() => runPinned(provider, input, binding, version));
-  await expect(
-    withRoleAdmissionV1({ ...dkBinding, buildSha256: binding.buildSha256 }, denied),
-  ).rejects.toThrow("role-admission");
-  expect(denied).not.toHaveBeenCalled();
-  const probe = await runRunner(version);
-  expect(probe.code, probe.stderr).toBe(0);
-  const identity = JSON.parse(probe.stdout);
-  expect(identity).toMatchObject({
-    schema: 1,
-    distSha256: entry === built ? sha256(readFileSync("dist/cli.js")) : "0".repeat(64),
-  });
-  for (const argv of [version, ingest, deliver, show]) {
-    // eslint-disable-next-line no-await-in-loop
-    await expect(
-      runPinned(provider, input, { ...binding, buildSha256: digest("wrong") }, argv),
-    ).rejects.toThrow("role-admission");
-    // eslint-disable-next-line no-await-in-loop
-    await expect(
-      runPinned(provider, input, { ...binding, openSha256: digest("stale") }, argv),
-    ).rejects.toThrow("role-admission");
-  }
-  expect(existsSync(log)).toBe(false);
-  expect(codex.calls).toEqual([]);
-  mkdirSync(app.busDir, { recursive: true });
-  writeFileSync(
-    log,
-    event("gate_passed", "gate") + event("push", "push") + event("ci_success", "ci"),
-  );
-  const initial = await runRunner(ingest);
-  expect(initial.code, initial.stderr).toBe(0);
-  expect(JSON.parse(initial.stdout)).toMatchObject({ appId: GAME, completed: 0, delivered: 3 });
-  expect(codex.calls).toEqual([]);
-  appendFileSync(log, event("deploy_success", "deploy", ["ck-0157"]));
-  const deployed = await runRunner(ingest, native);
-  expect(deployed.code, deployed.stderr).toBe(0);
-  expect(JSON.parse(deployed.stdout)).toMatchObject({ appId: GAME, completed: 1, delivered: 1 });
-  expect(codex.adds()).toEqual([
-    expect.objectContaining({ input: [expect.objectContaining({ text: wakeText(target) })] }),
-  ]);
-  const reviewed = await runRunner(deliver, native);
-  expect(reviewed.code, reviewed.stderr).toBe(0);
-  expect(JSON.parse(reviewed.stdout)).toMatchObject({
-    appId: GAME,
-    cli: { distSha256: identity.distSha256, version: identity.version },
-    slot: iso,
-    status: "delivered",
-  });
-  const inspected = await runRunner(show);
-  expect(inspected.code, inspected.stderr).toBe(0);
-  expect(JSON.parse(inspected.stdout)).toMatchObject({ appId: GAME, recipient: source, slot: iso });
-
-  const receipt = join(reviewResultsDir(layout, app), `${slot}.json`);
-  const saved = readFileSync(receipt, "utf8");
-  const cursor = readFileSync(join(app.busDir, CURSOR_FILE));
-  const before = open();
-  const head = before.store.head();
-  try {
-    expect(messageRow(before.store, derivedId("complete", GAME, sha))).toMatchObject({
-      from_role: "delivery-kit",
-      to_role: source,
-    });
-    expect(JSON.parse(saved)).toMatchObject({
-      briefHash: before.store.eventByKey(reviewBriefKey(GAME, slot))?.hash,
-      schema: 2,
-    });
-  } finally {
-    before.store.close();
-  }
-
-  // A fresh process with the same disk-backed deployment. Any native connection is a failure.
-  const child = spawnSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `
- import {readFileSync} from "node:fs";
- const {entry,input,binding,dkBinding,owner,witness,commands}=JSON.parse(readFileSync(0,"utf8"));
- const {runRoleSuccessorV1}=await import(entry);
- const {withRoleAdmissionV1}=await import(entry.replace(/store(\\.ts)?$/, "shared$1"));
- const native={current:()=>witness,connect(){process.exit(8)}};
- const results=[];
- for(const argv of commands){
-   results.push(await withRoleAdmissionV1(dkBinding, () =>
-     runRoleSuccessorV1({current:()=>owner},input,binding,argv,native)));
- }
- process.stdout.write(JSON.stringify(results));`,
-    ],
-    {
-      encoding: "utf8",
-      env: {},
-      input: JSON.stringify({
-        binding,
-        commands: [deliver, show, ingest, version],
-        dkBinding,
-        entry,
-        input,
-        owner: provider.current(),
-        witness,
-      }),
-    },
-  );
-  expect(child.status, child.stderr).toBe(0);
-  const [retried, shown, ingested, probed] = JSON.parse(child.stdout);
-  expect(probed).toEqual(probe);
-  expect(retried).toEqual(reviewed);
-  expect(shown).toEqual(inspected);
-  expect(ingested).toMatchObject({ code: 0, stderr: "" });
-  expect(JSON.parse(ingested.stdout)).toMatchObject({ completed: 0, delivered: 0 });
-  expect(readFileSync(receipt, "utf8")).toBe(saved);
-  expect(readFileSync(join(app.busDir, CURSOR_FILE))).toEqual(cursor);
-  const restarted = open();
-  try {
-    expect(restarted.store.head()).toEqual(head);
-  } finally {
-    restarted.store.close();
-  }
-});
-
-async function claudeSuccessor() {
-  const { active, input, provider, registry, start } = await successorFixture({
-    clearQuestion: true,
-    dual: "distinct",
-  });
-  const { binding, invoke } = start();
-  const open = () =>
-    openRoleContinuation(
-      TEST_CONTEXT,
-      { current: () => active, openSha256: binding.openSha256 },
-      input.cutover,
-    );
-  async function select(harness: string, revision: number) {
-    const result = await invoke(
-      "harness",
-      "select",
-      "--role",
-      target,
-      "--harness",
-      harness,
-      "--expected-revision",
-      String(revision),
-    );
-    expect(result.code, result.stderr).toBe(0);
-  }
-  await select("claude", 69);
-  const route = { role: target, harness: "claude" as const, conversation: COORDINATOR };
-  const session = await invoke("session", "start", "--native-id", COORDINATOR);
-  expect(session.code, session.stderr).toBe(0);
-  const { store } = open();
-  const sessionHash = store.events({ kinds: ["session.started"] }).at(-1)!.hash;
-  store.close();
-  const role = `${GAME}/tech`;
-  const caller = {
-    role,
-    harness: "codex" as const,
-    conversation: registry.roles[role]!.conversations.codex!,
-  };
-  const channelId = "00000000-0000-4000-8000-000000000890";
-  const witness = {
-    schema: 1 as const,
-    epoch: binding.epoch,
-    openSha256: binding.openSha256,
-    caller: route,
-    recipient: route,
-    custody: "held" as const,
-    unknowns: [] as string[],
-    stateRoot: storeRoot(loadLayout(input.cutover.root)),
-    claude: { channelId, sessionHash },
-  };
-  const native = { current: () => witness };
-  const directory = join(
-    witness.stateRoot,
-    "wake",
-    "claude",
-    binding.epoch,
-    COORDINATOR,
-    channelId,
-  );
-  const connect = (fail = false) => {
-    const stream = new PassThrough();
-    const lines: string[] = [];
-    const done = serveRoleClaudeChannelV1(provider, input, binding, native, {
-      input: stream,
-      write(line) {
-        if (fail && line.includes("notifications/claude/channel")) {
-          throw Error("broken pipe");
-        }
-        lines.push(line);
-        return true;
-      },
-    });
-    const emit = (method: string, id?: number) =>
-      stream.write(`${JSON.stringify({ jsonrpc: "2.0", id, method })}\n`);
-    const ready = () => {
-      emit("initialize", 1);
-      emit("notifications/initialized");
-    };
-    return { stream, lines, done, emit, ready };
-  };
-  const send = () =>
-    runRoleSuccessorV1(
-      provider,
-      input,
-      binding,
-      [
-        "msg",
-        "send",
-        "00000000-0000-4000-8000-000000000891",
-        "--to",
-        target,
-        "--body",
-        "Never announce this",
-      ],
-      { current: () => ({ ...witness, caller }) },
-    );
-  return { connect, send, witness, directory, binding, input, provider, open, select };
-}
-
-describe("selected Claude channel custody", () => {
-  it("requires a proven handshake and resumes an unsent wake once on exact restart", async () => {
-    const { binding, connect, directory, input, provider, send, witness } = await claudeSuccessor();
-    const first = connect();
-    first.emit("initialize", 1);
-    expect((await send()).code).toBe(1);
-    first.emit("notifications/initialized");
-    const result = await send();
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({ wake: { status: "accepted" } });
-    const id = (JSON.parse(result.stdout) as { wake: { evidence: { wake: string } } }).wake.evidence
-      .wake;
-    first.stream.end();
-    expect(await first.done).toBe(0);
-    const entry = existsSync("dist/store.js")
-      ? "@andornaut/coordination-kit/build/store"
-      : "./src/store.ts";
-    const child = spawnSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "-e",
-        `
-    import {PassThrough} from "node:stream";
-    import {readFileSync} from "node:fs";
-    const {entry,input,binding,witness,owner}=JSON.parse(readFileSync(0,"utf8"));
-    const {serveRoleClaudeChannelV1}=await import(entry);
-    const stream=new PassThrough();
-    const lines=[];
-    const done=serveRoleClaudeChannelV1({current:()=>owner},input,binding,{current:()=>witness},{
-      input:stream,write(line){lines.push(line);return true;}
-    });
-    for(const message of [{id:1,method:"initialize"},{method:"notifications/initialized"}]){
-      stream.write(JSON.stringify({jsonrpc:"2.0",...message})+"\\n");
-    }
-    stream.end();
-    process.exitCode=await done;
-    process.stdout.write(JSON.stringify(lines));
-    `,
-      ],
-      {
-        env: {},
-        encoding: "utf8",
-        input: JSON.stringify({ entry, input, binding, witness, owner: provider.current() }),
-      },
-    );
-    expect(child.status, child.stderr).toBe(0);
-    const lines = JSON.parse(child.stdout) as string[];
-    expect(lines).toHaveLength(2);
-    expect(JSON.parse(lines[1]!)).toMatchObject({
-      method: "notifications/claude/channel",
-      params: { content: wakeText(target), meta: { seq: "1" } },
-    });
-    expect(lines.join("")).not.toContain("Never announce this");
-    expect(durable.readJson(join(directory, `${id}.json`))).toMatchObject({
-      wake: id,
-      status: "written",
-      lineSha256: sha256(lines[1]!),
-    });
-    const third = connect();
-    third.ready();
-    expect(third.lines).toHaveLength(1);
-    expect(JSON.parse((await send()).stdout)).toMatchObject({ duplicate: true });
-    third.stream.end();
-    expect(await third.done).toBe(0);
-  });
-  it("refuses the previous session after switching away and back", async () => {
-    const { connect, select, send } = await claudeSuccessor();
-    const channel = connect();
-    channel.ready();
-    await select("default", 70);
-    expect((await send()).code).toBe(1);
-    await select("claude", 71);
-    expect(await send()).toMatchObject({
-      code: 1,
-      stderr: expect.stringContaining("claude-session"),
-    });
-    channel.stream.end();
-    await channel.done;
-    await expect(connect().done).rejects.toThrow("claude-session");
-  });
-  it("withholds output when a newer session supersedes the admitted one", async () => {
-    const { connect, open, send } = await claudeSuccessor();
-    const channel = connect();
-    channel.ready();
-    expect((await send()).code).toBe(0);
-    const { store } = open();
-    try {
-      recordSession(
-        store,
-        { role: source, nativeId: COORDINATOR },
-        { cwd: ".", harness: "claude", key: "new-session", version: "fixture" },
-      );
-    } finally {
-      store.close();
-    }
-    channel.emit("ping", 2);
-    expect(await channel.done).toBe(1);
-    expect(channel.lines.join("")).not.toContain("notifications/claude/channel");
-  });
-
-  it("does not retry ambiguous notification writes", async () => {
-    const { connect, send } = await claudeSuccessor();
-    const first = connect(true);
-    first.ready();
-    expect((await send()).code).toBe(0);
-    first.emit("ping", 2);
-    expect(await first.done).toBe(1);
-    const restart = connect();
-    restart.ready();
-    expect(await restart.done).toBe(1);
-    expect(restart.lines).toHaveLength(1);
-  });
-  it("denies false session evidence, concurrent channels and lost custody", async () => {
-    const { connect, send, witness } = await claudeSuccessor();
-    const hash = witness.claude.sessionHash;
-    witness.claude.sessionHash = digest("other");
-    await expect(connect().done).rejects.toThrow("claude-session");
-    witness.claude.sessionHash = hash;
-    const first = connect();
-    first.ready();
-    await expect(connect().done).rejects.toThrow("held");
-    expect((await send()).code).toBe(0);
-    witness.unknowns.push("lost");
-    first.emit("ping", 2);
-    expect(await first.done).toBe(1);
-    expect(first.lines).toHaveLength(1);
-  });
-});
-
-it("refuses out-of-order initialization and closes a selected channel on durable drain", async () => {
-  const { binding, connect, send } = await claudeSuccessor();
-  const broken = connect();
-  broken.emit("notifications/initialized");
-  expect(await broken.done).toBe(1);
-  const channel = connect();
-  channel.ready();
-  expect((await send()).code).toBe(0);
-  const closure = {
-    directory: binding.directory,
-    epoch: "00000000-0000-4000-8000-000000000999",
-    openSha256: binding.openSha256,
-  };
-  expect(() => closeRoleAdmissionV1(closure)).toThrow("held");
-  channel.emit("ping", 3);
-  expect(await channel.done).toBe(1);
-  expect(channel.lines).toHaveLength(1);
-  expect(closeRoleAdmissionV1(closure).epoch).toBe(closure.epoch);
-  await expect(connect().done).rejects.toThrow("role-admission-refused");
-});
-
-it("observes only the latest exact selected review lineage for the native parent", async () => {
-  const { active, binding, input, invoke, provider, route, witness } = await nativeFixture();
-  const selected = await invoke(
-    "harness",
-    "select",
-    "--role",
-    target,
-    "--harness",
-    "codex",
-    "--expected-revision",
-    "69",
-  );
-  expect(selected.code, selected.stderr).toBe(0);
-  const native = { current: () => ({ ...witness, recipient: null, stateRoot: null }) };
-  const worker = "00000000-0000-4000-8000-000000000883";
-  const inspect = () => inspectRoleWorkerV1(provider, input, binding, native, worker);
-  await expect(inspect()).rejects.toThrow("worker-review");
-  const { store } = openRoleContinuation(
-    TEST_CONTEXT,
-    { current: () => active, openSha256: binding.openSha256 },
-    input.cutover,
-  );
-  const slot = Math.floor(Date.now() / 1000) - 3;
-  const record = (revision: number, offset: number) =>
-    store.append({
-      actor: { role: "delivery-kit", nativeId: null },
-      at: new Date((slot + offset) * 1000).toISOString(),
-      key: `review.brief:worker:${offset}`,
-      kind: "review.brief",
-      payload: {
-        game: GAME,
-        messageId: `worker-${offset}`,
-        slot: slot + offset,
-        recipient: source,
-        result: { status: "delivered" },
-        native: {
-          registryRevision: revision,
-          workers: [
-            {
-              role: source,
-              lineage: { parentNativeId: route.conversation, workerNativeIds: [worker] },
-            },
-          ],
-        },
-      },
-    }).event;
-  try {
-    record(69, 0);
-    await expect(inspect()).rejects.toThrow("worker-unverified");
-    const current = record(70, 1);
-    expect(await inspect()).toMatchObject({
-      evidenceSha256: current.hash,
-      registryRevision: 70,
-      parentRole: target,
-      storedParentRole: source,
-      workerNativeId: worker,
-    });
-    const work = store.append({
-      actor: { role: source, nativeId: worker },
-      at: new Date().toISOString(),
-      key: "work.started:coordination-kit:ck-0200",
-      kind: "work.started",
-      payload: { id: "ck-0200", repository: "coordination-kit", owner: source, parent: null },
-    }).event;
-    const recordPath = join(
-      storePath(loadLayout(input.cutover.root)),
-      `successor-${provider.current().selected.epoch}`,
-      "roles",
-      source,
-      "workers",
-      worker,
-      "work",
-      "coordination-kit",
-      "ck-0200",
-      `${work.seq}.json`,
-    );
-    expect(durable.readJson(recordPath)).toMatchObject({
-      verifiedWorker: { registryRevision: 70, evidenceSha256: current.hash },
-    });
-    record(69, 2);
-    await expect(inspect()).rejects.toThrow("worker-unverified");
-  } finally {
-    store.close();
-  }
 });
 
 async function moveFixture() {

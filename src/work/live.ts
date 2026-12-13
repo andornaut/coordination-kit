@@ -30,7 +30,7 @@ import {
   listDecisions,
   storeHolds,
 } from "../store/decisions/questions.ts";
-import { requireLifecycleCaller, wakeOwner } from "../store/decisions/questionService.ts";
+import { wakeOwner } from "../store/decisions/questionService.ts";
 import { fileWorkerCaller } from "../store/files/workerAccess.ts";
 import { verifiedSpawnCaller } from "../store/files/workerProof.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
@@ -357,13 +357,7 @@ function ownerActor(
   mode: "start" | "started" | "paired" | "none" = "none",
 ): Actor {
   const { layout, registry } = at.coordinator;
-  requireLifecycleCaller(context, options);
-  if (
-    options.worker === undefined &&
-    options.nativeId === undefined &&
-    !context.generation?.native &&
-    mode !== "paired"
-  ) {
+  if (options.worker === undefined && options.nativeId === undefined && mode !== "paired") {
     const actor = resolveOperator(registry, context.env);
     return actor.role === at.owner ? actor : { nativeId: null, role: at.owner };
   }

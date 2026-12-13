@@ -9,7 +9,6 @@ import { fsyncDirectory, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import { systemGit } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
-import type { HarnessSelection } from "../registry/selection.ts";
 import { legacyStorePath, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import { fileAuthority } from "./files/authority.ts";
 import {
@@ -425,7 +424,7 @@ export function openRoleContinuation(
   context: StoreContext,
   lease: CutoverLease,
   request: CutoverRequest,
-  mode?: "inspect" | "command",
+  mode?: "inspect",
 ) {
   const state = qualify(context, lease, request, "selected");
   const { fence, layout, previous, registry, selection, successor, tail } = state;
@@ -450,8 +449,8 @@ export function openRoleContinuation(
         state.audit.selectorSha256,
         lease.openSha256,
       );
-      function checked<T extends readonly StoredEvent[]>(events: T, commit = false): T {
-        registration.check(events, commit);
+      function checked<T extends readonly StoredEvent[]>(events: T): T {
+        registration.check(events);
         ensure(
           events.every(
             (event) =>
@@ -487,7 +486,7 @@ export function openRoleContinuation(
                         state.authority();
                         generation(state.path, selection);
                         state.assertSelector();
-                        writer.commit(checked(events, true), records);
+                        writer.commit(checked(events), records);
                       },
                       events(after) {
                         return checked(writer.events(after));
@@ -495,7 +494,7 @@ export function openRoleContinuation(
                     });
                   });
                 },
-                registration.writing ? LOCK : shared,
+                shared,
               );
             },
           },
@@ -516,9 +515,8 @@ export function openRoleContinuation(
         const openedHead = store.head();
         function assertSnapshot() {
           ensure(mode !== undefined, "cutover-reader-required");
-          const expected = mode === "command" ? store.head() : openedHead;
           store.refresh();
-          ensure(equal(expected, store.head()), "cutover-read-changed");
+          ensure(equal(openedHead, store.head()), "cutover-read-changed");
         }
         function publish<T>(output: () => T): T {
           return withLock(
@@ -546,15 +544,10 @@ export function openRoleContinuation(
           layout,
           publish,
           readRegistry,
-          selectHarness(revision: number, scope: HarnessSelection) {
-            ensure(mode === "command" && lease.openSha256, "cutover-registry-admission");
-            assertSnapshot();
-            return registration.selectHarness(store, revision, scope);
-          },
           selectedAt: registration.selectedAt,
           selection,
           store,
-          writable: mode === "command",
+          writable: false,
         };
       } catch (error) {
         store.close();

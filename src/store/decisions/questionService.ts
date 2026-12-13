@@ -100,21 +100,6 @@ export interface HoldOutput {
   readonly duplicate: boolean;
 }
 
-/** A supplied native witness cannot be used with a different explicit caller or worker. */
-export function requireLifecycleCaller(
-  context: Pick<StoreServiceContext, "generation">,
-  options: CallerOptions,
-): void {
-  const native = context.generation?.native;
-  if (native) {
-    ensure(
-      (options.nativeId === undefined || options.nativeId === native.caller?.conversation) &&
-        options.worker === undefined,
-      "native-caller",
-    );
-  }
-}
-
 /** One guarded wake for `role`, which wakes only when it is wake-pending with undelivered messages. */
 export async function wakeOwner(
   context: StoreServiceContext,
@@ -122,15 +107,7 @@ export async function wakeOwner(
   role: string,
 ): Promise<OwnerWake> {
   const { generation } = context;
-  const native = generation?.native;
-  if (
-    generation &&
-    !(
-      native?.connect &&
-      native.recipient?.harness === "codex" &&
-      native.recipient.role === generation.identity.publicName(role)
-    )
-  ) {
+  if (generation) {
     const count = messageRows(store, role, ["sent"]).length;
     return count === 0
       ? { status: "none" }
@@ -138,7 +115,6 @@ export async function wakeOwner(
   }
   const wake = await wakeRecipient(
     {
-      ...(generation === undefined ? {} : { generation }),
       env: context.env,
       layout: context.layout,
       store,
@@ -229,7 +205,6 @@ function attributedActor(
 ): Actor {
   if (context.generation) {
     ensure(options.role === undefined, "native-caller");
-    requireLifecycleCaller(context, options);
     return operator
       ? resolveOperator(roles, context.env, options)
       : resolveCaller(roles, context.env, options);

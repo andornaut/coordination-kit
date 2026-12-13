@@ -7,16 +7,6 @@ export {
   runRoleCutoverV1,
 } from "./commands/roleControl.ts";
 export {
-  inspectRoleWorkerV1,
-  openRoleSuccessorV1,
-  readRoleSuccessorRegistryV1,
-  type RoleSuccessorProviderV1,
-  type RoleSuccessorRegistryV1,
-  type RoleSuccessorRequestV1,
-  runRoleSuccessorV1,
-  serveRoleClaudeChannelV1,
-} from "./roleSuccessor.ts";
-export {
   type CheckoutRebindOperationV1,
   type CheckoutRebindProviderV1,
   type CheckoutRebindRequestV1,
@@ -119,7 +109,6 @@ export {
   type RetireOutput,
   storeRetire,
 } from "./store/maintenance/retire.ts";
-export type { RoleClaudeStreamV1 } from "./store/messages/claudeChannel.ts";
 export {
   type CloseInput,
   closeMessage,
@@ -176,7 +165,6 @@ export type {
 export type { RestoredRoleIdentity } from "./store/roleIdentity.ts";
 export { recoverRoleIdentity, type RoleIdentityRecovery } from "./store/roleRestore.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";
-export type { RoleNativeProviderV1 } from "./store/selectedNative.ts";
 export {
   activeHandoff,
   HANDOFF_STATES,

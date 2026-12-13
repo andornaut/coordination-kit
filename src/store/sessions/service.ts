@@ -167,27 +167,13 @@ async function rebindAfterClear(
   };
 }
 
-function selectedParticipant(context: StoreServiceContext, roles: Registry, nativeId: string) {
-  const actor = selectedCaller(roles, nativeId);
-  const native = context.generation?.native;
-  if (native?.caller) {
-    native.check();
-    ensure(
-      native.caller.conversation === nativeId &&
-        context.generation?.identity.storedRole(native.caller.role) === actor.role,
-      "native-caller",
-    );
-  }
-  return actor;
-}
-
 function participant(context: StoreServiceContext, roles: Registry, options: CallerOptions) {
   if (context.generation) {
     ensure(
       options.worker === undefined && options.nativeId !== undefined,
       "selected-native-required",
     );
-    return selectedParticipant(context, roles, options.nativeId);
+    return selectedCaller(roles, options.nativeId);
   }
   return resolveCaller(roles, context.env, options);
 }
@@ -199,7 +185,7 @@ function operator(context: StoreServiceContext, roles: Registry, options: Caller
   ensure(options.worker === undefined, "invalid-worker");
   return options.nativeId === undefined
     ? resolveOperator(roles, {})
-    : selectedParticipant(context, roles, options.nativeId);
+    : selectedCaller(roles, options.nativeId);
 }
 
 function publicHandoff(context: StoreServiceContext, handoff: HandoffView): HandoffView {

@@ -173,8 +173,8 @@ function checkPackage(
       "import * as shared from '@andornaut/coordination-kit/build/shared'; " +
       "if (![readRegistry, resolveConversation, updateRegistry].every(value => typeof value === 'function')) process.exit(1); " +
       "if (shared.LockBusy !== LockBusy) throw new Error('API subpaths must share module instances'); " +
-      "if ('withClosedAdmission' in shared || !['closeRoleAdmissionV1', 'roleAdmissionLockIdV1', 'withRoleAdmissionV1']" +
-      ".every(name => typeof shared[name] === 'function')) throw new Error('bad admission API');" +
+      "if (['withClosedAdmission','closeRoleAdmissionV1','roleAdmissionLockIdV1','withRoleAdmissionV1']" +
+      ".some(name => name in shared)) throw new Error('retired admission API');" +
       "if (!['addressedRoles', 'gameRecipients', 'loadReportsConfig', 'validateReportsConfig']" +
       ".every(name => typeof shared[name] === 'function')) throw new Error('reports API is missing'); " +
       "if (['loadProjectConfig', 'validateProjectConfig'].some(name => name in shared))" +
@@ -183,8 +183,11 @@ function checkPackage(
   node(pkg, "--input-type=module", [
     "-e",
     "import * as api from '@andornaut/coordination-kit/build/store'; " +
-      "if (typeof api.serveRoleClaudeChannelV1 !== 'function' || typeof api.inspectRoleWorkerV1 !== 'function' || typeof api.openRoleSuccessorV1 !== 'function' || typeof api.runRoleSuccessorV1 !== 'function' || typeof api.runRoleCutoverV1 !== 'function' || 'openRoleContinuation' in api || 'selectRoleCutover' in api)" +
-      " throw new Error('role cutover API differs'); " +
+      "if (['serveRoleClaudeChannelV1','inspectRoleWorkerV1','openRoleSuccessorV1','readRoleSuccessorRegistryV1'," +
+      "'runRoleSuccessorV1','openRoleContinuation','selectRoleCutover'].some(name => name in api))" +
+      " throw new Error('retired or internal selected API'); " +
+      "if (!['runRoleCutoverV1','recoverRoleIdentity','runCheckoutRebindV1','exportSince','storeExport']" +
+      ".every(name => typeof api[name] === 'function')) throw new Error('missing recovery or export API'); " +
       "import { deliverReview, readRoleRoute, routeRecipient, storeReview } from '@andornaut/coordination-kit/build/review'; " +
       "import { Store, storeRetire, closeRequest, readRequests } from '@andornaut/coordination-kit/build/store'; " +
       "if (![deliverReview, readRoleRoute, routeRecipient, storeReview, Store, storeRetire, closeRequest, readRequests]" +
@@ -215,6 +218,27 @@ import { Store, storeRetire, type RetireOutput } from "@andornaut/coordination-k
 import {
   runRoleCutoverV1, type RoleCutoverRequestV1, type RoleCutoverProviderV1, type RoleCutoverResultV1,
 } from "@andornaut/coordination-kit/build/store";
+import {
+  recoverRoleIdentity, runCheckoutRebindV1, type RoleIdentityRecovery,
+  type CheckoutRebindRequestV1, type CheckoutRebindProviderV1,
+} from "@andornaut/coordination-kit/build/store";
+const recover = (input: RoleIdentityRecovery) => recoverRoleIdentity(input);
+const rebind = (provider: CheckoutRebindProviderV1, request: CheckoutRebindRequestV1) =>
+  runCheckoutRebindV1(provider, request, { kind: "prepare" });
+// @ts-expect-error Retired selected interface.
+import type { RoleAdmissionV1 } from "@andornaut/coordination-kit/build/shared";
+// @ts-expect-error Retired selected interface.
+import type { RoleClosureV1 } from "@andornaut/coordination-kit/build/shared";
+// @ts-expect-error Retired selected interface.
+import type { RoleSuccessorProviderV1 } from "@andornaut/coordination-kit/build/store";
+// @ts-expect-error Retired selected interface.
+import type { RoleSuccessorRegistryV1 } from "@andornaut/coordination-kit/build/store";
+// @ts-expect-error Retired selected interface.
+import type { RoleSuccessorRequestV1 } from "@andornaut/coordination-kit/build/store";
+// @ts-expect-error Retired selected interface.
+import type { RoleClaudeStreamV1 } from "@andornaut/coordination-kit/build/store";
+// @ts-expect-error Retired selected interface.
+import type { RoleNativeProviderV1 } from "@andornaut/coordination-kit/build/store";
 const verifyCutover = (provider: RoleCutoverProviderV1, request: RoleCutoverRequestV1): Promise<RoleCutoverResultV1> =>
   runRoleCutoverV1(provider, request, { kind: "verify" });
 const revision: (registry: Registry) => number = registry => registry.revision;
