@@ -21,7 +21,7 @@ runner startup the workspace manages.
 ```sh
 npm install --save-dev \
   https://github.com/andornaut/coordination-kit/releases/download/v13.6.1/coordination-kit-13.6.1.tgz \
-  https://github.com/andornaut/workspace-kit/releases/download/v0.3.0/workspace-kit-0.3.0.tgz
+  https://github.com/andornaut/workspace-kit/releases/download/v0.4.0/workspace-kit-0.4.0.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
