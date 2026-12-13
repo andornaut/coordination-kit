@@ -159,9 +159,9 @@ Recovery and checkout rebind require existing, verified held admission.
 The owner must independently exclude all writers, drain external effects,
 and retain the exact control locks, admission record, stop record, owner
 witness and build pins. Ordinary CLI and library calls do not acquire these
-locks. The next major release can validate the held state but cannot issue,
-close or replace an admission pin. Keep the qualified predecessor for those
-operations and for selected journals under an open successor. See the
+locks. Coordination Kit 14.0 validates the held state. Keep the qualified
+predecessor to issue, close or replace an admission pin, and for selected
+journals under an open successor. See the
 [upgrade procedure](../guides/upgrading.md#retire-selected-successor-admission).
 
 ### Rebind a primary checkout before selection

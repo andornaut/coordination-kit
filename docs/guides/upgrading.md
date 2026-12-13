@@ -2,7 +2,7 @@
 
 ## Retire selected successor admission
 
-The next major release removes these package exports.
+Coordination Kit 14.0 removes these package exports.
 
 - `build/shared` removes `withRoleAdmissionV1`, `closeRoleAdmissionV1`,
   `roleAdmissionLockIdV1`, `RoleAdmissionV1` and `RoleClosureV1`.
@@ -21,8 +21,8 @@ The next major release removes these package exports.
    `registry.harness-selected` events require the exact successor deployment
    digest. The held cutover verifier lacks that pin and refuses replay with
    `cutover-registry-admission`. Use the original qualified successor reader
-   for that history. Ordinary clients cannot
-   open a fenced successor. Never clear a fence or rewrite historical events.
+   for that history. Ordinary clients cannot open a fenced successor.
+   Leave the fence and historical events intact.
 3. Upgrade ordinary offline consumers together, including Workspace Kit and
    Delivery Kit. Verify launch, role resolution, inbox, pending work, questions,
    holds, delivery cursors and scheduled review after restart. Keep a selected
@@ -35,7 +35,7 @@ a deployment. Journal event formats and ordinary store exports are unchanged.
 
 ## Migrate explicit message decisions
 
-The next major release removes `msg decide`. Change callers that displayed
+Coordination Kit 14.0 removes `msg decide`. Change callers that displayed
 a prompt or recorded an explicit user decision to use the
 [linked question workflow](../reference/messages.md#record-an-explicit-user-decision).
 Keep existing decision receipts and pending prompts. If a prompt is still open,

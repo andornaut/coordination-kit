@@ -1222,8 +1222,9 @@ appends another event.
 
 The immediate result still includes `session.cwd`. New events omit the working directory.
 Both formats count toward the session retention window. Only historical starts with a stored
-`cwd` can be selected for directory reduction. Older starts without it report `session-cwd-absent`
-outside the window unless already compacted.
+`cwd` can be selected for directory reduction. Once a start without it ages
+out of the window, the planner reports `session-cwd-absent` unless the event
+was already compacted.
 
 ### Rebind after /clear
 

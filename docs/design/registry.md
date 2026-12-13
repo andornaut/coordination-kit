@@ -163,7 +163,7 @@ or a receipt. The same command handlers and services run for both generations.
 - `question list`, `hold list` and `decision list` resolve public `--role`
   before filtering. They translate owners, decision authors and role policy
   targets on output.
-- `msg inbox --peek` and `inbox --peek` use ordinary message role selection.
+- `msg inbox --peek` uses ordinary message role selection.
   Explicit and repository default names use the public spelling. A sole
   configured key and legacy native lookup already identify a stored role.
   Query by that key and display public endpoints without recording delivery.
@@ -177,7 +177,7 @@ returns exit 1 with no result. Parser usage errors return exit 2. Ordinary
 clients cannot use the pending registry before the journal fence or open the
 selected continuation. These inspection commands never write, wake or acknowledge.
 
-The next major release retires the selected successor dispatcher and
+Coordination Kit 14.0 retires the selected successor dispatcher and
 native custody providers. Preserve source and successor history together.
 For an open deployment, retain the [pinned reader](../guides/upgrading.md#retire-selected-successor-admission)
 and reconcile outstanding external effects before any migration.
