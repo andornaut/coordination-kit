@@ -137,7 +137,8 @@ export function parseBusLine(game: string, text: string): BusLine | null {
   }
   return {
     at: v.at,
-    detail: v.detail as string | null,
+    // Startup detail is for the runner's local ownership comparison.
+    detail: v.type === "runner.started" ? null : (v.detail as string | null),
     game,
     id: v.id,
     key: v.key,

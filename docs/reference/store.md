@@ -1337,6 +1337,8 @@ offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
   quarantined.
 - Each valid line is committed once as a `bus.event` event with the unique key
   `bus.event:<id>`, unique per (game, type, key). Blocked events stay apart per type.
+  Runner startup keeps its event identity and omits machine-local detail from the
+  coordination event and its inbox notice.
 - The initial `attempt` and its `attempt-captured` event share the attempt key. The capture
   carries the exact full `sha` for the verified gate snapshot or docs-only pinned push.
 - Routine slot status, attempts, captures, progress and passing stage outcomes stay in the event

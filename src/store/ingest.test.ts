@@ -163,7 +163,9 @@ describe("events ingest", () => {
 
   it("commits each line once, then writes the cursor, and a repeated ingest is a no-op", async () => {
     const test = setup();
-    const first = line("runner.started", "start1", "runner", null);
+    const first = line("runner.started", "start1", "runner", null, {
+      detail: JSON.stringify({ deliveryKitVersion: "0.0.0", token: "synthetic-runner-identity" }),
+    });
     const second = line("blocked-gate", "a1", "gate", "blocked", { detail: "lint failed" });
     writeFileSync(test.log, text(first, second));
     const result = await ingestEvents(test.context, test.game);
@@ -189,6 +191,8 @@ describe("events ingest", () => {
       schema: 1,
     });
     expect(busEvents(test.layout)).toEqual(["runner.started", "blocked-gate"]);
+    const started = withStore(test.layout, (store) => store.eventByKey(`bus.event:${first.id}`));
+    expect(started?.payload).toMatchObject({ detail: null, id: first.id, key: first.key });
     expect(messages(test.layout)).toEqual([
       expect.objectContaining({
         body: "Archie bus: runner.started",
