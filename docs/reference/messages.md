@@ -4,8 +4,10 @@ Use `msg send` and `msg inbox` for role messages in the coordination store.
 
 ## Store messages
 
-Every send is stored before anything native happens, and recipients pull. A unique
-[registry binding](store.md#writer-fence) supplies sender attribution when available.
+Sending stores the original before attempting a native wake. A wake asks the
+recipient to check the inbox. Collection records delivery via `msg inbox`, and
+`msg done` records handling. Check the actual native session to verify that a
+live user prompt is visible. A unique [registry binding](store.md#writer-fence) supplies sender attribution when available.
 Other sends show `from: "[unbound]"`, use queue intent and carry no native ID or worker
 attribution. The recipient can handle either kind of original. Work approval and exact owner
 acceptance still come from the applicable work and decision records.

@@ -8,11 +8,14 @@ Coordination Kit tracks work and keeps messages and decisions available across a
 Use it in a standalone Git repository or in a shared workspace where a coordinator serves
 multiple repositories.
 
-In a standalone repository, run `coordination-kit init`, record explicit approval for a task,
-and commit its work log alongside the change. Record the exact candidate and the results of
-the project's own checks. A small team can also register two agent roles in the same repository
-and use durable messages to hand off reviews and check results. The project owns CI and
-deployment. This workflow runs without Delivery Kit.
+Start with Coordination Kit alone. Add a companion only for the workflow you need.
+
+| Workflow                                             | Tools                                                                                                           |
+| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Track work in one Git repository                     | Coordination Kit. Run `coordination-kit init` and use `task`.                                                   |
+| Collaborate across sessions without managed delivery | Coordination Kit. Register roles and use the durable inbox. This works in one repository or a shared workspace. |
+| Start and inspect registered workspace sessions      | Coordination Kit and [Workspace Kit](https://github.com/andornaut/workspace-kit). Delivery Kit is optional.     |
+| Run gates and coordinate delivery                    | Add [Delivery Kit](https://github.com/andornaut/delivery-kit).                                                  |
 
 - **Git** holds project configuration, tracked work files and the commits people review.
   Use `task` to track a standalone change through landing and `work` to track an assigned

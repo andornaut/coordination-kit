@@ -11,7 +11,7 @@ verification files from the same [public release][release]. If you are joining a
 skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
 
 ```sh
-kit_version=12.0.0
+kit_version=14.1.0
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 kit_dir="$HOME/.local/share/coordination-kit/$kit_version"
@@ -50,23 +50,25 @@ the app repository itself, use the [CLI root rules](../reference/commands.md#usa
 ### Install pinned archives in a checkout
 
 With an installer-capable Coordination Kit CLI, commit a `tool-pins.json` like this in
-the primary checkout. Each SHA-256 must come from the independently verified release
-metadata. The following entry pins the Coordination Kit 12.5.0 archive.
+the primary checkout. This installs portable tools in repositories that use
+Ansible, Go or any other stack, without creating an npm manifest. This example
+pins the verified Coordination Kit 14.1.0 archive.
 
 ```json
 {
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "12.5.0",
-      "archive": "coordination-kit-12.5.0.tgz",
-      "sha256": "ffe138297fcec2b8971c227dbc48ca579efd14111c6850ef68a5046d847517ea",
-      "sourceCommit": "aa004a7cdf1a25e940485ee83fadf6e30aa8ddef"
+      "version": "14.1.0",
+      "archive": "coordination-kit-14.1.0.tgz",
+      "sha256": "4a0cdaf563cd313589937fbbe3c6c4dc64b2860dd218a8c910e3029508e1fd56",
+      "sourceCommit": "5e7f7cbe31a66258b3c9fcacab3f2b6f4acde24e"
     }
   }
 }
 ```
 
+For each pin, verify the archive checksum and source commit against the release.
 Use stable versions and the exact release filenames. Add an optional
 `@andornaut/delivery-kit` entry with the same fields to install both in one checkout.
 Ignore `/node_modules/`, place the pinned archives in a local directory and run:
@@ -106,8 +108,15 @@ ck init --preview
 ck init
 ```
 
-The preview lists the planned changes. Bare `init` infers the project ID, defaults to the `maintainer` role and sets review mode to `off`. Task commands
-then work immediately.
+The preview lists the planned changes. Bare `init` infers the project ID,
+defaults to `maintainer` and sets review mode to `off`. Start tracking work with
+the [standalone task walkthrough](standalone.md#start-and-build). Commit
+`coordination-kit.json` and the ignore rule. Keep the runtime state in the primary
+checkout and back it up separately.
+
+### Register a standalone session
+
+Register a session for routed messages, session tracking or handoffs.
 
 ```sh
 ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
@@ -117,24 +126,26 @@ Run `ck project register` from the sole role’s session when exactly one
 native harness ID is present. See [session defaults](../reference/commands.md#session-defaults).
 For explicit registration, use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
 
-Commit `coordination-kit.json` and the ignore rule through the project's normal Git process.
-Keep the runtime state in the primary checkout across sessions and back it up separately.
-The [standalone walkthrough](standalone.md#approve-and-build) shows approval, a committed
-work log and check evidence. Add [two registered roles](standalone.md#add-a-second-agent)
-when you need session tracking and an inbox. The same setup works for Ansible, Go and other
-repositories without adding an npm dependency to the project.
+For collaboration, [register two roles](standalone.md#add-a-second-agent) in the
+same repository and use the durable inbox.
 
 ## Set up an app workspace
 
 Follow [Demo 1](shared-workspace-demo.md#demo-1-set-up-the-workspace-and-exchange-a-message)
 to pin the verified archive, configure two roles, seed the registry through the library and
 exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the primary
-coordinator checkout for session and inbox commands. The demo can run before a delivery runner
-is configured.
+coordinator checkout for session and inbox commands. The demo uses Coordination Kit
+alone. Add [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace)
+for session planning and startup. Coordination Kit and Workspace Kit can run together
+without Delivery Kit. Add Delivery Kit for gates and coordinated delivery.
 
 For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace).
 
 ### Add Delivery Kit to an existing standalone project
+
+For a fresh one-app integration, use the app checkout as the workspace and set its
+app path to `.`. Follow [Delivery Kit’s single-app setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#one-app-with-coordination-kit).
+Use the companion workspace below when you already have standalone task records.
 
 Keep the standalone checkout and its task records at their current root. To
 coordinate delivery for that checkout, create a separate Git workspace beside
@@ -169,9 +180,11 @@ workspace, write this `coordination-kit.json` in the workspace:
    node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check-config --app sample
    ```
 
-Continue using the original checkout as the root for its standalone `task`
-commands. Use the new workspace root for coordination and delivery commands.
-Configure and approve delivery separately before starting a runner.
+Use the original primary checkout as the repository root for its standalone `task`
+commands. For `work` commands on a tracked work file, select that repository and
+the live workspace with `--repository-root APP --coordinator-root WORKSPACE`.
+Use the workspace root for `work find`, session, inbox and delivery commands.
+Configure delivery and record any required approval before starting a runner.
 
 ## Start or resume a registered session
 

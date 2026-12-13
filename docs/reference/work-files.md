@@ -7,7 +7,7 @@ Each item's live progress is recorded with the `work` store verbs
 ([work records](store.md#work-records)).
 
 This guide covers the indexed work-file convention used by shared workspaces. The
-[standalone task workflow](../guides/standalone.md#approve-and-build) renders its own work file with
+[standalone task workflow](../guides/standalone.md#start-and-build) renders its own work file with
 `task work-file` and tracks approval and review with `task` commands.
 
 `--repository-root DIR` or `--root DIR` names the repository (default: the working directory). The coordinator root comes
@@ -45,7 +45,7 @@ links or validating the affected command example can be enough.
 Record what actually passed on the exact revision and identify any failed, skipped or pending
 checks in Outcome. Link to the relevant check and delivery records. Follow the
 [post-shipment artifact rules](store.md#after-shipment) for generated evidence and logs.
-Standalone tasks also record actual results through [task evidence](../guides/standalone.md#approve-and-build).
+Standalone tasks also record actual results through [task evidence](../guides/standalone.md#follow-the-merge-to-landing).
 Existing finished items keep their original record.
 
 For example, a work item that validates input might record the following.

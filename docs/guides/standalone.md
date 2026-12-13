@@ -32,6 +32,8 @@ and evidence. The workspace-wide `ck status` reports tracked work files. If you 
 multiple matches to an exact ID before acting. See [task discovery](../reference/commands.md#task-and-work-discovery).
 For registered teams, `ck msg status ID` reports message disposition.
 
+<a id="approve-and-build"></a>
+
 ## Start and build
 
 Propose a small Ansible change. In a single-role project the owner defaults to `maintainer`.
