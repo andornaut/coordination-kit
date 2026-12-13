@@ -17,8 +17,9 @@ Workspace Kit alongside the workspace's exact Coordination Kit archive.
 The supported stable Coordination Kit versions are 13.2.1 through 14.x.
 For coordinated delivery, install an exact Delivery Kit archive in the
 workspace and in each app whose runner startup the workspace manages.
-Use Delivery Kit 11.7.0 or later in the 11.x series with Coordination Kit
-13.x. Use Delivery Kit 12.x with Coordination Kit 14.x.
+Delivery Kit 11.7.0 and later 11.x releases pair with Coordination Kit 13.x.
+Delivery Kit 12 supports Coordination Kit 13.x and 14.x in ordinary app mode.
+See the [Delivery Kit upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.0.0/docs/guides/upgrading.md#upgrading-to-120).
 
 ```sh
 npm install --save-dev \
