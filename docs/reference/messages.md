@@ -50,13 +50,32 @@ path before any default. Supply these flags separately from `--role`. In a multi
 native binding still works. Conflicting bindings require an explicit choice. A send with
 no binding may still use the unattributed address.
 
-An addressed inbox read records exact collection for transfer. The compatibility
-`msg decide` command still requires an exact native collection and a bound recipient.
+An addressed inbox read records exact collection for transfers and linked questions.
 
 For `--evidence`, cite a durable artifact, commit, or retained receipt. References start with an
 alphanumeric character. Keep the proof in a dated file under the configured artifact directory
 and reference it as `artifact:OWNER/ITEM/receipt.json`. A live `current.md` is a navigation
 checkpoint and changes as work progresses.
+
+## Record an explicit user decision
+
+When a requested action needs a user decision, collect the original with
+`msg inbox --include-body`. Record the prompt and choices in a question
+linked to that original. After the user replies, record their exact answer
+and any limits on the action. Close the original after handling the approved
+action or recording the decline.
+
+```sh
+ck question open "$question_id" --message "$message_id" \
+  --title "$displayed_prompt" --option "$first_choice" --option "$second_choice"
+ck question answer "$question_id" --by user --text "$user_reply"
+ck msg done "$message_id" --question "$question_id"
+```
+
+The question records the message ID and original body digest. The final command
+checks that the recipient owns the answered question and that it links to the
+same original. It records the question as evidence. The recipient still follows
+the scope of the user's answer when acting.
 
 - States are `sent`, `delivered` (the recipient's own `msg inbox` read), then `handled`, `superseded`
   or `retained`. The recipient alone closes an original.

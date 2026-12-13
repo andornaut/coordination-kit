@@ -726,8 +726,8 @@ resending. An accepted wake proves no recipient action.
 A supplied native caller contributes only its harness conversation variable.
 An explicit `--role` selects role-only attribution. An explicit native ID must
 match the witness. Selected sends and native attribution do not accept worker
-labels. For `msg decide` supply the exact recipient as caller and keep prompt,
-reply, scope and body digest evidence distinct. CK records attestations only.
+labels. For an explicit user decision about a message, record a
+[linked question](messages.md#record-an-explicit-user-decision) as the recipient.
 `msg transfer` retains collection, live destination and cross-owner acceptance
 checks. Use the existing [message lifecycle](store.md#message-lifecycle).
 Work transfers still require the canonical work owner to resolve against

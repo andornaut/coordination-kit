@@ -1,5 +1,14 @@
 # Upgrading
 
+## Migrate explicit message decisions
+
+The next major release removes `msg decide`. Change callers that displayed
+a prompt or recorded an explicit user decision to use the
+[linked question workflow](../reference/messages.md#record-an-explicit-user-decision).
+Keep existing decision receipts and pending prompts. If a prompt is still open,
+preserve the original and its displayed choices when recording the linked
+question. Record only an actual user reply.
+
 ## Prepare scripts for the command migration
 
 Migrate callers on 12.7 before changing the major version. Check shell commands, argument

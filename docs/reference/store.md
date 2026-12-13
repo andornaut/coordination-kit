@@ -848,11 +848,11 @@ An imported original can carry `unconfirmed: true` as evidence of uncertain hist
 delivery. Transfer still requires an exact collection of the source, a live
 destination and any required owner acceptance. The historical flag remains visible.
 
-`msg decide ID --body-sha256 HASH --prompt REF` and its `--approve` and `--decline` forms
-remain available for compatibility. They record the bound recipient’s attestation of the prompt
-and exact user reply for that original. Existing receipts remain visible in the inbox and
-`msg status`. A recorded decline closes the original without taking up the request. Older
-readers see the terminal state `handled` and can distinguish the decline using the receipt.
+Use a [linked question](messages.md#record-an-explicit-user-decision) when an
+action requires a user decision. The question stores the original message ID
+and body digest along with the prompt, choices and answer. Existing
+`msg decide` receipts remain visible in the inbox and `msg status`.
+Historical declines retain their terminal `handled` state and decision receipt.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body or retention text that matches
 a secret shape (`secret-shaped-body`). The shapes favour recall over precision; a refused body
@@ -874,13 +874,12 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Exact native writers resolve their current binding. These include `msg decide`,
+Exact native writers resolve their current binding. These include
 `request close`, work writes,
 own question and hold writes, `session start`, `handoff ready` and `handoff active`.
 Routine messages accept [role addresses](messages.md#store-messages).
 Sends without a selected role or native match can use `[unbound]`. That address carries
 queue intent and no native ID or worker attribution. The guarded wake and recipient lifecycle apply.
-`msg decide` requires the recipient's own binding with no worker attribution.
 
 The caller is the registry role whose effective harness
 conversation ID equals the caller's native ID. The native ID is `--native-id ID`, else, for each
