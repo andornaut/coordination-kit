@@ -27,3 +27,4 @@ Shared work uses [tracked work files](../reference/work-files.md) and
 | ck-0166 | Record reviewed historical shipment                        | [ck-0166.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0166.md) |
 | ck-0167 | Check shipment evidence before closing work                | [ck-0167.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0167.md) |
 | ck-0169 | Simplify status collection and shipment checks             | [ck-0169.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0169.md) |
+| ck-0170 | Isolate shipment evidence matching from status assembly    | [ck-0170.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0170.md) |
