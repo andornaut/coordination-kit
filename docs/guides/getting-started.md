@@ -147,8 +147,8 @@ Add Delivery Kit in the existing primary checkout. Keep `coordination-kit.json`
 in standalone mode and keep the current registry and state directory. The
 standalone project ID also serves as the Delivery Kit app ID.
 
-1. Use [pinned archives](#install-pinned-archives-in-a-checkout) for a Coordination Kit
-   release that supports same-root delivery and the matching Delivery Kit release.
+1. Use [pinned archives](#install-pinned-archives-in-a-checkout) for Coordination Kit
+   14.3.0 or later and a Delivery Kit release that supports same-root delivery.
 2. Add `delivery-kit.json` for the project's gate, delivery settings and reporting.
    Set `reports.recipient` to an existing role. Select the packaged adapter in
    `delivery-adapter.json`:
