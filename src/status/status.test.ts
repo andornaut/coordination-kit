@@ -600,6 +600,56 @@ describe("status", () => {
         deliveryVerified: false,
       });
     }
+
+    // Annotate already closed records without changing their exact delivery evidence.
+    const basis = "Archived shipment report 42";
+    const marked = `status: done\nhistoricalShipment: "  ${basis}  "`;
+    const annotate = (repo: string, ids: string[]) => {
+      for (const id of ids) {
+        const path = join(repo, "docs/work", `${id}.md`);
+        const file = readFileSync(path, "utf8");
+        writeFileSync(path, file.replace("status: done", marked));
+      }
+      commit(repo, "Record archived shipment evidence", {});
+    };
+    annotate(kit, ["sk-0010", "sk-0011", "sk-0012", "sk-0013", "sk-0016"]);
+    annotate(shipped.game, ["sg-0008", "sg-0013"]);
+    const json = await cli(shipped, "--verify-since", AT);
+    expect(json.code, json.err).toBe(EXIT_OK);
+    const annotated = JSON.parse(json.out) as StatusReport;
+    expect(item(annotated, "sk-0010").delivery.deployed).toMatchObject({
+      sha: release,
+      tag: "v2.0.0",
+    });
+    expect(item(annotated, "sk-0011").delivery.landing?.sha).toBe(merged);
+    expect(item(annotated, "sg-0008").delivery.deployed).toMatchObject({
+      sha: shipped.sha.sg9,
+      via: "complete",
+    });
+    expect(item(annotated, "sk-0014")).toMatchObject({
+      deliveryEvidence: null,
+      deliveryVerified: false,
+    });
+    for (const [id, evidence] of [
+      ["sk-0010", "deployed"],
+      ["sk-0011", "source"],
+      ["sg-0008", "deployed"],
+    ] as const) {
+      expect(item(annotated, id)).toMatchObject({
+        deliveryEvidence: evidence,
+        deliveryVerified: true,
+        workFile: { historicalShipment: basis },
+      });
+    }
+    for (const id of ["sg-0013", "sk-0012", "sk-0013", "sk-0016"]) {
+      expect(item(annotated, id)).toMatchObject({
+        delivery: { deployed: null },
+        deliveryEvidence: "historical",
+        deliveryVerified: true,
+        status: "done",
+        workFile: { historicalShipment: basis },
+      });
+    }
   });
 
   it("checks the deployment commit's ancestry instead of adopting an unrelated COMPLETE work list", async () => {
@@ -1092,9 +1142,18 @@ describe("status", () => {
     expect(digest.out).not.toContain("(unverified)");
     const verifySince = item(report, "sg-0014").delivery.landing!.at;
     const strict = await cli(fixture, "--format", "markdown", "--verify-since", verifySince);
-    expect(strict.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
-      expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; landed /),
-    ]);
+    expect(strict.code, strict.err).toBe(EXIT_OK);
+    const selected = (state: string) =>
+      cli(fixture, "--format", "markdown", "--verify-since", verifySince, "--state", state);
+    for (const details of [await selected("unverified"), await selected("done")]) {
+      expect(details.code, details.err).toBe(EXIT_OK);
+      expect(details.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
+        expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; landed /),
+      ]);
+    }
+    expect(strict.out).not.toContain("sg-0014:");
+    expect(strict.out).toMatch(/^(?=.*\b1\b)(?=.*(?:evidence gap|unverified)).*$/im);
+    expect(strict.out).toContain("--state unverified");
     expect(await cli(fixture, "--verify-since", "soon")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("--verify-since needs an ISO date"),
