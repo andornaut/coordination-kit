@@ -26,11 +26,11 @@ npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
 
-Package peers are Coordination Kit `>=13.2.1 <16` and optional Delivery Kit
+Package peers are Coordination Kit `>=13.2.1 <17` and optional Delivery Kit
 `>=11.7.0 <13`. Role tooling checks the installed Coordination Kit CLI and
 registry export. Tested delivery pairings include Coordination Kit 14.1.0 with
 Delivery Kit 12.0.0 and Coordination Kit 13.7.0 with Delivery Kit 11.7.0.
-For delivery with Coordination Kit 15, use a Delivery Kit release that
+For delivery with Coordination Kit 15 or 16, use a Delivery Kit release that
 explicitly supports it. Qualify the exact packages before upgrading. See the
 [Delivery Kit upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.0.0/docs/guides/upgrading.md#upgrading-to-120).
 

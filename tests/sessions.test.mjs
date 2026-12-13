@@ -124,6 +124,7 @@ test("messaging accepts stable Coordination Kit releases in supported peer major
     "14.1.2",
     "15.0.0",
     "15.1.0",
+    "16.0.0",
   ]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
@@ -132,11 +133,11 @@ test("messaging accepts stable Coordination Kit releases in supported peer major
       version,
     });
   }
-  for (const version of ["15.0.0-rc.1", "16.0.0", "15"]) {
+  for (const version of ["16.0.0-rc.1", "17.0.0", "16"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <16/);
+    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <17/);
   }
 });
 
