@@ -679,6 +679,9 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   (`work-not-done` otherwise). A `superseded` item needs a work file on `main` whose `supersedes`
   names it (`successor-missing` otherwise); the record cites each successor. See
   [finish](store.md#finish).
+- `work finish ID --previous-repository REPOSITORY` finishes compatible dual records after a
+  verified checkout rebind. Use the exact previous repository name and mark the file `done`
+  on `main` first. See [work record continuity](store.md#finish).
 - `graph`: `--root` names the coordinator. `graph --format dot` prints DOT instead of JSON.
 
 ## status

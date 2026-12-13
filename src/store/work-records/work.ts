@@ -3,6 +3,8 @@
 // repository's `main`; the store holds only live progress. Every function trusts its `actor`: the
 // CLI applies the registry fence and the repository owner check first (src/work/live.ts).
 
+import { isDeepStrictEqual as equal } from "node:util";
+
 import type { Store } from "../db.ts";
 import { payloadText as text, sha256 } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -62,6 +64,7 @@ export interface WorkRecord extends WorkRef {
   readonly parent: WorkRef | null;
   readonly children: readonly WorkRef[];
   readonly startedAt: string | null;
+  readonly pairedFinishRepository?: string;
   readonly readyAt: string | null;
   readonly finishedAt: string | null;
   /** The work file status the finish recorded; null until finished. */
@@ -190,7 +193,16 @@ export function projectRepositoryWork(
     return null;
   }
   const children = distinctWorkRefs(incoming);
-  const conflict = records.length > 1;
+  const second = records[1];
+  const paired =
+    records.length === 2 &&
+    second !== undefined &&
+    first.pairedFinishRepository === second.repository &&
+    second.pairedFinishRepository === first.repository &&
+    first.finishedStatus === "done" &&
+    second.finishedStatus === "done" &&
+    compatibleFinishRecords(first, second);
+  const conflict = records.length > 1 && !paired;
   const updatedAt = records.reduce(
     (latest, row) => (row.updatedAt > latest ? row.updatedAt : latest),
     first.updatedAt,
@@ -199,18 +211,20 @@ export function projectRepositoryWork(
     ...first,
     ...current,
     children,
+    ...(records.length > 1 && {
+      evidence: records.flatMap((row) => row.evidence).sort((a, b) => a.at.localeCompare(b.at)),
+      retained: records.flatMap((row) => row.retained),
+      updatedAt,
+    }),
     ...(conflict && {
       block: { at: updatedAt, owner: null, reason: "work-repository-conflict" },
-      evidence: records.flatMap((row) => row.evidence).sort((a, b) => a.at.localeCompare(b.at)),
       finishedAt: null,
       finishedStatus: null,
       owner: records.every((row) => row.owner === first.owner) ? first.owner : null,
       parent: null,
       readyAt: null,
-      retained: records.flatMap((row) => row.retained),
       state: "blocked" as const,
       successors: [],
-      updatedAt,
     }),
     repositoryContinuity: { conflict, records },
   };
@@ -251,6 +265,7 @@ function workView(
   const parentId = nullable(row, "parent_id");
   const finishedAt = nullable(row, "finished_at");
   const dispatch = nullable(row, "dispatch");
+  const paired = finishedAt === null ? undefined : pairedFinishRepository(store, ref);
   return {
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
@@ -271,6 +286,7 @@ function workView(
     ...(dispatch === null ? {} : { dispatch }),
     id: ref.id,
     owner: nullable(row, "owner"),
+    ...(paired === undefined ? {} : { pairedFinishRepository: paired }),
     parent:
       parentRepository === null || parentId === null
         ? null
@@ -525,6 +541,104 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
       },
     });
     return result(store, ref, appended.duplicate);
+  });
+}
+
+function compatibleFinishRecords(current: WorkRecord, previous: WorkRecord): boolean {
+  return (
+    current.owner !== null &&
+    current.owner === previous.owner &&
+    current.startedAt !== null &&
+    previous.startedAt !== null &&
+    current.block === null &&
+    previous.block === null &&
+    current.state === previous.state &&
+    (current.readyAt === null) === (previous.readyAt === null) &&
+    equal(current.parent, previous.parent)
+  );
+}
+
+function pairedFinishRepository(store: Reader, ref: WorkRef): string | undefined {
+  const first = store.event(finishKey(ref));
+  const peer = first?.payload.pairedRepository;
+  if (first?.kind !== "work.finished" || typeof peer !== "string" || peer === ref.repository) {
+    return undefined;
+  }
+  const second = store.event(finishKey({ ...ref, repository: peer }));
+  const owner = first.payload.owner;
+  return second?.kind === "work.finished" &&
+    first.actor.role === owner &&
+    first.actor.worker === undefined &&
+    first.actor.nativeId !== null &&
+    equal(first.actor, second.actor) &&
+    first.at === second.at &&
+    Math.abs(first.seq - second.seq) === 1 &&
+    equal(first.payload, { ...ref, owner, pairedRepository: peer }) &&
+    equal(second.payload, { ...ref, owner, pairedRepository: ref.repository, repository: peer })
+    ? peer
+    : undefined;
+}
+
+/** Finish both started references with one journal transaction and reciprocal receipts. */
+export function finishRepositoryWork(
+  store: Store,
+  actor: Actor,
+  current: WorkRef,
+  previous: WorkRef,
+  owner: string,
+): WorkWrite {
+  checkRef(current);
+  checkRef(previous);
+  ensure(
+    current.id === previous.id &&
+      current.repository !== previous.repository &&
+      actor.role === owner &&
+      actor.nativeId !== null &&
+      actor.worker === undefined,
+    "work-repository-conflict",
+  );
+  return store.transaction(() => {
+    const refs = [current, previous] as const;
+    const { record } = readRepositoryWork(store, current, previous);
+    const [left, right] = record?.repositoryContinuity?.records ?? [];
+    ensure(
+      left &&
+        right &&
+        left.owner === owner &&
+        compatibleFinishRecords(left, right) &&
+        refs.every((ref) => {
+          const start = store.event(`work.started:${ref.repository}:${ref.id}`);
+          return (
+            start?.kind === "work.started" &&
+            start.payload.repository === ref.repository &&
+            start.payload.id === ref.id &&
+            start.payload.owner === owner &&
+            start.actor.role === owner
+          );
+        }),
+      "work-repository-conflict",
+    );
+    if (left.state === "finished") {
+      ensure(record?.repositoryContinuity?.conflict === false, "work-repository-conflict");
+      return { duplicate: true, record };
+    }
+    ensure(left.state === "started" || left.state === "ready", "work-repository-conflict");
+    const at = store.now();
+    for (const [index, ref] of refs.entries()) {
+      ensure(
+        !store.append({
+          actor,
+          at,
+          key: finishKey(ref),
+          kind: "work.finished",
+          payload: { ...ref, owner, pairedRepository: refs[index === 0 ? 1 : 0].repository },
+        }).duplicate,
+        "work-repository-conflict",
+      );
+    }
+    const finished = readRepositoryWork(store, current, previous).record;
+    ensure(finished?.repositoryContinuity?.conflict === false, "work-repository-conflict");
+    return { duplicate: false, record: finished };
   });
 }
 

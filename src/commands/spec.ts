@@ -90,6 +90,7 @@ import {
   WORK_BLOCK_OPTIONS,
   WORK_CHECK_OPTIONS,
   WORK_EVIDENCE_OPTIONS,
+  WORK_FINISH_OPTIONS,
   WORK_OPTIONS,
   WORK_READ_OPTIONS,
   WORK_START_OPTIONS,
@@ -936,10 +937,14 @@ export const SPECS = {
     summary: "record your started work item ready for integration",
   },
   "work finish": {
-    forms: [["ID", "native-id?", "worker?"]],
+    forms: [
+      ["ID", "native-id?", "worker?"],
+      ["ID", "previous-repository", "native-id?"],
+    ],
     group: "work",
-    options: WORK_WRITE_OPTIONS,
+    options: WORK_FINISH_OPTIONS,
     summary: "finish your work item after main marks it done, superseded or cancelled",
+    values: { "previous-repository": "REPOSITORY" },
   },
   "work find": {
     forms: [["DESCRIPTION", "scope?", "owner?"]],

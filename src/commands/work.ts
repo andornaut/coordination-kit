@@ -61,6 +61,10 @@ export const WORK_BLOCK_OPTIONS = {
   owner: { type: "string" },
   reason: { type: "string" },
 } as const;
+export const WORK_FINISH_OPTIONS = {
+  ...CALLER,
+  "previous-repository": { type: "string" },
+} as const;
 export const WORK_WRITE_OPTIONS = CALLER;
 export const WORK_READ_OPTIONS = {} as const;
 
@@ -203,9 +207,14 @@ export const workReady = verb("work ready", WORK_WRITE_OPTIONS, async (context, 
   return wakeWorkNotice(live, written);
 });
 
-export const workFinish = verb("work finish", WORK_WRITE_OPTIONS, (context, values, id) =>
-  finishService(context, callerOf(values), { id, worktree: context.worktree }),
-);
+export const workFinish = verb("work finish", WORK_FINISH_OPTIONS, (context, values, id) => {
+  const previousRepository = text(values, "previous-repository");
+  return finishService(context, callerOf(values), {
+    id,
+    ...(previousRepository === undefined ? {} : { previousRepository }),
+    worktree: context.worktree,
+  });
+});
 
 export const workShow = verb("work show", WORK_READ_OPTIONS, (context, _values, id) =>
   showService(context, { id, worktree: context.worktree }),

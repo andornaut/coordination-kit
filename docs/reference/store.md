@@ -1476,10 +1476,20 @@ repository names. Find and show report one item, including child links under
 either name. For a parent with no record, the view lists those links as
 top-level `children`. History preserves the original event references. If both names
 already have records, the view reports `repositoryContinuity.conflict` and
-retains both original records. Mutations of that item return
-`work-repository-conflict`. With one existing record, writes and message transfer
-checks use its stored key. A previous name used by another repository in the
-workspace inventory is ineligible for continuity projection.
+retains both original records. Ordinary mutations return `work-repository-conflict`.
+With one existing record, writes and message transfer checks use its stored
+key. A previous name used by another repository in the workspace inventory is
+ineligible for continuity projection.
+
+The owner can run `work finish ID --previous-repository REPOSITORY` with the
+exact previous name from the verified rebind. The file on `main` must be
+`done`. Both records must have owner-attributed starts, agree on parent and
+readiness, and have no block, covering hold or pending dependency. The
+journal commits both `work.finished` events in one batch with reciprocal
+`pairedRepository` fields. Find and show retain both records, their evidence
+and children, and display the completed pair. An exact retry appends nothing.
+Independently finished records remain a conflict. Older readers can replay
+the individual finishes and may still display a repository conflict.
 
 ### Hold seam
 

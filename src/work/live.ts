@@ -47,6 +47,7 @@ import {
   checkRef,
   displayWork,
   FINISH_STATUSES,
+  finishRepositoryWork,
   type FinishStatus,
   finishWork,
   readRepositoryWork,
@@ -679,10 +680,31 @@ export function workReady(
 export function workFinish(
   context: LiveContext,
   options: CallerOptions,
-  input: { readonly worktree: string; readonly id: string },
+  input: { readonly worktree: string; readonly id: string; readonly previousRepository?: string },
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options);
+  if (input.previousRepository !== undefined) {
+    requireStatus(at, ["done"], "work-not-done");
+    const [current, previous] = equivalentWorkRefs(at.repository, at.ref.id);
+    if (at.repository.kind !== "coordinator" || previous?.repository !== input.previousRepository) {
+      throw new StoreError("work-repository-conflict");
+    }
+    return withStore(context, at.coordinator.layout, (store) =>
+      store.transaction(() => {
+        if (workHolds(context, store, at).length > 0) {
+          throw new StoreError("work-held");
+        }
+        requireAnsweredDependencies(store, at);
+        return output(
+          context,
+          store,
+          at,
+          finishRepositoryWork(store, actor, current!, previous, at.owner),
+        );
+      }),
+    );
+  }
   requireStatus(at, FINISH_STATUSES, "work-not-done");
   const status = at.file.status as FinishStatus;
   const successors =

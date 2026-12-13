@@ -73,7 +73,13 @@ import {
 } from "../store/roleCutover.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, fakeCodex, GAME, storeFixture } from "../store/testStore.ts";
-import { recordEvidence, startWork } from "../store/work-records/work.ts";
+import {
+  blockWork,
+  finishWork,
+  readyWork,
+  recordEvidence,
+  startWork,
+} from "../store/work-records/work.ts";
 import { commit, git, workFile } from "../work/testLive.ts";
 
 const source = "game-coordinator";
@@ -4138,6 +4144,158 @@ describe("checkout rebind", () => {
     const after = Store.readLayout(TEST_CONTEXT, layout)!;
     expect(after.verify().head).toEqual(head);
     after.close();
+  });
+
+  it("finishes only compatible started pairs after rebind and preserves the journal on refusal", async () => {
+    const { from, perform, prepare, to } = await moveFixture();
+    const { preparedSha256 } = await prepare();
+    renameSync(from, to);
+    await perform("activate", preparedSha256);
+    const layout = loadLayout(to);
+    const nativeId = readRegistry(layout).roles[source]!.conversations.codex!;
+    const actor = { nativeId, role: source };
+    const id = "gc-0061";
+    const refused = [
+      "gc-0062",
+      "gc-0063",
+      "gc-0064",
+      "gc-0065",
+      "gc-0066",
+      "gc-0067",
+      "gc-0068",
+      "gc-0069",
+    ];
+    const files = (status: "approved" | "done") =>
+      Object.fromEntries(
+        [id, ...refused].map((key) => [
+          `docs/work/${key}.md`,
+          workFile(key, "Rename finish fixture", status, { owner: source }),
+        ]),
+      );
+    commit(to, "Approved work", files("approved"));
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const child = { id: "ak-0095", repository: "art-kit" };
+    const peerChild = { id: "ada-0708", repository: GAME };
+    const left = (id: string) => ({ id, repository: source });
+    const right = (id: string) => ({ id, repository: target });
+    try {
+      for (const key of [id, ...refused]) {
+        startWork(
+          store,
+          { ...actor, worker: "historical" },
+          { owner: source, parent: null, ref: left(key) },
+        );
+        startWork(store, key === "gc-0067" ? { ...actor, role: `${GAME}/tech` } : actor, {
+          owner: key === "gc-0062" ? `${GAME}/tech` : source,
+          parent: key === "gc-0063" ? left("gc-0080") : null,
+          ref: right(key),
+        });
+      }
+      readyWork(store, actor, { ref: right("gc-0064") });
+      for (const ref of [left("gc-0065"), right("gc-0065")]) {
+        finishWork(store, actor, { owner: source, ref });
+      }
+      setHold(store, actor, { id: "finish-hold", reason: "Keep held", scope: "work:gc-0066" });
+      openQuestion(store, actor, {
+        codex: { dependsOn: [left("gc-0068")], thread: nativeId },
+        id: "q-rebind-finish",
+        title: "Pending finish dependency",
+      });
+      blockWork(store, actor, { owner: null, reason: "Keep the block", ref: right("gc-0069") });
+      recordEvidence(store, actor, { ref: left(id), sha: "1234567", stage: "published" });
+      recordEvidence(store, actor, { ref: right(id), sha: "2345678", stage: "verified" });
+      startWork(store, actor, { owner: source, parent: left(id), ref: child });
+      startWork(store, actor, { owner: source, parent: right(id), ref: peerChild });
+    } finally {
+      store.close();
+    }
+    const scoped = ["--repository-root", to, "--coordinator-root", to];
+    const finish = (id: string, previous = ["--previous-repository", source]) =>
+      run(["work", "finish", id, "--native-id", nativeId, ...previous, ...scoped]);
+    expect((await finish(id)).err).toContain("work-not-done");
+    commit(to, "Record work complete", files("done"));
+    const head = () => {
+      const snapshot = Store.readLayout(TEST_CONTEXT, layout)!;
+      try {
+        return snapshot.verify().head;
+      } finally {
+        snapshot.close();
+      }
+    };
+    const before = head();
+    const refusalCodes: Record<string, string> = {
+      "gc-0066": "work-held",
+      "gc-0068": "work-question-pending",
+    };
+    for (const [key, previous, code] of [
+      [id, [], "work-repository-conflict"],
+      [id, ["--previous-repository", target], "work-repository-conflict"],
+      ...refused.map(
+        (key) =>
+          [
+            key,
+            ["--previous-repository", source],
+            refusalCodes[key] ?? "work-repository-conflict",
+          ] as const,
+      ),
+    ] as const) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await finish(key, [...previous])).err).toContain(code);
+    }
+    expect(head()).toEqual(before);
+    const finished = await finish(id);
+    expect(finished.code, finished.err).toBe(0);
+    const record = {
+      children: [peerChild, child],
+      finishedStatus: "done",
+      repositoryContinuity: {
+        conflict: false,
+        records: [
+          { pairedFinishRepository: source, repository: target, state: "finished" },
+          { pairedFinishRepository: target, repository: source, state: "finished" },
+        ],
+      },
+      state: "finished",
+    };
+    expect(finished.report).toMatchObject({ duplicate: false, record });
+    const { evidence } = (finished.report as { record: { evidence: { sha: string }[] } }).record;
+    expect(evidence.map(({ sha }) => sha).sort()).toEqual(["1234567", "2345678"]);
+    const after = head();
+    expect(after.seq).toBe(before.seq + 2);
+    expect((await finish(id)).report).toMatchObject({ duplicate: true, record });
+    expect((await run(["work", "show", id, ...scoped])).report).toMatchObject({ record });
+    const found = await run(["work", "find", id, "--coordinator-root", to, "--scope", "workspace"]);
+    expect(found.report).toMatchObject({
+      matches: [{ blocked: false, repository: target, store: record }],
+      status: "match",
+    });
+    const status = await run(["status", "--coordinator-root", to, "--scope", "workspace"]);
+    const { items } = status.report as { items: { id: string }[] };
+    expect(items.find((item) => item.id === id)).toMatchObject({
+      blocked: false,
+      repository: target,
+      store: record,
+    });
+    const history = (await run(["work", "history", id, ...scoped])).report;
+    expect(history).toMatchObject({
+      events: [
+        { kind: "work.started", payload: { repository: source } },
+        { kind: "work.started", payload: { repository: target } },
+        { kind: "work.evidence", payload: { repository: source } },
+        { kind: "work.evidence", payload: { repository: target } },
+        {
+          kind: "work.finished",
+          payload: { pairedRepository: source, repository: target },
+          seq: before.seq + 1,
+        },
+        {
+          kind: "work.finished",
+          payload: { pairedRepository: target, repository: source },
+          seq: before.seq + 2,
+        },
+      ],
+    });
+    expect(head()).toEqual(after);
   });
 
   it("fences existing writers, resumes the same primary checkout and appends to the surviving reset", async () => {
