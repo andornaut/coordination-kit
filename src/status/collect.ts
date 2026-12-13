@@ -24,7 +24,12 @@ import type { QuestionView } from "../store/decisions/questions.ts";
 import { publicHold, publicQuestion } from "../store/decisions/questionService.ts";
 import { ensure, type UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
-import { displayWork, projectRepositoryWork, type WorkRecord } from "../store/work-records/work.ts";
+import {
+  displayWork,
+  distinctWorkRefs,
+  projectRepositoryWork,
+  type WorkRecord,
+} from "../store/work-records/work.ts";
 import {
   CONVENTION_FILE,
   fieldIds,
@@ -157,6 +162,7 @@ export interface StatusItem {
   readonly requests: readonly RequestEntry[];
   /** The item's store work record; null when the store is absent or holds none. */
   readonly store: WorkRecord | null;
+  readonly children?: WorkRecord["children"];
   /** Which evidence set `landed` and `deployed`: store stage evidence is preferred to Git. */
   readonly deliverySource: {
     readonly landing: "store" | "git" | null;
@@ -261,11 +267,7 @@ export function repositories(
     known.set(coordinator, {
       kind: "coordinator",
       name,
-      ...(previousName === undefined ||
-      previousName === name ||
-      [...known.values()].some((item) => item.name === previousName)
-        ? {}
-        : { previousName }),
+      ...(previousName === undefined || previousName === name ? {} : { previousName }),
     });
   }
   const found = new Map<string, Repository>();
@@ -300,13 +302,25 @@ export function repositories(
       roles: [role],
     });
   }
-  return [...found.values(), ...unregistered].sort((left, right) =>
-    left.name === right.name
-      ? left.path.localeCompare(right.path)
-      : left.name < right.name
-        ? -1
-        : 1,
-  );
+  const inventory = [...found.values(), ...unregistered];
+  return inventory
+    .map((repository) => {
+      const { previousName, ...exact } = repository;
+      if (
+        previousName !== undefined &&
+        inventory.some((other) => other.path !== repository.path && other.name === previousName)
+      ) {
+        return exact;
+      }
+      return repository;
+    })
+    .sort((left, right) =>
+      left.name === right.name
+        ? left.path.localeCompare(right.path)
+        : left.name < right.name
+          ? -1
+          : 1,
+    );
 }
 
 function workspaceWorkView(
@@ -329,26 +343,26 @@ function workspaceWorkView(
   const affected = new Set(
     entries.flatMap((row) => [
       ...(row.repository === previous ? [row.id] : []),
-      ...(row.parent?.repository === previous ? [row.parent.id] : []),
+      ...(row.parent !== null && sameRepository(row.parent.repository) ? [row.parent.id] : []),
     ]),
   );
+  const unattachedChildren = new Map<string, WorkRecord["children"]>();
   for (const id of affected) {
     const currentKey = `${current}\n${id}`;
     const previousKey = `${previous}\n${id}`;
     const parents = [records.get(currentKey), records.get(previousKey)].filter(
       (row) => row !== undefined,
     );
-    const projected = projectRepositoryWork(
-      { id, repository: current },
-      parents,
-      (incoming.get(id) ?? []).map(({ id, repository }) => ({ id, repository })),
-    );
+    const children = (incoming.get(id) ?? []).map(({ id, repository }) => ({ id, repository }));
+    const projected = projectRepositoryWork({ id, repository: current }, parents, children);
     if (projected !== null) {
       records.delete(previousKey);
       records.set(currentKey, projected);
+    } else if (children.length > 0) {
+      unattachedChildren.set(currentKey, distinctWorkRefs(children));
     }
   }
-  return { ...source, records };
+  return { ...source, records, unattachedChildren };
 }
 
 function userSource(request: RequestRecord): boolean {
@@ -519,7 +533,9 @@ function repositoryItems(
     const requests = linkedRequests
       .sort((left, right) => (left.id < right.id ? -1 : 1))
       .map(requestEntry);
-    const stored = storeWork.records.get(`${repository.name}\n${work.id}`);
+    const key = `${repository.name}\n${work.id}`;
+    const stored = storeWork.records.get(key);
+    const children = storeWork.unattachedChildren?.get(key);
     const record =
       stored !== undefined &&
       (matchesOwner === null || (stored.owner !== null && matchesOwner(stored.owner)))
@@ -651,6 +667,7 @@ function repositoryItems(
       status: derived.status,
       [statusRepositoryPath]: repository.path,
       [statusWorkOwner]: record?.owner ?? fileOwner,
+      ...(children === undefined ? {} : { children }),
       store: record,
       title: work.title,
       userOriginated:

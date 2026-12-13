@@ -212,14 +212,15 @@ function readMainWorkFile(git: GitRunner, repository: Repository, id: string): M
 }
 
 /** The canonical owner of an approved work item at the time of a message transfer. */
-export function approvedWorkOwner(
+export function approvedWorkTransferTarget(
+  store: Store,
   git: GitRunner,
   layout: Layout,
   registry: Registry,
   ref: WorkRef,
-): string {
+): { owner: string; ref: WorkRef } {
   const matches = repositories({ git }, layout, registry).filter(
-    ({ name }) => name === ref.repository,
+    ({ name, previousName }) => name === ref.repository || previousName === ref.repository,
   );
   const repository = matches.length === 1 ? matches[0] : undefined;
   if (repository === undefined || repository.reason !== null) {
@@ -233,7 +234,7 @@ export function approvedWorkOwner(
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
-  return owner;
+  return { owner, ref: storedWorkRef(store, repository, ref.id) };
 }
 
 /**
@@ -426,13 +427,17 @@ interface WorkOutput {
   readonly notice?: { readonly id: string; readonly recipient: string };
 }
 
-function output(context: LiveContext, at: Target, written: WorkWrite): WorkOutput {
+function output(context: LiveContext, store: Store, at: Target, written: WorkWrite): WorkOutput {
+  const [current, previous] = equivalentWorkRefs(at.repository, at.ref.id);
+  const joined = previous === undefined ? null : readRepositoryWork(store, current!, previous);
+  const record =
+    joined === null ? written.record : { ...written.record, children: joined.children };
   const publicName = workRoleDisplay(context, at);
   return {
     duplicate: written.duplicate,
     id: at.ref.id,
     owner: publicName(at.owner),
-    record: displayWork(written.record, publicName),
+    record: displayWork(record, publicName),
     repository: at.repository.name,
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
@@ -448,7 +453,7 @@ function workActionNotice(
   action: WorkAction,
   recipient: string | null,
 ): WorkOutput {
-  const result = output(context, at, written);
+  const result = output(context, store, at, written);
   if (
     written.duplicate ||
     recipient === null ||
@@ -553,6 +558,7 @@ export function workStart(
           : storedWorkRef(store, parent.repository, parent.id);
     return output(
       context,
+      store,
       at,
       startWork(store, actor, {
         owner: at.owner,
@@ -586,6 +592,7 @@ export function workEvidence(
   return withWorkWrite(context, at, (store, at) =>
     output(
       context,
+      store,
       at,
       recordEvidence(store, actor, {
         evidenceRef: input.ref ?? null,
@@ -636,7 +643,7 @@ export function workUnblock(
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options);
   return withWorkWrite(context, at, (store, at) =>
-    output(context, at, unblockWork(store, actor, { ref: at.ref })),
+    output(context, store, at, unblockWork(store, actor, { ref: at.ref })),
   );
 }
 
@@ -652,7 +659,7 @@ export function workReady(
     const written = readyWork(store, actor, { ref: at.ref });
     const parent = written.record.parent;
     if (written.duplicate || parent === null) {
-      return output(context, at, written);
+      return output(context, store, at, written);
     }
     const repository = at.coordinator.repositories.find(
       (item) => item.name === parent.repository || item.previousName === parent.repository,
@@ -687,6 +694,7 @@ export function workFinish(
     requireAnsweredDependencies(store, at);
     return output(
       context,
+      store,
       at,
       finishWork(store, actor, { owner: at.owner, ref: at.ref, status, successors }),
     );
@@ -705,6 +713,7 @@ interface ShowOutput {
   };
   /** Null when the store has no record of the item. */
   readonly record: WorkRecord | null;
+  readonly children?: WorkRecord["children"];
   readonly holds: readonly CoveringHold[];
   readonly pendingQuestions?: readonly string[];
 }
@@ -749,11 +758,12 @@ export function workShow(
       const pendingQuestions = pendingWorkQuestions(store, at);
       const holds = workHolds(context, store, at);
       const previous = equivalentWorkRefs(at.repository, at.ref.id)[1];
-      const record = previous
-        ? readRepositoryWork(store, at.ref, previous)
-        : readWorkRecord(store, at.ref);
+      const view = previous ? readRepositoryWork(store, at.ref, previous) : undefined;
+      const record = view === undefined ? readWorkRecord(store, at.ref) : view.record;
+      const children = view?.children ?? [];
       const publicName = workRoleDisplay(context, at);
       return {
+        ...(record === null && children.length > 0 ? { children } : {}),
         holds: holds.map((hold) => displayWorkHold(hold, publicName)),
         id: at.ref.id,
         owner: publicName(at.owner),

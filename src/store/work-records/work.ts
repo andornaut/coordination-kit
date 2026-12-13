@@ -173,6 +173,12 @@ export function readWorkRecord(store: Reader, ref: WorkRef): WorkRecord | null {
   return workView(store, row, ref, relatedWork(store.index));
 }
 
+export function distinctWorkRefs(incoming: readonly WorkRef[]): WorkRef[] {
+  return [
+    ...new Map(incoming.map((child) => [workKey(child.repository, child.id), child])).values(),
+  ].sort((a, b) => a.repository.localeCompare(b.repository) || a.id.localeCompare(b.id));
+}
+
 /** Combine the read view of one checkout while keeping its exact underlying records inspectable. */
 export function projectRepositoryWork(
   current: WorkRef,
@@ -183,9 +189,7 @@ export function projectRepositoryWork(
   if (first === undefined) {
     return null;
   }
-  const children = [
-    ...new Map(incoming.map((child) => [workKey(child.repository, child.id), child])).values(),
-  ].sort((a, b) => a.repository.localeCompare(b.repository) || a.id.localeCompare(b.id));
+  const children = distinctWorkRefs(incoming);
   const conflict = records.length > 1;
   const updatedAt = records.reduce(
     (latest, row) => (row.updatedAt > latest ? row.updatedAt : latest),
@@ -217,7 +221,7 @@ export function readRepositoryWork(
   store: Reader,
   current: WorkRef,
   previous: WorkRef,
-): WorkRecord | null {
+): { record: WorkRecord | null; children: readonly WorkRef[] } {
   const related = relatedWork(store.index);
   const refs = [current, previous];
   const records = refs.flatMap((ref) => {
@@ -230,7 +234,10 @@ export function readRepositoryWork(
       repository: row.repository as string,
     })),
   );
-  return projectRepositoryWork(current, records, incoming);
+  return {
+    children: distinctWorkRefs(incoming),
+    record: projectRepositoryWork(current, records, incoming),
+  };
 }
 
 function workView(

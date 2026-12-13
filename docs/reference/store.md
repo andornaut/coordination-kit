@@ -1473,10 +1473,13 @@ prints the item's work events in order.
 
 A verified workspace checkout rebind joins work under the previous and current
 repository names. Find and show report one item, including child links under
-either name. History preserves the original event references. If both names
+either name. For a parent with no record, the view lists those links as
+top-level `children`. History preserves the original event references. If both names
 already have records, the view reports `repositoryContinuity.conflict` and
 retains both original records. Mutations of that item return
-`work-repository-conflict`. With one existing record, writes keep its stored key.
+`work-repository-conflict`. With one existing record, writes and message transfer
+checks use its stored key. A previous name used by another repository in the
+workspace inventory is ineligible for continuity projection.
 
 ### Hold seam
 

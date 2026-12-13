@@ -348,7 +348,7 @@ export interface TransferInput {
 
 export interface TransferAuthority {
   readonly registeredRoles: ReadonlySet<string>;
-  readonly workOwner: (ref: WorkRef) => string;
+  readonly workOwner: (ref: WorkRef, store: Store) => string | { owner: string; ref: WorkRef };
 }
 
 function transferOwner(
@@ -359,13 +359,15 @@ function transferOwner(
 ): string {
   let owner;
   if (target.kind === "work") {
-    const [repository, work, ...rest] = target.ref.split(":");
+    const [requestedRepository, work, ...rest] = target.ref.split(":");
     ensure(
-      repository !== undefined && work !== undefined && rest.length === 0,
+      requestedRepository !== undefined && work !== undefined && rest.length === 0,
       "invalid-transfer-target",
     );
-    const ref = checkRef({ id: work, repository });
-    owner = authority.workOwner(ref);
+    const ref = checkRef({ id: work, repository: requestedRepository });
+    const resolved = authority.workOwner(ref, store);
+    owner = typeof resolved === "string" ? resolved : resolved.owner;
+    const { repository } = typeof resolved === "string" ? ref : resolved.ref;
     const record = store.index.get("work", [repository, work]);
     const start = store.event(`work.started:${repository}:${work}`);
     ensure(

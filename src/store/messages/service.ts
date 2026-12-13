@@ -14,6 +14,7 @@ import {
   type StoreServiceContext,
   withStore,
 } from "../context.ts";
+import type { Store } from "../db.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -389,7 +390,7 @@ export async function storeDone(
 export async function storeTransfer(
   context: StoreServiceContext,
   options: MessageCallerOptions,
-  workOwner: (roles: Registry, ref: WorkRef) => string,
+  workTarget: (store: Store, roles: Registry, ref: WorkRef) => { owner: string; ref: WorkRef },
   id: string,
   input: TransferInput,
 ): Promise<WriteOutput> {
@@ -401,7 +402,7 @@ export async function storeTransfer(
   const { publicName } = roleAddress(context, roles);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
-    workOwner: (ref: WorkRef) => workOwner(roles, ref),
+    workOwner: (ref: WorkRef, store: Store) => workTarget(store, roles, ref),
   };
   return withStore(context, (store) => ({
     ...displayWrite(publicName, transferMessage(store, actor, authority, id, input)),

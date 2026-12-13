@@ -4003,11 +4003,16 @@ describe("checkout rebind", () => {
     const actor = { nativeId, role: source };
     const old = { id: "gc-0061", repository: source };
     const current = { ...old, repository: target };
+    const unstarted = { id: "gc-0072", repository: source };
+    const orphan = { id: "ak-0096", repository: "art-kit" };
     const leftChild = { id: "ak-0095", repository: "art-kit" };
     const rightChild = { id: "ada-0708", repository: GAME };
     commit(to, "Workspace work fixture", {
       "docs/work/gc-0061.md": workFile(old.id, "Renamed work", "approved", { owner: source }),
       "docs/work/gc-0070.md": workFile("gc-0070", "Dual stored records", "approved", {
+        owner: source,
+      }),
+      "docs/work/gc-0072.md": workFile(unstarted.id, "Parent without a record", "approved", {
         owner: source,
       }),
       "docs/work/gc-0071.md": workFile("gc-0071", "Current-only work", "approved", {
@@ -4020,6 +4025,14 @@ describe("checkout rebind", () => {
       recordEvidence(store, actor, { ref: old, sha: "1234567", stage: "published" });
       startWork(store, actor, { owner: source, parent: old, ref: leftChild });
       startWork(store, actor, { owner: source, parent: current, ref: rightChild });
+      startWork(store, actor, { owner: source, parent: unstarted, ref: orphan });
+      sendMessage(store, actor, {
+        body: "Work handoff",
+        id: "rename-handoff",
+        intent: "queue",
+        to: source,
+      });
+      readInbox(store, actor);
       for (const [repository, sha] of [
         [source, "2345678"],
         [target, "3456789"],
@@ -4058,6 +4071,27 @@ describe("checkout rebind", () => {
       },
       repository: target,
     });
+    expect((await run(["work", "show", unstarted.id, ...scoped])).report).toMatchObject({
+      children: [orphan],
+      record: null,
+    });
+    expect(
+      (
+        await run([
+          "--root",
+          to,
+          "msg",
+          "transfer",
+          "rename-handoff",
+          "--to",
+          `work:${target}:${old.id}`,
+          "--evidence",
+          "test:rebind",
+          "--native-id",
+          nativeId,
+        ])
+      ).report,
+    ).toMatchObject({ message: { state: "handled" } });
     const history = await run(["work", "history", old.id, ...scoped]);
     expect(history.report).toMatchObject({
       events: [{ payload: { repository: source } }, { payload: { repository: source } }],
@@ -4077,7 +4111,7 @@ describe("checkout rebind", () => {
       ]);
     expect((await evidence(old.id)).report).toMatchObject({
       duplicate: false,
-      record: { repository: source },
+      record: { children: [rightChild, leftChild], repository: source },
       repository: target,
     });
     expect((await evidence(old.id)).report).toMatchObject({ duplicate: true });

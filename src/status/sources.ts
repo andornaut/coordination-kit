@@ -21,6 +21,7 @@ export interface StoreWorkSnapshot {
   readonly state: StoreSourceState;
   /** Work records keyed `repository\nid`. */
   readonly records: ReadonlyMap<string, WorkRecord>;
+  readonly unattachedChildren?: ReadonlyMap<string, WorkRecord["children"]>;
   /** Requests imported from the retired request ledger, by ID. */
   readonly requests: ReadonlyMap<string, RequestRecord>;
   readonly questions: readonly QuestionView[];
