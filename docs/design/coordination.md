@@ -144,3 +144,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0150 | Support one-shot reviews with reports-only configuration       | [ck-0150.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0150.md) |
 | ck-0154 | Make standalone coordination independent of Delivery Kit       | [ck-0154.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0154.md) |
 | ck-0155 | Decouple the Delivery Kit package from Coordination Kit        | [ck-0155.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0155.md) |
+| ck-0165 | Add coordinated delivery to an existing standalone project     | [ck-0165.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0165.md) |
