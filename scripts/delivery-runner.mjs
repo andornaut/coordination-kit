@@ -19,11 +19,28 @@ export function runnerEnv(base, root, socket) {
 export function managedRunnerApps(apps, registry, deliveryStartup, roles) {
   return Object.keys(apps)
     .sort()
-    .filter(
-      (app) =>
-        deliveryStartup[app] === "coordinator" &&
-        roles.includes(registry.operations?.[app]?.busOwner),
-    );
+    .filter((app) => selectedLane(registry, deliveryStartup, roles, app));
+}
+
+function selectedLane(registry, deliveryStartup, roles, app) {
+  return (
+    deliveryStartup[app] === "coordinator" &&
+    roles.includes(registry.operations?.[app]?.busOwner)
+  );
+}
+
+export function isRunnerPid(pid) {
+  return Number.isSafeInteger(pid) && pid > 0;
+}
+
+export function currentRunnerPid(status) {
+  const pid = status.identity?.pid;
+  return status.identity_status === "current" &&
+    status.runner_lock_held === true &&
+    status.loop_lock_held === true &&
+    isRunnerPid(pid)
+    ? pid
+    : null;
 }
 
 export function installedDk(layout, timeout = 300000) {
@@ -91,14 +108,7 @@ function observeRunner(ports, app, env) {
       typeof status.loop_lock_held !== "boolean"
     )
       return { status: "unavailable" };
-    const pid = status.identity?.pid;
-    const current =
-      status.status === "running" &&
-      status.identity_status === "current" &&
-      status.runner_lock_held &&
-      status.loop_lock_held &&
-      Number.isSafeInteger(pid) &&
-      pid > 0;
+    const pid = status.status === "running" ? currentRunnerPid(status) : null;
     const residentVersion = status.provenance?.resident?.version;
     return {
       status: status.status,
@@ -115,9 +125,11 @@ function observeRunner(ports, app, env) {
       ].includes(status.identity_status)
         ? status.identity_status
         : "unknown",
-      pid: current ? pid : null,
+      pid,
       deliveryKitVersion:
-        current && typeof residentVersion === "string" ? residentVersion : null,
+        pid !== null && typeof residentVersion === "string"
+          ? residentVersion
+          : null,
     };
   } catch {
     return { status: "unavailable" };
@@ -133,9 +145,6 @@ export function deliveryDiagnostics(
 ) {
   const { root, config } = layout;
   const apps = config.apps ?? config.games ?? {};
-  const selected = new Set(
-    managedRunnerApps(apps, registry, deliveryStartup, roles),
-  );
   const adapter = adapterSelector(root);
   const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
   const runnerPorts = { dk: ports.dk ?? installedDk(layout, 3000) };
@@ -148,7 +157,12 @@ export function deliveryDiagnostics(
           resolve(root, apps[app].path),
           "@andornaut/delivery-kit",
         );
-        const selectedForStartup = selected.has(app);
+        const selectedForStartup = selectedLane(
+          registry,
+          deliveryStartup,
+          roles,
+          app,
+        );
         let runner = { status: "not-observed" };
         if (selectedForStartup)
           runner = installedDeliveryKit

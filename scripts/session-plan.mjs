@@ -248,6 +248,8 @@ export function plan(root, registry, options, panes, processes) {
         `${publicRole}: multiple roles select the same native conversation`,
       );
     conversations.add(conversation);
+    const sameConversation = (frontend) =>
+      frontend.harness === harness && frontend.id === id;
     const previousMarker = (pane) =>
       pane.role &&
       !Object.hasOwn(registry.roles, pane.role) &&
@@ -260,11 +262,9 @@ export function plan(root, registry, options, panes, processes) {
         p.id === id ||
         (p.session === session &&
           ((p.role === role && p.harness === harness) || p.name === name)) ||
-        p.frontends.some((f) => f.harness === harness && f.id === id),
+        p.frontends.some(sameConversation),
     );
-    const owners = processes.filter(
-      (p) => p.harness === harness && p.id === id,
-    );
+    const owners = processes.filter(sameConversation);
     let state = "missing";
     let reason;
     const live = relevant.filter((p) => !p.dead);
@@ -298,15 +298,11 @@ export function plan(root, registry, options, panes, processes) {
       state = "dead";
     } else if (live.length) {
       const p = live[0];
-      const matching = p.frontends.filter(
-        (f) => f.harness === harness && f.id === id && f.cwd === cwd,
-      );
-      const conflicting = p.frontends.some(
-        (f) => f.harness !== harness || f.id !== id || f.cwd !== cwd,
-      );
+      const matchesRoot = (frontend) =>
+        sameConversation(frontend) && frontend.cwd === cwd;
       state =
-        matching.length === 1 &&
-        !conflicting &&
+        p.frontends.filter(matchesRoot).length === 1 &&
+        p.frontends.every(matchesRoot) &&
         (!p.id || p.id === id) &&
         (!p.role || p.role === role || previousMarker(p)) &&
         (!p.harness || p.harness === harness)
@@ -329,12 +325,10 @@ export function plan(root, registry, options, panes, processes) {
     return {
       ...slot,
       state,
-      ...(state === "live"
-        ? { remoteRequested: live[0].frontends[0].remoteRequested === true }
-        : {}),
       ...(reason ? { reason } : {}),
       ...(state === "live"
         ? {
+            remoteRequested: live[0].frontends[0].remoteRequested === true,
             missingMarkers:
               live[0].role !== role || !live[0].harness || !live[0].id,
           }

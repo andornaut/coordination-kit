@@ -8,13 +8,10 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  readdirSync,
-  readlinkSync,
   realpathSync,
   writeFileSync,
 } from "node:fs";
 import { resolve } from "node:path";
-import { createConnection } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
@@ -22,7 +19,6 @@ import {
   loadLayout,
   readRegistry,
 } from "@andornaut/coordination-kit/build/registry";
-import { resolveCodexControlSocket } from "@andornaut/coordination-kit/build/shared";
 import { deliveryDiagnostics } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
@@ -39,7 +35,6 @@ import {
 } from "./role-tools.mjs";
 import {
   appForRole,
-  identity,
   launchArgs,
   plan,
   quote,
@@ -48,11 +43,17 @@ import {
   windowName,
   verification,
 } from "./session-plan.mjs";
+import {
+  controlSocket,
+  inspectPanes,
+  processes,
+  runnerSocket,
+  runTmux,
+  socketAvailable,
+} from "./session-observation.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 
-export function controlSocket(env = process.env) {
-  return resolveCodexControlSocket({ env }).path;
-}
+export { controlSocket, inspectPanes, processes, runnerSocket, socketAvailable };
 
 export function checkpointFor({ handoffsDir }, role) {
   return resolve(handoffsDir, role, "current.md");
@@ -221,12 +222,6 @@ export function queueOrientation(
   }
 }
 
-const run = (args) =>
-  execFileSync("tmux", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-  }).trim();
-
 export async function resumeLock(path, action) {
   const fd = openSync(path, "a", 0o600);
   try {
@@ -309,7 +304,7 @@ export function roleChannel({ root, varDir }, write, slot, server) {
   return { ...slot, channelConfig: path, channelServer: server };
 }
 
-export function markPane(slot, handoffMarker, tmux = run) {
+export function markPane(slot, handoffMarker, tmux = runTmux) {
   for (const [key, value] of Object.entries({
     "game-session-role": sessionStoredRole(slot),
     "game-session-harness": slot.harness,
@@ -321,7 +316,7 @@ export function markPane(slot, handoffMarker, tmux = run) {
   }
 }
 
-export function sortWindows(registry, config, slot, tmux = run, settings) {
+export function sortWindows(registry, config, slot, tmux = runTmux, settings) {
   const rows = tmux([
     "list-panes",
     "-s",
@@ -363,134 +358,7 @@ export function sortWindows(registry, config, slot, tmux = run, settings) {
   }
 }
 
-function processField(path, read) {
-  try {
-    return read();
-  } catch (error) {
-    if (error.code === "ESRCH") return null;
-    if (error.code === "ENOENT") {
-      try {
-        lstatSync(path);
-      } catch (parentError) {
-        if (["ENOENT", "ESRCH"].includes(parentError.code)) return null;
-      }
-    }
-    return undefined;
-  }
-}
-
-export function processes(proc = "/proc", socket = controlSocket()) {
-  const all = [];
-  for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
-    const path = `${proc}/${pid}`;
-    const stat = processField(path, () => readFileSync(`${path}/stat`, "utf8"));
-    if (stat == null) continue;
-    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-    const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
-    const process = { pid: Number(pid), ppid };
-    if (!["codex", "claude"].includes(comm)) {
-      all.push(process);
-      continue;
-    }
-    const cmdline = processField(path, () =>
-      readFileSync(`${path}/cmdline`, "utf8"),
-    );
-    if (cmdline === null) continue;
-    const cwd = processField(path, () => readlinkSync(`${path}/cwd`));
-    if (cwd === null) continue;
-    const frontend =
-      cmdline === undefined
-        ? { harness: comm, unreadable: "command line" }
-        : identity(socket, cmdline.split("\0").filter(Boolean));
-    all.push({
-      ...process,
-      ...frontend,
-      ...(cwd === undefined ? { unreadable: "working directory" } : { cwd }),
-    });
-  }
-  return all;
-}
-
-const SHELLS = new Set(["bash", "dash", "fish", "sh", "zsh"]);
-
-export function inspectPanes(all, tmux = run) {
-  let output;
-  try {
-    output = tmux([
-      "list-panes",
-      "-a",
-      "-F",
-      "#{pane_id}\t#{session_name}\t#{window_name}\t#{pane_dead}\t#{pane_pid}\t#{@game-session-role}\t#{@game-session-harness}\t#{@agent-thread-id}\t#{pane_current_command}",
-    ]);
-  } catch (error) {
-    if (/no server running|no sessions/.test(String(error.stderr))) return [];
-    throw new Error("tmux inspection unavailable");
-  }
-  return output
-    .split("\n")
-    .filter(Boolean)
-    .map((line) => {
-      const [pane, session, name, dead, pid, role, harness, id, command] =
-        line.split("\t");
-      const descendants = new Set([Number(pid)]);
-      for (let size = -1; size !== descendants.size;) {
-        size = descendants.size;
-        all
-          .filter((p) => descendants.has(p.ppid))
-          .forEach((p) => descendants.add(p.pid));
-      }
-      return {
-        pane,
-        session,
-        name,
-        dead: dead === "1",
-        shell: SHELLS.has(command),
-        role,
-        harness,
-        id,
-        frontends: all.filter((p) => descendants.has(p.pid) && p.harness),
-      };
-    });
-}
-
-export async function socketAvailable(path) {
-  return new Promise((resolveResult) => {
-    const client = createConnection(path);
-    const finish = (available) => {
-      client.destroy();
-      resolveResult(available);
-    };
-    client.setTimeout(1000, () => finish(false));
-    client.once("connect", () => finish(true));
-    client.once("error", () => finish(false));
-  });
-}
-
-export function runnerSocket(pid, expected = controlSocket(), proc = "/proc") {
-  if (!/^[1-9]\d*$/.test(String(pid))) throw new Error("Invalid --runner-pid");
-  try {
-    // No other environment fields leave this function.
-    const entry = readFileSync(`${proc}/${pid}/environ`)
-      .toString()
-      .split("\0")
-      .find((value) => value.startsWith("CODEX_CONTROL_SOCKET="));
-    return {
-      pid: Number(pid),
-      readable: true,
-      present: entry !== undefined,
-      matching: entry === `CODEX_CONTROL_SOCKET=${expected}`,
-    };
-  } catch {
-    return {
-      pid: Number(pid),
-      readable: false,
-      present: false,
-      matching: false,
-    };
-  }
-}
-
-export function resumeSlot(slot, socket, handoffMarker, tmux = run) {
+export function resumeSlot(slot, socket, handoffMarker, tmux = runTmux) {
   if (slot.state === "live") {
     if (slot.missingMarkers) markPane(slot, handoffMarker, tmux);
     return {
@@ -531,37 +399,20 @@ export function resumeSlot(slot, socket, handoffMarker, tmux = run) {
         throw error;
       sessions = [];
     }
-    pane = tmux(
-      sessions.includes(slot.session)
-        ? [
-            "new-window",
-            "-d",
-            "-P",
-            "-F",
-            "#{pane_id}",
-            "-t",
-            `${slot.session}:`,
-            "-n",
-            slot.name,
-            "-c",
-            slot.cwd,
-            command,
-          ]
-        : [
-            "new-session",
-            "-d",
-            "-P",
-            "-F",
-            "#{pane_id}",
-            "-s",
-            slot.session,
-            "-n",
-            slot.name,
-            "-c",
-            slot.cwd,
-            command,
-          ],
-    );
+    const existing = sessions.includes(slot.session);
+    pane = tmux([
+      existing ? "new-window" : "new-session",
+      "-d",
+      "-P",
+      "-F",
+      "#{pane_id}",
+      ...(existing ? ["-t", `${slot.session}:`] : ["-s", slot.session]),
+      "-n",
+      slot.name,
+      "-c",
+      slot.cwd,
+      command,
+    ]);
   }
   markPane({ ...slot, pane }, handoffMarker, tmux);
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
@@ -735,6 +586,9 @@ export async function main(
     const current = exactRegistry();
     return current ? plan(root, current, options, panes, all) : null;
   };
+  const observeSlot = (role) => snapshot()?.find((slot) => slot.role === role);
+  const currentCatalog = () =>
+    catalogHash(loadCatalog(root)) === catalogHash(catalog);
   let slots = snapshot();
   if (!slots) throw new Error("Registry changed; re-plan");
   if (values.new && slots.some((slot) => slot.harness !== "claude"))
@@ -813,9 +667,7 @@ export async function main(
     );
   if (command === "brief" && values.dispatch) {
     for (const [index, slot] of slots.entries()) {
-      const fresh = snapshot()?.find(
-        (candidate) => candidate.role === slot.role,
-      );
+      const fresh = observeSlot(slot.role);
       const eligible =
         !options.held &&
         (slot.harness !== "codex" || available) &&
@@ -824,7 +676,7 @@ export async function main(
         fresh.remoteRequested &&
         fresh.harness === fresh.effectiveHarness &&
         fresh.id === slot.id &&
-        catalogHash(loadCatalog(root)) === catalogHash(catalog);
+        currentCatalog();
       slots[index] = {
         ...slot,
         observedState: fresh?.state ?? "unverified",
@@ -842,12 +694,10 @@ export async function main(
   }
   if (command === "resume") {
     if (issues.length) throw new Error(issues.join("; "));
-    const currentCatalog = () =>
-      catalogHash(loadCatalog(root)) === catalogHash(catalog);
     const lockPath = resolve(layout.varDir, "session-resume.lock");
     await resumeLock(lockPath, async () => {
-      for (const slot of slots) {
-        let fresh = snapshot()?.find((s) => s.role === slot.role);
+      for (const [index, slot] of slots.entries()) {
+        let fresh = observeSlot(slot.role);
         if (!fresh) throw new Error("Registry changed; re-plan");
         if (!currentCatalog()) throw new Error("Role catalog changed; re-plan");
         const brief = startupBrief(
@@ -866,20 +716,18 @@ export async function main(
           values.new ? { ...fresh, create: true } : fresh,
           socketPath,
           values["handoff-marker"],
-          ports.tmux ?? run,
+          ports.tmux ?? runTmux,
         );
         if (fresh.state === "missing")
           sortWindows(
             registry,
             layout.config,
             fresh,
-            ports.tmux ?? run,
+            ports.tmux ?? runTmux,
             settings,
           );
         const observe = () => {
-          const observed = snapshot()?.find(
-            (s) => s.role === slot.role,
-          );
+          const observed = observeSlot(slot.role);
           return currentCatalog() ? observed : undefined;
         };
         const started = result.action === "resume-requested" && !options.held;
@@ -911,17 +759,13 @@ export async function main(
                     }
                   : {}),
               };
-        slots = slots.map((s) =>
-          s.role === slot.role
-            ? {
-                ...result,
-                tools: toolReports.get(slot.role),
-                brief,
-                orientation,
-                observedState: observed?.state ?? "unverified",
-              }
-            : s,
-        );
+        slots[index] = {
+          ...result,
+          tools: toolReports.get(slot.role),
+          brief,
+          orientation,
+          observedState: observed?.state ?? "unverified",
+        };
       }
     });
   }

@@ -64,22 +64,13 @@ function parseSettings(root, file, metadata) {
     )
   )
     throw new Error(`${file}: invalid session settings`);
-  if (
-    claudeRemoteControlTitlePrefix !== undefined &&
-    (typeof claudeRemoteControlTitlePrefix !== "string" ||
-      !token.test(claudeRemoteControlTitlePrefix))
-  )
-    throw new Error(`${file}: invalid Claude Remote Control title prefix`);
-  if (
-    claudeModel !== undefined &&
-    (typeof claudeModel !== "string" || !token.test(claudeModel))
-  )
-    throw new Error(`${file}: invalid Claude model`);
-  if (
-    claudeChannel !== undefined &&
-    (typeof claudeChannel !== "string" || !token.test(claudeChannel))
-  )
-    throw new Error(`${file}: invalid Claude channel`);
+  for (const [value, label] of [
+    [claudeRemoteControlTitlePrefix, "Claude Remote Control title prefix"],
+    [claudeModel, "Claude model"],
+    [claudeChannel, "Claude channel"],
+  ])
+    if (value !== undefined && (typeof value !== "string" || !token.test(value)))
+      throw new Error(`${file}: invalid ${label}`);
   return {
     sessions: {
       namespace,

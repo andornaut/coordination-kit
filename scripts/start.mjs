@@ -12,8 +12,10 @@ import {
 } from "@andornaut/coordination-kit/build/registry";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
+  currentRunnerPid,
   dkJson,
   installedDk,
+  isRunnerPid,
   managedRunnerApps,
   runnerEnv,
   runnerStatus,
@@ -86,10 +88,6 @@ export { runnerEnv };
 
 export function runnerRunning(status) {
   return status.runner_lock_held === true || status.loop_lock_held === true;
-}
-
-function validPid(pid) {
-  return Number.isSafeInteger(pid) && pid > 0;
 }
 
 export function verifyStarted(status, expectedPid) {
@@ -208,13 +206,8 @@ export function reconcileRunner(ports, root, app) {
   try {
     const status = runnerStatus(ports, app, env);
     if (runnerRunning(status)) {
-      const pid = status.identity?.pid;
-      if (
-        status.identity_status !== "current" ||
-        status.runner_lock_held !== true ||
-        status.loop_lock_held !== true ||
-        !validPid(pid)
-      )
+      const pid = currentRunnerPid(status);
+      if (pid === null)
         throw new Error(
           "Delivery Kit reports an incomplete runner identity or lock state",
         );
@@ -235,7 +228,7 @@ export function reconcileRunner(ports, root, app) {
       started.appId !== app ||
       started.method !== "spawn" ||
       started.status?.running !== true ||
-      !validPid(started.pid)
+      !isRunnerPid(started.pid)
     )
       throw new Error("Delivery Kit did not return an exact startup receipt");
 
