@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
+import { CheckoutBindingError } from "../core/configuration/checkoutBinding.ts";
 import type { CallerOptions } from "../store/sessions/identity.ts";
 import { StoreError } from "../store/types.ts";
 
@@ -253,11 +254,15 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** A store refusal's code when it is a plain token, else `fallback`. */
+/** Expose recognized operation refusals while keeping unexpected errors generic. */
 export function refusalCode(error: unknown, fallback: string): string {
-  return error instanceof StoreError && /^[a-z][a-z-]{0,63}$/.test(error.code)
-    ? error.code
-    : fallback;
+  const code =
+    error instanceof StoreError
+      ? error.code
+      : error instanceof CheckoutBindingError
+        ? error.message
+        : "";
+  return /^[a-z][a-z-]{0,63}$/.test(code) ? code : fallback;
 }
 
 /** An ISO 8601 instant, normalized to the store's `toISOString` form for ordered comparison. */

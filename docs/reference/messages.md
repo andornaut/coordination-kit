@@ -95,3 +95,7 @@ checkpoint and changes as work progresses.
   keep a dependency or hold description. Existing boundary text remains valid.
 
 Schema, wakes and the writer fence are in [the coordination store](store.md).
+
+When the workspace checkout binding fails, message commands report the
+specific rebind refusal, such as `rebind-binding`. Resolve the checkout
+binding before retrying the original operation.

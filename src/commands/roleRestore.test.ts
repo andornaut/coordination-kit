@@ -4349,6 +4349,17 @@ describe("checkout rebind", () => {
     reopened.close();
     mkdirSync(join(from, ".git"));
     expect(() => Store.forLayout(TEST_CONTEXT, current)).toThrow("rebind-binding");
+    const messageId = "10000000-0000-4000-8000-000000000001";
+    const messages = [
+      ["msg", "send", messageId, "--role", source, "--to", source, "--body", "Fixture"],
+      ["msg", "inbox", "--role", source],
+      ["msg", "status", messageId],
+      ["msg", "history"],
+      ["msg", "done", messageId, "--role", source],
+    ];
+    for (const result of await Promise.all(messages.map((args) => run(["--root", to, ...args])))) {
+      expect(result).toMatchObject({ code: 1, err: "coordination-kit: rebind-binding\n" });
+    }
     renameSync(from, join(to, "retired-source-fixture"));
     await expect(perform("activate", pin)).rejects.toThrow("rebind-approval");
     expect(authority(current)).toEqual(original);

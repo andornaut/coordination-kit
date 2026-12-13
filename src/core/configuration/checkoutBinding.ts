@@ -13,9 +13,11 @@ function sha256(bytes: Buffer) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
+export class CheckoutBindingError extends Error {}
+
 function ensure(ok: unknown, code: string): asserts ok {
   if (!ok) {
-    throw new Error(code);
+    throw new CheckoutBindingError(code);
   }
 }
 
