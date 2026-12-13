@@ -128,6 +128,13 @@ export function parseBusLine(game: string, text: string): BusLine | null {
   ) {
     return null;
   }
+  if (
+    (v.type === "deploy_success" &&
+      (v.kind !== "deploy" || v.status !== "ok" || v.sha !== v.key)) ||
+    (v.type === LEGACY_COMPLETE && (v.kind !== "runner" || v.status !== "ok" || v.sha !== v.key))
+  ) {
+    return null;
+  }
   return {
     at: v.at,
     detail: v.detail as string | null,

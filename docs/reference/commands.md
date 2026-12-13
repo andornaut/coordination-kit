@@ -761,6 +761,8 @@ commands.
     `delivery.heuristicDeployment`. An ID or title citation does not establish that the item shipped.
   - A kit's points are its release tags (`vMAJOR.MINOR.PATCH`), each timed by its commit's
     committer date.
+  - Ingest checks that a successful deployment or COMPLETE receipt names the
+    same exact commit in its key and revision. Malformed receipts go to quarantine.
   - Git-only matching uses the history of `main` and `origin/main`. For recorded
     merge and shipment evidence on the same item, retained exact commit objects
     can also prove ancestry.

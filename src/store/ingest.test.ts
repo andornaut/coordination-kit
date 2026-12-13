@@ -271,6 +271,22 @@ describe("events ingest", () => {
     });
   });
 
+  it("quarantines shipment receipts with missing or mismatched commits at intake", async () => {
+    const test = setup();
+    const invalid = [
+      line("deploy_success", SHA, "deploy", "ok"),
+      line("complete", SHA, "runner", "ok", { sha: SHA2 }),
+    ];
+    const valid = line("complete", SHA, "runner", "ok", { sha: SHA, work: ["ck-0001"] });
+    writeFileSync(test.log, text(...invalid, valid));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      completed: 1,
+      quarantined: 2,
+    });
+    expect(readFileSync(join(test.game.busDir, QUARANTINE_FILE), "utf8")).toBe(text(...invalid));
+    expect(completes(test.layout)).toHaveLength(1);
+  });
+
   it("finishes a rotated file from the cursor, then the live file, then deletes the rotated file", async () => {
     const test = setup();
     const a = line("attempt_started", "a1", "attempt", "ok");
