@@ -48,7 +48,7 @@ export function installedMessaging(root) {
     if (
       pkg.name !== "@andornaut/coordination-kit" ||
       typeof pkg.version !== "string" ||
-      !/^([3-9]|1[0-3])\.\d+\.\d+$/.test(pkg.version) ||
+      !/^([3-9]|1[0-4])\.\d+\.\d+$/.test(pkg.version) ||
       !pkg.exports?.["./build/registry"] ||
       typeof bin !== "string" ||
       !bin ||
@@ -63,7 +63,7 @@ export function installedMessaging(root) {
     return {
       status: "missing",
       reason:
-        "Workspace Coordination Kit CLI or registry export missing or incompatible (supported stable majors 3 through 13)",
+        "Workspace Coordination Kit CLI or registry export missing or incompatible (supported stable majors 3 through 14)",
     };
   }
 }

@@ -20,6 +20,7 @@ import {
   queueOrientation,
   roleChannel,
 } from "../scripts/sessions.mjs";
+import { installedMessaging } from "../scripts/role-tools.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 
@@ -91,7 +92,7 @@ test("session launch without a configured channel does not consult the MCP launc
   );
 });
 
-function installMessagingFixture(layout) {
+function installMessagingFixture(layout, version = "12.5.0") {
   const dependency = join(
     layout.root,
     "node_modules/@andornaut/coordination-kit",
@@ -103,13 +104,31 @@ function installMessagingFixture(layout) {
     join(dependency, "package.json"),
     JSON.stringify({
       name: "@andornaut/coordination-kit",
-      version: "12.5.0",
+      version,
       bin: { "coordination-kit": "lib/entry.mjs" },
       exports: { "./build/registry": "./lib/registry.mjs" },
     }),
   );
   return cli;
 }
+
+test("messaging accepts stable Coordination Kit releases in both supported peer majors", (t) => {
+  const layout = workspace(t);
+  for (const version of ["13.2.1", "13.7.0", "14.0.0", "14.1.2"]) {
+    const cli = installMessagingFixture(layout, version);
+    assert.deepEqual(installedMessaging(layout.root), {
+      status: "available",
+      cli,
+      version,
+    });
+  }
+  for (const version of ["14.0.0-rc.1", "15.0.0", "14"]) {
+    installMessagingFixture(layout, version);
+    const messaging = installedMessaging(layout.root);
+    assert.equal(messaging.status, "missing");
+    assert.match(messaging.reason, /supported stable majors 3 through 14/);
+  }
+});
 
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {
   const layout = workspace(t);

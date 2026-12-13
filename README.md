@@ -14,6 +14,7 @@ CLI requires Node.js 24.24 or later.
 Initialize the workspace and bind its roles with
 [Coordination Kit](https://github.com/andornaut/coordination-kit). Install
 Workspace Kit alongside the workspace's exact Coordination Kit archive.
+The supported stable Coordination Kit versions are 13.2.1 through 14.x.
 For coordinated delivery, install an exact Delivery Kit archive at version
 11.7.0 or later in the 11.x series in the workspace and in each app whose
 runner startup the workspace manages.
