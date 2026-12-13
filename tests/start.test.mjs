@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  assertHarness,
+  classifyPane,
+  confirmChannelPrompts,
   main,
   parseStartArgs,
   reconcileRunner,
+  selectRoles,
   usage,
 } from "../scripts/start.mjs";
 
@@ -201,4 +205,195 @@ test("workspace metadata selects managed runners and SSH independently of sessio
 test("startup no longer accepts a force-rebind flag", () => {
   assert.throws(() => parseStartArgs(["--force-rebind"]), /Unknown option/);
   assert.doesNotMatch(usage, /--force-rebind/);
+});
+
+const claudeId = "12345678-1234-1234-1234-123456789abc";
+const codexId = "abcdefab-1234-1234-1234-123456789abc";
+const registry = {
+  revision: 3,
+  harness: "claude",
+  host: { root: "." },
+  roles: {
+    coordinator: {
+      publicName: "workspace-operator",
+      worktree: ".",
+      conversations: { claude: "c0000000-0000-0000-0000-000000000000" },
+    },
+    "reporting/operator": {
+      worktree: "../reporting/.worktrees/operator",
+      conversations: { claude: claudeId, codex: codexId },
+    },
+    "reporting/reviewer": {
+      worktree: "../reporting/.worktrees/reviewer",
+      harness: "codex",
+      conversations: { claude: claudeId, codex: codexId },
+    },
+  },
+  operations: { reporting: { busOwner: "reporting/operator" } },
+};
+const dialog = (option = "❯ 1. I am using this for local development") =>
+  [
+    " WARNING: Loading development channels",
+    "",
+    " --dangerously-load-development-channels is for local channel development only.",
+    "",
+    " Channels: server:fixture-monitor",
+    "",
+    ` ${option}`,
+    "   2. Exit",
+    "",
+    " Enter to confirm · Esc to cancel",
+  ].join("\n");
+
+test("roles default to every registered role and reject unknown names", () => {
+  assert.deepEqual(selectRoles(registry, []), [
+    "coordinator",
+    "reporting/operator",
+    "reporting/reviewer",
+  ]);
+  assert.deepEqual(
+    selectRoles(registry, ["reporting/operator", "reporting/operator"]),
+    ["reporting/operator"],
+  );
+  assert.deepEqual(selectRoles(registry, ["workspace-operator"]), [
+    "coordinator",
+  ]);
+  assert.throws(() => selectRoles(registry, ["nope"]), /nope/);
+});
+
+test("a harness assertion reports only roles bound to a different harness", () => {
+  assert.doesNotThrow(() =>
+    assertHarness(registry, undefined, [
+      "reporting/reviewer",
+      "reporting/operator",
+    ]),
+  );
+  assert.doesNotThrow(() =>
+    assertHarness(registry, "claude", ["coordinator", "reporting/operator"]),
+  );
+  assert.throws(
+    () =>
+      assertHarness(registry, "claude", [
+        "reporting/reviewer",
+        "reporting/operator",
+      ]),
+    (error) =>
+      /reporting\/reviewer \(codex\)/.test(error.message) &&
+      !/reporting\/operator/.test(error.message) &&
+      /complete a handoff/i.test(error.message),
+  );
+});
+
+const channel = "fixture-monitor";
+const classifyDeliveryChannel = (text) => classifyPane(text, channel);
+
+test("only the exact highlighted channel dialog is confirmable", () => {
+  assert.equal(classifyDeliveryChannel(dialog()), "channels");
+  assert.equal(
+    classifyDeliveryChannel(
+      dialog("  1. I am using this for local development"),
+    ),
+    "other-prompt",
+  );
+  assert.equal(
+    classifyDeliveryChannel(dialog().replace("fixture-monitor", "other")),
+    "other-prompt",
+  );
+  assert.equal(
+    classifyDeliveryChannel(`${dialog()}\n> draft text`),
+    "other-prompt",
+  );
+  assert.equal(
+    classifyDeliveryChannel(
+      "Do you trust the files in this folder?\n❯ 1. Yes\n  2. No",
+    ),
+    "trust",
+  );
+  assert.equal(
+    classifyDeliveryChannel(
+      "WARNING: Claude Code running in Bypass Permissions mode\n❯ 1. No, exit\n  2. Yes, I accept",
+    ),
+    "other-prompt",
+  );
+  assert.equal(classifyDeliveryChannel("Welcome back\n"), "none");
+});
+
+function fakeClock() {
+  let now = 0;
+  return { now: () => now, sleep: async (ms) => void (now += ms) };
+}
+
+test("channel confirmation sends one Enter and never answers other prompts", async () => {
+  const sent = [];
+  const screens = {
+    "%1": [dialog(), dialog(), "Welcome back"],
+    "%2": ["Do you trust the files in this folder?\n❯ 1. Yes"],
+    "%3": ["loading"],
+  };
+  const tmux = (args) => {
+    if (args[0] === "send-keys") return void sent.push(args);
+    const queue = screens[args.at(-1)];
+    return queue.length > 1 ? queue.shift() : queue[0];
+  };
+  const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
+    { role: "a", pane: "%1", channel },
+    { role: "b", pane: "%2", channel },
+    { role: "c", pane: "%3", channel },
+  ]);
+  assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
+  const byRole = Object.fromEntries(results.map((r) => [r.role, r]));
+  assert.equal(byRole.a.result, "channel prompt confirmed");
+  assert.match(byRole.b.blocked, /Directory-trust/);
+  assert.match(byRole.c.blocked, /not observed/);
+});
+
+test("start refuses a harness mismatch before touching sessions or runners", async () => {
+  const touched = [];
+  const ports = {
+    loadLayout: () => ({ root: "/", config: { apps: { reporting: {} } } }),
+    readRegistry: () => registry,
+    sessions: () => touched.push("sessions"),
+    dk: () => touched.push("dk"),
+  };
+  await assert.rejects(
+    main(ports, ["--root", "/", "--harness", "claude"]),
+    /complete a handoff/i,
+  );
+  assert.deepEqual(touched, []);
+});
+
+test("a selected role does not start its externally managed runner", async () => {
+  const role = "reporting/operator";
+  const result = await main(
+    {
+      loadLayout: () => ({ root: "/", config: { apps: { reporting: {} } } }),
+      readRegistry: () => registry,
+      readFile: () =>
+        JSON.stringify({ deliveryStartup: { reporting: "external" } }),
+      dk: () => assert.fail("start contacted an externally managed runner"),
+      output: (text) => assert.doesNotMatch(text, /runner /),
+      sessions: ({ output }) =>
+        output(JSON.stringify({ slots: [{ role, state: "live" }] })),
+    },
+    ["--root", "/", "--role", role],
+  );
+  assert.equal(result, 0);
+});
+
+test("start rejects unknown app metadata before reconciling sessions or runners", async () => {
+  await assert.rejects(
+    main(
+      {
+        loadLayout: () => ({ root: "/", config: { apps: { reporting: {} } } }),
+        readRegistry: () => registry,
+        dk: () =>
+          assert.fail("start contacted Delivery Kit with invalid metadata"),
+        readFile: () =>
+          JSON.stringify({ deliveryStartup: { unknown: "external" } }),
+        sessions: () => assert.fail("start used invalid metadata"),
+      },
+      ["--root", "/", "--role", "reporting/operator"],
+    ),
+    /unknown app in deliveryStartup: unknown/i,
+  );
 });
