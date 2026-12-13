@@ -545,18 +545,28 @@ function repositoryItems(
       }
     }
   }
+  const requestsByWork = new Map<string, RequestRecord[]>();
+  const sortedRequests = [...storeWork.requests.values()].sort((left, right) =>
+    left.id < right.id ? -1 : 1,
+  );
+  for (const request of sortedRequests) {
+    if (matchesOwner !== null && !matchesOwner(request.owner)) {
+      continue;
+    }
+    for (const id of new Set([request.id, ...requestWork(request)])) {
+      if (workById.has(id)) {
+        const entries = requestsByWork.get(id) ?? [];
+        entries.push(request);
+        requestsByWork.set(id, entries);
+        // A role filter must not turn a linked request into a standalone item.
+        linked.add(request.id);
+      }
+    }
+  }
   const items: StatusItem[] = [];
   for (const work of workFiles) {
-    const linkedRequests = [...storeWork.requests.values()].filter(
-      (request) =>
-        (matchesOwner === null || matchesOwner(request.owner)) &&
-        (request.id === work.id || requestWork(request).includes(work.id)),
-    );
-    // A role filter must not turn a linked request into a standalone item.
-    linkedRequests.forEach((request) => linked.add(request.id));
-    const requests = linkedRequests
-      .sort((left, right) => (left.id < right.id ? -1 : 1))
-      .map(requestEntry);
+    const linkedRequests = requestsByWork.get(work.id) ?? [];
+    const requests = linkedRequests.map(requestEntry);
     const key = `${repository.name}\n${work.id}`;
     const stored = storeWork.records.get(key);
     const children = storeWork.unattachedChildren?.get(key);
@@ -722,7 +732,7 @@ function repositoryItems(
 }
 
 function readRepository(
-  context: StatusContext,
+  git: GitRunner,
   layout: Layout,
   repository: Repository,
   storeWork: StoreWorkSnapshot,
@@ -753,8 +763,8 @@ function readRepository(
   let history: History;
   let mainFiles: MainFiles;
   try {
-    history = readHistory(context.git, repository.path);
-    mainFiles = readMainFiles(context.git, repository.path, WORK_DIRECTORY);
+    history = readHistory(git, repository.path);
+    mainFiles = readMainFiles(git, repository.path, WORK_DIRECTORY);
   } catch (error) {
     return {
       items: [],
@@ -783,7 +793,7 @@ function readRepository(
     deployment = { channel, status: "available", unreadable: 0 };
   }
   const { items, linked } = repositoryItems(
-    context.git,
+    git,
     { channel, history, mainFiles, points, repository },
     storeWork,
     verifySince,
@@ -806,7 +816,7 @@ function readRepository(
 
 /** Use the status matcher against the store snapshot held by a work command. */
 export function workShipmentVerified(
-  context: StatusContext,
+  git: GitRunner,
   layout: Layout,
   repository: Repository,
   store: Store,
@@ -814,7 +824,7 @@ export function workShipmentVerified(
 ): boolean {
   const snapshot = workspaceWorkView(snapshotStoreWork(store), [repository]);
   const { items } = readRepository(
-    context,
+    git,
     layout,
     repository,
     snapshot,
@@ -1016,7 +1026,7 @@ export function collectStatus(
     .filter((repo) => selected.repositories.has(repo))
     .map((repo) =>
       readRepository(
-        context,
+        context.git,
         layout,
         repo,
         storeWork,

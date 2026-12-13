@@ -746,13 +746,7 @@ export function workFinish(
         at.repository.kind === "kit" ||
         at.file.fields.shipment !== undefined) &&
       readWorkRecord(store, at.ref)?.finishedAt == null &&
-      !workShipmentVerified(
-        { git: context.git, io: { env: context.env } },
-        at.coordinator.layout,
-        at.repository,
-        store,
-        at.ref.id,
-      )
+      !workShipmentVerified(context.git, at.coordinator.layout, at.repository, store, at.ref.id)
     ) {
       throw new ReasonedStoreError(
         "work-shipment-unverified",
