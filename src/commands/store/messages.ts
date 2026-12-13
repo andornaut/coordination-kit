@@ -77,6 +77,7 @@ export const MSG_STATUS_OPTIONS = {
 } as const;
 
 export const MSG_HISTORY_OPTIONS = {
+  // Older callers can still supply these unused selectors with --include-body.
   ...CALLER,
   "include-body": { type: "boolean" },
   limit: { type: "string" },

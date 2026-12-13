@@ -433,7 +433,7 @@ export const SPECS = {
   "msg history": {
     forms: [
       ["role?", "since?", "limit?"],
-      ["include-body", "role?", "since?", "limit?", "native-id?", "worker?"],
+      ["include-body", "role?", "since?", "limit?"],
     ],
     group: "msg",
     options: MSG_HISTORY_OPTIONS,
