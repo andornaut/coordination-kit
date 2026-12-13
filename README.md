@@ -12,7 +12,7 @@ its policies, build, and delivery configuration. The CLI requires Node.js
    root. For sessions only, omit `deliveryStartup`. A single app can use its
    own checkout as the root and register the app at `.`.
 2. Create the workspace configuration and bind its roles using the
-   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v15.0.0/docs/guides/getting-started.md#set-up-an-app-workspace).
+   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/guides/getting-started.md#set-up-an-app-workspace).
 3. For workspace-owned runner startup, install the exact Delivery Kit archive
    in the workspace and each managed app checkout. Configure the app's bus owner
    and set its `deliveryStartup` value to `coordinator`. Omit it or use
@@ -20,7 +20,7 @@ its policies, build, and delivery configuration. The CLI requires Node.js
 
 ```sh
 npm install --save-dev \
-  https://github.com/andornaut/coordination-kit/releases/download/v15.0.0/coordination-kit-15.0.0.tgz \
+  https://github.com/andornaut/coordination-kit/releases/download/v16.0.0/coordination-kit-16.0.0.tgz \
   https://github.com/andornaut/workspace-kit/releases/download/v0.5.4/workspace-kit-0.5.4.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
@@ -28,11 +28,11 @@ npx --no-install workspace-kit check --root .
 
 Package peers are Coordination Kit `>=13.2.1 <17` and optional Delivery Kit
 `>=11.7.0 <13`. Role tooling checks the installed Coordination Kit CLI and
-registry export. Tested delivery pairings include Coordination Kit 14.1.0 with
-Delivery Kit 12.0.0 and Coordination Kit 13.7.0 with Delivery Kit 11.7.0.
-For delivery with Coordination Kit 15 or 16, use a Delivery Kit release that
-explicitly supports it. Qualify the exact packages before upgrading. See the
-[Delivery Kit upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.0.0/docs/guides/upgrading.md#upgrading-to-120).
+registry export. Tested delivery pairs include Coordination Kit 15.0.0 and
+16.0.0 each with Delivery Kit 12.2.0, Coordination Kit 14.4.0 with Delivery
+Kit 12.0.0, and Coordination Kit 13.7.0 with Delivery Kit 11.7.0. Qualify the
+exact package set before upgrading. See the
+[Delivery Kit upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.2.0/docs/guides/upgrading.md).
 
 Use `--role ROLE` to narrow a command. `brief` and `resume` require explicit
 roles. `start` resumes sessions and starts missing runners for selected app
