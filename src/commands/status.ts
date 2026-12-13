@@ -96,6 +96,10 @@ export const status: Handler = (io, root, args) => {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_INVALID;
   }
-  io.out(format === "markdown" ? renderMarkdown(report) : `${JSON.stringify(report)}\n`);
+  io.out(
+    format === "markdown"
+      ? renderMarkdown(report, values["verify-since"] === undefined)
+      : `${JSON.stringify(report)}\n`,
+  );
   return incomplete(report) ? EXIT_INVALID : EXIT_OK;
 };

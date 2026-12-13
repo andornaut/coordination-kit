@@ -33,6 +33,7 @@ import {
 import {
   CONVENTION_FILE,
   fieldIds,
+  historicalShipmentBasis,
   parseFrontMatter,
   type ShipmentPath,
   shipmentPath,
@@ -152,6 +153,7 @@ export interface StatusItem {
     readonly approved: string | null;
     readonly design: string | null;
     readonly shipment: ShipmentPath | null;
+    readonly historicalShipment?: string;
     /** The IDs the work file's `supersedes` names: one ID or a list. */
     readonly supersedes: readonly string[];
     readonly addedIn: string | null;
@@ -458,6 +460,7 @@ function workFileEntries(files: MainFiles["files"]) {
         design: text(fields.design),
         fields,
         file,
+        historicalShipment: historicalShipmentBasis(fields),
         id: text(fields.id) ?? basename(file.path, ".md"),
         shipment: shipmentPath(fields.shipment),
         status: text(fields.status),
@@ -611,6 +614,7 @@ function repositoryItems(
       deployed: storeDeployed || deployed !== null,
       doneAt: doneAt.get(work.file.path)?.at ?? work.file.at,
       frontMatter: work.status,
+      historicalShipment: work.historicalShipment !== null,
       landed: merged !== undefined || confirmedLanding,
       publishedSource,
       shipment: work.shipment,
@@ -680,6 +684,9 @@ function repositoryItems(
         commit: work.file.commit,
         committedAt: work.file.at,
         design: work.design,
+        ...(work.historicalShipment === null
+          ? {}
+          : { historicalShipment: work.historicalShipment }),
         path: work.file.path,
         shipment: work.shipment,
         status: work.status,

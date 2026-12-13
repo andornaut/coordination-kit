@@ -10,6 +10,7 @@ import {
   DESIGN_DIR,
   field,
   fieldIds,
+  historicalShipmentBasis,
   OPTIONAL_FIELDS,
   readAreaIndexes,
   readWorkFiles,
@@ -122,6 +123,13 @@ function frontMatterFindings(file: WorkFile): Finding[] {
     findings.push({
       code: "field-invalid",
       message: `shipment must be one of ${SHIPMENT_PATHS.join(", ")}`,
+      path,
+    });
+  }
+  if (fields.historicalShipment !== undefined && historicalShipmentBasis(fields) === null) {
+    findings.push({
+      code: "field-invalid",
+      message: "historicalShipment requires a non-empty scalar basis on a done work file",
       path,
     });
   }

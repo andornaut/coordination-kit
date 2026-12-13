@@ -22,17 +22,18 @@ Criteria describe the required behaviour. Decisions state what was decided and w
 In References, link to the design page and any related or superseded records using paths
 relative to the work file. Keep their IDs in front matter for tools that read the index.
 
-| Front matter | Content                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The repository's prefix and a zero-padded sequence, such as `ck-0001` in Coordination Kit.                                    |
-| `title`      | A short imperative title.                                                                                                     |
-| `status`     | `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                      |
-| `approved`   | A short approval reference, such as `user, 2026-11-18`; for `proposed` and `declined`, the request or decision reference.     |
-| `design`     | The design area in `docs/design/`.                                                                                            |
-| `related`    | A list of related work IDs.                                                                                                   |
-| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                      |
-| `owner`      | The registry role that owns the item, when the repository's roles leave it ambiguous; omitted otherwise.                      |
-| `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment. |
+| Front matter         | Content                                                                                                                       |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `id`                 | The repository's prefix and a zero-padded sequence, such as `ck-0001` in Coordination Kit.                                    |
+| `title`              | A short imperative title.                                                                                                     |
+| `status`             | `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                      |
+| `approved`           | A short approval reference, such as `user, 2026-11-18`; for `proposed` and `declined`, the request or decision reference.     |
+| `design`             | The design area in `docs/design/`.                                                                                            |
+| `related`            | A list of related work IDs.                                                                                                   |
+| `supersedes`         | The ID of the item this one replaces; omitted otherwise.                                                                      |
+| `owner`              | The registry role that owns the item, when the repository's roles leave it ambiguous; omitted otherwise.                      |
+| `shipment`           | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment. |
+| `historicalShipment` | A concise, reviewed delivery basis on a `done` work file.                                                                     |
 
 ## Verification
 
@@ -72,6 +73,20 @@ The blank-name and valid-retry cases passed on commit `0123456789abcdef012345678
 Evidence is recorded at `ci:run-42/input-checks`.
 ```
 
+## Verify historical shipment
+
+On an existing `done` work file, use `historicalShipment` when a reviewed outcome,
+release note or old link gives a reasonable basis that the work shipped. Record
+that basis in a single line, for example:
+
+```yaml
+historicalShipment: The December release notes confirm that the export fix shipped.
+```
+
+Status reports this as historical verification and prefers exact evidence when
+available. Leave the field absent when delivery is unclear. For new work, use
+the normal shipment evidence below.
+
 ## Close on shipment
 
 Record the approved boundary in the work file, for example `shipment: source`. Existing work
@@ -109,20 +124,20 @@ uses the repository's blob URL on `main`,
 `repository` field of the repository's `package.json`. A URL of another location does not
 resolve. The check reports:
 
-| Code                                                  | Rule                                                                                                                                                                                                                                                                       |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unindexed`, `index-duplicate`, `index-area-mismatch` | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                                                                                |
-| `index-link-unresolved`, `index-id-mismatch`          | Every indexed link resolves within the repository, and the row's ID is the linked item's `id`.                                                                                                                                                                             |
-| `front-matter-missing`, `front-matter-invalid`        | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                                                               |
-| `field-missing`, `field-invalid`, `field-unknown`     | `id`, `title`, `status`, `approved` and `design` are present and non-empty, except that a `proposed` or `declined` item needs no `approved`; `related`, `supersedes` (one ID or a list), `owner` (one registry role name) and `shipment` (one shipment path) are optional. |
-| `decision-invalid`                                    | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                                                            |
-| `decision-unrecorded`, `decisions-unavailable`        | With `--decisions`: every store decision of this repository's items is in its work file; the store could not be read.                                                                                                                                                      |
-| `status-invalid`                                      | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                                                       |
-| `id-invalid`, `id-mismatch`, `id-duplicate`           | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                                                               |
-| `design-unknown`                                      | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                                                                        |
-| `supersedes-missing`                                  | Every `supersedes` target is an existing work item.                                                                                                                                                                                                                        |
-| `home-path`, `session-uuid`                           | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                                                                                    |
-| `work-dir-missing`                                    | `docs/work/` exists.                                                                                                                                                                                                                                                       |
+| Code                                                  | Rule                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unindexed`, `index-duplicate`, `index-area-mismatch` | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                                                                                                                                         |
+| `index-link-unresolved`, `index-id-mismatch`          | Every indexed link resolves within the repository, and the row's ID is the linked item's `id`.                                                                                                                                                                                                                                      |
+| `front-matter-missing`, `front-matter-invalid`        | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                                                                                                                        |
+| `field-missing`, `field-invalid`, `field-unknown`     | `id`, `title`, `status`, `approved` and `design` are present and non-empty, except that a `proposed` or `declined` item needs no `approved`; `related`, `supersedes` (one ID or a list), `owner` (one registry role name) and `shipment` (one shipment path) and `historicalShipment` (reviewed basis on a done item) are optional. |
+| `decision-invalid`                                    | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                                                                                                                     |
+| `decision-unrecorded`, `decisions-unavailable`        | With `--decisions`: every store decision of this repository's items is in its work file; the store could not be read.                                                                                                                                                                                                               |
+| `status-invalid`                                      | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                                                                                                                                |
+| `id-invalid`, `id-mismatch`, `id-duplicate`           | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                                                                                                                        |
+| `design-unknown`                                      | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                                                                                                                                 |
+| `supersedes-missing`                                  | Every `supersedes` target is an existing work item.                                                                                                                                                                                                                                                                                 |
+| `home-path`, `session-uuid`                           | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                                                                                                                                             |
+| `work-dir-missing`                                    | `docs/work/` exists.                                                                                                                                                                                                                                                                                                                |
 
 Stdout is one JSON object: `ok`, `workItems`, `designAreas` and `findings`, each finding with its
 `path`, optional `line`, `code` and `message`. Each finding is also named on stderr as

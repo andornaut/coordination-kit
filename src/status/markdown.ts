@@ -57,6 +57,10 @@ function line(item: StatusItem): string {
     details.push(deployed.at === null ? how : `${how} ${deployed.at}`);
   } else if (item.deliveryEvidence === "source") {
     details.push("source published and verified");
+  } else if (item.deliveryEvidence === "historical") {
+    details.push(
+      `historical shipment verified: ${inline(item.workFile?.historicalShipment ?? "")}`,
+    );
   } else if (item.workFile?.shipment != null) {
     const shipment = item.workFile.shipment;
     details.push(item.deliveryVerified === true ? `${shipment} verified` : `shipment ${shipment}`);
@@ -89,7 +93,7 @@ function section(out: string[], heading: string, lines: readonly string[]): void
 }
 
 /** The digest of `report`, grouped per repository under the five headings. */
-export function renderMarkdown(report: StatusReport): string {
+export function renderMarkdown(report: StatusReport, summarizeClosedGaps = true): string {
   const out: string[] = ["# Status", ""];
   const { filters } = report;
   const applied = [
@@ -186,8 +190,19 @@ export function renderMarkdown(report: StatusReport): string {
         item[statusRepositoryPath] === repo.path ||
         (item[statusRepositoryPath] === undefined && item.repository === repo.name),
     );
+    const gap = (item: StatusItem) =>
+      item.status === "done" &&
+      item.deliveryVerified === false &&
+      !item.waitingOnUser &&
+      !item.blocked;
+    const summarizeGaps = summarizeClosedGaps && filters.states.length === 0 && !filters.audit;
+    const visible = summarizeGaps ? items.filter((item) => !gap(item)) : items;
+    const gapCount = items.length - visible.length;
+    if (gapCount > 0) {
+      out.push(`Closed evidence gaps (${gapCount}). Use \`--state unverified\` to list them.`, "");
+    }
     for (const heading of DIGEST_HEADINGS) {
-      const under = items.filter((item) => digestHeading(item) === heading);
+      const under = visible.filter((item) => digestHeading(item) === heading);
       out.push(`### ${heading}`, "", ...(under.length === 0 ? ["None."] : under.map(line)), "");
     }
   }
