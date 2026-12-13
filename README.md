@@ -14,21 +14,23 @@ CLI requires Node.js 24.24 or later.
 Initialize the workspace and bind its roles with
 [Coordination Kit](https://github.com/andornaut/coordination-kit). Install
 Workspace Kit alongside the workspace's exact Coordination Kit archive.
-For coordinated delivery, also install an exact Delivery Kit archive in the
-workspace and in each app whose runner startup the workspace manages.
+For coordinated delivery, install an exact Delivery Kit archive at version
+11.7.0 or later in the 11.x series in the workspace and in each app whose
+runner startup the workspace manages.
 
 ```sh
 npm install --save-dev \
-  https://github.com/andornaut/coordination-kit/releases/download/v13.2.1/coordination-kit-13.2.1.tgz \
+  https://github.com/andornaut/coordination-kit/releases/download/v13.6.1/coordination-kit-13.6.1.tgz \
   https://github.com/andornaut/workspace-kit/releases/download/v0.3.0/workspace-kit-0.3.0.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
 
 Use `--role ROLE` to inspect a subset. `brief` and `resume` require explicit
-roles. `start` reconciles registered sessions and only the runner lanes
-declared in `deliveryStartup`. It preserves existing sessions with matching
-identities. Codex launches reuse the configured managed control socket.
+roles. `start` resumes registered sessions and starts missing runners for the lanes
+declared in `deliveryStartup`. Existing runners stay in place. Startup
+authority comes from the workspace adapter and app configuration. Codex
+launches reuse the configured managed control socket.
 
 ## Workspace configuration
 

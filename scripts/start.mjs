@@ -101,6 +101,8 @@ export function verifyStarted(status, expectedPid) {
   if (status.runner_lock_held !== true)
     problems.push("runner lock is not held");
   if (status.loop_lock_held !== true) problems.push("loop lock is not held");
+  if (status.identity_status !== "current")
+    problems.push("runner identity is not current");
   if (status.identity?.pid !== expectedPid)
     problems.push("runner PID differs from the startup receipt");
   if (status.coordinator_cli?.supported !== true)
@@ -221,8 +223,15 @@ export function reconcileRunner(ports, root, app) {
     const status = runnerStatus(ports, app, env);
     if (runnerRunning(status)) {
       const pid = status.identity?.pid;
-      if (!validPid(pid))
-        throw new Error("Runner holds a lock without a current identity PID");
+      if (
+        status.identity_status !== "current" ||
+        status.runner_lock_held !== true ||
+        status.loop_lock_held !== true ||
+        !validPid(pid)
+      )
+        throw new Error(
+          "Delivery Kit reports an incomplete runner identity or lock state",
+        );
       return { app, pid, action: "kept" };
     }
     if (

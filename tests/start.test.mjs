@@ -24,6 +24,7 @@ const running = {
   runner_lock_held: true,
   loop_lock_held: true,
   identity: { pid: 5151 },
+  identity_status: "current",
   coordinator_cli: { supported: true },
 };
 const receipt = {
@@ -67,6 +68,9 @@ test("startup preserves busy and idle incumbents and never invokes runner contro
 test("startup refuses ambiguous lock state before spawning", () => {
   for (const status of [
     { ...running, identity: null },
+    { ...running, identity_status: "unattested" },
+    { ...running, identity_status: "stale", runner_lock_held: false },
+    { ...running, loop_lock_held: false },
     { ...stopped, loop_lock_held: undefined },
     { ...stopped, status: "running" },
   ]) {
@@ -109,6 +113,11 @@ test("startup requires an exact receipt and the same running PID with both locks
     [{ ...receipt, appId: "other" }, running, /exact startup receipt/],
     [receipt, { ...running, identity: { pid: 5152 } }, /PID differs/],
     [receipt, { ...running, loop_lock_held: false }, /loop lock/],
+    [
+      receipt,
+      { ...running, identity_status: "unattested" },
+      /identity is not current/,
+    ],
     [receipt, { ...running, coordinator_cli: {} }, /coordinator CLI/],
   ];
   for (const [startReceipt, status, reason] of scenarios) {

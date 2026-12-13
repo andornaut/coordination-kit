@@ -27,7 +27,7 @@
   },
   "peerDependencies": {
     "@andornaut/coordination-kit": ">=13.2.1 <14",
-    "@andornaut/delivery-kit": ">=11.6.0 <12"
+    "@andornaut/delivery-kit": ">=11.7.0 <12"
   },
   "peerDependenciesMeta": {
     "@andornaut/delivery-kit": {
@@ -35,8 +35,8 @@
     }
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v13.2.1/coordination-kit-13.2.1.tgz",
-    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v11.6.0/delivery-kit-11.6.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v13.6.1/coordination-kit-13.6.1.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v11.7.0/delivery-kit-11.7.0.tgz",
     "husky": "^9.1.7",
     "lint-staged": "^17.6.0",
     "markdownlint-cli2": "0.24.2",
