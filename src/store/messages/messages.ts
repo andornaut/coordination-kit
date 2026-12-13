@@ -469,23 +469,28 @@ export function transferMessage(
   });
 }
 
-function collectedBy(store: Store, row: Row, role: string): boolean {
+function collectedBy(store: Store, row: Row, role: string, allowLocal = false): boolean {
   const event = collectionEvent(store, row, role);
+  if (event === undefined || event.actor.worker !== undefined) {
+    return false;
+  }
+  if (allowLocal && event.kind === "inbox.read" && event.actor.nativeId === null) {
+    return true;
+  }
   return (
-    event !== undefined &&
     (event.kind === "inbox.read" || event.key === `msg.collected:${row.id!}`) &&
-    isCanonicalUuid(event.actor.nativeId) &&
-    event.actor.worker === undefined
+    isCanonicalUuid(event.actor.nativeId)
   );
 }
 
 /** Collect only this addressed original in the disposition's transaction. */
 function collectOriginal(store: Store, actor: Actor, row: Row): boolean {
   const role = actor.role!;
-  if (collectedBy(store, row, role)) {
+  const local = actor.nativeId === null && actor.worker === undefined;
+  // Only a local disposition can reuse a local inbox read as its collection.
+  if (collectedBy(store, row, role, local)) {
     return false;
   }
-  const local = actor.nativeId === null && actor.worker === undefined;
   ensure(
     local || (isCanonicalUuid(actor.nativeId) && actor.worker === undefined),
     "message-collect-required",

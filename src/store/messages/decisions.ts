@@ -40,15 +40,14 @@ function decisionId(original: Original): string {
   return `q-msg-${sha256(`${original.id}:${original.bodySha256}`)}`;
 }
 
-function receipt(store: Reader, original: Original, key: string) {
-  const event = store.event(key);
+function receipt(original: Original, id: string, event: StoredEvent | undefined) {
   return event?.kind === DECISION_KIND &&
     event.actor.role === original.to &&
     event.actor.worker === undefined &&
     isCanonicalUuid(event.actor.nativeId) &&
     event.payload.id === original.id &&
     event.payload.bodySha256 === original.bodySha256 &&
-    event.payload.promptId === decisionId(original)
+    event.payload.promptId === id
     ? event.payload
     : undefined;
 }
@@ -58,8 +57,12 @@ export function messageDecision(
   original: Original,
   includeEvidence: boolean,
 ): MessageDecision | undefined {
+  const event = store.event(promptKey(original.id));
+  if (event === undefined) {
+    return undefined;
+  }
   const id = decisionId(original);
-  const prompt = receipt(store, original, promptKey(original.id));
+  const prompt = receipt(original, id, event);
   const display = typeof prompt?.promptRef === "string" ? "attested" : "unknown";
   const base = {
     display,
@@ -69,7 +72,7 @@ export function messageDecision(
       : {}),
   } as const;
   if (display === "attested") {
-    const answer = receipt(store, original, answerKey(original.id));
+    const answer = receipt(original, id, store.event(answerKey(original.id)));
     if (
       (answer?.status === "approved" || answer?.status === "declined") &&
       typeof answer.userReply === "string" &&

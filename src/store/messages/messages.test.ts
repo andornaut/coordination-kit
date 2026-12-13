@@ -8,6 +8,7 @@ import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
+import { messageDecision } from "./decisions.ts";
 import {
   closeMessage,
   exportSince,
@@ -458,6 +459,51 @@ describe("message lifecycle", () => {
       }),
     ).toThrow("already-closed");
     expect(store.events().filter((event) => event.kind === "msg.closed")).toHaveLength(1);
+  });
+
+  it("reuses a local inbox read for local retention and close, including after replay", () => {
+    const store = open();
+    const local = { nativeId: null, role: TECH.role };
+    send(store);
+    readInbox(store, local);
+    const read = store.head().seq;
+    send(store, OTHER);
+    const retention = { nextBoundary: "Review", owner: TECH.role, reason: "Check colour" };
+    retainMessage(store, local, ID, retention);
+    store.rebuild();
+    expect(retainMessage(store, local, ID, retention).duplicate).toBe(true);
+    expect(closeMessage(store, local, ID).message.state).toBe("handled");
+    expect(store.events({ afterSeq: read }).map(({ kind }) => kind)).toEqual([
+      "msg.sent",
+      "msg.retained",
+      "msg.closed",
+    ]);
+    expect(messageStatus(store, OTHER).state).toBe("sent");
+    expect(store.index.get("wake_state", [TECH.role])?.pending).toBe(1);
+    store.close();
+  });
+
+  it("requires a fresh native collection after a local inbox read", () => {
+    const store = open();
+    send(store);
+    readInbox(store, { nativeId: null, role: TECH.role });
+    expect(() => closeMessage(store, { ...TECH, worker: "helper" }, ID)).toThrow(
+      "message-collect-required",
+    );
+    closeMessage(store, TECH, ID);
+    expect(store.event(`msg.collected:${ID}`)).toMatchObject({
+      actor: TECH,
+      kind: "msg.collected",
+    });
+    store.close();
+  });
+
+  it("returns no legacy decision for an open original without a prompt receipt", () => {
+    const store = open();
+    const { bodySha256, from, id, to } = send(store).message;
+    const original = { bodySha256, from, id, open: true, sentSeq: store.head().seq, to };
+    expect(messageDecision(store, original, true)).toBeUndefined();
+    store.close();
   });
 
   it("recollects a worker-attributed read without changing the delivery state", () => {
