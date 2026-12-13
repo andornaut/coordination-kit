@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
+import type { Registry } from "../../registry/schema.ts";
 import {
   optionalRegistry,
   registry,
@@ -49,11 +50,13 @@ import {
   numberRecordedAnswer,
   openQuestion,
   type QuestionOption,
+  questionOwner,
   type QuestionState,
   type QuestionView,
   type RecordedAnswer,
   recordQuestionAnswer,
   recordQuestionProjection,
+  regularHoldOwner,
   releaseHold,
   setHold,
 } from "./questions.ts";
@@ -150,9 +153,105 @@ export async function wakeOwner(
   };
 }
 
+interface AttributionOptions extends CallerOptions {
+  readonly role?: string;
+}
+
+type RoleActor = Actor & { readonly role: string };
+
+function workspaceActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: AttributionOptions,
+): RoleActor | undefined {
+  ensure(
+    options.role === undefined || (options.nativeId === undefined && options.worker === undefined),
+    "conflicting-role-selectors",
+  );
+  const local =
+    options.role ??
+    (options.nativeId === undefined && options.worker === undefined
+      ? systemGit(context.env)(context.layout.root, [
+          "config",
+          "--local",
+          "--get",
+          "--default",
+          ":",
+          "coordination-kit.role",
+        ]).replace(/\n$/, "")
+      : ":");
+  if (local !== ":" || options.role !== undefined) {
+    try {
+      return { nativeId: null, role: roleAddress(context, roles).storedRole(local) };
+    } catch (error) {
+      if (error instanceof UnknownRole) {
+        throw new StoreError("role-unregistered");
+      }
+      throw error;
+    }
+  }
+  try {
+    // Existing native selectors remain usable as attribution when no role was selected.
+    return resolveCaller(roles, context.env, options);
+  } catch (error) {
+    if (
+      options.nativeId === undefined &&
+      options.worker === undefined &&
+      error instanceof StoreError &&
+      ["caller-unidentified", "caller-unbound", "caller-ambiguous"].includes(error.code)
+    ) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+function attributedActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: AttributionOptions,
+  operator: true,
+): Actor;
+function attributedActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: AttributionOptions,
+  operator?: false,
+  recordOwner?: () => string | null | undefined,
+): RoleActor;
+function attributedActor(
+  context: StoreServiceContext,
+  roles: Registry,
+  options: AttributionOptions,
+  operator = false,
+  recordOwner?: () => string | null | undefined,
+): Actor {
+  if (context.generation) {
+    ensure(options.role === undefined, "native-caller");
+    requireLifecycleCaller(context, options);
+    return operator
+      ? resolveOperator(roles, context.env, options)
+      : resolveCaller(roles, context.env, options);
+  }
+  const actor = workspaceActor(context, roles, options);
+  if (actor !== undefined) {
+    return actor;
+  }
+  const names = Object.keys(roles.roles);
+  const owner = recordOwner?.();
+  ensure(owner !== null, "invalid-actor");
+  const role = owner ?? (names.length === 1 ? names[0] : undefined);
+  if (role === undefined && operator) {
+    return { nativeId: null, role: null };
+  }
+  ensure(role !== undefined, recordOwner === undefined ? "role-required" : "missing");
+  ensure(Object.hasOwn(roles.roles, role), "role-unregistered");
+  return { nativeId: null, role };
+}
+
 export async function storeQuestionOpen(
   context: StoreServiceContext & { readonly reservedQuestionId?: string },
-  options: CallerOptions,
+  options: AttributionOptions,
   request: {
     readonly id?: string;
     readonly title: string;
@@ -162,17 +261,18 @@ export async function storeQuestionOpen(
   },
 ): Promise<QuestionOutput> {
   const roles = registry(context);
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(roles, context.env, options);
+  const actor = attributedActor(context, roles, options);
   const harness = resolveHarness(roles, actor.role);
-  const input =
-    harness === "codex" || request.dependsOn !== undefined
-      ? {
-          ...request,
-          codex: { dependsOn: request.dependsOn ?? [], thread: actor.nativeId },
-          harness,
-        }
-      : { ...request, harness };
+  const { dependsOn, ...question } = request;
+  const input = {
+    ...question,
+    harness,
+    ...(actor.nativeId !== null && (harness === "codex" || dependsOn !== undefined)
+      ? { codex: { dependsOn: dependsOn ?? [], thread: actor.nativeId } }
+      : dependsOn === undefined
+        ? {}
+        : { dependsOn }),
+  };
   return withStore(context, (store) => {
     const result = openQuestion(store, actor, input, context.reservedQuestionId);
     return { ...result, question: displayQuestion(context, result.question), schema: 1 };
@@ -284,25 +384,23 @@ function unlinkedProjection(result: {
 
 function answerProjection(
   context: AnswerContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: true },
 ): Promise<AnswerOutput>;
 function answerProjection(
   context: AnswerContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: false },
 ): Promise<AnswerProjectionOutput>;
 function answerProjection(
   context: AnswerContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: boolean },
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(roles, context.env, options);
   const request = step.request;
   const by = request?.by;
   let storedBy = by;
@@ -316,6 +414,7 @@ function answerProjection(
     }
   }
   return withStore(context, async (store) => {
+    const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
     const recorded = recordQuestionAnswer(
       context.hostname,
       store,
@@ -352,7 +451,7 @@ function answerProjection(
  */
 export function storeQuestionAnswer(
   context: AnswerContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   request: AnswerRequest,
 ): Promise<AnswerOutput> {
@@ -365,7 +464,7 @@ export function storeQuestionAnswer(
  */
 export function storeQuestionProject(
   context: AnswerContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   work?: string,
 ): Promise<AnswerProjectionOutput> {
@@ -392,13 +491,13 @@ export async function storePendingQuestionOwner(
 
 export async function storeQuestionCancel(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
   reason: string,
 ): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(registry(context), context.env, options);
+  const roles = registry(context);
   return withStore(context, async (store) => {
+    const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
     const result = cancelQuestion(store, actor, id, reason);
     return {
       ...result,
@@ -412,12 +511,14 @@ export async function storeQuestionCancel(
 /** CLEANUP (added 2026-11-25): see `closeLegacyQuestion`. */
 export async function storeQuestionCloseLegacy(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   request: { readonly id: string; readonly reason: string; readonly approval: string },
 ): Promise<QuestionOutput & { readonly approval: string; readonly wake: OwnerWake }> {
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(registry(context), context.env, options);
+  const roles = registry(context);
   return withStore(context, async (store) => {
+    const actor = attributedActor(context, roles, options, false, () =>
+      questionOwner(store, request.id),
+    );
     const result = closeLegacyQuestion(store, actor, request);
     return {
       ...result,
@@ -510,11 +611,10 @@ export async function storeQuestionList(
 
 export async function storeHoldSet(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   request: { readonly id: string; readonly scope: string; readonly reason: string },
 ): Promise<HoldOutput> {
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(registry(context), context.env, options);
+  const actor = attributedActor(context, registry(context), options);
   return withStore(context, (store) => {
     const result = setHold(store, actor, request);
     return { ...result, hold: displayHold(context, result.hold), schema: 1 };
@@ -523,12 +623,14 @@ export async function storeHoldSet(
 
 export async function storeHoldRelease(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   id: string,
 ): Promise<HoldOutput & { readonly wake: OwnerWake }> {
-  requireLifecycleCaller(context, options);
-  const actor = resolveCaller(registry(context), context.env, options);
+  const roles = registry(context);
   return withStore(context, async (store) => {
+    const actor = attributedActor(context, roles, options, false, () =>
+      regularHoldOwner(store, id),
+    );
     const result = releaseHold(store, actor, id);
     return {
       ...result,
@@ -541,12 +643,11 @@ export async function storeHoldRelease(
 
 export async function storePolicyHoldSet(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   request: PolicyHoldInput,
 ): Promise<HoldOutput> {
   const roles = registry(context);
-  requireLifecycleCaller(context, options);
-  const actor = resolveOperator(roles, context.env, options);
+  const actor = attributedActor(context, roles, options, true);
   const target = policyHoldTarget(request.scope);
   let scope = request.scope;
   if (target.kind === "role") {
@@ -587,7 +688,7 @@ export async function storePolicyHoldSet(
 
 export async function storePolicyHoldRelease(
   context: StoreServiceContext,
-  options: CallerOptions,
+  options: AttributionOptions,
   request: { readonly id: string; readonly approval: string },
 ): Promise<
   HoldOutput & {
@@ -595,8 +696,7 @@ export async function storePolicyHoldRelease(
   }
 > {
   const roles = registry(context);
-  requireLifecycleCaller(context, options);
-  const actor = resolveOperator(roles, context.env, options);
+  const actor = attributedActor(context, roles, options, true);
   return withStore(context, async (store) => {
     const result = releasePolicyHold(
       store,

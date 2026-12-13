@@ -110,13 +110,88 @@ function setup() {
 }
 
 describe("question commands", () => {
+  it("records role-attributed prompts without native bindings and answers as the recorded owner", async () => {
+    const { reader, root } = setup();
+    const layout = loadLayout(root);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      delete draft.roles[ART_ROLE]!.conversations.codex;
+      draft.roles[ART_ROLE]!.publicName = "public-art";
+    });
+    const id = "q-workspace";
+    const opened = await reader(
+      "question",
+      "open",
+      id,
+      "--role",
+      "public-art",
+      "--title",
+      "Choose?",
+      "--option",
+      "Proceed",
+      "--option",
+      "Pause",
+      "--depends-on",
+      `${GAME}:ag-0001`,
+    );
+    expect(opened.code, opened.err).toBe(EXIT_OK);
+    expect(opened.json).toMatchObject({
+      question: {
+        dependsOn: [{ id: "ag-0001", repository: GAME }],
+        role: "public-art",
+        state: "pending",
+      },
+    });
+    const store = Store.readLayout(TEST_CONTEXT, layout)!;
+    try {
+      expect(dependentQuestions(store, { id: "ag-0001", repository: GAME })).toEqual([id]);
+      expect(store.eventByKey(`question.opened:${id}`)?.actor).toEqual({
+        nativeId: null,
+        role: ART_ROLE,
+      });
+    } finally {
+      store.close();
+    }
+    expect(
+      (await reader("question", "answer", id, "--role", TECH_ROLE, "--text", "Proceed")).err,
+    ).toContain("not-owner");
+    expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
+      question: { role: "public-art", state: "answered" },
+    });
+  });
+
+  it("uses the repository role default and keeps policy approval mandatory", async () => {
+    const { reader, root } = setup();
+    execFileSync("git", ["config", "--local", "coordination-kit.role", TECH_ROLE], { cwd: root });
+    const held = await reader("hold", "set", "h-default", "--scope", "role", "--reason", "Pause");
+    expect(held.json).toMatchObject({ hold: { role: TECH_ROLE, state: "active" } });
+    expect((await reader("hold", "release", "h-default")).json).toMatchObject({
+      hold: { role: TECH_ROLE, state: "released" },
+    });
+    const policy = [
+      "hold",
+      "policy-set",
+      "policy-default",
+      "--scope",
+      `role:${ART_ROLE}`,
+      "--reason",
+      "Pause",
+    ];
+    expect((await reader(...policy)).code).toBe(EXIT_USAGE);
+    expect((await reader(...policy, "--approval", "request-1")).json).toMatchObject({
+      hold: { policy: { issuer: TECH_ROLE, approval: "request-1" } },
+    });
+    expect(
+      (await reader("hold", "policy-release", "policy-default", "--approval", "request-2")).json,
+    ).toMatchObject({ hold: { policy: { releaseApproval: "request-2" }, state: "released" } });
+  });
+
   it("fences open, answer and cancel to the owning role's binding", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await reader("question", "open", "--title", "Ship it?")).err).toContain(
-      "caller-unidentified",
+      "role-required",
     );
     expect((await stranger("question", "open", "--title", "Ship it?")).err).toContain(
-      "caller-unbound",
+      "role-required",
     );
     const opened = await tech("question", "open", "--title", "Ship it?", "--work", "ag-0001");
     expect(opened.code, opened.err).toBe(EXIT_OK);
@@ -721,7 +796,7 @@ describe("hold commands", () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect(
       (await stranger("hold", "set", "h-1", "--scope", "role", "--reason", "Paused")).err,
-    ).toBe("coordination-kit: caller-unbound\n");
+    ).toBe("coordination-kit: role-required\n");
     const set = await tech("hold", "set", "h-1", "--scope", "role", "--reason", "Paused");
     expect(set.json).toMatchObject({
       hold: { id: "h-1", role: TECH_ROLE, scope: "role", state: "active" },

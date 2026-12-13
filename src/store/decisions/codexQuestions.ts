@@ -27,12 +27,16 @@ export function normalizeCodexQuestion(
   if (!isCanonicalUuid(input.thread) || input.thread !== actor.nativeId) {
     throw new StoreError("question-thread-mismatch");
   }
-  const dependsOn = input.dependsOn.map(checkRef);
+  return { dependsOn: normalizeQuestionDependencies(input.dependsOn), thread: input.thread };
+}
+
+export function normalizeQuestionDependencies(refs: readonly WorkRef[]): WorkRef[] {
+  const dependsOn = refs.map(checkRef);
   const unique = new Set(dependsOn.map(({ id, repository }) => `${repository}:${id}`));
   if (dependsOn.length > 32 || unique.size !== dependsOn.length) {
     throw new StoreError("invalid-question-dependencies");
   }
-  return { dependsOn, thread: input.thread };
+  return dependsOn;
 }
 
 export function readCodexQuestion(store: Reader, id: string): CodexQuestion | undefined {
@@ -49,15 +53,26 @@ export function readCodexQuestion(store: Reader, id: string): CodexQuestion | un
   };
 }
 
+export function readQuestionDependencies(
+  store: Reader,
+  id: string,
+): readonly WorkRef[] | undefined {
+  const raw = store.index.get("questions", [id])?.dependencies;
+  return typeof raw === "string"
+    ? (JSON.parse(raw) as WorkRef[])
+    : readCodexQuestion(store, id)?.dependsOn;
+}
+
 /** Work fencing uses only explicitly named repository and work pairs, regardless of work owner. */
 export function dependentQuestions(store: Reader, ref: WorkRef): string[] {
   return store.index
     .rows("questions")
     .filter((row) => {
-      const codex =
-        row.state === "pending" ? readCodexQuestion(store, row.id as string) : undefined;
-      return codex?.dependsOn.some(
-        ({ id, repository }) => id === ref.id && repository === ref.repository,
+      return (
+        row.state === "pending" &&
+        readQuestionDependencies(store, row.id as string)?.some(
+          ({ id, repository }) => id === ref.id && repository === ref.repository,
+        )
       );
     })
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))

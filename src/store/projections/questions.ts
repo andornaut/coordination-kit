@@ -38,6 +38,7 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
   index.put("questions", [id], {
     closed_at: null,
     decision: null,
+    ...(p.dependsOn === undefined ? {} : { dependencies: JSON.stringify(p.dependsOn) }),
     id,
     opened_at: event.at,
     opened_seq: event.seq,

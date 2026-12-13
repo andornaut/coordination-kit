@@ -1,10 +1,19 @@
 // Replay user-approved policy holds with their original issuer.
 import { payloadText as text } from "../eventCodec.ts";
 import { isRecordedOperator } from "../sessions/identity.ts";
-import { ensure, type Projection, type StoredEvent } from "../types.ts";
+import { ensure, type Projection, ROLE, type StoredEvent } from "../types.ts";
 
 export function hasRecordedPolicyIssuer(event: StoredEvent): boolean {
-  return event.payload.issuer === event.actor.role && isRecordedOperator(event.actor);
+  const { actor, kind } = event;
+  return (
+    event.payload.issuer === actor.role &&
+    (isRecordedOperator(actor) ||
+      ((kind === "hold.policy-set" || kind === "hold.policy-released") &&
+        actor.role !== null &&
+        ROLE.test(actor.role) &&
+        actor.nativeId === null &&
+        actor.worker === undefined))
+  );
 }
 
 export const POLICY_HOLDS_PROJECTION: Projection = {

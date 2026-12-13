@@ -1,6 +1,6 @@
 // The question, hold and decision verbs: `question open|answer|project|cancel|close-legacy|list`,
-// `hold set|release|list` and `decision list`. Writes identify the caller through the registry
-// fence and refuse any other owner's record. Each prints one JSON object on stdout; a refusal
+// `hold set|release|list` and `decision list`. Writes attribute a workspace role and preserve
+// record ownership. Selected operations keep the native caller fence. Each prints one JSON object on stdout; a refusal
 // prints `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
 // `question answer` on a pending question adds a hint that the question still withholds wakes.
 
@@ -35,8 +35,14 @@ import { parseWorkRef } from "../../work/live.ts";
 import { CALLER, callerOf, required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
+const ATTRIBUTION = { ...CALLER, role: { type: "string" } } as const;
+
+function attribution(values: Values) {
+  return { ...callerOf(values), ...optional("role", text(values, "role")) };
+}
+
 export const QUESTION_OPEN_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   "depends-on": { multiple: true, type: "string" },
   id: { type: "string" },
   option: { multiple: true, type: "string" },
@@ -46,7 +52,7 @@ export const QUESTION_OPEN_OPTIONS = {
 } as const;
 
 export const QUESTION_ANSWER_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   by: { type: "string" },
   id: { type: "string" },
   supersedes: { type: "string" },
@@ -55,13 +61,13 @@ export const QUESTION_ANSWER_OPTIONS = {
 } as const;
 
 export const QUESTION_PROJECT_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   id: { type: "string" },
   work: { type: "string" },
 } as const;
 
 export const QUESTION_CANCEL_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   id: { type: "string" },
   reason: { type: "string" },
 } as const;
@@ -78,16 +84,16 @@ export const QUESTION_LIST_OPTIONS = {
 } as const;
 
 export const HOLD_SET_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   id: { type: "string" },
   reason: { type: "string" },
   scope: { type: "string" },
 } as const;
 
-export const HOLD_RELEASE_OPTIONS = { ...CALLER, id: { type: "string" } } as const;
+export const HOLD_RELEASE_OPTIONS = { ...ATTRIBUTION, id: { type: "string" } } as const;
 
 export const POLICY_HOLD_RELEASE_OPTIONS = {
-  ...CALLER,
+  ...ATTRIBUTION,
   approval: { type: "string" },
   id: { type: "string" },
 } as const;
@@ -139,7 +145,7 @@ export const questionOpen: Handler = storeVerb(
       }
     }
     const options = entries === undefined ? undefined : normalizeOptions(entries);
-    return storeQuestionOpen(context, callerOf(values), {
+    return storeQuestionOpen(context, attribution(values), {
       ...(Array.isArray(dependencies) ? { dependsOn: dependencies.map(parseWorkRef) } : {}),
       title: required(values, "title"),
       ...optional("id", text(values, "id")),
@@ -196,7 +202,7 @@ export const questionAnswer: Handler = pendingQuestionHint(
     try {
       return await storeQuestionAnswer(
         { ...context, hostname: hostname() },
-        callerOf(values),
+        attribution(values),
         required(values, "id"),
         {
           text: required(values, "text"),
@@ -221,7 +227,7 @@ export const questionProject: Handler = storeVerb(
   (context, values) =>
     storeQuestionProject(
       { ...context, hostname: hostname() },
-      callerOf(values),
+      attribution(values),
       required(values, "id"),
       text(values, "work"),
     ),
@@ -233,7 +239,7 @@ export const questionCancel: Handler = storeVerb(
   (context, values) =>
     storeQuestionCancel(
       context,
-      callerOf(values),
+      attribution(values),
       required(values, "id"),
       required(values, "reason"),
     ),
@@ -244,7 +250,7 @@ export const questionCloseLegacy: Handler = storeVerb(
   "question close-legacy",
   QUESTION_CLOSE_LEGACY_OPTIONS,
   (context, values) =>
-    storeQuestionCloseLegacy(context, callerOf(values), {
+    storeQuestionCloseLegacy(context, attribution(values), {
       approval: required(values, "approval"),
       id: required(values, "id"),
       reason: required(values, "reason"),
@@ -264,7 +270,7 @@ export const questionList: Handler = storeVerb(
 );
 
 export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context, values) =>
-  storeHoldSet(context, callerOf(values), {
+  storeHoldSet(context, attribution(values), {
     id: required(values, "id"),
     reason: required(values, "reason"),
     scope: required(values, "scope"),
@@ -274,14 +280,14 @@ export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context
 export const holdRelease: Handler = storeVerb(
   "hold release",
   HOLD_RELEASE_OPTIONS,
-  (context, values) => storeHoldRelease(context, callerOf(values), required(values, "id")),
+  (context, values) => storeHoldRelease(context, attribution(values), required(values, "id")),
 );
 
 export const policyHoldSet: Handler = storeVerb(
   "hold policy-set",
   POLICY_HOLD_SET_OPTIONS,
   (context, values) =>
-    storePolicyHoldSet(context, callerOf(values), {
+    storePolicyHoldSet(context, attribution(values), {
       approval: required(values, "approval"),
       id: required(values, "id"),
       reason: required(values, "reason"),
@@ -293,7 +299,7 @@ export const policyHoldRelease: Handler = storeVerb(
   "hold policy-release",
   POLICY_HOLD_RELEASE_OPTIONS,
   (context, values) =>
-    storePolicyHoldRelease(context, callerOf(values), {
+    storePolicyHoldRelease(context, attribution(values), {
       approval: required(values, "approval"),
       id: required(values, "id"),
     }),

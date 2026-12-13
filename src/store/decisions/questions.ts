@@ -22,7 +22,13 @@ import {
   type WorkRef,
 } from "../types.ts";
 import { WORK_ID } from "../work-records/work.ts";
-import { type CodexQuestion, normalizeCodexQuestion, readCodexQuestion } from "./codexQuestions.ts";
+import {
+  type CodexQuestion,
+  normalizeCodexQuestion,
+  normalizeQuestionDependencies,
+  readCodexQuestion,
+  readQuestionDependencies,
+} from "./codexQuestions.ts";
 import {
   HOLD_STATES,
   type HoldState,
@@ -71,6 +77,7 @@ export interface QuestionView {
   /** Durable answer and the latest Markdown projection outcome, when tracked. */
   readonly answer?: RecordedAnswer;
   readonly codex?: CodexQuestion;
+  readonly dependsOn?: readonly WorkRef[];
 }
 
 /** A typed decision record, the store mirror of a work file's `- D<n> (...)` line. */
@@ -185,7 +192,12 @@ function questionView(store: Reader, row: Row): QuestionView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   const answer = recordedAnswer(row);
   const codex = readCodexQuestion(store, row.id as string);
+  const dependencies =
+    typeof row.dependencies === "string"
+      ? readQuestionDependencies(store, row.id as string)
+      : undefined;
   return {
+    ...(dependencies === undefined ? {} : { dependsOn: dependencies }),
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
     ...(codex === undefined ? {} : { codex }),
@@ -245,6 +257,7 @@ function nextQuestionId(store: Store, role: string, reservedId?: string): string
 
 export interface OpenInput {
   readonly codex?: CodexQuestionInput;
+  readonly dependsOn?: readonly WorkRef[];
   /** The opener's effective harness, recorded on the event. */
   readonly harness?: Harness;
   readonly id?: string;
@@ -274,7 +287,13 @@ export function openQuestion(
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
+  ensure(
+    input.codex === undefined || input.dependsOn === undefined,
+    "invalid-question-dependencies",
+  );
   const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
+  const dependsOn =
+    input.dependsOn === undefined ? undefined : normalizeQuestionDependencies(input.dependsOn);
   const nativePrompt = input.harness !== undefined || codex !== undefined;
   const title = nativePrompt ? input.title : storeText(input.title, 500, "invalid-title");
   if (nativePrompt) {
@@ -292,10 +311,10 @@ export function openQuestion(
     const id = input.id ?? nextQuestionId(store, role, reservedId);
     const existing = questionRow(store, id);
     if (existing !== undefined) {
-      const prior = readCodexQuestion(store, id);
+      const prior = readQuestionDependencies(store, id);
       ensure(
         existing.role === role &&
-          JSON.stringify(prior?.dependsOn ?? []) === JSON.stringify(codex?.dependsOn ?? []) &&
+          JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? codex?.dependsOn ?? []) &&
           existing.title === title &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
           optionsKey(parseOptions(existing.options)) === optionsKey(options),
@@ -309,6 +328,7 @@ export function openQuestion(
       kind: "question.opened",
       payload: {
         ...(codex === undefined ? {} : { codex: codex as unknown as Json }),
+        ...(dependsOn === undefined ? {} : { dependsOn: dependsOn.map((ref) => ({ ...ref })) }),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
         id,
         options: options as unknown as Json,
@@ -319,6 +339,12 @@ export function openQuestion(
     });
     return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
   });
+}
+
+/** Recorded owner for ordinary attribution. */
+export function questionOwner(store: Reader, id: string): string | undefined {
+  ensure(RECORD_ID.test(id), "invalid-id");
+  return questionRow(store, id)?.role as string | undefined;
 }
 
 /** The caller's own question, or `missing` and `not-owner`. */
@@ -749,7 +775,7 @@ export function holdScope(scope: string): string {
   return scope;
 }
 
-function holdRow(store: Store, id: string): Row | undefined {
+function holdRow(store: Reader, id: string): Row | undefined {
   return store.index.get("holds", [id]);
 }
 
@@ -807,7 +833,13 @@ export function setHold(
   });
 }
 
-/** Release the caller's own hold. Only its owner can; repeating a release is a no-op. */
+/** Recorded owner for ordinary attribution. */
+export function regularHoldOwner(store: Reader, id: string): string | null | undefined {
+  ensure(HOLD_REF.test(id), "invalid-id");
+  return holdRow(store, id)?.role as string | null | undefined;
+}
+
+/** Release the selected role's own hold. Repeating a release is a no-op. */
 export function releaseHold(store: Store, actor: Actor, id: string): HoldResult {
   const role = ownerOf(actor);
   ensure(HOLD_REF.test(id), "invalid-id");
