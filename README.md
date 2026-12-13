@@ -44,8 +44,9 @@ The Coordination Kit send receipt supplies `senderVerification`, message state,
 and wake outcome.
 
 In the current source, `plan` and `check` report installed kit versions, peer
-ranges, the configured adapter, and delivery lane scope. Runner identity comes
-from Delivery Kit status for selected workspace-owned lanes.
+ranges, the configured adapter, and delivery lane scope. For selected
+workspace-owned lanes, Delivery Kit status supplies runner identity and idle
+and drained state.
 
 ## Workspace configuration
 

@@ -104,6 +104,8 @@ function observeRunner(ports, app, env) {
       status: status.status,
       runnerLockHeld: status.runner_lock_held,
       loopLockHeld: status.loop_lock_held,
+      idle: typeof status.idle === "boolean" ? status.idle : null,
+      drained: typeof status.drained === "boolean" ? status.drained : null,
       identityStatus: [
         "current",
         "stale",

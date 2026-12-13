@@ -38,7 +38,6 @@ export function kitVersions(root) {
     },
     deliveryKitOptional:
       workspacePackage.peerDependenciesMeta[deliveryKit].optional,
-    deliveryPairing: "Qualify the exact package set",
   };
 }
 
