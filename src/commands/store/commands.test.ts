@@ -253,7 +253,19 @@ describe("store message commands", () => {
       "--intent",
       "unblock",
     );
-    expect((generated.json?.message as { id: string }).id).toMatch(/^[0-9a-f-]{36}$/);
+    const generatedId = (generated.json?.message as { id: string }).id;
+    const { wake } = (sent.json?.wake as { evidence: { wake: string } }).evidence;
+    expect(generatedId).toMatch(/^[0-9a-f-]{36}$/);
+    expect(generatedId).not.toBe(ID);
+    expect(wake).toMatch(/^[0-9a-f-]{36}$/);
+    expect(generated.json).toMatchObject({
+      duplicate: false,
+      message: { id: generatedId, state: "sent" },
+      wake: {
+        evidence: { nextAction: "collect-at-safe-boundary", outcome: "coalesced", wake },
+        status: "coalesced",
+      },
+    });
 
     const passive = await tech("msg", "inbox", "--peek");
     expect(passive.code, passive.err).toBe(EXIT_OK);
@@ -262,7 +274,7 @@ describe("store message commands", () => {
       role: TECH_ROLE,
       unread: [
         { id: ID, wake: { nextAction: "collect-at-safe-boundary", outcome: "accepted" } },
-        { wake: { outcome: "coalesced" } },
+        { id: generatedId, wake: { outcome: "coalesced", wake } },
       ],
     });
     const inbox = await tech("msg", "inbox", "--include-body");
