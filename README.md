@@ -32,6 +32,12 @@ declared in `deliveryStartup`. Existing runners stay in place. Startup
 authority comes from the workspace adapter and app configuration. Codex
 launches reuse the configured managed control socket.
 
+Orientation results report `senderVerification` from the store alongside the
+message state and wake outcome. In the admitted launcher, the recipient slot
+routes the orientation. The native provider must attest the invoking Claude or
+Codex conversation when its native session ID is present. Standalone launches
+without that context queue orientation with unverified sender attribution.
+
 ## Workspace configuration
 
 Coordination Kit supplies app membership and role bindings. Workspace Kit

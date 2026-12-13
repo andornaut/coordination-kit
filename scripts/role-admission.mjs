@@ -92,6 +92,33 @@ export async function withCoordinatorAdmission(root, run) {
   );
 }
 
+export function orientationNativeProvider(providerFor, recipient, env) {
+  const callers = [
+    { harness: "claude", conversation: env.CLAUDE_CODE_SESSION_ID },
+    { harness: "codex", conversation: env.CODEX_THREAD_ID },
+  ].filter(({ conversation }) => conversation);
+  if (callers.length > 1)
+    throw new Error("Ambiguous invoking orientation conversation");
+  const caller = callers.length ? Object.freeze(callers[0]) : null;
+  const provider = providerFor(recipient, caller);
+  if (!provider) throw new Error("Missing native orientation custody");
+  return {
+    current() {
+      const witness = provider.current();
+      if (!caller) return { ...witness, caller: null };
+      if (
+        witness.caller?.harness !== caller.harness ||
+        witness.caller.conversation !== caller.conversation
+      )
+        throw new Error(
+          "Native orientation caller differs from the invoking conversation",
+        );
+      return witness;
+    },
+    ...(provider.connect ? { connect: provider.connect.bind(provider) } : {}),
+  };
+}
+
 export async function withLauncherRegistry(root, owner, legacyRead, run) {
   return withCoordinatorAdmission(root, async (enrolled, pin) => {
     if (!enrolled) {
@@ -139,8 +166,11 @@ export async function withLauncherRegistry(root, owner, legacyRead, run) {
         ]),
       sendOrientation: owner.nativeProvider
         ? async (slot, id, body) => {
-            const native = owner.nativeProvider(slot);
-            if (!native) throw new Error("Missing native orientation custody");
+            const native = orientationNativeProvider(
+              owner.nativeProvider.bind(owner),
+              slot,
+              process.env,
+            );
             const result = await dispatch(
               [
                 "msg",
@@ -150,7 +180,6 @@ export async function withLauncherRegistry(root, owner, legacyRead, run) {
                 slot.role,
                 "--body",
                 body,
-                ...(owner.callerRole ? ["--role", owner.callerRole] : []),
               ],
               native,
             );

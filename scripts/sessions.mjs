@@ -167,6 +167,16 @@ export function orientationId(slot, brief) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+function orientationOutcome(id, sent) {
+  return {
+    id,
+    state: sent.message?.state ?? "unknown",
+    senderVerification: sent.message?.senderVerification ?? "unknown",
+    wake: sent.wake?.status ?? "unknown",
+    handling: "unverified",
+  };
+}
+
 export function queueOrientation(
   root,
   slot,
@@ -198,12 +208,7 @@ export function queueOrientation(
       "--body-file",
       brief.path,
     ]);
-    return {
-      id,
-      state: sent.message?.state ?? "unknown",
-      wake: sent.wake?.status ?? "unknown",
-      handling: "unverified",
-    };
+    return orientationOutcome(id, sent);
   } catch {
     return {
       id,
@@ -215,7 +220,7 @@ export function queueOrientation(
   }
 }
 
-async function sendSelectedOrientation(access, slot, brief) {
+export async function sendSelectedOrientation(access, slot, brief) {
   const id = orientationId(slot, brief);
   if (!access.sendOrientation)
     return {
@@ -228,12 +233,7 @@ async function sendSelectedOrientation(access, slot, brief) {
     if (createHash("sha256").update(body).digest("hex") !== brief.hash)
       throw new Error("Orientation artifact changed");
     const sent = await access.sendOrientation(slot, id, body);
-    return {
-      id,
-      state: sent.message?.state ?? "unknown",
-      wake: sent.wake?.status ?? "unknown",
-      handling: "unverified",
-    };
+    return orientationOutcome(id, sent);
   } catch {
     return {
       id,

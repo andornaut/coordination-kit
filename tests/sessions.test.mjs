@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
@@ -10,8 +11,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
-import { withCoordinatorAdmission } from "../scripts/role-admission.mjs";
-import { roleChannel } from "../scripts/sessions.mjs";
+import {
+  orientationNativeProvider,
+  withCoordinatorAdmission,
+} from "../scripts/role-admission.mjs";
+import {
+  orientationId,
+  queueOrientation,
+  roleChannel,
+  sendSelectedOrientation,
+} from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 
@@ -49,8 +58,7 @@ test("session launch without a configured channel does not consult the MCP launc
   );
 });
 
-test("configured channel binds the exact installed CLI and registered conversation", (t) => {
-  const layout = workspace(t);
+function installMessagingFixture(layout) {
   const dependency = join(
     layout.root,
     "node_modules/@andornaut/coordination-kit",
@@ -67,6 +75,12 @@ test("configured channel binds the exact installed CLI and registered conversati
       exports: { "./build/registry": "./lib/registry.mjs" },
     }),
   );
+  return cli;
+}
+
+test("configured channel binds the exact installed CLI and registered conversation", (t) => {
+  const layout = workspace(t);
+  const cli = installMessagingFixture(layout);
   const slot = { harness: "claude", id: "registered-conversation" };
   const server = "workspace-monitor";
   const ready = roleChannel(layout, true, slot, server);
@@ -91,6 +105,105 @@ test("configured channel binds the exact installed CLI and registered conversati
   assert.throws(
     () => roleChannel(layout, true, slot, "another-server"),
     /not an exact owned match/,
+  );
+});
+
+test("orientation reports sender verification independently of its wake outcome", async (t) => {
+  const layout = workspace(t);
+  const cli = installMessagingFixture(layout);
+  const slot = { role: "recipient", harness: "claude", id: "recipient-id" };
+  const body = "Orientation fixture";
+  const brief = {
+    path: join(layout.root, "brief.md"),
+    hash: createHash("sha256").update(body).digest("hex"),
+  };
+  writeFileSync(brief.path, body);
+  const id = orientationId(slot, brief);
+  const receipt = (senderVerification) => ({
+    message: { state: "sent", senderVerification },
+    wake: { status: "guarded" },
+  });
+  const result = queueOrientation(layout.root, slot, brief, (args) => {
+    assert.deepEqual(args, [
+      cli,
+      "--root",
+      layout.root,
+      "msg",
+      "send",
+      id,
+      "--to",
+      slot.role,
+      "--body-file",
+      brief.path,
+    ]);
+    return receipt("unverified");
+  });
+  assert.deepEqual(result, {
+    id,
+    state: "sent",
+    senderVerification: "unverified",
+    wake: "guarded",
+    handling: "unverified",
+  });
+  const selected = await sendSelectedOrientation(
+    {
+      sendOrientation(recipient, messageId, text) {
+        assert.deepEqual([recipient, messageId, text], [slot, id, body]);
+        return receipt("verified");
+      },
+    },
+    slot,
+    brief,
+  );
+  assert.deepEqual(selected, { ...result, senderVerification: "verified" });
+});
+
+test("admitted orientation checks the invoking conversation independently of the recipient", async () => {
+  const recipient = { role: "recipient", harness: "claude", id: "recipient-id" };
+  const caller = { role: "sender", harness: "codex", conversation: "sender-id" };
+  const route = {
+    role: recipient.role,
+    harness: recipient.harness,
+    conversation: recipient.id,
+  };
+  const provider = {
+    witness: { caller, recipient: route, custody: "held" },
+    current() {
+      return this.witness;
+    },
+    async connect() {
+      return this.witness.recipient;
+    },
+  };
+  const verified = orientationNativeProvider(
+    (slot, invoking) => {
+      assert.equal(slot, recipient);
+      assert.deepEqual(invoking, {
+        harness: "codex",
+        conversation: "sender-id",
+      });
+      assert.equal(Object.isFrozen(invoking), true);
+      return provider;
+    },
+    recipient,
+    { CODEX_THREAD_ID: caller.conversation },
+  );
+  assert.equal(verified.current(), provider.witness);
+  assert.equal(await verified.connect(), route);
+  provider.witness = { ...provider.witness, caller: route };
+  assert.throws(
+    () => verified.current(),
+    /differs from the invoking conversation/,
+  );
+  const standalone = orientationNativeProvider(() => provider, recipient, {});
+  assert.deepEqual(standalone.current(), { ...provider.witness, caller: null });
+  assert.throws(
+    () =>
+      orientationNativeProvider(() => provider, recipient, {
+        CODEX_THREAD_ID: "sender-id",
+        CLAUDE_CODE_SESSION_ID: "another-sender",
+      }),
+    /Ambiguous invoking orientation conversation/,
   );
 });
 
