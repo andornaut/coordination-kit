@@ -1475,7 +1475,7 @@ describe("brief exceptions", () => {
       },
       pending,
       { kind: "retention-overdue", role: ART_ROLE, id: uuid(7) },
-      { kind: "wake-failed", role: TECH_ROLE, detail: "delivery failed" },
+      { kind: "wake-failed", role: TECH_ROLE, detail: "wake failed" },
       { ...pending, id: "q-new" },
     ];
     try {
@@ -1510,6 +1510,40 @@ describe("brief exceptions", () => {
       expect.stringContaining("q-existing"),
       expect.stringContaining("work-ready repo:work-1234"),
     ]);
+  });
+
+  it("promotes a continuing handoff ahead of ordinary exceptions", () => {
+    const ready = { kind: "work-ready" as const, role: ART_ROLE, detail: "no parent work linked" };
+    const exceptions: BriefException[] = [
+      { ...ready, id: "repo:work-0001" },
+      { kind: "unconfirmed", role: ART_ROLE, id: uuid(1) },
+      { ...ready, id: "repo:work-0002" },
+    ];
+    const handoff = { owner: ART_ROLE, parent: null, readyAt: at(60), repository: "repo" };
+    const readyHandoffs = [
+      { ...handoff, id: "work-0001" },
+      { ...handoff, id: "work-0002" },
+    ];
+    const body = composeBrief(
+      game(),
+      SLOT,
+      { counts, exceptions, readyHandoffs },
+      {
+        previous: {
+          exceptions: [],
+          readyHandoffs: [
+            { ...handoff, id: "work-0001", readyAt: at(120) },
+            { ...handoff, id: "work-0002" },
+          ],
+        },
+      },
+    );
+    expect(body.split("\n").filter((line) => line.startsWith("- "))).toEqual([
+      `- work-ready repo:work-0002 from ${ART_ROLE}: no parent work linked, still ready since previous review`,
+      expect.stringContaining("work-ready repo:work-0001"),
+      expect.stringContaining("unconfirmed"),
+    ]);
+    expect(body).toContain("Record handling with msg done or keep an item open with msg retain.");
   });
 
   it("groups only identical visibility causes and fits actions before a large role inventory", () => {
@@ -1665,4 +1699,9 @@ it("shows ready work under its exact recorded parent without reopening finished 
   const io = { cwd: base, env: {}, err: () => {}, out: (value: string) => (out += value) };
   expect(await main(io, ["--root", root, "review", "show"])).toBe(EXIT_OK);
   expect(JSON.parse(out)).toMatchObject({ readyHandoffs: record.readyHandoffs });
+  expect(record.body).not.toContain("still ready since previous review");
+  expect(showBrief(TEST_CONTEXT, layout, { slot: NEXT }).body).toContain(
+    `- work-ready art-kit:work-0102 from art-kit: parent ${GAME}:work-0101, owner ${TECH_ROLE}, ` +
+      "still ready since previous review",
+  );
 });

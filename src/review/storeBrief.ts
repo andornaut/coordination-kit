@@ -815,8 +815,11 @@ function exceptionLines(
   slot: number,
   titles: boolean,
   previous: readonly BriefException[],
+  stillReady: ReadonlySet<string>,
 ): { readonly line: string; readonly weight: number }[] {
   const prior = new Set(previous.map(decisionKey));
+  const carried = (item: BriefException) =>
+    item.kind === "work-ready" && item.id !== undefined && stillReady.has(item.id);
   function priority(item: BriefException): number {
     const decision = decisionKey(item);
     if (decision !== undefined) {
@@ -825,7 +828,7 @@ function exceptionLines(
     if (item.kind === "wake-failed") {
       return 1;
     }
-    if (item.kind === "retention-overdue") {
+    if (item.kind === "retention-overdue" || carried(item)) {
       return 2;
     }
     if (
@@ -851,7 +854,8 @@ function exceptionLines(
       continue;
     }
     if (exception.kind !== "stalled" && exception.kind !== "retention-overdue") {
-      lines.push({ line: exceptionLine(exception, titles), weight: 1 });
+      const suffix = carried(exception) ? ", still ready since previous review" : "";
+      lines.push({ line: exceptionLine(exception, titles) + suffix, weight: 1 });
       continue;
     }
     const oldest = group.reduce((first, item) =>
@@ -876,11 +880,11 @@ function exceptionLines(
 export function composeBrief(
   game: Pick<GameLayout, "id" | "name">,
   slot: number,
-  record: Pick<BriefRecord, "counts" | "exceptions">,
+  record: Pick<BriefRecord, "counts" | "exceptions" | "readyHandoffs">,
   options: {
     readonly newlyOverdue?: number;
     readonly titles?: boolean;
-    readonly previous?: readonly BriefException[];
+    readonly previous?: Pick<BriefRecord, "exceptions" | "readyHandoffs">;
   } = {},
 ): string {
   const titles = options.titles !== false;
@@ -988,7 +992,7 @@ export function composeBrief(
   ];
   const tail = [
     `Detail: ${show}`,
-    "Close each message with msg done or msg retain; a wake or this brief is not handling.",
+    "Record handling with msg done or keep an item open with msg retain. A wake or this brief is not handling.",
   ];
   const lines = [...head];
   const fits = (extra: readonly string[]) => {
@@ -997,12 +1001,20 @@ export function composeBrief(
       all.split("\n").length <= BRIEF_MAX_LINES && Buffer.byteLength(all, "utf8") <= BRIEF_MAX_BYTES
     );
   };
+  const readyKey = (item: ReadyHandoff) => JSON.stringify([item.repository, item.id, item.readyAt]);
+  const priorReady = new Set(options.previous?.readyHandoffs?.map(readyKey));
+  const stillReady = new Set(
+    (record.readyHandoffs ?? [])
+      .filter((item) => item.readyAt && priorReady.has(readyKey(item)))
+      .map((item) => `${item.repository}:${item.id}`),
+  );
   let remaining = record.exceptions.length;
   for (const { line, weight } of exceptionLines(
     record.exceptions,
     slot,
     titles,
-    options.previous ?? [],
+    options.previous?.exceptions ?? [],
+    stillReady,
   )) {
     const more = remaining > weight ? [`- ${remaining - weight} more: ${show}`] : [];
     if (!fits([line, ...more])) {
@@ -1308,9 +1320,12 @@ export function showBrief(
       const previous = previousBrief(store, record.game, record.slot, event.seq);
       const options = {
         newlyOverdue: record.newlyOverdue ?? 0,
-        previous: (previous?.exceptions ?? []).map((item) =>
-          publicName ? { ...item, role: publicName(item.role) } : item,
-        ),
+        previous: {
+          exceptions: (previous?.exceptions ?? []).map((item) =>
+            publicName ? { ...item, role: publicName(item.role) } : item,
+          ),
+          readyHandoffs: previous?.readyHandoffs ?? [],
+        },
       };
       body = composeBrief(game, record.slot, display, options);
       if (secretShape(body) !== null) {
