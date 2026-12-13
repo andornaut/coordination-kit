@@ -40,14 +40,12 @@ import {
 } from "../workfiles/files.ts";
 import { type RepositoryKind, workOwner } from "../workfiles/owner.ts";
 import {
-  deploymentMarks,
   type DeployPoint,
   findLandings,
   type Landing,
   reachable,
   readBusDeployments,
   releasePoints,
-  workListings,
 } from "./delivery.ts";
 import {
   ACTIVE_LEDGER_STATES,
@@ -58,6 +56,7 @@ import {
   deriveWorkFile,
   type StateFilter,
 } from "./derive.ts";
+import { createShipmentMatcher, type GitDeployment } from "./shipment.ts";
 import { readStoreWork, snapshotStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
 const STATUS_SCHEMA = 2;
@@ -122,14 +121,6 @@ interface UnmatchedRequest extends RequestEntry {
 }
 
 type WorkTime = { readonly repository: string; readonly id: string; readonly at: string };
-
-interface GitDeployment {
-  readonly sha: string;
-  readonly at: string | null;
-  readonly via: DeployPoint["via"];
-  readonly tag: string | null;
-  readonly matched: "landing" | "work-list";
-}
 
 export interface StatusItem {
   readonly [statusRepositoryPath]?: string | null;
@@ -401,18 +392,6 @@ function latest(times: readonly (string | null | undefined)[]): string | null {
   return best === null ? null : new Date(best).toISOString();
 }
 
-function gitDeployment(point: DeployPoint, matched: GitDeployment["matched"]): GitDeployment {
-  return { at: point.at, matched, sha: point.sha, tag: point.tag, via: point.via };
-}
-
-function coveringTime(deployed: GitDeployment | null, citation: Landing | null): string | null {
-  return deployed?.via === "last-deploy" &&
-    deployed.matched === "landing" &&
-    deployed.sha !== citation?.sha
-    ? null
-    : (deployed?.at ?? null);
-}
-
 /** Blocker and owner from a blocked or waiting linked request. */
 function blockage(requests: readonly RequestEntry[]): {
   blocker: string | null;
@@ -482,28 +461,15 @@ function repositoryItems(
   const { doneAt, files, statusAt } = evidence.mainFiles;
   const linked = new Set<string>();
   const onMain = reachable(history, history.main);
-  const onOrigin = history.originMain === null ? null : reachable(history, history.originMain);
-  const reachablePoints = points.filter(
-    ({ sha }) => onMain.has(sha) || onOrigin?.has(sha) === true,
-  );
-  const marks = deploymentMarks(history, reachablePoints);
-  const listed = workListings(reachablePoints);
   const workFiles = workFileEntries(files);
-  const releaseMarks =
-    channel === "release-tag"
-      ? marks
-      : workFiles.some(({ shipment }) => shipment === "release")
-        ? deploymentMarks(history, releasePoints(history))
-        : new Map<string, DeployPoint>();
-  const revisions = new Map(history.commits.map((commit) => [commit.sha, commit]));
-  const exactRevision = (sha: string) => {
-    const full = revisions.get(sha);
-    if (full !== undefined) {
-      return full;
-    }
-    const matches = history.commits.filter((commit) => commit.sha.startsWith(sha));
-    return matches.length === 1 ? matches[0] : undefined;
-  };
+  const matchShipment = createShipmentMatcher(git, {
+    channel,
+    history,
+    needsReleaseMarks: workFiles.some(({ shipment }) => shipment === "release"),
+    onMain,
+    path: repository.path,
+    points,
+  });
   const { addedIn, landing } = findLandings(
     history,
     onMain,
@@ -515,27 +481,6 @@ function repositoryItems(
     })),
     doneAt,
   );
-  const retainedAncestry = new Map<string, boolean>();
-  const fullSha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-  const retainedCommitCovers = (merge: string, deployment: string): boolean => {
-    if (!fullSha.test(merge) || !fullSha.test(deployment)) {
-      return false;
-    }
-    const key = `${merge}:${deployment}`;
-    const cached = retainedAncestry.get(key);
-    if (cached !== undefined) {
-      return cached;
-    }
-    let covered = false;
-    try {
-      git(repository.path, ["merge-base", "--is-ancestor", merge, deployment]);
-      covered = true;
-    } catch {
-      // Divergent history or a missing commit object is not evidence.
-    }
-    retainedAncestry.set(key, covered);
-    return covered;
-  };
   const supersededBy = new Map<string, string>();
   const workById = new Map(workFiles.map((work) => [work.id, work]));
   for (const work of workFiles) {
@@ -584,76 +529,20 @@ function repositoryItems(
     ) {
       continue;
     }
-    const evidence = record?.evidence ?? [];
-    const merged = evidence.findLast(({ stage }) => stage === "merged");
-    const mergedCommit = merged === undefined ? undefined : exactRevision(merged.sha);
-    const recordedLanding: Landing | null =
-      mergedCommit === undefined
-        ? null
-        : { at: mergedCommit.at, rule: "recorded-merge", sha: mergedCommit.sha };
-    const land = merged === undefined ? (landing.get(work.id) ?? null) : recordedLanding;
-    const confirmedLanding = land?.rule === "recorded-merge" || land?.rule === "done-flip";
-    const coversLanding = (sha: string): boolean => {
-      if (merged === undefined) {
-        return false;
-      }
-      const deliveryCommit = exactRevision(sha);
-      if (deliveryCommit !== undefined && mergedCommit !== undefined) {
-        return (
-          deliveryCommit.sha === mergedCommit.sha ||
-          reachable(history, deliveryCommit.sha).has(mergedCommit.sha)
-        );
-      }
-      // Both SHAs come from this item's structured evidence. The original commits
-      // can remain in Git after main's history changes.
-      return retainedCommitCovers(mergedCommit?.sha ?? merged.sha, deliveryCommit?.sha ?? sha);
-    };
-    const explicit = work.shipment !== null;
-    const noDeclaredLanding = !explicit && merged === undefined;
-    const storeDeployed =
-      work.shipment !== "source" &&
-      evidence.some(({ sha, stage }) => {
-        const expected =
-          work.shipment === "release"
-            ? stage === "published"
-            : stage === "deployed" ||
-              (!explicit && channel === "release-tag" && stage === "published");
-        return expected && ((work.status === "done" && noDeclaredLanding) || coversLanding(sha));
-      });
-    const publishedSource =
-      work.shipment === "source" &&
-      mergedCommit !== undefined &&
-      onOrigin?.has(mergedCommit.sha) === true &&
-      evidence.some(
-        ({ sha, stage }) => stage === "verified" && exactRevision(sha)?.sha === mergedCommit.sha,
-      );
-    const effectiveMarks = work.shipment === "release" ? releaseMarks : marks;
-    const covering =
-      land === null ||
-      work.shipment === "source" ||
-      (work.shipment === "deployment" && channel !== "bus")
-        ? undefined
-        : effectiveMarks.get(land.sha);
-    const confirmedCoverage = confirmedLanding ? covering : undefined;
-    const listing = noDeclaredLanding ? listed.get(work.id) : undefined;
-    const deployed =
-      listing !== undefined &&
-      (confirmedCoverage === undefined || listing.order < confirmedCoverage.order)
-        ? gitDeployment(listing, "work-list")
-        : confirmedCoverage === undefined
-          ? null
-          : gitDeployment(confirmedCoverage, "landing");
-    const heuristicDeployment =
-      confirmedLanding || covering === undefined ? null : gitDeployment(covering, "landing");
+    const shipment = matchShipment({
+      evidence: record?.evidence ?? [],
+      inferredLanding: landing.get(work.id) ?? null,
+      work,
+    });
     const replacement = supersededBy.get(work.id) ?? null;
     const derived = deriveWorkFile({
       channel,
-      deployed: storeDeployed || deployed !== null,
+      deployed: shipment.deployed,
       doneAt: doneAt.get(work.file.path)?.at ?? work.file.at,
       frontMatter:
         work.status === "approved" && record?.finishedStatus === "done" ? "done" : work.status,
-      landed: merged !== undefined || confirmedLanding,
-      publishedSource,
+      landed: shipment.landed,
+      publishedSource: shipment.publishedSource,
       shipment: work.shipment,
       started:
         record?.startedAt != null ||
@@ -679,26 +568,16 @@ function repositoryItems(
     items.push({
       ...block,
       completedAt,
-      delivery: {
-        deployed,
-        heuristicDeployment,
-        landing: land,
-        onOrigin: land === null || onOrigin === null ? null : onOrigin.has(land.sha),
-      },
+      delivery: shipment.delivery,
       deliveryEvidence: derived.deliveryEvidence,
-      deliverySource: {
-        deployment: storeDeployed ? "store" : deployed === null ? null : "git",
-        landing: merged !== undefined ? "store" : confirmedLanding ? "git" : null,
-      },
+      deliverySource: shipment.source,
       deliveryVerified: derived.deliveryVerified,
       id: work.id,
-      // The item's own activity: a closed item's file edits after it closed (such as bulk
-      // front-matter updates) are not activity, and a `last-deploy` point stands for every older
-      // commit it contains, so its time counts only for the commit it names.
+      // Edits to a closed item's work file do not count as new activity.
       latestEvidenceAt: latest([
         CLOSED.has(derived.status) ? completedAt : work.file.at,
-        confirmedLanding ? land.at : null,
-        coveringTime(deployed, land),
+        shipment.landedAt,
+        shipment.deployedAt,
         record?.updatedAt,
         ...linkedRequests.map((request) => request.closed?.at ?? request.updatedAt),
       ]),
