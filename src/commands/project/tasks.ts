@@ -57,15 +57,18 @@ export const TASK_WORK_FILE_OPTIONS = {
   write: { type: "boolean" },
 } as const;
 export const TASK_FIND_OPTIONS = { owner: { type: "string" } } as const;
-export const TASK_WRITE_OPTIONS = CALLER;
+export const TASK_WRITE_OPTIONS = { ...CALLER, role: { type: "string" } } as const;
 export const TASK_PROPOSE_OPTIONS = {
-  ...CALLER,
+  ...TASK_WRITE_OPTIONS,
   "depends-on": { multiple: true, type: "string" },
   owner: { type: "string" },
   scope: { type: "string" },
   title: { type: "string" },
 } as const;
-export const TASK_APPROVE_OPTIONS = { ...CALLER, approval: { type: "string" } } as const;
+export const TASK_APPROVE_OPTIONS = {
+  ...TASK_WRITE_OPTIONS,
+  approval: { type: "string" },
+} as const;
 export const TASK_CLOSE_OPTIONS = {
   ...TASK_APPROVE_OPTIONS,
   as: { type: "string" },
@@ -82,7 +85,7 @@ export const TASK_REVIEW_APPROVE_OPTIONS = {
   revision: { type: "string" },
 } as const;
 export const TASK_READY_OPTIONS = {
-  ...CALLER,
+  ...TASK_WRITE_OPTIONS,
   base: { type: "string" },
   branch: { type: "string" },
   evidence: { type: "string" },
@@ -90,8 +93,8 @@ export const TASK_READY_OPTIONS = {
   "refresh-policy": { type: "boolean" },
   summary: { type: "string" },
 } as const;
-export const TASK_LINK_OPTIONS = { ...CALLER, number: { type: "string" } } as const;
-export const TASK_VERIFY_OPTIONS = { ...CALLER, evidence: { type: "string" } } as const;
+export const TASK_LINK_OPTIONS = { ...TASK_WRITE_OPTIONS, number: { type: "string" } } as const;
+export const TASK_VERIFY_OPTIONS = { ...TASK_WRITE_OPTIONS, evidence: { type: "string" } } as const;
 
 const task = verbFamily("task", (io, root) => {
   const git = systemGit(io.env, undefined, 30_000);
@@ -162,7 +165,16 @@ function taskCaller(
   env: NodeJS.ProcessEnv,
   values: Values,
 ): ProjectTaskActor | undefined {
-  const actor = resolveOperator(roles, env, callerOf(values));
+  const role = text(values, "role");
+  const options = callerOf(values);
+  if (role !== undefined) {
+    ensure(
+      options.nativeId === undefined && options.worker === undefined,
+      "project-actor-selector-conflict",
+    );
+    return { nativeId: null, role };
+  }
+  const actor = resolveOperator(roles, env, options);
   return actor.role === null ? undefined : { ...actor, role: actor.role };
 }
 

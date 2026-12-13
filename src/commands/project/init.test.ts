@@ -280,6 +280,24 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: { task: { start: { actor: { nativeId: null, role: "reviewer" } } } },
     });
+    expect(
+      await run(
+        taskPropose,
+        root,
+        "third",
+        "--owner",
+        "reviewer",
+        "--role",
+        "reviewer",
+        "--title",
+        "Third",
+        "--scope",
+        "Test",
+      ),
+    ).toMatchObject({
+      code: EXIT_OK,
+      json: { task: { proposal: { actor: { nativeId: null, role: "reviewer" } } } },
+    });
     const observer = "00000000-0000-4000-8000-000000000003";
     expect(
       await run(

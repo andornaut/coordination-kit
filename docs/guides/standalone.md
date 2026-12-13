@@ -6,6 +6,11 @@ file can travel with the playbook or role change in Git. The task journal record
 candidate evidence and landing evidence. The project's own checks, CI and rollout procedures
 remain in charge. Delivery Kit is optional.
 
+Set `--role ROLE` on task writes when you need explicit attribution. Without a
+role or a registered conversation available for attribution, commands use the
+configured maintainer or the recorded task owner. A configured hold still
+applies to the relevant role.
+
 ## Install and initialize
 
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
