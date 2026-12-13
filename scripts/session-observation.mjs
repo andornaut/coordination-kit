@@ -63,6 +63,24 @@ export function processes(proc = "/proc", socket = controlSocket()) {
 }
 
 const SHELLS = new Set(["bash", "dash", "fish", "sh", "zsh"]);
+const PANE_FIELDS = [
+  "pane_id",
+  "session_name",
+  "window_name",
+  "pane_dead",
+  "pane_pid",
+  "@game-session-role",
+  "@game-session-harness",
+  "@agent-thread-id",
+  "pane_current_command",
+];
+const PANE_SEPARATOR = " | ";
+
+export function missingTmuxServer(error) {
+  return /^(?:no server running|no sessions|error connecting to .* \(No such file or directory\))/m.test(
+    String(error.stderr),
+  );
+}
 
 export function inspectPanes(all, tmux = runTmux) {
   let output;
@@ -71,18 +89,26 @@ export function inspectPanes(all, tmux = runTmux) {
       "list-panes",
       "-a",
       "-F",
-      "#{pane_id}\t#{session_name}\t#{window_name}\t#{pane_dead}\t#{pane_pid}\t#{@game-session-role}\t#{@game-session-harness}\t#{@agent-thread-id}\t#{pane_current_command}",
+      // tmux sanitizes literal tabs in argv. Quoted fields cannot contain the separator.
+      PANE_FIELDS.map((field) => `#{q:${field}}`).join(PANE_SEPARATOR),
     ]);
   } catch (error) {
-    if (/no server running|no sessions/.test(String(error.stderr))) return [];
+    if (missingTmuxServer(error)) return [];
     throw new Error("tmux inspection unavailable");
   }
   return output
     .split("\n")
     .filter(Boolean)
     .map((line) => {
+      const fields = line.includes("\t")
+        ? line.split("\t")
+        : line
+            .split(PANE_SEPARATOR)
+            .map((field) => field.replace(/\\(.)/gu, "$1"));
       const [pane, session, name, dead, pid, role, harness, id, command] =
-        line.split("\t");
+        fields;
+      if (fields.length !== PANE_FIELDS.length || !/^%\d+$/.test(pane))
+        throw new Error("tmux returned an invalid pane inventory");
       const descendants = new Set([Number(pid)]);
       for (let size = -1; size !== descendants.size;) {
         size = descendants.size;

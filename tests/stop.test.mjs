@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { inspectPanes } from "../scripts/session-observation.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { main as stop } from "../scripts/stop.mjs";
 
@@ -305,4 +306,15 @@ test("start cannot reconcile runners concurrently with stop", async (t) => {
     allowStop();
     await stopping;
   }
+});
+
+test("pane observation decodes printable tmux fields and keeps exact frontend ownership", (t) => {
+  const { frontend } = workspace(t);
+  const [pane] = inspectPanes([frontend], (argv) => {
+    assert.match(argv.at(-1), /#\{q:pane_id\} \| #\{q:session_name\}/);
+    return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex`;
+  });
+  assert.equal(pane.pane, "%1");
+  assert.equal(pane.name, "other | window");
+  assert.deepEqual(pane.frontends, [frontend]);
 });

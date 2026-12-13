@@ -39,6 +39,7 @@ import {
 import {
   controlSocket,
   inspectPanes,
+  missingTmuxServer,
   processes,
   runnerSocket,
   runTmux,
@@ -233,8 +234,7 @@ export function resumeSlot(slot, socket, handoffMarker, tmux = runTmux) {
     try {
       sessions = tmux(["list-sessions", "-F", "#{session_name}"]).split("\n");
     } catch (error) {
-      if (!/no server running|no sessions/.test(String(error.stderr)))
-        throw error;
+      if (!missingTmuxServer(error)) throw error;
       sessions = [];
     }
     const existing = sessions.includes(slot.session);
