@@ -125,7 +125,7 @@ export class WakeWatcher {
     this.#locate = locate;
   }
 
-  poll(): Wake | undefined {
+  poll(announce: (wake: Wake) => boolean = () => true): Wake | undefined {
     let wake: ReturnType<typeof readWakeFile>;
     try {
       wake = readWakeFile(this.#locate());
@@ -140,6 +140,9 @@ export class WakeWatcher {
       return undefined;
     }
     if (this.#seen !== undefined && wake.seq <= this.#seen) {
+      return undefined;
+    }
+    if (!announce(wake)) {
       return undefined;
     }
     this.#seen = wake.seq;

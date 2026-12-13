@@ -1040,6 +1040,18 @@ brief expose reason codes and safe references without native payloads. Peek and 
 delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
 `decision-marker-absent`, stay readable.
 
+## Workspace wake pause
+
+Workspace Kit uses `setWorkspaceWakePaused(layout, true)` before stopping
+workspace frontends. The transition waits for in-flight automatic wakes. While
+paused, messages still commit and recipients can read their inbox, but new
+automatic wakes are gated. The pause preserves registry bindings and role holds.
+
+After a verified workspace start, use `setWorkspaceWakePaused(layout, false)`.
+A Claude channel can then announce its saved wake. Codex input already accepted
+before the pause remains in the native queue. Startup inbox collection handles
+pending originals.
+
 ## Message history
 
 `msg history` prints message events in seq order without bodies. With `--include-body`,

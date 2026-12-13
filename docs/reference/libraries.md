@@ -45,6 +45,15 @@ Selected exports from `@andornaut/coordination-kit/build/shared` include the fol
 - the Python-compatible JSON form of persisted state: `dumpsJson`, `pyJsonDumps`, `isRecord`,
   `digest`, `PyJson`.
 
+## Workspace wake control
+
+`@andornaut/coordination-kit/build/shared` exports
+`workspaceWakePaused(layout)` and `setWorkspaceWakePaused(layout, paused)`.
+Pass a layout from `loadLayout(root)`. The read returns a boolean and treats
+an unreadable marker as paused. The asynchronous setter serializes both
+transitions with the automatic wake lease. Repeating the same transition
+preserves the existing state. Workspace Kit owns when to call it.
+
 ## Registry library
 
 `@andornaut/coordination-kit/build/registry` is the typed registry module the skills use. It uses

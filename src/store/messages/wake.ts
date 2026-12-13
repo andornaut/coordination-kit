@@ -27,6 +27,7 @@ import {
 } from "../../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
+import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { publicRoleName, resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -161,7 +162,12 @@ function sameTarget(context: WakeContext, role: string, target: Target): boolean
   );
 }
 
+const WORKSPACE_WAKE_PAUSED = "workspace-wake-paused";
+
 function checkStoreGuard(context: WakeContext, role: string, harness: Harness): WakeGuard {
+  if (workspaceWakePaused(context.layout)) {
+    return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
+  }
   context.store.refresh();
   return (context.ports?.storeGuard ?? questionHoldGuard)(
     context.store,
@@ -568,10 +574,10 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
   const { target } = claim;
   let delivery: Delivery;
   try {
-    delivery = await ADAPTERS[target.harness](context, role, target, {
-      count: claim.count,
-      id: wake,
-    });
+    const attempted = await withWorkspaceWake(context.layout, () =>
+      ADAPTERS[target.harness](context, role, target, { count: claim.count, id: wake }),
+    );
+    delivery = attempted ?? { blocker: null, detail: WORKSPACE_WAKE_PAUSED, outcome: "guarded" };
   } catch (error) {
     delivery = {
       blocker: null,

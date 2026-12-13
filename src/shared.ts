@@ -17,6 +17,7 @@ export {
   validateReportsConfig,
 } from "./core/configuration/delivery.ts";
 export * from "./core/configuration/layout.ts";
+export { setWorkspaceWakePaused, workspaceWakePaused } from "./core/configuration/workspaceWake.ts";
 export * from "./core/encoding/pyjson.ts";
 export * from "./core/files/durable.ts";
 export * from "./core/files/lock.ts";

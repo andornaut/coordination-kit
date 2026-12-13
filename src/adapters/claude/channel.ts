@@ -39,6 +39,8 @@ interface ServeOptions {
   readonly custody?: { check(): void; ready(): void; notify(write: LineWriter): void };
   /** Polled after every message and every poll; each seq increase emits one notification. */
   readonly wake?: WakeWatcher;
+  /** Run a pending notification under the workspace wake lease when one is configured. */
+  readonly publishWake?: (publish: () => void) => boolean;
 }
 
 /**
@@ -81,14 +83,15 @@ export function serve(
           options.custody.notify(write);
           return;
         }
-        const wake = options.wake?.poll();
-        if (wake !== undefined) {
-          try {
+        options.wake?.poll((wake) => {
+          const publish = () =>
             write(`${JSON.stringify(wakeNotification(wakeText(wake.role), wake.seq))}\n`);
-          } catch {
-            finish(1);
+          if (options.publishWake !== undefined) {
+            return options.publishWake(publish);
           }
-        }
+          publish();
+          return true;
+        });
       } catch {
         finish(1);
       } finally {

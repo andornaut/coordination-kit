@@ -13,6 +13,7 @@ import { EXIT_INVALID, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { cliIdentity } from "../../core/cli/version.ts";
 import { gameRecipients } from "../../core/configuration/delivery.ts";
 import { appLayout, type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { claudeProjectsDir, clearSuccessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -256,5 +257,17 @@ export async function channel(
   } catch {
     // The registry may not bind the conversation yet; each poll tries again.
   }
-  return serve({ pollMs: pollSeconds * 1000, wake: new WakeWatcher(locate) }, input, write);
+  return serve(
+    {
+      pollMs: pollSeconds * 1000,
+      publishWake: (publish) =>
+        withWorkspaceWake(loadLayout(root), () => {
+          publish();
+          return true;
+        }) === true,
+      wake: new WakeWatcher(locate),
+    },
+    input,
+    write,
+  );
 }
