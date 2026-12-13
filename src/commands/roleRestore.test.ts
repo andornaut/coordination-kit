@@ -73,7 +73,7 @@ import {
 } from "../store/roleCutover.ts";
 import { openHandoff, recordSession } from "../store/sessions/handoffs.ts";
 import { COORDINATOR, fakeCodex, GAME, storeFixture } from "../store/testStore.ts";
-import { startWork } from "../store/work-records/work.ts";
+import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { commit, git, workFile } from "../work/testLive.ts";
 
 const source = "game-coordinator";
@@ -3992,6 +3992,120 @@ async function moveFixture() {
 }
 
 describe("checkout rebind", () => {
+  it("keeps renamed workspace work continuous without rewriting either stored reference", async () => {
+    const { from, perform, prepare, to } = await moveFixture();
+    const prepared = await prepare();
+    renameSync(from, to);
+    await perform("activate", prepared.preparedSha256);
+    const layout = loadLayout(to);
+    const registry = readRegistry(layout);
+    const nativeId = registry.roles[source]!.conversations.codex!;
+    const actor = { nativeId, role: source };
+    const old = { id: "gc-0061", repository: source };
+    const current = { ...old, repository: target };
+    const leftChild = { id: "ak-0095", repository: "art-kit" };
+    const rightChild = { id: "ada-0708", repository: GAME };
+    commit(to, "Workspace work fixture", {
+      "docs/work/gc-0061.md": workFile(old.id, "Renamed work", "approved", { owner: source }),
+      "docs/work/gc-0070.md": workFile("gc-0070", "Dual stored records", "approved", {
+        owner: source,
+      }),
+      "docs/work/gc-0071.md": workFile("gc-0071", "Current-only work", "approved", {
+        owner: source,
+      }),
+    });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      startWork(store, actor, { owner: source, parent: null, ref: old });
+      recordEvidence(store, actor, { ref: old, sha: "1234567", stage: "published" });
+      startWork(store, actor, { owner: source, parent: old, ref: leftChild });
+      startWork(store, actor, { owner: source, parent: current, ref: rightChild });
+      for (const [repository, sha] of [
+        [source, "2345678"],
+        [target, "3456789"],
+      ] as const) {
+        const ref = { id: "gc-0070", repository };
+        startWork(store, actor, { owner: source, parent: null, ref });
+        recordEvidence(store, actor, { ref, sha, stage: "verified" });
+      }
+      startWork(store, actor, {
+        owner: source,
+        parent: null,
+        ref: { id: "gc-0071", repository: target },
+      });
+    } finally {
+      store.close();
+    }
+    const scoped = ["--repository-root", to, "--coordinator-root", to];
+    const found = await run([
+      "work",
+      "find",
+      old.id,
+      "--coordinator-root",
+      to,
+      "--scope",
+      "workspace",
+    ]);
+    expect(found.report).toMatchObject({ status: "match", matches: [{ repository: target }] });
+    const all = await run(["work", "find", old.id, "--coordinator-root", to, "--scope", "all"]);
+    expect(all.report).toMatchObject({ matches: [{ repository: target }] });
+    const shown = await run(["work", "show", old.id, ...scoped]);
+    expect(shown.report).toMatchObject({
+      record: {
+        children: [rightChild, leftChild],
+        evidence: [{ stage: "published" }],
+        repositoryContinuity: { conflict: false, records: [{ repository: source }] },
+      },
+      repository: target,
+    });
+    const history = await run(["work", "history", old.id, ...scoped]);
+    expect(history.report).toMatchObject({
+      events: [{ payload: { repository: source } }, { payload: { repository: source } }],
+    });
+    const evidence = (id: string) =>
+      run([
+        "work",
+        "evidence",
+        id,
+        "--stage",
+        "verified",
+        "--sha",
+        "4567890",
+        "--native-id",
+        nativeId,
+        ...scoped,
+      ]);
+    expect((await evidence(old.id)).report).toMatchObject({
+      duplicate: false,
+      record: { repository: source },
+      repository: target,
+    });
+    expect((await evidence(old.id)).report).toMatchObject({ duplicate: true });
+    expect((await run(["work", "show", "gc-0071", ...scoped])).report).toMatchObject({
+      record: { repository: target },
+    });
+    const collision = await run(["work", "show", "gc-0070", ...scoped]);
+    expect(collision.report).toMatchObject({
+      record: {
+        evidence: expect.arrayContaining([
+          expect.objectContaining({ sha: "2345678" }),
+          expect.objectContaining({ sha: "3456789" }),
+        ]),
+        repositoryContinuity: {
+          conflict: true,
+          records: [{ repository: target }, { repository: source }],
+        },
+      },
+    });
+    const snapshot = Store.readLayout(TEST_CONTEXT, layout)!;
+    const head = snapshot.verify().head;
+    snapshot.close();
+    expect((await evidence("gc-0070")).err).toContain("work-repository-conflict");
+    const after = Store.readLayout(TEST_CONTEXT, layout)!;
+    expect(after.verify().head).toEqual(head);
+    after.close();
+  });
+
   it("fences existing writers, resumes the same primary checkout and appends to the surviving reset", async () => {
     const { data, from, layout, perform, prepare, to } = await moveFixture();
     const stale = Store.forLayout(TEST_CONTEXT, layout);

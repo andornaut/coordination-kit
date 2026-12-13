@@ -51,6 +51,10 @@ interface WorkBlock {
 }
 
 export interface WorkRecord extends WorkRef {
+  readonly repositoryContinuity?: {
+    readonly conflict: boolean;
+    readonly records: readonly WorkRecord[];
+  };
   readonly dispatch?: string;
   /** The owner recorded at start or finish; null for a record made only by import. */
   readonly owner: string | null;
@@ -77,6 +81,12 @@ export function displayWork(record: WorkRecord, publicName: (role: string) => st
     block: record.block && { ...record.block, owner: role(record.block.owner) },
     evidence: record.evidence.map((item) => ({ ...item, actor: role(item.actor) })),
     owner: role(record.owner),
+    ...(record.repositoryContinuity && {
+      repositoryContinuity: {
+        ...record.repositoryContinuity,
+        records: record.repositoryContinuity.records.map((item) => displayWork(item, publicName)),
+      },
+    }),
     retained: record.retained.map((item) => ({ ...item, owner: role(item.owner) })),
   };
 }
@@ -161,6 +171,66 @@ export function readWorkRecord(store: Reader, ref: WorkRef): WorkRecord | null {
     return null;
   }
   return workView(store, row, ref, relatedWork(store.index));
+}
+
+/** Combine the read view of one checkout while keeping its exact underlying records inspectable. */
+export function projectRepositoryWork(
+  current: WorkRef,
+  records: readonly WorkRecord[],
+  incoming: readonly WorkRef[],
+): WorkRecord | null {
+  const first = records[0];
+  if (first === undefined) {
+    return null;
+  }
+  const children = [
+    ...new Map(incoming.map((child) => [workKey(child.repository, child.id), child])).values(),
+  ].sort((a, b) => a.repository.localeCompare(b.repository) || a.id.localeCompare(b.id));
+  const conflict = records.length > 1;
+  const updatedAt = records.reduce(
+    (latest, row) => (row.updatedAt > latest ? row.updatedAt : latest),
+    first.updatedAt,
+  );
+  return {
+    ...first,
+    ...current,
+    children,
+    ...(conflict && {
+      block: { at: updatedAt, owner: null, reason: "work-repository-conflict" },
+      evidence: records.flatMap((row) => row.evidence).sort((a, b) => a.at.localeCompare(b.at)),
+      finishedAt: null,
+      finishedStatus: null,
+      owner: records.every((row) => row.owner === first.owner) ? first.owner : null,
+      parent: null,
+      readyAt: null,
+      retained: records.flatMap((row) => row.retained),
+      state: "blocked" as const,
+      successors: [],
+      updatedAt,
+    }),
+    repositoryContinuity: { conflict, records },
+  };
+}
+
+/** Read parent records and incoming links even when an equivalent parent has no row. */
+export function readRepositoryWork(
+  store: Reader,
+  current: WorkRef,
+  previous: WorkRef,
+): WorkRecord | null {
+  const related = relatedWork(store.index);
+  const refs = [current, previous];
+  const records = refs.flatMap((ref) => {
+    const row = workRow(store.index, ref);
+    return row === undefined ? [] : [workView(store, row, ref, related)];
+  });
+  const incoming = refs.flatMap((ref) =>
+    (related.children.get(workKey(ref.repository, ref.id)) ?? []).map((row) => ({
+      id: row.id as string,
+      repository: row.repository as string,
+    })),
+  );
+  return projectRepositoryWork(current, records, incoming);
 }
 
 function workView(

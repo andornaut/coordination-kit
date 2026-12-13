@@ -49,6 +49,7 @@ import {
   FINISH_STATUSES,
   type FinishStatus,
   finishWork,
+  readRepositoryWork,
   readWorkRecord,
   readyWork,
   recordEvidence,
@@ -176,7 +177,9 @@ function repositoryAt(git: GitRunner, coordinator: Coordinator, worktree: string
 }
 
 function repositoryNamed(coordinator: Coordinator, name: string): Repository {
-  const found = coordinator.repositories.find((repository) => repository.name === name);
+  const found =
+    coordinator.repositories.find((repository) => repository.name === name) ??
+    coordinator.repositories.find((repository) => repository.previousName === name);
   if (found === undefined) {
     throw new StoreError("repository-unregistered");
   }
@@ -281,6 +284,29 @@ interface Target {
   readonly owner: string;
 }
 
+function equivalentWorkRefs(repository: Repository, id: string): WorkRef[] {
+  return [
+    { id, repository: repository.name },
+    ...(repository.previousName ? [{ id, repository: repository.previousName }] : []),
+  ];
+}
+
+function storedWorkRef(store: Store, repository: Repository, id: string): WorkRef {
+  const refs = equivalentWorkRefs(repository, id);
+  const existing = refs.filter((ref) => store.index.get("work", [ref.repository, ref.id]));
+  if (existing.length > 1) {
+    throw new StoreError("work-repository-conflict");
+  }
+  return existing[0] ?? refs[0]!;
+}
+
+function workHolds(context: LiveContext, store: Store, at: Target): readonly CoveringHold[] {
+  const holds = equivalentWorkRefs(at.repository, at.ref.id).flatMap((ref) =>
+    (context.holds ?? storeHolds)(store, ref, holdCover(at)),
+  );
+  return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
+}
+
 /** A hold covers an item through its owner role, and through its game for a game repository. */
 function holdCover(at: Target): HoldCover {
   return { game: at.repository.kind === "game" ? at.repository.name : null, owner: at.owner };
@@ -322,7 +348,9 @@ function ownerActor(
               .some(
                 ({ actor, payload }) =>
                   actor.nativeId === nativeId &&
-                  payload.repository === at.ref.repository &&
+                  equivalentWorkRefs(at.repository, at.ref.id).some(
+                    ({ repository }) => payload.repository === repository,
+                  ) &&
                   payload.id === at.ref.id,
               ),
           (nativeId) => verifiedSpawnCaller(registry, context.codexSpawn, nativeId),
@@ -333,6 +361,21 @@ function ownerActor(
     throw new StoreError("not-owner");
   }
   return actor;
+}
+
+function withWorkWrite<T>(
+  context: LiveContext,
+  target: Target,
+  write: (store: Store, at: Target) => T,
+): T {
+  return withStore(context, target.coordinator.layout, (store) =>
+    store.transaction(() =>
+      write(store, {
+        ...target,
+        ref: storedWorkRef(store, target.repository, target.ref.id),
+      }),
+    ),
+  );
 }
 
 function withStore<T>(
@@ -390,7 +433,7 @@ function output(context: LiveContext, at: Target, written: WorkWrite): WorkOutpu
     id: at.ref.id,
     owner: publicName(at.owner),
     record: displayWork(written.record, publicName),
-    repository: at.ref.repository,
+    repository: at.repository.name,
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
   };
@@ -456,8 +499,16 @@ export function parseWorkRef(value: string): WorkRef {
   return checkRef({ id: value.slice(at + 1), repository: value.slice(0, at) });
 }
 
-function requireAnsweredDependencies(store: Store, ref: WorkRef): void {
-  if (dependentQuestions(store, ref).length > 0) {
+function pendingWorkQuestions(store: Store, at: Target): string[] {
+  return [
+    ...new Set(
+      equivalentWorkRefs(at.repository, at.ref.id).flatMap((ref) => dependentQuestions(store, ref)),
+    ),
+  ];
+}
+
+function requireAnsweredDependencies(store: Store, at: Target): void {
+  if (pendingWorkQuestions(store, at).length > 0) {
     throw new StoreError("work-question-pending");
   }
 }
@@ -475,33 +526,42 @@ export function workStart(
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options, input.parent === undefined ? "none" : "start");
   requireStatus(at, ["approved"], "work-not-approved");
-  let parent: WorkRef | null = null;
+  let parent: { id: string; repository: Repository } | null = null;
   if (input.parent !== undefined) {
-    parent = parseWorkRef(input.parent);
-    const repository = repositoryNamed(at.coordinator, parent.repository);
-    if (readMainWorkFile(context.git, repository, parent.id) === null) {
+    const ref = parseWorkRef(input.parent);
+    const repository = repositoryNamed(at.coordinator, ref.repository);
+    if (readMainWorkFile(context.git, repository, ref.id) === null) {
       throw new StoreError("parent-missing");
     }
+    parent = { id: ref.id, repository };
   }
-  return withStore(context, at.coordinator.layout, (store) =>
-    store.transaction(() => {
-      const holds = (context.holds ?? storeHolds)(store, at.ref, holdCover(at));
-      if (holds.length > 0) {
-        throw new StoreError("work-held");
-      }
-      requireAnsweredDependencies(store, at.ref);
-      return output(
-        context,
-        at,
-        startWork(store, actor, {
-          owner: at.owner,
-          parent,
-          ref: at.ref,
-          ...(input.dispatch === undefined ? {} : { dispatch: input.dispatch }),
-        }),
-      );
-    }),
-  );
+  return withWorkWrite(context, at, (store, at) => {
+    const holds = workHolds(context, store, at);
+    if (holds.length > 0) {
+      throw new StoreError("work-held");
+    }
+    requireAnsweredDependencies(store, at);
+    const prior = parent === null ? null : (readWorkRecord(store, at.ref)?.parent ?? null);
+    const parentRef =
+      parent === null
+        ? null
+        : prior?.id === parent.id &&
+            equivalentWorkRefs(parent.repository, parent.id).some(
+              ({ repository }) => repository === prior.repository,
+            )
+          ? prior
+          : storedWorkRef(store, parent.repository, parent.id);
+    return output(
+      context,
+      at,
+      startWork(store, actor, {
+        owner: at.owner,
+        parent: parentRef,
+        ref: at.ref,
+        ...(input.dispatch === undefined ? {} : { dispatch: input.dispatch }),
+      }),
+    );
+  });
 }
 
 export function workEvidence(
@@ -523,7 +583,7 @@ export function workEvidence(
     input.stage === "implemented" ? "started" : "none",
   );
   requireStatus(at, ["approved", "done"], "work-not-approved");
-  return withStore(context, at.coordinator.layout, (store) =>
+  return withWorkWrite(context, at, (store, at) =>
     output(
       context,
       at,
@@ -562,12 +622,10 @@ export function workBlock(
       throw error;
     }
   }
-  return withStore(context, at.coordinator.layout, (store) =>
-    store.transaction(() => {
-      const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
-      return workActionNotice(context, store, at, actor, written, "blocked", owner);
-    }),
-  );
+  return withWorkWrite(context, at, (store, at) => {
+    const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
+    return workActionNotice(context, store, at, actor, written, "blocked", owner);
+  });
 }
 
 export function workUnblock(
@@ -577,7 +635,7 @@ export function workUnblock(
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options);
-  return withStore(context, at.coordinator.layout, (store) =>
+  return withWorkWrite(context, at, (store, at) =>
     output(context, at, unblockWork(store, actor, { ref: at.ref })),
   );
 }
@@ -589,28 +647,26 @@ export function workReady(
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options, "started");
-  return withStore(context, at.coordinator.layout, (store) =>
-    store.transaction(() => {
-      requireAnsweredDependencies(store, at.ref);
-      const written = readyWork(store, actor, { ref: at.ref });
-      const parent = written.record.parent;
-      if (written.duplicate || parent === null) {
-        return output(context, at, written);
-      }
-      const repository = at.coordinator.repositories.find(
-        (item) => item.name === parent.repository,
-      );
-      const file =
-        repository === undefined || repository.reason !== null
-          ? null
-          : readMainWorkFile(context.git, repository, parent.id);
-      const owner =
-        repository !== undefined && file?.status === "approved"
-          ? workOwner(repository, file.fields)
-          : null;
-      return workActionNotice(context, store, at, actor, written, "ready", owner);
-    }),
-  );
+  return withWorkWrite(context, at, (store, at) => {
+    requireAnsweredDependencies(store, at);
+    const written = readyWork(store, actor, { ref: at.ref });
+    const parent = written.record.parent;
+    if (written.duplicate || parent === null) {
+      return output(context, at, written);
+    }
+    const repository = at.coordinator.repositories.find(
+      (item) => item.name === parent.repository || item.previousName === parent.repository,
+    );
+    const file =
+      repository === undefined || repository.reason !== null
+        ? null
+        : readMainWorkFile(context.git, repository, parent.id);
+    const owner =
+      repository !== undefined && file?.status === "approved"
+        ? workOwner(repository, file.fields)
+        : null;
+    return workActionNotice(context, store, at, actor, written, "ready", owner);
+  });
 }
 
 export function workFinish(
@@ -627,16 +683,14 @@ export function workFinish(
   if (status === "superseded" && successors.length === 0) {
     throw new StoreError("successor-missing");
   }
-  return withStore(context, at.coordinator.layout, (store) =>
-    store.transaction(() => {
-      requireAnsweredDependencies(store, at.ref);
-      return output(
-        context,
-        at,
-        finishWork(store, actor, { owner: at.owner, ref: at.ref, status, successors }),
-      );
-    }),
-  );
+  return withWorkWrite(context, at, (store, at) => {
+    requireAnsweredDependencies(store, at);
+    return output(
+      context,
+      at,
+      finishWork(store, actor, { owner: at.owner, ref: at.ref, status, successors }),
+    );
+  });
 }
 
 interface ShowOutput {
@@ -692,9 +746,12 @@ export function workShow(
     context,
     at.coordinator.layout,
     (store) => {
-      const pendingQuestions = dependentQuestions(store, at.ref);
-      const holds = (context.holds ?? storeHolds)(store, at.ref, holdCover(at));
-      const record = readWorkRecord(store, at.ref);
+      const pendingQuestions = pendingWorkQuestions(store, at);
+      const holds = workHolds(context, store, at);
+      const previous = equivalentWorkRefs(at.repository, at.ref.id)[1];
+      const record = previous
+        ? readRepositoryWork(store, at.ref, previous)
+        : readWorkRecord(store, at.ref);
       const publicName = workRoleDisplay(context, at);
       return {
         holds: holds.map((hold) => displayWorkHold(hold, publicName)),
@@ -725,7 +782,9 @@ export function workHistoryOf(
     context,
     at.coordinator.layout,
     (store) => {
-      const events = workHistory(store, at.ref);
+      const events = equivalentWorkRefs(at.repository, at.ref.id)
+        .flatMap((ref) => workHistory(store, ref))
+        .sort((a, b) => a.seq - b.seq);
       const publicName = workRoleDisplay(context, at);
       return {
         events: events.map((event) => displayWorkEvent(event, publicName)),

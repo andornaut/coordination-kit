@@ -1471,6 +1471,13 @@ record made only by evidence or import). A finished record carries `finishedStat
 retained items, parent and children) or null, and the holds covering the item. `work history ID`
 prints the item's work events in order.
 
+A verified workspace checkout rebind joins work under the previous and current
+repository names. Find and show report one item, including child links under
+either name. History preserves the original event references. If both names
+already have records, the view reports `repositoryContinuity.conflict` and
+retains both original records. Mutations of that item return
+`work-repository-conflict`. With one existing record, writes keep its stored key.
+
 ### Hold seam
 
 `work start` and `work show` ask a `HoldLookup` port for the active holds covering the item. The

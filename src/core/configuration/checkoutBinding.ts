@@ -95,13 +95,13 @@ export function rebound(
   return true;
 }
 
-/** Both registry write paths must stop at an outstanding move, including old checkouts. */
-export function assertRegistryCheckout(layout: Layout) {
+/** Previous root only when the active rebind and original authority agree. */
+export function verifiedCheckoutOrigin(layout: Layout): string | undefined {
   ensure(lstatSync(layout.root, { throwIfNoEntry: false })?.isDirectory(), "rebind-root");
   const marker = regularBytes(join(layout.varDir, "coordination-authority.json"));
   if (!marker) {
     ensure(!regularBytes(join(layout.varDir, "checkout-rebind.json")), "rebind-incomplete");
-    return;
+    return undefined;
   }
   const receipt: unknown = JSON.parse(marker.toString("utf8"));
   ensure(
@@ -124,7 +124,13 @@ export function assertRegistryCheckout(layout: Layout) {
     })
   ) {
     ensure(receipt.legacyPath === join(external, "coordination.db"), "rebind-state");
-  } else {
-    ensure(layout.root === receipt.root, "rebind-root");
+    return receipt.root;
   }
+  ensure(layout.root === receipt.root, "rebind-root");
+  return undefined;
+}
+
+/** Both registry write paths must stop at an outstanding move, including old checkouts. */
+export function assertRegistryCheckout(layout: Layout): void {
+  verifiedCheckoutOrigin(layout);
 }

@@ -1,10 +1,11 @@
 // `coordination-kit status`: every registered repository's work items joined with their store
 // records, imported requests and delivery evidence, one derived status per item. Read-only:
 // one history pass and one work-file pass per repository, and one read of the coordinator state.
-import { realpathSync } from "node:fs";
-import { basename, resolve } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
 
 import type { Io } from "../core/cli/io.ts";
+import { verifiedCheckoutOrigin } from "../core/configuration/checkoutBinding.ts";
 import { appLayout, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   type GitRunner,
@@ -23,7 +24,7 @@ import type { QuestionView } from "../store/decisions/questions.ts";
 import { publicHold, publicQuestion } from "../store/decisions/questionService.ts";
 import { ensure, type UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
-import { displayWork, type WorkRecord } from "../store/work-records/work.ts";
+import { displayWork, projectRepositoryWork, type WorkRecord } from "../store/work-records/work.ts";
 import {
   CONVENTION_FILE,
   fieldIds,
@@ -195,6 +196,7 @@ interface StatusContext {
 
 export interface Repository {
   readonly name: string;
+  readonly previousName?: string;
   readonly kind: RepositoryKind;
   readonly path: string;
   readonly roles: string[];
@@ -227,7 +229,7 @@ export function repositories(
   layout: Layout,
   registry: Registry,
 ): Repository[] {
-  const known = new Map<string, { name: string; kind: RepositoryKind }>();
+  const known = new Map<string, { name: string; kind: RepositoryKind; previousName?: string }>();
   const unregistered: Repository[] = [];
   const addConfigured = (
     kind: "game" | "kit",
@@ -251,9 +253,19 @@ export function repositories(
   }
   const coordinator = real(layout.root);
   if (coordinator !== null) {
+    const origin = existsSync(join(layout.varDir, "checkout-rebind.json"))
+      ? verifiedCheckoutOrigin(layout)
+      : undefined;
+    const name = layout.mode === "legacy" ? "game-coordinator" : basename(coordinator);
+    const previousName = origin === undefined ? undefined : basename(origin);
     known.set(coordinator, {
       kind: "coordinator",
-      name: layout.mode === "legacy" ? "game-coordinator" : basename(coordinator),
+      name,
+      ...(previousName === undefined ||
+      previousName === name ||
+      [...known.values()].some((item) => item.name === previousName)
+        ? {}
+        : { previousName }),
     });
   }
   const found = new Map<string, Repository>();
@@ -295,6 +307,48 @@ export function repositories(
         ? -1
         : 1,
   );
+}
+
+function workspaceWorkView(
+  source: StoreWorkSnapshot,
+  repos: readonly Repository[],
+): StoreWorkSnapshot {
+  const workspace = repos.find((repo) => repo.kind === "coordinator" && repo.previousName);
+  const previous = workspace?.previousName;
+  if (workspace === undefined || previous === undefined) {
+    return source;
+  }
+  const current = workspace.name;
+  const records = new Map(source.records);
+  const sameRepository = (name: string) => name === current || name === previous;
+  const entries = [...records.values()];
+  const incoming = Map.groupBy(
+    entries.filter((row) => row.parent !== null && sameRepository(row.parent.repository)),
+    (row) => row.parent!.id,
+  );
+  const affected = new Set(
+    entries.flatMap((row) => [
+      ...(row.repository === previous ? [row.id] : []),
+      ...(row.parent?.repository === previous ? [row.parent.id] : []),
+    ]),
+  );
+  for (const id of affected) {
+    const currentKey = `${current}\n${id}`;
+    const previousKey = `${previous}\n${id}`;
+    const parents = [records.get(currentKey), records.get(previousKey)].filter(
+      (row) => row !== undefined,
+    );
+    const projected = projectRepositoryWork(
+      { id, repository: current },
+      parents,
+      (incoming.get(id) ?? []).map(({ id, repository }) => ({ id, repository })),
+    );
+    if (projected !== null) {
+      records.delete(previousKey);
+      records.set(currentKey, projected);
+    }
+  }
+  return { ...source, records };
 }
 
 function userSource(request: RequestRecord): boolean {
@@ -550,11 +604,12 @@ function repositoryItems(
       supersededBy: replacement,
       verifySince,
     });
-    const block = CLOSED.has(derived.status)
-      ? { blocked: false, blocker: null, owner: null }
-      : record?.block != null
-        ? { blocked: true, blocker: record.block.reason, owner: record.block.owner }
-        : blockage(requests);
+    const block =
+      CLOSED.has(derived.status) && !record?.repositoryContinuity?.conflict
+        ? { blocked: false, blocker: null, owner: null }
+        : record?.block != null
+          ? { blocked: true, blocker: record.block.reason, owner: record.block.owner }
+          : blockage(requests);
     const replacementWork = replacement === null ? undefined : workById.get(replacement);
     const completedAt = !CLOSED.has(derived.status)
       ? null
@@ -872,14 +927,15 @@ export function collectStatus(
   const registry = generation?.readRegistry() ?? readRegistry(layout);
   const repos = repositories(context, layout, registry);
   const selected = selectScope(layout, registry, repos, options.scope, generation);
-  const storeWork = readStoreWork(context.io.env, layout, generation);
+  const storeWork = workspaceWorkView(readStoreWork(context.io.env, layout, generation), repos);
   const repositoriesByName = Map.groupBy(repos, (repo) => repo.name);
   const repositoriesByRole = new Map(
     repos.flatMap((repo) => repo.roles.map((role) => [role, repo])),
   );
   const coordinator = repos.find((repo) => repo.kind === "coordinator");
   const refRepository = (name: string, owner: string | null) => {
-    const matches = repositoriesByName.get(name);
+    const matches =
+      repositoriesByName.get(name) ?? repos.filter((repo) => repo.previousName === name);
     if (matches?.length === 1) {
       return matches[0];
     }
