@@ -57,10 +57,6 @@ function line(item: StatusItem): string {
     details.push(deployed.at === null ? how : `${how} ${deployed.at}`);
   } else if (item.deliveryEvidence === "source") {
     details.push("source published and verified");
-  } else if (item.deliveryEvidence === "historical") {
-    details.push(
-      `historical shipment verified: ${inline(item.workFile?.historicalShipment ?? "")}`,
-    );
   } else if (item.workFile?.shipment != null) {
     const shipment = item.workFile.shipment;
     details.push(item.deliveryVerified === true ? `${shipment} verified` : `shipment ${shipment}`);

@@ -764,17 +764,13 @@ commands.
   evidence for that same revision (`deliveryEvidence: "source"`). `release` uses a release tag or
   `published` evidence. `deployment` uses a runner deployment or `deployed` evidence. Both require
   that evidence to cover the recorded merge. A done item with an explicit shipment path remains
-  unverified until exact evidence or reviewed historical verification is available.
+  unverified until its exact evidence is available.
 - **Store evidence:** store stage evidence is preferred to Git. When a work file omits `shipment`,
   `deployed` counts as deployment, as does `published` for a kit. If a recorded merge cannot resolve,
   status leaves delivery unverified. `deliverySource.landing` and
   `deliverySource.deployment` name the source (`store`, `git` or null).
 - **Verification:** an item with release or deployment evidence has `deliveryVerified: true` and
-  `deliveryEvidence: "deployed"`. For a `done` work file with
-  [reviewed historical shipment](work-files.md#verify-historical-shipment), status
-  sets `deliveryVerified: true` and `deliveryEvidence: "historical"` when exact
-  evidence is unavailable. It exposes the basis in `workFile.historicalShipment`.
-  A historical `done` item without a shipment path or evidence is
+  `deliveryEvidence: "deployed"`. A historical `done` item without a shipment path or evidence is
   checked against its done commit (the `done-flip` commit, else the work file's latest commit) and the cutoff, which
   `--verify-since ISO_TIMESTAMP` sets and which defaults to `2026-11-19T02:00:00Z`. Before the
   cutoff it reads
@@ -829,9 +825,9 @@ recentActivity    [{repository, id, at}]
 recentCompletions [{repository, id, at}]
 items         [{repository, id, title, status, replacement, blocked, blocker, owner,
                 waitingOnUser, userOriginated, deliveryVerified: true | false | null,
-                deliveryEvidence: deployed | source | historical | assumed | null, latestEvidenceAt, completedAt,
+                deliveryEvidence: deployed | source | assumed | null, latestEvidenceAt, completedAt,
                 workFile: {path, status, approved, design, shipment: source | release | deployment | null,
-                           historicalShipment?, supersedes: [ID], addedIn, commit,
+                           supersedes: [ID], addedIn, commit,
                            committedAt} | null,
                 requests: [{id, kind, state, owner, question, requiredOwner, reason,
                             updatedAt, userSource}],

@@ -293,30 +293,6 @@ describe("checkWork", () => {
     );
   });
 
-  it("requires a nonblank scalar historicalShipment basis on done work only", () => {
-    const root = copy();
-    for (const [id, status, basis] of [
-      ["dk-0001", "done", '"  Archived release report  "'],
-      ["dk-0002", "done", '""'],
-      ["dk-0003", "done", '"   "'],
-      ["dk-0004", "done", "[report]"],
-      ["dk-0005", "approved", "Release report"],
-    ] as const) {
-      edit(root, `docs/work/${id}.md`, (text) =>
-        text.replace("status: done", `status: ${status}\nhistoricalShipment: ${basis}`),
-      );
-    }
-    expect(checkWork(root).findings).toEqual(
-      ["dk-0002", "dk-0003", "dk-0004", "dk-0005"].map((id) =>
-        expect.objectContaining({
-          code: "field-invalid",
-          message: expect.stringContaining("historicalShipment"),
-          path: `docs/work/${id}.md`,
-        }),
-      ),
-    );
-  });
-
   it("accepts an owner and decision lines, and reports malformed ones by line", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) =>

@@ -28,7 +28,6 @@ interface WorkFileEvidence {
   readonly frontMatter: string | null;
   /** The ID of an active work file on `main` whose `supersedes` names this item. */
   readonly supersededBy: string | null;
-  readonly historicalShipment: boolean;
   readonly landed: boolean;
   readonly deployed: boolean;
   readonly channel: DeploymentChannel;
@@ -48,7 +47,7 @@ interface Derived {
   /** True with deployment evidence; false for `done` without it after the cutoff; else null. */
   readonly deliveryVerified: boolean | null;
   /** The verified boundary, a legacy assumed delivery, or no claim. */
-  readonly deliveryEvidence: "deployed" | "source" | "historical" | "assumed" | null;
+  readonly deliveryEvidence: "deployed" | "source" | "assumed" | null;
 }
 
 function verification(
@@ -60,9 +59,6 @@ function verification(
   }
   if (evidence.deployed) {
     return { deliveryEvidence: "deployed", deliveryVerified: true };
-  }
-  if (status === "done" && evidence.historicalShipment) {
-    return { deliveryEvidence: "historical", deliveryVerified: true };
   }
   if (evidence.shipment !== null) {
     return { deliveryEvidence: null, deliveryVerified: status === "done" ? false : null };
