@@ -8,7 +8,8 @@ import {
   resolveSessionRole,
   windowName,
 } from "../scripts/session-plan.mjs";
-import { markPane } from "../scripts/sessions.mjs";
+import { markPane, resumeSlot } from "../scripts/sessions.mjs";
+import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
@@ -272,4 +273,80 @@ test("uses normal harness permission modes and explicit Claude features", () => 
       "server:coordination",
     ],
   );
+});
+
+test("a workspace prefix changes only the explicit Claude Remote Control title", () => {
+  const bindings = structuredClone(registry);
+  const id = "20000000-0000-4000-8000-000000000001";
+  bindings.roles.maintainer.harness = "claude";
+  bindings.roles.maintainer.conversations.claude = id;
+  const readSettings = (overrides = {}) =>
+    readWorkspaceSettings(root, () =>
+      JSON.stringify({
+        sessions: {
+          namespace: "games",
+          windows: { maintainer: "ada-tech" },
+          claudeRemoteControlTitlePrefix: "games-workspace",
+          ...overrides,
+        },
+      }),
+    ).sessions;
+  const select = (settings, panes = [], processes = []) =>
+    plan(
+      root,
+      bindings,
+      { config, roles: ["maintainer", "ops"], settings },
+      panes,
+      processes,
+    );
+  const settings = readSettings();
+  const [claude, codex] = select(settings);
+  const localArgs = ["claude", "--resume", id, "--name", "ada-tech"];
+  assert.equal(claude.session, "claude-games");
+  assert.equal(claude.name, "ada-tech");
+  assert.equal(claude.effectiveHarness, "claude");
+  assert.deepEqual(launchArgs(claude, socket), [
+    ...localArgs,
+    "--remote-control",
+    "games-workspace: ada-tech",
+  ]);
+  const [plainClaude, plainCodex] = select(
+    readSettings({ claudeRemoteControlTitlePrefix: undefined }),
+  );
+  assert.deepEqual(launchArgs(plainClaude, socket), [
+    ...localArgs,
+    "--remote-control",
+    "ada-tech",
+  ]);
+  assert.equal(claude.marker, plainClaude.marker);
+  assert.deepEqual(codex, plainCodex);
+  assert.deepEqual(
+    launchArgs(select(readSettings({ remoteControl: false }))[0], socket),
+    localArgs,
+  );
+  assert.throws(
+    () => readSettings({ claudeRemoteControlTitlePrefix: "--resume" }),
+    /invalid Claude Remote Control title prefix/,
+  );
+
+  const frontend = { harness: "claude", id, cwd: claude.cwd };
+  const pane = {
+    pane: "%8",
+    session: claude.session,
+    name: claude.name,
+    role: claude.role,
+    harness: claude.harness,
+    id,
+    dead: false,
+    frontends: [frontend],
+  };
+  const [live] = select(settings, [pane], [frontend]);
+  assert.equal(live.state, "live");
+  assert.equal(
+    resumeSlot(live, socket, undefined, () => assert.fail("tmux was called"))
+      .action,
+    "preserved",
+  );
+  const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);
+  assert.deepEqual(inactive, { ...claude, state: "dead", pane: "%8" });
 });

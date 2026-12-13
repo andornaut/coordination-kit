@@ -65,6 +65,11 @@ Optional `workspace-kit.json` settings select names and lifecycle ownership.
 - `sessions.roleAliases` maps CLI aliases to registered role IDs.
 - `sessions.remoteControl` defaults to true for Claude. Set a Claude model or
   development channel explicitly with `claudeModel` or `claudeChannel`.
+- Set `sessions.claudeRemoteControlTitlePrefix` to a name such as
+  `games-workspace` to use an explicit Remote Control title like
+  `games-workspace: ada-tech` on the next Claude launch. The suffix is the
+  existing role window name. When the prefix is omitted, the title is the
+  window name. The local session name and tmux grouping have their own settings.
 - Set `deliveryStartup` to `coordinator` for an app whose runner this workspace
   owns. Omitted apps and apps marked `external` remain outside startup.
 - Delivery startup inherits the caller's SSH agent by default.

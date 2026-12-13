@@ -46,6 +46,7 @@ function parseSettings(root, file, metadata) {
     windows = {},
     roleAliases = {},
     remoteControl = true,
+    claudeRemoteControlTitlePrefix,
     claudeModel,
     claudeChannel,
   } = sessions;
@@ -64,6 +65,12 @@ function parseSettings(root, file, metadata) {
   )
     throw new Error(`${file}: invalid session settings`);
   if (
+    claudeRemoteControlTitlePrefix !== undefined &&
+    (typeof claudeRemoteControlTitlePrefix !== "string" ||
+      !token.test(claudeRemoteControlTitlePrefix))
+  )
+    throw new Error(`${file}: invalid Claude Remote Control title prefix`);
+  if (
     claudeModel !== undefined &&
     (typeof claudeModel !== "string" || !token.test(claudeModel))
   )
@@ -79,6 +86,7 @@ function parseSettings(root, file, metadata) {
       windows,
       roleAliases,
       remoteControl,
+      claudeRemoteControlTitlePrefix,
       claudeModel,
       claudeChannel,
     },

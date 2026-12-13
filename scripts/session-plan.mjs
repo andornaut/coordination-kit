@@ -114,7 +114,8 @@ export function launchArgs(slot, socket) {
     "--name",
     name,
   ];
-  if (slot.remoteControl) args.push("--remote-control", name);
+  if (slot.remoteControl)
+    args.push("--remote-control", slot.remoteControlTitle ?? name);
   if (slot.claudeModel !== undefined) {
     if (
       typeof slot.claudeModel !== "string" ||
@@ -208,6 +209,7 @@ export function plan(root, registry, options, panes, processes) {
     const cwd = resolve(root, app?.path ?? registry.host.root);
     const session = `${harness}-${namespace}`;
     const name = windowName(config, role, settings, publicRole);
+    const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${session}:${name}`;
     if (targets.has(target))
       throw new Error(`Duplicate launch target ${target}`);
@@ -227,6 +229,9 @@ export function plan(root, registry, options, panes, processes) {
         ? { claudeModel: settings.claudeModel }
         : {}),
       ...(settings?.remoteControl === true ? { remoteControl: true } : {}),
+      ...(harness === "claude" && settings?.remoteControl === true && titlePrefix
+        ? { remoteControlTitle: `${titlePrefix}: ${name}` }
+        : {}),
     };
     if (!id) {
       const reason = `no registered ${harness} conversation`;
