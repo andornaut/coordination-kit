@@ -8,7 +8,6 @@ import { parseArgs } from "node:util";
 import {
   loadLayout,
   readRegistry,
-  resolveConversation,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
 import { withLauncherRegistry } from "./role-admission.mjs";
@@ -16,11 +15,6 @@ import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { main as sessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 
-export const NATIVE_ENV = {
-  claude: "CLAUDE_CODE_SESSION_ID",
-  codex: "CODEX_THREAD_ID",
-};
-const ENVIRON_KEYS = [...Object.values(NATIVE_ENV), "SSH_AUTH_SOCK"];
 const OPTION = "1. I am using this for local development";
 
 export function sshAuthSock(uid = process.getuid()) {
@@ -33,29 +27,26 @@ export function parseStartArgs(argv) {
     options: {
       harness: { type: "string" },
       role: { type: "string", multiple: true },
-      "force-rebind": { type: "boolean" },
       root: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
   });
-  if (values.harness && !Object.hasOwn(NATIVE_ENV, values.harness))
+  if (values.harness && !["claude", "codex"].includes(values.harness))
     throw new Error("--harness must be claude or codex");
   return {
     harness: values.harness,
     roles: values.role ?? [],
-    forceRebind: values["force-rebind"] ?? false,
     root: values.root,
     help: values.help ?? false,
   };
 }
 
 export const usage = [
-  "Usage: workspace-kit start [--root DIR] [--role ROLE]... [--harness claude|codex] [--force-rebind]",
+  "Usage: workspace-kit start [--root DIR] [--role ROLE]... [--harness claude|codex]",
   "",
-  "Resume registered roles and reconcile delivery runners managed by this workspace.",
+  "Resume registered roles and start missing delivery runners managed by this workspace.",
   "  --role ROLE      Limit roles and runners to the selected operators. Repeatable.",
   "  --harness NAME   Assert every selected role's registry harness; refuse on any difference.",
-  "  --force-rebind   Stop a busy runner whose operator identity is stale, then start it.",
   "  --root PATH      Coordinator checkout. Defaults to the current directory.",
 ].join("\n");
 
@@ -84,63 +75,15 @@ export function assertHarness(registry, harness, roles) {
     );
 }
 
-export function operatorFor(registry, app) {
-  const key = registry.operations?.[app]?.busOwner;
-  if (!key) return { role: null, reason: "No registered busOwner" };
-  const role = sessionPublicRole(registry, key);
-  const harness = resolveHarness(registry, key);
-  const id = resolveConversation(registry, key);
-  if (!id)
-    return { role, harness, reason: `${role} has no ${harness} conversation` };
-  return { role, harness, id };
-}
-
-// Reads only the operator and agent socket variables; environ can hold secrets.
-export function readOperatorEnv(pid, proc = "/proc") {
-  let raw;
-  try {
-    raw = readFileSync(`${proc}/${pid}/environ`);
-  } catch {
-    return null;
-  }
-  const values = {};
-  for (const entry of raw.toString().split("\0")) {
-    const index = entry.indexOf("=");
-    const key = entry.slice(0, index);
-    if (index > 0 && ENVIRON_KEYS.includes(key))
-      values[key] = entry.slice(index + 1);
-  }
-  return values;
-}
-
-// Compares the effective harness's operator variable and the agent socket.
-// Reasons name variables only, never their values. Null means the environment is unreadable.
-export function operatorMismatch(expected, env) {
-  if (!env) return null;
-  const key = NATIVE_ENV[expected.harness];
-  return [
-    ...(env[key] === expected.id
-      ? []
-      : [`${key} is not ${expected.role}'s ${expected.harness} conversation`]),
-    ...(env.SSH_AUTH_SOCK === expected.socket
-      ? []
-      : [
-          expected.socket === undefined
-            ? "SSH_AUTH_SOCK must be unset for checkout authentication"
-            : "SSH_AUTH_SOCK differs from the configured desktop socket",
-        ]),
-  ];
-}
-
-export function runnerEnv(base, root, expected) {
+export function runnerEnv(base, root, socket) {
   const env = {
     ...base,
     DELIVERY_KIT_ROOT: root,
   };
   delete env.SSH_AUTH_SOCK;
-  if (expected.socket !== undefined) env.SSH_AUTH_SOCK = expected.socket;
-  for (const key of Object.values(NATIVE_ENV)) delete env[key];
-  env[NATIVE_ENV[expected.harness]] = expected.id;
+  if (socket !== undefined) env.SSH_AUTH_SOCK = socket;
+  delete env.CLAUDE_CODE_SESSION_ID;
+  delete env.CODEX_THREAD_ID;
   return env;
 }
 
@@ -148,29 +91,18 @@ export function runnerRunning(status) {
   return status.runner_lock_held === true || status.loop_lock_held === true;
 }
 
-export function planRunner(forceRebind, status, mismatch) {
-  if (!runnerRunning(status)) return { action: "start" };
-  if (!Number.isSafeInteger(status.identity?.pid))
-    return {
-      action: "blocked",
-      reason: "Runner holds a lock without a current identity PID",
-    };
-  if (!mismatch)
-    return { action: "blocked", reason: "Runner environment is unreadable" };
-  if (!mismatch.length) return { action: "keep" };
-  if (status.idle === true) return { action: "restart" };
-  if (forceRebind) return { action: "rebind" };
-  return {
-    action: "blocked",
-    reason: `Busy runner has a stale operator binding (${mismatch.join("; ")})`,
-  };
+function validPid(pid) {
+  return Number.isSafeInteger(pid) && pid > 0;
 }
 
-export function verifyStarted(status) {
+export function verifyStarted(status, expectedPid) {
   const problems = [];
   if (status.status !== "running") problems.push(`status is ${status.status}`);
   if (status.runner_lock_held !== true)
     problems.push("runner lock is not held");
+  if (status.loop_lock_held !== true) problems.push("loop lock is not held");
+  if (status.identity?.pid !== expectedPid)
+    problems.push("runner PID differs from the startup receipt");
   if (status.coordinator_cli?.supported !== true)
     problems.push("coordinator CLI is not supported");
   return problems;
@@ -279,99 +211,45 @@ function dkJson(ports, app, args, env) {
   return JSON.parse(result.stdout);
 }
 
-function runnerStatus(ports, root, app) {
-  return dkJson(ports, app, ["status", "--app", app], {
-    ...ports.env,
-    DELIVERY_KIT_ROOT: root,
-  });
+function runnerStatus(ports, app, env) {
+  return dkJson(ports, app, ["status", "--app", app], env);
 }
 
-async function waitForExit(ports, root, app, pid) {
-  const deadline = ports.now() + 150000;
-  for (;;) {
-    const status = runnerStatus(ports, root, app);
-    if (!ports.pidAlive(pid) && !runnerRunning(status)) return;
-    if (ports.now() >= deadline)
-      throw new Error(`Runner PID ${pid} did not exit within 150 s`);
-    await ports.sleep(1000);
-  }
-}
-
-function startRunner(ports, root, app, expected) {
-  const env = runnerEnv(ports.env, root, expected);
-  const started = dkJson(ports, app, ["runner", "start", "--app", app], env);
-  const status = runnerStatus(ports, root, app);
-  const problems = verifyStarted(status);
-  const pid = status.identity?.pid ?? started.pid;
-  problems.push(
-    ...(operatorMismatch(expected, ports.readEnv(pid)) ?? [
-      "operator environment is unreadable",
-    ]),
-  );
-  if (problems.length)
-    throw new Error(
-      `Started runner failed verification: ${problems.join("; ")}`,
-    );
-  return pid;
-}
-
-async function applyRunnerPlan(ports, root, app, expected, status, step) {
-  const env = runnerEnv(ports.env, root, expected);
-  if (step.action === "restart")
-    dkJson(
-      ports,
-      app,
-      ["runner", "stop", "--app", app, "--timeout", "120"],
-      env,
-    );
-  if (step.action === "rebind") {
-    const pid = status.identity.pid;
-    const fresh = runnerStatus(ports, root, app);
-    if (!runnerRunning(fresh) || fresh.identity?.pid !== pid)
-      throw new Error(
-        `Runner identity changed from PID ${pid}; rerun npm start`,
-      );
-    ports.kill(pid, "SIGTERM");
-    await waitForExit(ports, root, app, pid);
-  }
-  return startRunner(ports, root, app, expected);
-}
-
-const DONE = { start: "started", restart: "restarted", rebind: "rebound" };
-
-export async function reconcileRunner(ports, root, registry, forceRebind, app) {
-  const operator = operatorFor(registry, app);
-  if (operator.reason)
-    return { app, action: "blocked", reason: operator.reason };
-  const expected = { ...operator, socket: ports.socket };
+export function reconcileRunner(ports, root, app) {
+  const env = runnerEnv(ports.env, root, ports.socket);
   try {
-    const status = runnerStatus(ports, root, app);
-    const pid = status.identity?.pid ?? null;
-    const mismatch =
-      runnerRunning(status) && Number.isSafeInteger(pid)
-        ? operatorMismatch(expected, ports.readEnv(pid))
-        : [];
-    const step = planRunner(forceRebind, status, mismatch);
-    if (step.action === "keep")
-      return { app, pid, operator: "ok", action: "kept" };
-    if (step.action === "blocked")
-      return {
-        app,
-        pid,
-        operator: mismatch?.length ? "stale" : "unknown",
-        action: "blocked",
-        reason: step.reason,
-        ...(mismatch?.length ? { rerun: "npm start -- --force-rebind" } : {}),
-      };
-    const started = await applyRunnerPlan(
-      ports,
-      root,
-      app,
-      expected,
-      status,
-      step,
-    );
-    return { app, pid: started, operator: "ok", action: DONE[step.action] };
+    const status = runnerStatus(ports, app, env);
+    if (runnerRunning(status)) {
+      const pid = status.identity?.pid;
+      if (!validPid(pid))
+        throw new Error("Runner holds a lock without a current identity PID");
+      return { app, pid, action: "kept" };
+    }
+    if (
+      status.status !== "not running" ||
+      status.runner_lock_held !== false ||
+      status.loop_lock_held !== false
+    )
+      throw new Error(
+        "Delivery Kit status does not confirm both runner locks are free",
+      );
+
+    const started = dkJson(ports, app, ["runner", "start", "--app", app], env);
+    if (
+      started.schema !== 1 ||
+      started.appId !== app ||
+      started.method !== "spawn" ||
+      started.status?.running !== true ||
+      !validPid(started.pid)
+    )
+      throw new Error("Delivery Kit did not return an exact startup receipt");
+
+    const problems = verifyStarted(runnerStatus(ports, app, env), started.pid);
+    if (problems.length)
+      throw new Error(
+        `Started runner failed verification: ${problems.join("; ")}`,
+      );
+    return { app, pid: started.pid, action: "started" };
   } catch (error) {
     return { app, action: "blocked", reason: error.message };
   }
@@ -393,10 +271,8 @@ export function formatReport(roles, runners) {
       [
         `runner ${r.app}`,
         `pid ${r.pid ?? "-"}`,
-        `operator ${r.operator ?? "unknown"}`,
         r.action,
         ...(r.reason ? [`blocked: ${r.reason}`] : []),
-        ...(r.rerun ? [`rerun: ${r.rerun}`] : []),
       ].join("  "),
     );
   return lines.join("\n");
@@ -423,16 +299,6 @@ function defaultPorts() {
       if (result.status !== 0) throw new Error(result.stderr.trim());
       return result.stdout;
     },
-    readEnv: (pid) => readOperatorEnv(pid),
-    pidAlive: (pid) => {
-      try {
-        process.kill(pid, 0);
-        return true;
-      } catch (error) {
-        return error.code === "EPERM";
-      }
-    },
-    kill: (pid, signal) => process.kill(pid, signal),
     sleep: (ms) => delay(ms),
     now: () => Date.now(),
     env: process.env,
@@ -546,15 +412,7 @@ async function startWorkspace(ports, root, options, layout, access, owner) {
       });
       continue;
     }
-    runners.push(
-      await reconcileRunner(
-        runnerPorts,
-        root,
-        registry,
-        options.forceRebind,
-        app,
-      ),
-    );
+    runners.push(reconcileRunner(runnerPorts, root, app));
   }
   const report = mergePrompts(resumed, prompts);
   ports.output(formatReport(report, runners));
