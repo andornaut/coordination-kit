@@ -235,10 +235,13 @@ Earlier inbox messages containing full review briefs remain readable.
 
 The one-page brief (60 lines, 4096 bytes) labels unread originals, delivered originals awaiting
 disposition and retained originals. It puts newly observed pending questions first, followed by
-failed wakes, overdue retained messages and handoffs still ready since the previous review.
+recorded delivery failures, failed wakes, overdue retained messages and handoffs still ready
+since the previous review.
 The comparison uses the previous available brief for the same app. A continuing handoff matches
 the repository, work ID and READY timestamp. READY supplies no deadline. Failed wakes describe
-recipient wake attempts. The runner counts alone do not establish an app delivery failure.
+recipient wake attempts. Delivery failures cite failed or timed-out gate, push, CI or deployment
+events recorded between this brief and the previous one. These lines cite the exact event IDs
+and leave the structured receipt unchanged.
 
 Stalled and overdue originals each take one line per recipient with the count, oldest ID and age.
 Repeated native visibility exceptions with the same kind and reason share a line with a role

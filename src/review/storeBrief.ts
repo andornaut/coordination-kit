@@ -133,6 +133,7 @@ export interface BriefException {
     | "channel-unresolved"
     | "channel-unknown"
     | "work-ready"
+    | "delivery-failed"
     | "stalled"
     | "retention-overdue"
     | "unconfirmed"
@@ -764,6 +765,8 @@ function exceptionLine(exception: BriefException, titles: boolean): string {
         `- question-pending ${exception.role}: ` +
         `${titles && exception.title !== undefined ? `"${exception.title}", ` : ""}${exception.detail}`
       );
+    case "delivery-failed":
+      return `- delivery-failed ${exception.role}: ${exception.detail} (event ${exception.id})`;
     case "work-ready":
       return `- work-ready ${exception.id} from ${exception.role}: ${exception.detail}`;
     case "unconfirmed":
@@ -825,7 +828,7 @@ function exceptionLines(
     if (decision !== undefined) {
       return prior.has(decision) ? 3 : 0;
     }
-    if (item.kind === "wake-failed") {
+    if (item.kind === "wake-failed" || item.kind === "delivery-failed") {
       return 1;
     }
     if (item.kind === "retention-overdue" || carried(item)) {
@@ -1318,6 +1321,26 @@ export function showBrief(
     if (record.eventDriven === true) {
       const game = { id: record.game, name: record.gameName ?? record.game };
       const previous = previousBrief(store, record.game, record.slot, event.seq);
+      const afterSeq = previous
+        ? Number(store.index.get("review_briefs", [previous.game, previous.slot])?.seq ?? 0)
+        : 0;
+      const deliveryFailures = store
+        .events({ afterSeq, kinds: ["bus.event"] })
+        .flatMap(({ payload, seq }): BriefException[] => {
+          const { game: app, id, kind, status } = payload;
+          if (
+            seq >= event.seq ||
+            typeof app !== "string" ||
+            typeof id !== "string" ||
+            typeof kind !== "string" ||
+            !["gate", "push", "ci", "deploy"].includes(kind) ||
+            (status !== "failed" && status !== "timeout")
+          ) {
+            return [];
+          }
+          return [{ detail: `${kind} ${status}`, id, kind: "delivery-failed", role: app }];
+        });
+      const rendered = { ...display, exceptions: [...display.exceptions, ...deliveryFailures] };
       const options = {
         newlyOverdue: record.newlyOverdue ?? 0,
         previous: {
@@ -1327,9 +1350,9 @@ export function showBrief(
           readyHandoffs: previous?.readyHandoffs ?? [],
         },
       };
-      body = composeBrief(game, record.slot, display, options);
+      body = composeBrief(game, record.slot, rendered, options);
       if (secretShape(body) !== null) {
-        body = composeBrief(game, record.slot, display, { ...options, titles: false });
+        body = composeBrief(game, record.slot, rendered, { ...options, titles: false });
       }
     } else {
       body = (messageRow(store, record.messageId)?.body as string | null) ?? "";

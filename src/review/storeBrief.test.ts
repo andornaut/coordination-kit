@@ -1461,7 +1461,7 @@ describe("brief exceptions", () => {
     expect(lines).toContain("Exceptions: 5");
   });
 
-  it("prioritizes new questions, failed wakes and overdue retention without changing historical receipts", async () => {
+  it("prioritizes new questions and delivery failures without changing stored receipts", async () => {
     const { layout } = await storeModeFixture();
     const store = Store.forLayout(TEST_CONTEXT, layout);
     const result = { detail: "Stored.", reason: null, status: "delivered" };
@@ -1479,7 +1479,14 @@ describe("brief exceptions", () => {
       { ...pending, id: "q-new" },
     ];
     try {
-      for (const slot of [SLOT, NEXT]) {
+      for (const slot of [SLOT, NEXT, LATER]) {
+        const eventId = uuid(slot === SLOT ? 91 : slot === NEXT ? 92 : 93);
+        store.append({
+          actor: DELIVERY_KIT_ACTOR,
+          key: `bus.event:${eventId}`,
+          kind: "bus.event",
+          payload: { game: GAME, id: eventId, key: eventId, kind: "deploy", status: "failed" },
+        });
         store.append({
           actor: DELIVERY_KIT_ACTOR,
           key: `review.brief:${GAME}:${slot}`,
@@ -1506,6 +1513,7 @@ describe("brief exceptions", () => {
     expect(shown.body.split("\n").filter((line) => line.startsWith("- "))).toEqual([
       expect.stringContaining("q-new"),
       expect.stringContaining("wake-failed"),
+      expect.stringContaining(`delivery-failed ${GAME}: deploy failed (event ${uuid(92)})`),
       expect.stringContaining(`oldest ${uuid(7)}, age unknown`),
       expect.stringContaining("q-existing"),
       expect.stringContaining("work-ready repo:work-1234"),
