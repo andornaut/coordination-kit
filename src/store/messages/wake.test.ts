@@ -1,20 +1,26 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { codexQueueTransport, queueTextSha256 } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
+import {
+  setWorkspaceWakePaused,
+  workspaceWakePaused,
+} from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store, storeRoot } from "../db.ts";
 import { setPolicyHold } from "../decisions/policyHolds.ts";
 import { openQuestion } from "../decisions/questions.ts";
-import { ART, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
+import { storeInboxPeek, storeSend } from "./service.ts";
 import {
   claimedCodexWakeText,
   rearmWake,
@@ -150,6 +156,68 @@ describe("Claude wakes", () => {
 });
 
 describe("Codex wakes", () => {
+  it("commits a paused send and leaves it unread without connecting to Codex", async () => {
+    const { layout } = storeFixture();
+    const codex = fakeCodex(ART);
+    const connect = vi.fn(async () => codex.client);
+    const sender = {
+      clock: TEST_CLOCK,
+      env: { CLAUDE_CODE_SESSION_ID: COORDINATOR },
+      layout,
+      ports: { connect },
+    };
+    await setWorkspaceWakePaused(layout, true);
+    const sent = await storeSend(sender, {}, { body: "Queued work.", id: uuid(1), to: ART_ROLE });
+    expect(sent).toMatchObject({
+      duplicate: false,
+      message: { id: uuid(1), state: "sent" },
+      wake: {
+        evidence: { outcome: "guarded", reason: "workspace-wake-paused" },
+        status: "guarded",
+      },
+    });
+    expect(connect).not.toHaveBeenCalled();
+    expect(codex.calls).toEqual([]);
+    const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
+    expect(await storeInboxPeek(recipient, {})).toMatchObject({
+      count: 1,
+      unread: [{ id: uuid(1), wake: sent.wake.evidence }],
+    });
+  });
+
+  it("waits for an in-flight Codex queue add before completing a workspace pause", async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const codex = fakeCodex(ART, async (params) => {
+      entered.resolve();
+      await release.promise;
+      return {
+        queuedSubmission: {
+          clientUserMessageId: params.clientUserMessageId,
+          id: `queue-${String(params.clientUserMessageId)}`,
+          input: params.input,
+        },
+      };
+    });
+    const { layout, send, store } = setup({ connect: async () => codex.client });
+    const sending = send(ART_ROLE);
+    try {
+      await entered.promise;
+      const pausing = setWorkspaceWakePaused(layout, true);
+      const first = await Promise.race([pausing.then(() => "paused"), delay(100, "waiting")]);
+      release.resolve();
+      await pausing;
+      expect(first).toBe("waiting");
+      expect(await sending).toMatchObject({ status: "accepted" });
+      expect(workspaceWakePaused(layout)).toBe(true);
+      expect(codex.adds()).toHaveLength(1);
+    } finally {
+      release.resolve();
+      await sending;
+      store.close();
+    }
+  });
+
   it("queues one wake with no payload and needs no decision marker", async () => {
     const codex = fakeCodex(ART);
     const { layout, send, store } = setup({ connect: () => Promise.resolve(codex.client) });

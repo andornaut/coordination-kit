@@ -2,13 +2,20 @@ import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
+import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
-import { projectConfig, TEST_CLOCK, writeFixtureJson } from "../../core/testFixtures.ts";
+import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
+import {
+  projectConfig,
+  stateRootFixture,
+  TEST_CLOCK,
+  writeFixtureJson,
+} from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { diagnoseHarness } from "../../review/diagnostics.ts";
 import { claudeFixture, RECIPIENT } from "../../review/fixtures.ts";
@@ -92,6 +99,52 @@ describe("claude channel options", () => {
     });
     input.end();
     expect(await done).toBe(EXIT_OK);
+  });
+
+  it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {
+    const { layout } = claudeFixture();
+    const role = "game-coordinator";
+    await setWorkspaceWakePaused(layout, true);
+    // The workspace fence stays in varDir even when wake files live outside the checkout.
+    stateRootFixture(layout);
+    const seq = writeWakeFile(layout, { count: 1, role });
+    const lines: string[] = [];
+    const start = () => {
+      const input = new PassThrough();
+      const done = channel(
+        io(),
+        layout.root,
+        ["--conversation", RECIPIENT, "--poll-seconds", "3600"],
+        {
+          input,
+          write: (line) => void lines.push(line),
+        },
+      );
+      const poll = () => input.write('{"method":"notifications/initialized"}\n');
+      poll();
+      return { done, input, poll };
+    };
+    const first = start();
+    first.input.end();
+    expect(await first.done).toBe(EXIT_OK);
+    expect(lines).toEqual([]);
+
+    const restarted = start();
+    try {
+      restarted.poll();
+      await setImmediate();
+      expect(lines).toEqual([]);
+      await setWorkspaceWakePaused(layout, false);
+      restarted.poll();
+      await vi.waitFor(() => expect(lines).toHaveLength(1));
+      restarted.poll();
+    } finally {
+      restarted.input.end();
+      expect(await restarted.done).toBe(EXIT_OK);
+    }
+    expect(lines.map((line) => JSON.parse(line).params)).toEqual([
+      { content: wakeText(role), meta: { kind: "wake", seq: String(seq) } },
+    ]);
   });
 
   it("emits one wake notification per seq increase and nothing else", async () => {
