@@ -40,12 +40,7 @@ export function historicalShipmentBasis(
   fields: Readonly<Record<string, FrontMatterValue>>,
 ): string | null {
   const value = fields.historicalShipment;
-  return fields.status === "done" &&
-    typeof value === "string" &&
-    value.length > 0 &&
-    value === value.trim()
-    ? value
-    : null;
+  return fields.status === "done" && typeof value === "string" ? value.trim() || null : null;
 }
 
 interface FrontMatter {

@@ -1145,15 +1145,23 @@ describe("status", () => {
     expect(strict.code, strict.err).toBe(EXIT_OK);
     const selected = (state: string) =>
       cli(fixture, "--format", "markdown", "--verify-since", verifySince, "--state", state);
-    for (const details of [await selected("unverified"), await selected("done")]) {
+    for (const details of [strict, await selected("unverified"), await selected("done")]) {
       expect(details.code, details.err).toBe(EXIT_OK);
       expect(details.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
         expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; landed /),
       ]);
     }
-    expect(strict.out).not.toContain("sg-0014:");
-    expect(strict.out).toMatch(/^(?=.*\b1\b)(?=.*(?:evidence gap|unverified)).*$/im);
-    expect(strict.out).toContain("--state unverified");
+    const compactFixture = await buildFixture();
+    const gapPath = "docs/work/sg-0014.md";
+    const gapFile = readFileSync(join(compactFixture.game, gapPath), "utf8");
+    commit(compactFixture.game, "Declare the historical delivery boundary", {
+      [gapPath]: gapFile.replace("status: done", "status: done\nshipment: deployment"),
+    });
+    const compact = await cli(compactFixture, "--format", "markdown", "--scope", `app:${GAME}`);
+    expect(compact.code, compact.err).toBe(EXIT_OK);
+    expect(compact.out).not.toContain("sg-0014:");
+    expect(compact.out).toContain("Closed evidence gaps (2). Use `--state unverified`");
+    expect(compact.out).toContain("sg-0012:");
     expect(await cli(fixture, "--verify-since", "soon")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("--verify-since needs an ISO date"),
