@@ -115,6 +115,15 @@ describe("standalone project task dispositions", () => {
       closeProjectTask(store, OWNER, "original", { ...CLOSE, reason: "Changed" }),
     ).toThrow("project-task-closure-conflict");
     expect(() => approve("original")).toThrow("project-task-closed");
+    propose("spare");
+    const withoutReference = { reason: CLOSE.reason, state: CLOSE.state };
+    const declined = closeProjectTask(store, OWNER, "spare", withoutReference);
+    expect(declined.task.closure).toEqual({
+      actor: OWNER,
+      at: expect.any(String),
+      reason: CLOSE.reason,
+    });
+    expect(closeProjectTask(store, OWNER, "spare", withoutReference).duplicate).toBe(true);
   });
 
   it.each(["approved", "ready"] as const)(

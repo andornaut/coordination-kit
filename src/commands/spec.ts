@@ -284,7 +284,7 @@ export const SPECS = {
     summary: "start a proposed or approved task",
   },
   "task close": {
-    forms: [["ID", "as", "reason", "approval", "role?", "native-id?"]],
+    forms: [["ID", "as", "reason", "approval?", "role?", "native-id?"]],
     group: "project",
     options: TASK_CLOSE_OPTIONS,
     summary: "record a maintainer's decision to decline or cancel a task",

@@ -572,7 +572,7 @@ export const taskClose = task(
   TASK_CLOSE_OPTIONS,
   (context, values, [id]) =>
     mutate(context, values, id!, "maintainer", async (store, actor) => {
-      const decision = approval(values);
+      const reference = text(values, "approval");
       const state = required(values, "as");
       if (state !== "declined" && state !== "cancelled") {
         throw new Usage();
@@ -582,7 +582,11 @@ export const taskClose = task(
       if (state === "cancelled" && record.state === "ready") {
         await verifyUnmerged(context, record, candidateOf(record));
       }
-      return closeProjectTask(store, actor, record.id, { approval: decision, reason, state });
+      return closeProjectTask(store, actor, record.id, {
+        ...(reference === undefined ? {} : { approval: { kind: "user-decision", ref: reference } }),
+        reason,
+        state,
+      });
     }),
   1,
 );

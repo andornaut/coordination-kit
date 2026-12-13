@@ -70,7 +70,7 @@ export interface ProjectTask extends ProjectTaskProposal {
   readonly reviewRequest: (ProjectReviewLink & Receipt & CandidateReceipt) | null;
   readonly mergedSha: string | null;
   readonly landingEvidence: string | null;
-  readonly closure?: ApprovalReceipt & { readonly reason: string };
+  readonly closure?: Receipt & Partial<ProjectApproval> & { readonly reason: string };
   readonly dependencyReplacements?: readonly (ApprovalReceipt & {
     readonly dependency: string;
     readonly replacement: string;
@@ -201,7 +201,10 @@ function taskUpdate(
       return { approval: approvalReceipt, state: "approved" };
     case EVENT.closed:
       return {
-        closure: { ...approvalReceipt, reason: payload.reason as string },
+        closure: {
+          ...(payload.approval === undefined ? receipt : approvalReceipt),
+          reason: payload.reason as string,
+        },
         state: payload.state as ClosedProjectTaskState,
       };
     case EVENT.dependencyReplaced:

@@ -15,7 +15,7 @@ import {
 } from "./tasks.ts";
 
 interface TaskClosure {
-  readonly approval: ProjectApproval;
+  readonly approval?: ProjectApproval;
   readonly reason: string;
   readonly state: ClosedProjectTaskState;
 }
@@ -34,7 +34,7 @@ function checkedDecision(input: ProjectApproval) {
 /** The command verifies that a ready candidate is unmerged. */
 export function closeProjectTask(store: Store, actor: Actor, id: string, input: TaskClosure) {
   assertProjectTaskActor(actor);
-  const approval = checkedDecision(input.approval);
+  const approval = input.approval === undefined ? undefined : checkedDecision(input.approval);
   const reason = workText(input.reason, "invalid-project-task-closure-reason");
   ensure(isClosedProjectTask(input.state), "invalid-project-task-closure-state");
   return store.transaction(() => {
@@ -43,7 +43,8 @@ export function closeProjectTask(store: Store, actor: Actor, id: string, input: 
       ensure(
         task.state === input.state &&
           task.closure.reason === reason &&
-          sameProjectTaskApproval(task.closure, input.approval),
+          task.closure.kind === input.approval?.kind &&
+          task.closure.ref === input.approval?.ref,
         "project-task-closure-conflict",
       );
       return duplicateProjectTask(task);
@@ -61,7 +62,7 @@ export function closeProjectTask(store: Store, actor: Actor, id: string, input: 
       );
     }
     return appendProjectTaskTransition(store, actor, PROJECT_TASK_DISPOSITIONS.closed, task, {
-      approval,
+      ...(approval === undefined ? {} : { approval }),
       reason,
       state: input.state,
     });

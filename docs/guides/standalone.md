@@ -237,8 +237,9 @@ evidence references as visible to the repository's GitHub audience.
    after the exact merge and its required checks are verified. A recorded decline or cancellation
    also closes its task issue.
 
-Use `task close ID --as declined` for a proposed task. Use `--as cancelled` for approved
-work that will stop before merge. Both dispositions require the recorded decision and a reason.
+Use `task close ID --as declined --reason TEXT` for a proposed task. Use
+`--as cancelled` for work that will stop before merge. If a separate decision
+exists, cite it with `--approval REF`.
 
 A landed task remains visible in `task show` if publication of the issue's status or closure is
 unverified. Retry `task verify issue-123` to reconcile the issue. The refusal identifies either
