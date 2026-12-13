@@ -42,3 +42,4 @@ requirement.
 | ck-0023 | Report open work, questions and holds together                             | [ck-0023.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0023.md) |
 | ck-0027 | Migrate coordination to role-owned filesystem records                      | [ck-0027.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0027.md) |
 | ck-0162 | Simplify trusted workspace commands and offline upgrades                   | [ck-0162.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0162.md) |
+| ck-0163 | Remove unused coordination bookkeeping                                     | [ck-0163.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0163.md) |
