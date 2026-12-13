@@ -140,12 +140,7 @@ export function startupBrief(
         throw new Error("Brief file is not an exact owned match");
     } else writeFileSync(path, text, { flag: "wx", mode: 0o600 });
   }
-  return {
-    path,
-    hash,
-    catalogHash: catalogHash(catalog),
-    authority: "orientation-only",
-  };
+  return { path, hash };
 }
 
 export function orientationId(slot, brief) {
