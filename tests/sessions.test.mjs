@@ -10,14 +10,32 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { withCoordinatorAdmission } from "../scripts/role-admission.mjs";
 import { roleChannel } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
+import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 
 function workspace(test) {
-  const root = mkdtempSync(join(tmpdir(), "app-coordinator-session-"));
+  const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
   test.after(() => rmSync(root, { recursive: true }));
   return { root, varDir: join(root, ".coordination-kit") };
 }
+
+test("the launcher requires migration of old workspace settings", (t) => {
+  const { root } = workspace(t);
+  writeFileSync(join(root, "app-coordinator.json"), "{}");
+  assert.throws(() => readWorkspaceSettings(root), /rename to workspace-kit\.json/);
+});
+
+test("an old admission pin requires requalification", async (t) => {
+  const { root, varDir } = workspace(t);
+  mkdirSync(varDir);
+  writeFileSync(join(varDir, "app-coordinator-admission.json"), "{}");
+  await assert.rejects(
+    withCoordinatorAdmission(root, () => assert.fail("admission was bypassed")),
+    /Requalify the App Coordinator admission pin/,
+  );
+});
 
 test("session launch without a configured channel does not consult the MCP launcher", (t) => {
   const layout = workspace(t);

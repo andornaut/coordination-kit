@@ -6,7 +6,7 @@ import * as coordination from "@andornaut/coordination-kit/build/shared";
 
 const source = dirname(dirname(fileURLToPath(import.meta.url)));
 const launcherFiles = [
-  "bin/app-coordinator.mjs",
+  "bin/workspace-kit.mjs",
   "scripts/delivery-adapter.mjs",
   "scripts/role-admission.mjs",
   "scripts/role-catalog.mjs",
@@ -28,7 +28,7 @@ export function coordinatorBuildSha256() {
 
 export function coordinatorProfileSha256(root) {
   const hash = createHash("sha256");
-  for (const file of ["app-coordinator.json", "roles.json"]) {
+  for (const file of ["workspace-kit.json", "roles.json"]) {
     const path = join(root, file);
     const stat = lstatSync(path, { throwIfNoEntry: false });
     if (!stat) {
@@ -47,19 +47,31 @@ export async function withCoordinatorAdmission(root, run) {
   const path = join(
     root,
     ".coordination-kit",
-    "app-coordinator-admission.json",
+    "workspace-kit-admission.json",
   );
   const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (!stat) return run(false);
+  if (!stat) {
+    const legacyPath = join(
+      root,
+      ".coordination-kit",
+      "app-coordinator-admission.json",
+    );
+    if (lstatSync(legacyPath, { throwIfNoEntry: false })) {
+      throw new Error(
+        "Requalify the App Coordinator admission pin as workspace-kit-admission.json",
+      );
+    }
+    return run(false);
+  }
   if (!stat.isFile() || stat.nlink !== 1 || realpathSync(path) !== path)
-    throw new Error("Invalid App Coordinator role admission pin file");
+    throw new Error("Invalid Workspace Kit role admission pin file");
 
   const pin = JSON.parse(readFileSync(path, "utf8"));
   if (pin?.schema !== 1 || pin.buildSha256 !== coordinatorBuildSha256())
-    throw new Error("App Coordinator role admission build pin mismatch");
+    throw new Error("Workspace Kit role admission build pin mismatch");
   if (pin.profileSha256 !== coordinatorProfileSha256(root))
     throw new Error(
-      "App Coordinator role admission workspace profile mismatch",
+      "Workspace Kit role admission workspace profile mismatch",
     );
 
   const admit = coordination.withRoleAdmissionV1;
@@ -84,7 +96,7 @@ export async function withLauncherRegistry(root, owner, legacyRead, run) {
   return withCoordinatorAdmission(root, async (enrolled, pin) => {
     if (!enrolled) {
       if (owner)
-        throw new Error("Selected launcher requires App Coordinator admission");
+        throw new Error("Selected launcher requires Workspace Kit admission");
       return run({ selected: false, read: legacyRead });
     }
     if (!owner?.provider || !owner.input || !owner.binding)

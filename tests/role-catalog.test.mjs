@@ -25,7 +25,7 @@ const registryContext = {
 };
 
 function workspace(t) {
-  const root = mkdtempSync(join(tmpdir(), "app-coordinator-catalog-"));
+  const root = mkdtempSync(join(tmpdir(), "workspace-kit-catalog-"));
   t.after(() => rmSync(root, { recursive: true }));
   return root;
 }
@@ -43,7 +43,7 @@ test("an absent catalog supplies a minimal brief for a single registered role", 
   assert.match(brief, /reports\/\.worktrees\/publisher/);
   assert.doesNotMatch(
     brief,
-    /undefined|game policies|delivery operator|App Coordinator opens/,
+    /undefined|game policies|delivery operator|Workspace Kit opens/,
   );
 });
 

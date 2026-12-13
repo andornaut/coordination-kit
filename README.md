@@ -1,9 +1,9 @@
-# App Coordinator
+# Workspace Kit
 
-App Coordinator starts and inspects registered agent sessions across an
+Workspace Kit starts and inspects registered agent sessions across an
 application workspace. It uses Coordination Kit for the registry, work,
 messages, decisions, and handoffs. When a workspace delegates runner startup,
-App Coordinator reconciles those runners through Delivery Kit.
+Workspace Kit reconciles those runners through Delivery Kit.
 
 Each workspace keeps its own configuration, policies, schedules, and state.
 Application repositories can use any implementation language. The coordinator
@@ -13,16 +13,16 @@ CLI requires Node.js 24.24 or later.
 
 Initialize the workspace and bind its roles with
 [Coordination Kit](https://github.com/andornaut/coordination-kit). Install
-App Coordinator alongside the workspace's exact Coordination Kit archive.
+Workspace Kit alongside the workspace's exact Coordination Kit archive.
 For coordinated delivery, also install an exact Delivery Kit archive in the
 workspace and in each app whose runner startup the workspace manages.
 
 ```sh
 npm install --save-dev \
   https://github.com/andornaut/coordination-kit/releases/download/v13.2.1/coordination-kit-13.2.1.tgz \
-  https://github.com/andornaut/app-coordinator/releases/download/v0.2.0/app-coordinator-0.2.0.tgz
-npx --no-install app-coordinator plan --root .
-npx --no-install app-coordinator check --root .
+  https://github.com/andornaut/workspace-kit/releases/download/v0.3.0/workspace-kit-0.3.0.tgz
+npx --no-install workspace-kit plan --root .
+npx --no-install workspace-kit check --root .
 ```
 
 Use `--role ROLE` to inspect a subset. `brief` and `resume` require explicit
@@ -32,7 +32,7 @@ identities. Codex launches reuse the configured managed control socket.
 
 ## Workspace configuration
 
-Coordination Kit supplies app membership and role bindings. App Coordinator
+Coordination Kit supplies app membership and role bindings. Workspace Kit
 uses exact role keys, including a single unqualified role assigned to an
 app. A role listed under multiple apps needs an unambiguous launch root
 before it can run. The optional `roles.json` supplies startup briefs keyed
@@ -41,7 +41,7 @@ Coordination Kit 13.3 and later can publish a new public role address. Use that
 address for `--role` after publication. Existing pane bindings and checkpoints
 continue to use the stored role, and aliases for the renamed role stop applying.
 
-Optional `app-coordinator.json` settings select names and lifecycle ownership.
+Optional `workspace-kit.json` settings select names and lifecycle ownership.
 
 ```json
 {
@@ -62,13 +62,13 @@ Optional `app-coordinator.json` settings select names and lifecycle ownership.
 - Delivery startup inherits the caller's SSH agent by default.
   `deliverySshAgent: "checkout"` clears the inherited socket.
 - If Delivery Kit uses the packaged workspace adapter, select the path
-  `node_modules/@andornaut/app-coordinator/scripts/delivery-adapter.mjs` in
+  `node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs` in
   `delivery-adapter.json`.
 
 The `/sessions` and `/start` package exports support host integration.
 The `/owner` and `/delivery` exports require the applicable Coordination Kit
 admission and independently qualified owner inputs for selected deployments.
-For the App Coordinator admission pin, compute `buildSha256` with
+For the Workspace Kit admission pin, compute `buildSha256` with
 `coordinatorBuildSha256()` and `profileSha256` with
 `coordinatorProfileSha256(workspaceRoot)` from `/owner`. Verify both pins
 before enrolling a workspace.
@@ -83,11 +83,14 @@ before enrolling a workspace.
    affected lane. Verify that the resident exited, both runner locks are free,
    and admitted gates, CI watches and reporting drained. Resolve any remaining
    consumer before changing its installation.
-3. Install the exact qualified package set and run any supported state
-   migration while the affected writers are stopped. Verify the configuration,
+3. Install the exact qualified package set. For the 0.3.0 upgrade, rename
+   `app-coordinator.json` to `workspace-kit.json`, update package imports and
+   CLI invocations, and requalify any existing admission pin as
+   `workspace-kit-admission.json` for the new build and profile. Run any
+   supported state migration while the affected writers are stopped. Verify the configuration,
    reported package versions and the same work, messages, decisions, holds
    and delivery cursors before restarting.
-4. Resume the recorded session bindings. Use `app-coordinator start` for
+4. Resume the recorded session bindings. Use `workspace-kit start` for
    workspace-managed lanes and their existing supervisor for externally
    managed lanes. Read back each runner's identity, singleton locks,
    desired control, schedule and cursor. Verify the next scheduled event

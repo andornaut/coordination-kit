@@ -1,13 +1,14 @@
 {
-  "name": "@andornaut/app-coordinator",
-  "version": "0.2.0",
+  "name": "@andornaut/workspace-kit",
+  "version": "0.3.0",
   "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
+  "repository": "github:andornaut/workspace-kit",
   "type": "module",
   "engines": {
     "node": ">=24.24.0"
   },
   "bin": {
-    "app-coordinator": "./bin/app-coordinator.mjs"
+    "workspace-kit": "./bin/workspace-kit.mjs"
   },
   "exports": {
     "./sessions": "./scripts/sessions.mjs",

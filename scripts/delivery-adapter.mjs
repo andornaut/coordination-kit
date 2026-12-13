@@ -22,7 +22,7 @@ async function withSelectedDeliveryKit(root, owner, run) {
   return withCoordinatorAdmission(workspace, async (enrolled, coordinator) => {
     if (!enrolled || !owner)
       throw new Error(
-        "Selected delivery requires App Coordinator admission and an owner provider",
+        "Selected delivery requires Workspace Kit admission and an owner provider",
       );
     if (owner.input?.cutover?.root !== workspace)
       throw new Error("Selected delivery owner workspace mismatch");

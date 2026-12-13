@@ -6,14 +6,25 @@ const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
 export function readWorkspaceSettings(root, readFile = readFileSync) {
-  const file = resolve(root, "app-coordinator.json");
+  const file = resolve(root, "workspace-kit.json");
   let metadata;
   try {
     metadata = JSON.parse(readFile(file, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    metadata = {};
+    const legacyFile = resolve(root, "app-coordinator.json");
+    try {
+      readFile(legacyFile, "utf8");
+    } catch (legacyError) {
+      if (legacyError.code !== "ENOENT") throw legacyError;
+      return parseSettings(root, file, {});
+    }
+    throw new Error(`${legacyFile}: rename to workspace-kit.json`);
   }
+  return parseSettings(root, file, metadata);
+}
+
+function parseSettings(root, file, metadata) {
   if (!object(metadata)) throw new Error(`${file}: expected an object`);
   const {
     sessions = {},

@@ -9,16 +9,16 @@ const command = args[0];
 try {
   if (!command || command === "--help" || command === "-h") {
     console.log(
-      "Usage: app-coordinator <plan|check|brief|resume|start> [--root DIR] [options]",
+      "Usage: workspace-kit <plan|check|brief|resume|start> [--root DIR] [options]",
     );
   } else if (!commands.includes(command)) {
-    throw new Error(`Unknown command: ${command}. Run app-coordinator --help.`);
+    throw new Error(`Unknown command: ${command}. Run workspace-kit --help.`);
   } else if (command === "start") {
     process.exitCode = await start({}, args.slice(1));
   } else {
     await sessions({}, args);
   }
 } catch (error) {
-  console.error(`app-coordinator: ${error.message}`);
+  console.error(`workspace-kit: ${error.message}`);
   process.exitCode = 1;
 }

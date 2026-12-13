@@ -50,7 +50,7 @@ export function parseStartArgs(argv) {
 }
 
 export const usage = [
-  "Usage: app-coordinator start [--root DIR] [--role ROLE]... [--harness claude|codex] [--force-rebind]",
+  "Usage: workspace-kit start [--root DIR] [--role ROLE]... [--harness claude|codex] [--force-rebind]",
   "",
   "Resume registered roles and reconcile delivery runners managed by this workspace.",
   "  --role ROLE      Limit roles and runners to the selected operators. Repeatable.",
