@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { appLayout, loadLayout, UnknownApp } from "../../core/configuration/layout.ts";
+import { appLayout, loadLayout, reviewScope, UnknownApp } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
 
 const PROJECT = "example";
@@ -132,7 +132,14 @@ it("selects delivery in an existing standalone checkout without migrating or ini
       questions: { questions: [{ id: "q-input" }] },
       holds: { holds: [{ id: "h-input" }] },
     });
-    writeFileSync(join(root, "delivery-adapter.json"), "{}");
+    const adapter = join(root, "delivery-adapter.json");
+    writeFileSync(
+      adapter,
+      JSON.stringify({
+        path: "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs",
+        schema: 1,
+      }),
+    );
     const first = loadLayout(root);
     expect(await read()).toEqual(records);
     expect(snapshot(root)).toEqual(before);
@@ -149,13 +156,22 @@ it("selects delivery in an existing standalone checkout without migrating or ini
         path: ".",
         roles: original.project!.project.roles,
       });
+      expect(reviewScope(layout, PROJECT)).toEqual(reviewScope(original, PROJECT));
       expect(appLayout(layout, PROJECT)).toMatchObject({
         repo: root,
         appId: PROJECT,
         busDir: join(root, ".coordination-kit", "apps", PROJECT, "bus"),
       });
-      expect(snapshot(root)).toEqual(before);
     }
+    expect(await cli(MAINTAINER, "events", "ingest", "--app", PROJECT)).toMatchObject({
+      appId: PROJECT,
+      reason: "no-events",
+    });
+    expect(snapshot(root)).toEqual(before);
+    rmSync(adapter);
+    expect(() => appLayout(loadLayout(root), PROJECT)).toThrow(UnknownApp);
+    expect(await read()).toEqual(records);
+    expect(snapshot(root)).toEqual(before);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
