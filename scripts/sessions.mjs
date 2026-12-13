@@ -23,6 +23,7 @@ import {
   readRegistry,
 } from "@andornaut/coordination-kit/build/registry";
 import { resolveCodexControlSocket } from "@andornaut/coordination-kit/build/shared";
+import { deliveryDiagnostics } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   catalogHash,
@@ -30,7 +31,12 @@ import {
   renderBrief,
   roleContract,
 } from "./role-catalog.mjs";
-import { installedMessaging, probeBinary, roleTools } from "./role-tools.mjs";
+import {
+  installedMessaging,
+  kitVersions,
+  probeBinary,
+  roleTools,
+} from "./role-tools.mjs";
 import {
   appForRole,
   identity,
@@ -701,7 +707,7 @@ export async function main(
   const socketPath = controlSocket();
   const registry = readRegistry(layout);
   const catalog = loadCatalog(root);
-  const { sessions: settings } = (
+  const { sessions: settings, deliveryStartup = {} } = (
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
@@ -926,6 +932,18 @@ export async function main(
         verification,
         socket: { path: socketPath, available },
         runners,
+        ...(command === "plan" || command === "check"
+          ? {
+              kits: kitVersions(root),
+              delivery: deliveryDiagnostics(
+                layout,
+                registry,
+                deliveryStartup,
+                slots.map(sessionStoredRole),
+                ports,
+              ),
+            }
+          : {}),
         slots,
         issues,
       },

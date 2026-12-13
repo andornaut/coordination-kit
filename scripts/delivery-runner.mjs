@@ -1,0 +1,164 @@
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+
+import { installedVersion } from "./role-tools.mjs";
+
+export function runnerEnv(base, root, socket) {
+  const env = {
+    ...base,
+    DELIVERY_KIT_ROOT: root,
+  };
+  delete env.SSH_AUTH_SOCK;
+  if (socket !== undefined) env.SSH_AUTH_SOCK = socket;
+  delete env.CLAUDE_CODE_SESSION_ID;
+  delete env.CODEX_THREAD_ID;
+  return env;
+}
+
+export function managedRunnerApps(apps, registry, deliveryStartup, roles) {
+  return Object.keys(apps)
+    .sort()
+    .filter(
+      (app) =>
+        deliveryStartup[app] === "coordinator" &&
+        roles.includes(registry.operations?.[app]?.busOwner),
+    );
+}
+
+export function installedDk(layout, timeout = 300000) {
+  const apps = layout.config.apps ?? layout.config.games;
+  return (app, args, env) =>
+    spawnSync(
+      process.execPath,
+      [
+        resolve(
+          layout.root,
+          apps[app].path,
+          "node_modules/@andornaut/delivery-kit/dist/cli.js",
+        ),
+        ...args,
+      ],
+      {
+        env,
+        encoding: "utf8",
+        timeout,
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+}
+
+export function dkJson(ports, app, args, env) {
+  const result = ports.dk(app, args, env);
+  if (result.status !== 0)
+    throw new Error(
+      `delivery-kit ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim()}`,
+    );
+  return JSON.parse(result.stdout);
+}
+
+export function runnerStatus(ports, app, env) {
+  return dkJson(ports, app, ["status", "--app", app], env);
+}
+
+function adapterSelector(root) {
+  try {
+    const selector = JSON.parse(
+      readFileSync(resolve(root, "delivery-adapter.json"), "utf8"),
+    );
+    if (
+      selector?.schema !== 1 ||
+      typeof selector.path !== "string" ||
+      !selector.path ||
+      isAbsolute(selector.path)
+    )
+      return { status: "unavailable" };
+    return { status: "configured", path: selector.path };
+  } catch (error) {
+    return {
+      status: error.code === "ENOENT" ? "not-configured" : "unavailable",
+    };
+  }
+}
+
+function observeRunner(ports, app, env) {
+  try {
+    const status = runnerStatus(ports, app, env);
+    if (
+      status.appId !== app ||
+      !["running", "not running"].includes(status.status) ||
+      typeof status.runner_lock_held !== "boolean" ||
+      typeof status.loop_lock_held !== "boolean"
+    )
+      return { status: "unavailable" };
+    const pid = status.identity?.pid;
+    const current =
+      status.status === "running" &&
+      status.identity_status === "current" &&
+      status.runner_lock_held &&
+      status.loop_lock_held &&
+      Number.isSafeInteger(pid) &&
+      pid > 0;
+    const residentVersion = status.provenance?.resident?.version;
+    return {
+      status: status.status,
+      runnerLockHeld: status.runner_lock_held,
+      loopLockHeld: status.loop_lock_held,
+      identityStatus: [
+        "current",
+        "stale",
+        "unattested",
+        "unreadable",
+        "absent",
+      ].includes(status.identity_status)
+        ? status.identity_status
+        : "unknown",
+      pid: current ? pid : null,
+      deliveryKitVersion:
+        current && typeof residentVersion === "string" ? residentVersion : null,
+    };
+  } catch {
+    return { status: "unavailable" };
+  }
+}
+
+export function deliveryDiagnostics(
+  layout,
+  registry,
+  deliveryStartup,
+  roles,
+  ports,
+) {
+  const { root, config } = layout;
+  const apps = config.apps ?? config.games ?? {};
+  const selected = new Set(
+    managedRunnerApps(apps, registry, deliveryStartup, roles),
+  );
+  const adapter = adapterSelector(root);
+  const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
+  const runnerPorts = { dk: ports.dk ?? installedDk(layout, 3000) };
+  return {
+    adapter,
+    lanes: Object.keys(apps)
+      .sort()
+      .map((app) => {
+        const installedDeliveryKit = installedVersion(
+          resolve(root, apps[app].path),
+          "@andornaut/delivery-kit",
+        );
+        const selectedForStartup = selected.has(app);
+        let runner = { status: "not-observed" };
+        if (selectedForStartup)
+          runner = installedDeliveryKit
+            ? observeRunner(runnerPorts, app, env)
+            : { status: "unavailable" };
+        return {
+          app,
+          startup: deliveryStartup[app] ?? "unconfigured",
+          selectedForStartup,
+          installedDeliveryKit,
+          runner,
+        };
+      }),
+  };
+}

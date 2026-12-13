@@ -11,6 +11,13 @@ import {
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
+import {
+  dkJson,
+  installedDk,
+  managedRunnerApps,
+  runnerEnv,
+  runnerStatus,
+} from "./delivery-runner.mjs";
 import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { main as sessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
@@ -75,17 +82,7 @@ export function assertHarness(registry, harness, roles) {
     );
 }
 
-export function runnerEnv(base, root, socket) {
-  const env = {
-    ...base,
-    DELIVERY_KIT_ROOT: root,
-  };
-  delete env.SSH_AUTH_SOCK;
-  if (socket !== undefined) env.SSH_AUTH_SOCK = socket;
-  delete env.CLAUDE_CODE_SESSION_ID;
-  delete env.CODEX_THREAD_ID;
-  return env;
-}
+export { runnerEnv };
 
 export function runnerRunning(status) {
   return status.runner_lock_held === true || status.loop_lock_held === true;
@@ -206,19 +203,6 @@ export async function resumeRole(ports, root, role, retiredOwner, revision) {
   };
 }
 
-function dkJson(ports, app, args, env) {
-  const result = ports.dk(app, args, env);
-  if (result.status !== 0)
-    throw new Error(
-      `delivery-kit ${args.slice(0, 2).join(" ")} failed: ${result.stderr.trim()}`,
-    );
-  return JSON.parse(result.stdout);
-}
-
-function runnerStatus(ports, app, env) {
-  return dkJson(ports, app, ["status", "--app", app], env);
-}
-
 export function reconcileRunner(ports, root, app) {
   const env = runnerEnv(ports.env, root, ports.socket);
   try {
@@ -318,28 +302,6 @@ function defaultPorts() {
   };
 }
 
-// Each app runs its own installed Delivery Kit CLI.
-function installedDk(layout) {
-  return (app, args, env) =>
-    spawnSync(
-      process.execPath,
-      [
-        resolve(
-          layout.root,
-          (layout.config.apps ?? layout.config.games)[app].path,
-          "node_modules/@andornaut/delivery-kit/dist/cli.js",
-        ),
-        ...args,
-      ],
-      {
-        env,
-        encoding: "utf8",
-        timeout: 300000,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
-}
-
 export async function main(
   overrides = {},
   argv = process.argv.slice(2),
@@ -368,13 +330,7 @@ export async function main(
   for (const app of Object.keys(deliveryStartup))
     if (!Object.hasOwn(apps, app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
-  const runnerApps = Object.keys(apps)
-    .sort()
-    .filter(
-      (app) =>
-        deliveryStartup[app] === "coordinator" &&
-        roles.includes(registry.operations?.[app]?.busOwner),
-    );
+  const runnerApps = managedRunnerApps(apps, registry, deliveryStartup, roles);
   const resumed = [];
   for (const role of roles)
     resumed.push(

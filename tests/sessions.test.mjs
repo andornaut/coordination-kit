@@ -20,7 +20,7 @@ import {
   queueOrientation,
   roleChannel,
 } from "../scripts/sessions.mjs";
-import { installedMessaging } from "../scripts/role-tools.mjs";
+import { installedMessaging, roleTools } from "../scripts/role-tools.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 
@@ -33,7 +33,10 @@ function workspace(test) {
 test("the launcher requires migration of old workspace settings", (t) => {
   const { root } = workspace(t);
   writeFileSync(join(root, "app-coordinator.json"), "{}");
-  assert.throws(() => readWorkspaceSettings(root), /rename to workspace-kit\.json/);
+  assert.throws(
+    () => readWorkspaceSettings(root),
+    /rename to workspace-kit\.json/,
+  );
 });
 
 test("entry points refuse leftover admission pins before loading a workspace", async (t) => {
@@ -126,8 +129,128 @@ test("messaging accepts stable Coordination Kit releases in both supported peer 
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /supported stable majors 3 through 14/);
+    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <15/);
   }
+});
+
+test("plan and check report installed kits and selected delivery without blocking sessions", async (t) => {
+  const layout = workspace(t);
+  const { root, varDir } = layout;
+  mkdirSync(varDir);
+  const write = (file, value) =>
+    writeFileSync(join(root, file), JSON.stringify(value));
+  write("coordination-kit.json", {
+    schema: 1,
+    timezone: "America/Toronto",
+    wakeMinutes: [],
+    apps: { example: { name: "Example", path: ".", roles: ["operator"] } },
+    kits: {},
+    sharedRoles: [],
+  });
+  write(".coordination-kit/registry.json", {
+    schema: 1,
+    revision: 1,
+    updatedAt: "2026-12-13T00:00:00Z",
+    harness: "codex",
+    host: { root: ".", nativeProjectId: "fixture" },
+    roles: {
+      operator: {
+        ownership: "active",
+        worktree: ".",
+        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
+      },
+    },
+    operations: { example: { busOwner: "operator" } },
+    transfers: [],
+  });
+  installMessagingFixture(layout, "14.1.0");
+  mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
+  write("node_modules/@andornaut/workspace-kit/package.json", {
+    name: "@andornaut/workspace-kit",
+    version: "0.5.1",
+  });
+  let output;
+  let observedApp = "example";
+  const calls = [];
+  const ports = {
+    processes: () => [],
+    panes: () => [],
+    socketAvailable: async () => true,
+    tools: (root, slot, contract) =>
+      roleTools(root, slot, contract, {
+        probe: () => ({ status: "available" }),
+      }),
+    output: (text) => (output = JSON.parse(text)),
+    dk: (app, args) => {
+      calls.push([app, args]);
+      return {
+        status: 0,
+        stdout: JSON.stringify({
+          appId: observedApp,
+          status: "running",
+          runner_lock_held: true,
+          loop_lock_held: true,
+          identity_status: "current",
+          identity: { pid: 123, token: "fixture-token" },
+          provenance: { resident: { version: "11.7.0" } },
+        }),
+      };
+    },
+  };
+  const exitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = exitCode;
+  });
+  await sessions(ports, ["check", "--root", root]);
+  assert.equal(process.exitCode, exitCode);
+  assert.deepEqual(output.issues, []);
+  assert.deepEqual(calls, []);
+  assert.equal(output.kits.installed.coordinationKit, "14.1.0");
+  assert.equal(output.kits.installed.deliveryKit, null);
+  assert.equal(output.kits.installed.workspaceKit, "0.5.1");
+  assert.equal(output.kits.deliveryKitOptional, true);
+  assert.equal(
+    output.slots[0].tools.launch.messaging.peerRange,
+    output.kits.peerRanges.coordinationKit,
+  );
+  assert.equal(output.delivery.lanes[0].runner.status, "not-observed");
+
+  const dependency = "node_modules/@andornaut/delivery-kit";
+  mkdirSync(join(root, dependency), { recursive: true });
+  write(`${dependency}/package.json`, {
+    name: "@andornaut/delivery-kit",
+    version: "12.0.0",
+  });
+  const path =
+    "node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs";
+  write("delivery-adapter.json", { schema: 1, path });
+  write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
+  await sessions(ports, ["plan", "--root", root]);
+  assert.deepEqual(calls, [["example", ["status", "--app", "example"]]]);
+  assert.equal(output.kits.installed.deliveryKit, "12.0.0");
+  assert.deepEqual(output.delivery.adapter, { status: "configured", path });
+  assert.deepEqual(output.delivery.lanes, [
+    {
+      app: "example",
+      startup: "coordinator",
+      selectedForStartup: true,
+      installedDeliveryKit: "12.0.0",
+      runner: {
+        status: "running",
+        runnerLockHeld: true,
+        loopLockHeld: true,
+        identityStatus: "current",
+        pid: 123,
+        deliveryKitVersion: "11.7.0",
+      },
+    },
+  ]);
+
+  observedApp = "wrong-app";
+  await sessions(ports, ["check", "--root", root]);
+  assert.deepEqual(output.delivery.lanes[0].runner, { status: "unavailable" });
+  assert.deepEqual(output.issues, []);
+  assert.equal(process.exitCode, exitCode);
 });
 
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {

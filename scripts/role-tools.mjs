@@ -1,6 +1,46 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, join, resolve, sep } from "node:path";
+import { delimiter, isAbsolute, resolve, sep } from "node:path";
+import workspacePackage from "../package.json" with { type: "json" };
+
+const coordinationKit = "@andornaut/coordination-kit";
+const deliveryKit = "@andornaut/delivery-kit";
+const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
+
+function installedPackage(root, name) {
+  const pkg = JSON.parse(
+    readFileSync(resolve(root, "node_modules", name, "package.json"), "utf8"),
+  );
+  if (pkg.name !== name || typeof pkg.version !== "string" || !pkg.version)
+    throw new Error("Invalid installed package metadata");
+  return pkg;
+}
+
+export function installedVersion(root, name) {
+  try {
+    return installedPackage(root, name).version;
+  } catch {
+    return null;
+  }
+}
+
+export function kitVersions(root) {
+  return {
+    launcherVersion: workspacePackage.version,
+    installed: {
+      coordinationKit: installedVersion(root, coordinationKit),
+      deliveryKit: installedVersion(root, deliveryKit),
+      workspaceKit: installedVersion(root, workspacePackage.name),
+    },
+    peerRanges: {
+      coordinationKit: coordinationPeer,
+      deliveryKit: workspacePackage.peerDependencies[deliveryKit],
+    },
+    deliveryKitOptional:
+      workspacePackage.peerDependenciesMeta[deliveryKit].optional,
+    deliveryPairing: "Qualify the exact package set",
+  };
+}
 
 export function probeBinary(command, args, env = process.env) {
   let executable;
@@ -39,15 +79,12 @@ export function probeBinary(command, args, env = process.env) {
 }
 
 export function installedMessaging(root) {
-  const directory = resolve(root, "node_modules/@andornaut/coordination-kit");
+  const directory = resolve(root, "node_modules", coordinationKit);
   try {
-    const pkg = JSON.parse(
-      readFileSync(join(directory, "package.json"), "utf8"),
-    );
+    const pkg = installedPackage(root, coordinationKit);
     const bin = pkg.bin?.["coordination-kit"];
     if (
-      pkg.name !== "@andornaut/coordination-kit" ||
-      typeof pkg.version !== "string" ||
+      // Preserve CLI discovery separately from declared peer support.
       !/^([3-9]|1[0-4])\.\d+\.\d+$/.test(pkg.version) ||
       !pkg.exports?.["./build/registry"] ||
       typeof bin !== "string" ||
@@ -62,8 +99,7 @@ export function installedMessaging(root) {
   } catch {
     return {
       status: "missing",
-      reason:
-        "Workspace Coordination Kit CLI or registry export missing or incompatible (supported stable majors 3 through 14)",
+      reason: `Workspace Coordination Kit CLI or registry export missing or incompatible (stable peer range ${coordinationPeer})`,
     };
   }
 }
@@ -75,7 +111,7 @@ export function roleTools(root, slot, contract, ports = {}) {
     frontend: probe(slot.harness, ["--version"]),
     tmux: probe("tmux", ["-V"]),
     flock: probe("flock", ["--version"]),
-    messaging,
+    messaging: { ...messaging, peerRange: coordinationPeer },
   };
   const launchIssues = Object.entries(launch)
     .filter(([, result]) => result.status !== "available")
