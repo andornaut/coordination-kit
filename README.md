@@ -22,8 +22,8 @@ Use Delivery Kit 11.7.0 or later in the 11.x series with Coordination Kit
 
 ```sh
 npm install --save-dev \
-  https://github.com/andornaut/coordination-kit/releases/download/v13.6.1/coordination-kit-13.6.1.tgz \
-  https://github.com/andornaut/workspace-kit/releases/download/v0.5.0/workspace-kit-0.5.0.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v14.1.0/coordination-kit-14.1.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v0.5.2/workspace-kit-0.5.2.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
@@ -34,9 +34,12 @@ declared in `deliveryStartup`. Existing runners stay in place. Startup
 authority comes from the workspace adapter and app configuration. Codex
 launches reuse the configured managed control socket.
 
-Orientation results report `senderVerification` from the store alongside the
-message state and wake outcome. Coordination Kit resolves sender attribution
-and controls the wake for the recipient role.
+A Coordination Kit send receipt supplies `senderVerification`, message state,
+and wake outcome. Coordination Kit resolves sender attribution and controls the
+recipient wake. If a resumed frontend appears after the startup check, verify
+its live binding and run
+`npx --no-install workspace-kit brief --dispatch --role ROLE --root .` from
+the workspace.
 
 ## Workspace configuration
 
@@ -94,8 +97,9 @@ Selected admission support has been retired, including the `/owner` and
    consumer before changing its installation.
 3. If the workspace has selected state, qualify its offline migration with the
    matching reader while affected writers are stopped. Preserve historical
-   journal verification and export access. Workspace Kit refuses startup and
-   adapter commands while any retired pin exists in `.coordination-kit/`.
+   journal verification and export access. Workspace Kit refuses session,
+   startup, and adapter commands while any retired pin exists in
+   `.coordination-kit/`.
    This covers `app-coordinator-admission.json`, `workspace-kit-admission.json`,
    and `delivery-kit-admission.json`. Clear them only as part of the qualified
    migration.
