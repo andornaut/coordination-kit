@@ -3,10 +3,12 @@ import { test } from "node:test";
 import {
   appForRole,
   launchArgs,
+  marker,
   plan,
   resolveSessionRole,
   windowName,
 } from "../scripts/session-plan.mjs";
+import { markPane } from "../scripts/sessions.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
@@ -92,6 +94,73 @@ test("uses exact app membership and independent workspace presentation", () => {
     appForRole({ games: { old: { roles: ["builder"] } } }, "old/builder"),
     "old",
   );
+});
+
+test("publishes the renamed address without changing an exact existing pane binding", () => {
+  const settings = {
+    windows: { ops: "workspace" },
+    roleAliases: {
+      ops: "workspace-coordinator",
+      "workspace-coordinator": "ops",
+      "former-operator": "ops",
+      editor: "other/editor",
+    },
+  };
+  assert.equal(
+    resolveSessionRole(registry, "workspace-coordinator", settings),
+    "ops",
+  );
+  const published = structuredClone(registry);
+  published.revision++;
+  published.roles.ops.publicName = "workspace-coordinator";
+  for (const retired of ["ops", "former-operator"])
+    assert.throws(
+      () => resolveSessionRole(published, retired, settings),
+      /no registered role named/,
+    );
+  assert.equal(
+    resolveSessionRole(published, "editor", settings),
+    "other/editor",
+  );
+
+  const id = registry.roles.ops.conversations.codex;
+  const frontend = { harness: "codex", id, cwd: root, remoteRequested: true };
+  const pane = {
+    pane: "%8",
+    role: "ops",
+    harness: "codex",
+    id,
+    session: "codex-workspace",
+    name: "workspace",
+    dead: false,
+    frontends: [frontend],
+  };
+  const slots = plan(
+    root,
+    published,
+    {
+      roles: ["workspace-coordinator"],
+      config,
+      settings,
+    },
+    [pane],
+    [frontend],
+  );
+  const [slot] = slots;
+  assert.equal(slot.state, "live");
+  assert.equal(slot.pane, "%8");
+  assert.equal(slot.marker, marker(published.revision, "ops", "codex", id));
+  assert.equal(JSON.parse(JSON.stringify(slot)).role, "workspace-coordinator");
+  const calls = [];
+  markPane(slot, undefined, (args) => calls.push(args));
+  assert.deepEqual(calls[0], [
+    "set-option",
+    "-p",
+    "-t",
+    "%8",
+    "@game-session-role",
+    "ops",
+  ]);
 });
 
 test("rejects ambiguous app membership and duplicate launch targets", () => {

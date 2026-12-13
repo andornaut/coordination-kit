@@ -190,7 +190,7 @@ function observedTools(catalog, tools) {
 export function renderBrief(input, context) {
   requireContext(context);
   const catalog = validate(input);
-  const contract = roleContract(catalog, context.role);
+  const contract = roleContract(catalog, context.roleKey ?? context.role);
   const contacts = context.contacts ?? [];
   if (
     !Array.isArray(contacts) ||

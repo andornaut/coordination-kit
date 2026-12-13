@@ -37,6 +37,9 @@ uses exact role keys, including a single unqualified role assigned to an
 app. A role listed under multiple apps needs an unambiguous launch root
 before it can run. The optional `roles.json` supplies startup briefs keyed
 by exact role ID. Use `roleTypes` to map IDs to shared contract entries.
+Coordination Kit 13.3 and later can publish a new public role address. Use that
+address for `--role` after publication. Existing pane bindings and checkpoints
+continue to use the stored role, and aliases for the renamed role stop applying.
 
 Optional `app-coordinator.json` settings select names and lifecycle ownership.
 

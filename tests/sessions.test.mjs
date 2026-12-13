@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { roleChannel } from "../scripts/sessions.mjs";
+import { main as start } from "../scripts/start.mjs";
 
 function workspace(test) {
   const root = mkdtempSync(join(tmpdir(), "app-coordinator-session-"));
@@ -73,4 +74,35 @@ test("configured channel binds the exact installed CLI and registered conversati
     () => roleChannel(layout, true, slot, "another-server"),
     /not an exact owned match/,
   );
+});
+
+test("start passes the public role address to the nested session command", async (t) => {
+  const layout = workspace(t);
+  const registry = {
+    revision: 4,
+    harness: "codex",
+    roles: {
+      internal: { publicName: "workspace-coordinator" },
+    },
+  };
+  const calls = [];
+  const messages = [];
+  const exit = await start(
+    {
+      loadLayout: () => ({ ...layout, config: { apps: {} } }),
+      readRegistry: () => registry,
+      readFile: () => "{}",
+      sessions: ({ output }, args) => {
+        calls.push(args);
+        output(JSON.stringify({ slots: [{ role: args[2], state: "live" }] }));
+      },
+      output: (text) => messages.push(text),
+    },
+    ["--root", layout.root],
+  );
+  assert.equal(exit, 0);
+  assert.deepEqual(calls, [
+    ["resume", "--role", "workspace-coordinator", "--root", layout.root],
+  ]);
+  assert.match(messages[0], /^role workspace-coordinator\b/);
 });

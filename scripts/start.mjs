@@ -12,7 +12,7 @@ import {
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
 import { withLauncherRegistry } from "./role-admission.mjs";
-import { resolveSessionRole } from "./session-plan.mjs";
+import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { main as sessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 
@@ -76,16 +76,20 @@ export function assertHarness(registry, harness, roles) {
   if (others.length)
     throw new Error(
       `Registry harness differs from --harness ${harness} for ${others
-        .map((role) => `${role} (${resolveHarness(registry, role)})`)
+        .map(
+          (role) =>
+            `${sessionPublicRole(registry, role)} (${resolveHarness(registry, role)})`,
+        )
         .join(", ")}. Use the registered harness or complete a handoff.`,
     );
 }
 
 export function operatorFor(registry, app) {
-  const role = registry.operations?.[app]?.busOwner;
-  if (!role) return { role: null, reason: "No registered busOwner" };
-  const harness = resolveHarness(registry, role);
-  const id = resolveConversation(registry, role);
+  const key = registry.operations?.[app]?.busOwner;
+  if (!key) return { role: null, reason: "No registered busOwner" };
+  const role = sessionPublicRole(registry, key);
+  const harness = resolveHarness(registry, key);
+  const id = resolveConversation(registry, key);
   if (!id)
     return { role, harness, reason: `${role} has no ${harness} conversation` };
   return { role, harness, id };
@@ -502,7 +506,15 @@ async function startWorkspace(ports, root, options, layout, access, owner) {
     );
   const resumed = [];
   for (const role of roles)
-    resumed.push(await resumeRole(ports, root, role, owner, registry.revision));
+    resumed.push(
+      await resumeRole(
+        ports,
+        root,
+        sessionPublicRole(registry, role),
+        owner,
+        registry.revision,
+      ),
+    );
   const launched = resumed
     .filter(
       (r) =>

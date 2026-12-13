@@ -37,6 +37,8 @@ import {
   launchArgs,
   plan,
   quote,
+  sessionPublicRole,
+  sessionStoredRole,
   windowName,
   verification,
 } from "./session-plan.mjs";
@@ -61,11 +63,13 @@ export function startupBrief(
   settings,
 ) {
   const { root, config, registryFile, varDir } = layout;
-  const workspaceScope = roleContract(catalog, slot.role).scope === "workspace";
-  const app = appForRole(config, slot.role);
+  const roleKey = sessionStoredRole(slot);
+  const workspaceScope = roleContract(catalog, roleKey).scope === "workspace";
+  const app = appForRole(config, roleKey);
   const contacts = [];
   const unavailableContacts = [];
   for (const role of Object.keys(registry.roles).sort()) {
+    const publicRole = sessionPublicRole(registry, role);
     try {
       const contactApp = appForRole(config, role);
       if (!workspaceScope && contactApp !== null && contactApp !== app)
@@ -73,12 +77,12 @@ export function startupBrief(
       const { harness, id, cwd, worktree } = plan(
         root,
         registry,
-        { roles: [role], config, settings },
+        { roles: [publicRole], config, settings },
         [],
         [],
       )[0];
       contacts.push({
-        role,
+        role: publicRole,
         harness,
         id,
         cwd,
@@ -89,7 +93,7 @@ export function startupBrief(
         ),
       });
     } catch {
-      unavailableContacts.push(role);
+      unavailableContacts.push(publicRole);
     }
   }
   const text =
@@ -97,6 +101,7 @@ export function startupBrief(
     renderBrief(catalog, {
       root,
       role: slot.role,
+      roleKey,
       harness: slot.harness,
       id: slot.id,
       cwd: slot.cwd,
@@ -105,7 +110,7 @@ export function startupBrief(
       registryRevision: registry.revision,
       checkpoint: checkpointFor(
         layout,
-        registry.roles[slot.role].storedRole ?? slot.role,
+        registry.roles[roleKey].storedRole ?? roleKey,
       ),
       held,
       contacts,
@@ -148,7 +153,7 @@ export function orientationId(slot, brief) {
     .update(
       JSON.stringify([
         "role-orientation",
-        slot.role,
+        sessionStoredRole(slot),
         slot.harness,
         slot.id,
         brief.hash,
@@ -329,7 +334,7 @@ export function roleChannel({ root, varDir }, write, slot, server) {
 
 export function markPane(slot, handoffMarker, tmux = run) {
   for (const [key, value] of Object.entries({
-    "game-session-role": slot.role,
+    "game-session-role": sessionStoredRole(slot),
     "game-session-harness": slot.harness,
     "agent-thread-id": slot.id,
     "game-session-marker": slot.marker,
@@ -353,7 +358,8 @@ export function sortWindows(registry, config, slot, tmux = run, settings) {
     const [id, index, name, role, harness] = line.split("\t");
     const known =
       Object.hasOwn(registry.roles, role ?? "") &&
-      windowName(config, role, settings) === name &&
+      windowName(config, role, settings, sessionPublicRole(registry, role)) ===
+        name &&
       harness === slot.harness;
     const item = groups.get(id) ?? {
       id,
@@ -750,7 +756,11 @@ async function runSessions(
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
-    roles: values.role ?? Object.keys(registry.roles),
+    roles:
+      values.role ??
+      Object.keys(registry.roles).map((role) =>
+        sessionPublicRole(registry, role),
+      ),
     includeUnbound: !values.role,
     harness: values.harness,
     held: values.held ?? false,
@@ -791,9 +801,14 @@ async function runSessions(
   const toolReports = new Map(
     slots.map((slot) => [
       slot.role,
-      (ports.tools ?? roleTools)(root, slot, roleContract(catalog, slot.role), {
-        probe,
-      }),
+      (ports.tools ?? roleTools)(
+        root,
+        slot,
+        roleContract(catalog, sessionStoredRole(slot)),
+        {
+          probe,
+        },
+      ),
     ]),
   );
   slots = slots.map((slot) => ({
