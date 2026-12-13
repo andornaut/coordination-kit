@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createConnection } from "node:net";
 import { resolveCodexControlSocket } from "@andornaut/coordination-kit/build/shared";
-import { identity } from "./session-plan.mjs";
+import { identity, plan, sessionPublicRole } from "./session-plan.mjs";
 
 export function controlSocket(env = process.env) {
   return resolveCodexControlSocket({ env }).path;
@@ -102,6 +102,25 @@ export function inspectPanes(all, tmux = runTmux) {
         frontends: all.filter((p) => descendants.has(p.pid) && p.harness),
       };
     });
+}
+
+export function observeRegisteredSlots(layout, registry, settings, ports = {}) {
+  const roles = Object.keys(registry.roles);
+  if (!roles.length) return [];
+  const all = (ports.processes ?? processes)();
+  const panes = (ports.panes ?? inspectPanes)(all);
+  return plan(
+    layout.root,
+    registry,
+    {
+      roles: roles.map((role) => sessionPublicRole(registry, role)),
+      includeUnbound: true,
+      config: layout.config,
+      settings,
+    },
+    panes,
+    all,
+  );
 }
 
 export async function socketAvailable(path) {

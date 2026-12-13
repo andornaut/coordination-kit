@@ -1,20 +1,23 @@
 #!/usr/bin/env node
 import { main as sessions } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
+import { main as stop } from "../scripts/stop.mjs";
 
-const commands = ["plan", "check", "brief", "resume", "start"];
+const commands = ["plan", "check", "brief", "resume", "start", "stop"];
 const args = process.argv.slice(2);
 const command = args[0];
 
 try {
   if (!command || command === "--help" || command === "-h") {
     console.log(
-      "Usage: workspace-kit <plan|check|brief|resume|start> [--root DIR] [options]",
+      "Usage: workspace-kit <plan|check|brief|resume|start|stop> [--root DIR] [options]",
     );
   } else if (!commands.includes(command)) {
     throw new Error(`Unknown command: ${command}. Run workspace-kit --help.`);
   } else if (command === "start") {
     process.exitCode = await start({}, args.slice(1));
+  } else if (command === "stop") {
+    process.exitCode = await stop({}, args.slice(1));
   } else {
     await sessions({}, args);
   }

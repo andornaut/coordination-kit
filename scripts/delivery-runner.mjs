@@ -78,6 +78,35 @@ export function runnerStatus(ports, app, env) {
   return dkJson(ports, app, ["status", "--app", app], env);
 }
 
+// Delivery Kit allows 900 seconds to drain and 150 more for the locks to clear.
+export const stopCommandTimeout = 1_080_000;
+
+export function stopManagedRunner(ports, root, app) {
+  const env = runnerEnv(ports.env, root, undefined);
+  try {
+    const receipt = dkJson(ports, app, ["runner", "stop", "--app", app], env);
+    if (
+      receipt.schema !== 1 ||
+      receipt.appId !== app ||
+      receipt.stopped !== true ||
+      receipt.locksFree !== true
+    )
+      throw new Error("Delivery Kit did not verify that both locks are free");
+    if (receipt.method === "none" && receipt.pid === null)
+      return { app, action: "already-stopped" };
+    if (receipt.method === "signal" && isRunnerPid(receipt.pid))
+      return { app, pid: receipt.pid, action: "stopped" };
+    throw new Error("Delivery Kit did not return an exact stop receipt");
+  } catch {
+    return {
+      app,
+      action: "blocked",
+      reason:
+        "Delivery Kit did not verify a drained stop. Check the lane status before retrying",
+    };
+  }
+}
+
 function adapterSelector(root) {
   try {
     const selector = JSON.parse(

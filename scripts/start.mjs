@@ -10,6 +10,7 @@ import {
   readRegistry,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
+import * as coordination from "@andornaut/coordination-kit/build/shared";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
@@ -21,7 +22,8 @@ import {
   runnerStatus,
 } from "./delivery-runner.mjs";
 import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
-import { main as sessions } from "./sessions.mjs";
+import { observeRegisteredSlots } from "./session-observation.mjs";
+import { main as sessions, resumeLock } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 
 const OPTION = "1. I am using this for local development";
@@ -312,6 +314,8 @@ export async function main(
   assertOrdinaryWorkspace(root);
   const layout = ports.loadLayout(root);
   const registry = await ports.readRegistry(layout);
+  const readWakePaused = ports.wakePaused ?? coordination.workspaceWakePaused;
+  const wakesWerePaused = readWakePaused?.(layout) === true;
   const {
     sessions: settings,
     deliveryStartup,
@@ -364,6 +368,43 @@ export async function main(
   const blocked =
     report.some((r) => r.state === "blocked") ||
     runners.some((r) => r.action === "blocked");
+  if (wakesWerePaused && !options.roles.length && !blocked) {
+    const setWakePaused =
+      ports.setWakePaused ?? coordination.setWorkspaceWakePaused;
+    try {
+      await resumeLock(
+        resolve(layout.varDir, "session-resume.lock"),
+        async () => {
+          assertOrdinaryWorkspace(root);
+          const current = await ports.readRegistry(layout);
+          if (current.revision !== registry.revision)
+            throw new Error("Registry changed; retry start");
+          const slots = observeRegisteredSlots(
+            layout,
+            current,
+            settings,
+            ports,
+          );
+          if (
+            slots.some(
+              (slot) =>
+                slot.state !== "live" ||
+                (!slot.remoteRequested &&
+                  (slot.harness === "codex" || settings.remoteControl)),
+            )
+          )
+            throw new Error(
+              "Could not verify every registered session is live",
+            );
+          await setWakePaused(layout, false);
+        },
+      );
+      ports.output("Workspace wakes resumed");
+    } catch (error) {
+      ports.output(`Workspace wakes remain paused: ${error.message}`);
+      return 1;
+    }
+  }
   return blocked ? 1 : 0;
 }
 

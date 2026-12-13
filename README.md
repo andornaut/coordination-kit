@@ -80,6 +80,22 @@ contracts through `roleTypes`. Configure names and runner startup in
 Host integrations use the `/sessions` and `/start` exports. Projects upgrading
 from selected admission use the configured adapter executable.
 
+## Stop and restart a workspace
+
+Use `workspace-kit stop --root .` before a reboot or to stop coordinated
+activity. Install Coordination Kit 16.1 or later on the workspace, wake
+publishers, and Claude channels, with the same workspace state directory.
+
+`stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
+workspace-managed runner. It preserves delivery controls, registered IDs, and
+queued input. A live frontend needs its presenting client to verify an idle,
+empty prompt. Use `/exit` in the verified client and retry `stop`. The report
+identifies the exact pane and conversation and returns a nonzero status while
+any stop remains blocked.
+
+A verified full `workspace-kit start --root .` resumes automatic wakes.
+Selected-role starts and failed starts keep the wake pause in place.
+
 ## Upgrade during planned downtime
 
 1. Record pins, bindings, pending decisions, holds, delivery controls, schedules,
