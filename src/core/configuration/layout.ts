@@ -91,6 +91,7 @@ export interface AppLayout extends GameLayout {
 
 export const CONFIG_FILE = "config.json";
 export const PROJECT_CONFIG_FILE = "delivery-kit.json";
+const DELIVERY_ADAPTER_FILE = "delivery-adapter.json";
 export const LEGACY_STATE_DIR = "var";
 
 const WORKSPACE_STATE_FILES = [
@@ -164,7 +165,10 @@ function normalizedConfig(config: GameCoordinatorConfig): WorkspaceConfig {
     );
     return Object.defineProperty(normalized, "apps", { value: apps }) as WorkspaceConfig;
   }
-  return Object.defineProperty(normalized, "games", { value: config.apps }) as WorkspaceConfig;
+  return Object.defineProperty(normalized, "games", {
+    enumerable: false,
+    value: config.apps,
+  }) as WorkspaceConfig;
 }
 
 export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE): WorkspaceConfig {
@@ -242,6 +246,17 @@ export function loadLayout(workspaceRoot: string): Layout {
     project === undefined
       ? validateWorkspaceConfig(canonical ? source : readJson(configFile), configFile)
       : normalizedConfig({
+          ...(lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
+            ? {
+                apps: {
+                  [project.project.id]: {
+                    name: project.project.id,
+                    path: ".",
+                    roles: project.project.roles,
+                  },
+                },
+              }
+            : {}),
           games: {},
           kits: {},
           schema: 1,
@@ -300,7 +315,7 @@ function layoutForEntry(layout: Layout, appId: string, entry: AppEntry): GameLay
     layout.config.appStateRoot === undefined
       ? layout.varDir
       : resolve(layout.root, layout.config.appStateRoot),
-    layout.mode === "app" ? (layout.config.appStateDir ?? "apps") : "games",
+    layout.mode === "legacy" ? "games" : (layout.config.appStateDir ?? "apps"),
     appId,
   );
   const busDir = resolve(stateDir, "bus");
