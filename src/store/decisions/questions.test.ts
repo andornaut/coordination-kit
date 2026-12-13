@@ -12,6 +12,7 @@ import {
   answerQuestion,
   assignAnswerWork,
   cancelQuestion,
+  keepAnswerInStore,
   listDecisions,
   listHolds,
   listQuestions,
@@ -330,6 +331,43 @@ describe("wake guard", () => {
     const before = [listQuestions(store), listDecisions(store), listHolds(store)];
     store.rebuild();
     expect([listQuestions(store), listDecisions(store), listHolds(store)]).toEqual(before);
+  });
+
+  it("preserves the receipt and numbering key even after a legacy projection failure", () => {
+    const store = memory();
+    const id = "q-paper";
+    const input = { text: "Use linen.", work: "demo-0001" };
+    openQuestion(store, TECH_ACTOR, { id, title: "Paper?" });
+    recordQuestionAnswer(TEST_HOST, store, TECH_ACTOR, id, input);
+    const receipt = store.eventByKey(`question.answer-recorded:${id}`);
+    const kept = keepAnswerInStore(store, TECH_ACTOR, id);
+    const key = `question.answered:${id}`;
+    const reserved = store.eventByKey(key);
+    expect(reserved?.kind).toBe("question.projection");
+    expect(
+      store.append({ actor: TECH_ACTOR, key, kind: "question.answered", payload: { id } }),
+    ).toEqual({
+      duplicate: true,
+      event: reserved,
+    });
+    store.append({
+      actor: TECH_ACTOR,
+      key: `question.projection:${id}:4`,
+      kind: "question.projection",
+      payload: { id, reason: "work-file-missing", status: "failed" },
+    });
+    store.rebuild();
+    const head = store.head();
+    expect(keepAnswerInStore(store, TECH_ACTOR, id)).toEqual({ ...kept, duplicate: true });
+    expect(codeOf(() => numberRecordedAnswer(store, TECH_ACTOR, id, []))).toBe(
+      "question-store-only",
+    );
+    expect(codeOf(() => answerQuestion(TEST_HOST, store, TECH_ACTOR, id, input))).toBe(
+      "question-store-only",
+    );
+    expect(store.eventByKey(`question.answer-recorded:${id}`)).toEqual(receipt);
+    expect(store.head()).toEqual(head);
+    expect(listDecisions(store)).toEqual([]);
   });
 
   it("closes a question answered without work, then numbers it once work is supplied", () => {

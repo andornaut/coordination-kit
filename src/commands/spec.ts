@@ -686,10 +686,11 @@ export const SPECS = {
       "record the answer and close the question; write the decision into the recorded work item, if any",
   },
   "question project": {
-    forms: [["id", "work?", "role?", "native-id?", "worker?"]],
+    forms: [["id", "work?", "store-only?", "role?", "native-id?", "worker?"]],
     group: "decisions",
     options: QUESTION_PROJECT_OPTIONS,
-    summary: "supply the work item for your recorded answer or retry its Markdown writeback",
+    summary:
+      "link or retry an answer, or permanently keep a linked unnumbered answer in the store only",
   },
   "question cancel": {
     forms: [["id", "reason", "role?", "native-id?", "worker?"]],

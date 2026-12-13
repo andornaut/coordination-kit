@@ -2,7 +2,11 @@ import { expect, it } from "vitest";
 
 import { TEST_CLOCK, TEST_HOST } from "../../../core/testFixtures.ts";
 import { MEMORY, Store } from "../../db.ts";
-import { openQuestion, recordQuestionAnswer } from "../../decisions/questions.ts";
+import {
+  keepAnswerInStore,
+  openQuestion,
+  recordQuestionAnswer,
+} from "../../decisions/questions.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import { closeMessage, readInbox, sendMessage } from "../../messages/messages.ts";
 import { PROJECTIONS } from "../../projections.ts";
@@ -10,6 +14,7 @@ import { recordSession } from "../../sessions/handoffs.ts";
 import type { StoredEvent } from "../../types.ts";
 import { type CompactionCheckpoint, prepareCompactionCheckpoint } from "./checkpoint.ts";
 import { verifyClosedHistoryReplay } from "./closedHistoryReplay.ts";
+import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 import type { FileCheckpointSource } from "./generationSource.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-000000000101", role: "sender" };
@@ -75,7 +80,11 @@ function fixture() {
     });
     readInbox(store, RECIPIENT);
     closeMessage(store, RECIPIENT, SELECTED, {});
-    recordQuestionAnswer(TEST_HOST, store, RECIPIENT, QUESTION, { text: "Warm" });
+    recordQuestionAnswer(TEST_HOST, store, RECIPIENT, QUESTION, {
+      text: "Warm",
+      work: "demo-0001",
+    });
+    keepAnswerInStore(store, RECIPIENT, QUESTION);
     sendMessage(store, SENDER, {
       body: "Leave this open.",
       id: OPEN,
@@ -163,10 +172,50 @@ it("compares every projection from a restored prior generation and its tail", ()
   expect(durableQuestion.map(({ kind }) => kind)).toEqual([
     "question.opened",
     "question.answer-recorded",
+    "question.projection",
   ]);
   expect(checkpoint.entries.filter(({ event }) => event.kind.startsWith("question."))).toEqual(
     durableQuestion.map((event) => ({ event })),
   );
+});
+
+it("restores the store-only disposition and its numbering reservation after reset", () => {
+  const { candidate, source } = fixture();
+  const { checkpoint, receipt } = prepareGenerationResetCheckpoint(
+    source.tail.events,
+    {
+      head: candidate.head,
+      messageIds: new Set([SELECTED]),
+      registryRevision: 1,
+      wakeEventSequences: new Set(),
+    },
+    candidate.anchor,
+    source.previous,
+  );
+  const store = Store.openFileProjection(TEST_CLOCK, MEMORY, {
+    checkpoint: { receipt, value: checkpoint },
+    journal: {
+      events: () => [],
+      withWriter: () => {
+        throw new Error("Unexpected write");
+      },
+    },
+    records: () => [],
+  });
+  try {
+    expect(store.eventByKey(`question.answered:${QUESTION}`)).toMatchObject({
+      kind: "question.projection",
+      payload: { id: QUESTION, status: "store-only" },
+    });
+    expect(store.index.get("question_answers", [QUESTION])).toMatchObject({
+      status: "store-only",
+      text: "Warm",
+      work: "demo-0001",
+    });
+    expect(store.index.rows("decisions")).toEqual([]);
+  } finally {
+    store.close();
+  }
 });
 
 it("rejects a missing removal, extra expiry and a previously expired selection", () => {

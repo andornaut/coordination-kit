@@ -44,6 +44,7 @@ import {
   closeLegacyQuestion,
   type DecisionRow,
   getQuestionDecision,
+  keepAnswerInStore,
   listDecisions,
   listHolds,
   listQuestions,
@@ -368,8 +369,8 @@ function projectAnswer(
   });
 }
 
-/** An answer with no work item yet: nothing to number or write until a work ID is supplied. */
-function unlinkedProjection(result: {
+/** No Markdown access for unlinked or permanently store-only answers. */
+function skippedProjection(result: {
   readonly question: QuestionView;
   readonly duplicate: boolean;
 }): AnswerProjectionOutput {
@@ -378,7 +379,10 @@ function unlinkedProjection(result: {
     duplicate: result.duplicate,
     question: result.question,
     schema: 1,
-    workFile: { path: null, reason: "question-work-required", status: "pending", written: false },
+    workFile:
+      result.question.answer!.projection.status === "store-only"
+        ? { path: null, reason: null, status: "store-only", written: false }
+        : { path: null, reason: "question-work-required", status: "pending", written: false },
   };
 }
 
@@ -431,8 +435,8 @@ function answerProjection(
       throw new StoreError("question-work-required");
     }
     const projected =
-      work === null
-        ? unlinkedProjection(result)
+      work === null || result.question.answer!.projection.status === "store-only"
+        ? skippedProjection(result)
         : projectAnswer(store, actor, result, () =>
             mainWorkFile(systemGit(context.env), context.layout, roles, actor.role, work),
           );
@@ -467,7 +471,16 @@ export function storeQuestionProject(
   options: AttributionOptions,
   id: string,
   work?: string,
+  storeOnly = false,
 ): Promise<AnswerProjectionOutput> {
+  if (storeOnly) {
+    const roles = registry(context);
+    return withStore(context, (store) => {
+      const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
+      const result = keepAnswerInStore(store, actor, id, work);
+      return skippedProjection({ ...result, question: displayQuestion(context, result.question) });
+    });
+  }
   return answerProjection(context, options, id, {
     wake: false,
     ...(work === undefined ? {} : { work }),

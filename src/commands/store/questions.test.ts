@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -661,6 +661,91 @@ describe("question commands", () => {
     expect(readFileSync(path, "utf8")).toMatch(
       /- D1 .*Existing choice.\n- D2 .*Use the warm palette.\n- D3 .*Keep the current font./,
     );
+  });
+
+  it("keeps one exact receipt out of Markdown and resumes numbering after nine decisions", async () => {
+    const { base, coordinator, reader, tech } = setup();
+    const path = join(gameRepository(base), "docs", "work", "ag-0001.md");
+    const record = async (id: string, text: string) => {
+      await tech("question", "open", id, "--title", "Which shade?", "--work", "ag-0001");
+      return tech("question", "answer", id, "--text", text);
+    };
+    for (let n = 1; n <= 9; n++) {
+      // Each receipt must be numbered before the next one.
+      // eslint-disable-next-line no-await-in-loop
+      expect((await record(`q-shade-${n}`, `Shade ${n}.`)).json).toMatchObject({
+        decision: { id: `ag-0001/D${n}` },
+      });
+    }
+    const prior = readFileSync(path, "utf8");
+    const decisions = async () => (await reader("decision", "list")).json?.decisions;
+    const numbered = await decisions();
+    const id = "q-swatch";
+    const exact = "  Keep the café swatch.  ";
+    renameSync(path, `${path}.away`);
+    const receipt = await record(id, exact);
+    expect(receipt.json).toMatchObject({ decision: null, question: { answer: { text: exact } } });
+    renameSync(`${path}.away`, path);
+    expect((await record("q-border", "Use teal.")).json).toMatchObject({
+      workFile: { reason: "decision-predecessor-pending" },
+    });
+    const project = (...args: string[]) => reader("question", "project", id, ...args);
+    const kept = await project("--store-only", "--work", "ag-0001");
+    expect(kept.json).toMatchObject({
+      decision: null,
+      duplicate: false,
+      question: { answer: { text: exact, work: "ag-0001" }, state: "answered" },
+      workFile: { path: null, status: "store-only", written: false },
+    });
+    expect(await decisions()).toEqual(numbered);
+    expect(readFileSync(path, "utf8")).toBe(prior);
+    expect((await coordinator("store", "rebuild")).code).toBe(EXIT_OK);
+    const later = await tech("question", "project", "q-border");
+    expect(later.json).toMatchObject({
+      decision: { id: "ag-0001/D10" },
+      workFile: { written: true },
+    });
+    for (const retry of [
+      await project("--store-only"),
+      await project(),
+      await tech("question", "answer", id, "--text", exact),
+    ]) {
+      expect(retry.json).toMatchObject({ ...kept.json, duplicate: true });
+    }
+    expect((await tech("question", "answer", id, "--text", "Different.")).err).toContain(
+      "already-closed",
+    );
+    expect((await tech("question", "project", "q-border")).json).toMatchObject({
+      decision: { id: "ag-0001/D10" },
+      workFile: { written: false },
+    });
+    const result = readFileSync(path, "utf8");
+    expect(result).toMatch(/- D10 .*answers q-border.*Use teal\./);
+    expect(result.replace(/- D10 .*\n/, "")).toBe(prior);
+    expect(await decisions()).toHaveLength(10);
+  });
+
+  it("requires an owned, linked, unnumbered receipt and validates optional work before disposition", async () => {
+    const { base, coordinator, reader, tech } = setup();
+    const keep = (...args: string[]) => reader("question", "project", "--store-only", ...args);
+    expect((await keep()).code).toBe(EXIT_USAGE);
+    expect((await keep("q-test", "--work", "")).code).toBe(EXIT_USAGE);
+    expect((await keep("q-test")).err).toContain("missing");
+    await tech("question", "open", "q-test", "--title", "Colour?");
+    expect((await keep("q-test", "--work", "bad")).err).toContain("invalid-work");
+    expect((await keep("q-test")).err).toContain("question-unanswered");
+    await tech("question", "answer", "q-test", "--text", "Green.");
+    expect((await keep("q-test", "--work", "ag-0001")).err).toContain("question-work-required");
+    await tech("question", "project", "q-test", "--work", "ag-0002");
+    expect((await keep("q-test", "--work", "ag-0001")).err).toContain("work-mismatch");
+    expect((await coordinator("question", "project", "q-test", "--store-only")).err).toContain(
+      "not-owner",
+    );
+    expect((await keep("q-test")).json).toMatchObject({ duplicate: false });
+    gameRepository(base);
+    await tech("question", "open", "q-other", "--title", "Font?", "--work", "ag-0001");
+    await tech("question", "answer", "q-other", "--text", "Sans.");
+    expect((await keep("q-other")).err).toContain("question-already-numbered");
   });
 
   it("restores a missing writeback and refuses to overwrite a different line with the same number", async () => {

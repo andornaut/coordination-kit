@@ -63,6 +63,7 @@ export const QUESTION_ANSWER_OPTIONS = {
 export const QUESTION_PROJECT_OPTIONS = {
   ...ATTRIBUTION,
   id: { type: "string" },
+  "store-only": { type: "boolean" },
   work: { type: "string" },
 } as const;
 
@@ -230,6 +231,7 @@ export const questionProject: Handler = storeVerb(
       attribution(values),
       required(values, "id"),
       text(values, "work"),
+      values["store-only"] === true,
     ),
 );
 

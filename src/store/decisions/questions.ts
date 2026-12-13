@@ -103,7 +103,7 @@ export interface RecordedAnswer {
   /** The work item it projects into; null until `question project --work` supplies one. */
   readonly work: string | null;
   readonly projection: {
-    readonly status: "pending" | "failed" | "applied";
+    readonly status: "pending" | "failed" | "applied" | "store-only";
     readonly reason: string | null;
   };
 }
@@ -554,6 +554,7 @@ function numberDecision(
   validatePromptRespondent(store, row, answer.by);
   ensure(row.work == null || row.work === answer.work, "work-mismatch");
   const receipt = recordedAnswer(row);
+  ensure(receipt?.projection.status !== "store-only", "question-store-only");
   const recorded = linkedDecision(store, row);
   if (recorded !== undefined) {
     const decision = decisionRow(recorded);
@@ -565,7 +566,7 @@ function numberDecision(
   const workSeq = (item: Row | undefined) => Number(item?.work_seq ?? item?.seq ?? Infinity);
   const answerSeq = workSeq(store.index.get("question_answers", [id]));
   const predecessor = store.index.rows("question_answers").some((item) => {
-    if (item.work !== answer.work || workSeq(item) >= answerSeq) {
+    if (item.status === "store-only" || item.work !== answer.work || workSeq(item) >= answerSeq) {
       return false;
     }
     const question = store.index.get("questions", [item.id!]);
@@ -633,6 +634,36 @@ export function numberRecordedAnswer(
   });
 }
 
+/** A terminal alternative to numbering. Never create or relink a receipt here. */
+export function keepAnswerInStore(
+  store: Store,
+  actor: Actor,
+  id: string,
+  work?: string,
+): QuestionResult {
+  ensure(work === undefined || WORK_ID.test(work), "invalid-work");
+  return store.transaction(() => {
+    const row = ownQuestion(store, actor, id);
+    ensure(row.decision == null, "question-already-numbered");
+    const receipt = recordedAnswer(row);
+    ensure(row.state === "answered" && receipt !== undefined, "question-unanswered");
+    ensure(receipt.work !== null, "question-work-required");
+    ensure(work === undefined || work === receipt.work, "work-mismatch");
+    const duplicate = receipt.projection.status === "store-only";
+    if (!duplicate) {
+      // Reserve the mutually exclusive numbering key. Older allocators ignore status,
+      // but cannot append question.answered under an occupied key.
+      store.append({
+        actor,
+        key: `question.answered:${id}`,
+        kind: "question.projection",
+        payload: { id, reason: null, status: "store-only" },
+      });
+    }
+    return { duplicate, question: questionView(store, questionRow(store, id)!) };
+  });
+}
+
 /** Record a changed projection outcome; repeated identical observations are no-ops. */
 export function recordQuestionProjection(
   store: Store,
@@ -644,6 +675,10 @@ export function recordQuestionProjection(
     const row = ownQuestion(store, actor, id);
     const receipt = recordedAnswer(row);
     ensure(receipt !== undefined, "question-unanswered");
+    ensure(
+      projection.status !== "store-only" && receipt.projection.status !== "store-only",
+      "question-store-only",
+    );
     if (
       receipt.projection.status !== projection.status ||
       receipt.projection.reason !== projection.reason

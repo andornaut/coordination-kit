@@ -1081,7 +1081,12 @@ its durable answer.
   `question-work-required`. Repeating the same work ID is a no-op, and a different one once the
   answer has a work ID is `work-mismatch`. The answer joins that item's numbering order when its
   work is recorded.
-- Repeating the same `question answer` also retries the writeback, and a repeat that adds `--work`
+- `question project Q --store-only [--work W]` permanently keeps an already answered,
+  linked, unnumbered question in the store. Optional `--work` must match the existing link.
+  The original receipt stays intact. The command returns `decision: null` and
+  `workFile.status: "store-only"`. It never accesses Markdown or consumes a number.
+  Repeating the disposition, projecting again or repeating the exact answer leaves it unchanged.
+- For other answers, repeating the same `question answer` retries the writeback, and a repeat that adds `--work`
   to an answer recorded without one supplies the work item as `question project --work` does. A
   different work ID from the recorded one is `work-mismatch`. Both verbs use the active owner
   binding.
@@ -1133,7 +1138,7 @@ The additional schema-1 question projections rebuild from the same event history
 Projection reads `docs/work/<W>.md` in the main checkout of the caller's registered worktree's
 repository. Once the file is readable, a `question.answered` event assigns a decision number one
 above the highest in the store and the work file. An earlier unnumbered answer for the same work
-item must be projected first (`decision-predecessor-pending`). A requested `--supersedes` must name
+item must be projected or marked store-only first (`decision-predecessor-pending`). A requested `--supersedes` must name
 an existing number (`invalid-supersedes`).
 
 ```text
@@ -1153,6 +1158,17 @@ interruption before the first projection outcome leaves `question.answer.project
 `decision` is `null` until numbering succeeds. A legacy numbered decision can be checked or
 repaired using the same command. Existing schema-1 stores acquire the answer projection when
 opened by the updated CLI. Use that CLI for a rebuild after recording an answer receipt.
+
+### Store-only upgrade
+
+Before the first disposition, stop and drain every writer, including runners and embedded
+CLI copies. Upgrade them together offline, verify the journal and rebuilt question and decision
+views, then restart only upgraded writers. No existing receipts need migration. Mixed writers
+and downgrades are unsupported. The schema-1 `question.projection` event reserves the
+`question.answered:Q` key instead of allocating a decision. Compaction and generation reset
+retain the event and key. Version 13.6.2 can read the event but ignores the disposition when
+numbering. The reserved key blocks its writeback with `store_operation_failed` when it tries
+to allocate a number. It can still block subsequent answers or record a file failure.
 
 ### Holds
 
