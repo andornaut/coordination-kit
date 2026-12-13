@@ -107,10 +107,18 @@ export function loadCatalog(root) {
   return validate(JSON.parse(source));
 }
 
+function requireRole(role) {
+  if (!text(role)) throw new Error("Role is required");
+  return role;
+}
+
 /** Describe one exact registered role supplied by the caller. */
 export function roleContract(catalog, role) {
-  if (!text(role)) throw new Error("Role is required");
-  const { roles, roleTypes, tools } = validate(catalog);
+  requireRole(role);
+  return contractFor(validate(catalog), role);
+}
+
+function contractFor({ roles, roleTypes, tools }, role) {
   const type = Object.hasOwn(roles, role)
     ? role
     : Object.hasOwn(roleTypes, role)
@@ -140,8 +148,12 @@ function canonical(value) {
 }
 
 export function catalogHash(catalog) {
+  return digestCatalog(validate(catalog));
+}
+
+function digestCatalog(catalog) {
   return createHash("sha256")
-    .update(JSON.stringify(canonical(validate(catalog))))
+    .update(JSON.stringify(canonical(catalog)))
     .digest("hex");
 }
 
@@ -190,7 +202,10 @@ function observedTools(catalog, tools) {
 export function renderBrief(input, context) {
   requireContext(context);
   const catalog = validate(input);
-  const contract = roleContract(catalog, context.roleKey ?? context.role);
+  const contract = contractFor(
+    catalog,
+    requireRole(context.roleKey ?? context.role),
+  );
   const contacts = context.contacts ?? [];
   if (
     !Array.isArray(contacts) ||
@@ -235,7 +250,7 @@ export function renderBrief(input, context) {
       : []),
     ...observations,
     ...catalog.references.map(({ label, path }) => `- [${label}](${path})`),
-    `Catalog digest ${catalogHash(catalog).slice(0, 16)}.`,
+    `Catalog digest ${digestCatalog(catalog).slice(0, 16)}.`,
     "",
   ].join("\n");
 }
