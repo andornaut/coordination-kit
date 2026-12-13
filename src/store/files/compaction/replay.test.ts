@@ -42,7 +42,6 @@ const DISPOSITION = { evidence: ["work/sk-0001#replacement"], work: "sk-0001" };
 function fixture(store: Store) {
   const session = (key: string) =>
     recordSession(store, RECIPIENT, {
-      cwd: `/synthetic/${key}`,
       harness: "codex",
       key,
       version: "3.4.4",
@@ -92,7 +91,13 @@ function fixture(store: Store) {
     }).event;
 
   const anchor = session("anchor");
-  const oldSession = session("old");
+  const oldSession = store.append({
+    actor: RECIPIENT,
+    key: "session.started:old",
+    kind: "session.started",
+    payload: { ...RECIPIENT, cwd: "/synthetic/old", harness: "codex", version: "3.4.4" },
+  }).event;
+  expect(store.index.rows("sessions")[0]?.cwd).toBe("/synthetic/old");
   const oldTick = tick("slot-old");
   sendMessage(store, SENDER, ORIGINAL);
   const legacy = importMessage(LEGACY, "Archived legacy text.");
@@ -122,6 +127,19 @@ function fixture(store: Store) {
     },
   };
   const { checkpoint, receipt } = prepareCompactionCheckpoint(events, scope, anchor);
+  expect(() =>
+    prepareCompactionCheckpoint(
+      events,
+      {
+        ...scope,
+        verifiedEvidence: {
+          ...scope.verifiedEvidence,
+          routineEventSequences: new Set([anchor.seq]),
+        },
+      },
+      anchor,
+    ),
+  ).toThrow("checkpoint-selection-unqualified");
   const value: unknown = JSON.parse(canonicalJson(checkpoint));
   verifyCompactionSource(value, receipt, events, scope, anchor);
   return { checkpoint, legacy, oldSession, oldTick, proof: { receipt, value } };
@@ -170,6 +188,12 @@ describe("qualified compacted store replay", () => {
         expect(store.verify()).toEqual(source.verify());
         expect(operationalState(store)).toEqual(operationalState(source));
         expect(store.eventByKey(oldSession.key)?.payload).not.toHaveProperty("cwd");
+        expect(store.eventByKey("session.started:anchor")).toEqual(
+          source.eventByKey("session.started:anchor"),
+        );
+        expect(store.index.rows("sessions")).toMatchObject([
+          { cwd: null, role: RECIPIENT.role, version: "3.4.4" },
+        ]);
         expect(store.eventByKey(oldTick.key)?.payload).not.toHaveProperty("detail");
         expect(store.eventByKey(legacy.key)?.payload).not.toHaveProperty("body");
 

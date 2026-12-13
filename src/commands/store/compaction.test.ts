@@ -90,7 +90,12 @@ function fixture(
     }
   };
   const start = (key: string) =>
-    recordSession(store, OWNER, { cwd: "/fixture", harness: "claude", key, version: "3.4.4" });
+    store.append({
+      actor: OWNER,
+      key: `session.started:${key}`,
+      kind: "session.started",
+      payload: { ...OWNER, cwd: "/fixture", harness: "claude", version: "3.4.4" },
+    }).event;
   start("anchor");
   const routine = start("historical");
   sendMessage(store, SENDER, { body: BODY, id: ID, intent: "queue", to: OWNER.role });

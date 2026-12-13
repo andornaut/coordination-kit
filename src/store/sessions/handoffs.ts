@@ -64,7 +64,8 @@ export function recordSession(
     readonly key: string;
     readonly harness: Harness;
     readonly version: string;
-    readonly cwd: string;
+    /** @deprecated Accepted for older callers and ignored. */
+    readonly cwd?: string;
   },
 ): StoredEvent {
   return store.append({
@@ -72,7 +73,6 @@ export function recordSession(
     key: `session.started:${input.key}`,
     kind: "session.started",
     payload: {
-      cwd: input.cwd,
       harness: input.harness,
       nativeId: actor.nativeId,
       role: actor.role,

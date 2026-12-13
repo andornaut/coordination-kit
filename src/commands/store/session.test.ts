@@ -90,7 +90,7 @@ function setup() {
 
 describe("session start", () => {
   it("records the session and prints binding, checkpoint and counts, repeatably", async () => {
-    const { coordinator, kit } = setup();
+    const { base, coordinator, kit, layout } = setup();
     await kit("hold", "set", "k-1", "--scope", "role", "--reason", "Paused");
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
@@ -105,8 +105,23 @@ describe("session start", () => {
       registry: { ownership: "active", phase: null },
       role: KIT,
       schema: 1,
-      session: { version: expect.any(String) },
+      session: { cwd: base, version: expect.any(String) },
     });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      const session = first.json!.session as { version: string };
+      expect(store.events().at(-1)?.payload).toEqual({
+        harness: "claude",
+        nativeId: KIT_CLAUDE,
+        role: KIT,
+        version: session.version,
+      });
+      expect(store.index.rows("sessions")).toMatchObject([
+        { cwd: null, role: KIT, native_id: KIT_CLAUDE, version: session.version },
+      ]);
+    } finally {
+      store.close();
+    }
     const second = await kit("session", "start");
     expect(second.code, second.err).toBe(EXIT_OK);
     expect((second.json!.session as { seq: number }).seq).toBeGreaterThan(

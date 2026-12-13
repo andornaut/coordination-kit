@@ -91,11 +91,11 @@ function fixture() {
       intent: "queue",
       to: RECIPIENT.role,
     });
-    recordSession(store, RECIPIENT, {
-      cwd: "/synthetic/recent",
-      harness: "codex",
-      key: "recent",
-      version: "0.0.0-test",
+    store.append({
+      actor: RECIPIENT,
+      key: "session.started:recent",
+      kind: "session.started",
+      payload: { ...RECIPIENT, cwd: "/synthetic/recent", harness: "codex", version: "0.0.0-test" },
     });
 
     const tail = store.events({ afterSeq: previous.head.seq });

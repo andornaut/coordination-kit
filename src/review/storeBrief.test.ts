@@ -168,7 +168,7 @@ it("reopens selected authority when compaction activates during the native surve
   const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
   const source = Store.forLayout(TEST_CONTEXT, layout);
   const start = (store: Store, key: string) =>
-    recordSession(store, actor, { cwd: "/fixture", harness: "claude", key, version: "4.1.0" });
+    recordSession(store, actor, { harness: "claude", key, version: "4.1.0" });
   const cutoverHead = source.head();
   start(source, "anchor");
   source.close();
@@ -176,7 +176,12 @@ it("reopens selected authority when compaction activates during the native surve
   const old = Store.forLayout(TEST_CONTEXT, layout);
   try {
     const expired = old.transaction(() => {
-      const first = start(old, "historical");
+      const first = old.append({
+        actor,
+        key: "session.started:historical",
+        kind: "session.started",
+        payload: { ...actor, cwd: "/fixture", harness: "claude", version: "4.1.0" },
+      }).event;
       for (let index = 0; index < 100; index++) {
         start(old, `recent-${index}`);
       }

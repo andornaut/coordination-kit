@@ -787,7 +787,8 @@ In-memory projection maps derived from committed events:
   revocation.
 - `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
   covered work items, source, ledger state, reason, state (`active` or `released`) and times.
-- `sessions`: the latest `session.started` per role: harness, native ID, CLI version, cwd and time.
+- `sessions`: the latest `session.started` per role: harness, native ID, CLI version and time.
+  Historical rows retain their recorded `cwd`. New rows project it as `null`.
 - `handoffs`: one row per handoff with its scope, from and to harness, state and opening and update
   times; `handoff_roles` holds each role's source harness and ready and active times.
 
@@ -1208,7 +1209,7 @@ contains numbered decisions. An absent store reads as empty.
 ## Sessions and handoffs
 
 `session start` runs at a role's startup or resume. It resolves the caller through the fence,
-appends `session.started` with the role, harness, native ID, CLI version and cwd, and prints the
+appends `session.started` with the role, harness, native ID and CLI version, and prints the
 role, harness and bound conversation, the registry revision, phase and ownership, the checkpoint
 `handoffs/<role key>/current.md` under the selected state directory (in a legacy `games`
 layout, `handoffs/<scope>/current.md` with scope `games/<game>/<role>`, `kits/<kit>` or
@@ -1218,6 +1219,11 @@ and open inbox messages (`sent`, `delivered` and `retained`), and each open hand
 includes the role. A role whose phase is `held` or `source-held` is refused `session-held` with
 the phase; an unbound caller gets the fence refusal unless the rebind below applies. Repeating it
 appends another event.
+
+The immediate result still includes `session.cwd`. New events omit the working directory.
+Both formats count toward the session retention window. Only historical starts with a stored
+`cwd` can be selected for directory reduction. Older starts without it report `session-cwd-absent`
+outside the window unless already compacted.
 
 ### Rebind after /clear
 

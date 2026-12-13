@@ -244,7 +244,11 @@ export async function storeSessionStart(
     .map(([id]) => id);
   const appScopes = new Set(apps.flatMap((id) => [`app:${id}`, `game:${id}`]));
   return withStore(context, (store) => {
-    const event = recordSession(store, actor, { harness, key: randomUUID(), ...request });
+    const event = recordSession(store, actor, {
+      harness,
+      key: randomUUID(),
+      version: request.version,
+    });
     const inbox = store.index
       .rows("messages")
       .filter(

@@ -162,14 +162,15 @@ describe("file compaction plan", () => {
       work: null,
     };
     const oldestTick = append("bus.event", "delivery-kit", tick);
-    const oldestSession = append("session.started", FIRST, session);
+    const oldestSession = append("session.started", FIRST, { ...session, cwd: "/old" });
+    const current = append("session.started", FIRST, session);
     for (let index = 0; index < 100; index += 1) {
       append("session.started", FIRST, session);
       append("bus.event", "delivery-kit", tick);
     }
     append("bus.event", "delivery-kit", { ...tick, type: "runner.started" });
     append("notice.consumed", FIRST, { id: "unknown-new-kind" });
-    const evidence = proof(events, [], [oldestTick, oldestSession, events.length]);
+    const evidence = proof(events, [], [oldestTick, oldestSession, current, events.length]);
     for (const verifiedEvidence of [undefined, { ...evidence, registryRevision: 6 }]) {
       const plan = planFileCompaction(
         events,
@@ -187,6 +188,7 @@ describe("file compaction plan", () => {
           eligible: { count: 0 },
           protected: [
             { count: 1, reason: "checkpoint-unverified" },
+            { count: 1, reason: "session-cwd-absent" },
             { count: 100, reason: "within-window" },
           ],
         },

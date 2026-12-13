@@ -67,6 +67,7 @@ type Reason =
   | "open-message-reference"
   | "operational-body-reference"
   | "replacement-unverified"
+  | "session-cwd-absent"
   | "checkpoint-unverified"
   | "routine-source-unverified"
   | "protected-event-kind";
@@ -707,9 +708,11 @@ export function planFileCompaction(
       ? "already-compacted"
       : !aged
         ? "within-window"
-        : verification?.routineEventSequences.has(event.seq) === true
-          ? null
-          : "checkpoint-unverified";
+        : event.kind === "session.started" && !Object.hasOwn(event.payload, "cwd")
+          ? "session-cwd-absent"
+          : verification?.routineEventSequences.has(event.seq) === true
+            ? null
+            : "checkpoint-unverified";
     report("routine", source, event, aged, reason);
   }
 
