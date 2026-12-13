@@ -1,6 +1,6 @@
 // The origin receipt remains the cutover authority. A move adds two independent witnesses.
 import { createHash } from "node:crypto";
-import { lstatSync, readFileSync, realpathSync } from "node:fs";
+import { lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 
@@ -65,6 +65,20 @@ export function activeBytes(preparedSha256: string) {
   return Buffer.from(`${JSON.stringify({ phase: "active", preparedSha256, schema: 1 })}\n`);
 }
 
+function retiredCheckout(path: string): boolean {
+  const old = lstatSync(path, { throwIfNoEntry: false });
+  if (!old) {
+    return true;
+  }
+  if (!old.isDirectory() || realpathSync(path) !== path) {
+    return false;
+  }
+  // Codex can recreate an attachment directory using the old conversation's cwd.
+  return readdirSync(path, { withFileTypes: true }).every(
+    (entry) => entry.name === ".codex-attachments" && entry.isDirectory(),
+  );
+}
+
 /** Also check the stationary intent at the old address, even for an unmodified old copy. */
 export function rebound(
   layout: Layout,
@@ -88,7 +102,7 @@ export function rebound(
       record.to === layout.root &&
       record.stateRoot === external &&
       receipt.legacyPath === legacyPath &&
-      !lstatSync(receipt.root, { throwIfNoEntry: false }) &&
+      retiredCheckout(receipt.root) &&
       equal(record.identity, checkoutIdentity(layout, external)),
     "rebind-binding",
   );

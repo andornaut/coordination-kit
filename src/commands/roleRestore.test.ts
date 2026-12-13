@@ -4336,6 +4336,7 @@ describe("checkout rebind", () => {
     expect(readFileSync(join(to, "var", "games", GAME, "bus", "events.jsonl"), "utf8")).toBe(
       "fixture\n",
     );
+    mkdirSync(join(from, ".codex-attachments"), { recursive: true });
     const store = Store.forLayout(TEST_CONTEXT, current);
     expect(store.verify()).toEqual(before);
     append(store);
@@ -4346,6 +4347,9 @@ describe("checkout rebind", () => {
     const reopened = Store.readLayout(TEST_CONTEXT, current, "inspect")!;
     expect(reopened.verify().head).toEqual(next);
     reopened.close();
+    mkdirSync(join(from, ".git"));
+    expect(() => Store.forLayout(TEST_CONTEXT, current)).toThrow("rebind-binding");
+    renameSync(from, join(to, "retired-source-fixture"));
     await expect(perform("activate", pin)).rejects.toThrow("rebind-approval");
     expect(authority(current)).toEqual(original);
   });

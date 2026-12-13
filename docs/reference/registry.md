@@ -236,6 +236,10 @@ launches a service or opens admission here. Existing authority and source-fence
 bytes remain the origin proof, including the historical root. The authority
 digest for [selection](#exact-owner-inputs) stays unchanged.
 
+After activation, the runtime accepts an empty directory or a directory
+containing only a real `.codex-attachments` directory at the retired path.
+Other entries at the retired path refuse access with `rebind-binding`.
+
 Require the schema-1 workspace registry, primary Git checkout with a commit
 and no linked worktrees, active file authority, existing registry and active
 journal writer locks, and a schema-2 work-protocol pointer to an existing
