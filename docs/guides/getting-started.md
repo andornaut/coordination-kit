@@ -143,48 +143,39 @@ For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgr
 
 ### Add Delivery Kit to an existing standalone project
 
-For a fresh one-app integration, use the app checkout as the workspace and set its
-app path to `.`. Follow [Delivery Kit’s single-app setup](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#one-app-with-coordination-kit).
-Use the companion workspace below when you already have standalone task records.
+Add Delivery Kit in the existing primary checkout. Keep `coordination-kit.json`
+in standalone mode and keep the current registry and state directory. The
+standalone project ID also serves as the Delivery Kit app ID.
 
-Keep the standalone checkout and its task records at their current root. To
-coordinate delivery for that checkout, create a separate Git workspace beside
-it. Install the two pinned tools in the workspace with
-[`tools install`](#install-pinned-archives-in-a-checkout).
+1. Use [pinned archives](#install-pinned-archives-in-a-checkout) for a Coordination Kit
+   release that supports same-root delivery and the matching Delivery Kit release.
+2. Add `delivery-kit.json` for the project's gate, delivery settings and reporting.
+   Set `reports.recipient` to an existing role. Select the packaged adapter in
+   `delivery-adapter.json`:
 
-For example, if the existing checkout is `../sample` relative to the new
-workspace, write this `coordination-kit.json` in the workspace:
+   ```json
+   {
+     "schema": 1,
+     "path": "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs"
+   }
+   ```
 
-```json
-{
-  "schema": 1,
-  "timezone": "UTC",
-  "wakeMinutes": [],
-  "apps": {
-    "sample": { "name": "Sample", "path": "../sample", "roles": ["maintainer"] }
-  },
-  "kits": {},
-  "sharedRoles": []
-}
-```
-
-1. Use the [registry setup](../reference/configuration.md#registry-seed-example) to bind
-   the workspace role to its operator conversation. Set the role's worktree to
-   `../sample` and `operations.sample.busOwner` to `maintainer`.
-2. Add `delivery-kit.json` in the app checkout with the repository's gate,
-   delivery settings and report recipient. Configure the packaged adapter
-   in the workspace using the installed Delivery Kit guide.
-3. Run Delivery Kit's configuration check from the workspace:
+3. Use a [revision-checked registry update](../reference/registry.md#create-and-extend-a-registry)
+   to set `operations.<project-id>.busOwner` to an existing active, unheld role.
+   Keep the role's current native conversation binding.
+4. From the same checkout, check the configuration. Replace `sample` with the existing
+   project ID:
 
    ```sh
    node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check-config --app sample
    ```
 
-Use the original primary checkout as the repository root for its standalone `task`
-commands. For `work` commands on a tracked work file, select that repository and
-the live workspace with `--repository-root APP --coordinator-root WORKSPACE`.
-Use the workspace root for `work find`, session, inbox and delivery commands.
-Configure delivery and record any required approval before starting a runner.
+Keep using the same root for standalone `task` commands. The adapter exposes one
+app without moving the journal or changing task IDs, messages, questions or holds.
+Delivery Kit keeps its bus under `.coordination-kit/apps/<project-id>/bus`.
+Enabling the adapter sets up no review schedule or runner. Follow
+[Delivery Kit's runner guidance](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#validate-the-configuration)
+when ready to enable delivery.
 
 ## Start or resume a registered session
 
