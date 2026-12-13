@@ -1459,7 +1459,7 @@ local `refs/heads/main` (`work-file-missing` when absent).
 | `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                |
 | `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                              |
 | `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                     |
-| `work finish ID`                                                               | `work.finished`  | `status: done`, `superseded` or `cancelled` on `main` (`work-not-done`); see [finish](#finish). Once per item; it closes an open block.                       |
+| `work finish ID`                                                               | `work.finished`  | Closes approved work once shipment is verified when required. See [finish](#finish).                       |
 
 Stages are `implemented`, `merged`, `verified`, `published` and `deployed`; a SHA is 7 to 64
 lower-case hex digits (upper case is folded). Reasons and references are one line of at most
@@ -1478,7 +1478,11 @@ in the inbox, and wake planning skips it.
 
 ### Finish
 
-`work finish` records the work file's terminal status. Follow
+`work finish` records approved work as done. Existing terminal work files
+retain their declared outcome. For an app, kit or item
+with a shipment boundary, a fresh `done` finish checks the same shipment evidence
+as `status`. Missing evidence returns `work-shipment-unverified` and records no
+finish. Add the evidence and retry. Follow
 [close on shipment](work-files.md#close-on-shipment) for done work. A `superseded` item finishes only when a
 work file on the repository's `main` names it in `supersedes` (one ID or a list);
 `successor-missing` refuses it otherwise. The `work.finished` payload is

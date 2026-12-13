@@ -18,7 +18,7 @@ import {
 } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { repositories, type Repository } from "../status/collect.ts";
+import { repositories, type Repository, workShipmentVerified } from "../status/collect.ts";
 import { type StoreGeneration, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
@@ -41,7 +41,7 @@ import {
   resolveCaller,
   resolveOperator,
 } from "../store/sessions/identity.ts";
-import { type Actor, StoreError, type WorkRef } from "../store/types.ts";
+import { type Actor, ReasonedStoreError, StoreError, type WorkRef } from "../store/types.ts";
 import {
   blockWork,
   checkRef,
@@ -729,8 +729,8 @@ export function workFinish(
     );
   }
   const actor = ownerActor(context, at, options);
-  requireStatus(at, FINISH_STATUSES, "work-not-done");
-  const status = at.file.status as FinishStatus;
+  requireStatus(at, ["approved", ...FINISH_STATUSES], "work-not-done");
+  const status = at.file.status === "approved" ? "done" : (at.file.status as FinishStatus);
   const successors =
     status === "superseded" ? mainSuccessors(context.git, at.repository, at.ref.id) : [];
   if (status === "superseded" && successors.length === 0) {
@@ -738,6 +738,25 @@ export function workFinish(
   }
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
+    if (
+      status === "done" &&
+      (at.repository.kind === "game" ||
+        at.repository.kind === "kit" ||
+        at.file.fields.shipment !== undefined) &&
+      readWorkRecord(store, at.ref)?.finishedAt == null &&
+      !workShipmentVerified(
+        { git: context.git, io: { env: context.env } },
+        at.coordinator.layout,
+        at.repository,
+        store,
+        at.ref.id,
+      )
+    ) {
+      throw new ReasonedStoreError(
+        "work-shipment-unverified",
+        "Record the merged revision and matching shipment evidence with work evidence, then retry.",
+      );
+    }
     return output(
       context,
       store,

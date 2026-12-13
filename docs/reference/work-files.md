@@ -74,25 +74,20 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 ## Close on shipment
 
-Record the approved boundary in the work file, for example `shipment: source`. Existing work
-files may omit the field. Status uses the historical evidence rules for those files.
+1. Record the merged revision with `work evidence ID --stage merged --sha SHA`.
+2. For source-only work, record `verified` for that SHA with the check reference
+   and make sure `origin/main` contains the commit. A release tag or a runner
+   receipt covering the merge verifies the corresponding shipment. Use
+   `work evidence` to record an exact published or deployed revision when needed.
+3. Run `work finish ID`. App and kit work,
+   and any item with a declared `shipment` boundary, use the same check as
+   [status](commands.md#delivery-evidence). If it reports
+   `work-shipment-unverified`, add the missing evidence and retry. Status
+   reads the recorded finish as done.
 
-The owner sets `status: done` on `main` and runs `work finish ID` at the first safe
-boundary after the approved outcome ships. Source-only work ships when the exact
-change is on the published branch and its required checks pass. Work that includes
-a release or deployment ships at that approved release or deployment boundary.
-
-Record the exact implementation commit with `work evidence ID --stage merged --sha SHA`.
-For `source`, record `verified` for the same SHA with a check reference and make sure the
-local `origin/main` contains the commit. For a release or deployment, link the records
-for the shipped revision. [Status evidence](commands.md#delivery-evidence) explains how
-those records verify the boundary.
-
-Keep the exact shipped revision, a compact outcome, and links to the existing
-required checks and delivery record where applicable. That evidence is sufficient
-to close the item. Finish even if a separate adoption, acceptance, or follow-up
-still has work to do. Give each such follow-up its own record when needed. Any
-later evidence for the shipped item can be added with `work evidence` after finish.
+Use `shipment: source` when the approved outcome is verified source publication.
+Keep the outcome concise and link the existing checks or delivery record.
+Separate adoption and acceptance work can continue after finish.
 
 ## work check
 

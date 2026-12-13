@@ -19,6 +19,7 @@ import { publicRoleName } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import type { StoreGeneration } from "../store/context.ts";
+import type { Store } from "../store/db.ts";
 import type { HoldView } from "../store/decisions/policyHolds.ts";
 import type { QuestionView } from "../store/decisions/questions.ts";
 import { publicHold, publicQuestion } from "../store/decisions/questionService.ts";
@@ -51,12 +52,13 @@ import {
 import {
   ACTIVE_LEDGER_STATES,
   CLOSED,
+  DEFAULT_VERIFY_SINCE,
   type DeploymentChannel,
   type DerivedStatus,
   deriveWorkFile,
   type StateFilter,
 } from "./derive.ts";
-import { readStoreWork, type StoreWorkSnapshot } from "./sources.ts";
+import { readStoreWork, snapshotStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
 const STATUS_SCHEMA = 2;
 const WORK_DIRECTORY = "docs/work";
@@ -569,7 +571,7 @@ function repositoryItems(
       );
     };
     const explicit = work.shipment !== null;
-    const legacyFallback = !explicit && merged === undefined;
+    const noDeclaredLanding = !explicit && merged === undefined;
     const storeDeployed =
       work.shipment !== "source" &&
       evidence.some(({ sha, stage }) => {
@@ -578,7 +580,7 @@ function repositoryItems(
             ? stage === "published"
             : stage === "deployed" ||
               (!explicit && channel === "release-tag" && stage === "published");
-        return expected && (legacyFallback || coversLanding(sha));
+        return expected && ((work.status === "done" && noDeclaredLanding) || coversLanding(sha));
       });
     const publishedSource =
       work.shipment === "source" &&
@@ -595,7 +597,7 @@ function repositoryItems(
         ? undefined
         : effectiveMarks.get(land.sha);
     const confirmedCoverage = confirmedLanding ? covering : undefined;
-    const listing = legacyFallback ? listed.get(work.id) : undefined;
+    const listing = noDeclaredLanding ? listed.get(work.id) : undefined;
     const deployed =
       listing !== undefined &&
       (confirmedCoverage === undefined || listing.order < confirmedCoverage.order)
@@ -610,7 +612,8 @@ function repositoryItems(
       channel,
       deployed: storeDeployed || deployed !== null,
       doneAt: doneAt.get(work.file.path)?.at ?? work.file.at,
-      frontMatter: work.status,
+      frontMatter:
+        work.status === "approved" && record?.finishedStatus === "done" ? "done" : work.status,
       landed: merged !== undefined || confirmedLanding,
       publishedSource,
       shipment: work.shipment,
@@ -770,6 +773,27 @@ function readRepository(
       status: "available",
     },
   };
+}
+
+/** Use the status matcher against the store snapshot held by a work command. */
+export function workShipmentVerified(
+  context: StatusContext,
+  layout: Layout,
+  repository: Repository,
+  store: Store,
+  id: string,
+): boolean {
+  const snapshot = workspaceWorkView(snapshotStoreWork(store), [repository]);
+  const { items } = readRepository(
+    context,
+    layout,
+    repository,
+    snapshot,
+    DEFAULT_VERIFY_SINCE,
+    null,
+    null,
+  );
+  return items.some((item) => item.id === id && item.deliveryVerified === true);
 }
 
 /** Open imported requests that no work file names: `requested` items of their owner's repository. */

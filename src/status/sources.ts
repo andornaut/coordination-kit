@@ -67,7 +67,7 @@ function readDeployments(index: ProjectionIndex): ReadonlyMap<string, readonly D
   return byGame;
 }
 
-function snapshot(store: Store): StoreWorkSnapshot {
+export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   const { index } = store;
   return {
     deployments: readDeployments(index),
@@ -89,14 +89,14 @@ export function readStoreWork(
   if (generation) {
     ensure(generation.layout === layout, "cutover-root");
     generation.assertSnapshot();
-    const result = snapshot(generation.store);
+    const result = snapshotStoreWork(generation.store);
     generation.assertSnapshot();
     return result;
   }
   let store: Store | null = null;
   try {
     store = Store.readLayout({ env }, layout);
-    return store === null ? empty({ status: "absent" }) : snapshot(store);
+    return store === null ? empty({ status: "absent" }) : snapshotStoreWork(store);
   } catch (error) {
     return empty({
       reason: error instanceof StateRootError ? error.message : "store-unreadable",

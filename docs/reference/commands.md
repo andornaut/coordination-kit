@@ -374,7 +374,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `status [--scope SCOPE] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                                                    | Read-only status of every registered repository's work items; see [status](#status).                                               |
 | `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
 | `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
-| `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished once its work file is `done`, `superseded` or `cancelled` on `main`.       |
+| `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.       |
 | `work show ID`, `work history ID`                                                                                                                                                                                                                                                                         | Read an item's owner, store record and covering holds, or its work events.                                                         |
 | `graph [--work [REPOSITORY:]ID] [--depth N] [--format json\|dot]`, `graph why --decision ID`                                                                                                                                                                                                              | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
 | `help`, `--help`, `--version`, `--version --json`                                                                                                                                                                                                                                                         | Usage, the version, and the version with the `dist/cli.js` sha256 as one JSON line.                                                |
@@ -674,10 +674,12 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   [registry fence](store.md#writer-fence) and accept only the item's owner. Each prints one JSON
   object with `duplicate` and the `record`; a refusal prints `coordination-kit: CODE` on stderr and
   exits 1, and a usage error exits 2.
-- `work finish` accepts a work file whose status on `main` is `done`, `superseded` or `cancelled`
-  (`work-not-done` otherwise). A `superseded` item needs a work file on `main` whose `supersedes`
-  names it (`successor-missing` otherwise); the record cites each successor. See
-  [finish](store.md#finish).
+- `work finish ID` closes approved work from the store. For app or kit work, or
+  any declared `shipment` boundary, it verifies shipment before recording done
+  (`work-shipment-unverified` when evidence is missing).
+  Existing `done`, `superseded` and `cancelled` files are also accepted.
+  A `superseded` item needs a successor on `main` that names it in `supersedes`
+  (`successor-missing` otherwise). See [finish](store.md#finish).
 - `work finish ID --previous-repository REPOSITORY` finishes compatible dual records after a
   verified checkout rebind. Use the exact previous repository name and mark the file `done`
   on `main` first. See [work record continuity](store.md#finish).
@@ -785,7 +787,7 @@ A work-file item takes the first that applies:
 1. `superseded`: front matter `superseded`, or another work file that is not `proposed`,
    `declined` or `cancelled` names it in `supersedes`; `replacement` is that file's ID, else null.
 2. `cancelled`, `declined`: the front-matter status.
-3. `done`: front matter `done`, verified, assumed or unverified as above.
+3. `done`: a recorded finish for approved work, or a work file marked `done`.
 4. `deployed`: deployment evidence for an item whose front matter is not `done`.
 5. `landed`: a landing commit for an item whose front matter is not `done`.
 6. `in-progress`: front matter `approved` and started: a store record with a start, or a linked request in `started`, `blocked`, `waiting`, `ready`, `checked`,
