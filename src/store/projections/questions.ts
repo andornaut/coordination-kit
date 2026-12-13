@@ -40,6 +40,7 @@ const opened = (index: ProjectionIndex, event: StoredEvent): void => {
     decision: null,
     ...(p.dependsOn === undefined ? {} : { dependencies: JSON.stringify(p.dependsOn) }),
     id,
+    ...(p.message === undefined ? {} : { message: JSON.stringify(p.message) }),
     opened_at: event.at,
     opened_seq: event.seq,
     options: p.options == null ? null : JSON.stringify(p.options),

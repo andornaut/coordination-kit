@@ -255,6 +255,7 @@ export async function storeQuestionOpen(
   options: AttributionOptions,
   request: {
     readonly id?: string;
+    readonly message?: string;
     readonly title: string;
     readonly work?: string;
     readonly options?: readonly QuestionOption[];

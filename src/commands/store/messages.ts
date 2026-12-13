@@ -10,7 +10,6 @@ import {
   storeHistory,
   storeInbox,
   storeInboxPeek,
-  storeMessageDecide,
   storeRetain,
   storeSend,
   storeStatus,
@@ -36,6 +35,7 @@ export const MSG_DONE_OPTIONS = {
   ...CALLER,
   also: { multiple: true, type: "string" },
   evidence: { multiple: true, type: "string" },
+  question: { type: "string" },
   role: { type: "string" },
   "superseded-by": { type: "string" },
   work: { type: "string" },
@@ -47,16 +47,6 @@ export const MSG_TRANSFER_OPTIONS = {
   "native-id": { type: "string" },
   role: { type: "string" },
   to: { type: "string" },
-} as const;
-
-export const MSG_DECIDE_OPTIONS = {
-  ...CALLER,
-  approve: { type: "boolean" },
-  "body-sha256": { type: "string" },
-  decline: { type: "boolean" },
-  prompt: { type: "string" },
-  scope: { type: "string" },
-  "user-reply": { type: "string" },
 } as const;
 
 export const MSG_RETAIN_OPTIONS = {
@@ -149,7 +139,11 @@ export const msgDone: Handler = storeVerb(
   (context, values, [id]) => {
     const work = text(values, "work");
     const supersededBy = text(values, "superseded-by");
+    const question = text(values, "question");
     const additional = (values.also as string[] | undefined) ?? [];
+    if (additional.length > 0 && question !== undefined) {
+      throw new Usage();
+    }
     if (additional.length > 0 && supersededBy === undefined) {
       throw new Usage(undefined, { kind: "missing", name: "superseded-by" });
     }
@@ -159,6 +153,7 @@ export const msgDone: Handler = storeVerb(
       id!,
       {
         evidence: (values.evidence as string[] | undefined) ?? [],
+        ...(question === undefined ? {} : { question }),
         ...(supersededBy === undefined ? {} : { supersededBy }),
         ...(work === undefined ? {} : { work }),
       },
@@ -196,61 +191,6 @@ export const msgTransfer: Handler = storeVerb(
       id!,
       { ...(acceptance === undefined ? {} : { acceptance }), evidence, kind, ref },
     );
-  },
-  1,
-);
-
-export const msgDecide: Handler = storeVerb(
-  "msg decide",
-  MSG_DECIDE_OPTIONS,
-  (context, values, [id]) => {
-    const bodySha256 = required(values, "body-sha256");
-    const promptRef = text(values, "prompt");
-    const scope = text(values, "scope");
-    const userReply = text(values, "user-reply");
-    const approve = values.approve === true;
-    const decline = values.decline === true;
-    if (!/^[0-9a-f]{64}$/.test(bodySha256) || values.worker !== undefined) {
-      throw new Usage();
-    }
-    const caller = callerOf(values);
-    if (
-      promptRef !== undefined &&
-      !approve &&
-      !decline &&
-      scope === undefined &&
-      userReply === undefined
-    ) {
-      return storeMessageDecide(context, caller, id!, { bodySha256, promptRef, status: "pending" });
-    }
-    if (
-      promptRef === undefined &&
-      approve &&
-      !decline &&
-      scope !== undefined &&
-      userReply !== undefined
-    ) {
-      return storeMessageDecide(context, caller, id!, {
-        bodySha256,
-        scope,
-        status: "approved",
-        userReply,
-      });
-    }
-    if (
-      promptRef === undefined &&
-      decline &&
-      !approve &&
-      scope === undefined &&
-      userReply !== undefined
-    ) {
-      return storeMessageDecide(context, caller, id!, {
-        bodySha256,
-        status: "declined",
-        userReply,
-      });
-    }
-    throw new Usage();
   },
   1,
 );

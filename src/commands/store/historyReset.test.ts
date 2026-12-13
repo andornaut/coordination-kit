@@ -147,6 +147,7 @@ async function fixture({ copyRestore = true } = {}) {
     blockWork(store, OWNER, BLOCK);
     openQuestion(store, OWNER, {
       id: "capture-question",
+      message: RETAINED,
       title: "Which capture should verify this work?",
       work: WORK.id,
     });
@@ -280,7 +281,13 @@ it("resumes a selected reset and verifies live state after physical retirement",
     expect(activeBefore).toMatchObject({
       blocked: { block: { owner: ARTIST.role, reason: BLOCK.reason } },
       holds: [{ id: "capture-hold", state: "active" }],
-      questions: [{ id: "capture-question", state: "pending" }],
+      questions: [
+        {
+          id: "capture-question",
+          message: { id: RETAINED, bodySha256: sha256("Source of a live dependency") },
+          state: "pending",
+        },
+      ],
       retained: { body: "Source of a live dependency", state: "retained" },
       route: { owner: ARTIST.role },
       unconfirmed: { body: "Source of an uncertain legacy delivery", unconfirmed: true },
@@ -505,7 +512,13 @@ it("prunes without a restore copy and resumes the same approval after partial re
     expect(activeBefore).toMatchObject({
       blocked: { block: { owner: ARTIST.role, reason: BLOCK.reason } },
       holds: [{ id: "capture-hold", state: "active" }],
-      questions: [{ id: "capture-question", state: "pending" }],
+      questions: [
+        {
+          id: "capture-question",
+          message: { id: RETAINED, bodySha256: sha256("Source of a live dependency") },
+          state: "pending",
+        },
+      ],
       retained: { body: "Source of a live dependency", state: "retained" },
       route: { owner: ARTIST.role },
       unconfirmed: { unconfirmed: true },

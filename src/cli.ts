@@ -57,7 +57,6 @@ import {
 } from "./commands/store/maintenance.ts";
 import {
   inbox,
-  msgDecide,
   msgDone,
   msgHistory,
   msgRetain,
@@ -226,7 +225,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "hold release": holdRelease,
   "hold set": holdSet,
   init,
-  "msg decide": msgDecide,
   "msg done": msgDone,
   "msg history": msgHistory,
   "msg inbox": inbox,

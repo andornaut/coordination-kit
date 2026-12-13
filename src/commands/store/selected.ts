@@ -42,7 +42,6 @@ const WRITES = new Set([
   "msg retain",
   "msg done",
   "msg transfer",
-  "msg decide",
   "msg send",
   "events ingest",
   "review deliver",
@@ -108,9 +107,6 @@ export async function withCommandGeneration(
           (access.native?.recipient?.harness === "codex" && access.native.connect),
         "native-recipient",
       );
-    }
-    if (command === "msg decide") {
-      ensure(access.native?.caller, "native-caller");
     }
     const coordinator = command.startsWith("work ") ? io.coordinatorRoot : root;
     ensure(!io.inheritedWorkspaceRoot && coordinator === access.request.root, "cutover-root");

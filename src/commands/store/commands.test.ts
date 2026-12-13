@@ -366,7 +366,7 @@ describe("store message commands", () => {
     });
   });
 
-  it("preserves optional decision receipts for an unbound original across filesystem rebuilds", async () => {
+  it("links one collected original to its recipient’s exact question and user answer across rebuilds", async () => {
     const { base, layout, root } = storeFixture();
     Store.forLayout(TEST_CONTEXT, layout).close();
 
@@ -409,6 +409,28 @@ describe("store message commands", () => {
     } finally {
       opened.close();
     }
+    const options = [
+      { label: "Inspect", description: "Read logs only. Do not edit files." },
+      { label: "Decline", description: "Leave logs untouched." },
+    ];
+    const prompt = [
+      "question",
+      "open",
+      "q-original",
+      "--title",
+      "Inspect logs?",
+      ...options.flatMap((option) => ["--option-json", JSON.stringify(option)]),
+      "--message",
+      ID,
+    ];
+    expect(await recipient(...prompt)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("message-collect-required"),
+    });
+    expect(await recipient(...prompt, "--role", ART_ROLE)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("not-recipient"),
+    });
     expect(await recipient("msg", "inbox", "--include-body")).toMatchObject({
       code: EXIT_OK,
       json: {
@@ -422,88 +444,70 @@ describe("store message commands", () => {
         ],
       },
     });
-    const decide = ["msg", "decide", ID, "--body-sha256", sha256("Original.")];
-    expect(
-      await recipient(...decide, "--approve", "--scope", "inspect logs", "--user-reply", "answer"),
-    ).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: message-prompt-unattested\n",
-    });
-    expect(
-      await recipient(
-        "msg",
-        "decide",
-        ID,
-        "--body-sha256",
-        sha256("Different"),
-        "--prompt",
-        "prompt-1",
-      ),
-    ).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: message-body-mismatch\n",
-    });
-    expect(
-      await cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR })(
-        ...decide,
-        "--prompt",
-        "prompt-1",
-      ),
-    ).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: not-recipient\n",
-    });
-    expect(await recipient(...decide, "--prompt", "prompt-1")).toMatchObject({
+    expect((await recipient("msg", "decide", ID)).code).toBe(EXIT_USAGE);
+    const message = { id: ID, bodySha256: sha256("Original.") };
+    expect(await recipient(...prompt)).toMatchObject({
       code: EXIT_OK,
-      json: {
-        duplicate: false,
-        message: { decision: { display: "attested", promptRef: "prompt-1", status: "pending" } },
-      },
+      json: { duplicate: false, question: { message, title: "Inspect logs?" } },
     });
-    expect(await recipient(...decide, "--prompt", "different-prompt")).toMatchObject({
+    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    const done = ["msg", "done", ID, "--question", "q-original"];
+    expect(await recipient(...done)).toMatchObject({
       code: EXIT_INVALID,
-      err: "coordination-kit: message-prompt-conflict\n",
+      err: expect.stringContaining("message-question-user-answer-required"),
     });
-    expect(await recipient("msg", "inbox")).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        delivered: 0,
-        messages: [{ decision: { display: "attested", promptRef: "prompt-1", status: "pending" } }],
-      },
-    });
-    const approval = [...decide, "--approve", "--scope", "inspect logs", "--user-reply", "reply-1"];
-    expect(await recipient(...approval)).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        duplicate: false,
-        message: { decision: { scope: "inspect logs", status: "approved", userReply: "reply-1" } },
-      },
-    });
-    expect(await recipient(...approval)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
-    });
-    expect(await recipient(...decide, "--decline", "--user-reply", "reply-2")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: message-decision-conflict\n",
-    });
-    expect(await recipient("msg", "done", ID)).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { decision: { status: "approved" }, state: "handled" } },
-    });
-    const status = await stranger("msg", "status", ID);
-    expect(status.json).toMatchObject({ message: { decision: { status: "approved" } } });
-    expect(status.out).not.toContain("inspect logs");
-    expect(status.out).not.toContain("reply-1");
-    const dispositions = join(
-      storePath(layout),
-      "roles",
-      encodeURIComponent(recipientRole),
-      "messages",
-      "dispositions",
-      ID,
+    const other = "00000000-0000-4000-8000-000000000302";
+    expect((await stranger(...args.map((value) => (value === ID ? other : value)))).code).toBe(
+      EXIT_OK,
     );
-    expect(readdirSync(dispositions)).toHaveLength(5);
+    expect((await recipient("msg", "inbox")).code).toBe(EXIT_OK);
+    expect(await recipient(...prompt.slice(0, -1), other)).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("id-conflict"),
+    });
+    const answer = ["question", "answer", "q-original", "--text", "Inspect logs only."];
+    expect(await recipient(...answer)).toMatchObject({
+      code: EXIT_OK,
+      json: { question: { message, answer: { by: "user", text: "Inspect logs only." } } },
+    });
+    expect(await recipient(...answer)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await recipient("msg", "done", other, "--question", "q-original")).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("message-question-mismatch"),
+    });
+    const replay = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(replay.rebuild()).toEqual(replay.verify());
+      expect(replay.event("question.opened:q-original")?.payload.message).toEqual(message);
+    } finally {
+      replay.close();
+    }
+    expect((await recipient("question", "list", "--state", "answered")).json).toMatchObject({
+      questions: [
+        {
+          id: "q-original",
+          message,
+          title: "Inspect logs?",
+          options,
+          answer: { by: "user", text: "Inspect logs only." },
+        },
+      ],
+    });
+    expect((await recipient("msg", "status", ID, "--include-body")).json).toMatchObject({
+      message: { body: "Original.", state: "delivered" },
+    });
+    expect(await recipient(...done)).toMatchObject({
+      code: EXIT_OK,
+      json: { duplicate: false, message: { state: "handled", evidence: ["question:q-original"] } },
+    });
+    expect(await recipient(...done)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
+    expect(await recipient("msg", "inbox", "--include-body")).toMatchObject({
+      json: { messages: [{ id: other, body: "Original.", state: "delivered" }] },
+    });
+    const status = await stranger("msg", "status", ID, "--include-body");
+    expect(status.json).toMatchObject({ message: { body: "Original." } });
+    expect(status.out).not.toContain("Inspect logs");
   });
 
   it("requires a role choice for ambiguous callers and accepts address-only dispositions", async () => {
@@ -579,22 +583,16 @@ describe("store message commands", () => {
       opened.close();
     }
 
-    const recipient = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const prompt = [
-      "msg",
-      "decide",
-      ID,
-      "--body-sha256",
-      sha256("Trusted original."),
-      "--prompt",
-      "fixture-prompt",
-    ];
-    expect(await recipient(...prompt)).toMatchObject({
+    expect(
+      await mixed("question", "open", "q-local", "--message", ID, "--title", "Proceed?"),
+    ).toMatchObject({ code: EXIT_OK, json: { question: { role: TECH_ROLE } } });
+    expect((await mixed("question", "cancel", "q-local", "--reason", "Withdrawn")).code).toBe(
+      EXIT_OK,
+    );
+    expect(await mixed("msg", "done", ID, "--question", "q-local")).toMatchObject({
       code: EXIT_INVALID,
-      err: "coordination-kit: message-collect-required\n",
+      err: expect.stringContaining("message-question-user-answer-required"),
     });
-    expect(await recipient("msg", "inbox", "--native-id", TECH)).toMatchObject({ code: EXIT_OK });
-    expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK });
     expect(await mixed("msg", "done", ID)).toMatchObject({
       code: EXIT_OK,
       json: { duplicate: false, message: { state: "handled" } },
@@ -834,7 +832,7 @@ describe("store message commands", () => {
     const command = cli(root, base, {});
     const help = await command("msg", "--help");
     expect(help.out).toContain(
-      "msg done ID [--work WORK_ID] [--superseded-by ID] [--evidence REF ...]",
+      "msg done ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]",
     );
     expect(help.out).toContain(
       "msg retain ID --reason TEXT --next-boundary TEXT [--owner ROLE] [--evidence REF ...]",
@@ -845,6 +843,7 @@ describe("store message commands", () => {
     expect(help.out).toContain(
       "msg retain ID --reason TEXT [--next-review] [--owner ROLE] [--evidence REF ...]",
     );
+    expect(help.out).not.toContain("msg decide");
     expect(help.out).toContain("msg status ID --include-body");
     expect((await command("msg", "send", "--help")).out).toContain(
       "msg send [UUID] --to ROLE --body-file FILE [--intent queue|unblock] [--link KIND=REF ...]",

@@ -7,6 +7,7 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { payloadText as text } from "../eventCodec.ts";
+import { collectedMessage } from "../messages/collection.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { holdOpen } from "../projections/questions.ts";
@@ -62,6 +63,7 @@ export interface QuestionOption {
 }
 
 export interface QuestionView {
+  readonly message?: { readonly id: string; readonly bodySha256: string };
   readonly id: string;
   readonly role: string;
   readonly title: string;
@@ -188,8 +190,48 @@ function parseOptions(value: Cell | undefined): QuestionOption[] | null {
   return value == null ? null : (JSON.parse(value as string) as QuestionOption[]);
 }
 
+function messageLink(row: Row): QuestionView["message"] {
+  return typeof row.message === "string"
+    ? (JSON.parse(row.message) as QuestionView["message"])
+    : undefined;
+}
+
+/** A citation proves the recipient recorded the user's reply. Its text determines permitted scope. */
+export function requireMessageAnswer(
+  store: Store,
+  actor: Actor,
+  questionId: string,
+  original: NonNullable<QuestionView["message"]>,
+): void {
+  const question = store.index.get("questions", [questionId]);
+  const link = question && messageLink(question);
+  ensure(
+    question?.role === actor.role &&
+      link?.id === original.id &&
+      link.bodySha256 === original.bodySha256,
+    "message-question-mismatch",
+  );
+  const opening = store.event(`question.opened:${questionId}`);
+  const answer = store.event(`question.answer-recorded:${questionId}`);
+  ensure(
+    question.state === "answered" &&
+      opening?.kind === "question.opened" &&
+      opening.actor.role === actor.role &&
+      opening.seq === question.opened_seq &&
+      answer?.kind === "question.answer-recorded" &&
+      answer.seq > opening.seq &&
+      answer.actor.role === actor.role &&
+      answer.payload.id === questionId &&
+      answer.payload.by === "user" &&
+      typeof answer.payload.text === "string" &&
+      answer.payload.text.trim() !== "",
+    "message-question-user-answer-required",
+  );
+}
+
 function questionView(store: Reader, row: Row): QuestionView {
   const nullable = (key: string) => (row[key] as string | null) ?? null;
+  const message = messageLink(row);
   const answer = recordedAnswer(row);
   const codex = readCodexQuestion(store, row.id as string);
   const dependencies =
@@ -197,6 +239,7 @@ function questionView(store: Reader, row: Row): QuestionView {
       ? readQuestionDependencies(store, row.id as string)
       : undefined;
   return {
+    ...(message === undefined ? {} : { message }),
     ...(dependencies === undefined ? {} : { dependsOn: dependencies }),
     ...(answer === undefined ? {} : { answer }),
     closedAt: nullable("closed_at"),
@@ -256,6 +299,7 @@ function nextQuestionId(store: Store, role: string, reservedId?: string): string
 }
 
 export interface OpenInput {
+  readonly message?: string;
   readonly codex?: CodexQuestionInput;
   readonly dependsOn?: readonly WorkRef[];
   /** The opener's effective harness, recorded on the event. */
@@ -274,7 +318,7 @@ export interface QuestionResult {
 
 /**
  * Record a pending prompt owned by the caller's role. Without `id` it gets the next role-scoped
- * ID. Reopening an ID with identical owner, title, work and options is a no-op; any other reuse is
+ * ID. Reopening an ID with identical owner, message, title, work and options is a no-op; any other reuse is
  * `id-conflict`. The native prompt itself is never touched.
  */
 export function openQuestion(
@@ -314,6 +358,7 @@ export function openQuestion(
       const prior = readQuestionDependencies(store, id);
       ensure(
         existing.role === role &&
+          messageLink(existing)?.id === input.message &&
           JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? codex?.dependsOn ?? []) &&
           existing.title === title &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
@@ -329,6 +374,9 @@ export function openQuestion(
       payload: {
         ...(codex === undefined ? {} : { codex: codex as unknown as Json }),
         ...(dependsOn === undefined ? {} : { dependsOn: dependsOn.map((ref) => ({ ...ref })) }),
+        ...(input.message === undefined
+          ? {}
+          : { message: collectedMessage(store, role, input.message) }),
         ...(input.harness === undefined ? {} : { harness: input.harness }),
         id,
         options: options as unknown as Json,

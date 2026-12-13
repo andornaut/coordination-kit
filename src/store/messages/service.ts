@@ -29,11 +29,9 @@ import {
   type WorkRef,
 } from "../types.ts";
 import { activeClaudeChannel } from "./claudeChannel.ts";
-import type { MessageDecisionInput } from "./decisions.ts";
 import {
   type CloseInput,
   closeMessage,
-  decideMessage,
   type ExportResult,
   exportSince,
   type HistoryEntry,
@@ -50,22 +48,6 @@ import {
 } from "./messages.ts";
 import { wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake, unreadMessages } from "./wakeEvidence.ts";
-
-function caller(
-  context: StoreServiceContext,
-  options: CallerOptions,
-): Actor & { readonly role: string } {
-  if (context.generation) {
-    const native = context.generation.native?.caller;
-    ensure(
-      native &&
-        (!options.nativeId || options.nativeId === native.conversation) &&
-        options.worker === undefined,
-      "native-caller",
-    );
-  }
-  return resolveCaller(registry(context), context.env, options);
-}
 
 function registered(roles: Registry, role: string, code: string): string {
   try {
@@ -406,20 +388,6 @@ export async function storeTransfer(
   };
   return withStore(context, (store) => ({
     ...displayWrite(publicName, transferMessage(store, actor, authority, id, input)),
-    schema: 1 as const,
-  }));
-}
-
-export async function storeMessageDecide(
-  context: StoreServiceContext,
-  options: CallerOptions,
-  id: string,
-  input: MessageDecisionInput,
-): Promise<WriteOutput> {
-  const actor = caller(context, options);
-  const { publicName } = roleAddress(context, registry(context));
-  return withStore(context, (store) => ({
-    ...displayWrite(publicName, decideMessage(store, actor, id, input)),
     schema: 1 as const,
   }));
 }

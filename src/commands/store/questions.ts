@@ -45,6 +45,7 @@ export const QUESTION_OPEN_OPTIONS = {
   ...ATTRIBUTION,
   "depends-on": { multiple: true, type: "string" },
   id: { type: "string" },
+  message: { type: "string" },
   option: { multiple: true, type: "string" },
   "option-json": { multiple: true, type: "string" },
   title: { type: "string" },
@@ -127,6 +128,12 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
   return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
 }
 
+/**
+ * Upgrade from msg decide without rewriting receipts. Collect the original, record the visible
+ * prompt and choices with question open ID --message UUID --title TEXT --option LABEL ...,
+ * then question answer ID --text TEXT for the exact user reply and permitted scope. Only after
+ * handling within that scope, reconcile with msg done UUID --question ID.
+ */
 export const questionOpen: Handler = storeVerb(
   "question open",
   QUESTION_OPEN_OPTIONS,
@@ -148,6 +155,7 @@ export const questionOpen: Handler = storeVerb(
     const options = entries === undefined ? undefined : normalizeOptions(entries);
     return storeQuestionOpen(context, attribution(values), {
       ...(Array.isArray(dependencies) ? { dependsOn: dependencies.map(parseWorkRef) } : {}),
+      ...optional("message", text(values, "message")),
       title: required(values, "title"),
       ...optional("id", text(values, "id")),
       ...optional("work", text(values, "work")),

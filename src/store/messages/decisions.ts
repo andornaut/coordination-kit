@@ -1,11 +1,9 @@
-// An unverified original has one decision identity. The recipient attests prompt display and the
-// exact user's reply separately; the journal never manufactures a native prompt or user answer.
+// Read historical msg.decision receipts. New decisions use the question lifecycle.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { REF, sha256 } from "../eventCodec.ts";
-import { secretShape } from "../secrets.ts";
+import { sha256 } from "../eventCodec.ts";
 import { DELIVERY_KIT_ROLE } from "../sessions/identity.ts";
-import { type Actor, ensure, type MessageDecision, ROLE, type StoredEvent } from "../types.ts";
+import { type MessageDecision, ROLE, type StoredEvent } from "../types.ts";
 
 type Reader = Pick<Store, "event">;
 
@@ -17,16 +15,6 @@ interface Original {
   readonly sentSeq: number;
   readonly open: boolean;
 }
-
-export type MessageDecisionInput =
-  | { readonly bodySha256: string; readonly promptRef: string; readonly status: "pending" }
-  | {
-      readonly bodySha256: string;
-      readonly scope: string;
-      readonly status: "approved";
-      readonly userReply: string;
-    }
-  | { readonly bodySha256: string; readonly status: "declined"; readonly userReply: string };
 
 const DECISION_KIND = "msg.decision";
 const promptKey = (id: string) => `msg.decision.prompt:${id}`;
@@ -96,79 +84,4 @@ export function messageDecision(
     }
   }
   return original.open ? { ...base, status: "pending" } : undefined;
-}
-
-function safeReference(ref: string): boolean {
-  return REF.test(ref) && secretShape(ref) === null;
-}
-
-export function recordMessageDecision(
-  store: Store,
-  actor: Actor,
-  original: Original,
-  input: MessageDecisionInput,
-): boolean {
-  ensure(
-    isCanonicalUuid(actor.nativeId) && actor.worker === undefined,
-    "message-decision-owner-required",
-  );
-  ensure(input.bodySha256 === original.bodySha256, "message-body-mismatch");
-  ensure(!verifiedSender(store, original), "message-decision-not-required");
-  const current = messageDecision(store, original, true);
-  const payload = {
-    bodySha256: original.bodySha256,
-    id: original.id,
-    promptId: decisionId(original),
-  };
-  if (input.status === "pending") {
-    ensure(safeReference(input.promptRef), "invalid-prompt-reference");
-    if (current?.promptRef !== undefined) {
-      ensure(current.promptRef === input.promptRef, "message-prompt-conflict");
-      return true;
-    }
-    ensure(original.open, "already-closed");
-    store.append({
-      actor,
-      key: promptKey(original.id),
-      kind: DECISION_KIND,
-      payload: { ...payload, promptRef: input.promptRef, status: "pending" },
-    });
-    return false;
-  }
-
-  ensure(current?.promptRef !== undefined, "message-prompt-unattested");
-  ensure(
-    input.userReply !== current.promptRef && safeReference(input.userReply),
-    "invalid-user-reply",
-  );
-  if (input.status === "approved") {
-    ensure(
-      input.scope.trim() !== "" && input.scope.length <= 1000 && !/[\r\n]/.test(input.scope),
-      "invalid-approval-scope",
-    );
-    ensure(secretShape(input.scope) === null, "secret-shaped-body");
-  }
-  const scope = input.status === "approved" ? input.scope : undefined;
-  if (current.status !== "pending") {
-    ensure(
-      current.status === input.status &&
-        current.userReply === input.userReply &&
-        current.scope === scope,
-      "message-decision-conflict",
-    );
-    return true;
-  }
-  ensure(original.open, "already-closed");
-  store.append({
-    actor,
-    key: answerKey(original.id),
-    kind: DECISION_KIND,
-    payload: {
-      ...payload,
-      ...(scope === undefined ? {} : { scope }),
-      status: input.status,
-      userReply: input.userReply,
-    },
-  });
-  return false;
 }

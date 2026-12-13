@@ -4,7 +4,7 @@
 // and never change message state.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { RECORD_ID } from "../decisions/questions.ts";
+import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
@@ -26,12 +26,8 @@ import {
   type WorkRef,
 } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
-import {
-  messageDecision,
-  type MessageDecisionInput,
-  recordMessageDecision,
-  verifiedSender,
-} from "./decisions.ts";
+import { collectionEvent } from "./collection.ts";
+import { messageDecision, verifiedSender } from "./decisions.ts";
 
 /** Legacy message IDs keep their exact form; new sends use canonical UUIDs. */
 export const MESSAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -271,6 +267,7 @@ function recipientRow(store: Store, actor: Actor, id: string): Row {
 }
 
 export interface CloseInput {
+  readonly question?: string;
   readonly work?: string;
   readonly supersededBy?: string;
   readonly evidence?: readonly string[];
@@ -300,11 +297,17 @@ export function closeMessage(
   id: string,
   input: CloseInput = {},
 ): WriteResult {
-  const evidence = evidenceRefs(input.evidence ?? []);
+  const evidence = evidenceRefs([
+    ...(input.evidence ?? []),
+    ...(input.question === undefined ? [] : [`question:${input.question}`]),
+  ]);
   ensure(input.work === undefined || REF.test(input.work), "invalid-work");
   const state: MessageState = input.supersededBy === undefined ? "handled" : "superseded";
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
+    if (input.question !== undefined) {
+      requireMessageAnswer(store, actor, input.question, originalOf(row));
+    }
     const payload: JsonObject = {
       evidence,
       id,
@@ -466,26 +469,6 @@ export function transferMessage(
   });
 }
 
-/** Resolve the exact collection referenced by the live projection, for either receipt key. */
-function collectionEvent(store: Store, row: Row, role: string): StoredEvent | undefined {
-  const event = store.eventAt(Number(row.collected_seq));
-  if (
-    event?.actor.role === role &&
-    event.seq > Number(row.sent_seq) &&
-    event.payload.role === role &&
-    ((event.kind === "inbox.read" &&
-      Array.isArray(event.payload.delivered) &&
-      event.payload.delivered.includes(row.id)) ||
-      (event.kind === "msg.collected" &&
-        (event.key === `msg.collected:${row.id!}` ||
-          event.key === `msg.collected-local:${row.id!}`) &&
-        event.payload.id === row.id))
-  ) {
-    return event;
-  }
-  return undefined;
-}
-
 function collectedBy(store: Store, row: Row, role: string): boolean {
   const event = collectionEvent(store, row, role);
   return (
@@ -555,34 +538,6 @@ function verifyTransferAcceptance(
       messageDecision(store, originalOf(row), false)?.status !== "declined",
     "message-transfer-acceptance-required",
   );
-}
-
-/** Record an attested prompt or its exact user reply as the bound recipient. */
-export function decideMessage(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: MessageDecisionInput,
-): WriteResult {
-  return store.transaction(() => {
-    const row = recipientRow(store, actor, id);
-    ensure(
-      row.state === "handled" || row.state === "superseded" || collectedBy(store, row, actor.role!),
-      "message-collect-required",
-    );
-    const duplicate = recordMessageDecision(store, actor, originalOf(row), input);
-    if (!duplicate && input.status === "declined") {
-      // The existing close state is kept for readers predating decisions. The attached decision
-      // is the reason for this close. Nothing requested in the original was handled.
-      store.append({
-        actor,
-        key: `msg.closed:${id}`,
-        kind: "msg.closed",
-        payload: { evidence: [], id, state: "handled", supersededBy: null, work: null },
-      });
-    }
-    return { duplicate, message: rowView(store, messageRow(store, id)!, false, true) };
-  });
 }
 
 export interface RetainInput {

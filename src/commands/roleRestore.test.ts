@@ -3389,7 +3389,7 @@ describe("selected message custody", () => {
     expect(codex.adds()).toHaveLength(1);
   });
 
-  it("transfers a collected original and attests a decision only with the pinned native caller", async () => {
+  it("transfers a collected original and closes another with a linked user answer", async () => {
     const { id, invoke, send } = await nativeFixture(false);
     const sent = await invoke(...send, "--role", target);
     expect(sent.code, sent.stderr).toBe(0);
@@ -3409,23 +3409,28 @@ describe("selected message custody", () => {
     expect(JSON.parse(moved.stdout)).toMatchObject({
       message: { transfer: { owner: target, ref: "q1" } },
     });
-    const decide = ["msg", "decide", id, "--body-sha256", body];
-    expect(
-      (await invoke(...decide, "--prompt", "fixture:prompt", "--native-id", COORDINATOR)).code,
-    ).toBe(1);
-    const prompt = await invoke(...decide, "--prompt", "fixture:prompt");
-    expect(prompt.code, prompt.stderr).toBe(0);
-    const answer = await invoke(
-      ...decide,
-      "--approve",
-      "--scope",
-      "fixture",
-      "--user-reply",
-      "fixture:reply",
+    const prompt = await invoke(
+      "question",
+      "open",
+      "q-linked",
+      "--title",
+      "Inspect?",
+      "--message",
+      id,
     );
+    expect(prompt.code, prompt.stderr).toBe(0);
+    expect(JSON.parse(prompt.stdout)).toMatchObject({
+      question: { message: { id, bodySha256: body } },
+    });
+    const answer = await invoke("question", "answer", "q-linked", "--text", "Inspect only.");
     expect(answer.code, answer.stderr).toBe(0);
-    expect(JSON.parse(answer.stdout)).toMatchObject({
-      message: { decision: { status: "approved" }, to: target },
+    const retired = await invoke("msg", "done", id, "--question", "q-linked", "--role", source);
+    expect(retired.code, retired.stderr).toBe(1);
+    const done = await invoke("msg", "done", id, "--question", "q-linked");
+    expect(done.code, done.stderr).toBe(0);
+    expect(JSON.parse(done.stdout)).toMatchObject({
+      duplicate: false,
+      message: { evidence: ["question:q-linked"], to: target },
     });
   });
 });

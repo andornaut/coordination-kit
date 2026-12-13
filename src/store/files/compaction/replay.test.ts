@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { clockAt, TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { MEMORY, Store } from "../../db.ts";
+import { openQuestion, recordQuestionAnswer } from "../../decisions/questions.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import {
   closeMessage,
-  decideMessage,
   exportSince,
   messageHistory,
   messageStatus,
@@ -243,7 +243,7 @@ describe("qualified compacted store replay", () => {
     }
   });
 
-  it("preserves unverified decisions through a checkpoint and atomically records an explicit decline", () => {
+  it("replays historical unverified receipts and preserves the legacy decline close", () => {
     const source = Store.open(clockAt(CLOCK), MEMORY);
     try {
       const { oldSession, oldTick } = fixture(source);
@@ -259,22 +259,40 @@ describe("qualified compacted store replay", () => {
       const generated = append("generated", "Runner fixture.", RUNNER).message;
       expect(approved).toMatchObject({ senderVerification: "unverified" });
       expect(generated).toMatchObject({ senderVerification: "verified" });
+      const linked = append("00000000-0000-4000-8000-000000000050", "Linked original.").message;
       readInbox(source, RECIPIENT);
+      openQuestion(source, RECIPIENT, { id: "q-linked", message: linked.id, title: "Inspect?" });
+      recordQuestionAnswer("fixture", source, RECIPIENT, "q-linked", { text: "Inspect only." });
       closeMessage(source, RECIPIENT, generated.id);
-      for (const original of [declined, approved]) {
-        const input = {
-          bodySha256: original.bodySha256,
-          promptRef: `prompt:${original.id}`,
-          status: "pending" as const,
-        };
-        expect(decideMessage(source, RECIPIENT, original.id, input).duplicate).toBe(false);
-        expect(decideMessage(source, RECIPIENT, original.id, input).duplicate).toBe(true);
-      }
-      decideMessage(source, RECIPIENT, approved.id, {
-        bodySha256: approved.bodySha256,
-        scope: "Inspect the fixture",
-        status: "approved",
-        userReply: "reply:approved",
+      const legacyReceipt = (
+        store: Store,
+        { bodySha256, id }: typeof declined,
+        kind: "prompt" | "answer",
+        fields: Record<string, string>,
+      ) =>
+        store.append({
+          actor: RECIPIENT,
+          key: `msg.decision.${kind}:${id}`,
+          kind: "msg.decision",
+          payload: {
+            id,
+            bodySha256,
+            promptId: `q-msg-${sha256(`${id}:${bodySha256}`)}`,
+            ...fields,
+          },
+        });
+      source.transaction(() => {
+        for (const original of [declined, approved]) {
+          legacyReceipt(source, original, "prompt", {
+            promptRef: `prompt:${original.id}`,
+            status: "pending",
+          });
+        }
+        legacyReceipt(source, approved, "answer", {
+          scope: "Inspect the fixture",
+          status: "approved",
+          userReply: "reply:approved",
+        });
       });
       const scope = {
         registeredGames: new Set(["sample-game"]),
@@ -292,6 +310,9 @@ describe("qualified compacted store replay", () => {
       const projection = { ...journal(tail), checkpoint: { receipt, value: checkpoint } };
       const reopened = Store.openFileProjection(clockAt(CLOCK), MEMORY, projection);
       try {
+        expect(
+          closeMessage(reopened, RECIPIENT, linked.id, { question: "q-linked" }).message.evidence,
+        ).toEqual(["question:q-linked"]);
         expect(closeMessage(reopened, RECIPIENT, noReceipt.id)).toMatchObject({
           duplicate: false,
           message: { state: "handled", senderVerification: "unverified" },
@@ -302,6 +323,7 @@ describe("qualified compacted store replay", () => {
           {
             decision: {
               display: "attested",
+              promptRef: "prompt:pending-decline",
               id: expect.stringMatching(/^q-msg-/),
               status: "pending",
             },
@@ -309,19 +331,24 @@ describe("qualified compacted store replay", () => {
           },
           { decision: { scope: "Inspect the fixture", status: "approved" }, id: approved.id },
         ]);
-        const input = {
-          bodySha256: declined.bodySha256,
-          status: "declined" as const,
-          userReply: "reply:declined",
-        };
-        expect(decideMessage(reopened, RECIPIENT, declined.id, input)).toMatchObject({
-          duplicate: false,
-          message: {
-            decision: { status: "declined", userReply: "reply:declined" },
-            state: "handled",
-          },
+        reopened.transaction(() => {
+          legacyReceipt(reopened, declined, "answer", {
+            status: "declined",
+            userReply: "reply:declined",
+          });
+          reopened.append({
+            actor: RECIPIENT,
+            key: `msg.closed:${declined.id}`,
+            kind: "msg.closed",
+            payload: {
+              id: declined.id,
+              state: "handled",
+              work: null,
+              supersededBy: null,
+              evidence: [],
+            },
+          });
         });
-        expect(decideMessage(reopened, RECIPIENT, declined.id, input).duplicate).toBe(true);
         expect(() => closeMessage(reopened, RECIPIENT, declined.id)).toThrow("message-declined");
         expect(tail.slice(beforeDecline).map(({ kind }) => kind)).toEqual([
           "msg.decision",
@@ -329,6 +356,20 @@ describe("qualified compacted store replay", () => {
         ]);
         expect(readInbox(reopened, RECIPIENT).messages.map(({ id }) => id)).toEqual([approved.id]);
         reopened.rebuild();
+        expect(
+          messageHistory(reopened)
+            .filter((entry) => entry.kind === "msg.decision" && entry.detail.id === declined.id)
+            .map((entry) => entry.detail.status),
+        ).toEqual(["pending", "declined"]);
+        expect(
+          readInbox(reopened, RECIPIENT, { all: true }).messages.find(
+            (message) => message.id === declined.id,
+          )?.decision,
+        ).toMatchObject({
+          promptRef: "prompt:pending-decline",
+          userReply: "reply:declined",
+          status: "declined",
+        });
         expect(messageStatus(reopened, declined.id)).toMatchObject({
           decision: { id: expect.stringMatching(/^q-msg-/), status: "declined" },
           senderVerification: "unverified",

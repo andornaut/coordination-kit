@@ -56,7 +56,6 @@ import {
 } from "./store/maintenance.ts";
 import {
   INBOX_OPTIONS,
-  MSG_DECIDE_OPTIONS,
   MSG_DONE_OPTIONS,
   MSG_HISTORY_OPTIONS,
   MSG_RETAIN_OPTIONS,
@@ -384,26 +383,16 @@ export const SPECS = {
     values: { id: "UUID" },
   },
   "msg inbox": INBOX,
-  "msg decide": {
-    forms: [
-      ["ID", "body-sha256", "prompt", "native-id?"],
-      ["ID", "body-sha256", "approve", "scope", "user-reply", "native-id?"],
-      ["ID", "body-sha256", "decline", "user-reply", "native-id?"],
-    ],
-    group: "msg",
-    options: MSG_DECIDE_OPTIONS,
-    summary:
-      "record the recipient's displayed prompt or explicit user reply for an unverified original",
-    values: { "body-sha256": "HASH", prompt: "REF", scope: "TEXT", "user-reply": "REF" },
-  },
   "msg done": {
     forms: [
-      ["ID", "work?", "superseded-by?", "evidence?", "role?", "native-id?", "worker?"],
+      ["ID", "work?", "superseded-by?", "question?", "evidence?", "role?", "native-id?", "worker?"],
       ["ID", "superseded-by", "also", "work?", "evidence?", "role?", "native-id?", "worker?"],
     ],
     group: "msg",
     options: MSG_DONE_OPTIONS,
-    summary: "close your own message as handled, or superseded with --superseded-by, in one write",
+    summary:
+      "close as handled or superseded, optionally citing the linked user answer as question:ID evidence",
+    values: { question: "SAFE_ID" },
   },
   "msg transfer": {
     forms: [["ID", "to", "evidence", "acceptance?", "role?", "native-id?"]],
@@ -671,12 +660,34 @@ export const SPECS = {
   },
   "question open": {
     forms: [
-      ["title", "id?", "work?", "option?", "depends-on?", "role?", "native-id?", "worker?"],
-      ["title", "id?", "work?", "option-json", "depends-on?", "role?", "native-id?", "worker?"],
+      [
+        "title",
+        "id?",
+        "work?",
+        "option?",
+        "message?",
+        "depends-on?",
+        "role?",
+        "native-id?",
+        "worker?",
+      ],
+      [
+        "title",
+        "id?",
+        "work?",
+        "option-json",
+        "message?",
+        "depends-on?",
+        "role?",
+        "native-id?",
+        "worker?",
+      ],
     ],
     group: "decisions",
     options: QUESTION_OPEN_OPTIONS,
-    summary: "record a pending prompt owned by your role; the ID defaults to q-<role>-<n>",
+    summary:
+      "record your prompt and choices, optionally linking a collected original for msg done --question",
+    values: { message: "UUID" },
   },
   "question answer": {
     forms: [["id", "work?", "text", "by?", "supersedes?", "role?", "native-id?", "worker?"]],

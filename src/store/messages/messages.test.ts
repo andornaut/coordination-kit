@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
-import { openQuestion } from "../decisions/questions.ts";
+import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
@@ -89,6 +89,8 @@ it("transfers a retained original to live work with addressed acceptance", () =>
     ],
     to: TECH.role,
   });
+  const question = "q-before-transfer";
+  openQuestion(store, recipient, { id: question, message: ID, title: "Inspect?" });
   const accepted = { ...target, acceptance: OTHER };
   expect(() => transferMessage(store, recipient, authority, ID, accepted)).toThrow(
     "message-transfer-acceptance-required",
@@ -109,6 +111,10 @@ it("transfers a retained original to live work with addressed acceptance", () =>
   const reopened = Store.fromEvents(clock(), store.events());
   try {
     expect(transferMessage(reopened, recipient, authority, ID, accepted).duplicate).toBe(true);
+    recordQuestionAnswer("fixture", reopened, recipient, question, { text: "Inspect only." });
+    expect(() => closeMessage(reopened, recipient, ID, { question })).toThrow("already-closed");
+    expect(() => closeMessage(reopened, owner, ID, { question })).toThrow("not-recipient");
+    expect(messageStatus(reopened, ID).transfer?.owner).toBe(ART.role);
   } finally {
     reopened.close();
   }
@@ -180,6 +186,46 @@ it("preserves legacy delivery uncertainty without requiring a sender decision fo
       unconfirmed: true,
     });
     expect(messageStatus(store, OTHER).unconfirmed).toBe(true);
+  } finally {
+    store.close();
+  }
+});
+
+it("rejects a collected import with a mismatched digest without changing the original", () => {
+  const store = open();
+  try {
+    store.append({
+      actor: COORDINATOR,
+      key: `msg.imported:${ID}`,
+      kind: "msg.imported",
+      payload: {
+        id: ID,
+        body: "Original",
+        bodySha256: "0".repeat(64),
+        state: "sent",
+        to: TECH.role,
+        links: [],
+      },
+    });
+    readInbox(store, TECH);
+    const before = store.head();
+    expect(() => openQuestion(store, TECH, { message: ID, title: "Inspect?" })).toThrow(
+      "message-body-mismatch",
+    );
+    expect(store.head()).toEqual(before);
+  } finally {
+    store.close();
+  }
+});
+
+it("allows routine closure while a linked question remains pending", () => {
+  const store = open();
+  try {
+    send(store);
+    readInbox(store, TECH);
+    openQuestion(store, TECH, { id: "q-pending", message: ID, title: "Which follow-up?" });
+    expect(closeMessage(store, TECH, ID).message.state).toBe("handled");
+    expect(store.index.get("questions", ["q-pending"])?.state).toBe("pending");
   } finally {
     store.close();
   }
