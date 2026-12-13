@@ -11,6 +11,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_GIT, writeFixtureJson } from "../core/testFixtures.ts";
 import { createRegistry } from "../registry/index.ts";
 import { type ClaudeFixture, claudeFixture, GAME, SLOT } from "../review/fixtures.ts";
+import { showBrief } from "../review/storeBrief.ts";
 import { cursorDigest } from "./store/historyReset.ts";
 
 const ISO = new Date(SLOT * 1000).toISOString();
@@ -244,6 +245,43 @@ describe("app runner operations", () => {
 });
 
 describe("direct reviews", () => {
+  it("delivers an ordinary review after rename and displays the public address", async () => {
+    const fixture = claudeFixture();
+    const { layout } = fixture;
+    fixture.route({ recipient: "game-coordinator", schema: 3, targets: [] });
+    const rename = await run(layout.root, [
+      "role",
+      "rename",
+      "game-coordinator",
+      "games-workspace",
+      "--apply",
+      "--expect-revision",
+      "1",
+    ]);
+    expect(rename.code, rename.err).toBe(EXIT_OK);
+    const delivered = await run(layout.root, ["review", "deliver", "--app", GAME, "--slot", ISO], {
+      env: fixture.env,
+    });
+    expect(delivered.code, delivered.err).toBe(EXIT_OK);
+    expect(line(delivered)).toMatchObject({
+      detail: expect.stringContaining("stored for games-workspace:"),
+      status: "delivered",
+    });
+    const stored = showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT });
+    expect(stored.recipient).toBe("game-coordinator");
+    expect(stored.result.detail).toContain("stored for game-coordinator:");
+    const shown = await run(layout.root, ["review", "show", "--app", GAME, "--slot", ISO]);
+    expect(shown.code, shown.err).toBe(EXIT_OK);
+    expect(line(shown)).toMatchObject({
+      body: stored.body,
+      messageId: stored.messageId,
+      recipient: "games-workspace",
+      result: { detail: line(delivered).detail },
+    });
+    expect(await deliver(fixture)).toEqual(delivered);
+    expect(showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT })).toEqual(stored);
+  });
+
   it("uses the selected app and replays its exact slot after a route change", async () => {
     const fixture = claudeFixture();
     rmSync(fixture.game.configFile);
