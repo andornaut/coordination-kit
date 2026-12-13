@@ -1290,7 +1290,7 @@ workspace checkout, use the installed CLI as follows.
 
 ```sh
 node node_modules/@andornaut/coordination-kit/dist/cli.js review deliver \
-  --app dashboard --slot 2026-11-26T17:30:00Z
+  --app dashboard --slot "${scheduled_slot:?Set the scheduled ISO 8601 slot}"
 node node_modules/@andornaut/coordination-kit/dist/cli.js review show --app dashboard
 node node_modules/@andornaut/coordination-kit/dist/cli.js events ingest --app dashboard
 ```

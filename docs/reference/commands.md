@@ -328,7 +328,6 @@ use `question answer q-1 --text Yes`, `hold release h-1` and `handoff state h-1 
 Named references such as `--work` and `--policy` keep their meanings.
 
 Use `help store compaction` or `help store history reset` to explore maintenance commands.
-See the [12.x migration table](../guides/upgrading.md#prepare-scripts-for-the-command-migration).
 
 - `store compaction plan|reserve|cancel|prepare|activate`
 - `store compaction policy set|revoke|list`

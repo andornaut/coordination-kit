@@ -26,7 +26,7 @@ coordination-kit msg done 00000000-0000-4000-8000-000000000001 --work ck-0017
 coordination-kit msg retain 00000000-0000-4000-8000-000000000002 --reason "waits on art" \
   --next-review --evidence artifacts/art-review.json
 coordination-kit msg retain 00000000-0000-4000-8000-000000000003 --reason "check after integration" \
-  --until 2026-11-22T18:30:00Z
+  --until "${review_at:?Set a future ISO 8601 deadline}"
 ```
 
 To supersede several originals with one successor, pass each additional original using

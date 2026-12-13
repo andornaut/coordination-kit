@@ -2,15 +2,6 @@
 
 ## Retire selected successor admission
 
-Coordination Kit 14.0 removes these package exports.
-
-- `build/shared` removes `withRoleAdmissionV1`, `closeRoleAdmissionV1`,
-  `roleAdmissionLockIdV1`, `RoleAdmissionV1` and `RoleClosureV1`.
-- `build/store` removes `openRoleSuccessorV1`, `runRoleSuccessorV1`,
-  `readRoleSuccessorRegistryV1`, `inspectRoleWorkerV1`, `serveRoleClaudeChannelV1`,
-  `RoleSuccessorProviderV1`, `RoleSuccessorRequestV1`, `RoleSuccessorRegistryV1`,
-  `RoleNativeProviderV1` and `RoleClaudeStreamV1`.
-
 1. Inventory launchers, library imports, admission pins and selected journals.
    Retain the exact previously qualified 13.x archive, digest and compatible
    consumer builds for each deployment. A different build can fail the pin.
@@ -35,8 +26,7 @@ a deployment. Journal event formats and ordinary store exports are unchanged.
 
 ## Migrate explicit message decisions
 
-Coordination Kit 14.0 removes `msg decide`. Change callers that displayed
-a prompt or recorded an explicit user decision to use the
+Move explicit message decisions to the
 [linked question workflow](../reference/messages.md#record-an-explicit-user-decision).
 Keep existing decision receipts and pending prompts. If a prompt is still open,
 preserve the original and its displayed choices when recording the linked
@@ -44,26 +34,9 @@ question. Record only an actual user reply.
 
 ## Prepare scripts for the command migration
 
-Migrate callers on 12.7 before changing the major version. Check shell commands, argument
-arrays, generated briefs and scheduled jobs. Version 13 rejects the old forms below with exit 2.
-See the [command reference](../reference/commands.md#ids-and-store-paths) for current syntax. Preserve roots, options and retry IDs.
-
-| Retired syntax                  | Version 13 syntax                                                                           |
-| ------------------------------- | ------------------------------------------------------------------------------------------- |
-| `inbox`                         | `msg inbox`                                                                                 |
-| `store compaction-VERB`         | `store compaction VERB` for plan, reserve, cancel, prepare and activate                     |
-| `store compaction-policy-VERB`  | `store compaction policy VERB` for set, revoke and list                                     |
-| `store compaction-archive-read` | `store compaction archive read`                                                             |
-| `store history-prune`           | `store history prune`                                                                       |
-| `store history-reset-VERB`      | `store history reset VERB` for plan, prepare, activate and retire                           |
-| `--id ID` or `--id=ID`          | Put the ID immediately after the command, before any state, as in `handoff state h-1 sent`. |
-
-This ID rule covers `msg send`, compaction reserve, cancel, activate, archive read and policy
-set or revoke, question open, answer, project, cancel and close-legacy, hold set, release,
-policy-set and policy-release, every handoff command and `request close`. Leave optional IDs
-omitted where the caller previously used the default. Keep named options such as
-`--native-id` and Delivery Kit's own `request --id`. A historical wake notice can still say
-`coordination-kit inbox`. Collect it with `coordination-kit msg inbox` without changing the notice.
+Check shell commands, argument arrays, generated briefs and scheduled jobs
+against the [current command reference](../reference/commands.md#ids-and-store-paths).
+Preserve roots, named options and retry IDs.
 
 ## Upgrade a shared workspace
 
@@ -71,9 +44,8 @@ Use a planned maintenance window. Rehearse with a restore before stopping the
 live workspace.
 
 1. Inventory writers, scheduled jobs and delivery residents. Qualify the exact
-   Coordination Kit, Delivery Kit and App Coordinator pins together. Check
-   bundled libraries as well as the configured command paths. Delivery Kit
-   adapters that import the retired `isPermitted` API require replacement.
+   Coordination Kit, Delivery Kit and Workspace Kit pins together. Check
+   bundled libraries and configured command paths.
 2. Drain affected runners and stop the affected writers and schedulers. Verify
    both resident locks are free before replacing a runner. Record the journal
    head, registry revision, pending work and messages, questions, holds, desired
@@ -107,7 +79,7 @@ database, qualify file authority first using the [filesystem authority requireme
    with the old root or pin. Resolve any in-progress store transaction or compaction reservation
    through its owning procedure. Preserve every independent hold, question and approval.
 3. Record the exact selected journal sequence and hash and registry revision using
-   `store compaction plan` (older CLIs use `store compaction-plan`). Take an independent backup
+   `store compaction plan`. Take an independent backup
    outside the workspace, including the active journal and its checkpoints, tails, companion
    records, keys, authority receipt and source fence. Capture the registry, route,
    pointer and active transport and runner state.
