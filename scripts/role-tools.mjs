@@ -84,7 +84,7 @@ export function installedMessaging(root) {
     const bin = pkg.bin?.["coordination-kit"];
     if (
       // Preserve CLI discovery separately from declared peer support.
-      !/^([3-9]|1[0-4])\.\d+\.\d+$/.test(pkg.version) ||
+      !/^([3-9]|1[0-5])\.\d+\.\d+$/.test(pkg.version) ||
       !pkg.exports?.["./build/registry"] ||
       typeof bin !== "string" ||
       !bin ||
