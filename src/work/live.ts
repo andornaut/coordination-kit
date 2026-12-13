@@ -693,7 +693,9 @@ export function workReady(
         ? null
         : readMainWorkFile(context.git, repository, parent.id);
     const owner =
-      repository !== undefined && file?.status === "approved"
+      repository !== undefined &&
+      file?.status === "approved" &&
+      readWorkRecord(store, storedWorkRef(store, repository, parent.id))?.finishedAt == null
         ? canonicalOwner(at.coordinator.registry, repository, file)
         : null;
     return workActionNotice(context, store, at, actor, written, "ready", owner);
