@@ -73,6 +73,26 @@ For the App Coordinator admission pin, compute `buildSha256` with
 `coordinatorProfileSha256(workspaceRoot)` from `/owner`. Verify both pins
 before enrolling a workspace.
 
+## Upgrade during planned downtime
+
+1. Identify the affected workspace writers and Delivery Kit lanes. Arrange a
+   maintenance window and record the package pins, workspace root, current
+   bindings, pending decisions, holds, desired delivery state and event cursors.
+2. Let affected work reach a safe boundary. Stop its writers and use the
+   installed Delivery Kit `runner stop --app ID` from the workspace for each
+   affected lane. Verify that the resident exited, both runner locks are free,
+   and admitted gates, CI watches and reporting drained. Resolve any remaining
+   consumer before changing its installation.
+3. Install the exact qualified package set and run any supported state
+   migration while the affected writers are stopped. Verify the configuration,
+   reported package versions and the same work, messages, decisions, holds
+   and delivery cursors before restarting.
+4. Resume the recorded session bindings. Use `app-coordinator start` for
+   workspace-managed lanes and their existing supervisor for externally
+   managed lanes. Read back each runner's identity, singleton locks,
+   desired control, schedule and cursor. Verify the next scheduled event
+   through its recorded receipt.
+
 ## Check the package
 
 ```sh
