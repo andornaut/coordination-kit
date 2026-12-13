@@ -33,10 +33,8 @@ authority comes from the workspace adapter and app configuration. Codex
 launches reuse the configured managed control socket.
 
 Orientation results report `senderVerification` from the store alongside the
-message state and wake outcome. In the admitted launcher, the recipient slot
-routes the orientation. The native provider must attest the invoking Claude or
-Codex conversation when its native session ID is present. Standalone launches
-without that context queue orientation with unverified sender attribution.
+message state and wake outcome. Coordination Kit resolves sender attribution
+and controls the wake for the recipient role.
 
 ## Workspace configuration
 
@@ -79,12 +77,8 @@ Optional `workspace-kit.json` settings select names and lifecycle ownership.
   `delivery-adapter.json`.
 
 The `/sessions` and `/start` package exports support host integration.
-The `/owner` and `/delivery` exports require the applicable Coordination Kit
-admission and independently qualified owner inputs for selected deployments.
-For the Workspace Kit admission pin, compute `buildSha256` with
-`coordinatorBuildSha256()` and `profileSha256` with
-`coordinatorProfileSha256(workspaceRoot)` from `/owner`. Verify both pins
-before enrolling a workspace.
+Selected admission support has been retired, including the `/owner` and
+`/delivery` exports. Use the configured adapter executable for ordinary delivery.
 
 ## Upgrade during planned downtime
 
@@ -96,14 +90,19 @@ before enrolling a workspace.
    affected lane. Verify that the resident exited, both runner locks are free,
    and admitted gates, CI watches and reporting drained. Resolve any remaining
    consumer before changing its installation.
-3. Install the exact qualified package set. For the 0.3.0 upgrade, rename
-   `app-coordinator.json` to `workspace-kit.json`, update package imports and
-   CLI invocations, and requalify any existing admission pin as
-   `workspace-kit-admission.json` for the new build and profile. Run any
-   supported state migration while the affected writers are stopped. Verify the configuration,
-   reported package versions and the same work, messages, decisions, holds
-   and delivery cursors before restarting.
-4. Resume the recorded session bindings. Use `workspace-kit start` for
+3. If the workspace has selected state, qualify its offline migration with the
+   matching reader while affected writers are stopped. Preserve historical
+   journal verification and export access. Workspace Kit refuses startup and
+   adapter commands while any retired pin exists in `.coordination-kit/`.
+   This covers `app-coordinator-admission.json`, `workspace-kit-admission.json`,
+   and `delivery-kit-admission.json`. Clear them only as part of the qualified
+   migration.
+4. Install the exact qualified package set. If upgrading from App Coordinator,
+   rename `app-coordinator.json` to `workspace-kit.json` and update CLI
+   invocations and package imports. Verify the configuration, reported package
+   versions and the same work, messages, decisions, holds and delivery cursors
+   before restarting.
+5. Resume the recorded session bindings. Use `workspace-kit start` for
    workspace-managed lanes and their existing supervisor for externally
    managed lanes. Read back each runner's identity, singleton locks,
    desired control, schedule and cursor. Verify the next scheduled event

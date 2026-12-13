@@ -10,7 +10,7 @@ import {
   readRegistry,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
-import { withLauncherRegistry } from "./role-admission.mjs";
+import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { main as sessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
@@ -182,13 +182,15 @@ export async function confirmChannelPrompts(ports, timeoutMs, items) {
   return finished;
 }
 
-export async function resumeRole(ports, root, role, owner, revision) {
+export async function resumeRole(ports, root, role, retiredOwner, revision) {
+  if (retiredOwner != null)
+    throw new Error("The selected launcher owner interface has been retired");
   const captured = [];
   try {
     await ports.sessions(
       { output: (text) => captured.push(text) },
       ["resume", "--role", role, "--root", root],
-      owner,
+      undefined,
       revision,
     );
   } catch (error) {
@@ -341,8 +343,10 @@ function installedDk(layout) {
 export async function main(
   overrides = {},
   argv = process.argv.slice(2),
-  owner,
+  retiredOwner,
 ) {
+  if (retiredOwner != null)
+    throw new Error("The selected launcher owner interface has been retired");
   const ports = { ...defaultPorts(), ...overrides };
   const options = parseStartArgs(argv);
   if (options.help) {
@@ -350,17 +354,9 @@ export async function main(
     return 0;
   }
   const root = realpathSync(options.root ?? process.cwd());
+  assertOrdinaryWorkspace(root);
   const layout = ports.loadLayout(root);
-  return withLauncherRegistry(
-    root,
-    owner,
-    () => ports.readRegistry(layout),
-    (access) => startWorkspace(ports, root, options, layout, access, owner),
-  );
-}
-
-async function startWorkspace(ports, root, options, layout, access, owner) {
-  const registry = await access.read();
+  const registry = await ports.readRegistry(layout);
   const {
     sessions: settings,
     deliveryStartup,
@@ -386,7 +382,7 @@ async function startWorkspace(ports, root, options, layout, access, owner) {
         ports,
         root,
         sessionPublicRole(registry, role),
-        owner,
+        undefined,
         registry.revision,
       ),
     );
@@ -410,19 +406,10 @@ async function startWorkspace(ports, root, options, layout, access, owner) {
           ? ports.env.SSH_AUTH_SOCK
           : undefined,
   };
-  const runners = [];
-  for (const app of runnerApps) {
-    if (access.selected) {
-      runners.push({
-        app,
-        action: "blocked",
-        reason:
-          "Selected delivery startup requires the admitted runner owner path",
-      });
-      continue;
-    }
-    runners.push(reconcileRunner(runnerPorts, root, app));
-  }
+  if (runnerApps.length) assertOrdinaryWorkspace(root);
+  const runners = runnerApps.map((app) =>
+    reconcileRunner(runnerPorts, root, app),
+  );
   const report = mergePrompts(resumed, prompts);
   ports.output(formatReport(report, runners));
   const blocked =

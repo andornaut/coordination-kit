@@ -12,9 +12,7 @@
   },
   "exports": {
     "./sessions": "./scripts/sessions.mjs",
-    "./start": "./scripts/start.mjs",
-    "./owner": "./scripts/role-admission.mjs",
-    "./delivery": "./scripts/delivery-adapter.mjs"
+    "./start": "./scripts/start.mjs"
   },
   "files": [
     "bin",

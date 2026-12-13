@@ -1,25 +1,24 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
-  orientationNativeProvider,
-  withCoordinatorAdmission,
-} from "../scripts/role-admission.mjs";
-import {
+  main as sessions,
   orientationId,
   queueOrientation,
   roleChannel,
-  sendSelectedOrientation,
 } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
@@ -36,13 +35,47 @@ test("the launcher requires migration of old workspace settings", (t) => {
   assert.throws(() => readWorkspaceSettings(root), /rename to workspace-kit\.json/);
 });
 
-test("an old admission pin requires requalification", async (t) => {
-  const { root, varDir } = workspace(t);
-  mkdirSync(varDir);
-  writeFileSync(join(varDir, "app-coordinator-admission.json"), "{}");
+test("entry points refuse leftover admission pins before loading a workspace", async (t) => {
+  const adapter = fileURLToPath(
+    new URL("../scripts/delivery-adapter.mjs", import.meta.url),
+  );
+  const pins = [
+    [
+      "app-coordinator-admission.json",
+      (path) => writeFileSync(path, "malformed"),
+    ],
+    ["workspace-kit-admission.json", (path) => symlinkSync("absent", path)],
+    ["delivery-kit-admission.json", (path) => mkdirSync(path)],
+  ];
+  const ports = { loadLayout: () => assert.fail("workspace was loaded") };
+  for (const [pin, create] of pins) {
+    const { root, varDir } = workspace(t);
+    mkdirSync(varDir);
+    create(join(varDir, pin));
+    const message = `Retired admission pin .coordination-kit/${pin}`;
+    const match = (error) => error.message.includes(message);
+    await assert.rejects(sessions(ports, ["plan", "--root", root]), match);
+    await assert.rejects(start(ports, ["--root", root]), match);
+    const result = spawnSync(
+      process.execPath,
+      [adapter, "--root", root, "workspace"],
+      { encoding: "utf8" },
+    );
+    assert.equal(result.status, 1);
+    assert.ok(result.stderr.includes(message), result.stderr);
+  }
+});
+
+test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
+  const ports = { loadLayout: () => assert.fail("workspace was loaded") };
+  const owner = {};
   await assert.rejects(
-    withCoordinatorAdmission(root, () => assert.fail("admission was bypassed")),
-    /Requalify the App Coordinator admission pin/,
+    sessions(ports, ["plan"], owner),
+    /owner interface has been retired/,
+  );
+  await assert.rejects(
+    start(ports, [], owner),
+    /owner interface has been retired/,
   );
 });
 
@@ -108,7 +141,7 @@ test("configured channel binds the exact installed CLI and registered conversati
   );
 });
 
-test("orientation reports sender verification independently of its wake outcome", async (t) => {
+test("orientation reports sender verification independently of its wake outcome", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
   const slot = { role: "recipient", harness: "claude", id: "recipient-id" };
@@ -145,66 +178,6 @@ test("orientation reports sender verification independently of its wake outcome"
     wake: "guarded",
     handling: "unverified",
   });
-  const selected = await sendSelectedOrientation(
-    {
-      sendOrientation(recipient, messageId, text) {
-        assert.deepEqual([recipient, messageId, text], [slot, id, body]);
-        return receipt("verified");
-      },
-    },
-    slot,
-    brief,
-  );
-  assert.deepEqual(selected, { ...result, senderVerification: "verified" });
-});
-
-test("admitted orientation checks the invoking conversation independently of the recipient", async () => {
-  const recipient = { role: "recipient", harness: "claude", id: "recipient-id" };
-  const caller = { role: "sender", harness: "codex", conversation: "sender-id" };
-  const route = {
-    role: recipient.role,
-    harness: recipient.harness,
-    conversation: recipient.id,
-  };
-  const provider = {
-    witness: { caller, recipient: route, custody: "held" },
-    current() {
-      return this.witness;
-    },
-    async connect() {
-      return this.witness.recipient;
-    },
-  };
-  const verified = orientationNativeProvider(
-    (slot, invoking) => {
-      assert.equal(slot, recipient);
-      assert.deepEqual(invoking, {
-        harness: "codex",
-        conversation: "sender-id",
-      });
-      assert.equal(Object.isFrozen(invoking), true);
-      return provider;
-    },
-    recipient,
-    { CODEX_THREAD_ID: caller.conversation },
-  );
-  assert.equal(verified.current(), provider.witness);
-  assert.equal(await verified.connect(), route);
-  provider.witness = { ...provider.witness, caller: route };
-  assert.throws(
-    () => verified.current(),
-    /differs from the invoking conversation/,
-  );
-  const standalone = orientationNativeProvider(() => provider, recipient, {});
-  assert.deepEqual(standalone.current(), { ...provider.witness, caller: null });
-  assert.throws(
-    () =>
-      orientationNativeProvider(() => provider, recipient, {
-        CODEX_THREAD_ID: "sender-id",
-        CLAUDE_CODE_SESSION_ID: "another-sender",
-      }),
-    /Ambiguous invoking orientation conversation/,
-  );
 });
 
 test("start passes the public role address to the nested session command", async (t) => {
@@ -223,7 +196,9 @@ test("start passes the public role address to the nested session command", async
       loadLayout: () => ({ ...layout, config: { apps: {} } }),
       readRegistry: () => registry,
       readFile: () => "{}",
-      sessions: ({ output }, args) => {
+      sessions: ({ output }, args, retiredOwner, revision) => {
+        assert.equal(retiredOwner, undefined);
+        assert.equal(revision, registry.revision);
         calls.push(args);
         output(JSON.stringify({ slots: [{ role: args[2], state: "live" }] }));
       },
