@@ -374,7 +374,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `status [--scope SCOPE] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                                                    | Read-only status of every registered repository's work items; see [status](#status).                                               |
 | `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
 | `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
-| `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.       |
+| `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.                                   |
 | `work show ID`, `work history ID`                                                                                                                                                                                                                                                                         | Read an item's owner, store record and covering holds, or its work events.                                                         |
 | `graph [--work [REPOSITORY:]ID] [--depth N] [--format json\|dot]`, `graph why --decision ID`                                                                                                                                                                                                              | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
 | `help`, `--help`, `--version`, `--version --json`                                                                                                                                                                                                                                                         | Usage, the version, and the version with the `dist/cli.js` sha256 as one JSON line.                                                |
@@ -761,15 +761,17 @@ commands.
     `delivery.heuristicDeployment`. An ID or title citation does not establish that the item shipped.
   - A kit's points are its release tags (`vMAJOR.MINOR.PATCH`), each timed by its commit's
     committer date.
-  - A SHA outside the history of `main` and `origin/main` counts for nothing.
+  - Git-only matching uses the history of `main` and `origin/main`. For recorded
+    merge and shipment evidence on the same item, retained exact commit objects
+    can also prove ancestry.
 - **Shipment path:** `source` requires the exact merged revision on `origin/main` and `verified`
   evidence for that same revision (`deliveryEvidence: "source"`). `release` uses a release tag or
   `published` evidence. `deployment` uses a runner deployment or `deployed` evidence. Both require
   that evidence to cover the recorded merge. A done item with an explicit shipment path remains
   unverified until its exact evidence is available.
 - **Store evidence:** store stage evidence is preferred to Git. When a work file omits `shipment`,
-  `deployed` counts as deployment, as does `published` for a kit. If a recorded merge cannot resolve,
-  status leaves delivery unverified. `deliverySource.landing` and
+  `deployed` counts as deployment, as does `published` for a kit. Missing or
+  divergent commit objects leave the recorded shipment unverified. `deliverySource.landing` and
   `deliverySource.deployment` name the source (`store`, `git` or null).
 - **Verification:** an item with release or deployment evidence has `deliveryVerified: true` and
   `deliveryEvidence: "deployed"`. A historical `done` item without a shipment path or evidence is

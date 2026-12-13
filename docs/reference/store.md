@@ -1459,7 +1459,7 @@ local `refs/heads/main` (`work-file-missing` when absent).
 | `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                |
 | `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                              |
 | `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                     |
-| `work finish ID`                                                               | `work.finished`  | Closes approved work once shipment is verified when required. See [finish](#finish).                       |
+| `work finish ID`                                                               | `work.finished`  | Closes approved work once shipment is verified when required. See [finish](#finish).                                                                          |
 
 Stages are `implemented`, `merged`, `verified`, `published` and `deployed`; a SHA is 7 to 64
 lower-case hex digits (upper case is folded). Reasons and references are one line of at most

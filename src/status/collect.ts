@@ -469,8 +469,9 @@ function workFileEntries(files: MainFiles["files"]) {
     });
 }
 
-/** One status item per work file and the imported requests they name. Pure. */
+/** One status item per work file and the imported requests they name. */
 function repositoryItems(
+  git: GitRunner,
   evidence: RepositoryEvidence,
   storeWork: StoreWorkSnapshot,
   verifySince: string,
@@ -514,6 +515,27 @@ function repositoryItems(
     })),
     doneAt,
   );
+  const retainedAncestry = new Map<string, boolean>();
+  const fullSha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+  const retainedCommitCovers = (merge: string, deployment: string): boolean => {
+    if (!fullSha.test(merge) || !fullSha.test(deployment)) {
+      return false;
+    }
+    const key = `${merge}:${deployment}`;
+    const cached = retainedAncestry.get(key);
+    if (cached !== undefined) {
+      return cached;
+    }
+    let covered = false;
+    try {
+      git(repository.path, ["merge-base", "--is-ancestor", merge, deployment]);
+      covered = true;
+    } catch {
+      // Divergent history or a missing commit object is not evidence.
+    }
+    retainedAncestry.set(key, covered);
+    return covered;
+  };
   const supersededBy = new Map<string, string>();
   const workById = new Map(workFiles.map((work) => [work.id, work]));
   for (const work of workFiles) {
@@ -562,13 +584,19 @@ function repositoryItems(
     const land = merged === undefined ? (landing.get(work.id) ?? null) : recordedLanding;
     const confirmedLanding = land?.rule === "recorded-merge" || land?.rule === "done-flip";
     const coversLanding = (sha: string): boolean => {
+      if (merged === undefined) {
+        return false;
+      }
       const deliveryCommit = exactRevision(sha);
-      return (
-        deliveryCommit !== undefined &&
-        mergedCommit !== undefined &&
-        (deliveryCommit.sha === mergedCommit.sha ||
-          reachable(history, deliveryCommit.sha).has(mergedCommit.sha))
-      );
+      if (deliveryCommit !== undefined && mergedCommit !== undefined) {
+        return (
+          deliveryCommit.sha === mergedCommit.sha ||
+          reachable(history, deliveryCommit.sha).has(mergedCommit.sha)
+        );
+      }
+      // Both SHAs come from this item's structured evidence. The original commits
+      // can remain in Git after main's history changes.
+      return retainedCommitCovers(mergedCommit?.sha ?? merged.sha, deliveryCommit?.sha ?? sha);
     };
     const explicit = work.shipment !== null;
     const noDeclaredLanding = !explicit && merged === undefined;
@@ -755,6 +783,7 @@ function readRepository(
     deployment = { channel, status: "available", unreadable: 0 };
   }
   const { items, linked } = repositoryItems(
+    context.git,
     { channel, history, mainFiles, points, repository },
     storeWork,
     verifySince,

@@ -602,6 +602,49 @@ describe("status", () => {
     }
   });
 
+  it("verifies recorded deployment ancestry retained outside the current branch", async () => {
+    const shipped = await buildFixture();
+    const { game, root } = shipped;
+    git(game, "switch", "-c", "previous-main");
+    const merged = commit(game, "Implement prior work", {
+      "feature.js": "export const ok = true;\n",
+    });
+    const deployed = commit(game, "Deliver prior work", { "release.txt": "previous\n" });
+    git(game, "switch", "main");
+    const divergent = commit(game, "Develop current work", { "current.txt": "current\n" });
+    const ids = ["sg-0020", "sg-0021", "sg-0022"];
+    commit(
+      game,
+      "Record outcomes",
+      Object.fromEntries(
+        ids.map((id) => [`docs/work/${id}.md`, work(id, id, "done", { shipment: "deployment" })]),
+      ),
+    );
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
+    try {
+      const actor = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
+      for (const [id, merge, delivery] of [
+        ["sg-0020", merged, deployed],
+        ["sg-0021", divergent, deployed],
+        ["sg-0022", merged, "a".repeat(40)],
+      ] as const) {
+        const ref = { id, repository: GAME };
+        recordEvidence(store, actor, { ref, sha: merge, stage: "merged" });
+        recordEvidence(store, actor, { ref, sha: delivery, stage: "deployed" });
+      }
+    } finally {
+      store.close();
+    }
+    const status = run(shipped, { scope: `app:${GAME}` });
+    expect(item(status, "sg-0020")).toMatchObject({
+      deliveryEvidence: "deployed",
+      deliverySource: { deployment: "store" },
+      deliveryVerified: true,
+    });
+    expect(item(status, "sg-0021").deliveryVerified).toBe(false);
+    expect(item(status, "sg-0022").deliveryVerified).toBe(false);
+  });
+
   it("checks the deployment commit's ancestry instead of adopting an unrelated COMPLETE work list", async () => {
     const shipped = await buildFixture();
     const layout = loadLayout(shipped.root);
