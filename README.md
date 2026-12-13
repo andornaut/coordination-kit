@@ -20,7 +20,7 @@ workspace and in each app whose runner startup the workspace manages.
 ```sh
 npm install --save-dev \
   https://github.com/andornaut/coordination-kit/releases/download/v13.2.1/coordination-kit-13.2.1.tgz \
-  https://github.com/andornaut/app-coordinator/releases/download/v0.1.0/app-coordinator-0.1.0.tgz
+  https://github.com/andornaut/app-coordinator/releases/download/v0.2.0/app-coordinator-0.2.0.tgz
 npx --no-install app-coordinator plan --root .
 npx --no-install app-coordinator check --root .
 ```
