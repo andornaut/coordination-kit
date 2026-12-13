@@ -286,7 +286,7 @@ describe("stored review brief", () => {
     expect(record.unread).toEqual([expect.objectContaining({ id: uuid(1), to: TECH_ROLE })]);
     expect(record.counts).toMatchObject({ nativeQueues: { complete: 1, queued: 2 }, unread: 1 });
     expect(record.body).toContain("2 queued in complete reads");
-    expect(record.body).toContain("Unread originals: 1. Use msg inbox --peek");
+    expect(record.body).toContain("Use msg inbox --peek");
   });
 
   it("stores one brief per (game, slot) and a repeated call returns the recorded result", async () => {
@@ -300,7 +300,9 @@ describe("stored review brief", () => {
       reason: null,
       status: "delivered",
     });
-    expect(brief(layout, SLOT)).toContain("Open messages: 2 (sent 2, delivered 0, retained 0)");
+    expect(brief(layout, SLOT)).toContain(
+      "Open messages: 2 (unread 2, delivered awaiting disposition 0, retained 0)",
+    );
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
     expect(JSON.parse(readFileSync(deliverRecord(layout, game, SLOT), "utf8"))).toMatchObject({
@@ -1393,8 +1395,7 @@ describe("channel status in the stored brief", () => {
     const result = await deliverReview({ ...TEST_CONTEXT, collect, env: {} }, layout, game, SLOT);
     expect(result?.status).toBe("delivered");
     expect(channelExceptions(layout, SLOT)).toEqual([
-      `- channel-unknown ${TECH_ROLE}: channel status unreadable`,
-      "- channel-unknown game-coordinator: channel status unreadable",
+      "- channel-unknown (2 roles): channel status unreadable",
     ]);
   });
 });
@@ -1451,13 +1452,108 @@ describe("brief exceptions", () => {
     const lines = composeBrief(game(), SLOT, { counts, exceptions }).split("\n");
     expect(lines).toContain("Worker parents: 0 complete, 0 partial, 0 unknown, 0 failed children");
     expect(lines.filter((line) => line.startsWith("- "))).toEqual([
-      `- stalled ${TECH_ROLE}: 2 open across two slots (1 newly stalled), oldest ${uuid(1)}, age 5h`,
-      `- stalled ${ART_ROLE}: 1 open across two slots (0 newly stalled), oldest ${uuid(4)}, age 3d`,
       `- retention-overdue ${TECH_ROLE}: 1 due, oldest ${uuid(5)}, age 90m; ` +
         "recipient reconciles each original with its owner",
+      `- stalled ${TECH_ROLE}: 2 open across two slots (1 newly stalled), oldest ${uuid(1)}, age 5h`,
+      `- stalled ${ART_ROLE}: 1 open across two slots (0 newly stalled), oldest ${uuid(4)}, age 3d`,
       `- wake-guarded ${ART_ROLE}: recipient-held`,
     ]);
     expect(lines).toContain("Exceptions: 5");
+  });
+
+  it("prioritizes new questions, failed wakes and overdue retention without changing historical receipts", async () => {
+    const { layout } = await storeModeFixture();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    const result = { detail: "Stored.", reason: null, status: "delivered" };
+    const pending = { kind: "store-question-pending", role: TECH_ROLE, id: "q-existing" };
+    const exceptions = [
+      {
+        kind: "work-ready",
+        role: TECH_ROLE,
+        id: "repo:work-1234",
+        detail: "no parent work linked",
+      },
+      pending,
+      { kind: "retention-overdue", role: ART_ROLE, id: uuid(7) },
+      { kind: "wake-failed", role: TECH_ROLE, detail: "delivery failed" },
+      { ...pending, id: "q-new" },
+    ];
+    try {
+      for (const slot of [SLOT, NEXT]) {
+        store.append({
+          actor: DELIVERY_KIT_ACTOR,
+          key: `review.brief:${GAME}:${slot}`,
+          kind: "review.brief",
+          payload: {
+            counts,
+            eventDriven: true,
+            exceptions: slot === SLOT ? [pending] : exceptions,
+            game: GAME,
+            messageId: derivedId("review-brief", GAME, slot),
+            open: [],
+            recipient: "game-coordinator",
+            result,
+            slot,
+          },
+        });
+      }
+    } finally {
+      store.close();
+    }
+    const shown = showBrief(TEST_CONTEXT, layout, { game: GAME, slot: NEXT });
+    expect(shown.exceptions).toEqual(exceptions);
+    expect(shown.result).toEqual(result);
+    expect(shown.body.split("\n").filter((line) => line.startsWith("- "))).toEqual([
+      expect.stringContaining("q-new"),
+      expect.stringContaining("wake-failed"),
+      expect.stringContaining(`oldest ${uuid(7)}, age unknown`),
+      expect.stringContaining("q-existing"),
+      expect.stringContaining("work-ready repo:work-1234"),
+    ]);
+  });
+
+  it("groups only identical visibility causes and fits actions before a large role inventory", () => {
+    const byRole = Object.fromEntries(
+      Array.from({ length: 100 }, (_, i) => [`role-${i}`, counts.states]),
+    );
+    const exceptions: BriefException[] = [
+      { kind: "worker-unknown", role: TECH_ROLE, detail: "unavailable" },
+      { kind: "question-unknown", role: TECH_ROLE, detail: "unavailable" },
+      { kind: "question-unknown", role: ART_ROLE, detail: "unavailable" },
+      { kind: "question-unknown", role: "other", detail: "partial" },
+      { kind: "question-pending", role: ART_ROLE, detail: "turn 3 item 4", title: "Old title" },
+    ];
+    const body = composeBrief(
+      game(),
+      SLOT,
+      {
+        counts: { ...counts, byRole, open: 6, states: { sent: 1, delivered: 2, retained: 3 } },
+        exceptions,
+      },
+      { titles: false },
+    );
+    expect(body).toContain("unread 1, delivered awaiting disposition 2, retained 3");
+    expect(body).not.toContain("Old title");
+    expect(body.split("\n").filter((line) => line.startsWith("- "))).toEqual([
+      `- question-pending ${ART_ROLE}: turn 3 item 4`,
+      `- worker-unknown ${TECH_ROLE}: unavailable`,
+      "- question-unknown (2 roles): unavailable",
+      "- question-unknown other: partial",
+    ]);
+    expect(body).toContain("Detail: coordination-kit review show");
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(BRIEF_MAX_BYTES);
+    expect(body.split("\n").length).toBeLessThanOrEqual(BRIEF_MAX_LINES);
+  });
+
+  it("skips an oversized line without hiding the next actionable ID", () => {
+    const exceptions: BriefException[] = [
+      { kind: "question-pending", role: TECH_ROLE, detail: "é".repeat(BRIEF_MAX_BYTES / 2) },
+      { kind: "retention-overdue", role: ART_ROLE, id: uuid(9) },
+    ];
+    const body = composeBrief(game(), SLOT, { counts, exceptions });
+    expect(body).toContain(uuid(9));
+    expect(body).toContain("- 1 more: coordination-kit review show");
+    expect(Buffer.byteLength(body)).toBeLessThanOrEqual(BRIEF_MAX_BYTES);
   });
 
   it("counts every exception a cut-off line stands for", () => {
@@ -1466,9 +1562,16 @@ describe("brief exceptions", () => {
       kind: "wake-guarded",
       role: `role-${n}`,
     }));
+    exceptions.push(
+      ...[ART_ROLE, TECH_ROLE].map((role) => ({
+        kind: "worker-unknown" as const,
+        role,
+        detail: "unavailable",
+      })),
+    );
     const body = composeBrief(game(), SLOT, { counts, exceptions });
     const shown = body.split("\n").filter((line) => line.startsWith("- wake-guarded")).length;
-    expect(body).toContain(`- ${80 - shown} more: coordination-kit review show`);
+    expect(body).toContain(`- ${82 - shown} more: coordination-kit review show`);
     expect(body.split("\n").length).toBeLessThanOrEqual(BRIEF_MAX_LINES);
   });
 });

@@ -210,8 +210,16 @@ function matchingBrief(
   return found;
 }
 
-function previousBrief(store: Store, game: string, slot: number): BriefRecord | undefined {
-  const row = matchingBrief(store, (row) => row.game === game && Number(row.slot) < slot);
+function previousBrief(
+  store: Store,
+  game: string,
+  slot: number,
+  beforeSeq = Infinity,
+): BriefRecord | undefined {
+  const row = matchingBrief(
+    store,
+    (row) => row.game === game && Number(row.slot) < slot && Number(row.seq) < beforeSeq,
+  );
   return row === undefined
     ? undefined
     : (store.eventAt(Number(row.seq))?.payload as unknown as BriefRecord | undefined);
@@ -235,7 +243,7 @@ const UNSURVEYED: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * The native exceptions first, so they survive the page cap: each owner-attested pending Codex
+ * Collect each owner-attested pending Codex
  * question, each Codex role whose question state is unreadable, each worker failure no earlier
  * brief reported, each worker parent whose child health is unreadable, and each active Claude
  * role whose channel status is missing, names another conversation or is unreadable.
@@ -777,33 +785,75 @@ function age(slot: number, at: string | undefined): string {
       : `${Math.floor(minutes / 1440)}d`;
 }
 
-const GROUPED: ReadonlySet<BriefException["kind"]> = new Set(["stalled", "retention-overdue"]);
+const VISIBILITY = new Set<BriefException["kind"]>([
+  "question-unknown",
+  "worker-unknown",
+  "channel-unknown",
+  "channel-unresolved",
+]);
 
-/** One line per stalled or overdue recipient, at its first exception; others one line each. */
+function decisionKey(item: BriefException): string | undefined {
+  if (item.kind === "store-question-pending" || item.kind === "question-pending") {
+    return JSON.stringify([item.kind, item.role, item.id ?? item.detail]);
+  }
+  return undefined;
+}
+
+function groupKey(item: BriefException): string | undefined {
+  if (VISIBILITY.has(item.kind)) {
+    return JSON.stringify([item.kind, item.detail]);
+  }
+  if (item.kind === "stalled" || item.kind === "retention-overdue") {
+    return JSON.stringify([item.kind, item.role]);
+  }
+  return undefined;
+}
+
+/** Order the operator view only. Keep each group at its first member's priority. */
 function exceptionLines(
   exceptions: readonly BriefException[],
   slot: number,
   titles: boolean,
+  previous: readonly BriefException[],
 ): { readonly line: string; readonly weight: number }[] {
-  const groups = new Map<string, BriefException[]>();
-  for (const exception of exceptions) {
-    if (GROUPED.has(exception.kind)) {
-      const key = `${exception.kind} ${exception.role}`;
-      groups.set(key, [...(groups.get(key) ?? []), exception]);
+  const prior = new Set(previous.map(decisionKey));
+  function priority(item: BriefException): number {
+    const decision = decisionKey(item);
+    if (decision !== undefined) {
+      return prior.has(decision) ? 3 : 0;
     }
+    if (item.kind === "wake-failed") {
+      return 1;
+    }
+    if (item.kind === "retention-overdue") {
+      return 2;
+    }
+    if (
+      item.kind === "wake-ambiguous" ||
+      item.kind === "worker-failed" ||
+      item.kind === "wake-question-guarded" ||
+      item.newlyStalled
+    ) {
+      return 3;
+    }
+    return VISIBILITY.has(item.kind) ? 5 : 4;
   }
+  const sorted = exceptions.toSorted((a, b) => priority(a) - priority(b));
+  const groups = Map.groupBy(sorted, (item, index) => groupKey(item) ?? index);
   const lines: { line: string; weight: number }[] = [];
-  for (const exception of exceptions) {
-    if (!GROUPED.has(exception.kind)) {
+  for (const group of groups.values()) {
+    const exception = group[0]!;
+    if (VISIBILITY.has(exception.kind) && group.length > 1) {
+      lines.push({
+        line: `- ${exception.kind} (${group.length} roles): ${exception.detail}`,
+        weight: group.length,
+      });
+      continue;
+    }
+    if (exception.kind !== "stalled" && exception.kind !== "retention-overdue") {
       lines.push({ line: exceptionLine(exception, titles), weight: 1 });
       continue;
     }
-    const key = `${exception.kind} ${exception.role}`;
-    const group = groups.get(key);
-    if (group === undefined) {
-      continue;
-    }
-    groups.delete(key);
     const oldest = group.reduce((first, item) =>
       Date.parse(item.sentAt ?? "") < Date.parse(first.sentAt ?? "") ? item : first,
     );
@@ -827,7 +877,11 @@ export function composeBrief(
   game: Pick<GameLayout, "id" | "name">,
   slot: number,
   record: Pick<BriefRecord, "counts" | "exceptions">,
-  options: { readonly newlyOverdue?: number; readonly titles?: boolean } = {},
+  options: {
+    readonly newlyOverdue?: number;
+    readonly titles?: boolean;
+    readonly previous?: readonly BriefException[];
+  } = {},
 ): string {
   const titles = options.titles !== false;
   const counts = record.counts as Record<string, Json>;
@@ -849,7 +903,7 @@ export function composeBrief(
   const nativeQueues = counts.nativeQueues as
     { complete: number; partial: number; queued: number; unavailable: number } | undefined;
   const decisions = counts.decisions as Record<string, number>;
-  const byRole = counts.byRole as Record<string, Record<string, number>>;
+  const byRole = (counts.byRole ?? {}) as Record<string, Record<string, number>>;
   const partialWorkers = native.workers.partial ?? 0;
   const questionGuarded =
     Number(wakes.questionGuarded ?? 0) > 0
@@ -867,16 +921,13 @@ export function composeBrief(
   const show = `coordination-kit review show --app ${game.id} --slot ${new Date(slot * 1000).toISOString()}`;
   const head = [
     `Scheduled review, ${game.name}, slot ${new Date(slot * 1000).toISOString()} (stored brief)`,
-    `Open messages: ${String(counts.open)} (sent ${states.sent}, delivered ${states.delivered}, ` +
+    `Open messages: ${String(counts.open)} (unread ${states.sent}, ` +
+      `delivered awaiting disposition ${states.delivered}, ` +
       `retained ${states.retained}); unconfirmed ${String(counts.unconfirmed)}`,
-    ...Object.entries(byRole).map(
-      ([role, c]) => `  ${role}: sent ${c.sent}, delivered ${c.delivered}, retained ${c.retained}`,
-    ),
-    ...(Number(counts.unread) > 0
-      ? [
-          `Unread originals: ${String(counts.unread)}. Use msg inbox --peek for current recipient status.`,
-        ]
-      : []),
+    ...(Number(states.sent) > 0 ? ["Use msg inbox --peek for current recipient status."] : []),
+    `Exceptions: ${record.exceptions.length}`,
+  ];
+  const coverage = [
     ...(nativeQueues === undefined
       ? []
       : [
@@ -930,7 +981,10 @@ export function composeBrief(
           `New review exceptions: ${newlyStalled} newly stalled, ${newlyOverdue} newly overdue retained`,
         ]
       : []),
-    `Exceptions: ${record.exceptions.length}`,
+    ...Object.entries(byRole).map(
+      ([role, c]) =>
+        `  ${role}: unread ${c.sent}, delivered awaiting disposition ${c.delivered}, retained ${c.retained}`,
+    ),
   ];
   const tail = [
     `Detail: ${show}`,
@@ -938,20 +992,33 @@ export function composeBrief(
   ];
   const lines = [...head];
   const fits = (extra: readonly string[]) => {
-    const all = [...lines, ...extra, ...tail];
+    const all = [...lines, ...extra, ...tail].join("\n");
     return (
-      all.length <= BRIEF_MAX_LINES && Buffer.byteLength(all.join("\n"), "utf8") <= BRIEF_MAX_BYTES
+      all.split("\n").length <= BRIEF_MAX_LINES && Buffer.byteLength(all, "utf8") <= BRIEF_MAX_BYTES
     );
   };
   let remaining = record.exceptions.length;
-  for (const { line, weight } of exceptionLines(record.exceptions, slot, titles)) {
+  for (const { line, weight } of exceptionLines(
+    record.exceptions,
+    slot,
+    titles,
+    options.previous ?? [],
+  )) {
     const more = remaining > weight ? [`- ${remaining - weight} more: ${show}`] : [];
     if (!fits([line, ...more])) {
-      lines.push(`- ${remaining} more: ${show}`);
-      break;
+      continue;
     }
     lines.push(line);
     remaining -= weight;
+  }
+  if (remaining > 0) {
+    lines.push(`- ${remaining} more: ${show}`);
+  }
+  for (const line of coverage) {
+    if (!fits([line])) {
+      break;
+    }
+    lines.push(line);
   }
   return [...lines, ...tail].join("\n");
 }
@@ -1238,7 +1305,13 @@ export function showBrief(
     let body: string;
     if (record.eventDriven === true) {
       const game = { id: record.game, name: record.gameName ?? record.game };
-      const options = { newlyOverdue: record.newlyOverdue ?? 0 };
+      const previous = previousBrief(store, record.game, record.slot, event.seq);
+      const options = {
+        newlyOverdue: record.newlyOverdue ?? 0,
+        previous: (previous?.exceptions ?? []).map((item) =>
+          publicName ? { ...item, role: publicName(item.role) } : item,
+        ),
+      };
       body = composeBrief(game, record.slot, display, options);
       if (secretShape(body) !== null) {
         body = composeBrief(game, record.slot, display, { ...options, titles: false });

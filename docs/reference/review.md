@@ -233,14 +233,16 @@ registered direct owner sends the route recipient a short notice linking to the 
 original or work item and the review record. Idle reviews create only the review record.
 Earlier inbox messages containing full review briefs remain readable.
 
-The brief is at most one page, 60 lines and 4096 bytes: open message counts by state and by
-recipient, unconfirmed messages, outstanding, failed, ambiguous and guarded wakes, runner events
-and COMPLETE records since the game's previous brief, store decisions, worker coverage and ready
-work handoffs. The native prompt and history coverage lines appear only when at least one role
-had a supported native survey, that is, a bound active Codex role. Exceptions fit in the
-remaining space. Stalled and overdue originals take one line per recipient each, with the count,
-the oldest original's ID and its age; every other exception takes its own line. `review show` has
-the full details, including every exact ID.
+The one-page brief (60 lines, 4096 bytes) labels unread originals, delivered originals awaiting
+disposition and retained originals. It puts newly observed pending questions first, followed by
+failed wakes and overdue retained messages. Questions are compared with the previous available
+brief for the same app. READY alone supplies no deadline.
+
+Stalled and overdue originals each take one line per recipient with the count, oldest ID and age.
+Repeated native visibility exceptions with the same kind and reason share a line with a role
+count. Coverage totals and recipient counts follow exceptions as space allows. Use the linked
+`review show` command for the full inventory, including individual roles, exact IDs and reasons.
+The ordering and grouping apply only to the rendered body.
 
 - `store-question-pending`: a question still pending in the store, with its exact ID and owner;
 - `question-pending`: an owner-attested pending question in a Codex role's latest-turn history,
