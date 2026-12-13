@@ -468,7 +468,7 @@ export const taskFind = task(
             pending?.filter(
               (question) =>
                 question.work === item.id ||
-                question.codex?.dependsOn.some(
+                (question.dependsOn ?? question.codex?.dependsOn)?.some(
                   (dependency) => dependency.repository === repository && dependency.id === item.id,
                 ),
             ) ?? null;

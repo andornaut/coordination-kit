@@ -1050,11 +1050,14 @@ Other events stay metadata.
 
 ## Questions, holds and decisions
 
-Each record is owned by the role whose binding wrote it, and only that role can answer, cancel or
-release it (`not-owner`); import and reviews never do. Ownership is by registry role on both
-harnesses: after `harness select`, a `/clear` rebind or a move between harnesses, the role's
-current binding acts on records an earlier binding wrote. Native prompts are never read or
-touched: a question record mirrors a prompt the owner has opened in its own session.
+Each record has a registered owner. Ordinary writes accept `--role ROLE`
+or a repository-local `coordination-kit.role` setting. If neither is set, use
+available native attribution, the record's owner for an existing question or
+hold, or the sole registered role. Select the role explicitly when required
+attribution is ambiguous. An explicitly selected role must agree with the
+record's owner for updates that act on its behalf. Selected-generation commands
+use their admitted native binding. A question record represents a prompt and
+its durable answer.
 
 ### Questions
 
@@ -1424,9 +1427,10 @@ name. The coordinator comes from `--coordinator-root`, else `COORDINATION_KIT_RO
 
 The owner of an item is its front-matter `owner`, which must be one of the repository's roles;
 else the repository's only role; else, in a game, the role named by the item's `design` area
-(`<game>/<area>`), then the game's Tech role. Every write requires the [fenced](#writer-fence)
-caller to be that owner (`not-owner`; `owner-unresolved` when no owner applies). The work file is
-read from the local `refs/heads/main`, never the working tree (`work-file-missing` when absent).
+(`<game>/<area>`), then the game's Tech role. Ordinary writes use that owner
+for attribution (`owner-unresolved` when no owner applies). An explicit
+native or worker claim must match the owner. The work file is read from the
+local `refs/heads/main` (`work-file-missing` when absent).
 
 | Verb                                                                           | Event            | Rule                                                                                                                                                          |
 | ------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |

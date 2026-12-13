@@ -1050,6 +1050,7 @@ export function collectStatus(
   for (const question of storeWork.questions) {
     const repository = repositoriesByRole.get(question.role);
     const refs =
+      question.dependsOn ??
       question.codex?.dependsOn ??
       (inScope(question.role) && repository !== undefined && question.work !== null
         ? [{ id: question.work, repository: repository.name }]

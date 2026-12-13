@@ -25,22 +25,28 @@ omitted where the caller previously used the default. Keep named options such as
 
 ## Upgrade a shared workspace
 
-1. Qualify the exact Coordination Kit CLI and Delivery Kit runner versions against a restore.
-   Check the runner’s supported CLI range and bundled library version independently.
-2. Before adopting the Coordination Kit version that removes role grants, qualify and adopt
-   a compatible Delivery Kit build and pin. Delivery Kit builds whose operator command
-   imports `isPermitted` from `@andornaut/coordination-kit/build/registry` are incompatible
-   with the new API. Check the runner's bundled dependency as well as its configured CLI pin.
-   Other consumers of the removed grant helpers also need compatible builds. Delivery Kit
-   versions that load full config through Coordination Kit need the version with Delivery Kit’s
-   own validator.
-3. Adopt a runner that supports the target CLI’s command and response formats. For new callers,
-   use `--app ID` and read `appId` in review and ingest results. Where applicable, update
-   `delivery-kit.json` to use `deploy.mode: cloudflare` with the runner that supports it.
-4. Update the coordinator’s pinned CLI and lockfile after qualifying every resident consumer.
-   Verify the installed digest, inbox, status, event ingest and the next scheduled review.
-5. Before selecting a new checkpoint, confirm that every journal reader and writer supports its
-   format and follow the [compaction runbook](../reference/store.md#filesystem-compaction-runbook).
+Use a planned maintenance window. Rehearse with a restore before stopping the
+live workspace.
+
+1. Inventory writers, scheduled jobs and delivery residents. Qualify the exact
+   Coordination Kit, Delivery Kit and App Coordinator pins together. Check
+   bundled libraries as well as the configured command paths. Delivery Kit
+   adapters that import the retired `isPermitted` API require replacement.
+2. Drain affected runners and stop the affected writers and schedulers. Verify
+   both resident locks are free before replacing a runner. Record the journal
+   head, registry revision, pending work and messages, questions, holds, desired
+   controls and delivery cursors. Take and verify an independent recovery copy.
+3. Install the qualified pins and apply any migration while writers remain
+   stopped. Check the installed artifacts and compare the recorded state by
+   reading it with the new CLI. Keep writers stopped if the readback differs.
+4. Resume the existing owners, runners and schedules with their recorded
+   controls and cursors. Check status, inbox, event ingest and the next genuine
+   scheduled review.
+
+For new review and ingest callers, use `--app ID` and read `appId` in results.
+Before selecting a new checkpoint, confirm every reader and writer supports its
+format. Follow the [compaction runbook](../reference/store.md#filesystem-compaction-runbook)
+for checkpoint selection.
 
 ## Migrate an existing workspace
 
