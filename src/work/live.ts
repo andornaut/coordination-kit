@@ -1,6 +1,5 @@
 // The work verbs as the CLI runs them: resolve the repository from --root and the registry, read
-// the work file from the repository's local `main`, resolve the item's owner, check the caller
-// through the registry fence, then apply one store write. Only the owner may write.
+// the work file from local `main` and attribute the write to its registered owner.
 import { realpathSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
@@ -40,6 +39,7 @@ import {
   type CallerOptions,
   NATIVE_ID_VARIABLES,
   resolveCaller,
+  resolveOperator,
 } from "../store/sessions/identity.ts";
 import { type Actor, StoreError, type WorkRef } from "../store/types.ts";
 import {
@@ -102,7 +102,7 @@ export async function withCodexSpawn(
   context: LiveContext,
   options: CallerOptions,
 ): Promise<LiveContext> {
-  if (context.generation) {
+  if (options.worker === undefined || context.generation) {
     return context;
   }
   const child = context.env[NATIVE_ID_VARIABLES.codex];
@@ -204,12 +204,32 @@ function readMainWorkFile(git: GitRunner, repository: Repository, id: string): M
   } catch {
     return null;
   }
-  const fields = parseFrontMatter(text)?.fields ?? {};
+  const parsed = parseFrontMatter(text);
+  if (parsed === null || parsed.problems.length > 0) {
+    return null;
+  }
+  const { fields } = parsed;
   const value = (key: string) => (typeof fields[key] === "string" ? fields[key] : null);
   if (value("id") !== id) {
     return null;
   }
   return { fields, path, status: value("status"), text, title: value("title") };
+}
+
+/** Explicit owners may use a stored key or its public address, scoped to this repository. */
+function canonicalOwner(
+  registry: Registry,
+  repository: Repository,
+  { fields }: MainWorkFile,
+): string | null {
+  const { owner } = fields;
+  if (owner === undefined) {
+    return workOwner(repository, fields);
+  }
+  const matches = repository.roles.filter(
+    (role) => role === owner || publicRoleName(registry, role) === owner,
+  );
+  return matches.length === 1 ? matches[0]! : null;
 }
 
 /** The canonical owner of an approved work item at the time of a message transfer. */
@@ -231,7 +251,7 @@ export function approvedWorkTransferTarget(
   if (file?.status !== "approved") {
     throw new StoreError("message-transfer-target-not-live");
   }
-  const owner = workOwner(repository, file.fields);
+  const owner = canonicalOwner(registry, repository, file);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
@@ -322,29 +342,39 @@ function target(context: LiveContext, worktree: string, id: string): Target {
   if (file === null) {
     throw new StoreError("work-file-missing");
   }
-  const owner = workOwner(repository, file.fields);
+  const owner = canonicalOwner(coordinator.registry, repository, file);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
   return { coordinator, file, owner, ref, repository };
 }
 
-/** The fenced caller, who must be the item's owner. */
+/** Ambient identity is optional. Explicit claims and paired receipts require an exact match. */
 function ownerActor(
   context: LiveContext,
   at: Target,
   options: CallerOptions,
-  worker: "start" | "started" | "none" = "none",
+  mode: "start" | "started" | "paired" | "none" = "none",
 ): Actor {
   const { layout, registry } = at.coordinator;
+  requireLifecycleCaller(context, options);
+  if (
+    options.worker === undefined &&
+    options.nativeId === undefined &&
+    !context.generation?.native &&
+    mode !== "paired"
+  ) {
+    const actor = resolveOperator(registry, context.env);
+    return actor.role === at.owner ? actor : { nativeId: null, role: at.owner };
+  }
   const workerProof =
-    worker === "none" || context.generation !== undefined
+    (mode !== "start" && mode !== "started") || context.generation !== undefined
       ? undefined
       : fileWorkerCaller(
           context,
           layout,
           (store, nativeId) =>
-            worker === "start" ||
+            mode === "start" ||
             store
               .events({ kinds: ["work.started"] })
               .some(
@@ -357,7 +387,6 @@ function ownerActor(
               ),
           (nativeId) => verifiedSpawnCaller(registry, context.codexSpawn, nativeId),
         );
-  requireLifecycleCaller(context, options);
   const actor = resolveCaller(registry, context.env, options, workerProof);
   if (actor.role !== at.owner) {
     throw new StoreError("not-owner");
@@ -671,7 +700,7 @@ export function workReady(
         : readMainWorkFile(context.git, repository, parent.id);
     const owner =
       repository !== undefined && file?.status === "approved"
-        ? workOwner(repository, file.fields)
+        ? canonicalOwner(at.coordinator.registry, repository, file)
         : null;
     return workActionNotice(context, store, at, actor, written, "ready", owner);
   });
@@ -683,8 +712,8 @@ export function workFinish(
   input: { readonly worktree: string; readonly id: string; readonly previousRepository?: string },
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
-  const actor = ownerActor(context, at, options);
   if (input.previousRepository !== undefined) {
+    const actor = ownerActor(context, at, options, "paired");
     requireStatus(at, ["done"], "work-not-done");
     const [current, previous] = equivalentWorkRefs(at.repository, at.ref.id);
     if (at.repository.kind !== "coordinator" || previous?.repository !== input.previousRepository) {
@@ -705,6 +734,7 @@ export function workFinish(
       }),
     );
   }
+  const actor = ownerActor(context, at, options);
   requireStatus(at, FINISH_STATUSES, "work-not-done");
   const status = at.file.status as FinishStatus;
   const successors =

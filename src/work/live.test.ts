@@ -167,13 +167,11 @@ describe("work verbs", () => {
     },
   );
 
-  it("lets only the owner of the work file's repository write", () => {
+  it("attributes ordinary writes to the canonical owner regardless of ambient identity", () => {
     const fixture = kitFixture();
     const input = { id: "sk-0001", worktree: fixture.kit };
-    expect(code(() => workStart(live(fixture), {}, input))).toBe("caller-unidentified");
-    expect(code(() => workStart(live(fixture, IDS.coordinator), {}, input))).toBe("not-owner");
-    expect(code(() => workStart(live(fixture, IDS.tech), {}, input))).toBe("not-owner");
-    const started = workStart(live(fixture, IDS.kit), {}, input);
+    expect(code(() => workStart(live(fixture), { nativeId: IDS.tech }, input))).toBe("not-owner");
+    const started = workStart(live(fixture), {}, input);
     expect(started).toMatchObject({
       duplicate: false,
       owner: KIT,
@@ -183,14 +181,51 @@ describe("work verbs", () => {
     expect(workStart(live(fixture, IDS.kit), {}, input).duplicate).toBe(true);
     // In a game, the design area names the owner unless the front matter says otherwise.
     const game = (id: string) => ({ id, worktree: fixture.game });
-    expect(code(() => workStart(live(fixture, IDS.art), {}, game("sg-0001")))).toBe("not-owner");
+    expect(workStart(live(fixture, IDS.art), {}, game("sg-0001")).owner).toBe(ROLES.tech);
     expect(workStart(live(fixture, IDS.tech), {}, game("sg-0001")).owner).toBe(ROLES.tech);
-    expect(code(() => workStart(live(fixture, IDS.tech), {}, game("sg-0002")))).toBe("not-owner");
+    expect(workStart(live(fixture, IDS.tech), {}, game("sg-0002")).owner).toBe(ROLES.art);
     expect(workStart(live(fixture, IDS.art), {}, game("sg-0002")).owner).toBe(ROLES.art);
     expect(workStart(live(fixture, IDS.art), {}, game("sg-0003")).owner).toBe(ROLES.art);
     expect(
       code(() => workStart(live(fixture, IDS.kit), {}, { ...input, worktree: fixture.base })),
     ).toBe("repository-unavailable");
+  });
+
+  it("stores the registered role for a public owner and keeps the original receipt on retry", () => {
+    const id = "sg-0001";
+    const owner = "art-lead";
+    const fixture = liveFixture(
+      { game: { [id]: workFile(id, "Artwork", "approved", { owner }) } },
+      (roles) => {
+        roles[ROLES.art]!.publicName = owner;
+      },
+    );
+    const input = { id, worktree: fixture.game };
+    expect(workStart(live(fixture), { nativeId: IDS.art }, input).owner).toBe(owner);
+    expect(workStart(live(fixture), {}, input).duplicate).toBe(true);
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
+    try {
+      expect(store.events({ kinds: ["work.started"] })).toMatchObject([
+        { actor: { nativeId: IDS.art, role: ROLES.art }, payload: { owner: ROLES.art } },
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+
+  it("rejects an invalid explicit owner instead of inferring the sole role", () => {
+    const fixture = liveFixture({
+      kit: {
+        "sk-0001": workFile("sk-0001", "Missing", "approved", { owner: "" }),
+        "sk-0002": workFile("sk-0002", "List", "approved", { owner: `[${KIT}]` }),
+        "sk-0003": workFile("sk-0003", "Other", "approved", { owner: ROLES.tech }),
+      },
+    });
+    for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
+      expect(code(() => workStart(live(fixture), {}, { id, worktree: fixture.kit }))).toBe(
+        "owner-unresolved",
+      );
+    }
   });
 
   it("starts only an item approved on local main, not the working tree", () => {
@@ -223,7 +258,7 @@ describe("work verbs", () => {
 
   it("reads the store's hold records: work, role and app scopes, set and imported", () => {
     const fixture = kitFixture();
-    const kit = live(fixture, IDS.kit);
+    const kit = live(fixture);
     const tech = live(fixture, IDS.tech);
     const sk = { id: "sk-0001", worktree: fixture.kit };
     const sg = { id: "sg-0001", worktree: fixture.game };
@@ -325,7 +360,7 @@ describe("work verbs", () => {
 
   it("blocks, unblocks, readies and records evidence", () => {
     const fixture = kitFixture();
-    const kit = live(fixture, IDS.kit);
+    const kit = live(fixture);
     const input = { id: "sk-0001", worktree: fixture.kit };
     expect(code(() => workReady(kit, {}, input))).toBe("work-not-started");
     workStart(kit, {}, input);
@@ -366,7 +401,7 @@ describe("work verbs", () => {
     );
     expect(
       code(() =>
-        workEvidence(live(fixture, IDS.tech), {}, { ...input, sha: SHA, stage: "merged" }),
+        workEvidence(kit, { nativeId: IDS.tech }, { ...input, sha: SHA, stage: "merged" }),
       ),
     ).toBe("not-owner");
     const history = workHistoryOf(live(fixture), input).events.map((event) => event.kind);
@@ -381,7 +416,7 @@ describe("work verbs", () => {
 
   it("finishes only an item that is done on main", () => {
     const fixture = kitFixture();
-    const kit = live(fixture, IDS.kit);
+    const kit = live(fixture);
     const input = { id: "sk-0001", worktree: fixture.kit };
     workStart(kit, {}, input);
     expect(code(() => workFinish(kit, {}, input))).toBe("work-not-done");
@@ -433,7 +468,7 @@ describe("work verbs", () => {
     const fixture = liveFixture({
       kit: { "sk-0011": workFile("sk-0011", "Replaced item", "approved"), ...files },
     });
-    const kit = live(fixture, IDS.kit);
+    const kit = live(fixture);
     const input = { id: "sk-0011", worktree: fixture.kit };
     workStart(kit, {}, input);
     workReady(kit, {}, input);
@@ -561,11 +596,11 @@ describe("work commands", () => {
       const exit = await main(io, argv);
       return { exit, ...io.output() };
     };
-    const started = await run(IDS.kit, "work", "start", "sk-0001");
+    const started = await run(undefined, "work", "start", "sk-0001");
     expect(started.exit, started.err).toBe(EXIT_OK);
     expect(JSON.parse(started.out)).toMatchObject({ record: { state: "started" }, schema: 1 });
     const evidence = await run(
-      IDS.kit,
+      undefined,
       "work",
       "evidence",
       "sk-0001",
@@ -575,7 +610,7 @@ describe("work commands", () => {
       SHA,
     );
     expect(evidence.exit, evidence.err).toBe(EXIT_OK);
-    const refused = await run(IDS.tech, "work", "ready", "sk-0001");
+    const refused = await run(undefined, "work", "ready", "sk-0001", "--native-id", IDS.tech);
     expect(refused).toMatchObject({ err: "coordination-kit: not-owner\n", exit: EXIT_INVALID });
     expect(
       (await run(IDS.kit, "work", "evidence", "sk-0001", "--stage", "landed", "--sha", SHA)).exit,

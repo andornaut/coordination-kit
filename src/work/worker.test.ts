@@ -114,6 +114,8 @@ function storeState(fixture: ReturnType<typeof liveFixture>) {
 }
 
 describe("a Codex worker with app-server lineage", () => {
+  const linked = ["work", "start", "sg-0002", "--parent", `${GAME}:sg-0001`, "--worker", "dewey"];
+
   it("starts its parent's linked approved work, records evidence and readies it", async () => {
     const fixture = codexFixture();
     const native = await serve(fixture.base, { [CHILD]: thread(CHILD, PARENT) });
@@ -121,17 +123,7 @@ describe("a Codex worker with app-server lineage", () => {
     const parentEnv = { CODEX_THREAD_ID: PARENT };
     expect((await run(fixture, parentEnv, "work", "start", "sg-0001")).exit).toBe(EXIT_OK);
 
-    const started = await run(
-      fixture,
-      env,
-      "work",
-      "start",
-      "sg-0002",
-      "--parent",
-      `${GAME}:sg-0001`,
-      "--worker",
-      "dewey",
-    );
+    const started = await run(fixture, env, ...linked);
     expect(started.exit, started.err).toBe(EXIT_OK);
     expect(JSON.parse(started.out)).toMatchObject({
       owner: ROLES.tech,
@@ -152,17 +144,32 @@ describe("a Codex worker with app-server lineage", () => {
 
     const evidence = ["work", "evidence", "sg-0002", "--stage", "implemented", "--sha", SHA];
     expect((await run(fixture, env, ...evidence, "--worker", "dewey")).exit).toBe(EXIT_OK);
+    expect((await run(fixture, env, "work", "ready", "sg-0002", "--worker", "dewey")).exit).toBe(
+      EXIT_OK,
+    );
+    const refused = { err: "coordination-kit: caller-unbound\n", exit: EXIT_INVALID };
+    // Neither finish nor unlinked start accepts a child proof.
+    expect(await run(fixture, env, "work", "finish", "sg-0002", "--worker", "dewey")).toMatchObject(
+      refused,
+    );
+    expect(await run(fixture, env, "work", "start", "sg-0003", "--worker", "dewey")).toMatchObject(
+      refused,
+    );
+  });
+
+  it("does not probe an ambient unbound conversation for ordinary work", async () => {
+    const fixture = codexFixture();
+    const native = await serve(fixture.base, {});
+    const env = { CODEX_CONTROL_SOCKET: native.path, CODEX_THREAD_ID: STRANGER };
+    const parent = `${GAME}:sg-0001`;
+    expect((await run(fixture, env, "work", "start", "sg-0002", "--parent", parent)).exit).toBe(
+      EXIT_OK,
+    );
+    const evidence = ["work", "evidence", "sg-0002", "--stage", "implemented", "--sha", SHA];
+    expect((await run(fixture, env, ...evidence)).exit).toBe(EXIT_OK);
     expect((await run(fixture, env, "work", "ready", "sg-0002")).exit).toBe(EXIT_OK);
-    // Only the verbs a worker may run read lineage: finishing stays with the parent's binding.
-    expect(await run(fixture, env, "work", "finish", "sg-0002")).toMatchObject({
-      err: "coordination-kit: caller-unbound\n",
-      exit: EXIT_INVALID,
-    });
-    // The parent's own unlinked item is not the worker's to start.
-    expect(await run(fixture, env, "work", "start", "sg-0003")).toMatchObject({
-      err: "coordination-kit: caller-unbound\n",
-      exit: EXIT_INVALID,
-    });
+    expect(native.calls).toEqual([]);
+    expect(storeState(fixture).starts.at(-1)?.actor).toEqual({ nativeId: null, role: ROLES.tech });
   });
 
   it("refuses a child of another parent", async () => {
@@ -170,7 +177,6 @@ describe("a Codex worker with app-server lineage", () => {
     expect((await run(fixture, { CODEX_THREAD_ID: PARENT }, "work", "start", "sg-0001")).exit).toBe(
       EXIT_OK,
     );
-    const linked = ["work", "start", "sg-0002", "--parent", `${GAME}:sg-0001`];
     // An unregistered parent proves nothing.
     let native = await serve(fixture.base, { [CHILD]: thread(CHILD, STRANGER) });
     let env = { CODEX_CONTROL_SOCKET: native.path, CODEX_THREAD_ID: CHILD };
@@ -194,7 +200,6 @@ describe("a Codex worker with app-server lineage", () => {
     expect((await run(fixture, { CODEX_THREAD_ID: PARENT }, "work", "start", "sg-0001")).exit).toBe(
       EXIT_OK,
     );
-    const linked = ["work", "start", "sg-0002", "--parent", `${GAME}:sg-0001`];
     const native = await serve(fixture.base, {
       [CHILD]: thread(CHILD, PARENT, STRANGER),
       [STRANGER]: thread(STRANGER, null, null),
@@ -219,7 +224,7 @@ describe("a Codex worker with app-server lineage", () => {
       await run(fixture, { ...socket, CODEX_THREAD_ID: CHILD }, ...linked, "--native-id", CHILD),
     ).toMatchObject(refused);
     expect(
-      await run(fixture, { ...socket, CODEX_THREAD_ID: CHILD }, ...linked, "--worker", PARENT),
+      await run(fixture, { ...socket, CODEX_THREAD_ID: CHILD }, ...linked.slice(0, -1), PARENT),
     ).toMatchObject(refused);
     expect(native.calls.filter(({ method }) => method === "thread/read").length).toBe(reads + 1);
     const missing = { CODEX_CONTROL_SOCKET: join(fixture.base, "absent.sock") };
