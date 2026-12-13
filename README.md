@@ -18,19 +18,17 @@ its policies, build, and delivery configuration. The CLI requires Node.js
    and set its `deliveryStartup` value to `coordinator`. Omit it or use
    `external` for lanes managed elsewhere.
 
-The sessions-only example uses the published Workspace Kit 0.5.2 archive.
-
 ```sh
 npm install --save-dev \
   https://github.com/andornaut/coordination-kit/releases/download/v14.1.0/coordination-kit-14.1.0.tgz \
-  https://github.com/andornaut/workspace-kit/releases/download/v0.5.2/workspace-kit-0.5.2.tgz
+  https://github.com/andornaut/workspace-kit/releases/download/v0.5.3/workspace-kit-0.5.3.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
 
 Package peers are Coordination Kit `>=13.2.1 <15` and optional Delivery Kit
 `>=11.7.0 <13`. Role tooling checks the installed Coordination Kit CLI and
-registry export. Workspace Kit 0.5.2 was tested with Coordination Kit 14.1.0
+registry export. Workspace Kit 0.5.3 was tested with Coordination Kit 14.1.0
 and Delivery Kit 12.0.0, and with Coordination Kit 13.7.0 and Delivery Kit
 11.7.0. Qualify the exact packages before upgrading. See the
 [Delivery Kit upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.0.0/docs/guides/upgrading.md#upgrading-to-120).
@@ -43,10 +41,9 @@ after the startup check, verify its binding and run
 The Coordination Kit send receipt supplies `senderVerification`, message state,
 and wake outcome.
 
-In the current source, `plan` and `check` report installed kit versions, peer
-ranges, the configured adapter, and delivery lane scope. For selected
-workspace-owned lanes, Delivery Kit status supplies runner identity and idle
-and drained state.
+`plan` and `check` report installed kit versions, peer ranges, the configured
+adapter, and delivery lane scope. For selected workspace-owned lanes, Delivery
+Kit status supplies runner identity and idle and drained state.
 
 ## Workspace configuration
 
