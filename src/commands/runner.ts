@@ -38,25 +38,27 @@ export const EVENTS_INGEST_OPTIONS = TARGET_OPTIONS;
 
 export const REVIEW_SHOW_OPTIONS = REVIEW_DELIVER_OPTIONS;
 
-function reviewRoleDisplay(io: Io, layout: Layout): (role: string) => string {
+function reviewRoleDisplay(io: Io, layout: Layout): ((role: string) => string) | undefined {
   if (selectedGeneration(io)) {
-    return (role) => role;
+    return undefined;
   }
   try {
     const registry = readRegistry(layout);
-    return (role) => publicRoleName(registry, role);
+    return Object.values(registry.roles).some((role) => role.publicName)
+      ? (role) => publicRoleName(registry, role)
+      : undefined;
   } catch {
     // A receipt can still be read when the registry is unavailable.
-    return (role) => role;
+    return undefined;
   }
 }
 
 /** Project the address in the generated delivery summary without modifying the receipt. */
 function displayReviewResult(
   result: ReviewResult,
-  publicName: (role: string) => string,
+  publicName: ((role: string) => string) | undefined,
 ): ReviewResult {
-  if (result.status !== "delivered") {
+  if (!publicName || result.status !== "delivered") {
     return result;
   }
   return {
@@ -273,6 +275,7 @@ export const reviewShow: Handler = (io, root, args) => {
   }
   try {
     const admission = selectedGeneration(io);
+    const publicName = reviewRoleDisplay(io, layout);
     const brief = showBrief(
       { env: io.env, ...(admission === undefined ? {} : { admission }) },
       layout,
@@ -280,8 +283,8 @@ export const reviewShow: Handler = (io, root, args) => {
         ...(appId === undefined ? {} : { game: appId }),
         ...(slot === undefined ? {} : { slot }),
       },
+      publicName,
     );
-    const publicName = reviewRoleDisplay(io, layout);
     io.out(
       `${JSON.stringify(
         Object.fromEntries([
@@ -289,7 +292,7 @@ export const reviewShow: Handler = (io, root, args) => {
           ["kind", "review-show"],
           ["appId", brief.game],
           ["slot", new Date(brief.slot * 1000).toISOString()],
-          ["recipient", publicName(brief.recipient)],
+          ["recipient", brief.recipient],
           ["messageId", brief.messageId],
           ["at", brief.at],
           ["result", displayReviewResult(brief.result, publicName)],

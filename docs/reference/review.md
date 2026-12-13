@@ -305,9 +305,9 @@ with a slot-specific key. An older CLI can still return the brief result.
 `coordination-kit --root R review show [--app A] [--slot S]` prints the recorded brief for the
 slot, or the latest one, as one JSON line with `kind` `review-show`, the app ID, slot, recipient,
 message ID, recording time, result, counts, every exception, the open message IDs and the body.
-The ordinary CLI uses the current public role address in the recipient field
-and generated delivery summary. Stored receipts and brief bodies retain
-their recorded contents.
+The ordinary CLI uses current public role addresses in the recipient, generated
+summary and structured role labels. Stored receipts and historical message
+bodies retain their recorded contents.
 New briefs include `decisions` with store references and `native` with per-role evidence and the
 registry revision. `native.workers[].coverage` is `complete` for a complete bounded survey,
 `partial` when the survey is incomplete but includes verified child reads, or `unavailable` when

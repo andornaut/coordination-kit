@@ -10,8 +10,11 @@ import { REASON_TOKENS } from "../core/cli/outcome.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_GIT, writeFixtureJson } from "../core/testFixtures.ts";
 import { createRegistry } from "../registry/index.ts";
-import { type ClaudeFixture, claudeFixture, GAME, SLOT } from "../review/fixtures.ts";
+import { type ClaudeFixture, claudeFixture, GAME, RECIPIENT, SLOT } from "../review/fixtures.ts";
 import { showBrief } from "../review/storeBrief.ts";
+import { Store } from "../store/db.ts";
+import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
+import type { JsonObject } from "../store/types.ts";
 import { cursorDigest } from "./store/historyReset.ts";
 
 const ISO = new Date(SLOT * 1000).toISOString();
@@ -249,6 +252,26 @@ describe("direct reviews", () => {
     const fixture = claudeFixture();
     const { layout } = fixture;
     fixture.route({ recipient: "game-coordinator", schema: 3, targets: [] });
+    const env = { ...fixture.env, CLAUDE_CODE_SESSION_ID: RECIPIENT };
+    const opened = await run(
+      layout.root,
+      ["question", "open", "q-keep", "--title", "Keep this open"],
+      { env },
+    );
+    expect(opened.code, opened.err).toBe(EXIT_OK);
+    const original = await run(
+      layout.root,
+      [
+        "msg",
+        "send",
+        "--to",
+        "game-coordinator",
+        "--body",
+        "Keep game-coordinator in this original",
+      ],
+      { env },
+    );
+    expect(original.code, original.err).toBe(EXIT_OK);
     const rename = await run(layout.root, [
       "role",
       "rename",
@@ -270,16 +293,122 @@ describe("direct reviews", () => {
     const stored = showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT });
     expect(stored.recipient).toBe("game-coordinator");
     expect(stored.result.detail).toContain("stored for game-coordinator:");
+    expect(stored.body).toContain("- store-question-pending game-coordinator: q-keep");
     const shown = await run(layout.root, ["review", "show", "--app", GAME, "--slot", ISO]);
     expect(shown.code, shown.err).toBe(EXIT_OK);
     expect(line(shown)).toMatchObject({
-      body: stored.body,
+      body: expect.stringContaining("- store-question-pending games-workspace: q-keep"),
+      counts: { byRole: { "games-workspace": { sent: expect.any(Number) } } },
+      decisions: { pending: [{ id: "q-keep", role: "games-workspace" }] },
       messageId: stored.messageId,
       recipient: "games-workspace",
       result: { detail: line(delivered).detail },
     });
+    expect(line(shown).body).not.toContain("game-coordinator:");
+    expect((line(shown).counts as { byRole: object }).byRole).not.toHaveProperty(
+      "game-coordinator",
+    );
+    const inbox = await run(
+      layout.root,
+      ["msg", "inbox", "--role", "games-workspace", "--include-body"],
+      { env },
+    );
+    expect(inbox.code, inbox.err).toBe(EXIT_OK);
+    expect(line(inbox)).toMatchObject({
+      messages: expect.arrayContaining([
+        expect.objectContaining({ body: "Keep game-coordinator in this original" }),
+      ]),
+    });
     expect(await deliver(fixture)).toEqual(delivered);
-    expect(showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT })).toEqual(stored);
+    const { at, body, ...snapshot } = stored;
+    expect(showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT })).toEqual({
+      ...snapshot,
+      at,
+      body,
+    });
+
+    const slot = SLOT + 60;
+    const replay = Store.forLayout({ clock: TEST_CLOCK, env: fixture.env }, layout);
+    try {
+      replay.append({
+        actor: DELIVERY_KIT_ACTOR,
+        key: `review.brief:${GAME}:${slot}`,
+        kind: "review.brief",
+        payload: {
+          ...snapshot,
+          slot,
+          counts: {
+            ...snapshot.counts,
+            byRole: {
+              ...(snapshot.counts.byRole as JsonObject),
+              "games-workspace": { delivered: 0, retained: 0, sent: 7 },
+            },
+          },
+          readyHandoffs: [
+            {
+              id: "ck-0002",
+              owner: "game-coordinator",
+              parent: { id: "ck-0001", owner: "game-coordinator", repository: "example" },
+              readyAt: ISO,
+              repository: "example",
+            },
+          ],
+          exceptions: [
+            ...snapshot.exceptions,
+            {
+              kind: "work-ready",
+              role: "game-coordinator",
+              id: "example:ck-0002",
+              detail: "parent example:ck-0001, owner game-coordinator",
+            },
+            {
+              kind: "wake-question-guarded",
+              role: "game-coordinator",
+              question: "q-keep",
+              detail: "pending question",
+            },
+            {
+              kind: "worker-unknown",
+              role: "game-coordinator",
+              detail: "native worker read unavailable",
+            },
+            { kind: "stalled", role: "game-coordinator", id: "original", sentAt: ISO },
+            { kind: "retention-overdue", role: "game-coordinator", id: "retained", sentAt: ISO },
+          ],
+        } as unknown as JsonObject,
+      });
+    } finally {
+      replay.close();
+    }
+    const later = await run(layout.root, [
+      "review",
+      "show",
+      "--slot",
+      new Date(slot * 1000).toISOString(),
+    ]);
+    expect(later.code, later.err).toBe(EXIT_OK);
+    for (const kind of [
+      "wake-question-guarded",
+      "worker-unknown",
+      "stalled",
+      "retention-overdue",
+    ]) {
+      expect(line(later).body).toContain(`- ${kind} games-workspace:`);
+    }
+    expect(line(later).body).toContain(
+      "- work-ready example:ck-0002 from games-workspace: parent example:ck-0001, owner games-workspace",
+    );
+    expect(line(later)).toMatchObject({
+      counts: {
+        byRole: {
+          "game-coordinator": (snapshot.counts.byRole as JsonObject)["game-coordinator"],
+          "games-workspace": { sent: 7 },
+        },
+      },
+    });
+    expect(
+      showBrief({ env: fixture.env }, layout, { game: GAME, slot }).exceptions.at(-1)?.role,
+    ).toBe("game-coordinator");
   });
 
   it("uses the selected app and replays its exact slot after a route change", async () => {

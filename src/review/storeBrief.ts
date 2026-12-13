@@ -6,7 +6,11 @@ import type { ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { resolveRole } from "../registry/resolve.ts";
 import type { Store, StoreContext } from "../store/db.ts";
-import { policyHoldEntries, type PolicyHoldView } from "../store/decisions/policyHolds.ts";
+import {
+  displayPolicyHold,
+  policyHoldEntries,
+  type PolicyHoldView,
+} from "../store/decisions/policyHolds.ts";
 import { holdGuard } from "../store/decisions/questions.ts";
 import {
   checkDeliveryAccess,
@@ -567,6 +571,12 @@ function questionGuarded(store: Store, slot: number): BriefException[] {
   });
 }
 
+function workReadyDetail(parent: ReadyHandoff["parent"]): string {
+  return parent === null
+    ? "no parent work linked"
+    : `parent ${parent.repository}:${parent.id}, owner ${parent.owner ?? "unknown"}`;
+}
+
 /** Counts and exceptions from the store as it is now; the previous brief ages open messages. */
 function survey(
   store: Store,
@@ -607,10 +617,7 @@ function survey(
     })),
     ...starved,
     ...readyHandoffs.map(({ id, owner, parent, repository }): BriefException => ({
-      detail:
-        parent === null
-          ? "no parent work linked"
-          : `parent ${parent.repository}:${parent.id}, owner ${parent.owner ?? "unknown"}`,
+      detail: workReadyDetail(parent),
       id: `${repository}:${id}`,
       kind: "work-ready",
       role: owner ?? "unknown",
@@ -1110,11 +1117,108 @@ export async function storeReview(
   }
 }
 
-/** The recorded brief for a slot, or the latest one (of a game, or of any game). */
+function displayRoleCounts(counts: JsonObject, publicName: (role: string) => string): JsonObject {
+  const byRole = counts?.byRole;
+  if (byRole === null || typeof byRole !== "object" || Array.isArray(byRole)) {
+    return counts;
+  }
+  const entries = Object.entries(byRole);
+  const groups = Map.groupBy(entries, ([role]) => publicName(role));
+  return {
+    ...counts,
+    byRole: Object.fromEntries(
+      entries.map(([role, value]) => {
+        const name = publicName(role);
+        // A historic bucket may already have used this name. Keep both buckets distinct.
+        return [groups.get(name)?.length === 1 ? name : role, value];
+      }),
+    ),
+  };
+}
+
+function displayBrief(record: BriefRecord, publicName: (role: string) => string): BriefRecord {
+  const optionalRole = (role: string | null) => (role === null ? null : publicName(role));
+  const label = <T extends { readonly role: string }>(row: T): T => ({
+    ...row,
+    role: publicName(row.role),
+  });
+  const { decisions, native, policyHolds, readyHandoffs, unread } = record;
+  const handoffs = readyHandoffs?.map((row) => ({
+    ...row,
+    owner: optionalRole(row.owner),
+    parent: row.parent && { ...row.parent, owner: optionalRole(row.parent.owner) },
+  }));
+  const readyById = new Map(handoffs?.map((row) => [`${row.repository}:${row.id}`, row]));
+  return {
+    ...record,
+    counts: displayRoleCounts(record.counts, publicName),
+    ...(decisions && {
+      decisions: {
+        ...decisions,
+        pending: decisions.pending.map(label),
+        recorded: decisions.recorded.map(label),
+        ...(decisions.answers && { answers: decisions.answers.map(label) }),
+      },
+    }),
+    exceptions: record.exceptions.map((row) => {
+      const handoff =
+        record.eventDriven && row.kind === "work-ready" && row.id
+          ? readyById.get(row.id)
+          : undefined;
+      return {
+        ...label(row),
+        ...(handoff && { detail: workReadyDetail(handoff.parent) }),
+        ...(row.retention && {
+          retention: { ...row.retention, owner: publicName(row.retention.owner) },
+        }),
+      };
+    }),
+    ...(native && {
+      native: {
+        ...native,
+        claudeRoles: native.claudeRoles.map(publicName),
+        questions: native.questions.map(label),
+        workers: native.workers.map(label),
+        ...(native.channels && { channels: native.channels.map(label) }),
+        ...(native.queues && { queues: native.queues.map(label) }),
+      },
+    }),
+    ...(policyHolds && {
+      policyHolds: policyHolds.map((row) => ({
+        ...row,
+        policy: displayPolicyHold(row.policy, publicName),
+        role: optionalRole(row.role),
+      })),
+    }),
+    ...(handoffs && { readyHandoffs: handoffs }),
+    ...(unread && {
+      unread: unread.map((row) => ({
+        ...row,
+        from: publicName(row.from),
+        to: publicName(row.to),
+        wake: {
+          ...row.wake,
+          blocker: row.wake.blocker && {
+            ...row.wake.blocker,
+            id:
+              row.wake.blocker.kind === "registry"
+                ? publicName(row.wake.blocker.id)
+                : row.wake.blocker.id,
+            owner: optionalRole(row.wake.blocker.owner),
+          },
+        },
+      })),
+    }),
+    recipient: publicName(record.recipient),
+  };
+}
+
+/** Read a stored brief, optionally projecting role labels in its operator view. */
 export function showBrief(
   context: DeliveryAccess,
   layout: Layout,
   selection: { readonly game?: string; readonly slot?: number },
+  publicName?: (role: string) => string,
 ): BriefRecord & { readonly body: string; readonly at: string } {
   const store = readDeliveryStore(context, layout);
   if (store === null) {
@@ -1132,19 +1236,20 @@ export function showBrief(
       throw new StoreError("brief-missing");
     }
     const record = event.payload as unknown as BriefRecord;
+    const display = publicName === undefined ? record : displayBrief(record, publicName);
     let body: string;
     if (record.eventDriven === true) {
       const game = { id: record.game, name: record.gameName ?? record.game };
       const options = { newlyOverdue: record.newlyOverdue ?? 0 };
-      body = composeBrief(game, record.slot, record, options);
+      body = composeBrief(game, record.slot, display, options);
       if (secretShape(body) !== null) {
-        body = composeBrief(game, record.slot, record, { ...options, titles: false });
+        body = composeBrief(game, record.slot, display, { ...options, titles: false });
       }
     } else {
       body = (messageRow(store, record.messageId)?.body as string | null) ?? "";
     }
     return {
-      ...record,
+      ...display,
       at: event.at,
       body,
     };
