@@ -44,6 +44,8 @@ function workspace(t) {
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
     panes: () => [],
+    sleep: async () => {},
+    pendingRoles: () => new Set(),
     setWakePaused: async (_, paused) => {
       calls.push(["wakes", paused]);
     },
@@ -103,26 +105,82 @@ test("stop fences wakes before draining exact managed lanes and retries without 
   );
 });
 
-test("stop preserves an exact live frontend without presenting-client clearance", async (t) => {
+test("stop verifies a normal exit when draft and question visibility is unavailable", async (t) => {
+  for (const harness of ["codex", "claude"]) {
+    const { root, registry, ports, calls, output, frontend, pane } =
+      workspace(t);
+    registry.harness = harness;
+    registry.roles.operator.conversations = { [harness]: id };
+    frontend.harness = harness;
+    let live = true;
+    const unmarked = {
+      ...pane,
+      name: "user-window",
+      role: "",
+      harness: "",
+      id: "",
+    };
+    assert.equal(
+      await stop(
+        {
+          ...ports,
+          processes: () => (live ? [frontend] : []),
+          panes: () => [
+            { ...unmarked, frontends: live ? [frontend] : [], shell: !live },
+          ],
+          tmux: (args) => {
+            if (args[0] === "capture-pane") throw new Error("unavailable");
+            calls.push(args);
+            live = false;
+          },
+        },
+        ["--root", root],
+      ),
+      0,
+    );
+    assert.deepEqual(calls.slice(0, 2), [
+      ["wakes", true],
+      ["runner", "stop", "--app", "example"],
+    ]);
+    assert.equal(calls.length, 3);
+    assert.equal(calls[2][3], pane.pane);
+    assert.match(calls[2][4], new RegExp(harness));
+    assert.equal(calls[2][5], "send-keys -t %1 C-d");
+    assert.match(output.join("\n"), /operator.*stopped/);
+    assert.doesNotMatch(output.join("\n"), /blocked|unavailable/);
+  }
+});
+
+test("stop preserves known prompts and reports a genuine exit failure", async (t) => {
   const { root, ports, calls, output, frontend, pane } = workspace(t);
+  const resident = {
+    ...ports,
+    processes: () => [frontend],
+    panes: () => [pane],
+    tmux: (args) => {
+      if (args[0] === "capture-pane") return "";
+      calls.push(args);
+    },
+  };
+  const args = ["--root", root];
   assert.equal(
     await stop(
-      {
-        ...ports,
-        processes: () => [frontend],
-        panes: () => [pane],
-        tmux: () =>
-          assert.fail("an unverified frontend must not receive input"),
-      },
-      ["--root", root],
+      { ...resident, pendingRoles: () => new Set(["operator"]) },
+      args,
     ),
     1,
   );
-  assert.deepEqual(calls, [
-    ["wakes", true],
-    ["runner", "stop", "--app", "example"],
-  ]);
-  assert.match(output.join("\n"), /operator.*blocked.*\/exit/);
+  assert.equal(calls.length, 2);
+  assert.match(output.join("\n"), /pending prompt/);
+  assert.equal(await stop(resident, args), 1);
+  assert.deepEqual(
+    calls.slice(-2).map((call) => call[5]),
+    ["send-keys -t %1 C-d", "send-keys -t %1 C-d"],
+  );
+  assert.match(
+    output.join("\n"),
+    /Pane %1, conversation .*Graceful exit did not complete/,
+  );
 });
 
 test("stop preserves all lanes when the fence fails and reports an unverified stop receipt", async (t) => {
@@ -178,7 +236,9 @@ test("start clears the fence only after full exact restart", async (t) => {
       return {
         status: 0,
         stdout: JSON.stringify({
+          appId: app,
           status: "running",
+          coordinator_cli: { supported: true },
           identity_status: "current",
           identity: { pid: 42 },
           runner_lock_held: true,
@@ -201,8 +261,48 @@ test("start clears the fence only after full exact restart", async (t) => {
   ]);
   assert.match(output.join("\n"), /Workspace wakes remain paused/);
   assert.equal(await start(starting, ["--root", root]), 0);
-  assert.deepEqual(calls.slice(-2), [
+  assert.deepEqual(calls.slice(-3), [
+    ["status", "--app", "example"],
     ["status", "--app", "example"],
     ["wakes", false],
   ]);
+});
+
+test("start cannot reconcile runners concurrently with stop", async (t) => {
+  const { root, ports } = workspace(t);
+  let allowStop;
+  let entered;
+  const gate = new Promise((resolve) => {
+    allowStop = resolve;
+  });
+  const paused = new Promise((resolve) => {
+    entered = resolve;
+  });
+  const stopping = stop(
+    {
+      ...ports,
+      setWakePaused: async () => {
+        entered();
+        await gate;
+      },
+    },
+    ["--root", root],
+  );
+  try {
+    await paused;
+    await assert.rejects(
+      start(
+        {
+          ...ports,
+          wakePaused: () => true,
+          dk: () => assert.fail("start must not touch runners during stop"),
+        },
+        ["--root", root],
+      ),
+      /lock unavailable/,
+    );
+  } finally {
+    allowStop();
+    await stopping;
+  }
 });

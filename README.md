@@ -12,7 +12,7 @@ its policies, build, and delivery configuration. The CLI requires Node.js
    root. For sessions only, omit `deliveryStartup`. A single app can use its
    own checkout as the root and register the app at `.`.
 2. Create the workspace configuration and bind its roles using the
-   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v16.0.0/docs/guides/getting-started.md#set-up-an-app-workspace).
+   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/guides/getting-started.md#set-up-an-app-workspace).
 3. For workspace-owned runner startup, install the exact Delivery Kit archive
    in the workspace and each managed app checkout. Configure the app's bus owner
    and set its `deliveryStartup` value to `coordinator`. Omit it or use
@@ -20,8 +20,8 @@ its policies, build, and delivery configuration. The CLI requires Node.js
 
 ```sh
 npm install --save-dev \
-  https://github.com/andornaut/coordination-kit/releases/download/v16.0.0/coordination-kit-16.0.0.tgz \
-  https://github.com/andornaut/workspace-kit/releases/download/v0.5.4/workspace-kit-0.5.4.tgz
+  https://github.com/andornaut/coordination-kit/releases/download/v16.1.0/coordination-kit-16.1.0.tgz \
+  https://github.com/andornaut/workspace-kit/releases/download/v0.6.0/workspace-kit-0.6.0.tgz
 npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
@@ -87,11 +87,11 @@ activity. Install Coordination Kit 16.1 or later on the workspace, wake
 publishers, and Claude channels, with the same workspace state directory.
 
 `stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
-workspace-managed runner. It preserves delivery controls, registered IDs, and
-queued input. A live frontend needs its presenting client to verify an idle,
-empty prompt. Use `/exit` in the verified client and retry `stop`. The report
-identifies the exact pane and conversation and returns a nonzero status while
-any stop remains blocked.
+workspace-managed runner. It requests a normal exit from each verified
+frontend on the role's effective harness. Registered IDs, queued input,
+recorded questions, and delivery controls are preserved. Known pending
+prompts stay open. If an exit fails, the report identifies the exact pane
+and conversation so you can check its client and retry.
 
 A verified full `workspace-kit start --root .` resumes automatic wakes.
 Selected-role starts and failed starts keep the wake pause in place.

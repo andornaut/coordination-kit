@@ -10,7 +10,6 @@ import {
   readRegistry,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
-import * as coordination from "@andornaut/coordination-kit/build/shared";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
@@ -25,6 +24,11 @@ import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { observeRegisteredSlots } from "./session-observation.mjs";
 import { main as sessions, resumeLock } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
+
+import {
+  withWorkspaceLifecycle,
+  workspaceWakeControl,
+} from "./workspace-lifecycle.mjs";
 
 const OPTION = "1. I am using this for local development";
 
@@ -313,9 +317,14 @@ export async function main(
   const root = realpathSync(options.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const layout = ports.loadLayout(root);
+  const wake = await workspaceWakeControl(root, ports);
+  const operate = () => startWorkspace(ports, root, layout, options, wake);
+  return wake ? withWorkspaceLifecycle(layout, operate) : operate();
+}
+
+async function startWorkspace(ports, root, layout, options, wake) {
   const registry = await ports.readRegistry(layout);
-  const readWakePaused = ports.wakePaused ?? coordination.workspaceWakePaused;
-  const wakesWerePaused = readWakePaused?.(layout) === true;
+  const wakesWerePaused = wake?.paused?.(layout) === true;
   const {
     sessions: settings,
     deliveryStartup,
@@ -369,8 +378,6 @@ export async function main(
     report.some((r) => r.state === "blocked") ||
     runners.some((r) => r.action === "blocked");
   if (wakesWerePaused && !options.roles.length && !blocked) {
-    const setWakePaused =
-      ports.setWakePaused ?? coordination.setWorkspaceWakePaused;
     try {
       await resumeLock(
         resolve(layout.varDir, "session-resume.lock"),
@@ -396,7 +403,18 @@ export async function main(
             throw new Error(
               "Could not verify every registered session is live",
             );
-          await setWakePaused(layout, false);
+          const env = runnerEnv(runnerPorts.env, root, runnerPorts.socket);
+          for (const runner of runners) {
+            const status = runnerStatus(runnerPorts, runner.app, env);
+            if (
+              status.appId !== runner.app ||
+              verifyStarted(status, runner.pid).length
+            )
+              throw new Error(`Could not verify runner ${runner.app}`);
+          }
+          if ((await ports.readRegistry(layout)).revision !== registry.revision)
+            throw new Error("Registry changed; retry start");
+          await wake.set(layout, false);
         },
       );
       ports.output("Workspace wakes resumed");

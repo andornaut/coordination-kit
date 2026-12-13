@@ -1,7 +1,6 @@
 #!/usr/bin/env node
 import { main as sessions } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
-import { main as stop } from "../scripts/stop.mjs";
 
 const commands = ["plan", "check", "brief", "resume", "start", "stop"];
 const args = process.argv.slice(2);
@@ -17,6 +16,7 @@ try {
   } else if (command === "start") {
     process.exitCode = await start({}, args.slice(1));
   } else if (command === "stop") {
+    const { main: stop } = await import("../scripts/stop.mjs");
     process.exitCode = await stop({}, args.slice(1));
   } else {
     await sessions({}, args);

@@ -1,11 +1,12 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import {
   loadLayout,
   readRegistry,
 } from "@andornaut/coordination-kit/build/registry";
-import * as coordination from "@andornaut/coordination-kit/build/shared";
+import { listQuestions, Store } from "@andornaut/coordination-kit/build/store";
 import {
   installedDk,
   managedRunnerApps,
@@ -13,32 +14,98 @@ import {
   stopManagedRunner,
 } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
-import { observeRegisteredSlots } from "./session-observation.mjs";
+import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
+import { sessionStoredRole } from "./session-plan.mjs";
 import { resumeLock } from "./sessions.mjs";
-import { formatReport } from "./start.mjs";
+import { classifyPane, formatReport } from "./start.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
+import {
+  withWorkspaceLifecycle,
+  workspaceWakeControl,
+} from "./workspace-lifecycle.mjs";
 
 const usage = [
   "Usage: workspace-kit stop [--root PATH]",
   "",
   "Pause workspace wakes and stop managed delivery lanes after they drain.",
-  "Verify registered frontends and report any that need an operator to exit.",
+  "Gracefully exit exact registered frontends and verify they have stopped.",
 ].join("\n");
 
-function stoppedSlot(slot) {
-  const { role, harness, state } = slot;
+function pendingRoles(layout, env) {
+  const store = Store.readLayout({ env }, layout, "inspect");
+  try {
+    return new Set(
+      store
+        ? listQuestions(store, { states: ["pending"] }).map((q) => q.role)
+        : [],
+    );
+  } finally {
+    store?.close();
+  }
+}
+
+function hasVisiblePrompt(tmux, slot, channel) {
+  try {
+    return (
+      classifyPane(tmux(["capture-pane", "-p", "-t", slot.pane]), channel) !==
+      "none"
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function stopFrontend(slot, observe, ports, settings, pending) {
+  const { role, harness, pane, id, state, reason } = slot;
+  const label = { role, harness };
   if (state === "missing" || state === "dead")
-    return { role, harness, state, action: "already-stopped" };
-  const target =
-    slot.pane && slot.id ? `Pane ${slot.pane}, conversation ${slot.id}. ` : "";
-  return {
-    role,
-    harness,
+    return { ...label, state: "stopped", action: "already-stopped" };
+  if (state !== "live") return { ...label, state: "blocked", reason };
+
+  const blocked = (problem) => ({
+    ...label,
     state: "blocked",
-    reason:
-      slot.reason ??
-      `${target}Confirm the session is idle and clear in its client, then use /exit and retry`,
-  };
+    reason: `Pane ${pane}, conversation ${id}. ${problem}`,
+  });
+  const tmux = ports.tmux ?? runTmux;
+  if (
+    pending.has(sessionStoredRole(slot)) ||
+    hasVisiblePrompt(tmux, slot, settings.claudeChannel)
+  )
+    return blocked("A known pending prompt needs to be handled in its client");
+  for (let press = 0; press < 2; press++) {
+    const current = observe(slot);
+    if (["dead", "missing"].includes(current?.state))
+      return {
+        ...label,
+        state: "stopped",
+        ...(press === 0 ? { action: "already-stopped" } : {}),
+      };
+    if (current?.state !== "live" || current.pane !== pane || current.id !== id)
+      return blocked("Frontend identity changed before exit");
+
+    try {
+      // Use the client quit shortcut. Never type text or confirm a client prompt.
+      tmux([
+        "if-shell",
+        "-F",
+        "-t",
+        pane,
+        `#{&&:#{==:#{pane_current_command},${harness}},#{==:#{pane_in_mode},0}}`,
+        `send-keys -t ${pane} C-d`,
+      ]);
+    } catch {
+      return blocked("Could not request graceful exit");
+    }
+    if (press === 0) await (ports.sleep ?? delay)(100);
+  }
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const actual = observe(slot);
+    if (["dead", "missing"].includes(actual?.state))
+      return { ...label, state: "stopped" };
+    if (attempt < 9) await (ports.sleep ?? delay)(250);
+  }
+  return blocked("Graceful exit did not complete. Check the client and retry");
 }
 
 export async function main(ports = {}, argv = process.argv.slice(2)) {
@@ -54,15 +121,13 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     output(usage);
     return 0;
   }
-  const setWakePaused =
-    ports.setWakePaused ?? coordination.setWorkspaceWakePaused;
-  if (typeof setWakePaused !== "function")
+  const root = realpathSync(values.root ?? process.cwd());
+  assertOrdinaryWorkspace(root);
+  const wake = await workspaceWakeControl(root, ports);
+  if (typeof wake?.set !== "function")
     throw new Error(
       "Installed Coordination Kit lacks workspace wake pause support",
     );
-
-  const root = realpathSync(values.root ?? process.cwd());
-  assertOrdinaryWorkspace(root);
   const layout = (ports.loadLayout ?? loadLayout)(root);
   const read = ports.readRegistry ?? readRegistry;
   const registry = read(layout);
@@ -92,26 +157,48 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     return current;
   };
 
-  return resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
-    currentRegistry();
-    await setWakePaused(layout, true);
-    output("Workspace wakes paused");
-    const runners = runnerApps.map((app) => {
+  return withWorkspaceLifecycle(layout, () =>
+    resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
       currentRegistry();
-      return stopManagedRunner(runnerPorts, root, app);
-    });
-    const slots = observeRegisteredSlots(
-      layout,
-      currentRegistry(),
-      sessions,
-      ports,
-    );
-    const report = slots.map(stoppedSlot);
-    output(formatReport(report, runners));
-    return [...report, ...runners].some(
-      (item) => item.state === "blocked" || item.action === "blocked",
-    )
-      ? 1
-      : 0;
-  });
+      await wake.set(layout, true);
+      output("Workspace wakes paused");
+      const runners = runnerApps.map((app) => {
+        currentRegistry();
+        return stopManagedRunner(runnerPorts, root, app);
+      });
+      const observe = (previousSlot) => {
+        const slots = observeRegisteredSlots(
+          layout,
+          currentRegistry(),
+          sessions,
+          ports,
+          previousSlot,
+        );
+        currentRegistry();
+        return slots;
+      };
+      const slots = observe();
+      const pending = slots.some((slot) => slot.state === "live")
+        ? (ports.pendingRoles ?? pendingRoles)(layout, runnerPorts.env)
+        : new Set();
+      const report = [];
+      for (const slot of slots)
+        report.push(
+          await stopFrontend(
+            slot,
+            (previous) =>
+              observe(previous).find((current) => current.role === slot.role),
+            ports,
+            sessions,
+            pending,
+          ),
+        );
+      output(formatReport(report, runners));
+      return [...report, ...runners].some(
+        (item) => item.state === "blocked" || item.action === "blocked",
+      )
+        ? 1
+        : 0;
+    }),
+  );
 }

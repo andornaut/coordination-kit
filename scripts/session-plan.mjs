@@ -229,7 +229,9 @@ export function plan(root, registry, options, panes, processes) {
         ? { claudeModel: settings.claudeModel }
         : {}),
       ...(settings?.remoteControl === true ? { remoteControl: true } : {}),
-      ...(harness === "claude" && settings?.remoteControl === true && titlePrefix
+      ...(harness === "claude" &&
+      settings?.remoteControl === true &&
+      titlePrefix
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
         : {}),
     };
@@ -257,14 +259,28 @@ export function plan(root, registry, options, panes, processes) {
       aliases[pane.role] === role &&
       pane.harness === harness &&
       pane.id === id;
+    const previous = options.previousSlot;
+    const isPreviousPane = (pane) =>
+      previous?.state === "live" &&
+      previous.role === publicRole &&
+      previous.harness === harness &&
+      previous.id === id &&
+      previous.pane === pane.pane;
     const relevant = panes.filter(
       (p) =>
         p.id === id ||
+        isPreviousPane(p) ||
         (p.session === session &&
           ((p.role === role && p.harness === harness) || p.name === name)) ||
         p.frontends.some(sameConversation),
     );
     const owners = processes.filter(sameConversation);
+    const verifiedShell = (pane) =>
+      (pane.role === role && pane.harness === harness && pane.id === id) ||
+      (isPreviousPane(pane) &&
+        (!pane.role || pane.role === role || previousMarker(pane)) &&
+        (!pane.harness || pane.harness === harness) &&
+        (!pane.id || pane.id === id));
     let state = "missing";
     let reason;
     const live = relevant.filter((p) => !p.dead);
@@ -290,9 +306,7 @@ export function plan(root, registry, options, panes, processes) {
       live[0].shell &&
       !live[0].frontends.length &&
       owners.length === 0 &&
-      live[0].role === role &&
-      live[0].harness === harness &&
-      live[0].id === id
+      verifiedShell(live[0])
     ) {
       // An exact slot whose frontend exited back to its shell is relaunchable.
       state = "dead";
@@ -315,10 +329,7 @@ export function plan(root, registry, options, panes, processes) {
       reason = "Frontend exists outside a verified live pane";
     } else if (relevant.length) {
       const p = relevant[0];
-      state =
-        p.role === role && p.harness === harness && p.id === id
-          ? "dead"
-          : "blocked";
+      state = verifiedShell(p) ? "dead" : "blocked";
       if (state === "blocked")
         reason = "Dead slot lacks exact role, harness and conversation markers";
     }
