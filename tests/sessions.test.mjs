@@ -115,9 +115,11 @@ function installMessagingFixture(layout, version = "12.5.0") {
   return cli;
 }
 
-test("messaging accepts stable Coordination Kit releases in supported peer majors", (t) => {
+test("messaging discovers stable Coordination Kit CLIs below the peer ceiling", (t) => {
   const layout = workspace(t);
   for (const version of [
+    "3.0.0",
+    "12.5.0",
     "13.2.1",
     "13.7.0",
     "14.0.0",
@@ -133,7 +135,7 @@ test("messaging accepts stable Coordination Kit releases in supported peer major
       version,
     });
   }
-  for (const version of ["16.0.0-rc.1", "17.0.0", "16"]) {
+  for (const version of ["2.9.9", "16.0.0-rc.1", "17.0.0", "016.0.0", "16"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
