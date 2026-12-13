@@ -328,19 +328,20 @@ const VERIFICATION_STUB = [
   "",
 ].join("\n");
 
-function approvedTaskFile(record: ProjectTask, legacy: boolean): string {
+function taskFile(record: ProjectTask, legacy: boolean): string {
   ensure(record.state !== "declined" && record.state !== "cancelled", "project-task-closed");
-  ensure(record.approval !== null, "project-build-approval-required");
+  const admission = record.approval ?? record.start;
+  ensure(admission !== null, "project-task-not-started");
   const hasDependencies = record.dependsOn.length > 0;
   return [
     `# ${record.title}`,
     "",
     `Task: ${record.id}`,
     `Owner: ${record.owner}`,
-    `Approved: ${record.approval.at.slice(0, 10)}`,
+    `${record.approval === null ? "Started" : "Approved"}: ${admission.at.slice(0, 10)}`,
     ...(legacy && hasDependencies ? [`Depends on: ${record.dependsOn.join(", ")}`] : []),
     "",
-    "## Approved scope",
+    record.approval === null ? "## Scope" : "## Approved scope",
     "",
     record.scope,
     ...(!legacy && hasDependencies
@@ -357,10 +358,10 @@ function approvedTaskFile(record: ProjectTask, legacy: boolean): string {
 }
 
 function validTaskFile(file: string, record: ProjectTask): boolean {
-  if (file === approvedTaskFile(record, true)) {
+  if (file === taskFile(record, true)) {
     return true;
   }
-  const prefix = approvedTaskFile(record, false) + VERIFICATION_SECTION;
+  const prefix = taskFile(record, false) + VERIFICATION_SECTION;
   if (!file.startsWith(prefix)) {
     return false;
   }
@@ -508,7 +509,7 @@ export const taskWorkFile = task(
     }
     return withTasks(context, (store) => {
       const record = exactTask(store, id!);
-      const content = `${approvedTaskFile(record, false)}${VERIFICATION_STUB}`;
+      const content = `${taskFile(record, false)}${VERIFICATION_STUB}`;
       if (values.write !== true) {
         return content;
       }

@@ -281,7 +281,7 @@ export const SPECS = {
     forms: [["ID", "role?", "native-id?"]],
     group: "project",
     options: TASK_WRITE_OPTIONS,
-    summary: "start an approved task as its owner",
+    summary: "start a proposed or approved task",
   },
   "task close": {
     forms: [["ID", "as", "reason", "approval", "role?", "native-id?"]],
@@ -301,7 +301,7 @@ export const SPECS = {
     forms: [["ID"], ["ID", "write", "worktree?"]],
     group: "project",
     options: TASK_WORK_FILE_OPTIONS,
-    summary: "print the approved work file or create it in a task worktree",
+    summary: "print the task work file or create it in a task worktree",
     values: { worktree: "PATH" },
   },
   "task ready": {

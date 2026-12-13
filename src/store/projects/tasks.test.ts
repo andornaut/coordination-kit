@@ -65,7 +65,6 @@ describe("standalone project tasks", () => {
     expect(() => proposeProjectTask(store, MAINTAINER, proposal("cycle", ["cycle"]))).toThrow(
       "invalid-project-task-dependency",
     );
-    expect(() => startProjectTask(store, OWNER, "first")).toThrow("project-task-not-approved");
     const input = proposal("second", ["first"]);
     expect(proposeProjectTask(store, MAINTAINER, input).task.state).toBe("proposed");
     expect(proposeProjectTask(store, MAINTAINER, input).duplicate).toBe(true);
@@ -82,8 +81,12 @@ describe("standalone project tasks", () => {
     expect(() => startProjectTask(store, OWNER, "second")).toThrow(
       "project-task-dependency-unlanded",
     );
-    approveProjectTask(store, MAINTAINER, "first", APPROVAL);
-    startProjectTask(store, OWNER, "first");
+    expect(startProjectTask(store, OWNER, "first").task).toMatchObject({
+      approval: null,
+      start: { actor: OWNER },
+      state: "in-progress",
+    });
+    expect(startProjectTask(store, OWNER, "first").duplicate).toBe(true);
     readyProjectTask(store, OWNER, "first", candidate(FIRST, "off"));
     mergeProjectTask(store, OWNER, "first", FIRST, MERGED);
     landProjectTask(store, MAINTAINER, "first", FIRST, MERGED, EVIDENCE);

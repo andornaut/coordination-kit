@@ -323,13 +323,15 @@ export class GitHubTasks {
 
   #syncIssue(issue: Issue, task: ProjectTask, receipt: number): void {
     const marker = `${STATUS_MARKER}${this.#project} ${task.id} ${receipt} -->`;
+    const scope =
+      task.approval !== null ? "Approved scope" : task.start === null ? "Proposed scope" : "Scope";
     const body = [
       marker,
       `**Coordination Kit task:** ${task.id} · **State:** ${task.state}`,
       "",
       `**Title:** ${display(task.title)}`,
       `**Owner:** ${task.owner}`,
-      `${task.approval === null ? "**Proposed scope:**" : "**Approved scope:**"} ${display(task.scope)}`,
+      `**${scope}:** ${display(task.scope)}`,
       ...(task.dependsOn.length === 0
         ? []
         : [

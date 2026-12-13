@@ -32,7 +32,7 @@ and evidence. The workspace-wide `ck status` reports tracked work files. If you 
 multiple matches to an exact ID before acting. See [task discovery](../reference/commands.md#task-and-work-discovery).
 For registered teams, `ck msg status ID` reports message disposition.
 
-## Approve and build
+## Start and build
 
 Propose a small Ansible change. In a single-role project the owner defaults to `maintainer`.
 In a multi-role project pass `--owner ROLE`.
@@ -42,17 +42,17 @@ ck task propose task-0001 --title "Validate service settings" \
   --scope "Reject a blank service name in the role and cover it with a local fixture."
 ```
 
-Wait for explicit approval to implement that scope. Replace `build_approval` with a durable
-reference to the actual decision, such as a project issue comment.
-
 ```sh
-ck task approve task-0001 --approval "${build_approval:?}"
 ck task start task-0001
 ck task work-file task-0001 --write
 ```
 
+If your workflow uses a separate build decision, record it with
+`task approve ID --approval REF` before starting. Merge review follows the
+project's configured policy.
+
 Run `task work-file --write` from the task checkout. It creates `docs/work/task-0001.md`
-there. Keep the generated approved scope and dependency references. Fill in Verification
+there. Keep the generated scope and dependency references. Fill in Verification
 before editing the role. For example, plan the project's playbook syntax check and a fixture
 that exercises both blank and valid names. In Outcome, summarize the checks you ran and their
 results. Commit the work file and implementation together, then check the committed candidate
@@ -188,8 +188,8 @@ ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
 The maintainer can check handling with `ck msg status "$message_id"`. The durable inbox works
 when a wake is unavailable. Follow the [message lifecycle](../reference/store.md#message-lifecycle)
 to retain an unresolved message with its owner, reason and next boundary. A message can request
-a review or report results. Record build approval with `task approve` and any required exact-head
-review approval with `task approve-review`.
+a review or report results. To record a separate build decision, use `task approve`. Record any required
+exact-head review approval with `task approve-review`.
 
 To schedule team check-ins, [configure a direct review route](../reference/review.md#review-route)
 with the project ID as its host. [Run one review](../reference/review.md#run-one-review) or

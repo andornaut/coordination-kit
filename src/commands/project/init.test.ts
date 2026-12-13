@@ -23,7 +23,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { setHold } from "../../store/decisions/questions.ts";
 import { init, projectRegister } from "./init.ts";
-import { taskApprove, taskPropose, taskShow, taskStart } from "./tasks.ts";
+import { taskApprove, taskPropose, taskShow, taskStart, taskWorkFile } from "./tasks.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const REVIEWER = "00000000-0000-4000-8000-000000000002";
@@ -228,13 +228,7 @@ describe("standalone init", () => {
         },
       },
     });
-    expect(await run(taskStart, root, "fix")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("project-task-not-approved"),
-    });
-    expect(await run(taskApprove, root, "fix", "--approval", "chat:build")).toMatchObject({
-      code: EXIT_OK,
-    });
+
     expect(await run(taskStart, root, "fix")).toMatchObject({
       code: EXIT_OK,
       json: { task: { start: { actor: { nativeId: null, role: "maintainer" } } } },
@@ -243,11 +237,22 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: {
         task: {
-          approval: { actor: { nativeId: null, role: "maintainer" }, ref: "chat:build" },
+          approval: null,
           state: "in-progress",
         },
       },
     });
+    let file = "";
+    expect(
+      await run(
+        (io, repo, argv) => taskWorkFile({ ...io, out: (text) => (file += text) }, repo, argv),
+        root,
+        "fix",
+      ),
+    ).toMatchObject({ code: EXIT_OK });
+    expect(file).toContain("Started:");
+    expect(file).toContain("## Scope");
+    expect(file).toContain("Reject blanks.");
   });
 
   it("honours the holds of both the assigned owner and the project maintainer", async () => {

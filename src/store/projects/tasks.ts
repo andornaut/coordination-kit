@@ -367,7 +367,7 @@ export function startProjectTask(store: Store, actor: Actor, id: string): TaskWr
     if (task.start !== null) {
       return duplicate(task);
     }
-    ensure(task.state === "approved", "project-task-not-approved");
+    ensure(task.state === "proposed" || task.state === "approved", "project-task-not-startable");
     ensure(
       task.dependsOn.every(
         (dependency) => requiredTask(store.index, dependency).state === "landed",
