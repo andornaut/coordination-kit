@@ -12,8 +12,7 @@ interface Scope {
 
 function inScope(scope: Scope, thread: Record<string, unknown>): boolean {
   return (
-    thread.cwd === scope.cwd &&
-    (thread.projectId === undefined || thread.projectId === scope.project)
+    thread.cwd === scope.cwd && (thread.projectId == null || thread.projectId === scope.project)
   );
 }
 
@@ -88,7 +87,13 @@ export async function standaloneWakeBinding(
     if (original.canAcceptDirectInput === true) {
       return { conversation: current };
     }
-    if (original.canAcceptDirectInput !== false || !inScope(scope, original)) {
+    // An unloaded thread can omit the input flag or return null. This permits
+    // the archive lookup only. The replacement must still explicitly accept input.
+    const unloaded =
+      original.canAcceptDirectInput == null &&
+      isRecord(original.status) &&
+      original.status.type === "notLoaded";
+    if ((!unloaded && original.canAcceptDirectInput !== false) || !inScope(scope, original)) {
       return { reason: "codex-recipient-unverified" };
     }
   }

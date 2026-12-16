@@ -18,7 +18,7 @@ import { wakeRecipient, wakeState } from "./wake.ts";
 const role = "builder";
 const sender = { nativeId: COORDINATOR, role: "reviewer" };
 
-async function setup() {
+async function setup(unloaded?: "null" | "missing") {
   const root = mkdtempSync(join(tmpdir(), "standalone-wake-"));
   TEST_GIT(root, ["init", "-q", "-b", "main"]);
   const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
@@ -41,7 +41,8 @@ async function setup() {
     id,
     name: "Build",
     cwd: root,
-    source: "cli",
+    source: unloaded ? "vscode" : "cli",
+    ...(unloaded ? { projectId: null } : {}),
     parentThreadId: null,
   });
   const state = {
@@ -87,6 +88,15 @@ async function setup() {
           throw new RpcError({ code: -32600 });
         }
 
+        if (unloaded && id === TECH) {
+          return Promise.resolve({
+            thread: {
+              ...thread(id),
+              ...(unloaded === "null" ? { canAcceptDirectInput: null } : {}),
+              status: { type: "notLoaded" },
+            },
+          });
+        }
         return Promise.resolve({
           thread: {
             ...thread(id),
@@ -137,6 +147,20 @@ describe("standalone Codex wake recovery", () => {
     expect(store.index.rows("holds")).toMatchObject([{ id: "independent", state: "active" }]);
     expect(wakeState(store, role).pending).toBe(true);
   });
+  it.each(["null", "missing"] as const)(
+    "recovers an unloaded VS Code root with %s direct input among five archived namesakes",
+    async (unloaded) => {
+      const { adds, layout, state, thread, wake } = await setup(unloaded);
+      state.archived.push(
+        thread("00000000-0000-4000-8000-000000000011"),
+        thread("00000000-0000-4000-8000-000000000012"),
+        thread("00000000-0000-4000-8000-000000000013"),
+      );
+      expect((await wake()).status).toBe("accepted");
+      expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(TECH_CODEX);
+      expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
+    },
+  );
   it.each([
     ["not-ready", "codex-replacement-input-unavailable"],
     ["hold-race", "recipient-hold-active"],
@@ -152,7 +176,7 @@ describe("standalone Codex wake recovery", () => {
     ["bound", "codex-replacement-already-bound"],
     ["held", "recipient-hold-active"],
   ] as const)("preserves binding and pending queue when %s", async (scenario, reason) => {
-    const { adds, before, layout, send, state, store, thread, wake } = await setup();
+    const { adds, before, layout, send, state, store, thread, wake } = await setup("null");
     switch (scenario) {
       case "renamed":
         state.archived[0]!.name = "Changed";
