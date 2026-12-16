@@ -265,13 +265,11 @@ it("shares work evidence without dispatch, private references or unrelated coord
     const union = await run(b, "sync");
     expect((await run(a, "sync")).tip).toBe(union.tip);
     expect((await run(b, "sync")).tip).toBe(union.tip);
-    for (const [sha, ref] of [
-      ["ddddddd", "ci:first"],
-      ["eeeeeee", "ci:second"],
-      ["ddddddd", "ci:corrected"],
-    ] as const) {
-      await run(a, "evidence", id, "--stage", "merged", "--sha", sha, "--ref", ref);
-    }
+    const recordMerge = (sha: string, ref: string) =>
+      run(a, "evidence", id, "--stage", "merged", "--sha", sha, "--ref", ref);
+    await recordMerge("ddddddd", "ci:first");
+    await recordMerge("eeeeeee", "ci:second");
+    await recordMerge("ddddddd", "ci:corrected");
     const corrected = await run(a, "sync");
     expect((await run(b, "sync")).tip).toBe(corrected.tip);
     const { record } = await run(b, "show", id);
