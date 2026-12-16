@@ -56,13 +56,17 @@ const fields: Record<string, string[]> = {
 export const validId = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const invalid = "work-journal-invalid";
 const digest = (value: unknown) => sha256(canonicalJson(value));
+const localPath = /\bfile:\/|(?:^|[\s:(])\/(?:home|Users|tmp|run|var|root)\//;
 function safe(value: unknown): asserts value is string {
-  ensure(
-    typeof value === "string" &&
-      !/\bfile:\/|(?:^|[\s:(])\/(?:home|Users|tmp|run|var|root)\//.test(value),
-    invalid,
-  );
+  ensure(typeof value === "string" && !localPath.test(value), invalid);
   workText(value, invalid);
+}
+
+function portableEvidence(value: JsonObject) {
+  const evidence = value.evidence;
+  return typeof evidence === "string" && localPath.test(evidence)
+    ? { ...value, evidence: "local-only" }
+    : value;
 }
 
 function pick(input: JsonObject, names: string[]): JsonObject {
@@ -91,10 +95,11 @@ function portable(kind: string, payload: JsonObject): JsonObject {
   const result = { ...data };
   for (const [key, names] of Object.entries(nested)) {
     if (data[key] != null) {
-      result[key] = pick(data[key] as JsonObject, names);
+      const field = pick(data[key] as JsonObject, names);
+      result[key] = key === "candidate" ? portableEvidence(field) : field;
     }
   }
-  return result;
+  return kind === "project-task.landed" ? portableEvidence(result) : result;
 }
 
 export function localItems(

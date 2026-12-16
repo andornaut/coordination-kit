@@ -238,7 +238,9 @@ items. Trust its writers with work decisions. Restrict branch writes accordingly
 Review titles, scopes, approval references, candidate descriptions, evidence and links for
 publication before sharing. Keep private material out of these fields. Session bindings,
 messages, dispatch paths, runner data, operational holds, block reasons and unrestricted
-workspace evidence references stay local. The CLI never copies the private journal to Git.
+workspace evidence references stay local. Standalone candidate and landing evidence that
+points to a machine-local file is shown as `local-only` in the shared record. The CLI never
+copies the private journal to Git.
 
 Once sharing is active, synchronize the candidate and its approval before an external
 review creation or merge. Those operations check the current shared item immediately

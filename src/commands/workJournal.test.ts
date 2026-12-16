@@ -151,7 +151,7 @@ it("imports a complete offline legacy archive once and preserves the exact candi
     const ready = readyProjectTask(store, actor, id, {
       baseSha: "a".repeat(40),
       branch: "topic",
-      evidence: "checks",
+      evidence: "/tmp/local-candidate-receipt",
       headSha,
       policySha: "c".repeat(64),
       review: "chat",
@@ -183,6 +183,7 @@ it("imports a complete offline legacy archive once and preserves the exact candi
     await a.ok("work", "sync");
     await b.ok("work", "migrate");
     await b.ok("work", "sync");
+    expect((await b.ok("task", "show", id)).task.candidate.evidence).toBe("local-only");
     expect((await b.ok("task", "show", id)).task.reviewApproval).toMatchObject({
       candidateRevision: ready.task.candidateRevision,
       headSha,
@@ -194,16 +195,21 @@ it("imports a complete offline legacy archive once and preserves the exact candi
     );
     try {
       mergeProjectTask(source, actor, id, headSha, headSha);
-      landProjectTask(source, actor, id, headSha, headSha, "ci:passed");
+      landProjectTask(source, actor, id, headSha, headSha, "file:///tmp/local-landing-receipt");
     } finally {
       source.close();
     }
     await a.ok("work", "compact");
-    await a.ok("work", "sync");
+    const { tip } = await a.ok("work", "sync");
+    expect(a.git("show", `${tip}:${id}.json`)).not.toContain("/tmp/");
+    expect((await a.ok("task", "show", id)).task.landingEvidence).toBe(
+      "file:///tmp/local-landing-receipt",
+    );
     await b.ok("work", "sync");
     expect((await b.ok("task", "show", id)).task).toMatchObject({
       candidate: null,
       candidateRevision: null,
+      landingEvidence: "local-only",
       mergedSha: headSha,
       reviewApproval: null,
       state: "landed",
