@@ -10,6 +10,50 @@ candidate preserves its original revision in the ready payload. Upgrade all jour
 writers and readers together before synchronizing. Delivery Kit runner and event APIs
 are unchanged. Migration, sync and compaction never launch or replace a runner.
 
+## Convert a shared workspace to Coordination Kit 18
+
+Upgrade Coordination Kit, Delivery Kit and Workspace Kit as a qualified set.
+For an existing workspace with a schema 4 checkpoint, stage its canonical
+app and role data before starting the new runtime.
+
+1. Park affected writers and drain the existing delivery runners. Keep the
+   source checkpoint, registry, review receipts and runner logs available as
+   read-only inputs. Record the source head, registry revision and package pins.
+2. Check out the exact source of Coordination Kit 17.0.2 separately. Use that
+   source to read the predecessor layout and journal. Take a separate copy of
+   the selected review receipt directory. Supply the full repository inventory
+   from the predecessor checkout, including its verified repository name
+   continuity, in `portable-scope.json`.
+3. Run the staging command from the checked Coordination Kit 18 source. Use a
+   fresh destination outside source checkouts on the same filesystem as the
+   existing journal. The new checkpoint directory's identity must survive its
+   move when the workspace has a checkout rebind.
+
+```sh
+node scripts/stage-canonical.ts \
+  --old-source "$predecessor_source" \
+  --workspace "$workspace" \
+  --review-state "$review_snapshot" \
+  --portable-scope "$portable_scope" \
+  --destination "$staged_root"
+```
+
+The command writes `stage-manifest.json` only after checkpoint replay, protected
+record comparison and portable work equivalence succeed. The manifest identifies
+the staged configuration, registry, route, authority, witness and bus plans.
+The stage can contain private coordination data. Keep it in the workspace
+owner's private offline state.
+
+At the owner-managed cutover, verify that the source head and all staged inputs
+still match. Preserve the original authority as detached evidence. Install the
+new checkpoint with its corresponding authority, source witness and checkout
+continuity records. Install the canonical review receipts and app bus trees.
+Bind each translated event cursor to its destination log file identity before
+the runner starts. Verify the canonical role bindings, existing holds and
+questions, reporter position, repeated review and work projection. Resume the
+owners only after these checks pass. First Git publication follows the exact
+canonical projection readback.
+
 ## Retire selected successor admission
 
 1. Inventory launchers, library imports, admission pins and selected journals.

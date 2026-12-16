@@ -6,20 +6,35 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
 import type { ReviewResult } from "../src/core/cli/outcome.ts";
+import {
+  bindingFiles,
+  checkoutIdentity,
+  directoryId,
+  fileDigest,
+  regularBytes,
+  verifiedCheckoutOrigin,
+} from "../src/core/configuration/checkoutBinding.ts";
+import type { Layout } from "../src/core/configuration/layout.ts";
 import { isRecord } from "../src/core/encoding/pyjson.ts";
 import { writeDurable, writeJsonDurable } from "../src/core/files/durable.ts";
 import { ID_PATTERN } from "../src/core/validate.ts";
 import { reviewBriefKey } from "../src/review/resultReceipt.ts";
 import { READ_ONLY_CLOCK, Store } from "../src/store/db.ts";
-import { sha256 } from "../src/store/eventCodec.ts";
+import { canonicalJson, sha256 } from "../src/store/eventCodec.ts";
+import type { CutoverReceipt } from "../src/store/files/authority.ts";
 import {
+  readFileCheckpointPreview,
   readFileCheckpointSource,
   selectedFileCheckpoint,
+  sourceHead,
 } from "../src/store/files/compaction/generationSource.ts";
 import { CURSOR_FILE, LOG_FILE, readCursor } from "../src/store/ingest.ts";
+import { planCanonicalAuthority } from "../src/store/maintenance/canonicalAuthority.ts";
 import { convertBusLog } from "../src/store/maintenance/canonicalBusLog.ts";
 import { stageCanonicalCheckpoint } from "../src/store/maintenance/canonicalCheckpoint.ts";
 import { convertCanonicalHistory } from "../src/store/maintenance/canonicalConversion.ts";
+import { planCanonicalRebind } from "../src/store/maintenance/canonicalRebind.ts";
+import { proveCanonicalControlState } from "../src/store/maintenance/canonicalReplayProof.ts";
 import type {
   VerifiedReviewEventMap,
   VerifiedReviewEvents,
@@ -41,6 +56,9 @@ const JOURNAL = join(STATE, "coordination");
 const STAGED_RECEIPTS = "review-deliver";
 const MANIFEST = "stage-manifest.json";
 const PORTABLE = "portable-equivalence.json";
+const CONTROL = "control-equivalence.json";
+const AUTHORITY = join(STATE, "coordination-authority.json");
+const WITNESS = join(JOURNAL, "source-fence.json");
 const ROTATED = /^events\.\d{1,12}\.jsonl$/;
 const SLOT_FILE = /^(0|[1-9]\d*)\.json$/;
 const USAGE =
@@ -320,6 +338,55 @@ function writeJson(destination: string, path: string, value: unknown): void {
   writeJsonDurable(output, value, { exclusive: true });
 }
 
+function stageCheckoutBinding(
+  destination: string,
+  layout: Layout,
+  external: string | null,
+  prior: CutoverReceipt,
+  marker: CutoverReceipt,
+) {
+  if (prior.root === layout.root) {
+    ensure(verifiedCheckoutOrigin(layout) === undefined, "stage-rebind-unexpected");
+    return undefined;
+  }
+  ensure(
+    external !== null && verifiedCheckoutOrigin(layout) === prior.root,
+    "stage-rebind-origin-unqualified",
+  );
+  const files = bindingFiles(layout, external, prior.id);
+  const oldActive = regularBytes(files.active);
+  const oldPrepared = regularBytes(files.prepared);
+  ensure(oldActive && oldPrepared, "stage-rebind-predecessor");
+  const identity = checkoutIdentity(layout, external);
+  const journal = directoryId(join(destination, JOURNAL));
+  ensure(
+    journal.split(":")[0] === identity.journal.split(":")[0],
+    "stage-rebind-journal-filesystem",
+  );
+  const binding = planCanonicalRebind(
+    { active: oldActive, authority: prior, identity, prepared: oldPrepared },
+    {
+      authority: marker,
+      configSha256: fileDigest(join(destination, "coordination-kit.json")),
+      identity: {
+        ...identity,
+        authoritySha256: fileDigest(join(destination, AUTHORITY)),
+        journal,
+        sourceFenceSha256: fileDigest(join(destination, WITNESS)),
+      },
+      registrySha256: fileDigest(join(destination, STATE, "registry.json")),
+      routeSha256: fileDigest(join(destination, STATE, "route.json")),
+    },
+  );
+  const directory = "checkout-rebind";
+  mkdirSync(join(destination, directory), { mode: 0o700 });
+  const active = join(directory, "active.json");
+  const prepared = join(directory, "prepared.json");
+  writeDurable(join(destination, active), binding.active, { exclusive: true });
+  writeDurable(join(destination, prepared), binding.prepared, { exclusive: true });
+  return { active, journal, prepared, previousDigest: binding.previousDigest };
+}
+
 export async function stageCanonical(options: Options) {
   const oldRoot = oldCheckout(options.oldSource);
   const root = realpathSync(options.workspace);
@@ -351,6 +418,7 @@ export async function stageCanonical(options: Options) {
     configuredExternal === null || reviewState !== resolve(configuredExternal),
     "stage-detached-review-state-required",
   );
+  const rawConfig = json(layout.configFile);
   const rawRegistry = json(layout.registryFile) as CanonicalStageFilesInput["registry"];
   ensure(isRecord(rawRegistry) && isRecord(rawRegistry.roles), "stage-source-registry-invalid");
   const apps = Object.keys(layout.config.apps);
@@ -382,11 +450,22 @@ export async function stageCanonical(options: Options) {
   });
   const sourcePath = join(root, JOURNAL);
   sourceDirectory(root, sourcePath);
+  const oldAuthority: typeof import("../src/store/files/authority.ts") = await import(
+    pathToFileURL(join(oldRoot, "src/store/files/authority.ts")).href
+  );
+  const authority = oldAuthority.restoredAuthority(layout);
+  ensure(authority.path === sourcePath, "stage-source-authority-mismatch");
+  const snapshot = readFileCheckpointPreview(sourcePath);
   const source = readFileCheckpointSource(sourcePath);
+  const expectedHead = sourceHead(snapshot.source);
+  ensure(
+    canonicalJson(sourceHead(source)) === canonicalJson(expectedHead),
+    "stage-checkpoint-head-changed",
+  );
   const converted = convertCanonicalHistory(source);
   const scope = parsePortableScope(json(options.portableScope));
   const plan = planCanonicalStageFiles({
-    config: json(layout.configFile),
+    config: rawConfig,
     currentReceipts: new Map(inputs.map(({ appId, current }) => [appId, current])),
     formerReceipts: new Map(inputs.map(({ appId, former }) => [appId, former])),
     host: {
@@ -406,7 +485,19 @@ export async function stageCanonical(options: Options) {
     converted,
     plan.registry.revision,
   );
-  const before = projection(sourcePath);
+  const oldCheckpoint: typeof import("../src/store/files/compaction/generationSource.ts") =
+    await import(
+      pathToFileURL(join(oldRoot, "src/store/files/compaction/generationSource.ts")).href
+    );
+  const oldDb: typeof import("../src/store/db.ts") = await import(
+    pathToFileURL(join(oldRoot, "src/store/db.ts")).href
+  );
+  const selectedBefore = oldCheckpoint.selectedFileCheckpoint(sourcePath, "inspect");
+  ensure(selectedBefore !== undefined, "stage-source-selection-required");
+  const before = oldDb.Store.openFileProjection(oldDb.READ_ONLY_CLOCK, sourcePath, {
+    ...selectedBefore,
+    records: () => [],
+  });
   try {
     const after = projection(join(destination, JOURNAL));
     try {
@@ -416,12 +507,23 @@ export async function stageCanonical(options: Options) {
         "stage-checkpoint-head-changed",
       );
       writeJson(destination, PORTABLE, portableProof(before, after, scope));
+      writeJson(destination, CONTROL, proveCanonicalControlState(before, after));
     } finally {
       after.close();
     }
   } finally {
     before.close();
   }
+  const binding = planCanonicalAuthority(authority.receipt, {
+    hashMap: converted.hashes,
+    selection: checkpoint,
+  });
+  ensure(
+    converted.entries[binding.marker.head.seq - 1]?.event.hash === binding.marker.head.hash,
+    "stage-authority-anchor-mismatch",
+  );
+  writeJson(destination, AUTHORITY, binding.marker);
+  writeJson(destination, WITNESS, binding.witness);
   writeJson(destination, "coordination-kit.json", plan.config);
   writeJson(destination, join(STATE, "registry.json"), plan.registry);
   writeJson(destination, join(STATE, "route.json"), plan.route);
@@ -451,17 +553,37 @@ export async function stageCanonical(options: Options) {
       };
     }),
   );
+  const rebind = stageCheckoutBinding(
+    destination,
+    layout,
+    configuredExternal,
+    authority.receipt,
+    binding.marker,
+  );
+  snapshot.assertCurrent();
+  for (const [path, original] of [
+    [layout.configFile, rawConfig],
+    [layout.registryFile, rawRegistry],
+    [layout.routeFile, route],
+  ] as const) {
+    ensure(canonicalJson(json(path)) === canonicalJson(original), "stage-source-config-changed");
+  }
   // Publish this marker last. An output directory without it is incomplete.
   const manifest = {
+    authority: AUTHORITY,
     buses,
     checkpoint: { path: JOURNAL, selection: checkpoint },
     config: "coordination-kit.json",
+    controlEquivalence: CONTROL,
     oldSource: { commit: OLD_COMMIT, version: OLD_VERSION },
     portableEquivalence: PORTABLE,
     receipts: STAGED_RECEIPTS,
+    ...(rebind === undefined ? {} : { rebind }),
     registry: join(STATE, "registry.json"),
     route: join(STATE, "route.json"),
     schema: 1,
+    sourceHead: expectedHead,
+    witness: WITNESS,
   };
   writeJson(destination, MANIFEST, manifest);
   return MANIFEST;
