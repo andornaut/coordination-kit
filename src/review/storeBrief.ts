@@ -6,10 +6,7 @@ import type { ReviewResult } from "../core/cli/outcome.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { resolveRole } from "../registry/resolve.ts";
 import type { Store, StoreContext } from "../store/db.ts";
-import {
-  policyHoldEntries,
-  type PolicyHoldView,
-} from "../store/decisions/policyHolds.ts";
+import { policyHoldEntries, type PolicyHoldView } from "../store/decisions/policyHolds.ts";
 import { holdGuard } from "../store/decisions/questions.ts";
 import {
   checkDeliveryAccess,

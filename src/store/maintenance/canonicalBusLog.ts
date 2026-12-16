@@ -79,8 +79,8 @@ export function convertBusLog(
     ) {
       throw new Error("bus conversion could not verify the source cursor");
     }
-    const { dev: _dev, inode: _inode, ...pending } = convertedCursor;
-    return { bytes: Buffer.concat(chunks), cursor: pending };
+    const { at, file, firstId, lastId, lines, offset, schema } = convertedCursor;
+    return { bytes: Buffer.concat(chunks), cursor: { at, file, firstId, lastId, lines, offset, schema } };
   }
   return { bytes: Buffer.concat(chunks) };
 }

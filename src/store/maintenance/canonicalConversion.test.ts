@@ -7,11 +7,11 @@ import { describe, expect, it } from "vitest";
 import { CLAUDE_COORDINATOR, TEST_CLOCK, TEST_NOW } from "../../core/testFixtures.ts";
 import { MEMORY, Store } from "../db.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
-import { readFileCheckpointSource } from "../files/compaction/generationSource.ts";
-import { stageCanonicalCheckpoint } from "./canonicalCheckpoint.ts";
 import type { CheckpointEntry, CompactionCheckpoint } from "../files/compaction/checkpoint.ts";
+import { readFileCheckpointSource } from "../files/compaction/generationSource.ts";
 import { claimedCodexWakeText } from "../messages/wake.ts";
 import { GENESIS, type JsonObject, type StoredEvent } from "../types.ts";
+import { stageCanonicalCheckpoint } from "./canonicalCheckpoint.ts";
 import {
   canonicalRegistry,
   canonicalStatePath,

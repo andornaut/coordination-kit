@@ -190,7 +190,8 @@ for (let round = 0; round < Number(rounds); round += 1) {
     const current = registry.readRegistry(layout);
     try {
       registry.updateRegistry(clock, layout, current.revision, (draft) => {
-        draft.transfers.push({ checkpoint: ".coordination-kit/handoffs/x.json", from: "codex", marker: \`w\${id}-\${round}\`,
+        draft.transfers.push({
+          checkpoint: ".coordination-kit/handoffs/x.json", from: "codex", marker: \`w\${id}-\${round}\`,
           phase: "source-held", roles: ["game-coordinator"], to: "claude" });
       });
       break;

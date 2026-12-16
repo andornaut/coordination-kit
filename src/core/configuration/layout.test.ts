@@ -79,8 +79,7 @@ describe("workspace layout", () => {
   });
 
   it("rejects legacy keys and unsupported state roots", () => {
-    const { apps: _apps, ...withoutApps } = appConfig;
-    expect(() => validateWorkspaceConfig({ ...withoutApps, games: {} })).toThrow(/\/apps:/);
+    expect(() => validateWorkspaceConfig({ ...appConfig, apps: undefined })).toThrow(/\/apps:/);
     expect(() => validateWorkspaceConfig({ ...appConfig, games: {} })).toThrow(
       "/games: unknown key",
     );

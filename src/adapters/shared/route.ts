@@ -53,9 +53,7 @@ export function validateRoleRoute(
     typeof value.recipient !== "string" ||
     (value.state !== "active" && value.state !== "held") ||
     typeof value.host !== "string" ||
-    !(mode === "standalone"
-      ? value.host === projectId
-      : Object.hasOwn(config.apps, value.host)) ||
+    !(mode === "standalone" ? value.host === projectId : Object.hasOwn(config.apps, value.host)) ||
     !Array.isArray(value.targets)
   ) {
     throw new RouteError("invalid review route schema");
@@ -71,7 +69,13 @@ export function validateRoleRoute(
   if (new Set(names).size !== names.length) {
     throw new RouteError("route targets must be distinct");
   }
-  return { host: value.host, recipient: value.recipient, schema: 3, state: value.state, targets: names };
+  return {
+    host: value.host,
+    recipient: value.recipient,
+    schema: 3,
+    state: value.state,
+    targets: names,
+  };
 }
 
 /** Read the workspace review route and validate it against the loaded configuration. */

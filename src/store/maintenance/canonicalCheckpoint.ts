@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 import { writeJsonDurable } from "../../core/files/durable.ts";
-import { Store, READ_ONLY_CLOCK } from "../db.ts";
+import { READ_ONLY_CLOCK, Store } from "../db.ts";
 import type {
   CheckpointEntry,
   CheckpointHead,
@@ -79,7 +79,10 @@ export function stageCanonicalCheckpoint(
   );
   const projection = selectedFileCheckpoint(destination, "inspect");
   ensure(projection !== undefined, "conversion-checkpoint-staging");
-  const store = Store.openFileProjection(READ_ONLY_CLOCK, destination, projection);
+  const store = Store.openFileProjection(READ_ONLY_CLOCK, destination, {
+    ...projection,
+    records: () => [],
+  });
   try {
     const actual = store.eventAt(head.seq);
     ensure(actual?.hash === head.hash, "conversion-checkpoint-readback");

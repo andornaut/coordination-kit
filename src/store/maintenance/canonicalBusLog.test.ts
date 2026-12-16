@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+
 import { type Cursor, LOG_FILE } from "../ingest.ts";
 import { busEventId } from "../messages/notices.ts";
 import { convertBusLog } from "./canonicalBusLog.ts";
@@ -39,15 +40,15 @@ describe("offline bus conversion", () => {
   it("preserves event IDs and translates the consumed byte boundary", () => {
     const first = event("first");
     const next = event("next");
-    const consumed = Buffer.from(JSON.stringify({ ...first, game: APP }) + "\r\n");
-    const pending = Buffer.from(JSON.stringify({ ...next, appId: APP }) + "\ntruncated");
+    const consumed = Buffer.from(`${JSON.stringify({ ...first, game: APP })}\r\n`);
+    const pending = Buffer.from(`${JSON.stringify({ ...next, appId: APP })}\ntruncated`);
     const result = convertBusLog(
       APP,
       Buffer.concat([consumed, pending]),
       IDENTITY,
       cursor(consumed.length, first.id),
     );
-    const modern = Buffer.from(JSON.stringify({ ...first, appId: APP }) + "\r\n");
+    const modern = Buffer.from(`${JSON.stringify({ ...first, appId: APP })}\r\n`);
     expect(result.bytes).toEqual(Buffer.concat([modern, pending]));
     expect(result.cursor).toEqual({
       at: AT,
@@ -62,7 +63,7 @@ describe("offline bus conversion", () => {
 
   it("refuses an incorrect source identity, cursor boundary or recorded last event", () => {
     const first = event("first");
-    const bytes = Buffer.from(JSON.stringify({ ...first, game: APP }) + "\n");
+    const bytes = Buffer.from(`${JSON.stringify({ ...first, game: APP })}\n`);
     const bound = cursor(bytes.length, first.id);
     expect(() => convertBusLog(APP, bytes, { ...IDENTITY, inode: 3 }, bound)).toThrow(
       "cursor bound to the source",
