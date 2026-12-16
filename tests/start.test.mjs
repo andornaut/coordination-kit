@@ -173,13 +173,7 @@ test("workspace metadata selects managed runners and SSH independently of sessio
         sessions: ({ output }, args) => {
           const role = args[2];
           if (selectedRole) assert.equal(role, selectedRole);
-          assert.deepEqual(args, [
-            "resume",
-            "--role",
-            role,
-            "--root",
-            "/",
-          ]);
+          assert.deepEqual(args, ["resume", "--role", role, "--root", "/"]);
           output(
             JSON.stringify({
               slots: [
@@ -196,11 +190,14 @@ test("workspace metadata selects managed runners and SSH independently of sessio
       ["--root", "/", ...(selectedRole ? ["--role", selectedRole] : [])],
     );
     assert.equal(code, 1, "blocked session remains visible");
-    assert.deepEqual(ports.calls.map(({ args }) => args), [
-      ["status", "--app", app],
-      ["runner", "start", "--app", app],
-      ["status", "--app", app],
-    ]);
+    assert.deepEqual(
+      ports.calls.map(({ args }) => args),
+      [
+        ["status", "--app", app],
+        ["runner", "start", "--app", app],
+        ["status", "--app", app],
+      ],
+    );
     for (const { env } of ports.calls)
       assert.deepEqual(env, {
         DELIVERY_KIT_ROOT: "/",
@@ -225,7 +222,6 @@ const registry = {
   host: { root: "." },
   roles: {
     coordinator: {
-      publicName: "workspace-operator",
       worktree: ".",
       conversations: { claude: "c0000000-0000-0000-0000-000000000000" },
     },
@@ -265,9 +261,7 @@ test("roles default to every registered role and reject unknown names", () => {
     selectRoles(registry, ["reporting/operator", "reporting/operator"]),
     ["reporting/operator"],
   );
-  assert.deepEqual(selectRoles(registry, ["workspace-operator"]), [
-    "coordinator",
-  ]);
+  assert.deepEqual(selectRoles(registry, ["coordinator"]), ["coordinator"]);
   assert.throws(() => selectRoles(registry, ["nope"]), /nope/);
 });
 

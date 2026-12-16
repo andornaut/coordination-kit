@@ -361,13 +361,13 @@ test("orientation reports sender verification independently of its wake outcome"
   });
 });
 
-test("start passes the public role address to the nested session command", async (t) => {
+test("start passes the registered role key to the nested session command", async (t) => {
   const layout = workspace(t);
   const registry = {
     revision: 4,
     harness: "codex",
     roles: {
-      internal: { publicName: "workspace-coordinator" },
+      "workspace-coordinator": {},
     },
   };
   const calls = [];

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createConnection } from "node:net";
 import { resolveCodexControlSocket } from "@andornaut/coordination-kit/build/shared";
-import { identity, plan, sessionPublicRole } from "./session-plan.mjs";
+import { identity, plan } from "./session-plan.mjs";
 
 export function controlSocket(env = process.env) {
   return resolveCodexControlSocket({ env }).path;
@@ -69,8 +69,8 @@ const PANE_FIELDS = [
   "window_name",
   "pane_dead",
   "pane_pid",
-  "@game-session-role",
-  "@game-session-harness",
+  "@session-role",
+  "@session-harness",
   "@agent-thread-id",
   "pane_current_command",
 ];
@@ -145,7 +145,7 @@ export function observeRegisteredSlots(
     layout.root,
     registry,
     {
-      roles: roles.map((role) => sessionPublicRole(registry, role)),
+      roles,
       includeUnbound: true,
       config: layout.config,
       settings,

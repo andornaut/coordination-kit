@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import * as registryApi from "@andornaut/coordination-kit/build/registry";
-
-const { appRoleKeys, resolveHarness, UnknownRole } = registryApi;
-const storedRole = Symbol("stored role");
+import {
+  appRoleKeys,
+  resolveHarness,
+  resolveRole,
+} from "@andornaut/coordination-kit/build/registry";
 
 export const verification =
   "Native project, pending questions, quota, HOLD and Remote Control connection require supported native verification by the caller.";
@@ -20,45 +21,10 @@ export function sessionNamespace(settings) {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
-export function sessionPublicRole(registry, role) {
-  return (
-    registryApi.publicRoleName?.(registry, role) ??
-    registry.roles[role]?.publicName ??
-    role
-  );
-}
-
-export function sessionStoredRole(slot) {
-  return slot[storedRole] ?? slot.role;
-}
-
-export function resolveSessionRole(registry, name, settings) {
-  try {
-    if (registryApi.resolvePublicRole)
-      return registryApi.resolvePublicRole(registry, name);
-    const key = Object.keys(registry.roles).find(
-      (role) => sessionPublicRole(registry, role) === name,
-    );
-    if (key !== undefined) return key;
-  } catch (error) {
-    if (!(error instanceof UnknownRole)) throw error;
-  }
-  const aliases = settings?.roleAliases ?? {};
-  const target = aliases[name];
-  if (
-    !Object.hasOwn(registry.roles, name) &&
-    Object.hasOwn(aliases, name) &&
-    Object.hasOwn(registry.roles, target) &&
-    sessionPublicRole(registry, target) === target
-  )
-    return target;
-  throw new UnknownRole(name);
-}
-
 /** Membership comes from the configuration's exact registry keys. */
 export function appForRole(config, role) {
-  const memberships = Object.keys(config.apps ?? config.games ?? {}).filter(
-    (app) => appRoleKeys(config, app).includes(role),
+  const memberships = Object.keys(config.apps ?? {}).filter((app) =>
+    appRoleKeys(config, app).includes(role),
   );
   if (memberships.length > 1)
     throw new Error(
@@ -67,16 +33,15 @@ export function appForRole(config, role) {
   return memberships[0] ?? null;
 }
 
-export function windowName(config, role, settings, publicRole = role) {
+export function windowName(config, role, settings) {
   const windows = settings?.windows ?? {};
-  const key = Object.hasOwn(windows, publicRole) ? publicRole : role;
-  if (Object.hasOwn(windows, key))
-    return tmuxName(windows[key], `window name for ${publicRole}`);
+  if (Object.hasOwn(windows, role))
+    return tmuxName(windows[role], `window name for ${role}`);
   const app = appForRole(config, role);
-  const roleToken = publicRole.replaceAll("/", "_");
+  const roleToken = role.replaceAll("/", "_");
   return tmuxName(
     app === null ? `role_${roleToken}` : `app_${app}_${roleToken}`,
-    `window name for ${publicRole}`,
+    `window name for ${role}`,
   );
 }
 
@@ -185,38 +150,32 @@ export function plan(root, registry, options, panes, processes) {
   const { config, settings } = options;
   const namespace = sessionNamespace(settings);
   const roles = [
-    ...new Set(
-      options.roles.map((name) => resolveSessionRole(registry, name, settings)),
-    ),
+    ...new Set(options.roles.map((role) => resolveRole(registry, role))),
   ];
   const targets = new Set();
   const conversations = new Set();
-  const aliases = settings?.roleAliases ?? {};
   return roles.sort().map((role) => {
-    const publicRole = sessionPublicRole(registry, role);
     const effective = resolveHarness(registry, role);
     const harness = options.harness ?? effective;
     if (harness !== effective && !options.held)
       throw new Error(
-        `${publicRole}: --held required for a different target harness`,
+        `${role}: --held required for a different target harness`,
       );
     const record = registry.roles[role];
     const id = record.conversations[harness];
     const worktree = resolve(root, record.worktree);
     const appId = appForRole(config, role);
-    const app =
-      appId === null ? undefined : (config.apps ?? config.games)[appId];
+    const app = appId === null ? undefined : config.apps[appId];
     const cwd = resolve(root, app?.path ?? registry.host.root);
     const session = `${harness}-${namespace}`;
-    const name = windowName(config, role, settings, publicRole);
+    const name = windowName(config, role, settings, role);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${session}:${name}`;
     if (targets.has(target))
       throw new Error(`Duplicate launch target ${target}`);
     targets.add(target);
     const slot = {
-      role: publicRole,
-      ...(role !== publicRole ? { [storedRole]: role } : {}),
+      role,
       appId,
       effectiveHarness: effective,
       harness,
@@ -237,7 +196,7 @@ export function plan(root, registry, options, panes, processes) {
     };
     if (!id) {
       const reason = `no registered ${harness} conversation`;
-      if (!options.includeUnbound) throw new Error(`${publicRole}: ${reason}`);
+      if (!options.includeUnbound) throw new Error(`${role}: ${reason}`);
       return {
         ...slot,
         state: "blocked",
@@ -247,22 +206,15 @@ export function plan(root, registry, options, panes, processes) {
     const conversation = `${harness}:${id}`;
     if (conversations.has(conversation))
       throw new Error(
-        `${publicRole}: multiple roles select the same native conversation`,
+        `${role}: multiple roles select the same native conversation`,
       );
     conversations.add(conversation);
     const sameConversation = (frontend) =>
       frontend.harness === harness && frontend.id === id;
-    const previousMarker = (pane) =>
-      pane.role &&
-      !Object.hasOwn(registry.roles, pane.role) &&
-      Object.hasOwn(aliases, pane.role) &&
-      aliases[pane.role] === role &&
-      pane.harness === harness &&
-      pane.id === id;
     const previous = options.previousSlot;
     const isPreviousPane = (pane) =>
       previous?.state === "live" &&
-      previous.role === publicRole &&
+      previous.role === role &&
       previous.harness === harness &&
       previous.id === id &&
       previous.pane === pane.pane;
@@ -278,7 +230,7 @@ export function plan(root, registry, options, panes, processes) {
     const verifiedShell = (pane) =>
       (pane.role === role && pane.harness === harness && pane.id === id) ||
       (isPreviousPane(pane) &&
-        (!pane.role || pane.role === role || previousMarker(pane)) &&
+        (!pane.role || pane.role === role) &&
         (!pane.harness || pane.harness === harness) &&
         (!pane.id || pane.id === id));
     let state = "missing";
@@ -318,7 +270,7 @@ export function plan(root, registry, options, panes, processes) {
         p.frontends.filter(matchesRoot).length === 1 &&
         p.frontends.every(matchesRoot) &&
         (!p.id || p.id === id) &&
-        (!p.role || p.role === role || previousMarker(p)) &&
+        (!p.role || p.role === role) &&
         (!p.harness || p.harness === harness)
           ? "live"
           : "blocked";

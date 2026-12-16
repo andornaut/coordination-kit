@@ -1,9 +1,10 @@
 # Workspace configuration
 
-App membership in Coordination Kit determines each registered role's launch
-root. Use the public address for `--role` when defined. The stored role ID
-identifies panes and checkpoints. Optional `roles.json` defines startup briefs
-and maps role IDs to shared contracts through `roleTypes`.
+Declare `apps` or a standalone `project` in `coordination-kit.json`.
+App membership determines each registered role's launch root.
+Use the registered role key for `--role`, `sessions.windows`, panes, and
+checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
+shared contracts through `roleTypes`.
 
 ## Workspace Kit settings
 
@@ -21,8 +22,6 @@ runner startup for one app.
 }
 ```
 
-- `sessions.roleAliases` maps aliases to registered role IDs that have no
-  separate public address.
 - Claude Remote Control defaults on. Set `sessions.claudeRemoteControlTitlePrefix`
   to prefix the title on the next launch. Set `claudeModel` and `claudeChannel`
   under `sessions` as needed.

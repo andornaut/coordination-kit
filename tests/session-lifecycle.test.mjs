@@ -41,7 +41,6 @@ const registry = {
   host: { root: ".", nativeProjectId: "fixture-project" },
   roles: {
     coordinator: {
-      publicName: "workspace-operator",
       worktree: ".",
       conversations: { codex: id, claude: target },
     },
@@ -63,7 +62,7 @@ const frontend = {
 const pane = {
   pane: "%1",
   session: "codex-fixture",
-  name: "workspace-operator",
+  name: "coordinator",
   dead: false,
   role: "coordinator",
   harness: "codex",
@@ -71,7 +70,7 @@ const pane = {
   frontends: [frontend],
 };
 const windows = {
-  "workspace-operator": "workspace-operator",
+  coordinator: "coordinator",
   "tools-kit": "tools-kit",
   "reporting/reviewer": "reporting-reviewer",
 };
@@ -82,13 +81,13 @@ const settings = {
   remoteControl: true,
 };
 const slot = () => ({
-  role: "workspace-operator",
+  role: "coordinator",
   harness: "codex",
   state: "missing",
   id,
   cwd: "/repo",
   worktree: "/repo",
-  name: "workspace-operator",
+  name: "coordinator",
   session: "codex-fixture",
   remoteControl: true,
   marker: "fixture-marker",
@@ -159,7 +158,7 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
     (args) => {
       calls.push(args);
       return args[0] === "list-panes"
-        ? "@1\t1\tworkspace-operator\tcoordinator\tcodex\n@2\t2\tscratch\t\t\n@3\t3\ttools-kit\ttools-kit\tcodex"
+        ? "@1\t1\ttools-kit\ttools-kit\tcodex\n@2\t2\tscratch\t\t\n@3\t3\tcoordinator\tcoordinator\tcodex"
         : "";
     },
     settings,
@@ -178,7 +177,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
         panes: () => [],
         tmux: () => assert.fail("rejected --new touched tmux"),
       },
-      ["resume", "--new", "--root", root, "--role", "workspace-operator"],
+      ["resume", "--new", "--root", root, "--role", "coordinator"],
     ),
     /only Claude/,
   );
@@ -215,15 +214,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
       },
       output: () => {},
     },
-    [
-      "resume",
-      "--new",
-      "--held",
-      "--root",
-      root,
-      "--role",
-      "workspace-operator",
-    ],
+    ["resume", "--new", "--held", "--root", root, "--role", "coordinator"],
   );
   assert.equal(launches.length, 1);
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
@@ -318,7 +309,7 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
     false,
   );
   assert.equal(
-    calls.find((args) => args.includes("@game-handoff-marker")).at(-1),
+    calls.find((args) => args.includes("@session-handoff-marker")).at(-1),
     "original+marker/path",
   );
 });
@@ -336,7 +327,7 @@ test("a missing shared slot joins its existing tmux session", () => {
   assert.equal(result.action, "resume-requested");
   const created = calls.find((args) => args[0] === "new-window");
   assert.equal(created.includes("codex-fixture:"), true);
-  assert.equal(created[created.indexOf("-n") + 1], "workspace-operator");
+  assert.equal(created[created.indexOf("-n") + 1], "coordinator");
 });
 
 function startupFixture(t, { linkDependencies = true } = {}) {
@@ -399,7 +390,7 @@ test("public session planning accepts only exact runtime ownership and preserves
   const unmarked = { ...exact, role: "", harness: "", id: "" };
   const shell = { ...exact, frontends: [], shell: true };
   const dead = { ...exact, frontends: [], dead: true };
-  const selection = ["--root", root, "--role", "workspace-operator"];
+  const selection = ["--root", root, "--role", "coordinator"];
   const scenarios = [
     ["pane without markers", [unmarked], [owner], "live"],
     [
@@ -484,7 +475,7 @@ test("read-only planning defaults to every role and reports an unbound role", as
   await main(ports, ["plan", "--root", root]);
   assert.deepEqual(
     report.slots.map(({ role }) => role),
-    ["workspace-operator", "reporting/reviewer"],
+    ["coordinator", "reporting/reviewer"],
   );
   const art = report.slots.find(({ role }) => role === "reporting/reviewer");
   assert.equal(art.state, "blocked");
@@ -551,12 +542,12 @@ test("brief CLI writes orientation only and never launches or messages", async (
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "--role", "workspace-operator", "--held"],
+    ["brief", "--root", root, "--role", "coordinator", "--held"],
   );
   assert.equal(output.slots[0].state, "missing");
   const brief = readFileSync(output.slots[0].brief.path, "utf8");
   assert.match(brief, /preserve the handoff hold/i);
-  assert.match(brief, /^Role workspace-operator on codex\./m);
+  assert.match(brief, /^Role coordinator on codex\./m);
   assert.match(
     brief,
     /Checkpoint \.coordination-kit\/handoffs\/coordinator\/current\.md/,
@@ -564,7 +555,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
   assert.match(brief, /Owns Shared release reviews\./);
   assert.match(
     brief,
-    /Registered contacts include workspace-operator, reporting\/reviewer\./,
+    /Registered contacts include coordinator, reporting\/reviewer\./,
   );
 });
 
@@ -636,7 +627,7 @@ for (const mode of [
       "--root",
       root,
       "--role",
-      "workspace-operator",
+      "coordinator",
       ...(mode === "held" ? ["--held"] : []),
     ];
     if (mode === "missing-core") {
@@ -659,7 +650,7 @@ for (const mode of [
     const launch = calls.find((args) => args.includes("new-session"));
     if (launch) {
       assert.equal(launch.at(-1).includes("brief.md"), false);
-      assert.equal(launch[launch.indexOf("-n") + 1], "workspace-operator");
+      assert.equal(launch[launch.indexOf("-n") + 1], "coordinator");
     }
   });
 }
@@ -701,12 +692,12 @@ test("delayed frontend visibility requires explicit guarded orientation completi
       output = JSON.parse(text);
     },
   };
-  const selection = ["--root", root, "--role", "workspace-operator"];
+  const selection = ["--root", root, "--role", "coordinator"];
   await main(ports, ["resume", ...selection]);
   assert.equal(output.slots[0].orientation.state, "not-sent");
   assert.match(
     output.slots[0].orientation.nextAction,
-    /brief --dispatch --role workspace-operator/,
+    /brief --dispatch --role coordinator/,
   );
   assert.deepEqual(messages, []);
   visible = true;
@@ -722,7 +713,7 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   assert.equal(output.slots[0].orientation.id, first.id);
   assert.equal(messages.length, 2);
   assert.deepEqual([...stored.keys()], [first.id]);
-  assert.equal(stored.get(first.id).to, "workspace-operator");
+  assert.equal(stored.get(first.id).to, "coordinator");
   assert.equal(
     messages.flat().includes("--intent"),
     false,
@@ -791,7 +782,7 @@ for (const mode of [
       "--root",
       root,
       "--role",
-      "workspace-operator",
+      "coordinator",
       ...(mode === "held" ? ["--held"] : []),
     ]);
   });
@@ -837,7 +828,7 @@ test("Claude brief dispatch does not require the Codex control socket", async (t
         output = JSON.parse(text);
       },
     },
-    ["brief", "--dispatch", "--root", root, "--role", "workspace-operator"],
+    ["brief", "--dispatch", "--root", root, "--role", "coordinator"],
   );
   assert.equal(output.slots[0].harness, "claude");
   assert.equal(output.slots[0].orientation.state, "sent");

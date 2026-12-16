@@ -7,6 +7,7 @@ import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
   loadLayout,
+  resolveRole,
   readRegistry,
   resolveHarness,
 } from "@andornaut/coordination-kit/build/registry";
@@ -20,10 +21,13 @@ import {
   runnerEnv,
   runnerStatus,
 } from "./delivery-runner.mjs";
-import { resolveSessionRole, sessionPublicRole } from "./session-plan.mjs";
 import { observeRegisteredSlots } from "./session-observation.mjs";
 import { main as sessions, resumeLock } from "./sessions.mjs";
-import { readWorkspaceSettings } from "./workspace-settings.mjs";
+import {
+  assertCanonicalLayout,
+  assertCanonicalRegistry,
+  readWorkspaceSettings,
+} from "./workspace-settings.mjs";
 
 import {
   withWorkspaceLifecycle,
@@ -65,12 +69,10 @@ export const usage = [
   "  --root PATH      Coordinator checkout. Defaults to the current directory.",
 ].join("\n");
 
-export function selectRoles(registry, requested, settings) {
+export function selectRoles(registry, requested) {
   if (!requested.length) return Object.keys(registry.roles).sort();
   return [
-    ...new Set(
-      requested.map((role) => resolveSessionRole(registry, role, settings)),
-    ),
+    ...new Set(requested.map((role) => resolveRole(registry, role))),
   ].sort();
 }
 
@@ -82,10 +84,7 @@ export function assertHarness(registry, harness, roles) {
   if (others.length)
     throw new Error(
       `Registry harness differs from --harness ${harness} for ${others
-        .map(
-          (role) =>
-            `${sessionPublicRole(registry, role)} (${resolveHarness(registry, role)})`,
-        )
+        .map((role) => `${role} (${resolveHarness(registry, role)})`)
         .join(", ")}. Use the registered harness or complete a handoff.`,
     );
 }
@@ -317,6 +316,7 @@ export async function main(
   const root = realpathSync(options.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const layout = ports.loadLayout(root);
+  assertCanonicalLayout(layout);
   const wake = await workspaceWakeControl(root, ports);
   const operate = () => startWorkspace(ports, root, layout, options, wake);
   return wake ? withWorkspaceLifecycle(layout, operate) : operate();
@@ -324,15 +324,16 @@ export async function main(
 
 async function startWorkspace(ports, root, layout, options, wake) {
   const registry = await ports.readRegistry(layout);
+  assertCanonicalRegistry(registry);
   const wakesWerePaused = wake?.paused?.(layout) === true;
   const {
     sessions: settings,
     deliveryStartup,
     deliverySshAgent,
   } = readWorkspaceSettings(root, ports.readFile);
-  const roles = selectRoles(registry, options.roles, settings);
+  const roles = selectRoles(registry, options.roles);
   assertHarness(registry, options.harness, roles);
-  const apps = layout.config.apps ?? layout.config.games;
+  const apps = layout.config.apps;
   for (const app of Object.keys(deliveryStartup))
     if (!Object.hasOwn(apps, app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
@@ -340,13 +341,7 @@ async function startWorkspace(ports, root, layout, options, wake) {
   const resumed = [];
   for (const role of roles)
     resumed.push(
-      await resumeRole(
-        ports,
-        root,
-        sessionPublicRole(registry, role),
-        undefined,
-        registry.revision,
-      ),
+      await resumeRole(ports, root, role, undefined, registry.revision),
     );
   const launched = resumed
     .filter(

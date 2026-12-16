@@ -1,25 +1,44 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 const token = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
+export function assertCanonicalLayout({ configFile, mode, config }) {
+  if (
+    (configFile && basename(configFile) !== "coordination-kit.json") ||
+    mode === "legacy" ||
+    !object(config.apps) ||
+    Object.hasOwn(config, "appStateDir")
+  )
+    throw new Error(
+      "Use coordination-kit.json with canonical apps or project configuration and default app state directories",
+    );
+}
+
+export function assertCanonicalRegistry(registry) {
+  if (
+    Object.values(registry.roles).some((role) =>
+      Object.hasOwn(role, "publicName"),
+    )
+  )
+    throw new Error(
+      "Convert registry publicName fields to canonical role keys before using Workspace Kit",
+    );
+}
+
 export function readWorkspaceSettings(root, readFile = readFileSync) {
   const file = resolve(root, "workspace-kit.json");
+  const legacyFile = resolve(root, "app-coordinator.json");
+  if (existsSync(legacyFile))
+    throw new Error(`${legacyFile}: rename to workspace-kit.json`);
   let metadata;
   try {
     metadata = JSON.parse(readFile(file, "utf8"));
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
-    const legacyFile = resolve(root, "app-coordinator.json");
-    try {
-      readFile(legacyFile, "utf8");
-    } catch (legacyError) {
-      if (legacyError.code !== "ENOENT") throw legacyError;
-      return parseSettings(root, file, {});
-    }
-    throw new Error(`${legacyFile}: rename to workspace-kit.json`);
+    return parseSettings(root, file, {});
   }
   return parseSettings(root, file, metadata);
 }
@@ -40,11 +59,14 @@ function parseSettings(root, file, metadata) {
   if (!["inherit", "checkout", "desktop"].includes(deliverySshAgent))
     throw new Error(`${file}: invalid deliverySshAgent`);
   if (!object(sessions)) throw new Error(`${file}: sessions must be an object`);
+  if (Object.hasOwn(sessions, "roleAliases"))
+    throw new Error(
+      `${file}: replace sessions.roleAliases with registered role keys`,
+    );
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_.-]/g, "-");
   const {
     namespace = token.test(inferred) ? inferred : "workspace",
     windows = {},
-    roleAliases = {},
     remoteControl = true,
     claudeRemoteControlTitlePrefix,
     claudeModel,
@@ -57,10 +79,6 @@ function parseSettings(root, file, metadata) {
     !object(windows) ||
     !Object.values(windows).every(
       (name) => typeof name === "string" && token.test(name),
-    ) ||
-    !object(roleAliases) ||
-    !Object.values(roleAliases).every(
-      (role) => typeof role === "string" && role.trim(),
     )
   )
     throw new Error(`${file}: invalid session settings`);
@@ -69,13 +87,15 @@ function parseSettings(root, file, metadata) {
     [claudeModel, "Claude model"],
     [claudeChannel, "Claude channel"],
   ])
-    if (value !== undefined && (typeof value !== "string" || !token.test(value)))
+    if (
+      value !== undefined &&
+      (typeof value !== "string" || !token.test(value))
+    )
       throw new Error(`${file}: invalid ${label}`);
   return {
     sessions: {
       namespace,
       windows,
-      roleAliases,
       remoteControl,
       claudeRemoteControlTitlePrefix,
       claudeModel,

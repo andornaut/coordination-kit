@@ -31,8 +31,6 @@ import {
   launchArgs,
   plan,
   quote,
-  sessionPublicRole,
-  sessionStoredRole,
   windowName,
   verification,
 } from "./session-plan.mjs";
@@ -50,7 +48,11 @@ import {
   queueOrientation,
   startupBrief,
 } from "./session-brief.mjs";
-import { readWorkspaceSettings } from "./workspace-settings.mjs";
+import {
+  assertCanonicalLayout,
+  assertCanonicalRegistry,
+  readWorkspaceSettings,
+} from "./workspace-settings.mjs";
 
 export {
   checkpointFor,
@@ -59,7 +61,13 @@ export {
   startupBrief,
 } from "./session-brief.mjs";
 
-export { controlSocket, inspectPanes, processes, runnerSocket, socketAvailable };
+export {
+  controlSocket,
+  inspectPanes,
+  processes,
+  runnerSocket,
+  socketAvailable,
+};
 
 export async function resumeLock(path, action) {
   const fd = openSync(path, "a", 0o600);
@@ -78,6 +86,61 @@ export async function resumeLock(path, action) {
   } finally {
     closeSync(fd);
   }
+}
+
+export async function migrateMarkers(argv) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      root: { type: "string" },
+      apply: { type: "boolean" },
+      "rename-role": { type: "string", multiple: true },
+      help: { type: "boolean", short: "h" },
+    },
+  });
+  if (values.help) {
+    console.log(
+      "Usage: workspace-kit migrate-session-markers [--root DIR] [--rename-role OLD=NEW] [--apply]",
+    );
+    return 0;
+  }
+  const renames = (values["rename-role"] ?? []).map((value) => {
+    const [old, current, ...extra] = value.split("=");
+    if (!old || !current || extra.length)
+      throw new Error("--rename-role requires OLD=NEW");
+    return [old, current];
+  });
+  const roleRenames = Object.fromEntries(renames);
+  if (Object.keys(roleRenames).length !== renames.length)
+    throw new Error("--rename-role requires unique old role keys");
+  const root = realpathSync(values.root ?? process.cwd());
+  assertOrdinaryWorkspace(root);
+  const layout = loadLayout(root);
+  assertCanonicalLayout(layout);
+  const { sessions: settings } = readWorkspaceSettings(root);
+  const { migrateSessionMarkers } =
+    await import("./migrate-session-markers.mjs");
+  const operate = async () => {
+    const registry = readRegistry(layout);
+    assertCanonicalRegistry(registry);
+    const verifyRegistry = () => {
+      if (readRegistry(layout).revision !== registry.revision)
+        throw new Error("Registry changed; repeat the migration preview");
+    };
+    const report = await migrateSessionMarkers(layout, registry, {
+      apply: values.apply ?? false,
+      settings,
+      verifyRegistry,
+      roleRenames,
+    });
+    console.log(JSON.stringify(report, null, 2));
+    return report.panes.some((pane) => pane.status === "blocked") ? 1 : 0;
+  };
+  if (!values.apply) return operate();
+  const { withWorkspaceLifecycle } = await import("./workspace-lifecycle.mjs");
+  return withWorkspaceLifecycle(layout, () =>
+    resumeLock(resolve(layout.varDir, "session-resume.lock"), operate),
+  );
 }
 
 // Launch readback is bounded to eight local checks after the first snapshot.
@@ -145,11 +208,11 @@ export function roleChannel({ root, varDir }, write, slot, server) {
 
 export function markPane(slot, handoffMarker, tmux = runTmux) {
   for (const [key, value] of Object.entries({
-    "game-session-role": sessionStoredRole(slot),
-    "game-session-harness": slot.harness,
+    "session-role": slot.role,
+    "session-harness": slot.harness,
     "agent-thread-id": slot.id,
-    "game-session-marker": slot.marker,
-    ...(handoffMarker ? { "game-handoff-marker": handoffMarker } : {}),
+    "session-marker": slot.marker,
+    ...(handoffMarker ? { "session-handoff-marker": handoffMarker } : {}),
   })) {
     tmux(["set-option", "-p", "-t", slot.pane, `@${key}`, value]);
   }
@@ -162,15 +225,14 @@ export function sortWindows(registry, config, slot, tmux = runTmux, settings) {
     "-t",
     slot.session,
     "-F",
-    "#{window_id}\t#{window_index}\t#{window_name}\t#{@game-session-role}\t#{@game-session-harness}",
+    "#{window_id}\t#{window_index}\t#{window_name}\t#{@session-role}\t#{@session-harness}",
   ]);
   const groups = new Map();
   for (const line of rows.split("\n").filter(Boolean)) {
     const [id, index, name, role, harness] = line.split("\t");
     const known =
       Object.hasOwn(registry.roles, role ?? "") &&
-      windowName(config, role, settings, sessionPublicRole(registry, role)) ===
-        name &&
+      windowName(config, role, settings) === name &&
       harness === slot.harness;
     const item = groups.get(id) ?? {
       id,
@@ -393,18 +455,16 @@ export async function main(
   const root = realpathSync(values.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const layout = (ports.loadLayout ?? loadLayout)(root);
+  assertCanonicalLayout(layout);
   const socketPath = controlSocket();
   const registry = readRegistry(layout);
+  assertCanonicalRegistry(registry);
   const catalog = loadCatalog(root);
   const { sessions: settings, deliveryStartup = {} } = (
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
-    roles:
-      values.role ??
-      Object.keys(registry.roles).map((role) =>
-        sessionPublicRole(registry, role),
-      ),
+    roles: values.role ?? Object.keys(registry.roles),
     includeUnbound: !values.role,
     harness: values.harness,
     held: values.held ?? false,
@@ -440,14 +500,9 @@ export async function main(
   const toolReports = new Map(
     slots.map((slot) => [
       slot.role,
-      (ports.tools ?? roleTools)(
-        root,
-        slot,
-        roleContract(catalog, sessionStoredRole(slot)),
-        {
-          probe,
-        },
-      ),
+      (ports.tools ?? roleTools)(root, slot, roleContract(catalog, slot.role), {
+        probe,
+      }),
     ]),
   );
   slots = slots.map((slot) => ({
@@ -621,7 +676,7 @@ export async function main(
                 layout,
                 registry,
                 deliveryStartup,
-                slots.map(sessionStoredRole),
+                slots.map((slot) => slot.role),
                 ports,
               ),
             }

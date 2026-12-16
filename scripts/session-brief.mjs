@@ -10,12 +10,7 @@ import {
 import { resolve } from "node:path";
 import { renderBrief, roleContract } from "./role-catalog.mjs";
 import { installedMessaging } from "./role-tools.mjs";
-import {
-  appForRole,
-  plan,
-  sessionPublicRole,
-  sessionStoredRole,
-} from "./session-plan.mjs";
+import { appForRole, plan } from "./session-plan.mjs";
 
 export function checkpointFor({ handoffsDir }, role) {
   return resolve(handoffsDir, role, "current.md");
@@ -32,13 +27,11 @@ export function startupBrief(
   settings,
 ) {
   const { root, config, registryFile, varDir } = layout;
-  const roleKey = sessionStoredRole(slot);
-  const workspaceScope = roleContract(catalog, roleKey).scope === "workspace";
-  const app = appForRole(config, roleKey);
+  const workspaceScope = roleContract(catalog, slot.role).scope === "workspace";
+  const app = appForRole(config, slot.role);
   const contacts = [];
   const unavailableContacts = [];
   for (const role of Object.keys(registry.roles).sort()) {
-    const publicRole = sessionPublicRole(registry, role);
     try {
       const contactApp = appForRole(config, role);
       if (!workspaceScope && contactApp !== null && contactApp !== app)
@@ -46,23 +39,20 @@ export function startupBrief(
       const { harness, id, cwd, worktree } = plan(
         root,
         registry,
-        { roles: [publicRole], config, settings },
+        { roles: [role], config, settings },
         [],
         [],
       )[0];
       contacts.push({
-        role: publicRole,
+        role,
         harness,
         id,
         cwd,
         worktree,
-        checkpoint: checkpointFor(
-          layout,
-          registry.roles[role].storedRole ?? role,
-        ),
+        checkpoint: checkpointFor(layout, role),
       });
     } catch {
-      unavailableContacts.push(publicRole);
+      unavailableContacts.push(role);
     }
   }
   const text =
@@ -70,17 +60,13 @@ export function startupBrief(
     renderBrief(catalog, {
       root,
       role: slot.role,
-      roleKey,
       harness: slot.harness,
       id: slot.id,
       cwd: slot.cwd,
       worktree: slot.worktree,
       registryFile,
       registryRevision: registry.revision,
-      checkpoint: checkpointFor(
-        layout,
-        registry.roles[roleKey].storedRole ?? roleKey,
-      ),
+      checkpoint: checkpointFor(layout, slot.role),
       held,
       contacts,
       tools: tools.capabilities,
@@ -123,7 +109,7 @@ export function orientationId(slot, brief) {
     .update(
       JSON.stringify([
         "role-orientation",
-        sessionStoredRole(slot),
+        slot.role,
         slot.harness,
         slot.id,
         brief.hash,

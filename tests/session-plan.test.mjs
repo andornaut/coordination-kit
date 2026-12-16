@@ -5,11 +5,14 @@ import {
   launchArgs,
   marker,
   plan,
-  resolveSessionRole,
   windowName,
 } from "../scripts/session-plan.mjs";
 import { markPane, resumeSlot } from "../scripts/sessions.mjs";
-import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
+import {
+  assertCanonicalLayout,
+  assertCanonicalRegistry,
+  readWorkspaceSettings,
+} from "../scripts/workspace-settings.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
@@ -45,15 +48,8 @@ test("uses exact app membership and independent workspace presentation", () => {
   const settings = {
     namespace: "team",
     windows: { "other/editor": "editor" },
-    roleAliases: { "former-operator": "ops" },
   };
-  const slots = plan(
-    root,
-    registry,
-    { roles: [...roles, "former-operator"], config, settings },
-    [],
-    [],
-  );
+  const slots = plan(root, registry, { roles, config, settings }, [], []);
   assert.deepEqual(
     slots.map(({ role, appId, cwd, worktree, session, name }) => ({
       role,
@@ -90,42 +86,34 @@ test("uses exact app membership and independent workspace presentation", () => {
       },
     ],
   );
-  assert.equal(
-    resolveSessionRole(registry, "ops", { roleAliases: { ops: "maintainer" } }),
-    "ops",
-  );
   assert.equal(windowName(config, "other/editor"), "app_second_other_editor");
-  assert.equal(
-    appForRole({ games: { old: { roles: ["builder"] } } }, "old/builder"),
-    "old",
+  assert.equal(appForRole(config, "other/editor"), "second");
+});
+
+test("requires canonical workspace configuration and registered role names", () => {
+  for (const cancelled of [
+    { configFile: "/fixture/config.json", mode: "app", config },
+    { configFile: "/fixture/coordination-kit.json", mode: "legacy", config },
+    { mode: "app", config: { ...config, appStateDir: "games" } },
+  ])
+    assert.throws(() => assertCanonicalLayout(cancelled), /canonical apps/);
+  assert.throws(
+    () =>
+      readWorkspaceSettings(root, () =>
+        JSON.stringify({ sessions: { roleAliases: { former: "ops" } } }),
+      ),
+    /registered role keys/,
   );
 });
 
-test("publishes the renamed address without changing an exact existing pane binding", () => {
-  const settings = {
-    windows: { ops: "workspace" },
-    roleAliases: {
-      ops: "workspace-coordinator",
-      "workspace-coordinator": "ops",
-      "former-operator": "ops",
-      editor: "other/editor",
-    },
-  };
-  assert.equal(
-    resolveSessionRole(registry, "workspace-coordinator", settings),
-    "ops",
-  );
-  const published = structuredClone(registry);
-  published.revision++;
-  published.roles.ops.publicName = "workspace-coordinator";
-  for (const retired of ["ops", "former-operator"])
-    assert.throws(
-      () => resolveSessionRole(published, retired, settings),
-      /no registered role named/,
-    );
-  assert.equal(
-    resolveSessionRole(published, "editor", settings),
-    "other/editor",
+test("requires an exact registered role while preserving the existing pane binding", () => {
+  const settings = { windows: { ops: "workspace" } };
+  const aliased = structuredClone(registry);
+  aliased.roles.ops.publicName = "former-operator";
+  assert.throws(() => assertCanonicalRegistry(aliased), /canonical role keys/);
+  assert.throws(
+    () => plan(root, registry, { roles: ["former-operator"], config }, [], []),
+    /no registered role named/,
   );
 
   const id = registry.roles.ops.conversations.codex;
@@ -142,9 +130,9 @@ test("publishes the renamed address without changing an exact existing pane bind
   };
   const slots = plan(
     root,
-    published,
+    registry,
     {
-      roles: ["workspace-coordinator"],
+      roles: ["ops"],
       config,
       settings,
     },
@@ -154,8 +142,8 @@ test("publishes the renamed address without changing an exact existing pane bind
   const [slot] = slots;
   assert.equal(slot.state, "live");
   assert.equal(slot.pane, "%8");
-  assert.equal(slot.marker, marker(published.revision, "ops", "codex", id));
-  assert.equal(JSON.parse(JSON.stringify(slot)).role, "workspace-coordinator");
+  assert.equal(slot.marker, marker(registry.revision, "ops", "codex", id));
+  assert.equal(slot.role, "ops");
   const calls = [];
   markPane(slot, undefined, (args) => calls.push(args));
   assert.deepEqual(calls[0], [
@@ -163,7 +151,7 @@ test("publishes the renamed address without changing an exact existing pane bind
     "-p",
     "-t",
     "%8",
-    "@game-session-role",
+    "@session-role",
     "ops",
   ]);
 });

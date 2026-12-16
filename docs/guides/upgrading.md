@@ -16,9 +16,30 @@
    migration. Session, startup, and adapter commands refuse
    `app-coordinator-admission.json`, `workspace-kit-admission.json`, and
    `delivery-kit-admission.json` under `.coordination-kit/`.
-4. Apply the exact qualified package set and configuration. For App Coordinator
-   upgrades, rename `app-coordinator.json` to `workspace-kit.json` and update
-   CLI calls and imports. Verify versions and recorded state before restarting.
+4. Apply the exact qualified package set and configuration. Declare `apps` or a
+   standalone `project` in `coordination-kit.json`. Rename `app-coordinator.json`
+   to `workspace-kit.json`, replace uses of `sessions.roleAliases` with registered
+   role keys, and key `sessions.windows` by those keys. If the
+   configuration sets `appStateDir`, complete the kit owners' offline state
+   migration before removing it. Verify versions and recorded state before
+   restarting.
 5. Resume the recorded bindings. Use `workspace-kit start` for managed lanes and
    the existing supervisor for external lanes. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
+
+## Migrate existing tmux markers
+
+During step 4, complete any offline registry conversion first. Keep native IDs,
+harnesses, and configured window names stable. Keep older session launchers and
+registry writers parked until the migration completes. From the same tmux server
+that hosts the workspace, run `workspace-kit migrate-session-markers --root DIR`
+with the new package. For each renamed stored role, pass
+`--rename-role OLD=NEW` in both the preview and the apply command.
+
+Review the preview, then repeat with `--apply`. Apply writes the verified pane
+options to the canonical keys, reads them back, and removes the old options.
+The pane, process, conversation ID, and prompt stay in place.
+
+Unmarked panes are skipped. Preserve ambiguous panes and resolve any reported
+blockers through their owners before resuming their slots. Verify the exact
+registered bindings with `workspace-kit check --root DIR` before step 5.

@@ -44,7 +44,7 @@ export function currentRunnerPid(status) {
 }
 
 export function installedDk(layout, timeout = 300000) {
-  const apps = layout.config.apps ?? layout.config.games;
+  const apps = layout.config.apps;
   return (app, args, env) =>
     spawnSync(
       process.execPath,
@@ -193,7 +193,9 @@ function observeRunner(ports, app, env) {
         ? status.identity_status
         : "unknown",
       deliveryKitVersion:
-        attested && typeof residentVersion === "string" ? residentVersion : null,
+        attested && typeof residentVersion === "string"
+          ? residentVersion
+          : null,
       ...(outcome ? { outcome } : {}),
     };
   } catch {
@@ -209,7 +211,7 @@ export function deliveryDiagnostics(
   ports,
 ) {
   const { root, config } = layout;
-  const apps = config.apps ?? config.games ?? {};
+  const apps = config.apps ?? {};
   const adapter = adapterSelector(root);
   const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
   const runnerPorts = { dk: ports.dk ?? installedDk(layout, 3000) };

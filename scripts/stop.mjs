@@ -15,10 +15,13 @@ import {
 } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
-import { sessionStoredRole } from "./session-plan.mjs";
 import { resumeLock } from "./sessions.mjs";
 import { classifyPane, formatReport } from "./start.mjs";
-import { readWorkspaceSettings } from "./workspace-settings.mjs";
+import {
+  assertCanonicalLayout,
+  assertCanonicalRegistry,
+  readWorkspaceSettings,
+} from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
@@ -69,7 +72,7 @@ async function stopFrontend(slot, observe, ports, settings, pending) {
   });
   const tmux = ports.tmux ?? runTmux;
   if (
-    pending.has(sessionStoredRole(slot)) ||
+    pending.has(slot.role) ||
     hasVisiblePrompt(tmux, slot, settings.claudeChannel)
   )
     return blocked("A known pending prompt needs to be handled in its client");
@@ -129,13 +132,15 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
       "Installed Coordination Kit lacks workspace wake pause support",
     );
   const layout = (ports.loadLayout ?? loadLayout)(root);
+  assertCanonicalLayout(layout);
   const read = ports.readRegistry ?? readRegistry;
   const registry = read(layout);
+  assertCanonicalRegistry(registry);
   const { sessions, deliveryStartup } = readWorkspaceSettings(
     root,
     ports.readFile,
   );
-  const apps = layout.config.apps ?? layout.config.games;
+  const apps = layout.config.apps;
   for (const app of Object.keys(deliveryStartup))
     if (!Object.hasOwn(apps, app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
