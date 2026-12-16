@@ -28,3 +28,4 @@ Shared work uses [tracked work files](../reference/work-files.md) and
 | ck-0167 | Check shipment evidence before closing work                | [ck-0167.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0167.md) |
 | ck-0169 | Simplify status collection and shipment checks             | [ck-0169.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0169.md) |
 | ck-0170 | Isolate shipment evidence matching from status assembly    | [ck-0170.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0170.md) |
+| ck-0182 | Add bounded AI review to work items                        | [ck-0182.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0182.md) |
