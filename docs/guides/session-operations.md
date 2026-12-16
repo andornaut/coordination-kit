@@ -1,0 +1,46 @@
+# Session operations
+
+Run Workspace Kit from the workspace root or pass `--root DIR`.
+`plan` and `check` report session slots, installed kit versions, peer ranges,
+the configured adapter, and delivery lane scope. For selected workspace-owned
+lanes, Delivery Kit reports runner identity and whether the lane is idle and
+drained.
+
+## Start and recover sessions
+
+Use `workspace-kit start` to resume registered roles and start missing runners
+for the selected app owners. Pass `--role ROLE` to limit the scope and
+`--harness claude|codex` to require the specified registry harness. Codex uses
+the configured control socket.
+
+Use `workspace-kit resume --role ROLE` for an individual session.
+`brief` and `resume` require explicit roles. If a resumed frontend becomes
+visible after the startup check, verify the exact live binding before dispatching
+its brief.
+
+```sh
+npx --no-install workspace-kit brief --dispatch --role ROLE --root .
+```
+
+The Coordination Kit send receipt supplies `senderVerification`, message
+state, and wake outcome. Use the
+[registry reference](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/reference/registry.md)
+for role bindings and effective harnesses.
+
+## Stop and restart a workspace
+
+Use `workspace-kit stop --root .` before a reboot or to stop coordinated
+activity. The wake pause requires Coordination Kit 16.1 or later within
+the [supported peer range](../reference/workspace-configuration.md#compatibility).
+Use it on the workspace, wake publishers, and Claude channels, with the same
+workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/reference/store.md#workspace-wake-pause).
+
+`stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
+workspace-managed runner. It requests a normal exit from each verified
+frontend on the role's effective harness. A verified exit is reported as
+stopped. Registered IDs, queued input, recorded questions, and delivery
+controls are preserved. Known pending prompts stay open. If an exit fails,
+check the reported pane and conversation in its client, then retry.
+
+A verified full `workspace-kit start --root .` resumes automatic wakes.
+Selected-role starts and failed starts keep the wake pause in place.
