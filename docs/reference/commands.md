@@ -674,7 +674,9 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   [registry fence](store.md#writer-fence) and accept only the item's owner. Each prints one JSON
   object with `duplicate` and the `record`; a refusal prints `coordination-kit: CODE` on stderr and
   exits 1, and a usage error exits 2.
-- `work finish ID` closes approved work from the store. For app or kit work, or
+- The owner runs `work finish ID` once to close approved work using
+  [the existing evidence for the exact work ID and merged SHA](work-files.md#close-on-shipment).
+  The recorded finish supplies the done status. For app or kit work, or
   any declared `shipment` boundary, it verifies shipment before recording done
   (`work-shipment-unverified` when evidence is missing).
   Existing `done`, `superseded` and `cancelled` files are also accepted.

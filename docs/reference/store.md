@@ -1491,8 +1491,9 @@ in the inbox, and wake planning skips it.
 
 ### Finish
 
-`work finish` records approved work as done. Existing terminal work files
-retain their declared outcome. For an app, kit or item
+The owner runs `work finish ID` once to record approved work as done, using the
+exact work ID and merged SHA in the existing evidence. The file may remain
+`approved`. Existing terminal work files retain their declared outcome. For an app, kit or item
 with a shipment boundary, a fresh `done` finish checks the same shipment evidence
 as `status`. Missing evidence returns `work-shipment-unverified` and records no
 finish. Add the evidence and retry. Follow

@@ -965,7 +965,7 @@ export const SPECS = {
     ],
     group: "work",
     options: WORK_FINISH_OPTIONS,
-    summary: "finish your work item after main marks it done, superseded or cancelled",
+    summary: "close approved work using evidence or record an existing terminal outcome",
     values: { "previous-repository": "REPOSITORY" },
   },
   "work find": {

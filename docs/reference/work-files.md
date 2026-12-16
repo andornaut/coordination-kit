@@ -74,7 +74,11 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 ## Close on shipment
 
-1. Record the merged revision with `work evidence ID --stage merged --sha SHA`.
+The work item owner closes approved work with one `work finish ID` after integration and the
+required checks or shipment. The recorded finish supplies the done status in `status`.
+
+1. Use the exact work ID and integrated commit SHA. If the merge is missing from the
+   existing evidence, record it with `work evidence ID --stage merged --sha SHA`.
 2. For source-only work, record `verified` for that SHA with the check reference
    and make sure `origin/main` contains the commit. A release tag or a runner
    receipt covering the merge verifies the corresponding shipment. Use
@@ -82,8 +86,7 @@ Evidence is recorded at `ci:run-42/input-checks`.
 3. Run `work finish ID`. App and kit work,
    and any item with a declared `shipment` boundary, use the same check as
    [status](commands.md#delivery-evidence). If it reports
-   `work-shipment-unverified`, add the missing evidence and retry. Status
-   reads the recorded finish as done.
+   `work-shipment-unverified`, add the missing evidence and retry.
 
 Use `shipment: source` when the approved outcome is verified source publication.
 Keep the outcome concise and link the existing checks or delivery record.

@@ -227,8 +227,8 @@ ck msg done "${review_id:?}" --work dash-0001
 ### Builder: verify the published revision and close the item
 
 Set `candidate` to the same revision and confirm it is the integrated and published
-head. Record that SHA as the merge and verification evidence. The subsequent work-file
-commit records the outcome.
+head. Record that SHA as the merge and verification evidence. Then close the exact work
+ID with one `app_work finish dash-0001`.
 
 ```sh
 cd "$app"
@@ -240,20 +240,12 @@ git show "$candidate:README.md" |
 app_work evidence dash-0001 --stage merged --sha "$candidate"
 app_work evidence dash-0001 --stage verified --sha "$candidate" --ref "git:$candidate"
 
-sed 's/^status: approved$/status: done/' docs/work/dash-0001.md > docs/work/dash-0001.tmp
-mv docs/work/dash-0001.tmp docs/work/dash-0001.md
-printf '\n## Outcome\n\nVerified the README line on published commit %s.\n' "$candidate" \
-  >> docs/work/dash-0001.md
-app_work check
-git add docs/work/dash-0001.md
-git commit -m 'Close verified Dashboard README work'
-git push origin main
 app_work finish dash-0001
 app_work show dash-0001
 ck status --scope app:dashboard --format markdown
 ```
 
-`work show` reports a done work file and a finished store record. In the status report,
+`work show` reports an approved work file and a finished store record. In the status report,
 the Dashboard **Done** section contains a line like this, with the actual abbreviated
 landing SHA in place of `SHA`:
 
