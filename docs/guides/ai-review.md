@@ -4,6 +4,21 @@ AI review is an opt-in ready check for shared work items and standalone tasks.
 Run it when the work is feature complete and the candidate checks pass. The
 reviewers inspect the candidate. The implementing agent owns fixes.
 
+## Decide when to review
+
+Review feature-complete work that adds a capability, changes a workflow, or
+affects shared contracts, persisted data, or delivery. Judge the whole
+candidate, including follow-ups. A small diff can still change a consequential
+behavior.
+
+Skip a separate AI review for a narrow, low-risk tweak or follow-up within an
+established workflow. Examples include copy edits, help text corrections, and
+small refinements covered by focused checks. Batch routine iterations into the
+feature's review when it is still open.
+
+If the configured ready gate requires a result for the candidate, follow that
+gate. The guideline above governs when to request a discretionary review.
+
 ## Configure a review
 
 Add `coordination-kit-review.json` at the repository root. If this file is absent,

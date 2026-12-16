@@ -52,6 +52,11 @@ When creating or consuming a temporary artifact, link it to the existing work or
 [Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
 in the pinned package's `docs/reference/store.md`.
 
+Apply the [AI review criteria](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/ai-review.md#decide-when-to-review)
+before ready. Review substantial changes when feature complete. Skip a separate
+discretionary review for narrow, low-risk tweaks and iterations. Follow any
+configured ready gate.
+
 ## Standalone project
 
 Read `coordination-kit.json` for project roles and review policy.
