@@ -593,11 +593,6 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 
 ## Command semantics
 
-- In a standalone project with [GitHub Issues task storage](../guides/standalone.md#use-github-issues-for-active-tasks),
-  use GitHub to open and merge pull requests. `task open-review` and `task merge` refuse with
-  `project-github-use-native-pr`. Use `task link-review` to associate the exact candidate
-  with an existing pull request and `task verify` to record exact landing checks.
-
 - `claude channel`: by default it serves the `reports.recipient` that every app (or each
   `--app`) names, and requires that role's effective harness to be `claude`. Apps that name
   different recipients stop it with exit 1. Select apps with one recipient or pass

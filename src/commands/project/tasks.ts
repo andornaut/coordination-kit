@@ -48,7 +48,6 @@ import {
   type Values,
   verbFamily,
 } from "../args.ts";
-import { checkedTaskBackend, type IssueLink, projectTaskBackend } from "./githubTasks.ts";
 import { ensureProjectDirectory, projectRole, projectRoot, qualifyWorktree } from "./init.ts";
 
 export const TASK_READ_OPTIONS = {} as const;
@@ -111,14 +110,12 @@ const task = verbFamily("task", (io, root) => {
   ensure(settings !== undefined, "standalone-project-required");
   const branch = settings.defaultBranch ?? "main";
   const remote = settings.remote ?? "origin";
-  const github = projectTaskBackend(settings);
   return {
     branch,
     clock: systemClock,
     cwd: io.cwd,
     env: io.env,
     git,
-    github,
     layout,
     remote,
     settings,
@@ -128,7 +125,6 @@ const task = verbFamily("task", (io, root) => {
 
 type Context = Parameters<Parameters<typeof task>[2]>[0];
 type Candidate = NonNullable<ProjectTask["candidate"]>;
-type TaskView = ProjectTask & { readonly issue?: IssueLink };
 
 function exactTask(store: Store, id: string): ProjectTask {
   const record = readProjectTask(store.index, id);
@@ -141,23 +137,8 @@ function candidateOf(record: ProjectTask): Candidate {
   return record.candidate;
 }
 
-function taskView(context: Context, record: ProjectTask): TaskView {
-  return context.github === undefined
-    ? record
-    : { ...record, issue: context.github.link(record.id) };
-}
-
 function withTasks<T>(context: Context, action: (tasks: Store, local: Store) => T): Promise<T> {
-  return withStore(
-    context,
-    (local) => {
-      const backend = checkedTaskBackend(context.github, local);
-      return backend === undefined
-        ? action(local, local)
-        : backend.read(context.clock, (tasks) => action(tasks, local));
-    },
-    { createMissing: false },
-  );
+  return withStore(context, (local) => action(local, local), { createMissing: false });
 }
 
 function taskCaller(
@@ -228,15 +209,7 @@ async function mutate<T extends { readonly task: ProjectTask }>(
               role: caller?.role ?? role,
             });
           };
-          const backend = checkedTaskBackend(context.github, store);
-          if (backend === undefined) {
-            return run(store);
-          }
-          const recorder = caller ?? { nativeId: null, role: maintainer };
-          const result = await backend.mutate(context.clock, recorder, id, (tasks, attributed) =>
-            run(tasks, attributed),
-          );
-          return { ...result, task: taskView(context, result.task) };
+          return run(store);
         });
       },
       { nonBlocking: true },
@@ -429,7 +402,7 @@ function originalTarget(context: Context, candidate: Candidate): void {
 export const taskList = task("task list", TASK_READ_OPTIONS, (context) =>
   withTasks(context, (store) => ({
     schema: 1,
-    tasks: listProjectTasks(store.index).map((record) => taskView(context, record)),
+    tasks: listProjectTasks(store.index),
   })),
 );
 
@@ -473,7 +446,7 @@ export const taskFind = task(
                   (dependency) => dependency.repository === repository && dependency.id === item.id,
                 ),
             ) ?? null;
-          return { ...taskView(context, item), holds, questions };
+          return { ...item, holds, questions };
         });
         const complete = matches.every((item) => item.holds !== null && item.questions !== null);
         return {
@@ -495,7 +468,7 @@ export const taskShow = task(
   "task show",
   TASK_READ_OPTIONS,
   (context, _values, [id]) =>
-    withTasks(context, (store) => ({ schema: 1, task: taskView(context, exactTask(store, id!)) })),
+    withTasks(context, (store) => ({ schema: 1, task: exactTask(store, id!) })),
   1,
 );
 
@@ -696,7 +669,6 @@ export const taskOpenReview = task(
   "task open-review",
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
-    ensure(context.github === undefined, "project-github-use-native-pr");
     return mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
       const candidate = candidateOf(record);
@@ -805,7 +777,6 @@ export const taskMerge = task(
   "task merge",
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
-    ensure(context.github === undefined, "project-github-use-native-pr");
     return mutate(context, values, id!, "owner", async (store) => {
       const record = exactTask(store, id!);
       const candidate = candidateOf(record);
@@ -862,11 +833,8 @@ export const taskVerify = task(
         review = await readLinkedReview(context, record, candidate);
         ensure(review.state === "merged" && review.mergeSha !== null, "project-review-not-merged");
       }
-      if (candidate.review === "chat" || context.github !== undefined) {
+      if (candidate.review === "chat") {
         exactApproval(record, candidate);
-      }
-      if (context.github !== undefined) {
-        changedPolicy(context, candidate);
       }
       refresh(context);
       const proof = landing(context, candidate, review);

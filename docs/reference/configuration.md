@@ -180,10 +180,6 @@ JS
 The state directory is `.coordination-kit/` for standalone projects and canonical shared workspaces.
 Shared workspaces have one journal in the primary checkout. Legacy shared installs use `var/`
 until migration.
-An optional `taskStore` setting can select the
-[GitHub Issues active-task backend](../guides/standalone.md#use-github-issues-for-active-tasks).
-It requires the existing GitHub PR-review configuration and a control issue with trusted
-numeric writer account IDs. The registry and non-task records remain local.
 
 | Location                                                                                             | Git                  | Content                                                                                                 |
 | ---------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |

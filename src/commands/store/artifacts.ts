@@ -3,11 +3,7 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { registry, type StoreServiceContext, withStore } from "../../store/context.ts";
 import { Store } from "../../store/db.ts";
 import { messageRow } from "../../store/messages/messages.ts";
-import {
-  isClosedProjectTask,
-  type ProjectTask,
-  readProjectTask,
-} from "../../store/projects/tasks.ts";
+import { isClosedProjectTask, readProjectTask } from "../../store/projects/tasks.ts";
 import { resolveCaller } from "../../store/sessions/identity.ts";
 import { ensure } from "../../store/types.ts";
 import {
@@ -18,7 +14,6 @@ import {
 } from "../../store/work-records/artifacts.ts";
 import { checkRef, readWorkRecord } from "../../store/work-records/work.ts";
 import { callerOf, required, text, Usage, type Values } from "../args.ts";
-import { checkedTaskBackend, projectTaskBackend } from "../project/githubTasks.ts";
 import { auditArtifactPaths } from "./artifactInventory.ts";
 import { storeVerb } from "./context.ts";
 
@@ -75,17 +70,6 @@ function checkWork(store: Store, role: string, ref: string): void {
   ensure(record.owner === role, "artifact-work-owner-required");
 }
 
-function remoteTask(
-  context: StoreServiceContext,
-  local: Store,
-  id: string,
-): ProjectTask | null | undefined {
-  const settings = context.layout.project;
-  ensure(settings !== undefined, "standalone-project-required");
-  const backend = checkedTaskBackend(projectTaskBackend(settings), local);
-  return backend?.read(context.clock, (store) => readProjectTask(store.index, id));
-}
-
 function checkOperation(store: Store, role: string, ref: string): void {
   ensure(ref.startsWith("message:"), "unsupported-artifact-operation");
   const id = ref.slice("message:".length);
@@ -108,14 +92,13 @@ export const artifactTrack: Handler = storeVerb(
     const purpose = required(values, "purpose");
     const expires = required(values, "expires");
     return withStore(context, (store) => {
-      const hosted = subject.kind === "task" ? remoteTask(context, store, subject.ref) : undefined;
       return store.transaction(() => {
         if (subject.kind === "work") {
           checkWork(store, actor.role, subject.ref);
         } else if (subject.kind === "operation") {
           checkOperation(store, actor.role, subject.ref);
         } else {
-          const task = hosted === undefined ? readProjectTask(store.index, subject.ref) : hosted;
+          const task = readProjectTask(store.index, subject.ref);
           ensure(
             task !== null &&
               task.state !== "proposed" &&
