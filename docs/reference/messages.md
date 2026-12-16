@@ -88,6 +88,10 @@ the scope of the user's answer when acting.
   scheduled review, which wakes it once per review while they stay unread
   ([store wakes](store.md#wakes)). `--intent unblock` marks urgency for the recipient; it
   creates no coordinator notice.
+- For a standalone Codex role with an archived conversation, the next wake can
+  rebind the role to a single live conversation with the exact same title in its
+  registered checkout. If the archive or replacement cannot be verified, the
+  existing binding and queued originals stay in place.
 - On a wake, collect the durable originals with
   `coordination-kit msg inbox --role ROLE --include-body`. Act now within existing authority.
   Prompt the user only if an action requires their decision. Preserve existing holds.
