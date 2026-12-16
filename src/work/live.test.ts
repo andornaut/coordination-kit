@@ -517,7 +517,7 @@ describe("work verbs", () => {
     const landed = commit(fixture.game, "Land sg-0001", {
       "docs/work/sg-0001.md": workFile(input.id, "Tech item", "done"),
     });
-    const bus = join(fixture.root, "var", "games", GAME, "bus");
+    const bus = join(fixture.root, ".coordination-kit", "apps", GAME, "bus");
     mkdirSync(bus, { recursive: true });
     const deploy = (sha: string) => writeFileSync(join(bus, "last-deploy.sha"), `${sha}\n`);
     const finish = () => workFinish(tech, {}, input);

@@ -28,16 +28,16 @@ export const CLAUDE_COORDINATOR = "00000000-0000-4000-8000-000000000003";
 
 export function coordinatorConfig(): Record<string, unknown> {
   return {
-    games: {
+    apps: {
       "archies-dog-walks": {
         name: "Archie",
         path: "../archies-dog-walks",
-        roles: ["art", "gameplay", "tech"],
+        roles: ["archies-dog-walks/art", "archies-dog-walks/gameplay", "archies-dog-walks/tech"],
       },
       "chibis-way-home": {
         name: "Chibi",
         path: "../chibis-way-home",
-        roles: ["art", "gameplay", "tech"],
+        roles: ["chibis-way-home/art", "chibis-way-home/gameplay", "chibis-way-home/tech"],
       },
     },
     kits: { "art-kit": { path: "../art-kit" }, "delivery-kit": { path: "../delivery-kit" } },
@@ -82,7 +82,7 @@ export function registryInput(): Record<string, unknown> {
     },
     roles: {
       "archies-dog-walks/tech": {
-        activation: { checkpoint: "var/handoffs/tech.json", marker: "tech-1" },
+        activation: { checkpoint: ".coordination-kit/handoffs/tech.json", marker: "tech-1" },
         branch: "claude-tech",
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
         ownership: "active",
@@ -110,14 +110,14 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** A scratch tree: base/game-coordinator with config.json and base/<game>/delivery-kit.json per game. */
+/** A scratch tree: base/game-coordinator with coordination-kit.json and base/<game>/delivery-kit.json per game. */
 export function makeFixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), "coordination-kit-"));
   const root = join(base, "game-coordinator");
   mkdirSync(root);
   execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: root });
-  writeFileSync(join(root, ".gitignore"), "/var/\n");
-  writeJson(join(root, "config.json"), coordinatorConfig());
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
+  writeJson(join(root, "coordination-kit.json"), coordinatorConfig());
   for (const [game, project] of [
     ["archies-dog-walks", "Archie"],
     ["chibis-way-home", "Chibi"],
@@ -134,7 +134,7 @@ export function writeFixtureJson(path: string, value: unknown): void {
 
 /**
  * An external state root for `layout`: a fresh directory outside every repository, named by
- * `var/work-protocol.json` in the 3.0 shape, or in the 2.1 shape with `legacy`.
+ * `.coordination-kit/work-protocol.json` in the 3.0 shape, or in the 2.1 shape with `legacy`.
  */
 export function stateRootFixture(
   layout: { readonly varDir: string },

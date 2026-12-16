@@ -794,7 +794,7 @@ describe("hold commands", () => {
     const decoyRole = "alpha/decoy";
     const { base, root } = makeFixture();
     writeFileSync(
-      join(root, "config.json"),
+      join(root, "coordination-kit.json"),
       JSON.stringify({
         apps: {
           alpha: { name: "Alpha", path: "../archies-dog-walks", roles: [memberRole] },

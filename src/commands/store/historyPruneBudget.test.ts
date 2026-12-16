@@ -49,8 +49,7 @@ it("accounts for actual blocks across managed trees, sparse files and distinct h
     closeSync(fd);
   }
   const externalProof = file(join(external, "verification"));
-  const secondary = directory(join(root, ".coordination-kit"));
-  const previousState = file(join(secondary, "old-receipt"));
+  const previousState = file(join(layout.varDir, "old-receipt"));
   const { busDir, stateDir } = gameLayout(layout, "archies-dog-walks");
   const runnerBus = directory(busDir);
   const busRecord = file(join(runnerBus, "events.cursor"));
@@ -71,7 +70,6 @@ it("accounts for actual blocks across managed trees, sparse files and distinct h
     previousState,
     primary,
     runnerBus,
-    secondary,
     sparse,
     stateDir,
   ]);
@@ -132,7 +130,9 @@ it("rejects explicit aliases, absent paths and source checkout scope without rea
   expect(() => historyPruneBudget(layout, journal, 0, [alias])).toThrow(code);
   expect(() => historyPruneBudget(layout, journal, 0, [join(alias, "subdir")])).toThrow(code);
   expect(() => historyPruneBudget(layout, journal, 0, [join(base, "missing")])).toThrow(code);
-  expect(() => historyPruneBudget(layout, journal, 0, [join(root, "config.json")])).toThrow(code);
+  expect(() =>
+    historyPruneBudget(layout, journal, 0, [join(root, "coordination-kit.json")]),
+  ).toThrow(code);
   expect(() => historyPruneBudget(layout, journal, 0, [base])).toThrow(code);
   const otherCheckout = directory(join(base, "other-checkout"));
   directory(join(otherCheckout, ".git"));

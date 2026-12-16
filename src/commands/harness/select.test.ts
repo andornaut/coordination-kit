@@ -34,12 +34,12 @@ afterEach(async () => {
 function setup() {
   const { base, root } = makeFixture();
   const config = coordinatorConfig();
-  (config.games as Record<string, unknown>)[ADA] = {
+  (config.apps as Record<string, unknown>)[ADA] = {
     name: "Ada the Navigator",
     path: `../${ADA}`,
-    roles: ["art", "gameplay", "tech"],
+    roles: ["art", "gameplay", "tech"].map((role) => `${ADA}/${role}`),
   };
-  writeFileSync(join(root, "config.json"), JSON.stringify(config));
+  writeFileSync(join(root, "coordination-kit.json"), JSON.stringify(config));
   mkdirSync(join(base, ADA));
   writeFixtureJson(join(base, ADA, "delivery-kit.json"), projectConfig("Ada the Navigator"));
   const layout = loadLayout(root);
@@ -103,7 +103,6 @@ describe("harness select", () => {
     writeFileSync(
       test.layout.configFile,
       JSON.stringify({
-        appStateDir: "games",
         apps,
         kits,
         schema,

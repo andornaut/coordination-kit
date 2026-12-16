@@ -31,9 +31,13 @@ function setup() {
   const original = loadLayout(fixture.root);
   writeFixtureJson(original.configFile, {
     ...original.config,
-    games: {
-      ...original.config.games,
-      ada: { name: "Ada the Navigator", path: "../ada", roles: ["art", "gameplay", "tech"] },
+    apps: {
+      ...original.config.apps,
+      ada: {
+        name: "Ada the Navigator",
+        path: "../ada",
+        roles: ["ada/art", "ada/gameplay", "ada/tech"],
+      },
     },
   });
   const layout = loadLayout(fixture.root);
@@ -41,7 +45,7 @@ function setup() {
     roleKeys(layout.config).map((key, index) => [
       key,
       {
-        activation: { checkpoint: "var/handoffs/role.json", marker: `role-${index}` },
+        activation: { checkpoint: ".coordination-kit/handoffs/role.json", marker: `role-${index}` },
         branch: "main",
         conversations: {
           claude: `00000000-0000-4000-8000-${String(index + 101).padStart(12, "0")}`,
@@ -76,7 +80,7 @@ describe("resolveSelectedRoles", () => {
 
   it("selects a configured unprefixed app role using its app selector", () => {
     const { root } = makeFixture();
-    writeFixtureJson(join(root, "config.json"), {
+    writeFixtureJson(join(root, "coordination-kit.json"), {
       apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
       kits: {},
       schema: 1,
@@ -118,8 +122,8 @@ describe("selectHarness", () => {
       apps: [ARCHIE],
     });
     const expected = structuredClone(before.roles) as RegistryDraft["roles"];
-    for (const role of layout.config.games[ARCHIE]!.roles) {
-      expected[`${ARCHIE}/${role}`]!.harness = "claude";
+    for (const role of layout.config.apps[ARCHIE]!.roles) {
+      expected[role]!.harness = "claude";
     }
     expect(next.roles).toEqual(expected);
     expect(next).toEqual({ ...before, revision: 2, updatedAt: next.updatedAt, roles: expected });

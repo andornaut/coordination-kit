@@ -17,21 +17,25 @@ function configure(ws: Workspace): void {
     "art-kit": { conversations: { codex: uuid(90) } },
     "game-coordinator": { conversations: { codex: uuid(91) } },
   };
-  const games: Record<string, unknown> = {};
+  const apps: Record<string, unknown> = {};
   let index = 1;
   for (const [id, name] of [
     [ARCHIE, "Archie"],
     [CHIBI, "Chibi"],
     [ADA, "Ada the Navigator"],
   ]) {
-    games[id!] = { name, path: `../${id}`, roles: ["art", "gameplay", "tech"] };
+    apps[id!] = {
+      name,
+      path: `../${id}`,
+      roles: ["art", "gameplay", "tech"].map((role) => `${id}/${role}`),
+    };
     for (const role of ["art", "gameplay", "tech"]) {
       roles[`${id}/${role}`] = {
         conversations: { ...(id === ADA ? {} : { claude: uuid(index++) }), codex: uuid(index++) },
       };
     }
   }
-  ws.updateCoordinatorConfig({ games });
+  ws.updateCoordinatorConfig({ apps });
   ws.writeRegistry({ schema: 1, revision: 1, harness: "codex", roles });
 }
 
@@ -109,7 +113,10 @@ suite("mixed harness CLI", () => {
     const socket = await new CodexSocket(ws).listen();
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     try {
-      const before = readFileSync(join(ws.coordinator, "var", "registry.json"), "utf8");
+      const before = readFileSync(
+        join(ws.coordinator, ".coordination-kit", "registry.json"),
+        "utf8",
+      );
       const result = await execute(
         impl.bare(ws, [
           "harness",
@@ -130,7 +137,9 @@ suite("mixed harness CLI", () => {
       });
       expect(JSON.parse(result.stdout).roles).toHaveLength(7);
       expect(socket.methods()).toEqual(["initialize", "initialized"]);
-      expect(readFileSync(join(ws.coordinator, "var", "registry.json"), "utf8")).toBe(before);
+      expect(readFileSync(join(ws.coordinator, ".coordination-kit", "registry.json"), "utf8")).toBe(
+        before,
+      );
       const unavailable = await execute(impl.bare(ws, ["claude", "ready", "--app", ADA]));
       expect(unavailable.code).toBe(1);
       expect(

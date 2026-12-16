@@ -77,16 +77,7 @@ const command = ["role", "rename", source, target];
 
 function movableWorkspace() {
   const { base, layout, root } = storeFixture();
-  const config = { ...layout.config };
-  Reflect.deleteProperty(config, "games");
-  renameSync(layout.varDir, join(root, ".coordination-kit"));
-  renameSync(layout.configFile, join(root, "prior-config.json"));
-  writeFixtureJson(join(root, "coordination-kit.json"), {
-    ...config,
-    apps: layout.config.apps,
-    appStateDir: "games",
-    appStateRoot: "var",
-  });
+  writeFixtureJson(layout.configFile, { ...layout.config, appStateRoot: "var" });
   writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
   const current = loadLayout(root);
   stateRootFixture(current);
@@ -249,8 +240,6 @@ describe("restored role evidence", () => {
 
   it("verifies a read-only canonical copy in a fresh CLI process", () => {
     const { args, copy } = fixture();
-    renameSync(join(copy, "config.json"), join(copy, "coordination-kit.json"));
-    renameSync(join(copy, "var"), join(copy, ".coordination-kit"));
     const argv = args();
     const before = inventory(copy);
     for (const name of readdirSync(copy, { recursive: true, encoding: "utf8" })) {
@@ -838,7 +827,7 @@ function transferFixture(change?: (registry: RegistryDraft, store: Store) => voi
       });
     }
     const prior = {
-      checkpoint: "var/handoffs/prior.json",
+      checkpoint: ".coordination-kit/handoffs/prior.json",
       from: "claude",
       to: "codex",
       roles,
@@ -851,7 +840,7 @@ function transferFixture(change?: (registry: RegistryDraft, store: Store) => voi
         ...prior,
         marker,
         phase: "active-confirmed" as const,
-        checkpoint: `var/handoffs/${marker}.json`,
+        checkpoint: `.coordination-kit/handoffs/${marker}.json`,
       })),
     ];
     change?.(draft, store);
@@ -1277,14 +1266,20 @@ async function selectorFixture(
     }
     if (dual === "launcher") {
       draft.roles[source]!.branch = "coordinator";
-      draft.roles[source]!.activation = { marker: "current", checkpoint: "var/current.md" };
+      draft.roles[source]!.activation = {
+        marker: "current",
+        checkpoint: ".coordination-kit/current.md",
+      };
       draft.operations[GAME] = { busOwner: source, activation: { marker: "current" } };
     }
     if (mode === "move") {
       draft.roles["art-kit"]!.worktree = "../art-kit/.worktrees/coordinator";
-      draft.transfers[0]!.checkpoint = "var/handoffs/game-dev/old.md";
-      draft.transfers[1]!.checkpoint = "var/handoffs/game-dev/handoff-current.json";
-      draft.roles[source]!.activation = { marker: "local-check", checkpoint: "var/local-check.md" };
+      draft.transfers[0]!.checkpoint = ".coordination-kit/handoffs/game-dev/old.md";
+      draft.transfers[1]!.checkpoint = ".coordination-kit/handoffs/game-dev/handoff-current.json";
+      draft.roles[source]!.activation = {
+        marker: "local-check",
+        checkpoint: ".coordination-kit/local-check.md",
+      };
     }
     if (mode === "none") {
       draft.transfers = draft.transfers.slice(1);
@@ -2789,7 +2784,7 @@ describe("checkout rebind", () => {
       head: before.head,
     });
     expect(authority(current)).toEqual(original);
-    expect(readFileSync(join(to, "var", "games", GAME, "bus", "events.jsonl"), "utf8")).toBe(
+    expect(readFileSync(join(to, "var", "apps", GAME, "bus", "events.jsonl"), "utf8")).toBe(
       "fixture\n",
     );
     mkdirSync(join(from, ".codex-attachments"), { recursive: true });
@@ -2970,7 +2965,7 @@ describe("checkout rebind", () => {
   it("refuses a replaced sibling worktree and changed activation or transfer checkpoint targets", async () => {
     const { from, layout, perform, prepare } = await moveFixture();
     const checkpoints = [
-      join(from, "var", "local-check.md"),
+      join(from, ".coordination-kit", "local-check.md"),
       join(from, readRegistry(layout).transfers[0]!.checkpoint),
     ];
     mkdirSync(dirname(checkpoints[1]!), { recursive: true });
@@ -2992,7 +2987,7 @@ describe("checkout rebind", () => {
   it("pins missing accepted and active-confirmed checkpoints under a local alias across rename", async () => {
     const { from, layout, perform, prepare, to } = await moveFixture();
     const registry = readFileSync(layout.registryFile);
-    const handoffs = join(from, "var/handoffs");
+    const handoffs = join(from, ".coordination-kit/handoffs");
     mkdirSync(join(handoffs, "game-coordinator"), { recursive: true });
     symlinkSync("game-coordinator", join(handoffs, "game-dev"));
     const { preparedSha256 } = await prepare();
@@ -3000,8 +2995,8 @@ describe("checkout rebind", () => {
     expect(await verify()).toMatchObject({ phase: "prepared" });
     renameSync(from, to);
     expect(await verify()).toMatchObject({ phase: "prepared" });
-    const alias = join(to, "var/handoffs/game-dev");
-    const destination = join(to, "var/handoffs/game-coordinator");
+    const alias = join(to, ".coordination-kit/handoffs/game-dev");
+    const destination = join(to, ".coordination-kit/handoffs/game-coordinator");
     const leaf = join(alias, "handoff-current.json");
     writeFileSync(leaf, "{}");
     await expect(verify()).rejects.toThrow("rebind-checkpoint");
@@ -3020,7 +3015,7 @@ describe("checkout rebind", () => {
   it("activates unchanged checkpoint aliases and refuses absolute, escaping or chained targets", async () => {
     const { from, layout, perform, prepare, to } = await moveFixture();
     const registry = readFileSync(layout.registryFile);
-    const handoffs = join(from, "var/handoffs");
+    const handoffs = join(from, ".coordination-kit/handoffs");
     const alias = join(handoffs, "game-dev");
     const destination = join(handoffs, "game-coordinator");
     mkdirSync(destination, { recursive: true });

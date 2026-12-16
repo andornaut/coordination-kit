@@ -15,7 +15,6 @@ import {
 import { createRegistry, readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store, storePath } from "../../store/db.ts";
 import {
-  checkpointPath,
   storeHandoffOpen,
   storeHandoffState,
   storeSessionStart,
@@ -97,7 +96,7 @@ describe("session start", () => {
     const first = await kit("session", "start");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
-      checkpoint: "var/handoffs/kits/art-kit/current.md",
+      checkpoint: ".coordination-kit/handoffs/art-kit/current.md",
       conversation: KIT_CLAUDE,
       counts: { holds: 1, inbox: 1, questions: 1 },
       handoffs: [],
@@ -182,7 +181,7 @@ describe("session start", () => {
     expect(existsSync(join(state, "coordination"))).toBe(false);
   });
 
-  it("keeps the legacy role scope under the configured handoffs directory", async () => {
+  it("keeps the exact role key under the configured handoffs directory", async () => {
     const { layout } = setup();
     const context = {
       ...TEST_CONTEXT,
@@ -190,15 +189,7 @@ describe("session start", () => {
       layout: { ...layout, handoffsDir: join(layout.root, ".coordination-kit", "handoffs") },
     };
     const result = await storeSessionStart(context, {}, { cwd: layout.root, version: "9.0.0" });
-    expect(result.checkpoint).toBe(
-      ".coordination-kit/handoffs/games/archies-dog-walks/tech/current.md",
-    );
-  });
-
-  it("derives the checkpoint for game, kit and coordinator roles", () => {
-    expect(checkpointPath(TECH_ROLE)).toBe("var/handoffs/games/archies-dog-walks/tech/current.md");
-    expect(checkpointPath(KIT)).toBe("var/handoffs/kits/art-kit/current.md");
-    expect(checkpointPath("game-coordinator")).toBe("var/handoffs/game-coordinator/current.md");
+    expect(result.checkpoint).toBe(".coordination-kit/handoffs/archies-dog-walks/tech/current.md");
   });
 
   it("refuses an unidentified, unbound or held caller", async () => {
@@ -346,7 +337,7 @@ describe("session start after /clear", () => {
 describe("handoff", () => {
   it("opens and cancels an app-mode handoff with optional operator attribution", async () => {
     const { root } = makeFixture();
-    writeFixtureJson(join(root, "config.json"), {
+    writeFixtureJson(join(root, "coordination-kit.json"), {
       apps: {
         "example-app": { name: "Example", path: "../example-app", roles: ["operator", "scoped"] },
       },
@@ -379,7 +370,10 @@ describe("handoff", () => {
     const request = { id, scope: ["operator"], to: "codex" } as const;
     await expect(
       storeSessionStart(context, operator, { cwd: "/", version: "0.0.0-test" }),
-    ).resolves.toMatchObject({ checkpoint: "var/handoffs/operator/current.md", role: "operator" });
+    ).resolves.toMatchObject({
+      checkpoint: ".coordination-kit/handoffs/operator/current.md",
+      role: "operator",
+    });
     await expect(storeHandoffOpen(context, operator, request)).resolves.toMatchObject({
       handoff: { id, roles: [{ role: "operator" }] },
     });

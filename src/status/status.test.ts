@@ -161,10 +161,14 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
 
   initRepo(root);
   writeFileSync(
-    join(root, "config.json"),
+    join(root, "coordination-kit.json"),
     `${JSON.stringify({
-      games: {
-        [GAME]: { name: "Sample", path: `../${gameDirectory}`, roles: ["art", "gameplay", "tech"] },
+      apps: {
+        [GAME]: {
+          name: "Sample",
+          path: `../${gameDirectory}`,
+          roles: ["art", "gameplay", "tech"].map((role) => `${GAME}/${role}`),
+        },
       },
       kits: { [KIT]: { path: `../${KIT}` } },
       schema: 1,
@@ -173,7 +177,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
       wakeMinutes: [],
     })}\n`,
   );
-  writeFileSync(join(root, ".gitignore"), "var/\n");
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   commit(root, "Start the coordinator", {});
 
   initRepo(game);
@@ -276,7 +280,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     transfers: [],
   } as unknown as Omit<Registry, "revision" | "updatedAt">);
 
-  const events = join(root, "var", "games", GAME, "bus", "events");
+  const events = join(root, ".coordination-kit", "apps", GAME, "bus", "events");
   mkdirSync(events, { recursive: true });
   const event = (kind: string, key: string, created: string, extra = "") =>
     writeFileSync(
@@ -290,8 +294,14 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
   writeFileSync(join(base, "completed"), new Date(completed).toISOString());
   const deployedAt =
     Math.floor(Date.parse(git(game, "show", "-s", "--format=%cI", sha.sg15)) / 1000) + 60;
-  writeFileSync(join(root, "var", "games", GAME, "bus", "last-deploy.sha"), `${sha.sg15}\n`);
-  writeFileSync(join(root, "var", "games", GAME, "bus", "last-deploy"), `${deployedAt}\n`);
+  writeFileSync(
+    join(root, ".coordination-kit", "apps", GAME, "bus", "last-deploy.sha"),
+    `${sha.sg15}\n`,
+  );
+  writeFileSync(
+    join(root, ".coordination-kit", "apps", GAME, "bus", "last-deploy"),
+    `${deployedAt}\n`,
+  );
   writeFileSync(join(events, `${sha.sg9}.state`), "{}\n");
 
   const stateRoot = stateRootFixture(layout);
@@ -648,7 +658,7 @@ describe("status", () => {
   it("checks the deployment commit's ancestry instead of adopting an unrelated COMPLETE work list", async () => {
     const shipped = await buildFixture();
     const layout = loadLayout(shipped.root);
-    const bus = join(shipped.root, "var", "games", GAME, "bus");
+    const bus = join(shipped.root, ".coordination-kit", "apps", GAME, "bus");
     const files = (status: string) =>
       Object.fromEntries(
         ["sg-0020", "sg-0021"].map((id) => [
@@ -931,8 +941,8 @@ describe("status", () => {
     initRepo(root);
     initRepo(app);
     commit(root, "Start workspace", {
-      ".gitignore": "var/\n",
-      "config.json": JSON.stringify({
+      ".gitignore": "/.coordination-kit/\n",
+      "coordination-kit.json": JSON.stringify({
         apps: { [id]: { name: "Sample", path: "../app-checkout", roles: [id, otherAppRole] } },
         kits: {},
         permissions: { [workspaceRole]: { apps: {}, workspace: ["policy:manage"] } },
@@ -1211,7 +1221,7 @@ describe("status", () => {
 
   // Runs last: it adds a commit to the fixture game and moves its last deployment.
   it("counts a last-deploy time only for the commit it names when filtering by since", () => {
-    const bus = join(fixture.root, "var", "games", GAME, "bus");
+    const bus = join(fixture.root, ".coordination-kit", "apps", GAME, "bus");
     const later = commit(fixture.game, "A later change", { "src/later.ts": "1\n" });
     const deployedAt = Math.floor(Date.now() / 1000) + 3600;
     writeFileSync(join(bus, "last-deploy.sha"), `${later}\n`);

@@ -1,5 +1,4 @@
-// Schema 2 role-name route fixtures. A conversation ID becomes the registry role that holds it,
-// or a `c-<id>` role registered for it. The review recipient is the host game's reports.recipient.
+// Schema 3 routes bind the recipient and targets by exact registry role key.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,15 +7,15 @@ import { type Workspace, writeJson } from "./workspace.ts";
 
 const OTHER_GAME = "fixture-other";
 
-/** A second game in config.json, with a valid delivery-kit.json, to host a route elsewhere. */
+/** A second game in coordination-kit.json, with a valid delivery-kit.json, to host a route elsewhere. */
 export function otherGame(ws: Workspace): string {
-  const config = ws.coordinatorConfig() as { games: Record<string, unknown> };
-  if (!config.games[OTHER_GAME]) {
+  const config = ws.coordinatorConfig() as { apps: Record<string, unknown> };
+  if (!config.apps[OTHER_GAME]) {
     writeJson(join(ws.root, OTHER_GAME, "delivery-kit.json"), nodeConfig(ws));
     ws.updateCoordinatorConfig({
-      games: {
-        ...config.games,
-        [OTHER_GAME]: { name: "Other", path: `../${OTHER_GAME}`, roles: ["tech"] },
+      apps: {
+        ...config.apps,
+        [OTHER_GAME]: { name: "Other", path: `../${OTHER_GAME}`, roles: [`${OTHER_GAME}/tech`] },
       },
     });
   }
@@ -36,7 +35,7 @@ export function setRecipient(ws: Workspace, game: string, role: string): void {
 }
 
 /**
- * An active route hosted by this game whose host names `recipient` as its reports.recipient;
+ * An active route with the exact recipient and target role keys.
  * `change` overrides any field, including invalid ones.
  */
 export function roleRoute(
@@ -51,7 +50,8 @@ export function roleRoute(
   setRecipient(ws, typeof change.host === "string" ? change.host : ws.game, recipientRole ?? "");
   return {
     host: ws.game,
-    schema: 2,
+    recipient: recipientRole,
+    schema: 3,
     state: "active",
     targets: targetRoles,
     ...change,

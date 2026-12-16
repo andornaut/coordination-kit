@@ -10,7 +10,7 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 function wake(ws: Workspace, seq: number, count: number, role = "game-coordinator"): void {
-  const directory = join(ws.coordinator, "var", "wake", "roles");
+  const directory = join(ws.coordinator, ".coordination-kit", "wake", "roles");
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, `${role}.json`), JSON.stringify({ count, role, schema: 1, seq }));
 }

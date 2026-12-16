@@ -76,6 +76,7 @@ function legacyState(stateRoot: string, root: string, checkpoint: { stale?: bool
     mkdirSync(join(stateRoot, path, ".."), { recursive: true });
     writeFileSync(join(stateRoot, path), text);
   }
+  mkdirSync(join(root, "var"), { recursive: true });
   writeFileSync(join(root, "var", "work-protocol-fence.json"), '{"schema":1}');
 }
 

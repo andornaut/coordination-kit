@@ -29,7 +29,8 @@ function setup(route: unknown): Layout {
 
 const ROUTE = {
   host: "archies-dog-walks",
-  schema: 2,
+  recipient: "game-coordinator",
+  schema: 3,
   state: "active",
   targets: ["archies-dog-walks/tech", "archies-dog-walks/art"],
 };
@@ -40,9 +41,8 @@ describe("role-name route", () => {
       ["an unknown role", { targets: ["archies-dog-walks/qa"] }],
       ["an unknown host", { host: "other-game" }],
       ["duplicate targets", { targets: ["art-kit", "art-kit"] }],
-      ["an active route without targets", { targets: [] }],
-      ["another schema", { schema: 3 }],
-      ["an unknown key", { recipient: "game-coordinator" }],
+      ["retired schema 1", { schema: 1 }],
+      ["an unknown key", { extra: "game-coordinator" }],
     ];
     for (const [name, change] of changes) {
       const layout = setup({ ...ROUTE, ...change });
@@ -60,7 +60,7 @@ describe("role-name route", () => {
 });
 
 describe("routeRecipient host configuration", () => {
-  it("reads reports past an unknown deploy key and refuses malformed reports", () => {
+  it("uses the explicit recipient even when reports are malformed", () => {
     const layout = setup(ROUTE);
     const route = readRoleRoute(layout)!;
     const config = projectConfig("Archie");
@@ -70,14 +70,14 @@ describe("routeRecipient host configuration", () => {
     expect(routeRecipient(layout, route)).toBe("game-coordinator");
     (config.reports as Record<string, unknown>).workerParents = "game-coordinator";
     writeFixtureJson(file, config);
-    expect(() => routeRecipient(layout, route)).toThrow(RouteError);
+    expect(routeRecipient(layout, route)).toBe("game-coordinator");
   });
 });
 
 describe("app review routes", () => {
   function appRoute(recipient: string): Layout {
     const { root } = makeFixture();
-    writeFixtureJson(join(root, "config.json"), {
+    writeFixtureJson(join(root, "coordination-kit.json"), {
       apps: {
         "example-app": {
           name: "Example",
@@ -106,7 +106,8 @@ describe("app review routes", () => {
     mkdirSync(layout.varDir, { recursive: true });
     writeFixtureJson(layout.routeFile, {
       host: app.id,
-      schema: 2,
+      recipient,
+      schema: 3,
       state: "active",
       targets: [],
     });

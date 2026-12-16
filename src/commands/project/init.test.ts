@@ -364,36 +364,30 @@ describe("standalone init", () => {
     });
   });
 
-  it.each(["config.json", "coordination-kit.json"])(
-    "refuses to initialize an app workspace configured in %s",
-    async (name) => {
-      const root = fixture();
-      const config = {
-        apps: { example: { name: "Example", path: "../example", roles: ["operator"] } },
-        kits: {},
-        permissions: {},
-        schema: 1,
-        sharedRoles: [],
-        timezone: "UTC",
-        wakeMinutes: [],
-      };
-      const configPath = join(root, name);
-      writeFileSync(configPath, JSON.stringify(config));
+  it("refuses to initialize a canonical app workspace", async () => {
+    const root = fixture();
+    const config = {
+      apps: { example: { name: "Example", path: "../example", roles: ["operator"] } },
+      kits: {},
+      permissions: {},
+      schema: 1,
+      sharedRoles: [],
+      timezone: "UTC",
+      wakeMinutes: [],
+    };
+    const configPath = join(root, "coordination-kit.json");
+    writeFileSync(configPath, JSON.stringify(config));
 
-      expect(await run(init, root, "--project", "sample")).toEqual({
-        code: EXIT_INVALID,
-        err: "coordination-kit: this checkout already has a shared workspace layout\n",
-        json: null,
-      });
-      expect(loadLayout(root).mode).toBe("app");
-      expect(readFileSync(configPath, "utf8")).toBe(JSON.stringify(config));
-      expect(existsSync(join(root, "coordination-kit.json"))).toBe(
-        name === "coordination-kit.json",
-      );
-      expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
-      expect(existsSync(join(root, ".gitignore"))).toBe(false);
-    },
-  );
+    expect(await run(init, root, "--project", "sample")).toEqual({
+      code: EXIT_INVALID,
+      err: "coordination-kit: this checkout already has a shared workspace layout\n",
+      json: null,
+    });
+    expect(loadLayout(root).mode).toBe("app");
+    expect(readFileSync(configPath, "utf8")).toBe(JSON.stringify(config));
+    expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
+    expect(existsSync(join(root, ".gitignore"))).toBe(false);
+  });
 
   it("refuses linked task roots and reports missing tasks without a native caller", async () => {
     const root = fixture();
@@ -485,7 +479,7 @@ describe("standalone init", () => {
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
-      config: { games: {}, kits: {}, sharedRoles: ["maintainer", "reviewer"], wakeMinutes: [] },
+      config: { apps: {}, kits: {}, sharedRoles: ["maintainer", "reviewer"], wakeMinutes: [] },
       configFile: join(root, "coordination-kit.json"),
       project: {
         project: { id: "sample-project", roles: ["maintainer", "reviewer"] },

@@ -5,7 +5,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -30,11 +29,10 @@ import { COORDINATOR, GAME, storeFixture } from "../testStore.ts";
 import { GENESIS } from "../types.ts";
 import { type CutoverReceipt, fileAuthority } from "./authority.ts";
 
-function fixture(mode: "legacy" | "workspace" | "standalone" = "legacy") {
+function fixture(mode: "workspace" | "standalone" = "workspace") {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "file-authority-")));
   TEST_GIT(root, ["init", "-q", "--initial-branch=main"]);
-  const name = mode === "legacy" ? "var" : ".coordination-kit";
-  writeFileSync(join(root, ".gitignore"), `/${name}/\n`);
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   if (mode === "standalone") {
     writeFixtureJson(join(root, "coordination-kit.json"), {
       project: { id: "fixture", roles: ["maintainer"] },
@@ -42,8 +40,7 @@ function fixture(mode: "legacy" | "workspace" | "standalone" = "legacy") {
       schema: 1,
     });
   } else {
-    const configFile = mode === "legacy" ? "config.json" : "coordination-kit.json";
-    writeFixtureJson(join(root, configFile), coordinatorConfig());
+    writeFixtureJson(join(root, "coordination-kit.json"), coordinatorConfig());
   }
   const layout = loadLayout(root);
   const legacyPath = join(layout.varDir, "coordination.db");
@@ -73,30 +70,27 @@ function activatedFixture() {
 }
 
 describe("file authority bootstrap", () => {
-  it.each(["legacy", "workspace", "standalone"] as const)(
-    "creates only on write in %s mode",
-    (mode) => {
-      const { authority, layout, legacyPath, marker, path, root, witness } = fixture(mode);
-      expect(authority()).toBeNull();
-      expect(existsSync(layout.varDir)).toBe(false);
+  it.each(["workspace", "standalone"] as const)("creates only on write in %s mode", (mode) => {
+    const { authority, layout, legacyPath, marker, path, root, witness } = fixture(mode);
+    expect(authority()).toBeNull();
+    expect(existsSync(layout.varDir)).toBe(false);
 
-      const initialized = authority(true);
-      expect(initialized).toMatchObject({
-        kind: "files",
-        path,
-        receipt: { head: { hash: GENESIS, seq: 0 }, legacyPath, phase: "active", root, schema: 1 },
-      });
-      expect(authority()).toEqual(initialized);
-      expect(authority(true)).toEqual(initialized);
-      expect(existsSync(legacyPath)).toBe(false);
-      expect(readdirSync(path)).toEqual(["source-fence.json"]);
-      expect(JSON.parse(readFileSync(witness, "utf8"))).toEqual({
-        ...initialized?.receipt,
-        phase: "prepared",
-      });
-      expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual(initialized?.receipt);
-    },
-  );
+    const initialized = authority(true);
+    expect(initialized).toMatchObject({
+      kind: "files",
+      path,
+      receipt: { head: { hash: GENESIS, seq: 0 }, legacyPath, phase: "active", root, schema: 1 },
+    });
+    expect(authority()).toEqual(initialized);
+    expect(authority(true)).toEqual(initialized);
+    expect(existsSync(legacyPath)).toBe(false);
+    expect(readdirSync(path)).toEqual(["source-fence.json"]);
+    expect(JSON.parse(readFileSync(witness, "utf8"))).toEqual({
+      ...initialized?.receipt,
+      phase: "prepared",
+    });
+    expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual(initialized?.receipt);
+  });
 
   it("resumes first publication using the identical genesis witness", () => {
     const { authority, marker } = fixture();
@@ -149,8 +143,11 @@ describe("file authority bootstrap", () => {
 });
 
 describe("activated fleet file authority", () => {
-  it("replays and extends a real relocated workspace journal without moving its app bus", () => {
-    const { layout: old, root } = storeFixture();
+  it("reopens and extends a canonical workspace journal with its app bus in var", () => {
+    const { layout, root } = storeFixture();
+    writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
+    writeFixtureJson(layout.configFile, { ...layout.config, appStateRoot: "var" });
+    const old = loadLayout(root);
     const external = stateRootFixture(old);
     const bus = appLayout(old, GAME).busDir;
     mkdirSync(bus, { recursive: true });
@@ -167,24 +164,6 @@ describe("activated fleet file authority", () => {
     const before = original.verify();
     original.close();
 
-    renameSync(old.configFile, `${old.configFile}.prior`);
-    const moved = join(root, ".coordination-kit");
-    mkdirSync(moved);
-    for (const name of [
-      "coordination",
-      "coordination-authority.json",
-      "coordination-authority.lock",
-      "registry.json",
-      "registry.lock",
-      "work-protocol.json",
-    ]) {
-      renameSync(join(old.varDir, name), join(moved, name));
-    }
-    writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      ...coordinatorConfig(),
-      appStateRoot: "var",
-    });
     const current = loadLayout(root);
     expect(readRegistry(current)).toEqual(registry);
     expect(legacyStorePath(current)).toBe(join(external, "coordination.db"));
@@ -197,38 +176,31 @@ describe("activated fleet file authority", () => {
       const added = record(reopened, "after-move");
       expect(added.prevHash).toBe(before.head.hash);
       expect(reopened.verify().head).toEqual({ hash: added.hash, seq: before.head.seq + 1 });
-      expect(existsSync(join(old.varDir, "coordination"))).toBe(false);
     } finally {
       reopened.close();
     }
   });
 
   it.each([false, true])(
-    "preserves the original receipt after moving a workspace with an external origin: %s",
+    "reads a preserved authority receipt with an external origin: %s",
     (external) => {
       const { layout: old, marker, path, root, witness } = fixture();
       if (external) {
         stateRootFixture(old);
       }
-      const prepared = { ...PREPARED, legacyPath: legacyStorePath(old), root } as const;
+      const legacyPath = external ? legacyStorePath(old) : join(root, "var", "coordination.db");
+      const prepared = { ...PREPARED, legacyPath, root } as const;
       const active = { ...prepared, phase: "active" } as const;
       mkdirSync(path, { recursive: true });
       writeFixtureJson(marker, active);
       writeFixtureJson(witness, prepared);
-      const moved = join(root, ".coordination-kit");
-      renameSync(old.varDir, moved);
-      writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
-      writeFixtureJson(join(root, "coordination-kit.json"), coordinatorConfig());
-      const current = loadLayout(root);
-      const selected = fileAuthority(TEST_GIT, current, legacyStorePath(current));
+      const selected = fileAuthority(TEST_GIT, old, legacyStorePath(old));
       expect(selected).toEqual({
         kind: "files",
-        path: join(moved, "coordination"),
+        path,
         receipt: active,
       });
-      expect(
-        JSON.parse(readFileSync(join(moved, "coordination", "source-fence.json"), "utf8")),
-      ).toEqual(prepared);
+      expect(JSON.parse(readFileSync(witness, "utf8"))).toEqual(prepared);
     },
   );
 

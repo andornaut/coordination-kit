@@ -140,9 +140,9 @@ export function liveFixture(
     git(repo, "init", "-q", "-b", "main");
   }
   commit(root, "Start the coordinator", {
-    ".gitignore": "var/\n",
-    "config.json": `${JSON.stringify({
-      games: { [GAME]: { name: "Sample", path: `../${GAME}`, roles: ["art", "tech"] } },
+    ".gitignore": "/.coordination-kit/\n",
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { [GAME]: { name: "Sample", path: `../${GAME}`, roles: [ROLES.art, ROLES.tech] } },
       kits: { [KIT]: { path: `../${KIT}` } },
       schema: 1,
       sharedRoles: ["game-coordinator", KIT],

@@ -47,7 +47,8 @@ describe("read-only role rename preflight", () => {
     });
     writeFixtureJson(layout.routeFile, {
       host: GAME,
-      schema: 2,
+      recipient: SOURCE,
+      schema: 3,
       state: "active",
       targets: [`${GAME}/tech`],
     });

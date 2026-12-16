@@ -103,7 +103,7 @@ describe("status with store work records", () => {
       "gameplay/economy.md": "Economy specification\n",
       "gameplay/ships.md": "Ship specification\n",
     });
-    const bus = join(fixture.root, "var", "games", GAME, "bus");
+    const bus = join(fixture.root, ".coordination-kit", "apps", GAME, "bus");
     mkdirSync(bus, { recursive: true });
     writeFileSync(join(bus, "last-deploy.sha"), `${citation}\n`);
     writeFileSync(join(bus, "last-deploy"), "1795039200\n");

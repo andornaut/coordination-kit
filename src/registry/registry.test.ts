@@ -190,7 +190,7 @@ for (let round = 0; round < Number(rounds); round += 1) {
     const current = registry.readRegistry(layout);
     try {
       registry.updateRegistry(clock, layout, current.revision, (draft) => {
-        draft.transfers.push({ checkpoint: "var/handoffs/x.json", from: "codex", marker: \`w\${id}-\${round}\`,
+        draft.transfers.push({ checkpoint: ".coordination-kit/handoffs/x.json", from: "codex", marker: \`w\${id}-\${round}\`,
           phase: "source-held", roles: ["game-coordinator"], to: "claude" });
       });
       break;
@@ -258,7 +258,7 @@ registry.updateRegistry(clock, layout, 1, (draft) => { draft.harness = "codex"; 
     expect(lockIsFree(layout.registryLock)).toBe(true);
   });
 
-  it("rejects a held lock that is not var/registry.lock", () => {
+  it("rejects a held lock that is not .coordination-kit/registry.lock", () => {
     const layout = setup();
     const other = holdLock(join(layout.varDir, "other.lock"));
     try {

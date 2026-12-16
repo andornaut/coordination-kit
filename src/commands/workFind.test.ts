@@ -59,12 +59,12 @@ function work(repo: string, id: string, title: string, owner?: string) {
 function fixture() {
   const { base, layout, root } = storeFixture();
   const game = join(base, GAME);
-  writeFixtureJson(join(root, "config.json"), {
+  writeFixtureJson(join(root, "coordination-kit.json"), {
     ...layout.config,
-    games: { [GAME]: layout.config.games[GAME] },
+    apps: { [GAME]: layout.config.apps[GAME] },
     kits: {},
   });
-  writeFileSync(join(root, ".gitignore"), "var/\n");
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   work(root, "sc-0001", "Check preview delivery");
   work(game, "sg-0001", "Check preview delivery");
   work(game, "sg-0002", "Design preview controls", ART_ROLE);

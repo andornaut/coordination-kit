@@ -52,7 +52,7 @@ export interface Registry {
 }
 
 export interface GameOptions {
-  /** Key in game-coordinator `config.json`; the checkout is created beside game-coordinator. */
+  /** Key in game-coordinator `coordination-kit.json`; the checkout is created beside game-coordinator. */
   game?: string;
   config?: GameConfig;
 }
@@ -114,7 +114,7 @@ export class Workspace {
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
-    this.state = join(this.coordinator, "var", "games", this.game, "bus");
+    this.state = join(this.coordinator, ".coordination-kit", "apps", this.game, "bus");
     this.config = options.config ?? defaultConfig();
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
@@ -137,16 +137,16 @@ export class Workspace {
     execFileSync("git", ["init", "--quiet", this.coordinator], {
       env: { HOME: this.home, PATH: process.env.PATH },
     });
-    writeFileSync(join(this.coordinator, ".gitignore"), "/var/\n");
-    writeJson(join(this.coordinator, "config.json"), {
+    writeFileSync(join(this.coordinator, ".gitignore"), "/.coordination-kit/\n");
+    writeJson(join(this.coordinator, "coordination-kit.json"), {
       schema: 1,
       timezone: "America/Toronto",
       wakeMinutes: [20, 50],
-      games: {
+      apps: {
         [this.game]: {
           name: "Fixture",
           path: `../${this.game}`,
-          roles: ["art", "gameplay", "tech"],
+          roles: ["art", "gameplay", "tech"].map((role) => `${this.game}/${role}`),
         },
       },
       kits: {},
@@ -155,19 +155,19 @@ export class Workspace {
     this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
   }
 
-  /** Update game-coordinator `config.json` fields (for example `wakeMinutes`). */
+  /** Update game-coordinator `coordination-kit.json` fields (for example `wakeMinutes`). */
   updateCoordinatorConfig(change: Record<string, unknown>): void {
-    const path = join(this.coordinator, "config.json");
+    const path = join(this.coordinator, "coordination-kit.json");
     writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });
   }
 
   coordinatorConfig(): Record<string, unknown> {
-    return JSON.parse(readFileSync(join(this.coordinator, "config.json"), "utf8"));
+    return JSON.parse(readFileSync(join(this.coordinator, "coordination-kit.json"), "utf8"));
   }
 
   /**
-   * Write var/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
-   * without a game prefix are registered as shared roles in config.json, as the skills do.
+   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
+   * without a game prefix are registered as shared roles in coordination-kit.json, as the skills do.
    */
   writeRegistry(registry: Registry): void {
     const roles = Object.fromEntries(
@@ -184,22 +184,27 @@ export class Workspace {
       ...registry,
       roles,
     };
-    writeJson(join(this.coordinator, "var", "registry.json"), complete);
+    writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), complete);
     const config = this.coordinatorConfig();
     const shared = new Set(config.sharedRoles as string[]);
     for (const key of Object.keys(roles)) if (!key.includes("/")) shared.add(key);
-    writeJson(join(this.coordinator, "config.json"), { ...config, sharedRoles: [...shared] });
+    writeJson(join(this.coordinator, "coordination-kit.json"), {
+      ...config,
+      sharedRoles: [...shared],
+    });
   }
 
   registry(): Registry {
-    return JSON.parse(readFileSync(join(this.coordinator, "var", "registry.json"), "utf8"));
+    return JSON.parse(
+      readFileSync(join(this.coordinator, ".coordination-kit", "registry.json"), "utf8"),
+    );
   }
 
   get routeFile(): string {
-    return join(this.coordinator, "var", "route.json");
+    return join(this.coordinator, ".coordination-kit", "route.json");
   }
 
-  /** Write var/route.json: a schema 1 role-name route, or raw text for a malformed one. */
+  /** Write .coordination-kit/route.json: an explicit role-name route, or raw text for a malformed one. */
   writeRoute(route: unknown): void {
     writeFileSync(this.routeFile, typeof route === "string" ? route : JSON.stringify(route));
   }

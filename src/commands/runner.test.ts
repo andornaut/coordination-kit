@@ -161,7 +161,6 @@ describe("app runner operations", () => {
     const fixture = claudeFixture();
     const { config, configFile } = fixture.layout;
     writeFixtureJson(configFile, {
-      appStateDir: "games",
       apps: { [GAME]: config.apps[GAME] },
       kits: {},
       schema: 1,
@@ -169,7 +168,7 @@ describe("app runner operations", () => {
       timezone: config.timezone,
       wakeMinutes: [],
     });
-    fixture.route({ state: "held", targets: [] });
+    fixture.route({ recipient: "game-coordinator", schema: 3, state: "held", targets: [] });
     return fixture;
   }
 
@@ -215,12 +214,11 @@ describe("app runner operations", () => {
 
   it("runs one review from reports-only configuration without an operator binding", async () => {
     const fixture = claudeFixture();
-    fixture.route({ targets: [`${GAME}/tech`] });
+    fixture.route({ recipient: "game-coordinator", schema: 3, targets: [`${GAME}/tech`] });
     const { apps, kits, schema, sharedRoles, timezone, wakeMinutes } = fixture.layout.config;
     writeFileSync(
       fixture.layout.configFile,
       JSON.stringify({
-        appStateDir: "games",
         apps,
         kits,
         schema,

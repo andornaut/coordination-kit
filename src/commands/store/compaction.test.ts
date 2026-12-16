@@ -70,7 +70,7 @@ function fixture(
 ) {
   const { base, layout, root } = storeFixture();
   execFileSync("git", ["-C", root, "init", "-q", "--initial-branch=main"]);
-  writeFileSync(join(root, ".gitignore"), "/var/\n");
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   const outside = join(base, "prior-state");
   writeFileSync(
     join(layout.varDir, "work-protocol.json"),
@@ -170,7 +170,7 @@ function liveSelection(
 ) {
   const authority = fileAuthority(systemGit(process.env), layout, legacyStorePath(layout))!;
   const scope = {
-    registeredGames: new Set(Object.keys(layout.config.games)),
+    registeredGames: new Set(Object.keys(layout.config.apps)),
     registeredRoles: new Set(Object.keys(readRegistry(layout).roles)),
     registryRevision: 1,
     verifiedEvidence: {
@@ -1035,7 +1035,13 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
   writeFileSync(cursor, "cursor fixture");
   writeFileSync(
     layout.routeFile,
-    JSON.stringify({ host: GAME, schema: 2, state: "active", targets: [OWNER.role] }),
+    JSON.stringify({
+      host: GAME,
+      recipient: "game-coordinator",
+      schema: 3,
+      state: "active",
+      targets: [OWNER.role],
+    }),
   );
   const first = await run(["compaction", "prepare", ...common]);
   expect(first.code, first.err).toBe(EXIT_OK);

@@ -164,7 +164,14 @@ suite("store messages", () => {
       ]);
 
       // Each adapter woke its recipient once, with the fixed text and no payload.
-      const wakeFile = join(ws.coordinator, "var", "wake", "roles", ws.game, "tech.json");
+      const wakeFile = join(
+        ws.coordinator,
+        ".coordination-kit",
+        "wake",
+        "roles",
+        ws.game,
+        "tech.json",
+      );
       expect(existsSync(wakeFile)).toBe(true);
       expect(JSON.parse(readFileSync(wakeFile, "utf8"))).toEqual({
         count: 1,

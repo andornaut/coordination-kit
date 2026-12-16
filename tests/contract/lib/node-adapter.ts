@@ -1,6 +1,6 @@
 // Node adapter shape: `node dist/cli.js <group> <verb> --app <a>` with game-coordinator as the
-// working directory and COORDINATION_KIT_ROOT. The CLI resolves config.json, the game's
-// delivery-kit.json and var/ itself. Cases are skipped until dist/cli.js exists.
+// working directory and COORDINATION_KIT_ROOT. The CLI resolves coordination-kit.json, the game's
+// delivery-kit.json and .coordination-kit/ itself. Cases are skipped until dist/cli.js exists.
 //
 // Test hooks the Node implementation must honour (environment overrides, never configuration):
 // - CODEX_CONTROL_SOCKET and CLAUDE_AGENTS_COMMAND: adapter overrides.
