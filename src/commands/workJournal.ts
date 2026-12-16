@@ -48,6 +48,7 @@ interface Cursor {
   schema: 1;
   repository: string;
   tip: string | null;
+  firstPushPending?: true;
   receipts: Record<string, string>;
 }
 function command(action: "migrate" | "compact" | "sync") {
@@ -86,13 +87,23 @@ function command(action: "migrate" | "compact" | "sync") {
               validate(items, repository, roles);
               return items;
             };
-            const save = (items: Journal, tip: string | null) => {
+            const save = (
+              items: Journal,
+              tip: string | null,
+              firstPushPending = cursor.firstPushPending === true,
+            ) => {
               const receipts = Object.fromEntries(
                 [...items]
                   .filter(([, item]) => item.receipt)
                   .map(([id, item]) => [id, item.receipt]),
               );
-              writeJsonDurable(path, { receipts, repository, schema: 1, tip });
+              writeJsonDurable(path, {
+                ...(firstPushPending ? { firstPushPending: true } : {}),
+                receipts,
+                repository,
+                schema: 1,
+                tip,
+              });
               return {
                 items: items.size,
                 receipts: Object.keys(receipts).length,
@@ -180,10 +191,10 @@ function command(action: "migrate" | "compact" | "sync") {
             if (tip) {
               git.pin(tip);
             }
-            save(accepted, tip);
+            save(accepted, tip, tip === null);
             const published = git.publish(merged, tip);
             git.pin(published);
-            return { ...save(accepted, published), conflicts };
+            return { ...save(accepted, published, false), conflicts };
           },
           { nonBlocking: true },
         );

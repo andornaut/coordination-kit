@@ -121,11 +121,21 @@ export function localItems(
         : payload,
     );
     const role = actor.role ?? (typeof payload.owner === "string" ? payload.owner : null);
-    if (
-      kind === "work.evidence" &&
-      item.entries.some((e) => e.kind === kind && canonicalJson(e.data) === canonicalJson(data))
-    ) {
-      continue;
+    if (kind === "work.evidence") {
+      if (data.stage === "merged") {
+        const lastMerge = item.entries.findLast(
+          (entry) => entry.kind === kind && entry.data.stage === "merged",
+        );
+        if (lastMerge?.data.sha === data.sha) {
+          continue;
+        }
+      } else if (
+        item.entries.some(
+          (entry) => entry.kind === kind && canonicalJson(entry.data) === canonicalJson(data),
+        )
+      ) {
+        continue;
+      }
     }
     item.entries.push({ at, data, kind, role });
     if (terminal({ at, data, kind, role }) && typeof payload.sharedReceipt === "string") {
@@ -411,7 +421,7 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
     const task = PROJECT_TASK_KINDS.has(kind);
     const base = task ? `${kind}:${id}` : `${kind}:${repository}:${id}`;
     const key =
-      kind === "work.evidence"
+      kind === "work.evidence" && data.stage !== "merged"
         ? evidenceKey({
             ref: { id, repository },
             sha: data.sha as string,

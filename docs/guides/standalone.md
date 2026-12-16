@@ -209,10 +209,19 @@ ck work sync
 
 Migration validates existing local items and prepares an ignored cursor. Repeat it safely
 offline. Continue using the task and work commands between synchronizations. Source work
-files stay on source branches. In a shared workspace select each registered repository with
-`--repository-root DIR --coordinator-root DIR`. Synchronize each repository separately.
-Cross-repository parent IDs refer to the other repository by name. They do not publish its
-contents or grant access to it.
+files stay on source branches.
+
+In a shared workspace, invoke the installed CLI directly for each registered repository.
+
+```sh
+node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+  work migrate --repository-root "$repository_root" --coordinator-root "$coordinator_root"
+node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+  work sync --repository-root "$repository_root" --coordinator-root "$coordinator_root"
+```
+
+Use absolute paths for both roots. Cross-repository parent IDs refer to the other repository
+by name. They do not publish its contents or grant access to it.
 
 For standalone prerequisites use `task propose ID --depends-on PROJECT:TASK_ID` with
 the usual title and scope. Synchronize the dependency checkout separately and supply

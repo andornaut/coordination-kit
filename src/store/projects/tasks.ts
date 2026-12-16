@@ -179,6 +179,16 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
   const previous = requiredTask(index, id);
   const patch = taskUpdate(event, previous, receipt);
   const task = { ...previous, ...patch, updatedAt: event.at };
+  if (
+    typeof payload.sharedReceipt === "string" &&
+    (event.kind === EVENT.closed || event.kind === EVENT.landed)
+  ) {
+    task.candidate = null;
+    task.candidateRevision = null;
+    task.requiresRevisionApproval = false;
+    task.reviewApproval = null;
+    task.reviewRequest = null;
+  }
   index.put(TASKS, [id], { id, record: JSON.stringify(task) });
   if (event.kind === EVENT.reviewApproved && task.reviewApproval !== null) {
     const { headSha, ref } = task.reviewApproval;

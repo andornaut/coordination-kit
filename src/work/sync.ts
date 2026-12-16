@@ -298,7 +298,13 @@ export function checkSharedCandidate(
   const project = layout.project!;
   const repository = project.project.id;
   const cursor = readJsonIfExists(cursorPath(layout.varDir, repository)) as
-    { tip: string | null } | undefined;
+    { firstPushPending?: true; tip: string | null } | undefined;
+  if (cursor?.firstPushPending) {
+    throw new ReasonedStoreError(
+      "work-candidate-unconfirmed",
+      "run work sync to reconcile the first publication",
+    );
+  }
   if (!cursor?.tip) {
     return;
   }

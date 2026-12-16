@@ -186,6 +186,26 @@ it("imports a complete offline legacy archive once and preserves the exact candi
       headSha,
       ref: "decision:42",
     });
+    const source = Store.forLayout(
+      { clock: () => new Date(), env: process.env },
+      loadLayout(a.cwd),
+    );
+    try {
+      mergeProjectTask(source, actor, id, headSha, headSha);
+      landProjectTask(source, actor, id, headSha, headSha, "ci:passed");
+    } finally {
+      source.close();
+    }
+    await a.ok("work", "compact");
+    await a.ok("work", "sync");
+    await b.ok("work", "sync");
+    expect((await b.ok("task", "show", id)).task).toMatchObject({
+      candidate: null,
+      candidateRevision: null,
+      mergedSha: headSha,
+      reviewApproval: null,
+      state: "landed",
+    });
   } finally {
     store.close();
     cleanup();
@@ -245,6 +265,21 @@ it("shares work evidence without dispatch, private references or unrelated coord
     const union = await run(b, "sync");
     expect((await run(a, "sync")).tip).toBe(union.tip);
     expect((await run(b, "sync")).tip).toBe(union.tip);
+    for (const [sha, ref] of [
+      ["ddddddd", "ci:first"],
+      ["eeeeeee", "ci:second"],
+      ["ddddddd", "ci:corrected"],
+    ] as const) {
+      await run(a, "evidence", id, "--stage", "merged", "--sha", sha, "--ref", ref);
+    }
+    const corrected = await run(a, "sync");
+    expect((await run(b, "sync")).tip).toBe(corrected.tip);
+    const { record } = await run(b, "show", id);
+    expect(
+      record.evidence
+        .filter(({ stage }: { stage: string }) => stage === "merged")
+        .map(({ sha }: { sha: string }) => sha),
+    ).toEqual(["ddddddd", "eeeeeee", "ddddddd"]);
   } finally {
     rmSync(a.base, { force: true, recursive: true });
     rmSync(b.base, { force: true, recursive: true });

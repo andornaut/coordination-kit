@@ -241,7 +241,9 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     });
     if (review === "chat") {
       await setup("work", "migrate");
-      await setup("work", "sync");
+      git("remote", "set-url", "--push", "origin", join(scratch, "missing-remote"));
+      expect((await invoke(OWNER, "work", "sync")).err).toContain("work-push-unconfirmed");
+      git("config", "--unset", "remote.origin.pushurl");
       await setup(
         "task",
         "approve-review",
@@ -252,7 +254,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
         "chat:exact-review",
       );
       expect((await invoke(OWNER, "task", "merge", TASK)).err).toContain(
-        "work-candidate-unconfirmed",
+        "run work sync to reconcile the first publication",
       );
       await setup("work", "sync");
       expect(JSON.parse(await ok(OWNER, "task", "merge", TASK))).toMatchObject({ submitted: true });
