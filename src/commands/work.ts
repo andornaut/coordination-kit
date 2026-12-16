@@ -23,6 +23,7 @@ import {
   workFinish as finishService,
   workHistoryOf,
   workReady as readyService,
+  workReviewHarness,
   workShow as showService,
   workStart as startService,
   workUnblock as unblockService,
@@ -200,9 +201,16 @@ export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, va
 
 export const workReview = workFamily(
   "work review",
-  WORK_READ_OPTIONS,
-  (context, _values, [id]) =>
-    runAiReview({ env: context.env, git: context.git, id: id!, root: context.worktree }),
+  WORK_WRITE_OPTIONS,
+  (context, values, [id]) =>
+    runAiReview({
+      effectiveHarness: () => workReviewHarness(context, context.worktree, id!),
+      env: context.env,
+      explicitCaller: values["native-id"] !== undefined,
+      git: context.git,
+      id: id!,
+      root: context.worktree,
+    }),
   1,
   (result) => (aiReviewSucceeded(result) ? EXIT_OK : EXIT_INVALID),
 );

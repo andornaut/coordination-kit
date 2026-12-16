@@ -356,7 +356,7 @@ describe("work verbs", () => {
   it("requires an exact AI review through the shared ready entry point", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
-    const input = { id: "sk-0001", worktree: fixture.kit };
+    const input = { id: "sk-0001", worktree: join(fixture.kit, "docs") };
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
       "coordination-kit-review.json": JSON.stringify({
@@ -384,7 +384,7 @@ describe("work verbs", () => {
     );
     workStart(kit, {}, input);
     expect(code(() => workReady(kit, {}, input))).toBe("ai-review-required");
-    const io = liveIo(fixture, fixture.kit);
+    const io = liveIo(fixture, input.worktree);
     const withProvider = { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
     const exit = await main(withProvider, ["work", "review", input.id]);
     expect(exit, JSON.stringify(io.output())).toBe(EXIT_OK);

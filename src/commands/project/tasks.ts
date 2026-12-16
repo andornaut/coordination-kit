@@ -91,6 +91,7 @@ export const TASK_REVIEW_APPROVE_OPTIONS = {
   revision: { type: "string" },
 } as const;
 export const TASK_AI_REVIEW_OPTIONS = {
+  ...TASK_WRITE_OPTIONS,
   base: { type: "string" },
   head: { type: "string" },
 } as const;
@@ -641,7 +642,9 @@ export const taskAiReview = task(
     });
     return runAiReview({
       base,
+      effectiveHarness: () => resolveHarness(registry(context), record.owner),
       env: context.env,
+      explicitCaller: values["native-id"] !== undefined || values.role !== undefined,
       git: context.git,
       head,
       id: record.id,
@@ -697,6 +700,9 @@ export const taskReady = task(
       ensure(validTaskFile(file, record), "project-work-file-mismatch");
       requireAiReview({
         base: baseSha,
+        effectiveHarness: () => resolveHarness(registry(context), actor.role),
+        env: context.env,
+        explicitCaller: values["native-id"] !== undefined || values.role !== undefined,
         git: context.git,
         head: headSha,
         id: record.id,

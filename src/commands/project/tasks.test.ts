@@ -33,6 +33,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     const repo = join(scratch, "product");
     const reviewerBin = join(scratch, "reviewer-bin");
     mkdirSync(repo);
+    let callerVariable = "CODEX_THREAD_ID";
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
     const invoke = async (caller: string, ...args: string[]) => {
@@ -43,7 +44,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
           cwd: repo,
           env: {
             ...process.env,
-            CODEX_THREAD_ID: caller,
+            [callerVariable]: caller,
             PATH: `${reviewerBin}:${process.env.PATH ?? ""}`,
           },
           err: (text) => {
@@ -143,7 +144,13 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       writeFileSync(
         join(repo, "coordination-kit-review.json"),
         JSON.stringify({
-          reviewers: [{ model: "fixture-model", name: "correctness", skill: "review.md" }],
+          reviewers: [
+            {
+              model: { codex: "fixture-model", claude: "opus" },
+              name: "correctness",
+              skill: "review.md",
+            },
+          ],
           rounds: 2,
         }),
       );
@@ -223,10 +230,16 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
           code: 1,
           err: "coordination-kit: ai-review-required\n",
         });
-        expect(JSON.parse(await ok(OWNER, "task", "review", TASK, "--head", sha))).toMatchObject({
-          sha,
-          status: "passed",
-        });
+        callerVariable = "CLAUDE_CODE_SESSION_ID";
+        try {
+          expect(
+            JSON.parse(
+              await ok(OWNER, "task", "review", TASK, "--head", sha, "--native-id", OWNER),
+            ),
+          ).toMatchObject({ sha, status: "passed" });
+        } finally {
+          callerVariable = "CODEX_THREAD_ID";
+        }
       }
       const result = await requestReady(sha);
       expect(result).toMatchObject({ code: 0, err: "" });

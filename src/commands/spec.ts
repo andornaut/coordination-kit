@@ -373,7 +373,7 @@ export const SPECS = {
     summary: "find a standalone task by canonical ID or description without writing",
   },
   "task review": {
-    forms: [["ID", "head", "base?"]],
+    forms: [["ID", "head", "base?", "role?", "native-id?", "worker?"]],
     group: "project",
     options: TASK_AI_REVIEW_OPTIONS,
     summary: "review an exact standalone candidate",
@@ -987,9 +987,9 @@ export const SPECS = {
     values: { scope: "all|workspace|app:ID|kit:ID|role:KEY|NAME" },
   },
   "work review": {
-    forms: [["ID"]],
+    forms: [["ID", "native-id?", "worker?"]],
     group: "work",
-    options: WORK_READ_OPTIONS,
+    options: WORK_WRITE_OPTIONS,
     summary: "review the exact checkout HEAD for a work item",
   },
   "work show": {

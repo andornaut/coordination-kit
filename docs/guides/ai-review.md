@@ -8,8 +8,8 @@ reviewers inspect the candidate. The implementing agent owns fixes.
 
 Add `coordination-kit-review.json` at the repository root. If this file is absent,
 the existing ready workflow applies. This example allows two rounds with one
-reviewer. Configure one to five rounds and up to eight reviewers. Replace
-`YOUR_CODEX_MODEL` with a model available to your Codex account.
+reviewer. Configure one to five rounds and up to eight reviewers. The reviewer
+uses the model for the calling harness.
 
 ```json
 {
@@ -18,7 +18,10 @@ reviewer. Configure one to five rounds and up to eight reviewers. Replace
   "reviewers": [
     {
       "name": "correctness",
-      "model": "YOUR_CODEX_MODEL",
+      "model": {
+        "codex": "gpt-6.3-astra",
+        "claude": "opus"
+      },
       "skill": "global:coordination-work-review"
     }
   ]
@@ -40,10 +43,17 @@ candidate. Fetch the base branch if your project tracks it through a remote.
 Add a reviewer with a distinct name and a different skill for an independent
 adversarial pass.
 
-Coordination Kit runs a fresh local `codex exec` process for each reviewer in
-sequence. The reviewer receives the committed diff, the approved scope and
-prior findings. Reports stay in the repository's common Git directory and
-are available from linked worktrees. Review results are local to that clone.
+Coordination Kit runs a fresh local reviewer process using Codex or Claude.
+Use a rolling alias where the harness supports one. Here `opus` follows
+Claude's default Opus version, and `gpt-6.3-astra` names the configured Codex
+model explicitly. Reviewers run in sequence and receive the committed diff,
+approved scope and prior findings. Reports stay in the repository's common
+Git directory and are available from linked worktrees. Review results are
+local to that clone.
+
+Use the reviewer skill's maintenance mode to check and update explicit model
+pins. A pin update belongs in the base branch and changes the review policy
+digest. Running a review leaves the candidate and the configured policy intact.
 
 ## Run and resolve a review
 
@@ -51,8 +61,12 @@ For shared work, set `coordinator_root` to the primary coordinator checkout and
 run from the candidate checkout after committing the changes.
 
 ```sh
-ck work review WORK_ID --repository-root "$PWD" --coordinator-root "$coordinator_root"
-ck work ready WORK_ID --repository-root "$PWD" --coordinator-root "$coordinator_root"
+ck_work() {
+  node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --coordinator-root "$coordinator_root" --repository-root "$PWD" work "$@"
+}
+ck_work review WORK_ID
+ck_work ready WORK_ID
 ```
 
 For standalone work, pass the same commit to review and
@@ -61,6 +75,8 @@ For standalone work, pass the same commit to review and
 ```sh
 ck task review TASK_ID --head COMMIT
 ```
+
+If you use explicit caller options for ready, pass the same options for review.
 
 Read the structured review result before continuing.
 

@@ -17,7 +17,12 @@ const blocker = {
   evidence: "Empty input returns an error",
 };
 
-function setup(onExhausted?: string, reviewers = ["first", "second"], skill = "SKILL.md") {
+function setup(
+  onExhausted?: string,
+  reviewers = ["first", "second"],
+  skill = "SKILL.md",
+  model?: unknown,
+) {
   const root = mkdtempSync(join(tmpdir(), "ai-review-test-"));
   paths.push(root);
   git(root, "init", "-b", "main");
@@ -31,7 +36,7 @@ function setup(onExhausted?: string, reviewers = ["first", "second"], skill = "S
       rounds: 2,
       reviewers: reviewers.map((name) => ({
         name,
-        model: name,
+        model: model ?? name,
         skill,
       })),
       onExhausted,
@@ -166,5 +171,141 @@ describe("AI work review", () => {
     git(input.root, "commit", "-m", "Disable review");
     expect(runAiReview(input)).toEqual({ status: "off" });
     expect(() => requireAiReview(input)).not.toThrow();
+  });
+});
+
+describe("exact review inputs", () => {
+  it("ignores replacement refs for policy, scope and candidate from a subdirectory", () => {
+    const { advance, input } = setup(undefined, ["first"]);
+    const base = git(input.root, "rev-parse", "main");
+    const head = git(input.root, "rev-parse", "HEAD");
+    rmSync(join(input.root, "coordination-kit-review.json"));
+    writeFileSync(join(input.root, "docs/work/ck-0001.md"), "Replacement scope");
+    advance("replacement");
+    git(input.root, "replace", base, "HEAD");
+    git(input.root, "replace", head, "HEAD");
+    const nested = { ...input, head, root: join(input.root, "docs") };
+    expect(() => requireAiReview(nested)).toThrow("ai-review-required");
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Approved main scope");
+      expect(prompt).toContain("+first");
+      expect(prompt).not.toContain("+replacement");
+      return { findings: [] };
+    });
+    expect(runAiReview(nested, review)).toMatchObject({ base, sha: head, status: "passed" });
+    expect(() => requireAiReview({ ...input, head })).not.toThrow();
+  });
+
+  it("starts a fresh budget and omits stale blockers after an approved scope change", () => {
+    const { advance, input } = setup(undefined, ["first"]);
+    const review = () => ({ findings: [blocker] });
+    runAiReview(input, review);
+    advance("second");
+    expect(runAiReview(input, review)).toMatchObject({ status: "needs-decision" });
+    const changed = { ...input, scope: "Revised approval" };
+    const fresh = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).not.toContain(blocker.id);
+      return { findings: [] };
+    });
+    expect(runAiReview(changed, fresh)).toMatchObject({ status: "passed", round: 1 });
+    expect(() => requireAiReview(input)).toThrow("ai-review-needs-decision");
+  });
+});
+
+describe("review harness", () => {
+  const model = { codex: "gpt-6.3-astra", claude: "opus" };
+  it("binds READY to the selected model and honours an explicit role over native hints", () => {
+    const { config, input } = setup(undefined, ["first"], undefined, model);
+    const caller = {
+      ...input,
+      env: { CODEX_THREAD_ID: "child" },
+      effectiveHarness: () => "claude" as const,
+    };
+    const review = vi.fn(() => ({ findings: [] }));
+    runAiReview(caller, review);
+    expect(review).toHaveBeenCalledExactlyOnceWith(model.codex, expect.any(String), caller.env);
+    const explicit = { ...caller, explicitCaller: true };
+    expect(() => requireAiReview(explicit)).toThrow("ai-review-required");
+    runAiReview(explicit, review);
+    expect(review).toHaveBeenLastCalledWith(model.claude, expect.any(String), caller.env);
+    git(input.root, "checkout", "main");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        reviewers: [{ name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" }],
+        rounds: 2,
+      }),
+    );
+    git(input.root, "commit", "-am", "Update Codex model");
+    git(input.root, "checkout", "candidate");
+    expect(() => requireAiReview(caller)).toThrow("ai-review-required");
+    expect(() => requireAiReview(explicit)).not.toThrow();
+  });
+
+  it("requires both valid models and an unambiguous caller or effective harness", () => {
+    for (const invalid of [
+      { codex: "only" },
+      { ...model, claude: "" },
+      { ...model, other: "extra" },
+    ]) {
+      const { input } = setup(undefined, ["first"], undefined, invalid);
+      expect(() => runAiReview({ ...input, env: { CODEX_THREAD_ID: "child" } })).toThrow(
+        "ai-review-invalid-policy",
+      );
+    }
+    const { input } = setup(undefined, ["first"], undefined, model);
+    expect(() => runAiReview({ ...input, env: {} })).toThrow("caller-unidentified");
+    expect(() =>
+      runAiReview({ ...input, env: { CODEX_THREAD_ID: "child", CLAUDE_CODE_SESSION_ID: "other" } }),
+    ).toThrow("caller-ambiguous");
+  });
+
+  it("isolates partial retries and READY by harness even for identical model names", () => {
+    const { input } = setup(undefined, undefined, undefined, { codex: "same", claude: "same" });
+    const codex = { ...input, env: { CODEX_THREAD_ID: "child" } };
+    const claude = { ...input, env: {}, effectiveHarness: () => "claude" as const };
+    const review = vi.fn().mockReturnValueOnce({ findings: [] }).mockReturnValueOnce({});
+    expect(runAiReview(codex, review)).toMatchObject({ status: "provider-failure" });
+    const success = vi.fn(() => ({ findings: [] }));
+    expect(runAiReview(claude, success)).toMatchObject({ status: "passed" });
+    expect(success).toHaveBeenCalledTimes(2);
+    expect(() => requireAiReview(codex)).toThrow("ai-review-provider-failure");
+    expect(runAiReview(codex, success)).toMatchObject({ status: "passed" });
+    expect(success).toHaveBeenCalledTimes(3);
+  });
+
+  it("runs Claude in safe mode without tools and accepts only successful structured reports", () => {
+    const { input } = setup(undefined, ["first"], undefined, model);
+    const env = { PATH: input.root, CLAUDE_CODE_SESSION_ID: "session", RESPONSE: "" };
+    const candidate = { ...input, env };
+    expect(runAiReview(candidate)).toMatchObject({ reports: [{ error: "claude-unavailable" }] });
+    writeFileSync(
+      join(input.root, "claude"),
+      [
+        `#!${process.execPath}`,
+        "const args = process.argv.slice(2);",
+        'for (const flag of ["--print","--safe-mode","--strict-mcp-config","--no-session-persistence",',
+        '"--tools","--json-schema"]) if (!args.includes(flag)) process.exit(1);',
+        'if (args.includes("--bare") || args[args.indexOf("--tools")+1] !== "" ) process.exit(1);',
+        'if (args[args.indexOf("--model")+1] !== "opus") process.exit(1);',
+        'if (args[args.indexOf("--output-format")+1] !== "json") process.exit(1);',
+        'if (!JSON.parse(args[args.indexOf("--json-schema")+1]).properties.findings) process.exit(1);',
+        'if (!require("node:fs").readFileSync(0,"utf8").includes("+first")) process.exit(1);',
+        "process.stdout.write(process.env.RESPONSE);",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    const result = { type: "result", subtype: "success", is_error: false };
+    env.RESPONSE = JSON.stringify({ ...result, result: '{"findings":[]}' });
+    expect(runAiReview(candidate)).toMatchObject({ reports: [{ error: "invalid-report" }] });
+    env.RESPONSE = JSON.stringify({
+      ...result,
+      is_error: true,
+      structured_output: { findings: [] },
+    });
+    expect(runAiReview(candidate)).toMatchObject({ reports: [{ error: "claude-failed" }] });
+    env.RESPONSE = JSON.stringify({ ...result, structured_output: { findings: [] } });
+    expect(runAiReview(candidate)).toMatchObject({ status: "passed", round: 1 });
+    expect(() => requireAiReview(candidate)).not.toThrow();
   });
 });
