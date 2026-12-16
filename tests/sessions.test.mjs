@@ -181,6 +181,9 @@ test("plan and check report installed kits and selected delivery without blockin
   });
   let output;
   let observedApp = "example";
+  let includeLegacyIdentity = false;
+  const pushSha = "a".repeat(40);
+  const lastDeployedSha = "b".repeat(40);
   const calls = [];
   const ports = {
     processes: () => [],
@@ -203,8 +206,19 @@ test("plan and check report installed kits and selected delivery without blockin
           idle: true,
           drained: false,
           identity_status: "current",
-          identity: { pid: 123, token: "fixture-token" },
-          provenance: { resident: { version: "11.7.0" } },
+          ...(includeLegacyIdentity
+            ? { identity: { pid: 123, token: "fixture-token" } }
+            : {}),
+          provenance: {
+            resident_status: "attested",
+            resident: { version: "11.7.0" },
+          },
+          delivery: {
+            push_sha: pushSha,
+            ci: "success",
+            deployment: "pending",
+            last_deployed_sha: lastDeployedSha,
+          },
         }),
       };
     },
@@ -254,11 +268,21 @@ test("plan and check report installed kits and selected delivery without blockin
         idle: true,
         drained: false,
         identityStatus: "current",
-        pid: 123,
         deliveryKitVersion: "11.7.0",
+        outcome: {
+          pushSha,
+          ci: "success",
+          deployment: "pending",
+          lastDeployedSha,
+        },
       },
     },
   ]);
+
+  const redacted = output.delivery.lanes[0].runner;
+  includeLegacyIdentity = true;
+  await sessions(ports, ["plan", "--root", root]);
+  assert.deepEqual(output.delivery.lanes[0].runner, redacted);
 
   observedApp = "wrong-app";
   await sessions(ports, ["check", "--root", root]);

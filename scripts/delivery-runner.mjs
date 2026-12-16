@@ -127,6 +127,38 @@ function adapterSelector(root) {
   }
 }
 
+const deliverySha = (value) =>
+  typeof value === "string" && /^[a-f0-9]{40}$/.test(value) ? value : null;
+
+function deliveryOutcome(delivery) {
+  const pushSha = deliverySha(delivery?.push_sha);
+  const lastDeployedSha = deliverySha(delivery?.last_deployed_sha);
+  if (pushSha === null && lastDeployedSha === null) return null;
+  return {
+    pushSha,
+    ci:
+      pushSha !== null &&
+      [
+        "failure",
+        "pending",
+        "running",
+        "success",
+        "timeout",
+        "unauthenticated",
+      ].includes(delivery.ci)
+        ? delivery.ci
+        : null,
+    deployment:
+      pushSha !== null &&
+      ["disabled", "failure", "pending", "skipped", "success"].includes(
+        delivery.deployment,
+      )
+        ? delivery.deployment
+        : null,
+    lastDeployedSha,
+  };
+}
+
 function observeRunner(ports, app, env) {
   try {
     const status = runnerStatus(ports, app, env);
@@ -137,8 +169,14 @@ function observeRunner(ports, app, env) {
       typeof status.loop_lock_held !== "boolean"
     )
       return { status: "unavailable" };
-    const pid = status.status === "running" ? currentRunnerPid(status) : null;
+    const attested =
+      status.status === "running" &&
+      status.runner_lock_held &&
+      status.loop_lock_held &&
+      status.identity_status === "current" &&
+      status.provenance?.resident_status === "attested";
     const residentVersion = status.provenance?.resident?.version;
+    const outcome = deliveryOutcome(status.delivery);
     return {
       status: status.status,
       runnerLockHeld: status.runner_lock_held,
@@ -154,11 +192,9 @@ function observeRunner(ports, app, env) {
       ].includes(status.identity_status)
         ? status.identity_status
         : "unknown",
-      pid,
       deliveryKitVersion:
-        pid !== null && typeof residentVersion === "string"
-          ? residentVersion
-          : null,
+        attested && typeof residentVersion === "string" ? residentVersion : null,
+      ...(outcome ? { outcome } : {}),
     };
   } catch {
     return { status: "unavailable" };

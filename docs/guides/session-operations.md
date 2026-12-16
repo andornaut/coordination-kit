@@ -3,8 +3,8 @@
 Run Workspace Kit from the workspace root or pass `--root DIR`.
 `plan` and `check` report session slots, installed kit versions, peer ranges,
 the configured adapter, and delivery lane scope. For selected workspace-owned
-lanes, Delivery Kit reports runner identity and whether the lane is idle and
-drained.
+lanes, Delivery Kit reports lock, idle, and drain state, attested package
+provenance, and known CI and deployment outcomes for the last push.
 
 ## Start and recover sessions
 
