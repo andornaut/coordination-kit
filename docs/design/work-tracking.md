@@ -1,0 +1,13 @@
+# Work tracking
+
+Workspace Kit keeps its approved work and acceptance criteria in this repository.
+The kit owner records progress, verification, and completion in the shared
+Coordination Kit store from the registry-bound conversation. Use the coordinator's
+installed CLI with the Workspace Kit checkout as the repository root and the
+shared workspace as the coordinator root.
+
+## Work items
+
+| ID | Title | Link |
+| --- | --- | --- |
+| wk-0001 | Track Workspace Kit work in Coordination Kit | [wk-0001](../work/wk-0001.md) |
