@@ -150,3 +150,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0172 | Align documentation across the kits                            | [ck-0172.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0172.md) |
 | ck-0173 | Keep routine delivery outcomes in status                       | [ck-0173.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0173.md) |
 | ck-0174 | Synchronize the work journal through Git                       | [ck-0174.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0174.md) |
+| ck-0175 | Fix common Git work sync recovery paths                        | [ck-0175.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0175.md) |
