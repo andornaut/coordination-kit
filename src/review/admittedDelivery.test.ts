@@ -10,10 +10,7 @@ import { projectConfig, stateRootFixture, TEST_CONTEXT } from "../core/testFixtu
 import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import type { DeliveryAdmission } from "../store/deliveryAuthority.ts";
-import { normalizeLinks } from "../store/eventCodec.ts";
 import { busEventId, CURSOR_FILE, ingestEvents, LOG_FILE } from "../store/ingest.ts";
-import { messageRow } from "../store/messages/messages.ts";
-import { derivedId } from "../store/messages/notices.ts";
 import { identityLookup } from "../store/roleIdentity.ts";
 import { GAME, storeFixture, TECH_CODEX } from "../store/testStore.ts";
 import { deliverReview } from "./deliver.ts";
@@ -99,7 +96,7 @@ function runnerLine(type: string, kind: string, work: readonly string[] | null =
   })}\n`;
 }
 
-it("resumes selected ingest across restart and derives one COMPLETE at the stored address", async () => {
+it("resumes selected ingest across restart and records one completion without a notice", async () => {
   const { game, layout, log, open } = selectedDelivery();
   writeFileSync(
     log,
@@ -118,18 +115,11 @@ it("resumes selected ingest across restart and derives one COMPLETE at the store
   try {
     const { store } = second.admission;
     expect(await ingestEvents(second, game)).toMatchObject({ completed: 1, delivered: 1 });
-    const complete = messageRow(store, derivedId("complete", GAME, SHA));
-    expect(complete).toMatchObject({ from_role: "delivery-kit", to_role: STORED });
-    expect(JSON.parse(String(complete?.links))).toEqual(
-      normalizeLinks([
-        { kind: "commit", ref: SHA },
-        ...["gate_passed", "push", "ci_success", "deploy_success"].map((type) => ({
-          kind: "event" as const,
-          ref: busEventId(GAME, type, SHA),
-        })),
-        { kind: "work", ref: "ck-0157" },
-      ]),
-    );
+    expect(store.index.get("bus_completes", [GAME, SHA])).toMatchObject({
+      message_id: null,
+      work: '["ck-0157"]',
+    });
+    expect(store.index.rows("messages")).toEqual([]);
     expect(store.events({ kinds: ["wake.claimed"] })).toHaveLength(0);
     const head = store.head();
     const cursor = readFileSync(join(game.busDir, CURSOR_FILE));

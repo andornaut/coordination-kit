@@ -15,7 +15,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { type GameLayout, gameLayout, type Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { MEMORY, Store } from "./db.ts";
-import { canonicalJson, normalizeLinks, sha256 } from "./eventCodec.ts";
+import { canonicalJson, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
 import {
   prepareCompactionCheckpoint,
@@ -288,7 +288,7 @@ describe("events ingest", () => {
       quarantined: 2,
     });
     expect(readFileSync(join(test.game.busDir, QUARANTINE_FILE), "utf8")).toBe(text(...invalid));
-    expect(completes(test.layout)).toHaveLength(1);
+    expect(completes(test.layout)).toEqual([]);
   });
 
   it("finishes a rotated file from the cursor, then the live file, then deletes the rotated file", async () => {
@@ -379,7 +379,7 @@ describe("events ingest", () => {
         ),
         ...shipped(
           SHA2,
-          line("deploy_skipped", SHA2, "deploy", "skipped", { sha: SHA2, work: ["ck-0002"] }),
+          line("deploy_skipped", SHA2, "deploy", "skipped", { sha: SHA2, detail: `Deployment skipped for pushed ${SHA2}: every changed path matches deploy.skipPattern; CI pending until verified.`, work: ["ck-0002"] }),
         ),
         ...shipped(
           third,
@@ -395,38 +395,11 @@ describe("events ingest", () => {
     expect(messages(test.layout).filter((message) => message.body.includes("gate_passed"))).toEqual(
       [],
     );
-    const stored = completes(test.layout);
-    expect(stored.map((message) => message.id)).toEqual([
-      derivedId("complete", GAME, SHA),
-      derivedId("complete", GAME, SHA2),
-      derivedId("complete", GAME, third),
-    ]);
-    expect(stored[0]).toMatchObject({
-      body:
-        `Archie bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_success (ok); ` +
-        "work files marked done: ck-0001",
-      from_role: "delivery-kit",
-      to_role: "game-coordinator",
-    });
-    expect(JSON.parse(stored[0]!.links)).toEqual(
-      normalizeLinks([
-        { kind: "commit", ref: SHA },
-        { kind: "event", ref: busEventId(GAME, "gate_passed", SHA) },
-        { kind: "event", ref: busEventId(GAME, "push", SHA) },
-        { kind: "event", ref: busEventId(GAME, "ci_success", SHA) },
-        { kind: "event", ref: busEventId(GAME, "deploy_success", SHA) },
-        { kind: "work", ref: "ck-0001" },
-      ]),
-    );
-    expect(stored[1]!.body).toContain(
-      "deploy deploy_skipped (skipped); work files marked done: ck-0002",
-    );
-    expect(stored[2]!.body).toContain(
-      "deploy deploy_disabled (skipped); work files marked done: none",
-    );
+    expect(messages(test.layout)).toEqual([]);
+    expect(withStore(test.layout, (store) => store.index.rows("bus_completes"))).toHaveLength(3);
     renameSync(join(test.game.busDir, CURSOR_FILE), join(test.game.busDir, "lost"));
     expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
-    expect(completes(test.layout)).toHaveLength(3);
+    expect(messages(test.layout)).toEqual([]);
   });
 
   it("stores no COMPLETE when CI failed, and a progress type is not success", async () => {
@@ -461,9 +434,6 @@ describe("events ingest", () => {
       ),
     );
     await ingestEvents(test.context, test.game);
-    const [first, second] = completes(test.layout);
-    expect(first!.body).toMatch(/work files marked done: ck-0001$/);
-    expect(second!.body).toMatch(/work files marked done: ck-0002$/);
     expect(
       withStore(test.layout, (store) =>
         store.index
@@ -502,14 +472,10 @@ describe("events ingest", () => {
       "deploy_retry",
       "deploy_success",
     ]);
-    const bodies = messages(test.layout).map((message) => message.body);
-    expect(bodies).toEqual([
-      `Archie bus: COMPLETE ${SHA}: gate skipped, push ok, ci ok, deploy deploy_success (ok); ` +
-        "work files marked done: none",
-    ]);
+    expect(messages(test.layout)).toEqual([]);
   });
 
-  it("records the docs-only capture and sends one COMPLETE after the passing outcomes", async () => {
+  it("records a docs-only completion without sending a message", async () => {
     const test = setup();
     const key = "1795014000";
     const scheduled = line("scheduled-status", key, "runner", null);
@@ -528,22 +494,39 @@ describe("events ingest", () => {
     });
     expect(messages(test.layout)).toEqual([]);
     const ci = line("ci_success", SHA, "ci", "ok", { sha: SHA });
-    const deploy = line("deploy_skipped", SHA, "deploy", "skipped", { sha: SHA, work: [] });
+    const deploy = line("deploy_skipped", SHA, "deploy", "skipped", {
+      detail: `Deployment skipped for pushed ${SHA}: every changed path is under docs/; CI pending until verified.`,
+      sha: SHA,
+      work: [],
+    });
     appendFileSync(test.log, text(ci, deploy));
     expect(await ingestEvents(test.context, test.game)).toMatchObject({
       completed: 1,
       delivered: 2,
     });
-    expect(messages(test.layout).map((message) => message.id)).toEqual([
-      derivedId("complete", GAME, SHA),
-    ]);
+    expect(messages(test.layout)).toEqual([]);
     expect(
       withStore(test.layout, (store) =>
         store.events({ kinds: ["bus.event"] }).map((event) => event.payload),
       ),
     ).toEqual([scheduled, attempt, capture, gate, push, ci, deploy]);
     expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
-    expect(messages(test.layout)).toHaveLength(1);
+    expect(messages(test.layout)).toEqual([]);
+  });
+
+  it("notifies an unexpected deployment skip once across cursor replay", async () => {
+    const test = setup();
+    const skipped = line("deploy_skipped", SHA, "deploy", "skipped", {
+      detail: "Deployment skipped without a configured reason",
+      sha: SHA,
+    });
+    writeFileSync(test.log, text(...shipped(SHA, skipped)));
+    await ingestEvents(test.context, test.game);
+    const id = derivedId("bus-event", skipped.id as string);
+    expect(messages(test.layout)).toMatchObject([{ id, body: expect.stringContaining("deploy_skipped") }]);
+    renameSync(join(test.game.busDir, CURSOR_FILE), join(test.game.busDir, "lost"));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({ delivered: 0, completed: 0 });
+    expect(messages(test.layout).map((message) => message.id)).toEqual([id]);
   });
 
   it("stores actionable failures immediately without waiting for a COMPLETE", async () => {
@@ -599,19 +582,10 @@ describe("events ingest", () => {
       ),
     );
     expect((await ingestEvents(test.context, test.game)).completed).toBe(1);
-    const stored = completes(test.layout);
-    expect(stored).toHaveLength(1);
-    expect(stored[0]!.body).toBe(
-      `Archie bus: COMPLETE ${SHA}; shipped; work files marked done: ck-0003`,
-    );
-    expect(JSON.parse(stored[0]!.links)).toEqual([
-      { kind: "commit", ref: SHA },
-      { kind: "event", ref: busEventId(GAME, "complete", SHA) },
-      { kind: "work", ref: "ck-0003" },
+    expect(messages(test.layout)).toEqual([]);
+    expect(withStore(test.layout, (store) => store.index.rows("bus_completes"))).toMatchObject([
+      { message_id: null, source: "legacy-line", work: '["ck-0003"]' },
     ]);
-    expect(messages(test.layout).some((message) => message.body.includes("complete ok"))).toBe(
-      false,
-    );
   });
 
   it("stores no COMPLETE message when an imported legacy message already delivered it", async () => {
@@ -646,7 +620,7 @@ describe("events ingest", () => {
       test.log,
       text(...shipped(SHA, line("deploy_success", SHA, "deploy", "ok", { sha: SHA, work: [] }))),
     );
-    expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
+    expect((await ingestEvents(test.context, test.game)).completed).toBe(1);
     expect(completes(test.layout).map((message) => message.id)).toEqual(["legacy-complete-1"]);
     expect(
       withStore(test.layout, (store) =>
@@ -735,7 +709,7 @@ describe("events ingest", () => {
       test.log,
       text(...[SHA, sha64].map((sha) => line("complete", sha, "runner", "ok", { sha }))),
     );
-    expect((await ingestEvents(test.context, test.game)).completed).toBe(0);
+    expect((await ingestEvents(test.context, test.game)).completed).toBe(2);
     const store = open();
     try {
       expect(store.legacyArchiveMetadata(2)?.provenance).toBe("import-only");

@@ -1367,23 +1367,22 @@ offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
 
 ### COMPLETE
 
-A commit's COMPLETE is derived once per (game, sha), as a `bus.complete` event with the key
-`bus.complete:<game>:<sha>` and a message to `reports.recipient` whose ID derives from (game,
-sha). It fires when, for that sha, a gate passed (`gate_passed` or another `ok` gate line, or
-`skipped` for the docs-only `gate_skipped`), a push and CI are `ok`, and a deploy is `ok` or `skipped` (`deploy_disabled` for a
-game without deployment). Other progress types never count. The synthetic `push` line a 6.1 runner
-appends at its first start (detail `imported at 6.1 start`) is a normal push. Ingest never reads
-the game's delivery configuration.
+The store records delivery completion once per app and commit as a
+`bus.complete` event keyed by `bus.complete:<game>:<sha>`. The gate must pass or
+be explicitly skipped, push and CI must succeed, and deployment must report
+success or a skip. Progress events do not count.
 
-- `work` comes from the passing deploy event: the IDs whose work file became `status: done` since
-  the previous COMPLETE, `[]` for none and `null` for unknown. Each work ID is recorded once per
-  game; the first COMPLETE that lists it keeps it, and later ones leave it out. The notice labels
-  this list `work files marked done`. Use [work delivery evidence](commands.md#delivery-evidence)
-  to verify the revision that shipped each item.
-- An imported legacy `complete` line (type `complete`, kind `runner`, status `ok`) is that sha's
-  COMPLETE, with its own detail and `work`, and sends no separate event message.
-- A COMPLETE already delivered under 1.x, an imported legacy message to the recipient that names
-  the commit and `COMPLETE`, is recorded with that message's ID and no new message.
+- Successful deliveries and expected skips stay in structured status. The
+  runner's docs-only and configured skip-pattern reasons qualify as expected.
+  Failures, blocked outcomes and unrecognized skip reasons create an event
+  notice for the reports recipient.
+- The deploy event supplies the work IDs. An empty list means none and
+  `null` means unknown. The first completion that lists a work ID records it
+  for the app. Use [work delivery evidence](commands.md#delivery-evidence) to
+  verify which revision shipped an item.
+- Imported completion events and existing completion messages retain their
+  original records. A matching imported message stays linked to the
+  structured completion.
 
 ### Cursor
 
@@ -1443,7 +1442,7 @@ codes (0 for every typed result, 2 for a usage error, 1 for an internal failure)
 - `delivered`: valid lines this call committed; lines already stored are not counted.
 - `held`: 1 when an unterminated last line awaits its terminator, else 0.
 - `ingested`: complete lines the cursor moved past, whether committed, already stored or
-  quarantined. `quarantined`: malformed lines; `completed`: COMPLETE messages stored.
+  quarantined. `quarantined` counts malformed lines. `completed` counts new structured completions.
 - `status` is `delivered` when `delivered` is above 0; else `deferred` with `in-flight` while a
   torn last line is held; else `skipped` with `no-events`. Lock contention is `deferred` with
   `recipient-busy`; an unreadable cursor is `deferred` with `outbox-unreadable`; a

@@ -1,4 +1,4 @@
-// Messages this kit stores on the runner's behalf: runner events, COMPLETE, review briefs and
+// Messages this kit stores on the runner's behalf: runner events, review briefs and
 // review health. The sender is `delivery-kit`, the runner's registry role; IDs derive from what
 // the message is about, so a repeated call stores nothing new.
 import { loadReportsConfig } from "../../core/configuration/delivery.ts";
@@ -28,7 +28,6 @@ const ROUTINE_TYPES: ReadonlySet<string> = new Set([
   "attempt_started",
   "ci_success",
   "deploy_disabled",
-  "deploy_skipped",
   "deploy_success",
   "gate_passed",
   "gate_skipped",
@@ -38,9 +37,26 @@ const ROUTINE_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** Store routine progress and success in the event history and notify faults immediately. */
-export function shouldNotifyRunnerEvent(type: string, status: string | null): boolean {
+export function shouldNotifyRunnerEvent(event: {
+  readonly type: string;
+  readonly status: string | null;
+  readonly sha: string | null;
+  readonly detail: string | null;
+}): boolean {
+  const { type, status, sha, detail } = event;
+  if (type === "deploy_skipped" && status === "skipped" && sha !== null) {
+    const prefix = `Deployment skipped for pushed ${sha}: `;
+    const suffix = "; CI pending until verified.";
+    return (
+      detail !== `${prefix}every changed path is under docs/${suffix}` &&
+      detail !== `${prefix}every changed path matches deploy.skipPattern${suffix}`
+    );
+  }
   return (
-    status === "blocked" || status === "failed" || status === "timeout" || !ROUTINE_TYPES.has(type)
+    status === "blocked" ||
+    status === "failed" ||
+    status === "timeout" ||
+    !ROUTINE_TYPES.has(type)
   );
 }
 

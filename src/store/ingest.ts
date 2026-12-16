@@ -1,7 +1,7 @@
 // `events ingest`: the runner's per-game event log into the store. The runner is the only writer of
 // `var/games/<g>/bus/events.jsonl` and rotates it to `events.<epochSeconds>.jsonl`; this module is
 // the only reader. It reads from the cursor, quarantines complete malformed lines, never consumes
-// an unterminated last line, commits the events and their messages (runner events and COMPLETE) in
+// an unterminated last line, commits the events and any actionable event messages in
 // one transaction, then writes the cursor and only after that deletes rotated files it passed.
 import {
   closeSync,
@@ -342,7 +342,7 @@ export interface IngestResult {
   /** Complete lines the cursor moved past: committed, already stored or quarantined. */
   readonly ingested: number;
   readonly quarantined: number;
-  /** COMPLETE messages this call stored. */
+  /** New structured completion records this call stored. */
   readonly completed: number;
 }
 
@@ -393,19 +393,12 @@ function workIds(value: string | null): string[] | null {
   return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : null;
 }
 
-/**
- * Derive the commit's COMPLETE once per (game, sha): gate ok or skipped, push ok, ci ok and deploy
- * ok or skipped (`deploy_disabled` for a game without deployment), or an imported legacy
- * `complete` line. A COMPLETE already delivered under 1.x (an imported message naming the commit)
- * is recorded without a new message. Each work ID is recorded once per game: the first COMPLETE
- * that lists it keeps it. Returns true when a COMPLETE message was stored.
- */
+/** Record successful delivery once per app and SHA, retaining any imported message link. */
 function deriveComplete(
   store: Store,
   game: GameLayout,
   to: string,
   sha: string,
-  details: ReadonlyMap<string, string | null>,
 ): boolean {
   if (store.index.get("bus_completes", [game.id, sha]) !== undefined) {
     return false;
@@ -458,43 +451,13 @@ function deriveComplete(
     archived !== undefined && (previous === undefined || archived.seq < Number(previous.sent_seq))
       ? archived.id
       : (previous?.id as string | undefined);
-  let messageId = legacyMessageId ?? null;
-  let stored = false;
-  if (legacyMessageId === undefined) {
-    messageId = derivedId("complete", game.id, sha);
-    const sources = legacy === undefined ? [gate!, push!, ci!, deploy!] : [legacy];
-    // Some older projected events have no runner ID. Only record a complete set of source links.
-    const sourceLinks = sources.flatMap(({ id }) =>
-      typeof id === "string" && /^[0-9a-f]{64}$/.test(id) ? [{ kind: "event", ref: id }] : [],
-    );
-    const workText = work === null ? "unknown" : work.length === 0 ? "none" : work.join(", ");
-    const workSummary = `work files marked done: ${workText}`;
-    const head =
-      legacy !== undefined
-        ? `${game.name} bus: COMPLETE ${sha}`
-        : `${game.name} bus: COMPLETE ${sha}: gate ${gate!.status}, push ok, ci ok, ` +
-          `deploy ${deploy!.type} (${deploy!.status})`;
-    const legacyDetail = legacy === undefined ? null : (details.get(legacy.id as string) ?? null);
-    const body = `${head}${legacyDetail ? `; ${clean(legacyDetail)}` : ""}; ${workSummary}`;
-    stored = storeNotice(store, {
-      body,
-      fallback: `${head}; ${workSummary}`,
-      id: messageId,
-      links: [
-        ...(sourceLinks.length === sources.length ? sourceLinks : []),
-        { kind: "commit", ref: sha },
-        ...(work ?? []).map((id) => ({ kind: "work", ref: id })),
-      ],
-      to,
-    });
-  }
   store.append({
     actor: DELIVERY_KIT_ACTOR,
     key: `bus.complete:${game.id}:${sha}`,
     kind: "bus.complete",
     payload: {
       game: game.id,
-      messageId,
+      messageId: legacyMessageId ?? null,
       sha,
       source:
         legacyMessageId !== undefined
@@ -505,7 +468,7 @@ function deriveComplete(
       work: work as unknown as Json,
     },
   });
-  return stored;
+  return true;
 }
 
 interface Consumed {
@@ -637,7 +600,6 @@ export async function ingestEvents(
     try {
       store.transaction(() => {
         const touched = new Set<string>();
-        const details = new Map<string, string | null>();
         for (const line of consumed.valid) {
           const appended = store.append({
             actor: DELIVERY_KIT_ACTOR,
@@ -649,19 +611,17 @@ export async function ingestEvents(
             continue;
           }
           delivered += 1;
-          details.set(line.id, line.detail);
           if (line.sha !== null) {
             touched.add(line.sha);
           }
-          // The legacy complete line contributes its own COMPLETE, never a separate notice.
-          if (line.type !== LEGACY_COMPLETE && shouldNotifyRunnerEvent(line.type, line.status)) {
+          // Legacy completion lines contribute structured evidence.
+          if (line.type !== LEGACY_COMPLETE && shouldNotifyRunnerEvent(line)) {
             notified = storeNotice(store, eventNotice(game.name, to, line)) || notified;
           }
         }
         for (const sha of touched) {
-          if (deriveComplete(store, game, to, sha, details)) {
+          if (deriveComplete(store, game, to, sha)) {
             completed += 1;
-            notified = true;
           }
         }
       });
