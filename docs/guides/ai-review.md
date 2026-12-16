@@ -92,8 +92,8 @@ Read the structured review result before continuing.
   the provider issue and retry the same candidate. Valid reports from the
   other reviewers are reused.
 - `needs-decision` means the round limit was reached with unresolved findings.
-  Use the normal question workflow to resolve whether to revise the scope,
-  change the committed review policy, or stop the work.
+  Decide whether to revise the scope, change the review policy, or stop the work.
+  Repository-managed installs can record that decision with the question workflow.
 - `advisory` means the configured `onExhausted` policy allows ready at the
   round limit. The result still lists the unresolved findings. Provider failures
   always require a retry.

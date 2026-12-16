@@ -30,7 +30,8 @@ generate the work file. The candidate and landing workflow needs the configured 
 Use an external install when you share a source repository with people who do not
 use Coordination Kit. Keep the verified archive and bootstrap CLI from
 [Get the CLI](getting-started.md#get-the-cli) outside the checkout. Set `cli` to
-that CLI and run these commands from the primary checkout.
+that CLI and confirm that `init --help` lists `--external`. Run these commands
+from the primary checkout.
 
 ```sh
 node "$cli" init --external --preview
