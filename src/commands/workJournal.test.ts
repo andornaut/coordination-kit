@@ -16,6 +16,8 @@ import {
   readyProjectTask,
   startProjectTask,
 } from "../store/projects/tasks.ts";
+import { finishRepositoryWork, recordEvidence, startWork } from "../store/work-records/work.ts";
+import { localItems, validate } from "../work/journal.ts";
 import { commit, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
 async function fixture() {
@@ -334,5 +336,33 @@ it("resolves qualified prerequisites from the selected local clone and never sha
     await b.ok("work", "migrate");
   } finally {
     cleanup();
+  }
+});
+
+it("exports one lifecycle for verified paired work across a repository rename", () => {
+  const store = Store.open(() => new Date(), MEMORY);
+  try {
+    const actor = { nativeId: IDS.kit, role: KIT };
+    const prior = { id: "sk-0001", repository: "old-kit" };
+    const current = { id: prior.id, repository: KIT };
+    startWork(store, actor, { owner: KIT, parent: null, ref: prior });
+    recordEvidence(store, actor, { ref: prior, sha: "aaaaaaa", stage: "merged" });
+    startWork(store, actor, { owner: KIT, parent: null, ref: current });
+    recordEvidence(store, actor, { ref: current, sha: "bbbbbbb", stage: "verified" });
+    expect(() => validate(localItems(store, KIT, false, prior.repository), KIT)).toThrow(
+      "work-journal-invalid",
+    );
+    finishRepositoryWork(store, actor, current, prior, KIT);
+
+    const items = localItems(store, KIT, false, prior.repository);
+    validate(items, KIT);
+    expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([
+      ["work.started", undefined],
+      ["work.evidence", "aaaaaaa"],
+      ["work.evidence", "bbbbbbb"],
+      ["work.finished", undefined],
+    ]);
+  } finally {
+    store.close();
   }
 });

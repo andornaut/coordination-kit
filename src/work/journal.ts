@@ -8,6 +8,7 @@ import {
   checkRef,
   evidenceKey,
   FINISH_STATUSES,
+  readRepositoryWork,
   SHA,
   WORK_STAGES,
   type WorkStage,
@@ -121,6 +122,23 @@ export function localItems(
         : payload,
     );
     const role = actor.role ?? (typeof payload.owner === "string" ? payload.owner : null);
+    if (
+      previous &&
+      (kind === "work.started" || kind === "work.finished") &&
+      item.entries.some((entry) => entry.kind === kind)
+    ) {
+      const { record } = readRepositoryWork(
+        store,
+        { id, repository },
+        { id, repository: previous },
+      );
+      if (
+        record?.repositoryContinuity?.records.length === 2 &&
+        !record.repositoryContinuity.conflict
+      ) {
+        continue;
+      }
+    }
     if (kind === "work.evidence") {
       if (data.stage === "merged") {
         const lastMerge = item.entries.findLast(
