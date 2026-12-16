@@ -21,8 +21,10 @@ interface RouteScope {
   readonly targets: readonly string[];
 }
 
-export type RoleRoute = RouteScope &
-  ({ readonly schema: 2 } | { readonly schema: 3; readonly recipient: string });
+export type DirectRoleRoute = RouteScope & { readonly schema: 3; readonly recipient: string };
+
+/** Detached legacy evidence may describe a route before its recipient was materialised. */
+export type RoleRoute = DirectRoleRoute | (RouteScope & { readonly schema: 2 });
 
 export class RouteError extends Error {
   constructor(message: string) {
@@ -31,41 +33,29 @@ export class RouteError extends Error {
   }
 }
 
-const LEGACY_KEYS = "host,schema,state,targets";
 const DIRECT_KEYS = "host,recipient,schema,state,targets";
-
-/** The edit a schema 1 route needs. */
-export const ROUTE_SCHEMA_1 =
-  'review route schema 1 is not supported: remove "monitor" and set "schema" to 2; ' +
-  "scheduled reviews go to the host app's reports.recipient";
 
 /** Validate a route against the workspace or standalone project configuration. */
 export function validateRoleRoute(
   config: GameCoordinatorConfig,
   value: unknown,
-  mode: Layout["mode"] = "legacy",
+  mode: Layout["mode"] = "app",
   projectId?: string,
   mapRole?: MapRole,
-): RoleRoute {
-  if (isRecord(value) && (value.schema === 1 || Object.hasOwn(value, "monitor"))) {
-    throw new RouteError(ROUTE_SCHEMA_1);
-  }
+): DirectRoleRoute {
   if (!isRecord(value)) {
     throw new RouteError("invalid review route schema");
   }
   const keys = Object.keys(value).sort().join(",");
-  const legacy = value.schema === 2 && keys === LEGACY_KEYS && mode !== "standalone";
-  const recipient =
-    value.schema === 3 && keys === DIRECT_KEYS && typeof value.recipient === "string"
-      ? value.recipient
-      : undefined;
   if (
-    (!legacy && recipient === undefined) ||
+    value.schema !== 3 ||
+    keys !== DIRECT_KEYS ||
+    typeof value.recipient !== "string" ||
     (value.state !== "active" && value.state !== "held") ||
     typeof value.host !== "string" ||
     !(mode === "standalone"
       ? value.host === projectId
-      : Object.hasOwn(config.apps ?? config.games, value.host)) ||
+      : Object.hasOwn(config.apps, value.host)) ||
     !Array.isArray(value.targets)
   ) {
     throw new RouteError("invalid review route schema");
@@ -81,15 +71,11 @@ export function validateRoleRoute(
   if (new Set(names).size !== names.length) {
     throw new RouteError("route targets must be distinct");
   }
-  if (legacy && mode === "legacy" && value.state === "active" && names.length === 0) {
-    throw new RouteError("an active route needs at least one target");
-  }
-  const scope = { host: value.host, state: value.state, targets: names } as const;
-  return recipient === undefined ? { ...scope, schema: 2 } : { ...scope, recipient, schema: 3 };
+  return { host: value.host, recipient: value.recipient, schema: 3, state: value.state, targets: names };
 }
 
 /** Read the workspace review route and validate it against the loaded configuration. */
-export function readRoleRoute(layout: Layout, mapRole?: MapRole): RoleRoute | null {
+export function readRoleRoute(layout: Layout, mapRole?: MapRole): DirectRoleRoute | null {
   if (!existsSync(layout.routeFile)) {
     return null;
   }
@@ -136,17 +122,14 @@ function eligibleRecipient(
 }
 
 /** The host's eligible recipient, which an active route excludes from its additional targets. */
-export function routeRecipient(layout: Layout, route: RoleRoute, mapRole?: MapRole): string {
-  const recipient =
-    route.schema === 3
-      ? eligibleRecipient(
-          layout,
-          route.host,
-          route.recipient,
-          layout.mode !== "standalone",
-          mapRole,
-        )
-      : configuredReviewRecipient(layout, route.host, mapRole);
+export function routeRecipient(layout: Layout, route: DirectRoleRoute, mapRole?: MapRole): string {
+  const recipient = eligibleRecipient(
+    layout,
+    route.host,
+    route.recipient,
+    layout.mode !== "standalone",
+    mapRole,
+  );
   if (route.state === "active" && route.targets.includes(recipient)) {
     throw new RouteError(`active route targets must not include the recipient ${recipient}`);
   }

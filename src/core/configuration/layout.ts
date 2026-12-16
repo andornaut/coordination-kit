@@ -42,26 +42,20 @@ export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
   readonly wakeMinutes: readonly number[];
-  /** Compatibility view for callers pending migration to apps. */
-  readonly games: Readonly<Record<string, GameEntry>>;
-  readonly apps?: Readonly<Record<string, AppEntry>>;
+  readonly apps: Readonly<Record<string, AppEntry>>;
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
   readonly appStateRoot?: "var";
   readonly kits: Readonly<Record<string, KitEntry>>;
   readonly sharedRoles: readonly string[];
 }
 
-export interface WorkspaceConfig extends GameCoordinatorConfig {
-  /** Canonical app entries use exact registry role keys. */
-  readonly apps: Readonly<Record<string, AppEntry>>;
-}
+export type WorkspaceConfig = GameCoordinatorConfig;
 
 export interface Layout {
   /** Absolute workspace root. */
   readonly root: string;
   readonly config: WorkspaceConfig;
-  /** The legacy discriminator is retained for callers pending migration. */
-  readonly mode: "legacy" | "app" | "standalone";
+  readonly mode: "app" | "standalone";
   readonly configFile: string;
   readonly varDir: string;
   readonly registryFile: string;
@@ -142,24 +136,13 @@ function checkKits(issues: Issues, value: unknown): void {
   }
 }
 
-type CanonicalConfig = Omit<WorkspaceConfig, "games">;
-
-function normalizedConfig(config: CanonicalConfig): WorkspaceConfig {
-  const normalized = { ...config };
-  Reflect.deleteProperty(normalized, "permissions");
-  return Object.defineProperty(normalized, "games", {
-    enumerable: false,
-    value: config.apps,
-  }) as WorkspaceConfig;
-}
-
 export function validateWorkspaceConfig(
   value: unknown,
   configFile = STANDALONE_CONFIG_FILE,
 ): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["appStateRoot", "permissions"],
+    optional: ["appStateRoot"],
     required: ["schema", "timezone", "wakeMinutes", "apps", "kits", "sharedRoles"],
   };
   if (checkObject(issues, "", shape, value)) {
@@ -186,7 +169,7 @@ export function validateWorkspaceConfig(
     }
   }
   issues.throwIfAny(configFile);
-  return normalizedConfig(value as CanonicalConfig);
+  return value as WorkspaceConfig;
 }
 
 export const validateGameCoordinatorConfig = validateWorkspaceConfig;
@@ -211,10 +194,10 @@ export function loadLayout(workspaceRoot: string): Layout {
     isObject(source) && Object.hasOwn(source, "project")
       ? validateStandaloneConfig(source)
       : undefined;
-  const config =
+  const config: WorkspaceConfig =
     project === undefined
       ? validateWorkspaceConfig(source, configFile)
-      : normalizedConfig({
+      : {
           apps: lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
             ? {
                 [project.project.id]: {
@@ -229,7 +212,7 @@ export function loadLayout(workspaceRoot: string): Layout {
           sharedRoles: project.project.roles,
           timezone: "UTC",
           wakeMinutes: [],
-        });
+        };
   const mode = project === undefined ? "app" : "standalone";
   const varDir = resolve(root, STANDALONE_STATE_DIR);
   if (project === undefined) {
@@ -243,10 +226,7 @@ export function loadLayout(workspaceRoot: string): Layout {
     ...(project === undefined ? {} : { project }),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
-    reviewDir:
-      mode === "standalone"
-        ? resolve(varDir, "game-dev")
-        : resolve(appStateRoot(root, varDir, config), "reviews"),
+    reviewDir: resolve(varDir, "reviews"),
     root,
     routeFile: resolve(varDir, "route.json"),
     varDir,
@@ -323,16 +303,11 @@ export function gameLayout(layout: Layout, game: string): GameLayout {
 
 /** Exact registry role keys for a configured app. */
 export function appRoleKeys(config: GameCoordinatorConfig, app: string): readonly string[] {
-  if (config.apps !== undefined) {
-    return Object.hasOwn(config.apps, app) ? config.apps[app]!.roles : [];
-  }
-  return Object.hasOwn(config.games, app)
-    ? config.games[app]!.roles.map((role) => `${app}/${role}`)
-    : [];
+  return Object.hasOwn(config.apps, app) ? config.apps[app]!.roles : [];
 }
 
 /** Every valid registry role key in one workspace. */
 export function roleKeys(config: GameCoordinatorConfig): string[] {
-  const keys = Object.keys(config.apps ?? config.games).flatMap((id) => appRoleKeys(config, id));
+  const keys = Object.keys(config.apps).flatMap((id) => appRoleKeys(config, id));
   return [...new Set([...keys, ...config.sharedRoles])];
 }

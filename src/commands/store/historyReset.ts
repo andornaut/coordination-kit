@@ -142,7 +142,7 @@ export function cursorDigest(layout: Layout): string {
     return hash(reviewReceipts.length === 0 ? [] : [{ id, reviewReceipts }]);
   }
   return hash(
-    Object.keys(layout.config.games)
+    Object.keys(layout.config.apps)
       .sort()
       .map((id) => {
         const game = gameLayout(layout, id);

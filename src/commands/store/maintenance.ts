@@ -84,7 +84,7 @@ export const storeCompactionPlanCommand: Handler = storeVerb(
       return planFileCompaction(
         events,
         {
-          registeredGames: new Set(Object.keys(context.layout.config.games)),
+          registeredGames: new Set(Object.keys(context.layout.config.apps)),
           registeredRoles: new Set(Object.keys(roles)),
           registryRevision: revision,
         },

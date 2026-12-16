@@ -103,7 +103,7 @@ function routeRoles(layout: Layout, registry: Registry): string[] | null {
       );
       roles = [...new Set(recipients)];
     } else {
-      roles = gameRecipients(layout, Object.keys(layout.config.games));
+      roles = gameRecipients(layout, Object.keys(layout.config.apps));
     }
     return layout.mode !== "app" || roles.every((role) => Object.hasOwn(registry.roles, role))
       ? roles

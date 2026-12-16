@@ -3,6 +3,7 @@
 // last wake guard, attempt one guarded wake for it. A recorded answer is projected separately
 // onto the caller's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
@@ -650,7 +651,7 @@ export async function storePolicyHoldSet(
     }
   }
   const storedTarget = policyHoldTarget(scope);
-  const { apps, games, kits } = context.layout.config;
+  const { apps, kits } = context.layout.config;
   if (storedTarget.kind === "role" && !Object.hasOwn(roles.roles, storedTarget.role)) {
     throw new StoreError("policy-role-unregistered");
   }
@@ -659,9 +660,9 @@ export async function storePolicyHoldSet(
   }
   if (
     target.kind === "work" &&
-    !(context.layout.mode === "legacy" && target.repository === "game-coordinator") &&
+    target.repository !== basename(context.layout.root) &&
     target.repository !== context.layout.project?.project.id &&
-    !Object.hasOwn(games, target.repository) &&
+    !Object.hasOwn(apps, target.repository) &&
     !Object.hasOwn(kits, target.repository)
   ) {
     throw new StoreError("policy-repository-unregistered");

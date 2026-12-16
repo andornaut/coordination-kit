@@ -4,7 +4,6 @@
 export {
   readRoleRoute,
   type RoleRoute,
-  ROUTE_SCHEMA_1,
   RouteError,
   routeRecipient,
   validateRoleRoute,

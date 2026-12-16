@@ -164,7 +164,7 @@ function managedRoots(layout: Layout): string[] {
     storeRoot(layout),
     join(layout.root, LEGACY_STATE_DIR),
     join(layout.root, STANDALONE_STATE_DIR),
-    ...Object.keys(layout.config.games).flatMap((id) => {
+    ...Object.keys(layout.config.apps).flatMap((id) => {
       const { busDir, stateDir } = gameLayout(layout, id);
       return [stateDir, busDir];
     }),

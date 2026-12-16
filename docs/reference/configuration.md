@@ -33,10 +33,9 @@ coordination state in `var/`, including a journal, registry, route or state-root
   `operator` or `dashboard/tech`. The app ID need not be part of a role key.
 - `kits.<id>.path` and `sharedRoles`. Put the workspace coordinator's role key in
   `sharedRoles` and bind that exact key in the registry.
-- Older `permissions` properties are ignored and can be removed after upgrading all readers.
 - By default, per-app runtime state is in `.coordination-kit/apps/` and shared review
   state is in `.coordination-kit/reviews/`. Set `appStateRoot: "var"` to use
-  `var/apps/` and `var/reviews/`. The journal and registry stay in `.coordination-kit/`.
+  `var/apps/`. The review state, journal and registry stay in `.coordination-kit/`.
 
 Registry entries, review routes and recipient references use the exact configured role keys.
 Keep GitHub workflows, issue forms and pull request templates in their native `.github/` paths.

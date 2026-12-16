@@ -43,7 +43,7 @@ describe("workspace layout", () => {
         configFile,
         mode: "app",
         registryFile: join(state, "registry.json"),
-        reviewDir: join(runtime, "reviews"),
+        reviewDir: join(state, "reviews"),
         routeFile: join(state, "route.json"),
         varDir: state,
       });
@@ -92,15 +92,15 @@ describe("workspace layout", () => {
     );
   });
 
-  it("validates app IDs and paths while omitting retired permissions", () => {
+  it("validates app IDs and paths and rejects retired permissions", () => {
     expect(() =>
       validateWorkspaceConfig({
         ...appConfig,
         apps: { Bad_ID: { name: "Bad", path: "/abs", roles: ["tech"] } },
       }),
     ).toThrow(/\/apps\/Bad_ID\/path: must be a relative path/);
-    expect(validateWorkspaceConfig({ ...appConfig, permissions: "ignored" })).not.toHaveProperty(
-      "permissions",
+    expect(() => validateWorkspaceConfig({ ...appConfig, permissions: "ignored" })).toThrow(
+      "/permissions",
     );
   });
 });

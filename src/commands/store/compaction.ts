@@ -408,7 +408,7 @@ function restoreSource(context: StoreServiceContext, values: Values) {
 function registeredScope(context: StoreServiceContext): CompactionScope {
   const { revision, roles } = registry(context);
   return {
-    registeredGames: new Set(Object.keys(context.layout.config.games)),
+    registeredGames: new Set(Object.keys(context.layout.config.apps)),
     registeredRoles: new Set(Object.keys(roles)),
     registryRevision: revision,
   };
@@ -770,7 +770,7 @@ function operation(context: StoreServiceContext, values: Values) {
       throw new StoreError("compaction-evidence-changed");
     }
     return {
-      registeredGames: new Set(Object.keys(layout.config.games)),
+      registeredGames: new Set(Object.keys(layout.config.apps)),
       registeredRoles: new Set(Object.keys(roles)),
       registryRevision: revision,
       verifiedEvidence: initial.selectors,

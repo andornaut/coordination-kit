@@ -22,7 +22,6 @@ import {
 import { activePolicyHoldsForRole, type HoldView } from "../decisions/policyHolds.ts";
 import { listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
-import { COORDINATOR_ROLE } from "../maintenance/retire.ts";
 import type { WakeStatus } from "../messages/wake.ts";
 import { selectedCaller } from "../selectedRegistry.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../types.ts";
@@ -46,20 +45,6 @@ import {
   resolveCaller,
   resolveOperator,
 } from "./identity.ts";
-
-/** Legacy-layout checkpoint scope: `games/<game>/<role>`, `kits/<kit>` or `game-coordinator`. */
-function checkpointScope(role: string): string {
-  const [game, name] = role.split("/");
-  return name !== undefined
-    ? `games/${game}/${name}`
-    : role === COORDINATOR_ROLE
-      ? COORDINATOR_ROLE
-      : `kits/${role}`;
-}
-
-export function checkpointPath(role: string): string {
-  return `var/handoffs/${checkpointScope(role)}/current.md`;
-}
 
 export interface SessionOutput {
   readonly schema: 1;
@@ -242,7 +227,7 @@ export async function storeSessionStart(
   const apps = Object.entries(context.layout.config.apps)
     .filter(([, app]) => app.roles.includes(actor.role))
     .map(([id]) => id);
-  const appScopes = new Set(apps.flatMap((id) => [`app:${id}`, `game:${id}`]));
+  const appScopes = new Set(apps.map((id) => `app:${id}`));
   return withStore(context, (store) => {
     const event = recordSession(store, actor, {
       harness,
@@ -267,11 +252,7 @@ export async function storeSessionStart(
     return {
       checkpoint: relative(
         context.layout.root,
-        join(
-          context.layout.handoffsDir,
-          context.layout.mode === "legacy" ? checkpointScope(actor.role) : actor.role,
-          "current.md",
-        ),
+        join(context.layout.handoffsDir, actor.role, "current.md"),
       ),
       conversation: actor.nativeId,
       counts: {

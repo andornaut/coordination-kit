@@ -191,7 +191,6 @@ export {
   resolveCaller,
 } from "./store/sessions/identity.ts";
 export {
-  checkpointPath,
   type HandoffOutput,
   type SessionOutput,
   storeHandoffActive,

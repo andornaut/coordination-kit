@@ -292,7 +292,7 @@ function checkAgainstConfig(
     }
   }
   for (const [app, operation] of Object.entries(registry.operations)) {
-    if (!Object.hasOwn(config.apps ?? config.games, app)) {
+    if (!Object.hasOwn(config.apps, app)) {
       issues.add(`/operations/${app}`, "is not a configured workspace app");
     }
     if (!Object.hasOwn(registry.roles, operation.busOwner)) {

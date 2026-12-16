@@ -408,7 +408,7 @@ it("binds the canonical review receipt bytes", async () => {
   const { layout } = test.context;
   const current = reviewResultsDir(layout, test.game);
   const names = [`${START}.json`, `${START + 3600}.json`];
-  const rows = Object.keys(layout.config.games)
+  const rows = Object.keys(layout.config.apps)
     .sort()
     .map((id) => ({
       cursor: id === GAME ? sha256(readFileSync(test.cursor)) : null,

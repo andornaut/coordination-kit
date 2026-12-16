@@ -254,7 +254,7 @@ export function repositories(
     const origin = existsSync(join(layout.varDir, "checkout-rebind.json"))
       ? verifiedCheckoutOrigin(layout)
       : undefined;
-    const name = layout.mode === "legacy" ? "game-coordinator" : basename(coordinator);
+    const name = basename(coordinator);
     const previousName = origin === undefined ? undefined : basename(origin);
     known.set(coordinator, {
       kind: "coordinator",
