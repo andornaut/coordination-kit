@@ -11,3 +11,4 @@ shared workspace as the coordinator root.
 | ID | Title | Link |
 | --- | --- | --- |
 | wk-0001 | Track Workspace Kit work in Coordination Kit | [wk-0001](../work/wk-0001.md) |
+| wk-0002 | Align Workspace Kit documentation with the shared kit layout | [wk-0002](../work/wk-0002.md) |
