@@ -72,12 +72,12 @@ function canonical(path: string): string {
   }
 }
 
-function contains(parent: string, child: string): boolean {
+export function contains(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path === "" || (!isAbsolute(path) && path !== ".." && !path.startsWith(`..${sep}`));
 }
 
-function hasGitAncestor(target: string): boolean {
+export function hasGitAncestor(target: string): boolean {
   for (let cursor = target; ; cursor = dirname(cursor)) {
     try {
       lstatSync(join(cursor, ".git"));
@@ -111,6 +111,9 @@ function registeredWorktrees(layout: Layout): string[] {
 
 /** The configured external state root, or the selected runtime directory when unset. */
 export function stateRoot(layout: Layout, worktrees?: readonly string[]): string {
+  if (layout.externalRoot !== undefined) {
+    return layout.varDir;
+  }
   const configured = configuredStateRoot(layout);
   if (configured === null) {
     return layout.varDir;

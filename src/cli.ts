@@ -1,4 +1,6 @@
 // The dispatcher matches the longest command path first.
+import { resolve } from "node:path";
+
 import { errorMessage, parseOptions } from "./commands/args.ts";
 import { docsAudit, docsCompact } from "./commands/documentation.ts";
 import { graph, graphWhy } from "./commands/graph.ts";
@@ -114,6 +116,8 @@ import {
 } from "./core/cli/io.ts";
 import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
+import { discoverExternalRoot, loadExternalLayout } from "./core/configuration/external.ts";
+import { localGit } from "./core/git.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -156,6 +160,9 @@ function topicHelp(words: readonly string[]): string | undefined {
         ? "--coordinator-root DIR (or --root DIR)"
         : "--repository-root DIR (or --root DIR)",
       ROOT_HELP[rootKind(command)],
+      ...(command === "init" || externalCommand(command)
+        ? ["--external-root DIR selects an external standalone install."]
+        : []),
       ...children.flatMap(describeCommand),
       "",
     ].join("\n");
@@ -301,7 +308,12 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work sync": workSync,
   "work unblock": workUnblock,
 };
-const ROOT_FLAGS = ["--root", "--repository-root", "--coordinator-root"] as const;
+const ROOT_FLAGS = [
+  "--root",
+  "--repository-root",
+  "--coordinator-root",
+  "--external-root",
+] as const;
 type Roots = Partial<Record<(typeof ROOT_FLAGS)[number], string>>;
 
 /** Remove root options anywhere before the terminator, preserving all other arguments. */
@@ -361,6 +373,18 @@ function commandOf(args: readonly string[]) {
     ? undefined
     : { command: match.command, rest: args.slice(match.words.length) };
 }
+
+function externalCommand(command: Command): boolean {
+  return (
+    (command.startsWith("task ") &&
+      command !== "task open-review" &&
+      command !== "task link-review") ||
+    command === "project register" ||
+    command === "session start" ||
+    command === "tools install"
+  );
+}
+
 export async function main(
   io: Io,
   argv: readonly string[],
@@ -431,6 +455,51 @@ export async function main(
   }
   try {
     const resolved = resolveRoots(io, roots, found.command);
+    const explicitExternal = roots["--external-root"] ?? io.externalRoot;
+    const source = resolve(io.cwd, roots["--repository-root"] ?? roots["--root"] ?? io.cwd);
+    const creatingExternal =
+      found.command === "init" && found.rest.some((word) => word === "--external");
+    const externalRoot =
+      found.command === "init" && explicitExternal !== undefined
+        ? explicitExternal
+        : !selected &&
+            roots["--coordinator-root"] === undefined &&
+            (!resolved.io.inheritedWorkspaceRoot || explicitExternal !== undefined)
+          ? discoverExternalRoot(
+              localGit(io.env),
+              source,
+              io.env,
+              explicitExternal === undefined ? undefined : resolve(io.cwd, explicitExternal),
+            )
+          : undefined;
+    if (explicitExternal !== undefined && (selected || roots["--coordinator-root"] !== undefined)) {
+      throw new Error("--external-root cannot be combined with a selected workspace");
+    }
+    if (creatingExternal && externalRoot === undefined) {
+      if (selected) {
+        throw new Error("an external install cannot be initialized from a selected workspace");
+      }
+      return await init(resolved.io, resolved.root, found.rest);
+    }
+    if (externalRoot !== undefined) {
+      if (found.command === "init") {
+        return await init(
+          { ...resolved.io, externalRoot: resolve(io.cwd, externalRoot) },
+          resolved.root,
+          found.rest,
+        );
+      }
+      if (!externalCommand(found.command)) {
+        io.err(
+          found.command === "work sync"
+            ? "coordination-kit: external installs keep work local; work sync is unavailable\n"
+            : `coordination-kit: ${found.command} is unavailable in an external install\n`,
+        );
+        return EXIT_INVALID;
+      }
+      const layout = loadExternalLayout(source, externalRoot);
+      return await HANDLERS[found.command]({ ...io, externalRoot }, layout.root, found.rest);
+    }
     if (selected && roots["--coordinator-root"] === undefined && roots["--root"] === undefined) {
       io.err("coordination-kit: cutover-root\n");
       return EXIT_INVALID;

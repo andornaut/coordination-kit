@@ -226,13 +226,16 @@ export const SPECS = {
     forms: [
       ["project?", "role?", "review?", "preview?"],
       ["project?", "role?", "review?", "provider", "repository", "preview?"],
+      ["external", "project?", "remote?", "default-branch?", "preview?"],
     ],
     group: "project",
     options: INIT_OPTIONS,
     summary:
       "set up Coordination Kit in a Git repository, defaulting the project ID from its checkout",
     values: {
+      "default-branch": "BRANCH",
       project: "ID",
+      remote: "REMOTE",
       review: "off|chat|pr",
       provider: "github|gitlab",
       repository: "OWNER/REPO",

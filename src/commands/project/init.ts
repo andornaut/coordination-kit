@@ -9,8 +9,11 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
+import { externalFileExists, externalPaths } from "../../core/configuration/externalPaths.ts";
 import {
   CONFIG_FILE,
+  defaultExternalRoot,
+  loadExternalLayout,
   loadLayout,
   validateWorkspaceConfig,
 } from "../../core/configuration/layout.ts";
@@ -44,9 +47,12 @@ import {
 import { syncProjectSkills } from "../managedSkills.ts";
 
 export const INIT_OPTIONS = {
+  "default-branch": { type: "string" },
+  external: { type: "boolean" },
   preview: { type: "boolean" },
   project: { type: "string" },
   provider: { type: "string" },
+  remote: { type: "string" },
   repository: { type: "string" },
   review: { type: "string" },
   role: { multiple: true, type: "string" },
@@ -164,13 +170,21 @@ function seed(config: StandaloneConfig): Omit<Registry, "revision" | "updatedAt"
   };
 }
 
-function proposedConfig(values: Values, defaultProject: string) {
+function proposedConfig(
+  values: Values,
+  defaultProject: string,
+  defaults?: { defaultBranch: string; remote: string },
+) {
   const project = text(values, "project") ?? defaultProject;
+  const defaultBranch = text(values, "default-branch") ?? defaults?.defaultBranch;
+  const remote = text(values, "remote") ?? defaults?.remote;
   if ((values.provider === undefined) !== (values.repository === undefined)) {
     throw new Usage("--provider and --repository must be supplied together");
   }
   try {
     const config = validateStandaloneConfig({
+      ...(defaultBranch === undefined ? {} : { defaultBranch }),
+      ...(remote === undefined ? {} : { remote }),
       ...(values.provider === undefined
         ? {}
         : { integration: { provider: values.provider, repository: values.repository } }),
@@ -198,6 +212,9 @@ function sameInit(
       (existing.project.roles.length === config.project.roles.length &&
         existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
     (values.review === undefined || existing.review === config.review) &&
+    (values["default-branch"] === undefined ||
+      (existing.defaultBranch ?? "main") === config.defaultBranch) &&
+    (values.remote === undefined || (existing.remote ?? "origin") === config.remote) &&
     (values.provider === undefined ||
       (existing.integration?.provider === config.integration?.provider &&
         existing.integration?.repository === config.integration?.repository))
@@ -392,11 +409,132 @@ function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
   return report;
 }
 
+function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
+  const paths = externalPaths(git, repo, target);
+  const { bindingFile, configFile, externalRoot, varDir } = paths;
+  if (values.provider !== undefined || values.repository !== undefined || values.review === "pr") {
+    throw new Usage("external init does not support forge integration");
+  }
+  const instructionsFile = join(externalRoot, INSTRUCTIONS);
+  const createInstructions = !externalFileExists(instructionsFile);
+  const registryFile = join(varDir, "registry.json");
+  const configured = existingConfig(configFile);
+  const remote = text(values, "remote") ?? configured?.remote ?? "origin";
+  let defaultBranch = configured?.defaultBranch ?? "main";
+  if (configured === undefined && values["default-branch"] === undefined) {
+    try {
+      const prefix = `refs/remotes/${remote}/`;
+      const ref = git(repo, ["symbolic-ref", "--quiet", `${prefix}HEAD`]).trimEnd();
+      if (ref.startsWith(prefix)) {
+        defaultBranch = ref.slice(prefix.length);
+      }
+    } catch {
+      // A clone without a local remote HEAD uses main unless the operator names a branch.
+    }
+  }
+  const requested = proposedConfig(values, configured?.project.id ?? basename(repo), {
+    defaultBranch,
+    remote,
+  });
+  checkInit(configured, requested);
+  if (values.preview === true) {
+    io.out(
+      `${JSON.stringify({
+        bindingFile,
+        configFile,
+        createConfig: configured === undefined,
+        createInstructions,
+        createRegistry: !externalFileExists(registryFile),
+        externalRoot,
+        instructionsFile,
+        preview: true,
+        registryFile,
+        schema: 1,
+      })}\n`,
+    );
+    return EXIT_OK;
+  }
+
+  mkdirSync(externalRoot, { mode: 0o700, recursive: true });
+  const lock = join(externalRoot, "init.lock");
+  externalFileExists(lock);
+  return withLock(
+    lock,
+    () => {
+      const current = externalPaths(git, repo, externalRoot);
+      const existing = checkInit(existingConfig(configFile), requested);
+      const registryExists = externalFileExists(registryFile);
+      externalFileExists(join(varDir, "registry.lock"));
+      if (registryExists && existing === undefined) {
+        throw new Error("external registry exists without project configuration");
+      }
+      if (!current.hasBinding) {
+        writeJsonDurable(bindingFile, current.binding, { exclusive: true, mode: 0o600 });
+      }
+      ensureProjectDirectory(varDir);
+      const project = existing ?? requested.config;
+      if (existing === undefined) {
+        writeJsonDurable(configFile, project, { exclusive: true, mode: 0o600 });
+      }
+      if (!externalFileExists(instructionsFile)) {
+        writeDurable(
+          instructionsFile,
+          `## Coordination Kit for ${project.project.id}\n\n` +
+            "Use the primary checkout as `--root` and this directory as `--external-root`.\n" +
+            "Use `task list` and `task show` to find existing work. Record user approval before starting new work.\n",
+          { exclusive: true, mode: 0o600 },
+        );
+      }
+      const layout = loadExternalLayout(repo, externalRoot, git);
+      const registry = registryExists
+        ? readRegistry(layout)
+        : createRegistry(systemClock, layout, seed(project));
+      io.out(
+        `${JSON.stringify({
+          configFile,
+          duplicate: existing !== undefined && registryExists,
+          externalRoot,
+          instructionsFile,
+          project: project.project.id,
+          register: [
+            "coordination-kit",
+            "--repository-root",
+            repo,
+            "--external-root",
+            externalRoot,
+            "project",
+            "register",
+            "--harness",
+            "HARNESS",
+            "--native-id",
+            "ID",
+          ],
+          registryFile,
+          revision: registry.revision,
+          roles: project.project.roles,
+          schema: 1,
+        })}\n`,
+      );
+      return EXIT_OK;
+    },
+    { timeoutSeconds: 30 },
+  );
+}
+
 export const init: Handler = (io, root, args) => {
   try {
     const { values } = parseOptions(INIT_OPTIONS, args);
     const git = systemGit(io.env);
     const repo = projectRoot(git, root);
+    if (values.external === true || io.externalRoot !== undefined) {
+      return initExternal(
+        io,
+        git,
+        repo,
+        values,
+        io.externalRoot ?? defaultExternalRoot(git, repo, io.env),
+      );
+    }
     const configFile = join(repo, STANDALONE_CONFIG_FILE);
     const workspaceConfig = join(repo, CONFIG_FILE);
     const configured = existingConfig(configFile);
@@ -567,16 +705,20 @@ export const projectRegister: Handler = async (io, root, args) => {
     }
     const git = systemGit(io.env);
     const repo = projectRoot(git, root);
-    if (!regularFile(join(repo, STANDALONE_CONFIG_FILE))) {
+    if (io.externalRoot === undefined && !regularFile(join(repo, STANDALONE_CONFIG_FILE))) {
       throw new Error("run coordination-kit init in this project first");
     }
-    const layout = loadLayout(repo);
+    const layout =
+      io.externalRoot === undefined
+        ? loadLayout(repo)
+        : loadExternalLayout(repo, io.externalRoot, git);
     const role = projectRole(values, "role", layout.config.sharedRoles);
     if (!lstatSync(layout.varDir).isDirectory()) {
       throw new Error(`${layout.varDir}: expected a directory`);
     }
-    regularFile(layout.registryFile);
-    regularFile(layout.registryLock);
+    const checkFile = layout.externalRoot === undefined ? regularFile : externalFileExists;
+    checkFile(layout.registryFile);
+    checkFile(layout.registryLock);
     const current = readRegistry(layout);
     if (!layout.config.sharedRoles.includes(role)) {
       throw new Error(`${role}: is not a declared project role`);
@@ -615,8 +757,11 @@ export const projectRegister: Handler = async (io, root, args) => {
         entry.worktree = worktree;
       });
     }
-    const skillSync = await syncRegisteredSkills(io, repo, harness);
-    if (skillSync.status !== "synced") {
+    const skillSync =
+      layout.externalRoot === undefined
+        ? await syncRegisteredSkills(io, repo, harness)
+        : { reason: "external-layout", status: "skipped" };
+    if (skillSync.status !== "synced" && skillSync.status !== "skipped") {
       io.err(
         `coordination-kit: skills sync ${skillSync.status}. Review skillSync before retrying.\n`,
       );

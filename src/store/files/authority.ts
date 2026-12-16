@@ -130,6 +130,12 @@ function ensureDirectory(path: string, parent: string, code: string): void {
 
 function assertIgnoredTarget(git: GitRunner, layout: Layout, state: string): void {
   const { root } = layout;
+  if (layout.externalRoot !== undefined) {
+    if (!checkDirectory(layout.externalRoot, "file-authority-binding-mismatch")) {
+      throw new StoreError("file-authority-binding-mismatch");
+    }
+    return;
+  }
   if (
     !canonicalAbsolute(root) ||
     realpathSync(root) !== root ||
@@ -172,7 +178,7 @@ export function assertCheckoutBinding(layout: Layout, legacyPath: string, receip
   if (!statIfPresent(layout.varDir)?.isDirectory()) {
     throw new StoreError("file-authority-binding-mismatch");
   }
-  if (!rebound(layout, legacyPath, receipt)) {
+  if (layout.externalRoot !== undefined || !rebound(layout, legacyPath, receipt)) {
     assertBinding(layout, legacyPath, receipt);
   }
 }
@@ -275,12 +281,13 @@ export function fileAuthority(
   options: { readonly create?: boolean } = {},
 ): ActiveFileAuthority | null {
   const { root, varDir } = layout;
-  const canonical = layout.configFile === join(root, STANDALONE_CONFIG_FILE);
+  const storageRoot = layout.externalRoot ?? root;
+  const canonical = layout.configFile === join(storageRoot, STANDALONE_CONFIG_FILE);
   const state = canonical ? STANDALONE_STATE_DIR : LEGACY_STATE_DIR;
   if (
     (!canonical &&
       (layout.mode === "standalone" || layout.configFile !== join(root, CONFIG_FILE))) ||
-    varDir !== join(root, state) ||
+    varDir !== join(storageRoot, state) ||
     !canonicalAbsolute(legacyPath)
   ) {
     throw new StoreError("file-authority-binding-mismatch");
@@ -310,7 +317,7 @@ export function fileAuthority(
   }
 
   assertIgnoredTarget(git, layout, state);
-  ensureDirectory(varDir, root, "file-authority-non-primary-checkout");
+  ensureDirectory(varDir, storageRoot, "file-authority-non-primary-checkout");
   const lock = join(varDir, LOCK);
   const file = statIfPresent(lock);
   if (file !== undefined && (!file.isFile() || file.nlink !== 1)) {

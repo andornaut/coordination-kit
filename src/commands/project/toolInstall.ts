@@ -313,17 +313,17 @@ export const toolsInstall: Handler = (io, root, args) => {
     }
     const archives = resolve(io.cwd, archiveDirectory);
     const git = systemGit(io.env);
-    const repo = projectRoot(git, root);
+    const repo = io.externalRoot ?? projectRoot(git, root);
     const pinPath = join(repo, PIN_FILE);
     const pins = regularBytes(pinPath);
     const tools = readPins(pins).map((pin) =>
       verify(pin, regularBytes(join(archives, pin.archive))),
     );
     const scope = join(repo, SCOPE);
-    if (git(repo, ["ls-files", "--", "node_modules"]) !== "") {
+    if (io.externalRoot === undefined && git(repo, ["ls-files", "--", "node_modules"]) !== "") {
       throw new Error("node_modules contains tracked files");
     }
-    if (!isIgnored(git, repo, "node_modules/")) {
+    if (io.externalRoot === undefined && !isIgnored(git, repo, "node_modules/")) {
       throw new Error("node_modules is not ignored. Add /node_modules/ to .gitignore and retry");
     }
     for (const { pin } of tools) {
@@ -364,7 +364,10 @@ export const toolsInstall: Handler = (io, root, args) => {
           path: join(SCOPE, pin.name),
         }));
         const cli = join(scope, placement(tools[0]!.pin), "dist", "cli.js");
-        return { installation, skills: refreshSkills(io, repo, cli) };
+        return {
+          installation,
+          skills: io.externalRoot === undefined ? refreshSkills(io, repo, cli) : [],
+        };
       },
       { nonBlocking: true, readOnly: true },
     );

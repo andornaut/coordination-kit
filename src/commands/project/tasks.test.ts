@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -528,3 +528,159 @@ it.each(["chat", "pr-squash", "pr-merge"] as const)(
   "runs standalone %s review through exact landing",
   exactLanding,
 );
+
+it("keeps external task files private through readiness and a source-only merge", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ck-external-task-"));
+  try {
+    const repo = join(scratch, "source");
+    const external = join(scratch, "private");
+    const reviewerBin = join(scratch, "reviewer-bin");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-b", "main");
+    git("init", "--bare", join(scratch, "remote"));
+    git("config", "user.name", "Test Maintainer");
+    git("config", "user.email", "maintainer@example.test");
+    git("remote", "add", "origin", join(scratch, "remote"));
+    git("commit", "--allow-empty", "-m", "Base");
+    git("push", "-u", "origin", "main");
+
+    const invoke = async (...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await main(
+        {
+          cwd: repo,
+          env: {
+            ...process.env,
+            CODEX_THREAD_ID: MAINTAINER,
+            PATH: `${reviewerBin}:${process.env.PATH ?? ""}`,
+          },
+          err: (value) => {
+            err += value;
+          },
+          out: (value) => {
+            out += value;
+          },
+        },
+        ["--external-root", external, ...args],
+      );
+      return { code, err, out };
+    };
+    const ok = async (...args: string[]) => {
+      const result = await invoke(...args);
+      expect(result).toMatchObject({ code: 0, err: "" });
+      return JSON.parse(result.out);
+    };
+
+    await ok("init", "--project", "product", "--role", "maintainer", "--review", "off");
+    await ok(
+      "project",
+      "register",
+      "--role",
+      "maintainer",
+      "--harness",
+      "codex",
+      "--native-id",
+      MAINTAINER,
+    );
+    await ok(
+      "task",
+      "propose",
+      TASK,
+      "--owner",
+      "maintainer",
+      "--title",
+      "Fix input",
+      "--scope",
+      "Reject blank input.",
+    );
+    await ok("task", "approve", TASK, "--approval", "chat:build");
+    await ok("task", "start", TASK);
+    git("checkout", "-b", "task/input");
+    writeFileSync(join(repo, "input.txt"), "fixed\n");
+    git("add", "input.txt");
+    git("commit", "-m", "Fix input");
+    const head = git("rev-parse", "HEAD");
+    const ready = [
+      "task",
+      "ready",
+      TASK,
+      "--branch",
+      "task/input",
+      "--head",
+      head,
+      "--summary",
+      "Input validated",
+      "--evidence",
+      "checks:focused",
+    ];
+    expect(await invoke(...ready)).toMatchObject({
+      err: "coordination-kit: project-work-file-required\n",
+    });
+    const { path } = await ok("task", "work-file", TASK, "--write");
+    expect(path).toBe(join(external, "docs", "work", `${TASK}.md`));
+    expect(lstatSync(path).mode & 0o777).toBe(0o600);
+    mkdirSync(reviewerBin);
+    writeFileSync(
+      join(reviewerBin, "codex"),
+      [
+        "#!/bin/sh",
+        "set -eu",
+        'while [ "$#" -gt 0 ]; do',
+        '  if [ "$1" = --output-last-message ]; then report="$2"; fi',
+        "  shift",
+        "done",
+        'grep -F "Reject blank input." >/dev/null',
+        "printf '%s\\n' '{\"findings\":[]}' > \"$report\"",
+        "",
+      ].join("\n"),
+      { mode: 0o755 },
+    );
+    const skill = join(external, "review.md");
+    writeFileSync(skill, "Review correctness.\n");
+    writeFileSync(
+      join(external, "coordination-kit-review.json"),
+      JSON.stringify({
+        reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+        rounds: 2,
+      }),
+    );
+    const review = () => ok("task", "review", TASK, "--head", head);
+    expect(await review()).toMatchObject({ status: "passed" });
+    writeFileSync(skill, "Check correctness and regressions.\n");
+    expect(await invoke(...ready)).toMatchObject({ err: "coordination-kit: ai-review-required\n" });
+    expect(await review()).toMatchObject({ status: "passed" });
+    expect(await ok(...ready)).toMatchObject({
+      changedPaths: ["input.txt"],
+      task: { state: "ready" },
+    });
+    const refused = await Promise.all([
+      invoke("task", "open-review", TASK),
+      invoke("task", "link-review", TASK, "--number", "1"),
+    ]);
+    for (const result of refused) {
+      expect(result).toMatchObject({ code: 1, err: expect.stringMatching(/external/u) });
+    }
+    git("config", "push.followTags", "true");
+    git("tag", "-a", "local-only", "-m", "Local tag", head);
+    writeFileSync(skill, "Check correctness, regressions and evidence.\n");
+    git("update-ref", "-d", "refs/remotes/origin/main");
+    expect(await invoke("task", "merge", TASK)).toMatchObject({
+      code: 1,
+      err: "coordination-kit: ai-review-required\n",
+    });
+    expect(await review()).toMatchObject({ status: "passed" });
+    expect(await ok("task", "merge", TASK)).toMatchObject({ submitted: true });
+    expect(git("rev-parse", "origin/main")).toBe(head);
+    expect(git("ls-remote", "origin", "refs/tags/*")).toBe("");
+    expect(await ok("task", "verify", TASK, "--evidence", "checks:landed")).toMatchObject({
+      task: { mergedSha: head, state: "landed" },
+    });
+    expect(git("ls-tree", "-r", "--name-only", head)).toBe("input.txt");
+    expect(git("status", "--porcelain")).toBe("");
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});

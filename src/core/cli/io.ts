@@ -10,6 +10,8 @@ export interface Io {
   readonly cwd: string;
   /** Explicit coordinator for commands whose primary root is a repository. */
   readonly coordinatorRoot?: string;
+  /** Selected standalone storage directory outside the target Git checkout. */
+  readonly externalRoot?: string;
   /** The dispatcher selected the workspace from a root environment variable. */
   readonly inheritedWorkspaceRoot?: boolean;
   readonly out: (text: string) => void;

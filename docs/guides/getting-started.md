@@ -1,6 +1,7 @@
 # Getting started
 
 - [Set up a standalone project](#set-up-a-standalone-project) to track and review tasks in one Git repository.
+- [Use an external install](standalone.md#set-up-an-external-install) for a shared repository that does not use Coordination Kit.
 - [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across repositories.
 - [Join an existing workspace](#join-an-existing-workspace) from a session the operator has registered.
 - [Share work through Git](#share-work-through-git) across checkouts.

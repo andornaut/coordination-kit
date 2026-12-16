@@ -25,6 +25,44 @@ linked worktrees. The landing example uses an existing Git remote with its defau
 already published, normally `origin/main`. A local-only checkout can record approval and
 generate the work file. The candidate and landing workflow needs the configured Git target.
 
+## Set up an external install
+
+Use an external install when you share a source repository with people who do not
+use Coordination Kit. Keep the verified archive and bootstrap CLI from
+[Get the CLI](getting-started.md#get-the-cli) outside the checkout. Set `cli` to
+that CLI and run these commands from the primary checkout.
+
+```sh
+node "$cli" init --external --preview
+node "$cli" init --external
+```
+
+Use the printed directory for the [archive pin](getting-started.md#install-pinned-archives-in-a-checkout).
+Write `tool-pins.json` there, then run `node "$cli" tools install --archives "$kit_dir"`
+from the source checkout. Select the CLI at
+`node_modules/@andornaut/coordination-kit/dist/cli.js` inside the external directory.
+Follow the registration command printed by init, and give the agent the external
+`AGENTS.md` as part of its startup instructions.
+
+The default install lives under
+`${XDG_DATA_HOME:-$HOME/.local/share}/coordination-kit/projects/`.
+Linked worktrees share it. An explicit `--external-root DIR` selects a custom
+directory. Otherwise discovery checks the project's own configuration, then
+the default external location, then `COORDINATION_KIT_EXTERNAL_ROOT`.
+For a nonstandard Git target, pass `--remote REMOTE --default-branch BRANCH`
+to init. The default is `origin` and its locally recorded default branch,
+or `main` if that ref is unavailable.
+If the shell already selects a workspace with `COORDINATION_KIT_ROOT`, pass
+`--external-root DIR` to target the external install for `session start`.
+
+Use `task work-file --write` for the private work file. Use `task ready` and
+`task verify` with the same exact Git evidence as a repository-managed
+install. Coordination records stay local, and `work sync` is unavailable.
+Land source using the team's usual process, or explicitly use `task merge`
+for a source-only fast-forward push. External installs do not create or link
+review PRs. Run your usual `git fetch` when you want ready or verify to use
+updated remote-tracking refs.
+
 ## Find an existing task
 
 Use `ck task list` for task status and `ck task show ID` for the exact owner, approvals, candidate

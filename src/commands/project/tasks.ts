@@ -1,11 +1,16 @@
 // The standalone lifecycle. The project owner performs external actions explicitly, using
 // the task's recorded candidate and review policy as the merge fence.
 import { createHash } from "node:crypto";
+import { lstatSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
 import { createForge, ForgeError } from "../../adapters/forge/index.ts";
 import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
+import {
+  discoverExternalRoot,
+  externalFileExists,
+} from "../../core/configuration/externalPaths.ts";
+import { loadExternalLayout, loadLayout } from "../../core/configuration/layout.ts";
 import {
   STANDALONE_CONFIG_FILE,
   type StandaloneConfig,
@@ -108,7 +113,8 @@ export const TASK_LINK_OPTIONS = { ...TASK_WRITE_OPTIONS, number: { type: "strin
 export const TASK_VERIFY_OPTIONS = { ...TASK_WRITE_OPTIONS, evidence: { type: "string" } } as const;
 
 const task = verbFamily("task", (io, root) => {
-  const git = systemGit(io.env, undefined, 30_000);
+  const externalRoot = io.externalRoot;
+  const git = externalRoot === undefined ? systemGit(io.env, undefined, 30_000) : localGit(io.env);
   let primary: string;
   try {
     primary = projectRoot(git, root);
@@ -117,7 +123,8 @@ const task = verbFamily("task", (io, root) => {
       reason: "use --root with the primary checkout",
     });
   }
-  const layout = loadLayout(primary);
+  const layout =
+    externalRoot === undefined ? loadLayout(primary) : loadExternalLayout(primary, externalRoot);
   const settings = layout.project;
   ensure(settings !== undefined, "standalone-project-required");
   const branch = settings.defaultBranch ?? "main";
@@ -181,8 +188,12 @@ async function mutate<T extends { readonly task: ProjectTask }>(
   try {
     // Keep a task update and its external action ordered. The store itself still uses short
     // transactions. Closing the command releases the process-owned lock.
+    const lock = join(context.layout.varDir, "project-tasks.lock");
+    if (context.layout.externalRoot !== undefined) {
+      externalFileExists(lock);
+    }
     return await withLock(
-      join(context.layout.varDir, "project-tasks.lock"),
+      lock,
       () => {
         const roles = registry(context);
         const caller = taskCaller(roles, context.env, values);
@@ -246,13 +257,20 @@ function forge(context: Context) {
 
 function git(context: Context, args: readonly string[], failure: string): string {
   try {
-    return context.git(context.layout.root, args).trim();
+    const run =
+      args[0] === "fetch" || args[0] === "push"
+        ? systemGit(context.env, undefined, 30_000)
+        : context.git;
+    return run(context.layout.root, args).trim();
   } catch {
     throw new StoreError(failure);
   }
 }
 
-function refresh(context: Context, branch = context.branch): void {
+function refresh(context: Context, branch = context.branch, explicitMerge = false): void {
+  if (context.layout.externalRoot !== undefined && !explicitMerge) {
+    return;
+  }
   const ref = `refs/heads/${branch}`;
   const tracking = `refs/remotes/${context.remote}/${branch}`;
   git(
@@ -390,7 +408,7 @@ function originalTarget(context: Context, candidate: Candidate): void {
     return;
   }
   let target = candidate.targetPolicySha;
-  if (target === undefined) {
+  if (target === undefined && context.layout.externalRoot === undefined) {
     // Legacy candidates carry only the full policy digest. Their committed base can prove
     // which target was approved if it contains the exact settings used at readiness.
     try {
@@ -497,18 +515,26 @@ export const taskWorkFile = task(
       if (values.write !== true) {
         return content;
       }
-      const root = context.layout.root;
-      const selected =
-        worktree ??
-        relative(root, context.git(context.cwd, ["rev-parse", "--show-toplevel"]).trimEnd());
-      const checkout = join(root, qualifyWorktree(context.git, root, selected || "."));
+      const { externalRoot, root } = context.layout;
+      let checkout = externalRoot;
+      if (checkout === undefined) {
+        const selected =
+          worktree ??
+          relative(root, context.git(context.cwd, ["rev-parse", "--show-toplevel"]).trimEnd());
+        checkout = join(root, qualifyWorktree(context.git, root, selected || "."));
+      } else if (worktree !== undefined) {
+        throw new Usage("--worktree is unavailable for external projects");
+      }
       const docs = join(checkout, "docs");
       const directory = join(docs, "work");
       for (const path of [docs, directory]) {
         ensureProjectDirectory(path);
       }
       const path = join(directory, `${record.id}.md`);
-      writeDurable(path, content, { exclusive: true, mode: 0o644 });
+      writeDurable(path, content, {
+        exclusive: true,
+        mode: externalRoot === undefined ? 0o644 : 0o600,
+      });
       return { id: record.id, path, schema: 1 };
     });
   },
@@ -551,8 +577,15 @@ export const taskApprove = task(
 /** Resolve only explicitly supplied local checkouts. No private paths enter the item. */
 function dependencyLookup(context: Context, values: Values) {
   const roots = new Map<string, ReturnType<typeof loadLayout>>();
+  const git = localGit(context.env);
+  const env = { ...context.env, COORDINATION_KIT_EXTERNAL_ROOT: undefined };
   for (const path of (values["dependency-root"] as string[] | undefined) ?? []) {
-    const layout = loadLayout(projectRoot(localGit(context.env), resolve(context.cwd, path)));
+    const root = resolve(context.cwd, path);
+    const external = discoverExternalRoot(git, root, env);
+    const layout =
+      external === undefined
+        ? loadLayout(projectRoot(git, root))
+        : loadExternalLayout(root, external, git);
     const id = layout.project?.project.id;
     ensure(
       id && id !== context.settings.project.id && !roots.has(id),
@@ -645,6 +678,9 @@ export const taskAiReview = task(
       effectiveHarness: () => resolveHarness(registry(context), record.owner),
       env: context.env,
       explicitCaller: values["native-id"] !== undefined || values.role !== undefined,
+      ...(context.layout.externalRoot === undefined
+        ? {}
+        : { externalRoot: context.layout.externalRoot }),
       git: context.git,
       head,
       id: record.id,
@@ -656,6 +692,52 @@ export const taskAiReview = task(
   1,
   (result) => (aiReviewSucceeded(result) ? EXIT_OK : EXIT_INVALID),
 );
+
+function candidateWorkFile(context: Context, id: string, head: string): string {
+  const { externalRoot } = context.layout;
+  if (externalRoot === undefined) {
+    return git(context, ["show", `${head}:docs/work/${id}.md`], "project-work-file-required");
+  }
+  const docs = join(externalRoot, "docs");
+  const directory = join(docs, "work");
+  const path = join(directory, `${id}.md`);
+  try {
+    ensure(
+      lstatSync(docs).isDirectory() &&
+        lstatSync(directory).isDirectory() &&
+        lstatSync(path).isFile(),
+      "project-work-file-required",
+    );
+    return readFileSync(path, "utf8").trim();
+  } catch {
+    throw new StoreError("project-work-file-required");
+  }
+}
+
+function requireTaskReview(
+  context: Context,
+  values: Values,
+  role: string,
+  record: ProjectTask,
+  base: string,
+  head: string,
+): void {
+  requireAiReview({
+    base,
+    effectiveHarness: () => resolveHarness(registry(context), role),
+    env: context.env,
+    explicitCaller: values["native-id"] !== undefined || values.role !== undefined,
+    ...(context.layout.externalRoot === undefined
+      ? {}
+      : { externalRoot: context.layout.externalRoot }),
+    git: context.git,
+    head,
+    id: record.id,
+    root: context.layout.root,
+    scope: record.scope,
+    target: context.target,
+  });
+}
 
 export const taskReady = task(
   "task ready",
@@ -692,24 +774,9 @@ export const taskReady = task(
         headSha,
         remoteRef: context.target,
       });
-      const file = git(
-        context,
-        ["show", `${headSha}:docs/work/${record.id}.md`],
-        "project-work-file-required",
-      );
+      const file = candidateWorkFile(context, record.id, headSha);
       ensure(validTaskFile(file, record), "project-work-file-mismatch");
-      requireAiReview({
-        base: baseSha,
-        effectiveHarness: () => resolveHarness(registry(context), actor.role),
-        env: context.env,
-        explicitCaller: values["native-id"] !== undefined || values.role !== undefined,
-        git: context.git,
-        head: headSha,
-        id: record.id,
-        root: context.layout.root,
-        scope: record.scope,
-        target: context.target,
-      });
+      requireTaskReview(context, values, actor.role, record, baseSha, headSha);
       return {
         ...readyProjectTask(
           store,
@@ -760,6 +827,10 @@ export const taskOpenReview = task(
   "task open-review",
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
+    ensure(
+      context.layout.externalRoot === undefined,
+      "project-external-forge-mutation-unsupported",
+    );
     return mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
       const candidate = candidateOf(record);
@@ -799,8 +870,12 @@ export const taskOpenReview = task(
 export const taskLinkReview = task(
   "task link-review",
   TASK_LINK_OPTIONS,
-  (context, values, [id]) =>
-    mutate(context, values, id!, "owner", async (store, actor) => {
+  (context, values, [id]) => {
+    ensure(
+      context.layout.externalRoot === undefined,
+      "project-external-forge-mutation-unsupported",
+    );
+    return mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
       const candidate = candidateOf(record);
       ensure(candidate.review === "pr", "project-pr-review-required");
@@ -809,7 +884,8 @@ export const taskLinkReview = task(
       checkReview(context, candidate, review);
       ensure(review.state !== "closed", "project-review-closed");
       return linkProjectReview(store, actor, record.id, candidate.headSha, review);
-    }),
+    });
+  },
   1,
 );
 
@@ -873,7 +949,7 @@ export const taskMerge = task(
   "task merge",
   TASK_WRITE_OPTIONS,
   (context, values, [id]) => {
-    return mutate(context, values, id!, "owner", async (store) => {
+    return mutate(context, values, id!, "owner", async (store, actor) => {
       const record = exactTask(store, id!);
       const candidate = candidateOf(record);
       ensure(record.state === "ready", "project-task-not-ready");
@@ -882,6 +958,10 @@ export const taskMerge = task(
         exactApproval(record, candidate);
       }
       if (candidate.review === "pr") {
+        ensure(
+          context.layout.externalRoot === undefined,
+          "project-external-forge-mutation-unsupported",
+        );
         const review = await readLinkedReview(context, record, candidate);
         ensure(review.state === "open", "project-review-not-open");
         checkSharedCandidate(context, store, record.id);
@@ -897,16 +977,35 @@ export const taskMerge = task(
         const ci = await forge(context).verifyCi(candidate.headSha);
         ensure(ci.state === "passed", "project-candidate-checks-unverified");
       }
-      refresh(context);
+      refresh(context, context.branch, true);
       projectCandidate(context.git, context.layout.root, {
         baseSha: candidate.baseSha,
         headSha: candidate.headSha,
         remoteRef: context.target,
       });
-      checkSharedCandidate(context, store, record.id);
+      if (context.layout.externalRoot === undefined) {
+        checkSharedCandidate(context, store, record.id);
+      } else {
+        requireTaskReview(
+          context,
+          values,
+          actor.role,
+          record,
+          candidate.baseSha,
+          candidate.headSha,
+        );
+      }
       git(
         context,
-        ["push", "--", context.remote, `${candidate.headSha}:refs/heads/${context.branch}`],
+        [
+          "push",
+          ...(context.layout.externalRoot === undefined
+            ? []
+            : ["--no-follow-tags", "--recurse-submodules=no"]),
+          "--",
+          context.remote,
+          `${candidate.headSha}:refs/heads/${context.branch}`,
+        ],
         "project-push-unverified",
       );
       return { submitted: true, task: record };

@@ -57,6 +57,7 @@ export interface SessionOutput {
     readonly ownership: string;
   };
   readonly checkpoint: string;
+  readonly instructions?: string;
   readonly counts: { readonly questions: number; readonly holds: number; readonly inbox: number };
   readonly questionRecovery?: {
     readonly pending: readonly QuestionView[];
@@ -249,11 +250,11 @@ export async function storeSessionStart(
             (question) => question.codex !== undefined,
           )
         : [];
+    const checkpoint = join(context.layout.handoffsDir, actor.role, "current.md");
+    const external = context.layout.externalRoot;
     return {
-      checkpoint: relative(
-        context.layout.root,
-        join(context.layout.handoffsDir, actor.role, "current.md"),
-      ),
+      checkpoint: external === undefined ? relative(context.layout.root, checkpoint) : checkpoint,
+      ...(external === undefined ? {} : { instructions: join(external, "AGENTS.md") }),
       conversation: actor.nativeId,
       counts: {
         holds:

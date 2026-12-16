@@ -1,4 +1,5 @@
 import type { Io } from "../../core/cli/io.ts";
+import { loadExternalLayout } from "../../core/configuration/external.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import { systemClock, verbFamily } from "../args.ts";
@@ -17,7 +18,11 @@ export function storeContext(
     clock: systemClock,
     cwd: io.cwd,
     env: io.env,
-    layout: generation?.layout ?? loadLayout(root),
+    layout:
+      generation?.layout ??
+      (io.externalRoot === undefined
+        ? loadLayout(root)
+        : loadExternalLayout(root, io.externalRoot)),
   };
 }
 

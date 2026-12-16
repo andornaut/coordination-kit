@@ -55,6 +55,10 @@ Use the reviewer skill's maintenance mode to check and update explicit model
 pins. A pin update belongs in the base branch and changes the review policy
 digest. Running a review leaves the candidate and the configured policy intact.
 
+For an [external install](standalone.md#set-up-an-external-install), keep
+`coordination-kit-review.json` and its skill files in the external directory.
+Use a relative skill path there. Reports remain in the external directory.
+
 ## Run and resolve a review
 
 For shared work, set `coordinator_root` to the primary coordinator checkout and

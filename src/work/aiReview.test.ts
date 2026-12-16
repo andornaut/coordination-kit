@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -308,4 +308,34 @@ describe("review harness", () => {
     expect(runAiReview(candidate)).toMatchObject({ status: "passed", round: 1 });
     expect(() => requireAiReview(candidate)).not.toThrow();
   });
+});
+
+it("reads external review inputs and stores reports only in external state", () => {
+  const { input } = setup();
+  const externalRoot = mkdtempSync(join(tmpdir(), "ck-external-review-"));
+  paths.push(externalRoot);
+  const externalInput = { ...input, externalRoot, scope: "Private approved scope" };
+  const provider = vi.fn((_model: string, prompt: string) => {
+    expect(prompt).toContain("Private approved scope");
+    expect(prompt).toContain("Private criteria");
+    expect(prompt).not.toContain("Trusted criteria");
+    return { findings: [] };
+  });
+  expect(runAiReview(externalInput, provider)).toEqual({ status: "off" });
+  const config = join(externalRoot, "coordination-kit-review.json");
+  writeFileSync(
+    config,
+    JSON.stringify({
+      rounds: 1,
+      reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
+    }),
+  );
+  symlinkSync(join(input.root, "SKILL.md"), join(externalRoot, "SKILL.md"));
+  expect(() => runAiReview(externalInput, provider)).toThrow("ai-review-invalid-policy");
+  rmSync(join(externalRoot, "SKILL.md"));
+  writeFileSync(join(externalRoot, "SKILL.md"), "Private criteria");
+  expect(runAiReview(externalInput, provider)).toMatchObject({ status: "passed" });
+  expect(() => requireAiReview(externalInput)).not.toThrow();
+  expect(existsSync(join(externalRoot, "coordination-kit", "ai-work-review"))).toBe(true);
+  expect(existsSync(join(input.root, ".git", "coordination-kit"))).toBe(false);
 });

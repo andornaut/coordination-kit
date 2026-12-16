@@ -10,8 +10,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 
+import { externalFileExists } from "../core/configuration/externalPaths.ts";
 import { writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
@@ -25,6 +26,7 @@ const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
 interface ReviewInput {
   git: GitRunner;
+  externalRoot?: string;
   root: string;
   id: string;
   head?: string;
@@ -78,7 +80,8 @@ function globalSkill(name: string, env: NodeJS.ProcessEnv | undefined): string {
 }
 
 function exactInput(input: ReviewInput): ReviewInput {
-  const git: GitRunner = (cwd, args) => input.git(cwd, ["--no-replace-objects", ...args]);
+  const git: GitRunner = (cwd, args) =>
+    input.git(cwd, ["--no-optional-locks", "--no-replace-objects", ...args]);
   const root = git(input.root, ["rev-parse", "--show-toplevel"]).replace(/\n$/u, "");
   return { ...input, git, root };
 }
@@ -96,6 +99,25 @@ function reviewHarness(input: ReviewInput): Harness {
   return input.effectiveHarness();
 }
 
+function externalFile(root: string, path: string): string | undefined {
+  const parts = path.split("/");
+  let file = root;
+  try {
+    for (const directory of parts.slice(0, -1)) {
+      file = join(file, directory);
+      ensure(lstatSync(file).isDirectory(), "ai-review-invalid-policy");
+    }
+    file = join(file, parts.at(-1)!);
+    ensure(lstatSync(file).isFile(), "ai-review-invalid-policy");
+    return readFileSync(file, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 function policy(input: ReviewInput) {
   const { git, root } = input;
   const ref = input.target ?? "refs/heads/main";
@@ -108,6 +130,9 @@ function policy(input: ReviewInput) {
     return null;
   }
   function file(path: string): string | undefined {
+    if (input.externalRoot !== undefined) {
+      return externalFile(input.externalRoot, path);
+    }
     const entry = git(root, ["ls-tree", tip!, "--", path]);
     if (entry === "") {
       return undefined;
@@ -161,11 +186,15 @@ function policy(input: ReviewInput) {
       names.add(name);
       const useGlobalSkill = skill.startsWith("global:");
       ensure(
-        useGlobalSkill ||
+        (useGlobalSkill && input.externalRoot === undefined) ||
           skill
             .split("/")
             .every(
-              (part) => /^[a-zA-Z0-9_.-]{1,128}$/u.test(part) && part !== "." && part !== "..",
+              (part) =>
+                /^[a-zA-Z0-9_.-]{1,128}$/u.test(part) &&
+                part !== "." &&
+                part !== ".." &&
+                (input.externalRoot === undefined || part !== ".git"),
             ),
         "ai-review-invalid-policy",
       );
@@ -205,9 +234,17 @@ function candidate(input: ReviewInput, tip: string) {
   );
   const base = input.base ?? git(root, ["merge-base", tip, sha]).trim();
   ensure(commitId.test(base) && base !== sha, "ai-review-empty-candidate");
-  const common = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  const common =
+    input.externalRoot ??
+    git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   ensure(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(id), "ai-review-invalid-work-id");
-  const scope = input.scope ?? git(root, ["show", `${tip}:docs/work/${id}.md`]);
+  const path = `docs/work/${id}.md`;
+  const scope =
+    input.scope ??
+    (input.externalRoot === undefined
+      ? git(root, ["show", `${tip}:${path}`])
+      : externalFile(input.externalRoot, path));
+  ensure(scope !== undefined, "ai-review-scope-unavailable");
   ensure(scope.trim() !== "" && scope.length <= 64_000, "ai-review-scope-unavailable");
   return {
     base,
@@ -218,7 +255,11 @@ function candidate(input: ReviewInput, tip: string) {
   };
 }
 
-function readResults(directory: string): Result[] {
+function readResults(directory: string, externalRoot?: string): Result[] {
+  if (externalRoot !== undefined) {
+    const raw = externalFile(externalRoot, relative(externalRoot, join(directory, "reports.json")));
+    return raw === undefined ? [] : (JSON.parse(raw) as Result[]);
+  }
   try {
     return JSON.parse(readFileSync(join(directory, "reports.json"), "utf8")) as Result[];
   } catch (error) {
@@ -240,7 +281,7 @@ export function requireAiReview(raw: ReviewInput): void {
     return;
   }
   const { base, directory, scopeDigest, sha } = candidate(input, settings.tip);
-  const result = readResults(directory).find(
+  const result = readResults(directory, input.externalRoot).find(
     (entry) =>
       entry.sha === sha &&
       entry.base === base &&
@@ -292,12 +333,13 @@ function validFinding(value: unknown): value is Finding {
 }
 
 function runProvider(
+  scratchRoot: string,
   harness: Harness,
   model: string,
   prompt: string,
   env?: NodeJS.ProcessEnv,
 ): unknown {
-  const cwd = mkdtempSync(join(tmpdir(), "ck-ai-review-"));
+  const cwd = mkdtempSync(join(scratchRoot, "ck-ai-review-"));
   try {
     const json = JSON.stringify(schema);
     if (harness === "codex") {
@@ -384,11 +426,30 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
     return { status: "off" } as const;
   }
   const { base, directory, scope, scopeDigest, sha } = candidate(input, settings.tip);
-  mkdirSync(directory, { mode: 0o700, recursive: true });
+  if (input.externalRoot === undefined) {
+    mkdirSync(directory, { mode: 0o700, recursive: true });
+  } else {
+    let current = input.externalRoot;
+    for (const segment of relative(current, directory).split("/")) {
+      current = join(current, segment);
+      try {
+        mkdirSync(current, { mode: 0o700 });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
+          throw error;
+        }
+      }
+      ensure(lstatSync(current).isDirectory(), "ai-review-invalid-report-directory");
+    }
+  }
+  const lock = join(directory, "review.lock");
+  if (input.externalRoot !== undefined) {
+    externalFileExists(lock);
+  }
   return withLock(
-    join(directory, "review.lock"),
+    lock,
     () => {
-      const results = readResults(directory);
+      const results = readResults(directory, input.externalRoot);
       const { policyDigest, rounds } = settings;
       const same = (entry: Result) =>
         entry.sha === sha &&
@@ -438,7 +499,9 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             return completed;
           }
           try {
-            const review = provider ?? runProvider.bind(null, harness);
+            const review =
+              provider ??
+              runProvider.bind(null, input.externalRoot ? directory : tmpdir(), harness);
             const response = review(
               model,
               [

@@ -2,6 +2,11 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { type GitRunner, systemGit } from "../git.ts";
+import { externalPaths } from "./externalPaths.ts";
+
+export { defaultExternalRoot, discoverExternalRoot } from "./externalPaths.ts";
+
 import { readJson } from "../files/durable.ts";
 import {
   checkArray,
@@ -54,6 +59,7 @@ export type WorkspaceConfig = GameCoordinatorConfig;
 export interface Layout {
   /** Absolute workspace root. */
   readonly root: string;
+  readonly externalRoot?: string;
   readonly config: WorkspaceConfig;
   readonly mode: "app" | "standalone";
   readonly configFile: string;
@@ -189,24 +195,48 @@ function assertNoAlternateWorkspaceState(path: string): void {
 export function loadLayout(workspaceRoot: string): Layout {
   const root = resolve(workspaceRoot);
   const configFile = resolve(root, STANDALONE_CONFIG_FILE);
+  return readLayout(root, configFile, resolve(root, STANDALONE_STATE_DIR));
+}
+
+export function loadExternalLayout(
+  sourceRoot: string,
+  externalRoot: string,
+  git: GitRunner = systemGit(process.env),
+): Layout {
+  const paths = externalPaths(git, sourceRoot, externalRoot);
+  const layout = readLayout(paths.binding.root, paths.configFile, paths.varDir, paths.externalRoot);
+  if (layout.project?.integration !== undefined || layout.project?.review === "pr") {
+    throw new Error("external installs do not support forge integration");
+  }
+  return layout;
+}
+
+function readLayout(
+  root: string,
+  configFile: string,
+  varDir: string,
+  externalRoot?: string,
+): Layout {
   const source = readJson(configFile);
   const project =
-    isObject(source) && Object.hasOwn(source, "project")
+    externalRoot !== undefined || (isObject(source) && Object.hasOwn(source, "project"))
       ? validateStandaloneConfig(source)
       : undefined;
   const config: WorkspaceConfig =
     project === undefined
       ? validateWorkspaceConfig(source, configFile)
       : {
-          apps: lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
-            ? {
-                [project.project.id]: {
-                  name: project.project.id,
-                  path: ".",
-                  roles: project.project.roles,
-                },
-              }
-            : {},
+          apps:
+            externalRoot === undefined &&
+            lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
+              ? {
+                  [project.project.id]: {
+                    name: project.project.id,
+                    path: ".",
+                    roles: project.project.roles,
+                  },
+                }
+              : {},
           kits: {},
           schema: 1,
           sharedRoles: project.project.roles,
@@ -214,13 +244,13 @@ export function loadLayout(workspaceRoot: string): Layout {
           wakeMinutes: [],
         };
   const mode = project === undefined ? "app" : "standalone";
-  const varDir = resolve(root, STANDALONE_STATE_DIR);
   if (project === undefined) {
     assertNoAlternateWorkspaceState(resolve(root, LEGACY_STATE_DIR));
   }
   return {
     config,
     configFile,
+    ...(externalRoot === undefined ? {} : { externalRoot }),
     handoffsDir: resolve(varDir, "handoffs"),
     mode,
     ...(project === undefined ? {} : { project }),
