@@ -3,6 +3,7 @@
 - [Set up a standalone project](#set-up-a-standalone-project) to track and review tasks in one Git repository.
 - [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across repositories.
 - [Join an existing workspace](#join-an-existing-workspace) from a session the operator has registered.
+- [Share work through Git](#share-work-through-git) across checkouts.
 
 ## Get the CLI
 
@@ -137,9 +138,10 @@ exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the 
 coordinator checkout for session and inbox commands. The demo uses Coordination Kit
 alone. Add [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace)
 for session planning and startup. Follow its
-[workspace lifecycle guide](https://github.com/andornaut/workspace-kit#stop-and-restart-a-workspace)
+[workspace lifecycle guide](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/session-operations.md#stop-and-restart-a-workspace)
 to stop and restart sessions. Coordination Kit and Workspace Kit can run together
-without Delivery Kit. Add Delivery Kit for gates and coordinated delivery.
+without Delivery Kit. Add [Delivery Kit](https://github.com/andornaut/delivery-kit) for gates
+and coordinated delivery.
 
 For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace).
 
@@ -170,6 +172,18 @@ Expect `session start` to report your role. If the CLI reports `caller-unidentif
 After acting on a message, run `ck msg done ID` with its exact ID. If it needs to stay open,
 use `msg retain` to record the owner, reason and next boundary. See the
 [message lifecycle](../reference/store.md#message-lifecycle).
+
+## Share work through Git
+
+Use Coordination Kit 17.0.0 or later. [Git work sync](standalone.md#share-work-through-git)
+works in standalone and shared repositories. `work migrate` prepares the local journal
+offline. `work sync` publishes work metadata to the source repository's
+`coordination-kit-work` branch. Anyone who can read the source repository can read
+that branch.
+
+The shared workspace demos use local checkouts. To inspect sync output before publishing
+real work, run migration and sync in a disposable copy with a local bare Git remote.
+Inspect the resulting branch there before using the real source remote.
 
 ## Sync project skills
 

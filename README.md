@@ -7,10 +7,6 @@
 Coordination Kit tracks agent work and records messages, approvals, session bindings and
 shared reviews. Use it in one Git repository or across the repositories in a shared workspace.
 
-- [Delivery Kit](https://github.com/andornaut/delivery-kit) owns gates, release workflows and deployment.
-- [Workspace Kit](https://github.com/andornaut/workspace-kit) owns workspace session planning,
-  startup and shutdown.
-
 ## Get started
 
 <a id="install-and-pin"></a>
@@ -18,11 +14,11 @@ shared reviews. Use it in one Git repository or across the repositories in a sha
 <a id="find-work-by-description"></a>
 <a id="clean-up-agent-owned-resources"></a>
 
-Use the [standalone quickstart](docs/guides/getting-started.md#set-up-a-standalone-project) to
-initialize one repository, follow the [task and team walkthrough](docs/guides/standalone.md), or
-[join a shared workspace](docs/guides/getting-started.md#join-an-existing-workspace).
-The [CLI helper](docs/guides/getting-started.md#define-the-cli-helper) keeps the installed
-version and primary checkout explicit from any worktree.
+Choose a path in the [quickstart](docs/guides/getting-started.md).
+
+- [Set up one repository](docs/guides/getting-started.md#set-up-a-standalone-project).
+- [Set up a shared workspace](docs/guides/getting-started.md#set-up-an-app-workspace).
+- [Join an existing workspace](docs/guides/getting-started.md#join-an-existing-workspace).
 
 <a id="usage"></a>
 
