@@ -41,7 +41,12 @@ import {
 } from "../../store/projects/tasks.ts";
 import { resolveOperator } from "../../store/sessions/identity.ts";
 import { ensure, StoreError } from "../../store/types.ts";
-import { aiReviewSucceeded, requireAiReview, runAiReview } from "../../work/aiReview.ts";
+import {
+  aiReviewOverride,
+  aiReviewSucceeded,
+  requireAiReview,
+  runAiReview,
+} from "../../work/aiReview.ts";
 import { projectBase, projectCandidate, projectLanding } from "../../work/projectGit.ts";
 import { checkSharedCandidate } from "../../work/sync.ts";
 import { proseLines } from "../../workfiles/docsAudit.ts";
@@ -70,6 +75,7 @@ export const TASK_START_OPTIONS = {
 } as const;
 export const TASK_PROPOSE_OPTIONS = {
   ...TASK_WRITE_OPTIONS,
+  "ai-review": { type: "string" },
   "depends-on": { multiple: true, type: "string" },
   owner: { type: "string" },
   scope: { type: "string" },
@@ -553,7 +559,9 @@ export const taskPropose = task(
         "invalid-project-task-dependency",
       );
       ensure(context.settings.project.roles.includes(assigned), "project-owner-unconfigured");
+      const aiReview = aiReviewOverride(values["ai-review"]);
       return proposeProjectTask(store, actor, {
+        ...(aiReview === undefined ? {} : { aiReview }),
         dependsOn: dependencies,
         id: id!,
         owner: assigned,
@@ -684,6 +692,7 @@ export const taskAiReview = task(
       git: context.git,
       head,
       id: record.id,
+      ...(record.aiReview === undefined ? {} : { override: record.aiReview }),
       root: context.layout.root,
       scope: record.scope,
       target: context.target,
@@ -733,6 +742,8 @@ function requireTaskReview(
     git: context.git,
     head,
     id: record.id,
+    ...(record.aiReview === undefined ? {} : { override: record.aiReview }),
+    reviewCommand: `coordination-kit task review ${record.id} --base ${base} --head ${head}`,
     root: context.layout.root,
     scope: record.scope,
     target: context.target,

@@ -65,6 +65,41 @@ afterEach(() => {
 });
 
 describe("AI work review", () => {
+  it("inherits the project default and honors both item overrides", () => {
+    const { input } = setup();
+    const externalRoot = mkdtempSync(join(tmpdir(), "ai-review-default-"));
+    paths.push(externalRoot);
+    const item = { ...input, externalRoot, scope: "Approved change" };
+    const required = { ...item, override: "required" as const };
+    const off = { ...item, override: "off" as const };
+    const provider = vi.fn(() => ({ findings: [] }));
+    const config = join(externalRoot, "coordination-kit-review.json");
+    expect(() => requireAiReview(item)).not.toThrow();
+    expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
+
+    writeFileSync(join(externalRoot, "review.md"), "Review criteria");
+    const configure = (required: boolean) =>
+      writeFileSync(
+        config,
+        JSON.stringify({
+          required,
+          reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+          rounds: 1,
+        }),
+      );
+    configure(false);
+    expect(() => requireAiReview(item)).not.toThrow();
+    expect(() => requireAiReview(required)).toThrow("ai-review-required");
+    expect(runAiReview(off, provider)).toEqual({ status: "off" });
+    expect(provider).not.toHaveBeenCalled();
+
+    configure(true);
+    expect(() => requireAiReview(item)).toThrow("ai-review-required");
+    expect(() => requireAiReview(off)).not.toThrow();
+    expect(runAiReview(required, provider)).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(required)).not.toThrow();
+  });
+
   it("pins main policy and scope, and carries blockers forward without re-reviewing the same SHA", () => {
     const { advance, config, input } = setup();
     rmSync(config);
@@ -278,7 +313,9 @@ describe("review harness", () => {
     const { input } = setup(undefined, ["first"], undefined, model);
     const env = { PATH: input.root, CLAUDE_CODE_SESSION_ID: "session", RESPONSE: "" };
     const candidate = { ...input, env };
-    expect(runAiReview(candidate)).toMatchObject({ reports: [{ error: "claude-unavailable" }] });
+    expect(runAiReview(candidate)).toMatchObject({
+      reports: [{ error: "claude-unavailable", hint: "Install claude and put it on PATH." }],
+    });
     writeFileSync(
       join(input.root, "claude"),
       [

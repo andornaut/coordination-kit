@@ -270,11 +270,11 @@ export const SPECS = {
     values: { harness: "claude|codex", "native-project-id": "ID", worktree: "PATH" },
   },
   "task propose": {
-    forms: [["ID", "owner?", "title", "scope", "depends-on?", "role?", "native-id?"]],
+    forms: [["ID", "owner?", "title", "scope", "depends-on?", "ai-review?", "role?", "native-id?"]],
     group: "project",
     options: TASK_PROPOSE_OPTIONS,
     summary: "record an idea with the sole configured role as the default owner",
-    values: { scope: "TEXT", "depends-on": "[REPOSITORY:]TASK_ID" },
+    values: { "ai-review": "required|off", scope: "TEXT", "depends-on": "[REPOSITORY:]TASK_ID" },
   },
   "task approve": {
     forms: [["ID", "approval", "role?", "native-id?"]],

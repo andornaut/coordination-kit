@@ -97,6 +97,10 @@ function frontMatterFindings(file: WorkFile): Finding[] {
     .sort()) {
     findings.push({ code: "field-unknown", message: `${key} is not a work-file field`, path });
   }
+  const aiReview = fields["ai-review"];
+  if (aiReview !== undefined && aiReview !== "required" && aiReview !== "off") {
+    findings.push({ code: "field-invalid", message: "ai-review must be required or off", path });
+  }
   const related = fields.related;
   if (related !== undefined && (typeof related === "string" || related.some((id) => id === ""))) {
     findings.push({ code: "field-invalid", message: "related must be a list of IDs", path });

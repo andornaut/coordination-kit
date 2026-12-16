@@ -25,6 +25,7 @@ export type ClosedProjectTaskState = Extract<ProjectTaskState, "declined" | "can
 export type ProjectReviewPolicy = "off" | "chat" | "pr";
 
 export interface ProjectTaskProposal {
+  readonly aiReview?: "required" | "off";
   readonly id: string;
   readonly title: string;
   readonly scope: string;
@@ -155,6 +156,9 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
   if (event.kind === EVENT.proposed) {
     ensure(index.get(TASKS, [id]) === undefined, "project-task-id-conflict");
     const task: ProjectTask = {
+      ...(payload.aiReview === undefined
+        ? {}
+        : { aiReview: payload.aiReview as "required" | "off" }),
       approval: null,
       candidate: null,
       candidateRevision: null,
@@ -301,6 +305,10 @@ export function proposeProjectTask(
   input: ProjectTaskProposal,
 ): TaskWrite {
   checkActor(actor);
+  ensure(
+    input.aiReview === undefined || input.aiReview === "required" || input.aiReview === "off",
+    "ai-review-invalid-override",
+  );
   ensure(TASK_ID.test(input.id), "invalid-project-task-id");
   ensure(ROLE.test(input.owner), "invalid-project-task-owner");
   const title = workText(input.title, "invalid-project-task-title");
@@ -313,7 +321,8 @@ export function proposeProjectTask(
     if (task !== null) {
       const original = store.event(`${EVENT.proposed}:${input.id}`)?.payload.dependsOn;
       ensure(
-        task.title === title &&
+        task.aiReview === input.aiReview &&
+          task.title === title &&
           task.scope === scope &&
           task.owner === input.owner &&
           canonicalJson(original ?? task.dependsOn) === canonicalJson(dependsOn),
@@ -326,7 +335,12 @@ export function proposeProjectTask(
         requiredTask(store.index, id);
       }
     }
-    return change(store, actor, EVENT.proposed, input, { dependsOn, scope, title });
+    return change(store, actor, EVENT.proposed, input, {
+      ...(input.aiReview === undefined ? {} : { aiReview: input.aiReview }),
+      dependsOn,
+      scope,
+      title,
+    });
   });
 }
 

@@ -23,7 +23,7 @@ import {
   workFinish as finishService,
   workHistoryOf,
   workReady as readyService,
-  workReviewHarness,
+  workReviewSettings,
   workShow as showService,
   workStart as startService,
   workUnblock as unblockService,
@@ -204,7 +204,7 @@ export const workReview = workFamily(
   WORK_WRITE_OPTIONS,
   (context, values, [id]) =>
     runAiReview({
-      effectiveHarness: () => workReviewHarness(context, context.worktree, id!),
+      ...workReviewSettings(context, context.worktree, id!),
       env: context.env,
       explicitCaller: values["native-id"] !== undefined,
       git: context.git,

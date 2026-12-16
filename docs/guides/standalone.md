@@ -38,11 +38,23 @@ node "$cli" init --external
 ```
 
 Use the printed directory for the [archive pin](getting-started.md#install-pinned-archives-in-a-checkout).
-Write `tool-pins.json` there, then run `node "$cli" tools install --archives "$kit_dir"`
-from the source checkout. Select the CLI at
-`node_modules/@andornaut/coordination-kit/dist/cli.js` inside the external directory.
-Follow the registration command printed by init, and give the agent the external
-`AGENTS.md` as part of its startup instructions.
+Write `tool-pins.json` there. Set `external_dir` to the printed `externalRoot`
+and `kit_dir` to the directory holding the verified archive. From the source
+checkout, install the pinned package and start from the target conversation.
+
+```sh
+node "$cli" --external-root "$external_dir" tools install --archives "$kit_dir"
+ck_external() {
+  node "$external_dir/node_modules/@andornaut/coordination-kit/dist/cli.js" \
+    --external-root "$external_dir" "$@"
+}
+ck_external project register
+ck_external session start
+```
+
+Run registration from the target conversation so Coordination Kit can infer the
+harness and native ID. Include the external `AGENTS.md` in the agent's startup
+instructions.
 
 The default install lives under
 `${XDG_DATA_HOME:-$HOME/.local/share}/coordination-kit/projects/`.

@@ -162,7 +162,10 @@ function reasonOf(error: unknown): string {
   return error instanceof StoreError &&
     "reason" in error &&
     typeof error.reason === "string" &&
-    /^[a-z0-9 -]{1,64}$/.test(error.reason)
+    (/^[a-z0-9 -]{1,64}$/.test(error.reason) ||
+      (error.code === "ai-review-required" &&
+        error.reason.length <= 260 &&
+        /^run coordination-kit (?:work|task) review [a-z0-9 -]+$/u.test(error.reason)))
     ? `: ${error.reason}`
     : "";
 }

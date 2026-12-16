@@ -477,7 +477,8 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
           instructionsFile,
           project: project.project.id,
           register: [
-            "coordination-kit",
+            "node",
+            join(externalRoot, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js"),
             "--repository-root",
             repo,
             "--external-root",

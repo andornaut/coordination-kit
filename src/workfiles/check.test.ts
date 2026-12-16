@@ -84,6 +84,25 @@ describe("parseFrontMatter", () => {
 });
 
 describe("checkWork", () => {
+  it("accepts scalar AI review overrides and refuses invalid values", () => {
+    const root = copy();
+    const file = "docs/work/dk-0001.md";
+    try {
+      edit(root, file, (text) => text.replace("---\n", "---\nai-review: required\n"));
+      expect(checkWork(root).ok).toBe(true);
+      edit(root, file, (text) => text.replace("ai-review: required", "ai-review: off"));
+      expect(checkWork(root).ok).toBe(true);
+      edit(root, file, (text) => text.replace("ai-review: off", "ai-review: [off]"));
+      expect(checkWork(root).findings).toContainEqual({
+        code: "field-invalid",
+        message: "ai-review must be required or off",
+        path: file,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("accepts delivery-kit's own design indexes and work files", () => {
     expect(checkWork(FIXTURE)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
   });

@@ -20,7 +20,7 @@ export const STATUSES = [
   "superseded",
 ] as const;
 export const REQUIRED_FIELDS = ["id", "title", "status", "approved", "design"] as const;
-export const OPTIONAL_FIELDS = ["related", "supersedes", "owner", "shipment"] as const;
+export const OPTIONAL_FIELDS = ["related", "supersedes", "owner", "shipment", "ai-review"] as const;
 export const SHIPMENT_PATHS = ["source", "release", "deployment"] as const;
 export type ShipmentPath = (typeof SHIPMENT_PATHS)[number];
 

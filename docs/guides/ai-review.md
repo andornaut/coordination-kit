@@ -16,18 +16,25 @@ established workflow. Examples include copy edits, help text corrections, and
 small refinements covered by focused checks. Batch routine iterations into the
 feature's review when it is still open.
 
-If the configured ready gate requires a result for the candidate, follow that
-gate. The guideline above governs when to request a discretionary review.
+Work items inherit the project default. Set `--ai-review required` or
+`--ai-review off` on `task propose` for a standalone task. For shared work, set
+`ai-review: required` or `ai-review: off` in the approved work file on main.
+A required review uses the project's reviewer configuration. These overrides
+affect AI review only. Follow the project's separate delivery and PR rules.
+Upgrade work-sync clients before syncing standalone tasks with AI review overrides.
+Older clients cannot read those proposal records.
 
 ## Configure a review
 
-Add `coordination-kit-review.json` at the repository root. If this file is absent,
-the existing ready workflow applies. This example allows two rounds with one
-reviewer. Configure one to five rounds and up to eight reviewers. The reviewer
+Add `coordination-kit-review.json` at the repository root. With no configuration,
+review is off. Set `"required": false` to configure reviewers while leaving the
+ready gate off by default. A file that omits `required` defaults to requiring
+review. This example allows two rounds with one reviewer. Configure one to five rounds and up to eight reviewers. The reviewer
 uses the model for the calling harness.
 
 ```json
 {
+  "required": true,
   "rounds": 2,
   "onExhausted": "needs-decision",
   "reviewers": [
@@ -95,7 +102,8 @@ For standalone work, pass the same commit to review and
 ck task review TASK_ID --head COMMIT
 ```
 
-If you use explicit caller options for ready, pass the same options for review.
+Run the suggested review command from the same checkout. Reuse any explicit
+checkout and caller options from ready. Pass its exact base if one was supplied.
 
 Read the structured review result before continuing.
 

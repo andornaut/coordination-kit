@@ -32,6 +32,7 @@ relative to the work file. Keep their IDs in front matter for tools that read th
 | `related`    | A list of related work IDs.                                                                                                   |
 | `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                      |
 | `owner`      | The registry role that owns the item, when the repository's roles leave it ambiguous; omitted otherwise.                      |
+| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                  |
 | `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment. |
 
 ## Verification

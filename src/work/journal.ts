@@ -41,7 +41,7 @@ const fields: Record<string, string[]> = {
   ],
   "project-task.landed": ["owner", "headSha", "landedSha", "evidence"],
   "project-task.merged": ["owner", "headSha", "landedSha"],
-  "project-task.proposed": ["owner", "title", "scope", "dependsOn"],
+  "project-task.proposed": ["owner", "title", "scope", "dependsOn", "aiReview"],
   "project-task.ready": ["owner", "candidate", "policyRefresh", "revision"],
   "project-task.review-approved": ["owner", "headSha", "approval"],
   "project-task.review-linked": ["owner", "headSha", "url", "number"],
@@ -271,6 +271,10 @@ export function validate(items: Journal, repository: string, roles?: readonly st
       }
       switch (kind) {
         case "project-task.proposed":
+          ensure(
+            p.aiReview === undefined || p.aiReview === "required" || p.aiReview === "off",
+            invalid,
+          );
           safe(p.title);
           safe(p.scope);
           break;

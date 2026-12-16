@@ -228,7 +228,9 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       if (mode === "chat") {
         expect(await requestReady(sha)).toMatchObject({
           code: 1,
-          err: "coordination-kit: ai-review-required\n",
+          err: expect.stringContaining(
+            `ai-review-required: run coordination-kit task review ${TASK} --base `,
+          ),
         });
         callerVariable = "CLAUDE_CODE_SESSION_ID";
         try {
@@ -595,6 +597,8 @@ it("keeps external task files private through readiness and a source-only merge"
       "Fix input",
       "--scope",
       "Reject blank input.",
+      "--ai-review",
+      "required",
     );
     await ok("task", "approve", TASK, "--approval", "chat:build");
     await ok("task", "start", TASK);
@@ -644,13 +648,19 @@ it("keeps external task files private through readiness and a source-only merge"
       join(external, "coordination-kit-review.json"),
       JSON.stringify({
         reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+        required: false,
         rounds: 2,
       }),
     );
     const review = () => ok("task", "review", TASK, "--head", head);
     expect(await review()).toMatchObject({ status: "passed" });
     writeFileSync(skill, "Check correctness and regressions.\n");
-    expect(await invoke(...ready)).toMatchObject({ err: "coordination-kit: ai-review-required\n" });
+    const base = git("rev-parse", "origin/main");
+    expect(await invoke(...ready)).toMatchObject({
+      err: expect.stringContaining(
+        `ai-review-required: run coordination-kit task review ${TASK} --base ${base} --head ${head}`,
+      ),
+    });
     expect(await review()).toMatchObject({ status: "passed" });
     expect(await ok(...ready)).toMatchObject({
       changedPaths: ["input.txt"],
@@ -669,7 +679,9 @@ it("keeps external task files private through readiness and a source-only merge"
     git("update-ref", "-d", "refs/remotes/origin/main");
     expect(await invoke("task", "merge", TASK)).toMatchObject({
       code: 1,
-      err: "coordination-kit: ai-review-required\n",
+      err: expect.stringContaining(
+        `ai-review-required: run coordination-kit task review ${TASK} --base `,
+      ),
     });
     expect(await review()).toMatchObject({ status: "passed" });
     expect(await ok("task", "merge", TASK)).toMatchObject({ submitted: true });

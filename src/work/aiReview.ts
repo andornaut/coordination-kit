@@ -18,13 +18,25 @@ import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { NATIVE_ID_VARIABLES } from "../store/sessions/identity.ts";
-import { ensure, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 
 const configFile = "coordination-kit-review.json";
 const commitId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
+export type AiReviewOverride = "required" | "off";
+
+export function aiReviewOverride(value: unknown): AiReviewOverride | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  ensure(value === "required" || value === "off", "ai-review-invalid-override");
+  return value;
+}
+
 interface ReviewInput {
+  override?: AiReviewOverride;
+  reviewCommand?: string;
   git: GitRunner;
   externalRoot?: string;
   root: string;
@@ -52,7 +64,8 @@ interface Finding {
   evidence: string;
 }
 
-type Report = { name: string; findings: Finding[] } | { name: string; error: string };
+type Report =
+  { name: string; findings: Finding[] } | { name: string; error: string; hint?: string };
 type Status = "passed" | "findings" | "needs-decision" | "advisory" | "provider-failure";
 
 interface Result {
@@ -118,7 +131,19 @@ function externalFile(root: string, path: string): string | undefined {
   }
 }
 
-function policy(input: ReviewInput) {
+function policy(input: ReviewInput, gating: boolean) {
+  if (input.override === "off") {
+    return null;
+  }
+  const missing = () => {
+    if (input.override === "required") {
+      throw new ReasonedStoreError(
+        "ai-review-policy-missing",
+        "configure the project reviewers before requiring ai review",
+      );
+    }
+    return null;
+  };
   const { git, root } = input;
   const ref = input.target ?? "refs/heads/main";
   const listed = git(root, ["for-each-ref", "--format=%(refname) %(objectname)", ref]);
@@ -127,7 +152,7 @@ function policy(input: ReviewInput) {
     .find((line) => line.startsWith(`${ref} `))
     ?.split(" ")[1];
   if (tip === undefined) {
-    return null;
+    return missing();
   }
   function file(path: string): string | undefined {
     if (input.externalRoot !== undefined) {
@@ -143,15 +168,20 @@ function policy(input: ReviewInput) {
   }
   const raw = file(configFile);
   if (raw === undefined) {
-    return null;
+    return missing();
   }
   try {
     const config = JSON.parse(raw) as {
+      required?: boolean;
       rounds: number;
       reviewers: Reviewer[];
       onExhausted?: "needs-decision" | "advisory";
     };
-    const { onExhausted = "needs-decision", rounds } = config;
+    const { onExhausted = "needs-decision", required = true, rounds } = config;
+    ensure(typeof required === "boolean", "ai-review-invalid-policy");
+    if (gating && input.override === undefined && !required) {
+      return null;
+    }
     ensure(Number.isInteger(rounds) && rounds >= 1 && rounds <= 5, "ai-review-invalid-policy");
     ensure(
       onExhausted === "needs-decision" || onExhausted === "advisory",
@@ -276,7 +306,7 @@ function accepted(status: Status): boolean {
 
 export function requireAiReview(raw: ReviewInput): void {
   const input = exactInput(raw);
-  const settings = policy(input);
+  const settings = policy(input, true);
   if (settings === null) {
     return;
   }
@@ -288,6 +318,9 @@ export function requireAiReview(raw: ReviewInput): void {
       entry.scopeDigest === scopeDigest &&
       entry.policyDigest === settings.policyDigest,
   );
+  if (result === undefined && input.reviewCommand !== undefined) {
+    throw new ReasonedStoreError("ai-review-required", `run ${input.reviewCommand}`);
+  }
   ensure(result !== undefined, "ai-review-required");
   ensure(accepted(result.status), `ai-review-${result.status}`);
 }
@@ -421,7 +454,7 @@ function runProvider(
 
 export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
   const input = exactInput(raw);
-  const settings = policy(input);
+  const settings = policy(input, false);
   if (settings === null) {
     return { status: "off" } as const;
   }
@@ -534,10 +567,14 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             return { findings: [...unique.values()], name };
           } catch (error) {
             const message = (error as Error).message;
+            const missingHarness = /^(codex|claude)-unavailable$/u.exec(message)?.[1];
             return {
               error: /^(codex|claude)-(unavailable|timeout|failed)$/u.test(message)
                 ? message
                 : "invalid-report",
+              ...(missingHarness === undefined
+                ? {}
+                : { hint: `Install ${missingHarness} and put it on PATH.` }),
               name,
             };
           }

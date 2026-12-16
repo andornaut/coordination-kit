@@ -71,7 +71,7 @@ import {
   readWorkFiles,
 } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
-import { requireAiReview } from "./aiReview.ts";
+import { aiReviewOverride, requireAiReview } from "./aiReview.ts";
 
 export interface Coordinator {
   readonly layout: Layout;
@@ -673,9 +673,13 @@ export function workUnblock(
   );
 }
 
-export function workReviewHarness(context: LiveContext, worktree: string, id: string) {
+export function workReviewSettings(context: LiveContext, worktree: string, id: string) {
   const at = target(context, worktree, id);
-  return resolveHarness(at.coordinator.registry, at.owner);
+  const override = aiReviewOverride(at.file.fields["ai-review"]);
+  return {
+    effectiveHarness: () => resolveHarness(at.coordinator.registry, at.owner),
+    ...(override === undefined ? {} : { override }),
+  };
 }
 
 export function workReady(
@@ -687,12 +691,15 @@ export function workReady(
   const actor = ownerActor(context, at, options, "started");
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
+    const override = aiReviewOverride(at.file.fields["ai-review"]);
     requireAiReview({
       effectiveHarness: () => resolveHarness(at.coordinator.registry, at.owner),
+      ...(override === undefined ? {} : { override }),
       env: context.env,
       explicitCaller: options.nativeId !== undefined,
       git: context.git,
       id: at.ref.id,
+      reviewCommand: `coordination-kit work review ${at.ref.id}`,
       root: input.worktree,
     });
     const written = readyWork(store, actor, { ref: at.ref });
