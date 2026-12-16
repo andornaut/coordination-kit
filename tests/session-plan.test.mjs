@@ -55,10 +55,11 @@ test("uses exact app membership and independent workspace presentation", () => {
     [],
   );
   assert.deepEqual(
-    slots.map(({ role, appId, cwd, session, name }) => ({
+    slots.map(({ role, appId, cwd, worktree, session, name }) => ({
       role,
       appId,
       cwd,
+      worktree,
       session,
       name,
     })),
@@ -67,6 +68,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         role: "maintainer",
         appId: "first",
         cwd: "/fixture/project-a",
+        worktree: "/fixture/edits/0",
         session: "codex-team",
         name: "app_first_maintainer",
       },
@@ -74,6 +76,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         role: "ops",
         appId: null,
         cwd: "/fixture",
+        worktree: "/fixture/edits/2",
         session: "codex-team",
         name: "role_ops",
       },
@@ -81,6 +84,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         role: "other/editor",
         appId: "second",
         cwd: "/fixture/project-b",
+        worktree: "/fixture/edits/1",
         session: "codex-team",
         name: "editor",
       },

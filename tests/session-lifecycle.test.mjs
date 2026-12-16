@@ -529,6 +529,15 @@ test("orientation reuses its ID and reports an ambiguous send without private ou
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
   const { root } = startupFixture(t);
+  writeFileSync(
+    join(root, "roles.json"),
+    JSON.stringify({
+      schema: 1,
+      roles: {
+        coordinator: { scope: "workspace", owns: ["Shared release reviews."] },
+      },
+    }),
+  );
   let output;
   await main(
     {
@@ -545,9 +554,17 @@ test("brief CLI writes orientation only and never launches or messages", async (
     ["brief", "--root", root, "--role", "workspace-operator", "--held"],
   );
   assert.equal(output.slots[0].state, "missing");
+  const brief = readFileSync(output.slots[0].brief.path, "utf8");
+  assert.match(brief, /preserve the handoff hold/i);
+  assert.match(brief, /^Role workspace-operator on codex\./m);
   assert.match(
-    readFileSync(output.slots[0].brief.path, "utf8"),
-    /preserve the handoff hold/i,
+    brief,
+    /Checkpoint \.coordination-kit\/handoffs\/coordinator\/current\.md/,
+  );
+  assert.match(brief, /Owns Shared release reviews\./);
+  assert.match(
+    brief,
+    /Registered contacts include workspace-operator, reporting\/reviewer\./,
   );
 });
 

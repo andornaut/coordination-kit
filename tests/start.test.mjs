@@ -146,10 +146,11 @@ test("workspace metadata selects managed runners and SSH independently of sessio
       other: { busOwner: "external" },
     },
   };
-  for (const [mode, socket] of [
+  for (const [mode, socket, selectedRole] of [
     ["checkout", undefined],
     ["inherit", "/caller/socket"],
     ["desktop", "/desktop/socket"],
+    ["checkout", undefined, "maintainer"],
   ]) {
     const ports = runnerPorts([stopped, receipt, running]);
     const output = [];
@@ -164,10 +165,14 @@ test("workspace metadata selects managed runners and SSH independently of sessio
         readFile: () =>
           JSON.stringify({
             deliverySshAgent: mode,
-            deliveryStartup: { sample: "coordinator", other: "external" },
+            deliveryStartup: {
+              sample: "coordinator",
+              other: selectedRole ? "coordinator" : "external",
+            },
           }),
         sessions: ({ output }, args) => {
           const role = args[2];
+          if (selectedRole) assert.equal(role, selectedRole);
           assert.deepEqual(args, [
             "resume",
             "--role",
@@ -188,15 +193,20 @@ test("workspace metadata selects managed runners and SSH independently of sessio
         },
         output: (text) => output.push(text),
       },
-      ["--root", "/"],
+      ["--root", "/", ...(selectedRole ? ["--role", selectedRole] : [])],
     );
     assert.equal(code, 1, "blocked session remains visible");
-    const start = ports.calls.find(({ args }) => args[0] === "runner");
-    assert.equal(start.env.SSH_AUTH_SOCK, socket);
-    assert.equal(
-      Object.hasOwn(start.env, "SSH_AUTH_SOCK"),
-      socket !== undefined,
-    );
+    assert.deepEqual(ports.calls.map(({ args }) => args), [
+      ["status", "--app", app],
+      ["runner", "start", "--app", app],
+      ["status", "--app", app],
+    ]);
+    for (const { env } of ports.calls)
+      assert.deepEqual(env, {
+        DELIVERY_KIT_ROOT: "/",
+        PATH: "/bin",
+        ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
+      });
     assert.match(output[0], /runner sample  pid 5151  started/);
     assert.doesNotMatch(output[0], /runner other/);
   }
