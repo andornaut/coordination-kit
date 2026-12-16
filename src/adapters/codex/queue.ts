@@ -100,14 +100,22 @@ function exact(value: unknown, message: NativeMessage): value is QueueEntry {
   );
 }
 
-async function rootRecipient(client: RpcClient, recipient: string): Promise<boolean> {
+export async function readRecipient(client: RpcClient, recipient: string) {
   const read = await client.call("thread/read", { includeTurns: false, threadId: recipient });
-  const thread = isRecord(read) ? read.thread : null;
+  return isRecord(read) && isRecord(read.thread) ? read.thread : undefined;
+}
+
+export const ROOT_SOURCES = ["cli", "vscode", "exec", "appServer"] as const;
+
+export function isRootRecipient(
+  thread: unknown,
+  recipient: string,
+): thread is Record<string, unknown> {
   if (!isRecord(thread) || thread.id !== recipient || thread.parentThreadId != null) {
     return false;
   }
   const source = thread.source;
-  return typeof source === "string" && ["cli", "vscode", "exec", "appServer"].includes(source);
+  return typeof source === "string" && ROOT_SOURCES.some((kind) => kind === source);
 }
 
 function refusedInput(category: "input-unavailable" | "state-unavailable"): DeliveryDiagnostic {
@@ -123,11 +131,18 @@ export async function inputUnavailable(
   client: RpcClient,
   recipient: string,
 ): Promise<DeliveryDiagnostic | null> {
-  const read = await client.call("thread/read", { includeTurns: false, threadId: recipient });
-  const thread = isRecord(read) && isRecord(read.thread) ? read.thread : undefined;
+  const thread = await readRecipient(client, recipient);
   if (thread === undefined) {
     throw new Error("native thread shape unknown");
   }
+  return threadInputUnavailable(client, recipient, thread);
+}
+
+export async function threadInputUnavailable(
+  client: RpcClient,
+  recipient: string,
+  thread: Record<string, unknown>,
+): Promise<DeliveryDiagnostic | null> {
   if (thread.canAcceptDirectInput !== true) {
     return refusedInput("input-unavailable");
   }
@@ -354,7 +369,7 @@ async function operate(
       );
     }
     try {
-      if (!(await rootRecipient(client, message.recipient))) {
+      if (!isRootRecipient(await readRecipient(client, message.recipient), message.recipient)) {
         return guarded("blocked", "worker parent required or recipient binding unavailable", {
           category: "binding-mismatch",
           classification: "guarded",

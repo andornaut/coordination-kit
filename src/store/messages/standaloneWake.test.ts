@@ -1,0 +1,229 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { describe, expect, it, onTestFinished } from "vitest";
+
+import { type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
+import { init } from "../../commands/project/init.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
+import { TEST_CLOCK, TEST_CONTEXT, TEST_GIT } from "../../core/testFixtures.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { Store } from "../db.ts";
+import { setHold } from "../decisions/questions.ts";
+import { ART, COORDINATOR, fakeCodex, TECH, TECH_CODEX } from "../testStore.ts";
+import { sendMessage } from "./messages.ts";
+import { wakeRecipient, wakeState } from "./wake.ts";
+
+const role = "builder";
+const sender = { nativeId: COORDINATOR, role: "reviewer" };
+
+async function setup() {
+  const root = mkdtempSync(join(tmpdir(), "standalone-wake-"));
+  TEST_GIT(root, ["init", "-q", "-b", "main"]);
+  const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
+  expect(await init(io, root, ["--project", "sample", "--role", role, "--role", sender.role])).toBe(
+    0,
+  );
+  const layout = loadLayout(root);
+  const before = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+    draft.roles[role]!.conversations.codex = TECH;
+    draft.roles[sender.role]!.conversations.codex = COORDINATOR;
+  });
+  const store = Store.forLayout(TEST_CONTEXT, layout);
+  onTestFinished(() => store.close());
+  setHold(store, sender, { id: "independent", scope: "role", reason: "review" });
+  const send = (id: string) =>
+    sendMessage(store, sender, { to: role, id, body: "private", intent: "queue" });
+  send("00000000-0000-4000-8000-000000000001");
+  const native = fakeCodex(TECH_CODEX);
+  const thread = (id: string) => ({
+    id,
+    name: "Build",
+    cwd: root,
+    source: "cli",
+    parentThreadId: null,
+  });
+  const state = {
+    healthy: false,
+    unavailable: false,
+    refused: false,
+    listed: 0,
+    archived: [thread(TECH), thread(ART)],
+    live: [thread(TECH_CODEX)],
+    next: [] as ReturnType<typeof thread>[],
+    incomplete: false,
+    onList: () => {},
+  };
+  const client: RpcClient = {
+    close() {},
+    call(method, raw) {
+      const params = raw as Record<string, unknown>;
+      if (method === "thread/list") {
+        state.listed++;
+        if (state.healthy) {
+          throw new Error("inventory unavailable");
+        }
+        expect(params).toMatchObject({
+          cwd: root,
+          modelProviders: [],
+          sourceKinds: ["cli", "vscode", "exec", "appServer"],
+        });
+        state.onList();
+        if (params.archived) {
+          return Promise.resolve({ data: state.archived, nextCursor: null });
+        }
+        if (state.incomplete) {
+          return Promise.resolve({ data: state.live });
+        }
+        if (params.cursor === "next") {
+          return Promise.resolve({ data: state.next, nextCursor: null });
+        }
+        return Promise.resolve({ data: state.live, nextCursor: state.next.length ? "next" : null });
+      }
+      if (method === "thread/read") {
+        const id = params.threadId as string;
+        if (state.refused && id === TECH) {
+          throw new RpcError({ code: -32600 });
+        }
+
+        return Promise.resolve({
+          thread: {
+            ...thread(id),
+            canAcceptDirectInput: id !== TECH ? !state.unavailable : state.healthy,
+            status: { type: "idle" },
+          },
+        });
+      }
+      if (method === "thread/queue/add") {
+        expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(params.threadId);
+      }
+      return native.client.call(method, raw);
+    },
+  };
+  const wake = () =>
+    wakeRecipient(
+      { layout, store, env: {}, ports: { connect: () => Promise.resolve(client) } },
+      role,
+    );
+  return { state, store, layout, before, thread, send, wake, adds: native.adds };
+}
+
+describe("standalone Codex wake recovery", () => {
+  it("skips inventory until the outstanding recipient is unavailable, then rebinds", async () => {
+    const { adds, before, layout, send, state, store, wake } = await setup();
+    const dir = join(layout.varDir, "handoffs", role);
+    mkdirSync(dir, { recursive: true });
+    const checkpoint = join(dir, "current.md");
+    writeFileSync(checkpoint, "keep");
+    state.healthy = true;
+    expect((await wake()).status).toBe("accepted");
+    send("00000000-0000-4000-8000-000000000002");
+    expect((await wake()).status).toBe("coalesced");
+    expect(state.listed).toBe(0);
+    expect(readRegistry(layout)).toEqual(before);
+    state.healthy = false;
+    expect((await wake()).status).toBe("accepted");
+    expect(adds().map((p) => p.threadId)).toEqual([TECH, TECH_CODEX]);
+    expect(readRegistry(layout)).toEqual({
+      ...before,
+      revision: before.revision + 1,
+      roles: {
+        ...before.roles,
+        builder: { ...before.roles.builder, conversations: { codex: TECH_CODEX } },
+      },
+    });
+    expect(readFileSync(checkpoint, "utf8")).toBe("keep");
+    expect(store.index.rows("holds")).toMatchObject([{ id: "independent", state: "active" }]);
+    expect(wakeState(store, role).pending).toBe(true);
+  });
+  it.each([
+    ["not-ready", "codex-replacement-input-unavailable"],
+    ["hold-race", "recipient-hold-active"],
+    ["send-race", "recipient-wake-changed"],
+    ["renamed", "codex-archive-title-unverified"],
+    ["missing", "codex-replacement-missing"],
+    ["ambiguous", "codex-replacement-ambiguous"],
+    ["wrong-root", "codex-inventory-unverified"],
+    ["wrong-project", "codex-inventory-unverified"],
+    ["incomplete", "codex-inventory-unverified"],
+    ["unproved", "codex-archive-unverified"],
+    ["untitled", "codex-archive-title-unverified"],
+    ["bound", "codex-replacement-already-bound"],
+    ["held", "recipient-hold-active"],
+  ] as const)("preserves binding and pending queue when %s", async (scenario, reason) => {
+    const { adds, before, layout, send, state, store, thread, wake } = await setup();
+    switch (scenario) {
+      case "renamed":
+        state.archived[0]!.name = "Changed";
+        break;
+      case "not-ready":
+        state.unavailable = true;
+        break;
+      case "hold-race":
+        state.onList = () => {
+          state.onList = () => {};
+          setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "role", reason: "hold" });
+        };
+        break;
+      case "send-race":
+        state.onList = () => {
+          state.onList = () => {};
+          send("00000000-0000-4000-8000-000000000003");
+        };
+        break;
+      case "missing":
+        state.live[0]!.name = "Build ";
+        break;
+      case "ambiguous":
+        state.next = [thread("00000000-0000-4000-8000-000000000055")];
+        break;
+      case "wrong-root":
+        state.live[0]!.cwd = "/elsewhere";
+        break;
+      case "wrong-project":
+        Object.assign(state.archived[0]!, { projectId: "other" });
+        break;
+      case "incomplete":
+        state.incomplete = true;
+        break;
+      case "unproved":
+        state.archived.shift();
+        break;
+      case "untitled":
+        state.archived[0]!.name = "";
+        break;
+      case "bound":
+        state.live = [thread(COORDINATOR)];
+        break;
+      case "held":
+        setHold(store, { role, nativeId: TECH }, { id: "pause", scope: "role", reason: "hold" });
+        break;
+    }
+    expect(await wake()).toMatchObject({ status: "guarded", reason });
+    expect(readRegistry(layout)).toEqual(before);
+    expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
+    expect(adds()).toEqual([]);
+  });
+  it("can verify an archived ID after a refused read and find the replacement on the last page", async () => {
+    const { adds, state, thread, wake } = await setup();
+    state.refused = true;
+    state.next = state.live;
+    state.live = [{ ...thread("00000000-0000-4000-8000-000000000055"), name: "Other" }];
+    expect((await wake()).status).toBe("accepted");
+    expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
+  });
+  it("refuses a competing revision while listing", async () => {
+    const { adds, before, layout, state, store, wake } = await setup();
+    state.onList = () => {
+      state.onList = () => {};
+      updateRegistry(TEST_CLOCK, layout, before.revision, (draft) => {
+        draft.roles[role]!.conversations.codex = ART;
+      });
+    };
+    expect(await wake()).toMatchObject({ reason: "recipient-binding-changed" });
+    expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(ART);
+    expect(wakeState(store, role)).toEqual({ pending: true, outstanding: null });
+    expect(adds()).toEqual([]);
+  });
+});

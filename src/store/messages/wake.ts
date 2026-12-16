@@ -2,7 +2,8 @@
 // delivers the wake to the role's current binding: Claude through the role's wake file, which its
 // channel announces, and Codex through one guarded control-socket queue add.
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { WAKE_TEXT_FORMAT, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
@@ -25,6 +26,7 @@ import {
   type RpcClient,
   RpcError,
 } from "../../adapters/codex/rpc.ts";
+import { standaloneWakeBinding } from "../../adapters/codex/wakeBinding.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
@@ -32,7 +34,7 @@ import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { publicRoleName, resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
-import { readRegistry } from "../../registry/store.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import type { DeliveryAdmission } from "../deliveryAuthority.ts";
@@ -95,6 +97,7 @@ export interface WakeResult {
 }
 
 interface Target {
+  readonly revision: number;
   readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
@@ -146,6 +149,7 @@ function wakeTarget(
           address: publicRoleName(registry, role),
           conversation,
           harness,
+          revision: registry.revision,
         };
   } catch {
     return { harness: null, reason: "registry-unavailable" };
@@ -491,6 +495,134 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
 
 const ADAPTERS: Readonly<Record<Harness, WakeAdapter>> = { claude: claudeWake, codex: codexWake };
 
+// Native reads run outside both writer locks. Apply their result only to the original
+// pending wake under the journal writer, taking the registry lock without waiting.
+type BindingCheck =
+  | { reason: string }
+  | {
+      initial: Target;
+      conversation: string;
+      pending: string[];
+      outstanding: string | null;
+    };
+
+async function checkStandaloneBinding(
+  context: WakeContext,
+  role: string,
+  initial: Target,
+): Promise<BindingCheck> {
+  const { layout, store } = context;
+  store.refresh();
+  const { outstanding, pending: needed } = wakeState(store, role);
+  const pending = undeliveredIds(store, role);
+  if (!needed || !pending.length) {
+    return { reason: "recipient-wake-changed" };
+  }
+  const guard = checkStoreGuard(context, role, "codex");
+  if (guard.status !== "clear") {
+    return { conversation: initial.conversation, initial, outstanding, pending };
+  }
+  try {
+    const registry = readRegistry(layout);
+    if (initial.revision !== registry.revision) {
+      return { reason: "recipient-binding-changed" };
+    }
+    const client = await wakeConnection(context);
+    try {
+      const root = realpathSync(layout.root);
+      const cwd = resolve(root, registry.roles[role]!.worktree);
+      if (resolve(root, registry.host.root) !== root || realpathSync(cwd) !== cwd) {
+        return { reason: "codex-project-unverified" };
+      }
+      const result = await standaloneWakeBinding(
+        client,
+        { cwd, project: registry.host.nativeProjectId },
+        initial.conversation,
+      );
+      if ("reason" in result) {
+        return { reason: result.reason };
+      }
+      const { conversation } = result;
+      if (conversation !== initial.conversation) {
+        if (
+          Object.values(registry.roles).some((entry) =>
+            Object.values(entry.conversations).includes(conversation),
+          )
+        ) {
+          return { reason: "codex-replacement-already-bound" };
+        }
+        const queue = await noticeQueueGuard(client, conversation, role, initial.address);
+        if (queue.status === "blocked") {
+          return { reason: queue.reason ?? "native-notice-queue-unverified" };
+        }
+      }
+      return { conversation, initial, outstanding, pending };
+    } finally {
+      client.close();
+    }
+  } catch {
+    return { reason: "codex-inventory-unverified" };
+  }
+}
+
+function applyBinding(
+  context: WakeContext,
+  role: string,
+  current: ReturnType<typeof wakeTarget>,
+  messages: string[],
+  check: BindingCheck | undefined,
+): ReturnType<typeof wakeTarget> {
+  const { layout, store } = context;
+  const blocked = (reason: string) => ({ harness: "codex" as const, reason });
+  if (!check) {
+    return current;
+  }
+  if ("reason" in check) {
+    return blocked(check.reason);
+  }
+  const { conversation, initial, outstanding, pending } = check;
+  if (
+    !("conversation" in current) ||
+    current.revision !== initial.revision ||
+    current.conversation !== initial.conversation ||
+    current.harness !== "codex"
+  ) {
+    return blocked("recipient-binding-changed");
+  }
+  if (conversation === initial.conversation) {
+    return current;
+  }
+  if (
+    wakeState(store, role).outstanding !== outstanding ||
+    messages.length !== pending.length ||
+    pending.some((id, i) => messages[i] !== id)
+  ) {
+    return blocked("recipient-wake-changed");
+  }
+  const guard = checkStoreGuard(context, role, "codex");
+  if (guard.status !== "clear") {
+    return blocked(guard.reason ?? "store-guard");
+  }
+  try {
+    const updated = withWorkspaceWake(layout, () =>
+      updateRegistry(
+        () => new Date(store.now()),
+        layout,
+        initial.revision,
+        (draft) => {
+          draft.roles[role]!.conversations.codex = conversation;
+        },
+        { timeoutSeconds: 0 },
+      ),
+    );
+    return updated
+      ? { ...current, conversation, revision: updated.revision }
+      : blocked(WORKSPACE_WAKE_PAUSED);
+  } catch {
+    return blocked("codex-replacement-write-conflict");
+  }
+}
+
 /**
  * Attempt at most one wake for `role`, after the caller's send has committed. Nothing is sent
  * when no messages need a wake, when a prior wake for the same binding remains outstanding, or
@@ -500,15 +632,24 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
   ensure(context.generation === undefined, "cutover-command-unsupported");
   const { store } = context;
   const wake = randomUUID();
+  const initial = context.layout.mode === "standalone" ? wakeTarget(context, role) : undefined;
+  const check =
+    initial?.harness === "codex" && "conversation" in initial
+      ? await checkStandaloneBinding(context, role, initial)
+      : undefined;
   const claim = store.transaction<WakeResult | WakeClaim>(() => {
-    const target = wakeTarget(context, role);
     const state = wakeState(store, role);
     const messages = undeliveredIds(store, role);
     const count = messages.length;
     if (!state.pending || count === 0) {
       return { status: "none" };
     }
-    const outstanding = outstandingWake(store, role, "conversation" in target ? target : null);
+    const current = wakeTarget(context, role);
+    const target = applyBinding(context, role, current, messages, check);
+    const outstanding =
+      check && "reason" in target
+        ? null
+        : outstandingWake(store, role, "conversation" in target ? target : null);
     if (outstanding !== null) {
       const later = coalescedMessages(store, role, outstanding.id, outstanding.seq);
       const last = later.at(-1);
