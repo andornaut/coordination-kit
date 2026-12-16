@@ -50,6 +50,7 @@ Package peers are Coordination Kit `>=13.2.1 <17` and optional Delivery Kit
 `>=11.7.0 <13`. Role tooling checks the installed Coordination Kit CLI and
 registry export. Qualify the exact package set before upgrading.
 
-Tested delivery pairs include Coordination Kit 15.0.0, 16.0.0, and 16.1.0 with
-Delivery Kit 12.2.0, Coordination Kit 14.4.0 with Delivery Kit 12.0.0, and
-Coordination Kit 13.7.0 with Delivery Kit 11.7.0.
+Tested delivery pairs include Coordination Kit 16.2.0 with Delivery Kit
+12.3.0, Coordination Kit 15.0.0, 16.0.0, and 16.1.0 with Delivery Kit 12.2.0,
+Coordination Kit 14.4.0 with Delivery Kit 12.0.0, and Coordination Kit 13.7.0
+with Delivery Kit 11.7.0.
