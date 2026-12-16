@@ -19,6 +19,7 @@ const SKILLS = [
   "skills/coordination-recovery/SKILL.md",
   "skills/coordination-session/SKILL.md",
   "skills/coordination-status/SKILL.md",
+  "skills/coordination-work-review/SKILL.md",
 ];
 const METADATA = ["LICENSE", "SOURCE_COMMIT", "package.json", ...packagedDocs(root), ...SKILLS];
 

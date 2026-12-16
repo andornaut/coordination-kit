@@ -66,6 +66,7 @@ import {
   readWorkFiles,
 } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
+import { requireAiReview } from "./aiReview.ts";
 
 export interface Coordinator {
   readonly layout: Layout;
@@ -676,6 +677,7 @@ export function workReady(
   const actor = ownerActor(context, at, options, "started");
   return withWorkWrite(context, at, (store, at) => {
     requireAnsweredDependencies(store, at);
+    requireAiReview({ git: context.git, id: at.ref.id, root: input.worktree });
     const written = readyWork(store, actor, { ref: at.ref });
     const parent = written.record.parent;
     if (written.duplicate || parent === null) {

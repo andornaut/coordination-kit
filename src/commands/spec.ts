@@ -7,6 +7,7 @@ import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { DOCTOR_OPTIONS } from "./harness/doctor.ts";
 import { INIT_OPTIONS, PROJECT_REGISTER_OPTIONS } from "./project/init.ts";
 import {
+  TASK_AI_REVIEW_OPTIONS,
   TASK_APPROVE_OPTIONS,
   TASK_CLOSE_OPTIONS,
   TASK_FIND_OPTIONS,
@@ -370,6 +371,13 @@ export const SPECS = {
     group: "project",
     options: TASK_FIND_OPTIONS,
     summary: "find a standalone task by canonical ID or description without writing",
+  },
+  "task review": {
+    forms: [["ID", "head", "base?"]],
+    group: "project",
+    options: TASK_AI_REVIEW_OPTIONS,
+    summary: "review an exact standalone candidate",
+    values: { base: "SHA", head: "SHA" },
   },
   "task show": {
     forms: [["ID"]],
@@ -977,6 +985,12 @@ export const SPECS = {
     options: WORK_FIND_OPTIONS,
     summary: "find shared work by canonical ID or description without writing",
     values: { scope: "all|workspace|app:ID|kit:ID|role:KEY|NAME" },
+  },
+  "work review": {
+    forms: [["ID"]],
+    group: "work",
+    options: WORK_READ_OPTIONS,
+    summary: "review the exact checkout HEAD for a work item",
   },
   "work show": {
     forms: [["ID"]],

@@ -31,6 +31,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
   const scratch = mkdtempSync(join(tmpdir(), "ck-project-"));
   try {
     const repo = join(scratch, "product");
+    const reviewerBin = join(scratch, "reviewer-bin");
     mkdirSync(repo);
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
@@ -40,7 +41,11 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       const code = await main(
         {
           cwd: repo,
-          env: { ...process.env, CODEX_THREAD_ID: caller },
+          env: {
+            ...process.env,
+            CODEX_THREAD_ID: caller,
+            PATH: `${reviewerBin}:${process.env.PATH ?? ""}`,
+          },
           err: (text) => {
             err += text;
           },
@@ -114,6 +119,36 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     );
 
     git("add", ".gitignore", "coordination-kit.json");
+    if (mode === "chat") {
+      mkdirSync(reviewerBin);
+      writeFileSync(
+        join(reviewerBin, "codex"),
+        [
+          "#!/bin/sh",
+          "set -eu",
+          'while [ "$#" -gt 0 ]; do',
+          '  case "$1" in',
+          '    --model) test "$2" = fixture-model ;;',
+          '    --output-last-message) report="$2" ;;',
+          "  esac",
+          "  shift",
+          "done",
+          'grep -F "Approved scope:" >/dev/null',
+          "printf '%s\\n' '{\"findings\":[]}' > \"$report\"",
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+      writeFileSync(join(repo, "review.md"), "Report reproducible correctness issues.\n");
+      writeFileSync(
+        join(repo, "coordination-kit-review.json"),
+        JSON.stringify({
+          reviewers: [{ model: "fixture-model", name: "correctness", skill: "review.md" }],
+          rounds: 2,
+        }),
+      );
+      git("add", "coordination-kit-review.json", "review.md");
+    }
     git("commit", "-m", "Set up product workflow");
     git("push", "-u", "origin", "main");
     await setup(
@@ -183,6 +218,16 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       );
     const ready = async () => {
       const sha = git("rev-parse", "HEAD");
+      if (mode === "chat") {
+        expect(await requestReady(sha)).toMatchObject({
+          code: 1,
+          err: "coordination-kit: ai-review-required\n",
+        });
+        expect(JSON.parse(await ok(OWNER, "task", "review", TASK, "--head", sha))).toMatchObject({
+          sha,
+          status: "passed",
+        });
+      }
       const result = await requestReady(sha);
       expect(result).toMatchObject({ code: 0, err: "" });
       const packet = JSON.parse(result.out);
@@ -444,8 +489,11 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       writeFileSync(dependentFile, `${legacy}\n`);
       git("add", dependentFile);
       git("commit", "-m", "Preserve legacy dependency references");
-      const prepareDependent = () =>
-        requestReady(git("rev-parse", "HEAD"), "dependent", "task/dependent");
+      const prepareDependent = async () => {
+        const sha = git("rev-parse", "HEAD");
+        await ok(OWNER, "task", "review", "dependent", "--head", sha);
+        return requestReady(sha, "dependent", "task/dependent");
+      };
       expect(await prepareDependent()).toMatchObject({ code: 0, err: "" });
       const next = dependent
         .replace("<!-- Describe the checks and expected results. -->", "Run the focused checks.")

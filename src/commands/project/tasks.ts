@@ -36,6 +36,7 @@ import {
 } from "../../store/projects/tasks.ts";
 import { resolveOperator } from "../../store/sessions/identity.ts";
 import { ensure, StoreError } from "../../store/types.ts";
+import { aiReviewSucceeded, requireAiReview, runAiReview } from "../../work/aiReview.ts";
 import { projectBase, projectCandidate, projectLanding } from "../../work/projectGit.ts";
 import { checkSharedCandidate } from "../../work/sync.ts";
 import { proseLines } from "../../workfiles/docsAudit.ts";
@@ -88,6 +89,10 @@ export const TASK_REVIEW_APPROVE_OPTIONS = {
   ...TASK_APPROVE_OPTIONS,
   head: { type: "string" },
   revision: { type: "string" },
+} as const;
+export const TASK_AI_REVIEW_OPTIONS = {
+  base: { type: "string" },
+  head: { type: "string" },
 } as const;
 export const TASK_READY_OPTIONS = {
   ...TASK_WRITE_OPTIONS,
@@ -621,6 +626,34 @@ export const taskReplaceDependency = task(
   1,
 );
 
+export const taskAiReview = task(
+  "task review",
+  TASK_AI_REVIEW_OPTIONS,
+  async (context, values, [id]) => {
+    const record = await withTasks(context, (store) => exactTask(store, id!));
+    const head = required(values, "head");
+    const base =
+      text(values, "base") ?? projectBase(context.git, context.layout.root, context.target);
+    projectCandidate(context.git, context.layout.root, {
+      baseSha: base,
+      headSha: head,
+      remoteRef: context.target,
+    });
+    return runAiReview({
+      base,
+      env: context.env,
+      git: context.git,
+      head,
+      id: record.id,
+      root: context.layout.root,
+      scope: record.scope,
+      target: context.target,
+    });
+  },
+  1,
+  (result) => (aiReviewSucceeded(result) ? EXIT_OK : EXIT_INVALID),
+);
+
 export const taskReady = task(
   "task ready",
   TASK_READY_OPTIONS,
@@ -662,6 +695,15 @@ export const taskReady = task(
         "project-work-file-required",
       );
       ensure(validTaskFile(file, record), "project-work-file-mismatch");
+      requireAiReview({
+        base: baseSha,
+        git: context.git,
+        head: headSha,
+        id: record.id,
+        root: context.layout.root,
+        scope: record.scope,
+        target: context.target,
+      });
       return {
         ...readyProjectTask(
           store,

@@ -34,6 +34,7 @@
     "README.md",
     "docs/README.md",
     "docs/guides/README.md",
+    "docs/guides/ai-review.md",
     "docs/reference/README.md",
     "docs/reference/commands.md",
     "docs/reference/configuration.md",
@@ -63,6 +64,7 @@
     "skills/coordination-recovery/SKILL.md",
     "skills/coordination-session/SKILL.md",
     "skills/coordination-status/SKILL.md",
+    "skills/coordination-work-review/SKILL.md",
     "LICENSE",
     "SOURCE_COMMIT"
   ],

@@ -12,6 +12,7 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import { localGit } from "../core/git.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
+import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import {
   type LiveContext,
   unrecordedDecisions,
@@ -195,6 +196,15 @@ export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values
 
 export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, values, id) =>
   unblockService(context, callerOf(values), { id, worktree: context.worktree }),
+);
+
+export const workReview = workFamily(
+  "work review",
+  WORK_READ_OPTIONS,
+  (context, _values, [id]) =>
+    runAiReview({ env: context.env, git: context.git, id: id!, root: context.worktree }),
+  1,
+  (result) => (aiReviewSucceeded(result) ? EXIT_OK : EXIT_INVALID),
 );
 
 export const workReady = verb("work ready", WORK_WRITE_OPTIONS, async (context, values, id) => {

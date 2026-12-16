@@ -8,6 +8,7 @@ import { claudeReady, codexReady, harnessReady } from "./commands/harness/ready.
 import { harnessSelect } from "./commands/harness/select.ts";
 import { init, projectRegister } from "./commands/project/init.ts";
 import {
+  taskAiReview,
   taskApprove,
   taskApproveReview,
   taskClose,
@@ -96,6 +97,7 @@ import {
   workHistory,
   workReady,
   workReport,
+  workReview,
   workShow,
   workStart,
   workUnblock,
@@ -277,6 +279,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "task propose": taskPropose,
   "task ready": taskReady,
   "task replace-dependency": taskReplaceDependency,
+  "task review": taskAiReview,
   "task show": taskShow,
   "task start": taskStart,
   "task verify": taskVerify,
@@ -292,6 +295,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work migrate": workMigrate,
   "work ready": workReady,
   "work report": workReport,
+  "work review": workReview,
   "work show": workShow,
   "work start": workStart,
   "work sync": workSync,

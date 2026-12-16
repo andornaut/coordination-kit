@@ -353,6 +353,47 @@ describe("work verbs", () => {
     host.close();
   });
 
+  it("requires an exact AI review through the shared ready entry point", async () => {
+    const fixture = kitFixture();
+    const kit = live(fixture);
+    const input = { id: "sk-0001", worktree: fixture.kit };
+    commit(fixture.kit, "Enable review on main", {
+      "SKILL.md": "Trusted criteria",
+      "coordination-kit-review.json": JSON.stringify({
+        reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+        rounds: 1,
+      }),
+    });
+    git(fixture.kit, "checkout", "-b", "candidate");
+    const sha = commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
+    const bin = join(fixture.root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "codex"),
+      [
+        "#!/usr/bin/env node",
+        'import("node:fs").then((fs) => {',
+        "const args = process.argv.slice(2);",
+        'const prompt = fs.readFileSync(0, "utf8");',
+        'for (const flag of ["read-only", "shell_tool", "test-model"]) if (!args.includes(flag)) process.exit(1);',
+        'if (!prompt.includes("Trusted criteria") || !prompt.includes("candidate diff")) process.exit(1);',
+        'fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], JSON.stringify({ findings: [] }));',
+        "});",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    workStart(kit, {}, input);
+    expect(code(() => workReady(kit, {}, input))).toBe("ai-review-required");
+    const io = liveIo(fixture, fixture.kit);
+    const withProvider = { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
+    const exit = await main(withProvider, ["work", "review", input.id]);
+    expect(exit, JSON.stringify(io.output())).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
+    expect(workReady(kit, {}, input).record.state).toBe("ready");
+    commit(fixture.kit, "Different candidate", { "change.txt": "new change" });
+    expect(code(() => workReady(kit, {}, input))).toBe("ai-review-required");
+  });
+
   it("blocks, unblocks, readies and records evidence", () => {
     const fixture = kitFixture();
     const kit = live(fixture);
