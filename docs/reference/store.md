@@ -674,7 +674,7 @@ reasons to identify bodies that still need an owner action or independently veri
 Check whether the active policy has eligible bodies before making backup or restore copies.
 
 ```sh
-coordination-kit --root "$workspace" store compaction plan --policy "$policy" --preview
+coordination-kit --root "$workspace" store compaction plan --policy "$policy"
 ```
 
 The preview applies the same eligibility rules to the selected checkpoint and active committed

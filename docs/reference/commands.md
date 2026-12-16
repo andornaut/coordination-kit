@@ -374,11 +374,11 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 
 ## Standalone setup and work files
 
-- `init [--project ID] [--role ROLE] [--review off|chat|pr] [--preview]` sets up a primary
+- `init [--project ID] [--role ROLE] [--review off|chat|pr]` sets up a primary
   standalone checkout. The defaults are an inferred project ID, the `maintainer` role and review
   mode `off`. It establishes the project config, local registry, `docs/work/`,
   and the managed section in local project instructions. It reports the separate
-  registration and startup commands. Preview reports the plan without creating files.
+  registration and startup commands.
 - Standalone `task` commands can run without native session registration. Register roles for
   role routing and actions attributed to a native session. Task approval references, recorded
   ownership and review evidence remain part of the lifecycle.
@@ -555,10 +555,9 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 - `store compaction policy revoke POLICY_ID --approval USER_APPROVAL_REF` revokes it
   permanently.
 - `store compaction policy list` prints `{schema, policies}` and takes no caller.
-- `store compaction plan --policy POLICY_ID --preview` prints a schema 1 result with
+- `store compaction plan --policy POLICY_ID` prints a schema 1 result with
   `kind: "closed-history-compaction-preview"` using the selected checkpoint and committed tail.
-  Combining `--preview` with `--restore`, `--closed-history`, `--cohort` or `--cohort-sha256`
-  is a usage error. See [preview a standing policy](store.md#preview-a-standing-policy).
+  Add `--restore ABSOLUTE_DIR` to run full qualification. See [preview a standing policy](store.md#preview-a-standing-policy).
 - `store compaction plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
   policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 1
   with `kind: "closed-history-policy"`.

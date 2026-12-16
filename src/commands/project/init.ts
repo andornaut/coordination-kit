@@ -49,7 +49,6 @@ import { syncProjectSkills } from "../managedSkills.ts";
 export const INIT_OPTIONS = {
   "default-branch": { type: "string" },
   external: { type: "boolean" },
-  preview: { type: "boolean" },
   project: { type: "string" },
   provider: { type: "string" },
   remote: { type: "string" },
@@ -410,9 +409,6 @@ function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
 }
 
 function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
-  if (values.preview === true) {
-    throw new Usage("--preview is unavailable for external installs");
-  }
   const paths = externalPaths(git, repo, target);
   const { bindingFile, configFile, externalRoot, varDir } = paths;
   if (values.provider !== undefined || values.repository !== undefined || values.review === "pr") {
@@ -535,21 +531,7 @@ export const init: Handler = (io, root, args) => {
     const varDir = join(repo, STANDALONE_STATE_DIR);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
     checkInit(configured, requested);
-    const planned = scaffoldPlan(git, repo, configured ?? requested.config);
-    if (requested.values.preview === true) {
-      io.out(
-        `${JSON.stringify({
-          configFile,
-          createConfig: configured === undefined,
-          createRegistry: !regularFile(join(varDir, "registry.json")),
-          preview: true,
-          registryFile: join(varDir, "registry.json"),
-          scaffold: planned.report,
-          schema: 1,
-        })}\n`,
-      );
-      return EXIT_OK;
-    }
+    scaffoldPlan(git, repo, configured ?? requested.config);
     ensureProjectDirectory(varDir);
     const lock = join(varDir, "init.lock");
     regularFile(lock);

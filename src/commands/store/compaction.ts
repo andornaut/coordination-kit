@@ -420,13 +420,12 @@ type ClosedHistoryMode =
 
 /** The one-time cohort and approval, or a standing policy in their place; none for ordinary. */
 function closedHistoryMode(values: Values): ClosedHistoryMode | undefined {
-  const preview = values.preview === true;
-  const policy = preview ? required(values, "policy") : text(values, "policy");
+  const policy = text(values, "policy");
   const cohortOptions = ["closed-history", "cohort", "cohort-sha256"].some(
     (name) => values[name] !== undefined,
   );
   if (policy !== undefined) {
-    if (cohortOptions || (preview && values.restore !== undefined)) {
+    if (cohortOptions) {
       throw new Usage();
     }
     requirePolicyId(policy);
@@ -614,7 +613,7 @@ export function closedHistoryPlan(context: StoreServiceContext, values: Values) 
   if (mode === undefined) {
     throw new Usage();
   }
-  if (values.preview === true && mode.kind === "policy") {
+  if (mode.kind === "policy" && values.restore === undefined) {
     return previewClosedHistory(context, mode);
   }
   const { cutover, restoredSource } = restoreSource(context, values);

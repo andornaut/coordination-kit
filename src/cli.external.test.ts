@@ -128,14 +128,6 @@ it.each(["default", "explicit", "environment"] as const)(
         "off",
       ];
 
-      expect(await run(repo, ...init, "--preview")).toMatchObject({
-        code: 2,
-        err: expect.stringContaining("--preview is unavailable for external installs"),
-      });
-      expect(existsSync(data)).toBe(false);
-      expect(existsSync(custom)).toBe(false);
-      expect(snapshot()).toEqual(before);
-
       await ok(repo, ...init);
       let external = custom;
       if (selection === "default") {

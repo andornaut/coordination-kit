@@ -70,7 +70,7 @@ describe("standalone init", () => {
     });
     expect((await register(both, "--harness", "codex")).code).toBe(EXIT_INVALID);
   });
-  it("previews without writes, then updates only its local managed section", async () => {
+  it("updates only its local managed section", async () => {
     const root = fixture();
     const path = join(root, "AGENTS.md");
     const custom = [
@@ -81,15 +81,10 @@ describe("standalone init", () => {
       "",
     ].join("\r\n");
     writeFileSync(path, custom);
-    expect(await run(init, root, "--project", "sample", "--preview")).toMatchObject({
+    expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
-      json: { preview: true, scaffold: { instructions: { action: "update", path } } },
+      json: { scaffold: { instructions: { action: "update", path } } },
     });
-    expect(readFileSync(path, "utf8")).toBe(custom);
-    for (const name of ["docs", "coordination-kit.json", ".coordination-kit", ".gitignore"]) {
-      expect(existsSync(join(root, name))).toBe(false);
-    }
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
     expect(first).toContain("Review policy: off.");
@@ -202,19 +197,16 @@ describe("standalone init", () => {
     const root = join(fixture(false), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
-    expect(await run(init, root, "--preview")).toMatchObject({
+    expect(await run(init, root)).toMatchObject({
       code: EXIT_OK,
       json: {
+        project: basename(root),
+        roles: ["maintainer"],
         scaffold: {
           next: expect.arrayContaining([expect.stringContaining("task propose")]),
           routedSessionSetup: expect.arrayContaining([expect.stringContaining("session start")]),
         },
       },
-    });
-    expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
-    expect(await run(init, root)).toMatchObject({
-      code: EXIT_OK,
-      json: { project: basename(root), roles: ["maintainer"] },
     });
     expect(readJson(join(root, "coordination-kit.json"))).toMatchObject({ review: "off" });
     expect(

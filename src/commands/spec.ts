@@ -224,8 +224,8 @@ export const SPECS = {
   },
   init: {
     forms: [
-      ["project?", "role?", "review?", "preview?"],
-      ["project?", "role?", "review?", "provider", "repository", "preview?"],
+      ["project?", "role?", "review?"],
+      ["project?", "role?", "review?", "provider", "repository"],
       ["external", "project?", "remote?", "default-branch?"],
     ],
     group: "project",
@@ -468,7 +468,7 @@ export const SPECS = {
       [],
       ["closed-history", "cohort", "cohort-sha256", "restore"],
       ["policy", "restore"],
-      ["policy", "preview"],
+      ["policy"],
     ],
     group: "store",
     options: STORE_COMPACTION_PLAN_OPTIONS,

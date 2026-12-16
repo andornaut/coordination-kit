@@ -1371,7 +1371,7 @@ it("previews the exact standing-policy selection without writes or reusable acti
   const { common, restore } = await policyRestore(current);
   const before = storeState(target);
   const registry = readFileSync(layout.registryFile);
-  const result = await run(["compaction", "plan", ...POLICY, "--preview"], TECH);
+  const result = await run(["compaction", "plan", ...POLICY], TECH);
   expect(result.code, result.err).toBe(EXIT_OK);
   expect(result.err).toBe("");
   const preview: unknown = JSON.parse(result.out);
@@ -1404,8 +1404,8 @@ it("previews the exact standing-policy selection without writes or reusable acti
 it("reports an empty preview and refuses other modes or a changed registry", async () => {
   const current = fixture(false, undefined, 0, "legacy-uncollected");
   const { layout, run, target } = current;
-  const { common, restore } = await policyRestore(current, policyTerms("0"));
-  const args = ["compaction", "plan", ...POLICY, "--preview"];
+  await policyRestore(current, policyTerms("0"));
+  const args = ["compaction", "plan", ...POLICY];
   const before = storeState(target);
   const empty = await run(args);
   expect(empty.code, empty.err).toBe(EXIT_OK);
@@ -1415,15 +1415,9 @@ it("reports an empty preview and refuses other modes or a changed registry", asy
     selectedCount: 0,
     window: 0,
   });
-  expect((await run(["compaction", "plan", "--help"])).out).toContain(
-    "--policy POLICY_ID --preview",
-  );
   for (const invalid of [
-    ["compaction", "plan", "--preview"],
-    [...args, "--restore", restore],
     [...args, "--cohort", "/unreadable"],
     [...args, "--apply"],
-    ["compaction", "prepare", ...POLICY, "--preview", ...common],
   ]) {
     // eslint-disable-next-line no-await-in-loop
     expect(await run(invalid)).toMatchObject({ code: EXIT_USAGE, out: "" });

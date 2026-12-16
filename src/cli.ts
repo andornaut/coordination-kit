@@ -189,7 +189,6 @@ const USAGE = [
   "usage: coordination-kit COMMAND [options] [--root DIR]",
   "",
   "Examples:",
-  "  coordination-kit init --preview     Preview standalone setup",
   "  coordination-kit task list          List standalone tasks",
   "  coordination-kit work check         Validate repository work files",
   "  coordination-kit msg inbox --peek   Check unread messages without recording delivery",

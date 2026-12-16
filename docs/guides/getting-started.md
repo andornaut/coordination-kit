@@ -106,11 +106,10 @@ From the primary checkout of an existing Git repository, use the helper above wi
 verified archive.
 
 ```sh
-ck init --preview
 ck init
 ```
 
-The preview lists the planned changes. Bare `init` infers the project ID,
+Bare `init` infers the project ID,
 defaults to `maintainer` and sets review mode to `off`. Start tracking work with
 the [standalone task walkthrough](standalone.md#start-and-build). Commit
 `coordination-kit.json` and the ignore rule. Keep the runtime state in the primary
