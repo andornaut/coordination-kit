@@ -1,5 +1,5 @@
 import type { Layout } from "../core/configuration/layout.ts";
-import { publicRoleName, resolvePublicRole, UnknownRole } from "../registry/resolve.ts";
+import { resolveRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
@@ -55,28 +55,15 @@ export function roleFilter<T extends { readonly role?: string }>(
   if (generation) {
     return { ...filter, role: generation.identity.storedRole(filter.role) };
   }
-  const roles = optionalRegistry(context);
-  if (!roles) {
-    return filter;
-  }
-  try {
-    return { ...filter, role: resolvePublicRole(roles, filter.role) };
-  } catch (error) {
-    if (error instanceof UnknownRole && publicRoleName(roles, filter.role) === filter.role) {
-      return filter;
-    }
-    throw error;
-  }
+  return filter;
 }
 
 export function roleAddress(context: StoreServiceContext, roles: Registry) {
   const identity = context.generation?.identity;
   return {
     publicName: (role: string) =>
-      role === UNBOUND_MESSAGE_SENDER
-        ? role
-        : (identity?.publicName(role) ?? publicRoleName(roles, role)),
-    storedRole: (name: string) => identity?.storedRole(name) ?? resolvePublicRole(roles, name),
+      role === UNBOUND_MESSAGE_SENDER ? role : (identity?.publicName(role) ?? role),
+    storedRole: (name: string) => identity?.storedRole(name) ?? resolveRole(roles, name),
   };
 }
 

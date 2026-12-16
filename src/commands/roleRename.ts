@@ -14,17 +14,15 @@ import {
   ROLE_KEY_PATTERN,
   roleKeys,
 } from "../core/configuration/layout.ts";
-import { publicRoleName, resolvePublicRole } from "../registry/resolve.ts";
-import { readRegistry, updateRegistry } from "../registry/store.ts";
+import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
 import { reservedRoutingRole } from "../store/files/records.ts";
 import { roleReferences } from "../store/roleReferences.ts";
 import { type RestoreInput, verifyRestoredRole } from "../store/roleRestore.ts";
 import { StoreError } from "../store/types.ts";
-import { parseOptions, refusalCode, systemClock } from "./args.ts";
+import { parseOptions } from "./args.ts";
 
 export const RENAME_OPTIONS = {
-  apply: { type: "boolean" },
   "carry-forward": { type: "string" },
   "check-mapping": { type: "string" },
   "dry-run": { type: "boolean" },
@@ -33,7 +31,6 @@ export const RENAME_OPTIONS = {
   "expect-evidence": { type: "string" },
   "expect-mapping": { type: "string" },
   "expect-reports": { type: "string" },
-  "expect-revision": { type: "string" },
   "expect-supersession": { type: "string" },
   "inspect-transfer": { type: "string" },
   "prepare-mapping": { type: "string" },
@@ -192,7 +189,6 @@ export const roleRename: Handler = (io, root, args) => {
   let source: string | undefined;
   let target: string | undefined;
   let restore: RestoreInput | undefined;
-  let applyRevision: number | undefined;
   try {
     const parsed = parseOptions(RENAME_OPTIONS, args, 2);
     [source, target] = parsed.positionals;
@@ -205,21 +201,7 @@ export const roleRename: Handler = (io, root, args) => {
     ) {
       throw new Error("invalid rename");
     }
-    const expectedRevision = parsed.values["expect-revision"];
-    if (parsed.values.apply) {
-      const revision = Number(expectedRevision);
-      if (
-        !expectedRevision ||
-        !/^\d+$/.test(expectedRevision) ||
-        !Number.isSafeInteger(revision) ||
-        Object.keys(parsed.values).length !== 2
-      ) {
-        throw new Error("apply requires an exact registry revision");
-      }
-      applyRevision = revision;
-    } else if (expectedRevision !== undefined) {
-      throw new Error("an expected registry revision requires apply");
-    } else if (parsed.values["dry-run"]) {
+    if (parsed.values["dry-run"]) {
       if (Object.keys(parsed.values).length !== 1) {
         throw new Error("mixed modes");
       }
@@ -288,37 +270,11 @@ export const roleRename: Handler = (io, root, args) => {
   } catch {
     io.err(
       "coordination-kit: usage: coordination-kit role rename FROM TO " +
-        "(--dry-run | --apply --expect-revision REVISION | " +
+        "(--dry-run | " +
         "--verify-restored DIR --evidence FILE --expect-evidence SHA256)\n" +
         "See role rename --help for mapping preparation and verification.\n",
     );
     return EXIT_USAGE;
-  }
-  if (applyRevision !== undefined) {
-    try {
-      const layout = loadLayout(root);
-      const from = source;
-      const to = target;
-      let storedRole = source;
-      const registry = updateRegistry(systemClock, layout, applyRevision, (draft) => {
-        storedRole = resolvePublicRole(draft, from);
-        draft.roles[storedRole]!.publicName = to;
-      });
-      io.out(
-        `${JSON.stringify({
-          publicName: publicRoleName(registry, storedRole),
-          revision: registry.revision,
-          schema: 1,
-          storedRole,
-        })}\n`,
-      );
-      return EXIT_OK;
-    } catch (error) {
-      io.err(
-        `coordination-kit: role rename apply: ${refusalCode(error, "registry-update-refused")}\n`,
-      );
-      return EXIT_INVALID;
-    }
   }
   if (restore) {
     const result = verifyRestoredRole(restore, source, target);

@@ -10,12 +10,7 @@ import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { isCanonicalUuid } from "../core/ids.ts";
-import {
-  publicRoleName,
-  resolveConversation,
-  resolvePublicRole,
-  UnknownRole,
-} from "../registry/resolve.ts";
+import { resolveConversation, resolveRole, UnknownRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository, workShipmentVerified } from "../status/collect.ts";
@@ -224,20 +219,13 @@ export function readMainWorkFile(
   return { fields, path, status: value("status"), text, title: value("title") };
 }
 
-/** Explicit owners may use a stored key or its public address, scoped to this repository. */
-export function canonicalOwner(
-  registry: Registry,
-  repository: Repository,
-  { fields }: MainWorkFile,
-): string | null {
+/** Explicit owners may use an exact role key, scoped to this repository. */
+export function canonicalOwner(repository: Repository, { fields }: MainWorkFile): string | null {
   const { owner } = fields;
   if (owner === undefined) {
     return workOwner(repository, fields);
   }
-  const matches = repository.roles.filter(
-    (role) => role === owner || publicRoleName(registry, role) === owner,
-  );
-  return matches.length === 1 ? matches[0]! : null;
+  return typeof owner === "string" && repository.roles.includes(owner) ? owner : null;
 }
 
 /** The canonical owner of an approved work item at the time of a message transfer. */
@@ -259,7 +247,7 @@ export function approvedWorkTransferTarget(
   if (file?.status !== "approved") {
     throw new StoreError("message-transfer-target-not-live");
   }
-  const owner = canonicalOwner(registry, repository, file);
+  const owner = canonicalOwner(repository, file);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
@@ -350,7 +338,7 @@ function target(context: LiveContext, worktree: string, id: string): Target {
   if (file === null) {
     throw new StoreError("work-file-missing");
   }
-  const owner = canonicalOwner(coordinator.registry, repository, file);
+  const owner = canonicalOwner(repository, file);
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
@@ -653,7 +641,7 @@ export function workBlock(
     try {
       owner =
         context.generation?.identity.storedRole(input.owner) ??
-        resolvePublicRole(at.coordinator.registry, input.owner);
+        resolveRole(at.coordinator.registry, input.owner);
     } catch (error) {
       if (context.generation === undefined && error instanceof UnknownRole) {
         throw new StoreError("owner-unregistered");
@@ -704,7 +692,7 @@ export function workReady(
       repository !== undefined &&
       file?.status === "approved" &&
       readWorkRecord(store, storedWorkRef(store, repository, parent.id))?.finishedAt == null
-        ? canonicalOwner(at.coordinator.registry, repository, file)
+        ? canonicalOwner(repository, file)
         : null;
     return workActionNotice(context, store, at, actor, written, "ready", owner);
   });
@@ -791,9 +779,7 @@ function workRoleDisplay(context: LiveContext, at: Target) {
   const { generation } = context;
   const { registry } = at.coordinator;
   return (role: string): string =>
-    generation && Object.hasOwn(registry.roles, role)
-      ? generation.identity.publicName(role)
-      : publicRoleName(registry, role);
+    generation && Object.hasOwn(registry.roles, role) ? generation.identity.publicName(role) : role;
 }
 
 function displayWorkHold(hold: CoveringHold, publicName: (role: string) => string): CoveringHold {

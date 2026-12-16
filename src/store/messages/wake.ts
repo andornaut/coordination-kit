@@ -32,7 +32,7 @@ import type { Layout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { publicRoleName, resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { type Store, storeRoot } from "../db.ts";
@@ -98,7 +98,6 @@ export interface WakeResult {
 
 interface Target {
   readonly revision: number;
-  readonly address: string;
   readonly harness: Harness;
   readonly conversation: string;
 }
@@ -146,7 +145,6 @@ function wakeTarget(
     return conversation === null
       ? { harness, reason: "recipient-unbound" }
       : {
-          address: publicRoleName(registry, role),
           conversation,
           harness,
           revision: registry.revision,
@@ -160,7 +158,6 @@ function sameTarget(context: WakeContext, role: string, target: Target): boolean
   const current = wakeTarget(context, role);
   return (
     "conversation" in current &&
-    current.address === target.address &&
     current.conversation === target.conversation &&
     current.harness === target.harness
   );
@@ -388,11 +385,10 @@ async function noticeQueueGuard(
   client: RpcClient,
   recipient: string,
   role: string,
-  address: string,
 ): Promise<WakeGuard> {
   try {
     const entries = await queueEntries(client, recipient, 10);
-    const queued = entries.some((entry) => queuedWake(entry, role) || queuedWake(entry, address));
+    const queued = entries.some((entry) => queuedWake(entry, role));
     return queued
       ? { reason: "native-notice-already-queued", status: "blocked" }
       : { status: "clear" };
@@ -411,7 +407,6 @@ async function noticeQueueGuard(
 
 const codexWake: WakeAdapter = async (context, role, target, wake) => {
   const { layout } = context;
-  const { address } = target;
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
   const locallyClear = (): boolean => {
@@ -439,7 +434,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
         if (diagnostic !== null) {
           return { diagnostic, status: "blocked" };
         }
-        const queue = await noticeQueueGuard(client, recipient, role, address);
+        const queue = await noticeQueueGuard(client, recipient, role);
         if (queue.status === "blocked") {
           refused = queue;
           return { status: "blocked" };
@@ -551,7 +546,7 @@ async function checkStandaloneBinding(
         ) {
           return { reason: "codex-replacement-already-bound" };
         }
-        const queue = await noticeQueueGuard(client, conversation, role, initial.address);
+        const queue = await noticeQueueGuard(client, conversation, role);
         if (queue.status === "blocked") {
           return { reason: queue.reason ?? "native-notice-queue-unverified" };
         }
@@ -699,11 +694,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
         harness: target.harness,
         messages,
         role,
-        ...(target.harness === "codex"
-          ? target.address === role
-            ? { textFormat: WAKE_TEXT_FORMAT }
-            : { noticeRole: target.address, textFormat: ADDRESSED_WAKE }
-          : {}),
+        ...(target.harness === "codex" ? { textFormat: WAKE_TEXT_FORMAT } : {}),
         wake,
       },
     });

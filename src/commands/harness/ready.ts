@@ -3,7 +3,7 @@
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { pyJsonDumps } from "../../core/encoding/pyjson.ts";
-import { publicRoleName, resolvePublicRole } from "../../registry/resolve.ts";
+import { resolveRole } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import {
@@ -35,7 +35,7 @@ async function readiness(
     const selected =
       scope?.roles === undefined
         ? scope
-        : { ...scope, roles: scope.roles.map((name) => resolvePublicRole(registry, name)) };
+        : { ...scope, roles: scope.roles.map((name) => resolveRole(registry, name)) };
     report =
       harness === "mixed"
         ? await effectiveReadiness(io.env, layout, registry, selected)
@@ -45,12 +45,7 @@ async function readiness(
     return EXIT_INVALID;
   }
   if (report.harness === "mixed") {
-    io.out(
-      `${pyJsonDumps({
-        ...report,
-        roles: report.roles.map((row) => ({ ...row, role: publicRoleName(registry, row.role) })),
-      })}\n`,
-    );
+    io.out(`${pyJsonDumps(report)}\n`);
     return report.ready ? EXIT_OK : EXIT_INVALID;
   }
   const ordered = Object.fromEntries([
@@ -66,7 +61,7 @@ async function readiness(
       "roles",
       report.roles.map((row) =>
         Object.fromEntries([
-          ["role", publicRoleName(registry, row.role)],
+          ["role", row.role],
           ["conversation", row.conversation],
           ["status", row.status],
           ...(scope === undefined

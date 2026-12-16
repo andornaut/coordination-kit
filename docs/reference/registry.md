@@ -473,7 +473,7 @@ Output is one JSON line:
 {
   "harness": "codex",
   "adapter": { "status": "available", "reason": null },
-  "roles": [{ "role": "game-coordinator", "conversation": "<uuid>", "status": "resolved" }],
+  "roles": [{ "role": "coordinator", "conversation": "<uuid>", "status": "resolved" }],
   "ready": true
 }
 ```

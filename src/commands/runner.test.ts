@@ -249,7 +249,7 @@ describe("app runner operations", () => {
 });
 
 describe("direct reviews", () => {
-  it("delivers an ordinary review after rename and displays the public address", async () => {
+  it("delivers and replays a review using the exact stored role key", async () => {
     const fixture = claudeFixture();
     const { layout } = fixture;
     fixture.route({ recipient: "game-coordinator", schema: 3, targets: [] });
@@ -273,22 +273,12 @@ describe("direct reviews", () => {
       { env },
     );
     expect(original.code, original.err).toBe(EXIT_OK);
-    const rename = await run(layout.root, [
-      "role",
-      "rename",
-      "game-coordinator",
-      "games-workspace",
-      "--apply",
-      "--expect-revision",
-      "1",
-    ]);
-    expect(rename.code, rename.err).toBe(EXIT_OK);
     const delivered = await run(layout.root, ["review", "deliver", "--app", GAME, "--slot", ISO], {
       env: fixture.env,
     });
     expect(delivered.code, delivered.err).toBe(EXIT_OK);
     expect(line(delivered)).toMatchObject({
-      detail: expect.stringContaining("stored for games-workspace:"),
+      detail: expect.stringContaining("stored for game-coordinator:"),
       status: "delivered",
     });
     const stored = showBrief({ env: fixture.env }, layout, { game: GAME, slot: SLOT });
@@ -298,20 +288,16 @@ describe("direct reviews", () => {
     const shown = await run(layout.root, ["review", "show", "--app", GAME, "--slot", ISO]);
     expect(shown.code, shown.err).toBe(EXIT_OK);
     expect(line(shown)).toMatchObject({
-      body: expect.stringContaining("- store-question-pending games-workspace: q-keep"),
-      counts: { byRole: { "games-workspace": { sent: expect.any(Number) } } },
-      decisions: { pending: [{ id: "q-keep", role: "games-workspace" }] },
+      body: expect.stringContaining("- store-question-pending game-coordinator: q-keep"),
+      counts: { byRole: { "game-coordinator": { sent: expect.any(Number) } } },
+      decisions: { pending: [{ id: "q-keep", role: "game-coordinator" }] },
       messageId: stored.messageId,
-      recipient: "games-workspace",
+      recipient: "game-coordinator",
       result: { detail: line(delivered).detail },
     });
-    expect(line(shown).body).not.toContain("game-coordinator:");
-    expect((line(shown).counts as { byRole: object }).byRole).not.toHaveProperty(
-      "game-coordinator",
-    );
     const inbox = await run(
       layout.root,
-      ["msg", "inbox", "--role", "games-workspace", "--include-body"],
+      ["msg", "inbox", "--role", "game-coordinator", "--include-body"],
       { env },
     );
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
@@ -341,8 +327,7 @@ describe("direct reviews", () => {
           counts: {
             ...snapshot.counts,
             byRole: {
-              ...(snapshot.counts.byRole as JsonObject),
-              "games-workspace": { delivered: 0, retained: 0, sent: 7 },
+              "game-coordinator": { delivered: 0, retained: 0, sent: 7 },
             },
           },
           readyHandoffs: [
@@ -394,16 +379,15 @@ describe("direct reviews", () => {
       "stalled",
       "retention-overdue",
     ]) {
-      expect(line(later).body).toContain(`- ${kind} games-workspace:`);
+      expect(line(later).body).toContain(`- ${kind} game-coordinator:`);
     }
     expect(line(later).body).toContain(
-      "- work-ready example:ck-0002 from games-workspace: parent example:ck-0001, owner games-workspace",
+      "- work-ready example:ck-0002 from game-coordinator: parent example:ck-0001, owner game-coordinator",
     );
     expect(line(later)).toMatchObject({
       counts: {
         byRole: {
-          "game-coordinator": (snapshot.counts.byRole as JsonObject)["game-coordinator"],
-          "games-workspace": { sent: 7 },
+          "game-coordinator": { sent: 7 },
         },
       },
     });

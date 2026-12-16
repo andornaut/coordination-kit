@@ -6,7 +6,7 @@
 import { realpathSync } from "node:fs";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
-import { type CliIdentity, cliMember, type ReviewResult } from "../core/cli/outcome.ts";
+import { type CliIdentity, cliMember } from "../core/cli/outcome.ts";
 import { cliIdentity } from "../core/cli/version.ts";
 import {
   appLayout,
@@ -16,8 +16,6 @@ import {
   reviewScope,
   UnknownApp,
 } from "../core/configuration/layout.ts";
-import { publicRoleName } from "../registry/resolve.ts";
-import { readRegistry } from "../registry/store.ts";
 import { deliverReview, reviewDeliverLine } from "../review/deliver.ts";
 import { showBrief } from "../review/storeBrief.ts";
 import { ingestEvents, type IngestResult } from "../store/ingest.ts";
@@ -37,39 +35,6 @@ export const REVIEW_DELIVER_OPTIONS = {
 export const EVENTS_INGEST_OPTIONS = TARGET_OPTIONS;
 
 export const REVIEW_SHOW_OPTIONS = REVIEW_DELIVER_OPTIONS;
-
-function reviewRoleDisplay(io: Io, layout: Layout): ((role: string) => string) | undefined {
-  if (selectedGeneration(io)) {
-    return undefined;
-  }
-  try {
-    const registry = readRegistry(layout);
-    return Object.values(registry.roles).some((role) => role.publicName)
-      ? (role) => publicRoleName(registry, role)
-      : undefined;
-  } catch {
-    // A receipt can still be read when the registry is unavailable.
-    return undefined;
-  }
-}
-
-/** Project the address in the generated delivery summary without modifying the receipt. */
-function displayReviewResult(
-  result: ReviewResult,
-  publicName: ((role: string) => string) | undefined,
-): ReviewResult {
-  if (!publicName || result.status !== "delivered") {
-    return result;
-  }
-  return {
-    ...result,
-    detail: result.detail.replace(
-      /^(brief [\da-f-]{36} stored for )([\w./-]+)(: \d+ open, \d+ exceptions)$/u,
-      (_whole, prefix: string, role: string, suffix: string) =>
-        `${prefix}${publicName(role)}${suffix}`,
-    ),
-  };
-}
 
 class Usage extends Error {}
 
@@ -172,8 +137,7 @@ export const reviewDeliver: Handler = async (io, root, args) => {
       io.err("coordination-kit: review deliver stopped before a result; no delivery claimed\n");
       return EXIT_INVALID;
     }
-    const display = displayReviewResult(result, reviewRoleDisplay(io, resolved.layout));
-    io.out(reviewDeliverLine(resolved.cli, resolved.app.id, values.slot, display));
+    io.out(reviewDeliverLine(resolved.cli, resolved.app.id, values.slot, result));
     return EXIT_OK;
   } catch (error) {
     if (error instanceof StoreError && error.code === RESERVED.reason) {
@@ -275,7 +239,6 @@ export const reviewShow: Handler = (io, root, args) => {
   }
   try {
     const admission = selectedGeneration(io);
-    const publicName = reviewRoleDisplay(io, layout);
     const brief = showBrief(
       { env: io.env, ...(admission === undefined ? {} : { admission }) },
       layout,
@@ -283,7 +246,6 @@ export const reviewShow: Handler = (io, root, args) => {
         ...(appId === undefined ? {} : { game: appId }),
         ...(slot === undefined ? {} : { slot }),
       },
-      publicName,
     );
     io.out(
       `${JSON.stringify(
@@ -295,7 +257,7 @@ export const reviewShow: Handler = (io, root, args) => {
           ["recipient", brief.recipient],
           ["messageId", brief.messageId],
           ["at", brief.at],
-          ["result", displayReviewResult(brief.result, publicName)],
+          ["result", brief.result],
           ["counts", brief.counts],
           ["decisions", brief.decisions],
           ["native", brief.native],

@@ -2,7 +2,7 @@
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { dumpsJson } from "../../core/encoding/pyjson.ts";
-import { publicRoleName, resolvePublicRole } from "../../registry/resolve.ts";
+import { resolveRole } from "../../registry/resolve.ts";
 import { type HarnessSelection, selectHarness } from "../../registry/selection.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { errorMessage, parseOptions, systemClock } from "../args.ts";
@@ -34,29 +34,9 @@ export const harnessSelect: Handler = (io, root, args) => {
     const scope: HarnessSelection = {
       ...(app === undefined ? {} : { apps: app }),
       harness,
-      ...(role === undefined
-        ? {}
-        : { roles: role.map((name) => resolvePublicRole(current, name)) }),
+      ...(role === undefined ? {} : { roles: role.map((name) => resolveRole(current, name)) }),
     };
     const registry = selectHarness(systemClock, layout, Number(revision), scope);
-    if (Object.values(registry.roles).some((entry) => entry.publicName)) {
-      const publicName = (key: string) => publicRoleName(registry, key);
-      const output = {
-        ...registry,
-        operations: Object.fromEntries(
-          Object.entries(registry.operations).map(([app, operation]) => [
-            app,
-            { ...operation, busOwner: publicName(operation.busOwner) },
-          ]),
-        ),
-        roles: Object.fromEntries(
-          Object.entries(registry.roles).map(([role, value]) => [publicName(role), value]),
-        ),
-        transfers: registry.transfers.map((t) => ({ ...t, roles: t.roles.map(publicName) })),
-      };
-      io.out(`${dumpsJson(output)}\n`);
-      return EXIT_OK;
-    }
     io.out(`${dumpsJson(registry)}\n`);
     return EXIT_OK;
   } catch (error) {

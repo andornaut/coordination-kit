@@ -115,7 +115,6 @@ describe("question commands", () => {
     const layout = loadLayout(root);
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       delete draft.roles[ART_ROLE]!.conversations.codex;
-      draft.roles[ART_ROLE]!.publicName = "public-art";
     });
     const id = "q-workspace";
     const opened = await reader(
@@ -123,7 +122,7 @@ describe("question commands", () => {
       "open",
       id,
       "--role",
-      "public-art",
+      ART_ROLE,
       "--title",
       "Choose?",
       "--option",
@@ -137,7 +136,7 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({
       question: {
         dependsOn: [{ id: "ag-0001", repository: GAME }],
-        role: "public-art",
+        role: ART_ROLE,
         state: "pending",
       },
     });
@@ -155,7 +154,7 @@ describe("question commands", () => {
       (await reader("question", "answer", id, "--role", TECH_ROLE, "--text", "Proceed")).err,
     ).toContain("not-owner");
     expect((await reader("question", "answer", id, "--text", "Proceed")).json).toMatchObject({
-      question: { role: "public-art", state: "answered" },
+      question: { role: ART_ROLE, state: "answered" },
     });
   });
 

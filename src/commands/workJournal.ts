@@ -157,7 +157,7 @@ function command(action: "migrate" | "compact" | "sync") {
               if (!file) {
                 return false;
               }
-              const owner = canonicalOwner(context.workspace.registry, repo, file);
+              const owner = canonicalOwner(repo, file);
               const finish = item.entries.find((e) => e.kind === "work.finished");
               const disposition = finish ? (finish.data.status ?? "done") : null;
               if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {

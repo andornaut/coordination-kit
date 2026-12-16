@@ -39,53 +39,6 @@ async function run(root: string, ...args: string[]) {
   return { code, err, out };
 }
 
-describe("ordinary role rename", () => {
-  it("keeps pending work on the same binding and routes it by the new public address", async () => {
-    const { layout, root } = storeFixture();
-    const target = "games-workspace";
-    expect(
-      (await run(root, "question", "open", "q-rename", "--title", "Keep this open")).code,
-    ).toBe(0);
-    const sent = await run(root, "msg", "send", "--to", SOURCE, "--body", "Original message");
-    expect(sent.code, sent.err).toBe(0);
-    const { id } = JSON.parse(sent.out).message;
-    const head = () => {
-      const store = Store.readLayout(TEST_CONTEXT, layout, "inspect")!;
-      try {
-        return store.verify().head;
-      } finally {
-        store.close();
-      }
-    };
-    const before = head();
-    const rename = ["role", "rename", SOURCE, target, "--apply", "--expect-revision"];
-    expect((await run(root, ...rename, "0")).code).toBe(1);
-    const applied = await run(root, ...rename, "1");
-    expect(applied.code, applied.err).toBe(0);
-    expect(JSON.parse(applied.out)).toMatchObject({
-      publicName: target,
-      revision: 2,
-      storedRole: SOURCE,
-    });
-    expect(head()).toEqual(before);
-    const session = await run(root, "session", "start");
-    expect(session.code, session.err).toBe(0);
-    expect(JSON.parse(session.out)).toMatchObject({ conversation: COORDINATOR, role: target });
-    const inbox = await run(root, "msg", "inbox", "--role", target, "--include-body");
-    expect(inbox.code, inbox.err).toBe(0);
-    expect(JSON.parse(inbox.out)).toMatchObject({
-      messages: [{ body: "Original message", id, to: target }],
-      role: target,
-    });
-    expect((await run(root, "msg", "inbox", "--role", SOURCE, "--peek")).code).toBe(1);
-    const questions = await run(root, "question", "list", "--role", target);
-    expect(questions.code, questions.err).toBe(0);
-    expect(JSON.parse(questions.out)).toMatchObject({
-      questions: [{ id: "q-rename", role: target, state: "pending" }],
-    });
-  });
-});
-
 describe("read-only role rename preflight", () => {
   it("verifies the selected journal and inventories routes without writing or printing payloads", async () => {
     const { layout, root } = storeFixture();

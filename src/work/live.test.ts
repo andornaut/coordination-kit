@@ -191,15 +191,10 @@ describe("work verbs", () => {
     ).toBe("repository-unavailable");
   });
 
-  it("stores the registered role for a public owner and keeps the original receipt on retry", () => {
+  it("stores the exact registered owner and keeps the original receipt on retry", () => {
     const id = "sg-0001";
-    const owner = "art-lead";
-    const fixture = liveFixture(
-      { game: { [id]: workFile(id, "Artwork", "approved", { owner }) } },
-      (roles) => {
-        roles[ROLES.art]!.publicName = owner;
-      },
-    );
+    const owner = ROLES.art;
+    const fixture = liveFixture({ game: { [id]: workFile(id, "Artwork", "approved", { owner }) } });
     const input = { id, worktree: fixture.game };
     expect(workStart(live(fixture), { nativeId: IDS.art }, input).owner).toBe(owner);
     expect(workStart(live(fixture), {}, input).duplicate).toBe(true);
