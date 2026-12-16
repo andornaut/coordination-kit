@@ -181,7 +181,7 @@ export function archivedDigests(root: string, previous?: CheckpointPredecessor):
   let current = previous;
   while (current !== undefined) {
     const { checkpoint, selection } = current;
-    if (isGenerationResetCheckpoint(checkpoint)) {
+    if (isGenerationResetCheckpoint(checkpoint) || checkpoint.conversionSource !== undefined) {
       break;
     }
     if (ids.has(selection.id)) {
@@ -237,7 +237,7 @@ export function readCommittedFileCheckpoint(
       assertCurrentJournal(currentTail);
       return checkpoint;
     }
-    if (isGenerationResetCheckpoint(checkpoint)) {
+    if (isGenerationResetCheckpoint(checkpoint) || checkpoint.conversionSource !== undefined) {
       break;
     }
     selection = predecessor(checkpoint);

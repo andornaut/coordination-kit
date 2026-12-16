@@ -1,9 +1,14 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { CLAUDE_COORDINATOR, TEST_CLOCK, TEST_NOW } from "../../core/testFixtures.ts";
-import type { Registry } from "../../registry/schema.ts";
 import { MEMORY, Store } from "../db.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
+import { readFileCheckpointSource } from "../files/compaction/generationSource.ts";
+import { stageCanonicalCheckpoint } from "./canonicalCheckpoint.ts";
 import type { CheckpointEntry, CompactionCheckpoint } from "../files/compaction/checkpoint.ts";
 import { claimedCodexWakeText } from "../messages/wake.ts";
 import { GENESIS, type JsonObject, type StoredEvent } from "../types.ts";
@@ -63,7 +68,7 @@ function reset(entries: CheckpointEntry[]) {
 
 describe("detached canonical conversion", () => {
   it("converts a registry draft including all transfers without moving unrelated paths", () => {
-    const registry: Registry = {
+    const registry: Parameters<typeof canonicalRegistry>[0] = {
       schema: 1,
       harness: "claude",
       host: { root: ".", nativeProjectId: "demo" },
@@ -316,4 +321,27 @@ describe("detached canonical conversion", () => {
     events[0] = { ...row, hash: GENESIS };
     expect(convert).toThrow("conversion-source-hash");
   });
+});
+
+it("reopens a staged canonical checkpoint without the predecessor journal", () => {
+  const { add, events } = fixture();
+  add("store.migrated", {}, "bootstrap");
+  const historical = add("session.started", { cwd: "/detached", role: old });
+  const recent = add("session.started", { cwd: "/detached", role: old }, "recent");
+  const previous = reset([events[0]!, historical].map((event) => ({ event })));
+  const source = { archives: [], events, previous, tail: { events: [recent], records: [] } };
+  const converted = convertCanonicalHistory(source);
+  const scratch = mkdtempSync(join(tmpdir(), "ck-canonical-checkpoint-"));
+  try {
+    const destination = join(scratch, "target");
+    const selection = stageCanonicalCheckpoint(destination, source, converted, 72);
+    const readback = readFileCheckpointSource(destination);
+    expect(readback.previous?.selection).toEqual(selection);
+    expect(readback.previous?.checkpoint.generationReset?.seq).toBe(historical.seq);
+    expect(readback.events).toEqual(converted.entries.map(({ event }) => event));
+    expect(readback.archives).toEqual([]);
+    expect(() => stageCanonicalCheckpoint(destination, source, converted, 72)).toThrow();
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
 });

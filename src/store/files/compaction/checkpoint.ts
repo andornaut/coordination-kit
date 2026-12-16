@@ -35,6 +35,8 @@ export interface CompactionCheckpoint {
   readonly head: CheckpointHead;
   readonly registryRevision: number;
   readonly predecessor?: CheckpointSelection;
+  /** Detached source provenance for a rebuilt root. */
+  readonly conversionSource?: { readonly digest: string; readonly head: CheckpointHead };
   /** The most recent reset boundary, carried forward by ordinary compaction. */
   readonly generationReset?: CheckpointHead;
   readonly resetBoundary?: true;
@@ -327,10 +329,23 @@ export function verifyCompactionCheckpoint(
   }
   // Qualification validated every entry against the source, and the trusted digest binds them.
   const checkpoint = value as unknown as CompactionCheckpoint;
-  const { entries, generationReset, resetBoundary, schema } = checkpoint;
+  const { conversionSource, entries, generationReset, resetBoundary, schema } = checkpoint;
   const hasArchive = entries.some((entry) => entry.legacyArchive !== undefined);
   if (
     !sameHead(checkpoint.head, receipt.head) ||
+    (conversionSource !== undefined &&
+      (schema !== 4 ||
+        checkpoint.predecessor !== undefined ||
+        resetBoundary !== undefined ||
+        !isRecord(conversionSource) ||
+        Object.keys(conversionSource).sort().join(",") !== "digest,head" ||
+        typeof conversionSource.digest !== "string" ||
+        !/^[a-f0-9]{64}$/.test(conversionSource.digest) ||
+        !isRecord(conversionSource.head) ||
+        Object.keys(conversionSource.head).sort().join(",") !== "hash,seq" ||
+        typeof conversionSource.head.hash !== "string" ||
+        !/^[a-f0-9]{64}$/.test(conversionSource.head.hash) ||
+        conversionSource.head.seq !== checkpoint.head.seq)) ||
     (schema !== 4 &&
       (hasArchive !== (schema === 3) ||
         generationReset !== undefined ||
@@ -362,7 +377,9 @@ function validGenerationReset(checkpoint: CompactionCheckpoint): boolean {
     event === undefined ||
     !sameHead(generationReset, event) ||
     (resetBoundary === true && !sameHead(generationReset, checkpoint.head)) ||
-    (resetBoundary === undefined && checkpoint.predecessor === undefined)
+    (resetBoundary === undefined &&
+      checkpoint.predecessor === undefined &&
+      checkpoint.conversionSource === undefined)
   ) {
     return false;
   }

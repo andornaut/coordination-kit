@@ -2,7 +2,7 @@
 // fence and builds a new checkpoint. Nothing here selects or opens a store.
 import { WAKE_TEXT_FORMAT } from "../../adapters/claude/wakeFile.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import type { Registry, RegistryDraft } from "../../registry/schema.ts";
+import type { Registry, RegistryDraft, RoleRecord } from "../../registry/schema.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
 import {
   type CheckpointEntry,
@@ -36,8 +36,12 @@ function mappedRoles(values: readonly string[]) {
   return result;
 }
 
+type PredecessorRegistry = Omit<Registry, "roles"> & {
+  readonly roles: Readonly<Record<string, RoleRecord & { readonly publicName?: string }>>;
+};
+
 /** Pure draft. The installing writer supplies the new revision and timestamp. */
-export function canonicalRegistry(source: Registry): Registry {
+export function canonicalRegistry(source: PredecessorRegistry): Registry {
   const draft = structuredClone(source) as RegistryDraft;
   const record = draft.roles[oldRole];
   if (record) {
