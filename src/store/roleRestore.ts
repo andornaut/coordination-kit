@@ -39,7 +39,11 @@ import { inspectTransfer } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
 
 /** Schema 2 exists only in a pinned, detached restore proof. */
-function detachedLegacyRoute(layout: Layout, raw: Record<string, unknown>, source: string): RoleRoute {
+function detachedLegacyRoute(
+  layout: Layout,
+  raw: Record<string, unknown>,
+  source: string,
+): RoleRoute {
   const { host, state, targets } = validateRoleRoute(
     layout.config,
     { ...raw, recipient: source, schema: 3 },

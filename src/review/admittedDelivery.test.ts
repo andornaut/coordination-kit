@@ -58,7 +58,13 @@ function selectedDelivery() {
   );
   writeFileSync(
     layout.routeFile,
-    JSON.stringify({ host: GAME, recipient: PUBLIC, schema: 3, state: "active", targets: [`${GAME}/tech`] }),
+    JSON.stringify({
+      host: GAME,
+      recipient: PUBLIC,
+      schema: 3,
+      state: "active",
+      targets: [`${GAME}/tech`],
+    }),
   );
   const collect = vi.fn(async (request: Parameters<typeof unavailableCollected>[1]) =>
     unavailableCollected("collector_unavailable", request),

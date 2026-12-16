@@ -108,7 +108,13 @@ async function storeModeFixture(
   const fixture = storeFixture();
   writeFileSync(
     fixture.layout.routeFile,
-    JSON.stringify({ host: GAME, recipient: "game-coordinator", schema: 3, state: "active", targets }),
+    JSON.stringify({
+      host: GAME,
+      recipient: "game-coordinator",
+      schema: 3,
+      state: "active",
+      targets,
+    }),
   );
   channelStatus(fixture.layout, "game-coordinator", COORDINATOR);
   channelStatus(fixture.layout, TECH_ROLE, TECH);
@@ -152,7 +158,7 @@ function briefs(
 it("reopens selected authority when compaction activates during the native survey", async () => {
   const { base, layout, root } = await storeModeFixture();
   execFileSync("git", ["-C", root, "init", "-q", "--initial-branch=main"]);
-  writeFileSync(join(root, ".gitignore"), "/var/\n");
+  writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   writeFileSync(
     join(layout.varDir, "work-protocol.json"),
     JSON.stringify({ schema: 2, stateRoot: join(base, "prior-state") }),
