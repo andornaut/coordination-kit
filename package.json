@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/workspace-kit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
   "repository": "github:andornaut/workspace-kit",
   "type": "module",
@@ -24,7 +24,7 @@
     "test": "node --test --test-concurrency=4 tests/*.test.mjs"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=13.2.1 <17",
+    "@andornaut/coordination-kit": ">=13.2.1 <18",
     "@andornaut/delivery-kit": ">=11.7.0 <13"
   },
   "peerDependenciesMeta": {

@@ -13,12 +13,12 @@ these commands from the workspace root. For one app, register the app at `.`.
 
    ```sh
    npm install --save-dev \
-     https://github.com/andornaut/coordination-kit/releases/download/v16.2.0/coordination-kit-16.2.0.tgz \
-     https://github.com/andornaut/workspace-kit/releases/download/v0.7.0/workspace-kit-0.7.0.tgz
+     https://github.com/andornaut/coordination-kit/releases/download/v17.0.0/coordination-kit-17.0.0.tgz \
+     https://github.com/andornaut/workspace-kit/releases/download/v0.8.0/workspace-kit-0.8.0.tgz
    ```
 
 2. Create the workspace and bind its roles using the
-   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v16.2.0/docs/guides/getting-started.md#set-up-an-app-workspace).
+   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v17.0.0/docs/guides/getting-started.md#set-up-an-app-workspace).
 3. Check the registered sessions before starting them.
 
    ```sh

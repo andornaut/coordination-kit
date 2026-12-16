@@ -127,6 +127,7 @@ test("messaging discovers stable Coordination Kit CLIs below the peer ceiling", 
     "15.0.0",
     "15.1.0",
     "16.0.0",
+    "17.0.0",
   ]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
@@ -135,11 +136,11 @@ test("messaging discovers stable Coordination Kit CLIs below the peer ceiling", 
       version,
     });
   }
-  for (const version of ["2.9.9", "16.0.0-rc.1", "17.0.0", "016.0.0", "16"]) {
+  for (const version of ["2.9.9", "17.0.0-rc.1", "18.0.0", "016.0.0", "16"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <17/);
+    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <18/);
   }
 });
 
