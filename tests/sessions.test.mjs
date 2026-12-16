@@ -95,7 +95,7 @@ test("session launch without a configured channel does not consult the MCP launc
   );
 });
 
-function installMessagingFixture(layout, version = "12.5.0") {
+function installMessagingFixture(layout, version = "18.0.0") {
   const dependency = join(
     layout.root,
     "node_modules/@andornaut/coordination-kit",
@@ -115,20 +115,9 @@ function installMessagingFixture(layout, version = "12.5.0") {
   return cli;
 }
 
-test("messaging discovers stable Coordination Kit CLIs below the peer ceiling", (t) => {
+test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of [
-    "3.0.0",
-    "12.5.0",
-    "13.2.1",
-    "13.7.0",
-    "14.0.0",
-    "14.1.2",
-    "15.0.0",
-    "15.1.0",
-    "16.0.0",
-    "17.0.0",
-  ]) {
+  for (const version of ["18.0.0", "18.1.2"]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -136,11 +125,11 @@ test("messaging discovers stable Coordination Kit CLIs below the peer ceiling", 
       version,
     });
   }
-  for (const version of ["2.9.9", "17.0.0-rc.1", "18.0.0", "016.0.0", "16"]) {
+  for (const version of ["17.0.2", "18.0.0-rc.1", "19.0.0", "018.0.0", "18"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /stable peer range >=13\.2\.1 <18/);
+    assert.match(messaging.reason, /stable peer range >=18\.0\.0 <19\.0\.0/);
   }
 });
 
@@ -174,7 +163,7 @@ test("plan and check report installed kits and selected delivery without blockin
     operations: { example: { busOwner: "operator" } },
     transfers: [],
   });
-  installMessagingFixture(layout, "14.1.0");
+  installMessagingFixture(layout, "18.0.0");
   mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
   write("node_modules/@andornaut/workspace-kit/package.json", {
     name: "@andornaut/workspace-kit",
@@ -232,7 +221,7 @@ test("plan and check report installed kits and selected delivery without blockin
   assert.equal(process.exitCode, exitCode);
   assert.deepEqual(output.issues, []);
   assert.deepEqual(calls, []);
-  assert.equal(output.kits.installed.coordinationKit, "14.1.0");
+  assert.equal(output.kits.installed.coordinationKit, "18.0.0");
   assert.equal(output.kits.installed.deliveryKit, null);
   assert.equal(output.kits.installed.workspaceKit, "0.5.1");
   assert.equal(output.kits.deliveryKitOptional, true);

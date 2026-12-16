@@ -6,9 +6,8 @@ import workspacePackage from "../package.json" with { type: "json" };
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
 const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
-const coordinationMajorLimit = Number(
-  coordinationPeer.match(/<(\d+)(?:\.0\.0)?$/)?.[1],
-);
+const [, coordinationMajorFloor, coordinationMajorLimit] =
+  /^>=(\d+)\.0\.0 <(\d+)\.0\.0$/.exec(coordinationPeer)?.map(Number) ?? [];
 
 function installedPackage(root, name) {
   const pkg = JSON.parse(
@@ -87,8 +86,7 @@ export function installedMessaging(root) {
     const bin = pkg.bin?.["coordination-kit"];
     const major = Number(/^([1-9]\d*)\.\d+\.\d+$/.exec(pkg.version)?.[1]);
     if (
-      // Older CLIs remain discoverable below the declared peer floor.
-      !(major >= 3 && major < coordinationMajorLimit) ||
+      !(major >= coordinationMajorFloor && major < coordinationMajorLimit) ||
       !pkg.exports?.["./build/registry"] ||
       typeof bin !== "string" ||
       !bin ||

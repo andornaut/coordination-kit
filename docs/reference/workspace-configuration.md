@@ -45,14 +45,6 @@ that entry point, set `path` in `delivery-adapter.json` to
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=13.2.1 <18` and optional Delivery Kit
-`>=11.7.0 <14`. Role tooling checks the installed Coordination Kit CLI and
+Package peers are Coordination Kit `>=18.0.0 <19.0.0` and optional Delivery Kit
+`>=13.0.0 <14.0.0`. Role tooling checks the installed Coordination Kit CLI and
 registry export. Qualify the exact package set before upgrading.
-
-Use Delivery Kit 12.4.0 or later within the peer range for managed runners
-with Coordination Kit 17. Delivery Kit 12.3.x supports earlier Coordination Kit majors.
-
-Tested delivery pairs include Coordination Kit 17.0.0 with Delivery Kit
-12.4.0, Coordination Kit 16.2.0 with Delivery Kit 12.3.0, Coordination Kit 15.0.0, 16.0.0, and 16.1.0 with Delivery Kit 12.2.0,
-Coordination Kit 14.4.0 with Delivery Kit 12.0.0, and Coordination Kit 13.7.0
-with Delivery Kit 11.7.0.

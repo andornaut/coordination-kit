@@ -30,8 +30,8 @@ for role bindings and effective harnesses.
 ## Stop and restart a workspace
 
 Use `workspace-kit stop --root .` before a reboot or to stop coordinated
-activity. The wake pause requires Coordination Kit 16.1 or later within
-the [supported peer range](../reference/workspace-configuration.md#compatibility).
+activity. The wake pause uses Coordination Kit within the
+[supported peer range](../reference/workspace-configuration.md#compatibility).
 Use it on the workspace, wake publishers, and Claude channels, with the same
 workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/reference/store.md#workspace-wake-pause).
 

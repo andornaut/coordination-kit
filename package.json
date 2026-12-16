@@ -24,8 +24,8 @@
     "test": "node --test --test-concurrency=4 tests/*.test.mjs"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=13.2.1 <18",
-    "@andornaut/delivery-kit": ">=11.7.0 <14"
+    "@andornaut/coordination-kit": ">=18.0.0 <19.0.0",
+    "@andornaut/delivery-kit": ">=13.0.0 <14.0.0"
   },
   "peerDependenciesMeta": {
     "@andornaut/delivery-kit": {
