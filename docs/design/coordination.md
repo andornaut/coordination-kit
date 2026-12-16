@@ -155,3 +155,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0177 | Clarify the canonical setup and Git sync entry point           | [ck-0177.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0177.md) |
 | ck-0178 | Sync completed work across repository renames                  | [ck-0178.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0178.md) |
 | ck-0179 | Keep local task evidence out of Git sync                       | [ck-0179.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0179.md) |
+| ck-0180 | Recover an archived standalone Codex binding                   | [ck-0180.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0180.md) |
