@@ -226,7 +226,7 @@ export const SPECS = {
     forms: [
       ["project?", "role?", "review?", "preview?"],
       ["project?", "role?", "review?", "provider", "repository", "preview?"],
-      ["external", "project?", "remote?", "default-branch?", "preview?"],
+      ["external", "project?", "remote?", "default-branch?"],
     ],
     group: "project",
     options: INIT_OPTIONS,

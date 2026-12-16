@@ -34,7 +34,6 @@ that CLI and confirm that `init --help` lists `--external`. Run these commands
 from the primary checkout.
 
 ```sh
-node "$cli" init --external --preview
 node "$cli" init --external
 ```
 

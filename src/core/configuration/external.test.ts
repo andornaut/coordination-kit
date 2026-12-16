@@ -8,7 +8,7 @@ import { init, projectRegister } from "../../commands/project/init.ts";
 import { systemGit } from "../git.ts";
 import { defaultExternalRoot, discoverExternalRoot, loadExternalLayout } from "./external.ts";
 
-test("external init previews without writes and binds runtime to one primary checkout", async () => {
+test("external init binds runtime to one primary checkout", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "ck-external-test-"));
   try {
     const source = join(scratch, "source");
@@ -23,7 +23,6 @@ test("external init previews without writes and binds runtime to one primary che
     const io = { cwd: source, env, err: (line: string) => errors.push(line), out: () => {} };
     const externalRoot = defaultExternalRoot(git, source, env);
     expect(defaultExternalRoot(git, other, env)).not.toBe(externalRoot);
-    expect(await init(io, source, ["--external", "--preview"])).toBe(0);
     expect(existsSync(env.XDG_DATA_HOME)).toBe(false);
     expect(await init(io, source, ["--external"])).toBe(0);
     expect(errors).toEqual([]);

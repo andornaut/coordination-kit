@@ -410,13 +410,15 @@ function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
 }
 
 function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
+  if (values.preview === true) {
+    throw new Usage("--preview is unavailable for external installs");
+  }
   const paths = externalPaths(git, repo, target);
   const { bindingFile, configFile, externalRoot, varDir } = paths;
   if (values.provider !== undefined || values.repository !== undefined || values.review === "pr") {
     throw new Usage("external init does not support forge integration");
   }
   const instructionsFile = join(externalRoot, INSTRUCTIONS);
-  const createInstructions = !externalFileExists(instructionsFile);
   const registryFile = join(varDir, "registry.json");
   const configured = existingConfig(configFile);
   const remote = text(values, "remote") ?? configured?.remote ?? "origin";
@@ -437,24 +439,6 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
     remote,
   });
   checkInit(configured, requested);
-  if (values.preview === true) {
-    io.out(
-      `${JSON.stringify({
-        bindingFile,
-        configFile,
-        createConfig: configured === undefined,
-        createInstructions,
-        createRegistry: !externalFileExists(registryFile),
-        externalRoot,
-        instructionsFile,
-        preview: true,
-        registryFile,
-        schema: 1,
-      })}\n`,
-    );
-    return EXIT_OK;
-  }
-
   mkdirSync(externalRoot, { mode: 0o700, recursive: true });
   const lock = join(externalRoot, "init.lock");
   externalFileExists(lock);
