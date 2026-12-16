@@ -155,7 +155,7 @@ it("retires obsolete transport without losing the active coalesced wake and over
       "review.brief",
       "review.brief:test:1",
       {
-        game: "test",
+        appId: "test",
         messageId,
         recipient: "coordinator",
         retentionRoutes: [{ episode: "ab".repeat(32), id: "retained", owner: "tech" }],
@@ -168,7 +168,7 @@ it("retires obsolete transport without losing the active coalesced wake and over
       "bus.complete",
       "bus.complete:test:example",
       {
-        game: "test",
+        appId: "test",
         sha: "example",
         source: "derived",
       },

@@ -154,7 +154,7 @@ describe("file compaction plan", () => {
     const { append, events } = journal();
     const session = { nativeId: "00000000-0000-4000-8000-000000000000", role: FIRST };
     const tick = {
-      game: "sample-game",
+      appId: "sample-game",
       kind: "runner",
       sha: null,
       status: null,

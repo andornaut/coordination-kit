@@ -56,7 +56,7 @@ function line(
   return {
     schema: 1,
     id: busEventId(GAME, type, key),
-    game: GAME,
+    appId: GAME,
     kind,
     type,
     key,
@@ -148,16 +148,14 @@ function completes(layout: Layout): StoredMessage[] {
 }
 
 describe("events ingest", () => {
-  it("normalises compatible aliases and rejects explicit null or conflicting aliases", () => {
-    const legacy = line("runner.started", "same-event", "runner", null);
-    const app: Line = { ...legacy, appId: GAME };
-    delete app.game;
-    const both = { ...legacy, appId: GAME };
-    expect(parseBusLine(GAME, JSON.stringify(app))).toEqual(legacy);
-    expect(parseBusLine(GAME, JSON.stringify(both))).toEqual(legacy);
-    const conflict = { ...legacy, appId: "other-app" };
-    expect(parseBusLine(GAME, JSON.stringify(conflict))).toBeNull();
-    expect(parseBusLine(GAME, JSON.stringify({ ...app, game: null }))).toBeNull();
+  it("requires the canonical app identity", () => {
+    const app = line("runner.started", "same-event", "runner", null);
+    const legacy: Line = { ...app, game: GAME };
+    delete legacy.appId;
+    expect(parseBusLine(GAME, JSON.stringify(app))).toEqual(app);
+    expect(parseBusLine(GAME, JSON.stringify(legacy))).toBeNull();
+    expect(parseBusLine(GAME, JSON.stringify({ ...app, game: GAME }))).toBeNull();
+    expect(parseBusLine(GAME, JSON.stringify({ ...app, appId: "other-app" }))).toBeNull();
     expect(parseBusLine(GAME, JSON.stringify({ ...app, appId: null }))).toBeNull();
   });
 

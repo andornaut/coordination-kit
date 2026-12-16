@@ -282,7 +282,7 @@ describe("zero closed message history", () => {
         {
           counts: {},
           exceptions: [],
-          game: "sample-app",
+          appId: "sample-app",
           messageId: id,
           open: [],
           recipient: verified ? RECIPIENT.role : SENDER.role,

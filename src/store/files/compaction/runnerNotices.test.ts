@@ -43,7 +43,7 @@ function journal() {
     const key = `runner-attempt:${type}`;
     const id = busEventId(GAME, type, key);
     // These are also the fields left by reduction. Notice proof does not require detail text.
-    append("bus.event", id, { game: GAME, id, key, kind, sha, status, type });
+    append("bus.event", id, { appId: GAME, id, key, kind, sha, status, type });
     return id;
   }
 
@@ -61,7 +61,7 @@ function journal() {
 
   function complete(id: string, source: "derived" | "legacy-line"): StoredEvent {
     return append("bus.complete", `${GAME}:${SHA}`, {
-      game: GAME,
+      appId: GAME,
       messageId: id,
       sha: SHA,
       source,

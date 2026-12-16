@@ -465,7 +465,7 @@ function reviewOpenObservation(event: StoredEvent | undefined) {
   if (event?.kind !== "review.brief") {
     return undefined;
   }
-  const { game, open, result, slot } = event.payload;
+  const { appId: game, open, result, slot } = event.payload;
   if (
     event.actor.role !== "delivery-kit" ||
     event.actor.nativeId !== null ||
@@ -486,7 +486,7 @@ function reviewOpenObservation(event: StoredEvent | undefined) {
 function latestScheduledReviews(events: readonly StoredEvent[]): ReadonlyMap<string, StoredEvent> {
   const latest = new Map<string, StoredEvent>();
   for (const event of events) {
-    const { game, slot } = event.payload;
+    const { appId: game, slot } = event.payload;
     if (event.kind !== "review.brief" || typeof game !== "string" || !integer(slot, 0)) {
       continue;
     }

@@ -179,7 +179,7 @@ export function verifiedWorkCitation(
     deploy.actor.nativeId !== null ||
     deploy.actor.worker !== undefined ||
     deploy.key !== `bus.event:${String(deploy.payload.id)}` ||
-    deploy.payload.game !== repository ||
+    deploy.payload.appId !== repository ||
     deploy.payload.sha !== deployed.payload.sha ||
     deploy.payload.type !== "deploy_success" ||
     deploy.payload.kind !== "deploy" ||

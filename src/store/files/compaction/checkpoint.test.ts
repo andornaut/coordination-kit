@@ -170,7 +170,7 @@ describe("filesystem compaction checkpoint", () => {
       payload: {
         at: CLOCK,
         detail: "historical tick prose",
-        game: "sample-game",
+        appId: "sample-game",
         id: "old-tick",
         key: "2026-11-21T00:00:00Z",
         kind: "runner",

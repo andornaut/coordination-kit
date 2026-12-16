@@ -76,7 +76,7 @@ const LEGACY_COMPLETE = "complete";
 export interface BusLine {
   readonly schema: 1;
   readonly id: string;
-  readonly game: string;
+  readonly appId: string;
   readonly kind: string;
   readonly type: string;
   readonly key: string;
@@ -90,8 +90,8 @@ export interface BusLine {
 const SHA = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 const TYPE = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
-/** Normalise either schema-1 identity spelling before hashing or persisting the event. */
-export function parseBusLine(game: string, text: string): BusLine | null {
+/** Validate the canonical app identity before persisting a runner event. */
+export function parseBusLine(appId: string, text: string): BusLine | null {
   let value: unknown;
   try {
     value = JSON.parse(text);
@@ -105,9 +105,8 @@ export function parseBusLine(game: string, text: string): BusLine | null {
   const work = v.work;
   if (
     v.schema !== 1 ||
-    (v.game === undefined && v.appId === undefined) ||
-    (v.game !== undefined && v.game !== game) ||
-    (v.appId !== undefined && v.appId !== game) ||
+    v.appId !== appId ||
+    Object.hasOwn(v, "game") ||
     typeof v.kind !== "string" ||
     !EVENT_KINDS.has(v.kind) ||
     typeof v.type !== "string" ||
@@ -124,7 +123,7 @@ export function parseBusLine(game: string, text: string): BusLine | null {
       work === null ||
       (Array.isArray(work) && work.every((id) => typeof id === "string" && REF.test(id)))
     ) ||
-    v.id !== busEventId(game, v.type, v.key)
+    v.id !== busEventId(appId, v.type, v.key)
   ) {
     return null;
   }
@@ -136,10 +135,10 @@ export function parseBusLine(game: string, text: string): BusLine | null {
     return null;
   }
   return {
+    appId,
     at: v.at,
     // Startup detail is for the runner's local ownership comparison.
     detail: v.type === "runner.started" ? null : (v.detail as string | null),
-    game,
     id: v.id,
     key: v.key,
     kind: v.kind,
@@ -451,7 +450,7 @@ function deriveComplete(store: Store, game: GameLayout, to: string, sha: string)
     key: `bus.complete:${game.id}:${sha}`,
     kind: "bus.complete",
     payload: {
-      game: game.id,
+      appId: game.id,
       messageId: legacyMessageId ?? null,
       sha,
       source:

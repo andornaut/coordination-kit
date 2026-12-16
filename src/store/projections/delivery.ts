@@ -7,7 +7,7 @@ import { type Projection, ROLE, type StoredEvent } from "../types.ts";
 const busEvent = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
   const id = text(p, "id");
-  const game = text(p, "game");
+  const game = text(p, "appId");
   const type = text(p, "type");
   const key = text(p, "key");
   const kind = text(p, "kind");
@@ -36,7 +36,7 @@ const busEvent = (index: ProjectionIndex, event: StoredEvent): void => {
 
 const busComplete = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
-  const game = text(p, "game");
+  const game = text(p, "appId");
   const sha = text(p, "sha");
   if (game === null || sha === null) {
     return;
@@ -62,7 +62,7 @@ const busComplete = (index: ProjectionIndex, event: StoredEvent): void => {
 
 const reviewBrief = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
-  const game = text(p, "game");
+  const game = text(p, "appId");
   const slot = Number(p.slot);
   const recipient = text(p, "recipient");
   const messageId = text(p, "messageId");

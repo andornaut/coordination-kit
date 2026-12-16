@@ -122,7 +122,7 @@ describe("closed history cohort evidence", () => {
       "bus.event",
       "delivery-kit",
       {
-        game: work.repository,
+        appId: work.repository,
         id: GENESIS,
         kind: "deploy",
         sha,
@@ -281,7 +281,7 @@ describe("closed history cohort evidence", () => {
       append(
         "review.brief",
         "delivery-kit",
-        { game: "sample-app", open, result: { status: "delivered" }, slot },
+        { appId: "sample-app", open, result: { status: "delivered" }, slot },
         false,
         `review.brief:sample-app:${slot}`,
       );

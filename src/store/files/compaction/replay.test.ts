@@ -78,7 +78,7 @@ function fixture(store: Store) {
       payload: {
         at: CLOCK,
         detail: `Schedule ${id}`,
-        game: "sample-game",
+        appId: "sample-game",
         id,
         key: id,
         kind: "runner",

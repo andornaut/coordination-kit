@@ -80,7 +80,7 @@ export function isGenerationResetCheckpoint(checkpoint: CompactionCheckpoint): b
 const REDUCTIONS: Readonly<Record<string, { field: string; keep: readonly string[] }>> = {
   "bus.event": {
     field: "detail",
-    keep: ["at", "game", "id", "key", "kind", "schema", "sha", "status", "type", "work"],
+    keep: ["appId", "at", "id", "key", "kind", "schema", "sha", "status", "type", "work"],
   },
   "msg.imported": {
     field: "body",

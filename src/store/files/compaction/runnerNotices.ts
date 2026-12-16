@@ -25,7 +25,7 @@ function completionSourcesMatch(completion: StoredEvent, sources: readonly Store
   if (
     sources.some(
       ({ payload }) =>
-        payload.game !== completion.payload.game || payload.sha !== completion.payload.sha,
+        payload.appId !== completion.payload.appId || payload.sha !== completion.payload.sha,
     )
   ) {
     return false;
@@ -61,7 +61,7 @@ export function runnerNoticeVerifier(
       continue;
     }
     const { payload } = event;
-    const game = payloadText(payload, "game");
+    const game = payloadText(payload, "appId");
     if (game === null) {
       continue;
     }

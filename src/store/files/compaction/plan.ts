@@ -159,7 +159,7 @@ function generatedReview(
   ) {
     return false;
   }
-  const { counts, exceptions, game, open, recipient, result, slot } = review.payload;
+  const { appId: game, counts, exceptions, open, recipient, result, slot } = review.payload;
   if (
     typeof game !== "string" ||
     !games.has(game) ||
@@ -259,7 +259,7 @@ function routineSource(scope: CompactionScope, event: StoredEvent): string | nul
   ) {
     return `session:${actor.role}`;
   }
-  const game = text(payload.game);
+  const game = text(payload.appId);
   return kind === "bus.event" &&
     game !== null &&
     scope.registeredGames.has(game) &&
