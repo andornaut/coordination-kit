@@ -15,7 +15,7 @@ import type { Handler } from "../../core/cli/io.ts";
 import { gameLayout, type Layout, reviewScope } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { legacyReviewResultsDir, reviewResultsDir } from "../../review/resultReceipt.ts";
+import { reviewResultsDir } from "../../review/resultReceipt.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import { canonicalJson, REF, sha256 } from "../../store/eventCodec.ts";
 import type {
@@ -133,7 +133,7 @@ function receiptDigests(directory: string) {
     });
 }
 
-/** Bind live bus cursors, outboxes and both receipt locations by their exact bytes. */
+/** Bind live bus cursors, outboxes and the canonical review receipts by their exact bytes. */
 export function cursorDigest(layout: Layout): string {
   const id = layout.project?.project.id;
   if (id !== undefined) {
@@ -146,14 +146,11 @@ export function cursorDigest(layout: Layout): string {
       .sort()
       .map((id) => {
         const game = gameLayout(layout, id);
-        const receipts = receiptDigests(reviewResultsDir(layout, game));
         return {
           cursor: digestFile(join(game.busDir, CURSOR_FILE)),
           id,
           outbox: digestFile(join(game.busDir, LOG_FILE)),
-          review: receiptDigests(legacyReviewResultsDir(game)),
-          // Keep the old digest for prepared resets while no new receipts exist.
-          ...(receipts.length === 0 ? {} : { reviewReceipts: receipts }),
+          reviewReceipts: receiptDigests(reviewResultsDir(layout, game)),
         };
       }),
   );

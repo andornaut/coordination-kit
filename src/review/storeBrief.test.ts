@@ -1468,7 +1468,7 @@ describe("brief exceptions", () => {
           actor: DELIVERY_KIT_ACTOR,
           key: `bus.event:${eventId}`,
           kind: "bus.event",
-          payload: { game: GAME, id: eventId, key: eventId, kind: "deploy", status: "failed" },
+          payload: { appId: GAME, id: eventId, key: eventId, kind: "deploy", status: "failed" },
         });
         store.append({
           actor: DELIVERY_KIT_ACTOR,

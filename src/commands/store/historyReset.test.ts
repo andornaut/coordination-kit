@@ -4,7 +4,6 @@ import fs, {
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -18,7 +17,7 @@ import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
 import { gameLayout } from "../../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { deliverReview } from "../../review/deliver.ts";
-import { legacyReviewResultsDir, reviewResultsDir } from "../../review/resultReceipt.ts";
+import { reviewResultsDir } from "../../review/resultReceipt.ts";
 import { Store } from "../../store/db.ts";
 import {
   listHolds,
@@ -165,7 +164,7 @@ async function fixture({ copyRestore = true } = {}) {
     `${JSON.stringify({
       at: AT,
       detail: null,
-      game: GAME,
+      appId: GAME,
       id: BUS_ID,
       key: "reset-rehearsal",
       kind: "runner",
@@ -404,39 +403,35 @@ it("resumes a selected reset and verifies live state after physical retirement",
   }
 });
 
-it("accepts the legacy reset digest until workspace receipt bytes enter custody", async () => {
+it("binds the canonical review receipt bytes", async () => {
   const test = await fixture();
   const { layout } = test.context;
   const current = reviewResultsDir(layout, test.game);
-  const legacy = legacyReviewResultsDir(test.game);
   const names = [`${START}.json`, `${START + 3600}.json`];
-  for (const name of names) {
-    renameSync(join(current, name), join(legacy, name));
-  }
-  const oldRows = Object.keys(layout.config.games)
+  const rows = Object.keys(layout.config.games)
     .sort()
     .map((id) => ({
       cursor: id === GAME ? sha256(readFileSync(test.cursor)) : null,
       id,
       outbox: id === GAME ? sha256(readFileSync(test.log)) : null,
-      review:
-        id === GAME ? names.map((name) => [name, sha256(readFileSync(join(legacy, name)))]) : [],
+      reviewReceipts:
+        id === GAME ? names.map((name) => [name, sha256(readFileSync(join(current, name)))]) : [],
     }));
   const plan = await test.plan();
-  expect(plan.cursors).toBe(sha256(canonicalJson(oldRows)));
+  expect(plan.cursors).toBe(sha256(canonicalJson(rows)));
   const { receiptSha256 } = await test.prepare(plan.planSha256);
   const activate = test.activate(receiptSha256);
-  const name = names[0]!;
-  cpSync(join(legacy, name), join(current, name));
+  const path = join(current, names[0]!);
+  const bytes = readFileSync(path);
+  writeFileSync(path, Buffer.concat([bytes, Buffer.from("\n")]));
   expect(await test.run(...activate)).toMatchObject({
     code: EXIT_INVALID,
     err: expect.stringContaining("generation-reset-cursors-changed"),
   });
-  rmSync(join(current, name));
+  writeFileSync(path, bytes);
   const selected = await test.json(...activate);
   expect(await test.json(...activate)).toEqual(selected);
   expect(await test.review(START)).toMatchObject({ status: "delivered" });
-  expect(existsSync(join(current, name))).toBe(false);
 });
 
 it("refuses changed cursor custody or a journal append after an exact reset receipt", async () => {

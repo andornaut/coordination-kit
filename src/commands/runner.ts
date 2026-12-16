@@ -290,7 +290,7 @@ export const reviewShow: Handler = (io, root, args) => {
         Object.fromEntries([
           ["schema", 1],
           ["kind", "review-show"],
-          ["appId", brief.game],
+          ["appId", brief.appId],
           ["slot", new Date(brief.slot * 1000).toISOString()],
           ["recipient", brief.recipient],
           ["messageId", brief.messageId],

@@ -84,7 +84,7 @@ function runnerLine(type: string, kind: string, work: readonly string[] | null =
   return `${JSON.stringify({
     at: "2026-11-18T15:00:00Z",
     detail: null,
-    game: GAME,
+    appId: GAME,
     id: busEventId(GAME, type, SHA),
     key: SHA,
     kind,

@@ -12,7 +12,7 @@ const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
 /** The runner's log in the agreed contract format: nine lines, one malformed, then a torn tail. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "events.jsonl");
 
-/** The adapter prepares configuration and defaults events commands to the legacy selector. */
+/** The adapter prepares configuration and supplies the app selector. */
 async function run(ws: Workspace, words: string[], env: Record<string, string> = {}) {
   const command = words[0] === "events" ? impl.command(ws, words) : impl.bare(ws, words);
   command.env = { ...command.env, ...env };
@@ -91,7 +91,7 @@ suite("events ingest", () => {
     });
   });
 
-  contract("deduplicates canonical and historical event identifiers", async () => {
+  contract("deduplicates canonical event identifiers and quarantines old fields", async () => {
     const ws = workspace();
     ws.writeRegistry({
       harness: "claude",
@@ -100,11 +100,11 @@ suite("events ingest", () => {
       schema: 1,
     });
     const [source = ""] = readFileSync(FIXTURE, "utf8").split("\n");
-    const { game, ...event } = JSON.parse(source) as Record<string, unknown>;
-    expect(game).toBe(ws.game);
-    const appLine = JSON.stringify({ ...event, appId: ws.game });
-    const conflicting = JSON.stringify({ ...event, appId: "another-app", game });
-    const log = `${appLine}\n${source}\n${conflicting}\n`;
+    const { appId, ...event } = JSON.parse(source) as Record<string, unknown>;
+    expect(appId).toBe(ws.game);
+    const old = JSON.stringify({ ...event, game: ws.game });
+    const wrongApp = JSON.stringify({ ...event, appId: "another-app" });
+    const log = `${source}\n${source}\n${old}\n${wrongApp}\n`;
     ws.write("events.jsonl", log);
     const result = await run(ws, ["events", "ingest", "--app", ws.game]);
     expect(Object.keys(result)).toEqual([
@@ -124,17 +124,17 @@ suite("events ingest", () => {
     expect(result).toMatchObject({
       appId: ws.game,
       delivered: 1,
-      ingested: 3,
-      quarantined: 1,
+      ingested: 4,
+      quarantined: 2,
       schema: 1,
       status: "delivered",
     });
     expect(JSON.parse(ws.read("events.cursor"))).toMatchObject({
       firstId: event.id,
-      lines: 3,
+      lines: 4,
       offset: Buffer.byteLength(log, "utf8"),
     });
-    expect(ws.read("events.quarantine.jsonl")).toBe(`${conflicting}\n`);
+    expect(ws.read("events.quarantine.jsonl")).toBe(`${old}\n${wrongApp}\n`);
     const repeat = await run(ws, ["events", "ingest", "--app", ws.game]);
     expect(repeat).toMatchObject({
       appId: ws.game,

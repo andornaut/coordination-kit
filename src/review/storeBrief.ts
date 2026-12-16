@@ -1165,9 +1165,9 @@ export async function storeReview(
       };
       const record: BriefRecord = {
         ...surveyed,
-        eventDriven: true,
         appId: game.id,
         appName: game.name,
+        eventDriven: true,
         messageId,
         ...(newlyOverdue === 0 ? {} : { newlyOverdue }),
         recipient,
@@ -1327,7 +1327,7 @@ export function showBrief(
       const deliveryFailures = store
         .events({ afterSeq, kinds: ["bus.event"] })
         .flatMap(({ payload, seq }): BriefException[] => {
-          const { game: app, id, kind, status } = payload;
+          const { appId: app, id, kind, status } = payload;
           if (
             seq >= event.seq ||
             typeof app !== "string" ||
