@@ -121,7 +121,8 @@ export function validateStandaloneConfig(value: unknown): StandaloneConfig {
     if (
       value.defaultBranch !== undefined &&
       checkString(issues, "/defaultBranch", null, value.defaultBranch) &&
-      !value.defaultBranch.split("/").every((part) => safeSegment(part, GIT_SEGMENT))
+      (value.defaultBranch === "coordination-kit-work" ||
+        !value.defaultBranch.split("/").every((part) => safeSegment(part, GIT_SEGMENT)))
     ) {
       issues.add("/defaultBranch", "must be a safe branch name");
     }

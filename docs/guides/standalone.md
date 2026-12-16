@@ -196,3 +196,73 @@ exact-head review approval with `task approve-review`.
 To schedule team check-ins, [configure a direct review route](../reference/review.md#review-route)
 with the project ID as its host. [Run one review](../reference/review.md#run-one-review) or
 pass an occurrence from [an existing scheduler](../reference/review.md#use-an-external-scheduler).
+
+## Share work through Git
+
+Run `ck init` in each standalone clone to create its private registry. Use the same
+committed project ID everywhere. From the primary checkout run the following commands.
+
+```sh
+ck work migrate
+ck work sync
+```
+
+Migration validates existing local items and prepares an ignored cursor. Repeat it safely
+offline. Continue using the task and work commands between synchronizations. Source work
+files stay on source branches. In a shared workspace select each registered repository with
+`--repository-root DIR --coordinator-root DIR`. Synchronize each repository separately.
+Cross-repository parent IDs refer to the other repository by name. They do not publish its
+contents or grant access to it.
+
+Only `work sync` exchanges journal data. It fetches and fast-forwards
+`coordination-kit-work` on the ordinary source remote, defaulting to `origin`. The first
+sync creates an independent branch. Every reader of the repository can read the shared
+items. Trust its writers with work decisions. Restrict branch writes accordingly.
+Review titles, scopes, approval references, candidate descriptions, evidence and links for
+publication before sharing. Keep private material out of these fields. Session bindings,
+messages, dispatch paths, runner data, operational holds, block reasons and unrestricted
+workspace evidence references stay local. The CLI never copies the private journal to Git.
+
+Run `ck work compact` offline to select terminal receipts for the next sync. The local
+journal and Git history retain earlier details. Receipts preserve outcomes, dependency
+identity and landing proof. Repeating compaction does not reopen or discard active items.
+
+### Resolve divergent work
+
+Read the JSON `conflicts` array even on exit 1. Sync leaves each conflicting item and
+its dependents unchanged on both sides while exchanging unrelated items. A rejected
+push leaves the local journal intact. Retry `ck work sync` to fetch the winning commit.
+
+For duplicate offline claims, keep the losing clone intact. Use `task show ID` or
+`work show ID` there to review its scope and evidence. Initialize and synchronize a clean
+clone to see the accepted claim. Recreate distinct work there under a fresh ID, carrying
+the source changes and dependent references forward explicitly. Verify approval and
+candidate identity before resuming. Keep the old checkout until all local work and private
+holds have been accounted for. Do not replace journal files, reset the base ref or force
+push. If the journal branch disappeared or diverged, restore the accepted history before
+retrying. The local `refs/coordination-kit/work-base` ref retains the last observed commit.
+
+### Import a legacy control issue offline
+
+Before retiring the previous installation, stop writes and preserve the old configuration.
+Export every control issue comment in ascending numeric ID order from a trusted snapshot.
+Verify that the comment count was stable and all pages are present. A task listing lacks
+the event chain required to preserve exact approvals. Prepare a local JSON object with
+these fields.
+
+| Field      | Value                                                                              |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `project`  | Original standalone project ID                                                     |
+| `issue`    | Numeric control issue ID                                                           |
+| `writers`  | Original trusted numeric writer IDs                                                |
+| `count`    | Independently verified total comment count                                         |
+| `comments` | Complete array of objects with numeric `id`, numeric `user.id` and original `body` |
+
+Keep this archive private. In a separate checkout remove the retired `taskStore` setting,
+retain the same roles, project ID and review settings, then run `ck init` and
+`ck work migrate --archive FILE`. The importer checks project, ordering, count, attributed
+writers, parent batches and chained events offline. Archive provenance depends on the
+operator's trusted export. Check IDs, approvals, candidates and open work with `task list`
+before the first sync and before retiring the previous installation. Repeating the same
+import preserves later local progress. PR review and landing checks still use the
+configured forge independently.

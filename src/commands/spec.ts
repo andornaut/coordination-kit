@@ -96,6 +96,7 @@ import {
   WORK_WRITE_OPTIONS,
 } from "./work.ts";
 import { WORK_FIND_OPTIONS } from "./workFind.ts";
+import { MIGRATE_OPTIONS } from "./workJournal.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
@@ -980,6 +981,25 @@ export const SPECS = {
     group: "work",
     options: WORK_READ_OPTIONS,
     summary: "print a work item's owner, work-file status, store record and covering holds",
+  },
+  "work compact": {
+    forms: [[]],
+    group: "work",
+    options: WORK_OPTIONS,
+    summary: "reduce settled work to terminal receipts for synchronization",
+  },
+  "work migrate": {
+    forms: [["archive?"]],
+    group: "work",
+    options: MIGRATE_OPTIONS,
+    summary: "prepare the local work journal offline",
+    values: { archive: "FILE" },
+  },
+  "work sync": {
+    forms: [[]],
+    group: "work",
+    options: WORK_OPTIONS,
+    summary: "synchronize the repository work journal on coordination-kit-work",
   },
   "work history": {
     forms: [["ID"]],

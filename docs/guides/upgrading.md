@@ -1,5 +1,15 @@
 # Upgrading
 
+## Adopt the Git work journal
+
+Use [offline migration](standalone.md#import-a-legacy-control-issue-offline) before
+retiring an Issues-backed installation. Existing local task and work records remain in
+the file journal. Run `ck work migrate` in each participating repository. The schema 1
+branch contains a JSON file per ID and is independent of the source branch. An imported
+candidate preserves its original revision in the ready payload. Upgrade all journal
+writers and readers together before synchronizing. Delivery Kit runner and event APIs
+are unchanged. Migration, sync and compaction never launch or replace a runner.
+
 ## Retire selected successor admission
 
 1. Inventory launchers, library imports, admission pins and selected journals.

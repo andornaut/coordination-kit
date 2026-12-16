@@ -180,6 +180,9 @@ JS
 The state directory is `.coordination-kit/` for standalone projects and canonical shared workspaces.
 Shared workspaces have one journal in the primary checkout. Legacy shared installs use `var/`
 until migration.
+The [work journal](../guides/standalone.md#share-work-through-git) uses the ordinary source
+remote independently of review settings. Keep the ignored `work-sync-*.json` cursors with
+their local coordination state. The previous `taskStore` option requires offline migration.
 
 | Location                                                                                             | Git                  | Content                                                                                                 |
 | ---------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |

@@ -593,6 +593,13 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 
 ## Command semantics
 
+- `work migrate [--archive FILE]` prepares local work offline. `work compact` selects terminal
+  receipts offline. `work sync` exchanges work with the source repository branch
+  `coordination-kit-work`. All three return schema 1 JSON with repository, items, receipts
+  and tip. Sync adds a conflicts array. Exit 1 with conflicts means those IDs were isolated
+  and unrelated items could sync. Other refusals exit 1 and usage errors exit 2. See
+  [Share work through Git](../guides/standalone.md#share-work-through-git).
+
 - `claude channel`: by default it serves the `reports.recipient` that every app (or each
   `--app`) names, and requires that role's effective harness to be `claude`. Apps that name
   different recipients stop it with exit 1. Select apps with one recipient or pass

@@ -101,6 +101,7 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workFind } from "./commands/workFind.ts";
+import { workCompact, workMigrate, workSync } from "./commands/workJournal.ts";
 import {
   coordinatorRoot,
   EXIT_INVALID,
@@ -283,14 +284,17 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "tools install": toolsInstall,
   "work block": workBlock,
   "work check": workCheck,
+  "work compact": workCompact,
   "work evidence": workEvidence,
   "work find": workFind,
   "work finish": workFinish,
   "work history": workHistory,
+  "work migrate": workMigrate,
   "work ready": workReady,
   "work report": workReport,
   "work show": workShow,
   "work start": workStart,
+  "work sync": workSync,
   "work unblock": workUnblock,
 };
 const ROOT_FLAGS = ["--root", "--repository-root", "--coordinator-root"] as const;

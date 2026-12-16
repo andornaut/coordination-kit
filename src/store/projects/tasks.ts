@@ -224,7 +224,7 @@ function taskUpdate(
     case EVENT.ready:
       return {
         candidate: payload.candidate as unknown as ProjectTaskCandidate,
-        candidateRevision: event.hash,
+        candidateRevision: (payload.revision as string | undefined) ?? event.hash,
         landingEvidence: null,
         mergedSha: null,
         requiresRevisionApproval: payload.policyRefresh === true,

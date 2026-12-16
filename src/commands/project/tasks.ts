@@ -137,8 +137,8 @@ function candidateOf(record: ProjectTask): Candidate {
   return record.candidate;
 }
 
-function withTasks<T>(context: Context, action: (tasks: Store, local: Store) => T): Promise<T> {
-  return withStore(context, (local) => action(local, local), { createMissing: false });
+function withTasks<T>(context: Context, action: (store: Store) => T): Promise<T> {
+  return withStore(context, action, { createMissing: false });
 }
 
 function taskCaller(
@@ -199,17 +199,14 @@ async function mutate<T extends { readonly task: ProjectTask }>(
           if (route === "maintainer" && caller?.role !== maintainer) {
             checkRole(maintainer);
           }
-          const run = (tasks: Store, attributed?: ProjectTaskActor) => {
-            const role = route === "owner" ? exactTask(tasks, id).owner : maintainer;
-            if (route === "owner" && role !== caller?.role) {
-              checkRole(role);
-            }
-            return action(tasks, {
-              nativeId: attributed?.nativeId ?? caller?.nativeId ?? null,
-              role: caller?.role ?? role,
-            });
-          };
-          return run(store);
+          const role = route === "owner" ? exactTask(store, id).owner : maintainer;
+          if (route === "owner" && role !== caller?.role) {
+            checkRole(role);
+          }
+          return action(store, {
+            nativeId: caller?.nativeId ?? null,
+            role: caller?.role ?? role,
+          });
         });
       },
       { nonBlocking: true },
@@ -256,7 +253,9 @@ function refresh(context: Context, branch = context.branch): void {
 function branchOf(context: Context, values: Values): string {
   const branch = required(values, "branch");
   ensure(
-    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(branch) && branch !== context.branch,
+    /^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$/.test(branch) &&
+      branch !== context.branch &&
+      branch !== "coordination-kit-work",
     "invalid-project-branch",
   );
   git(context, ["check-ref-format", `refs/heads/${branch}`], "invalid-project-branch");
@@ -423,7 +422,7 @@ export const taskFind = task(
       ensure(context.settings.project.roles.includes(ownerRole), "project-owner-unconfigured");
     }
     try {
-      return await withTasks(context, (store, local) => {
+      return await withTasks(context, (store) => {
         const repository = context.settings.project.id;
         const records = listProjectTasks(store.index).filter(
           (item) => ownerRole === undefined || item.owner === ownerRole,
@@ -432,11 +431,11 @@ export const taskFind = task(
         if (result.matches.length === 0) {
           return { schema: 1, ...result };
         }
-        const pending = readIfAvailable(() => listQuestions(local, { states: ["pending"] }));
+        const pending = readIfAvailable(() => listQuestions(store, { states: ["pending"] }));
         const matches = result.matches.map((item) => {
           const ref = { id: item.id, repository };
           const holds = readIfAvailable(() =>
-            storeHolds(local, ref, { game: null, owner: item.owner }),
+            storeHolds(store, ref, { game: null, owner: item.owner }),
           );
           const questions =
             pending?.filter(
@@ -748,7 +747,11 @@ async function readLinkedReview(
 }
 
 function changedPolicy(context: Context, candidate: Candidate): void {
-  ensure(candidate.policySha === policySha(context.settings), "project-review-policy-changed");
+  ensure(
+    candidate.review === context.settings.review &&
+      candidate.policySha === policySha(context.settings),
+    "project-review-policy-changed",
+  );
 }
 
 async function verifyUnmerged(

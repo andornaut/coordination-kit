@@ -163,7 +163,11 @@ function liveCoordinator(context: LiveContext): Coordinator {
 }
 
 /** The registered repository that holds `worktree`. */
-function repositoryAt(git: GitRunner, coordinator: Coordinator, worktree: string): Repository {
+export function repositoryAt(
+  git: GitRunner,
+  coordinator: Coordinator,
+  worktree: string,
+): Repository {
   let path: string;
   try {
     path = realpathSync(repositoryRoot(git, worktree));

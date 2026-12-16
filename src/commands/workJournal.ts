@@ -1,0 +1,176 @@
+import { join, resolve } from "node:path";
+
+import { coordinatorRoot } from "../core/cli/io.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
+import { withLock } from "../core/files/lock.ts";
+import { localGit, repositoryRoot } from "../core/git.ts";
+import { readRegistry } from "../registry/store.ts";
+import { withStore } from "../store/context.ts";
+import { canonicalJson, sha256 } from "../store/eventCodec.ts";
+import { ensure, ReasonedStoreError } from "../store/types.ts";
+import {
+  appendEntries,
+  compact,
+  conflict,
+  type Journal,
+  localItems,
+  validate,
+} from "../work/journal.ts";
+import { legacyTasks } from "../work/legacyTasks.ts";
+import { openCoordinator, repositoryAt } from "../work/live.ts";
+import { prefix, reconcile, transport } from "../work/sync.ts";
+import { systemClock, text, verbFamily } from "./args.ts";
+
+export const MIGRATE_OPTIONS = { archive: { type: "string" } } as const;
+const journal = verbFamily("work", (io, path) => {
+  const git = localGit(io.env);
+  const root = repositoryRoot(git, path);
+  const coordinator = io.coordinatorRoot ?? coordinatorRoot(io.env) ?? root;
+  const layout = loadLayout(coordinator);
+  const project = layout.project;
+  if (project) {
+    try {
+      readRegistry(layout);
+    } catch {
+      throw new ReasonedStoreError("registry-unavailable", "run init in this checkout first");
+    }
+  }
+  const repo = project
+    ? { name: project.project.id, previousName: undefined }
+    : repositoryAt(git, openCoordinator(git, coordinator), root);
+  ensure(!project || resolve(root) === resolve(layout.root), "project-primary-root-required");
+  return { clock: systemClock, cwd: io.cwd, env: io.env, layout, repo, root };
+});
+
+interface Cursor {
+  schema: 1;
+  repository: string;
+  tip: string | null;
+  receipts: Record<string, string>;
+}
+function command(action: "migrate" | "compact" | "sync") {
+  return journal(
+    `work ${action}`,
+    action === "migrate" ? MIGRATE_OPTIONS : {},
+    (context, values) =>
+      withStore(context, (store) => {
+        const { env, layout, repo, root } = context;
+        const repository = repo.name;
+        const project = layout.project;
+        const roles = project?.project.roles;
+        const path = join(layout.varDir, `work-sync-${sha256(repository)}.json`);
+        const git = transport(root, env, project?.remote ?? "origin");
+        return withLock(
+          join(layout.varDir, "project-tasks.lock"),
+          () => {
+            const saved = readJsonIfExists(path) as Cursor | undefined;
+            if (!saved && action !== "migrate") {
+              throw new ReasonedStoreError(
+                "work-migration-required",
+                "run work migrate offline first",
+              );
+            }
+            const cursor: Cursor = saved ?? { receipts: {}, repository, schema: 1, tip: null };
+            ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
+            const read = () => {
+              const items = localItems(store, repository, Boolean(project), repo.previousName);
+              for (const [id, receipt] of Object.entries(cursor.receipts)) {
+                const item = items.get(id);
+                if (!item) {
+                  conflict(id);
+                }
+                items.set(id, { ...compact(item), receipt });
+              }
+              validate(items, repository, roles);
+              return items;
+            };
+            const save = (items: Journal, tip: string | null) => {
+              const receipts = Object.fromEntries(
+                [...items]
+                  .filter(([, item]) => item.receipt)
+                  .map(([id, item]) => [id, item.receipt]),
+              );
+              writeJsonDurable(path, { receipts, repository, schema: 1, tip });
+              return {
+                items: items.size,
+                receipts: Object.keys(receipts).length,
+                repository,
+                schema: 1,
+                tip,
+              };
+            };
+            const archive = text(values, "archive");
+            if (archive) {
+              ensure(roles, "standalone-project-required");
+              const imported = legacyTasks(resolve(context.cwd, archive), repository, roles);
+              store.transaction(() => {
+                const items = read();
+                for (const [id, item] of imported) {
+                  const current = items.get(id);
+                  if (current) {
+                    if (
+                      !prefix(item.entries, current.entries) &&
+                      canonicalJson(compact(item)) !== canonicalJson(current)
+                    ) {
+                      conflict(id);
+                    }
+                  } else {
+                    appendEntries(store, item, item.entries);
+                  }
+                }
+                read();
+              });
+            }
+            const items = read();
+            if (action === "migrate") {
+              return save(items, cursor.tip);
+            }
+            if (action === "compact") {
+              for (const [id, item] of items) {
+                items.set(id, compact(item));
+              }
+              return save(items, cursor.tip);
+            }
+            const tip = git.fetch(cursor.tip);
+            const base = git.read(cursor.tip);
+            const remote = git.read(tip);
+            validate(base, repository, roles);
+            validate(remote, repository, roles);
+            const { conflicts, incoming, merged } = reconcile(base, items, remote);
+            validate(merged, repository, roles);
+            store.transaction(() => {
+              ensure(
+                canonicalJson([...items]) === canonicalJson([...read()]),
+                "work-local-changed",
+              );
+              for (const [id, entries] of incoming) {
+                appendEntries(store, merged.get(id)!, entries);
+              }
+            });
+            // A failed push still leaves a valid imported prefix. Retain the observed tip for retry.
+            const accepted = new Map(items);
+            for (const [id, item] of merged) {
+              if (!conflicts.includes(id)) {
+                accepted.set(id, item);
+              }
+            }
+            if (tip) {
+              git.pin(tip);
+            }
+            save(accepted, tip);
+            const published = git.publish(merged, tip);
+            git.pin(published);
+            return { ...save(accepted, published), conflicts };
+          },
+          { nonBlocking: true },
+        );
+      }),
+    0,
+    (result) =>
+      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length ? 1 : 0,
+  );
+}
+export const workMigrate = command("migrate");
+export const workCompact = command("compact");
+export const workSync = command("sync");
