@@ -108,7 +108,7 @@ async function storeModeFixture(
   const fixture = storeFixture();
   writeFileSync(
     fixture.layout.routeFile,
-    JSON.stringify({ host: GAME, schema: 2, state: "active", targets }),
+    JSON.stringify({ host: GAME, recipient: "game-coordinator", schema: 3, state: "active", targets }),
   );
   channelStatus(fixture.layout, "game-coordinator", COORDINATOR);
   channelStatus(fixture.layout, TECH_ROLE, TECH);

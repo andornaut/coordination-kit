@@ -945,7 +945,6 @@ describe("status", () => {
       "coordination-kit.json": JSON.stringify({
         apps: { [id]: { name: "Sample", path: "../app-checkout", roles: [id, otherAppRole] } },
         kits: {},
-        permissions: { [workspaceRole]: { apps: {}, workspace: ["policy:manage"] } },
         schema: 1,
         sharedRoles: [workspaceRole],
         timezone: "UTC",

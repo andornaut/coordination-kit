@@ -229,7 +229,7 @@ describe("scoped harness diagnostics", () => {
       status: "unknown",
       version: null,
     });
-    const config = join(test.root, "var", "claude-channel.mcp.json");
+    const config = join(test.layout.varDir, "claude-channel.mcp.json");
     const server = (command: string, args: string[]) =>
       writeFileSync(
         config,

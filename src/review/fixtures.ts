@@ -38,7 +38,8 @@ export interface ClaudeFixture {
 function routeValue(change: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     host: GAME,
-    schema: 2,
+    recipient: "game-coordinator",
+    schema: 3,
     state: "active",
     targets: ["archies-dog-walks/tech", "chibis-way-home/tech"],
     ...change,

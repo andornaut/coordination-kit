@@ -95,7 +95,8 @@ async function fixture({ copyRestore = true } = {}) {
   });
   writeFixtureJson(layout.routeFile, {
     host: GAME,
-    schema: 2,
+    recipient: "game-coordinator",
+    schema: 3,
     state: "active",
     targets: [OWNER.role],
   });

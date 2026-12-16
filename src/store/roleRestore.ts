@@ -3,9 +3,10 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { validateRoleRoute } from "../adapters/shared/route.ts";
+import { type RoleRoute, validateRoleRoute } from "../adapters/shared/route.ts";
 import {
   CONFIG_FILE,
+  type Layout,
   LEGACY_STATE_DIR,
   loadLayout,
   roleKeys,
@@ -36,6 +37,16 @@ import { mappingArtifact, mappingAudit, type MappingRequest } from "./roleMappin
 import { roleReferences } from "./roleReferences.ts";
 import { inspectTransfer } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
+
+/** Schema 2 exists only in a pinned, detached restore proof. */
+function detachedLegacyRoute(layout: Layout, raw: Record<string, unknown>, source: string): RoleRoute {
+  const { host, state, targets } = validateRoleRoute(
+    layout.config,
+    { ...raw, recipient: source, schema: 3 },
+    layout.mode,
+  );
+  return { host, schema: 2, state, targets };
+}
 
 export interface RestoreInput {
   readonly inspectTransfer?: string;
@@ -120,7 +131,16 @@ function restoreInputs(
 
   directory(layout.handoffsDir);
   const raw = readRegular(layout.routeFile);
-  const route = raw === undefined ? null : validateRoleRoute(layout.config, raw, layout.mode);
+  const legacy =
+    isRecord(raw) &&
+    raw.schema === 2 &&
+    Object.keys(raw).sort().join(",") === "host,schema,state,targets";
+  const route =
+    raw === undefined
+      ? null
+      : legacy
+        ? detachedLegacyRoute(layout, raw, source)
+        : validateRoleRoute(layout.config, raw, layout.mode);
   ensure(
     !roleKeys(layout.config).includes(target) &&
       !Object.hasOwn(registry.roles, target) &&

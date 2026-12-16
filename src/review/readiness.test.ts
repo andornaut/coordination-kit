@@ -29,7 +29,8 @@ function setup(): Layout {
     layout.routeFile,
     JSON.stringify({
       host: "archies-dog-walks",
-      schema: 2,
+      recipient: "game-coordinator",
+      schema: 3,
       state: "active",
       targets: ["archies-dog-walks/tech"],
     }),

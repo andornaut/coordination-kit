@@ -369,7 +369,6 @@ describe("standalone init", () => {
     const config = {
       apps: { example: { name: "Example", path: "../example", roles: ["operator"] } },
       kits: {},
-      permissions: {},
       schema: 1,
       sharedRoles: [],
       timezone: "UTC",

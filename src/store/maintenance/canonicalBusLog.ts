@@ -49,7 +49,7 @@ export function convertBusLog(
   let offset = 0;
   let newOffset = 0;
   let lineCount = 0;
-  let firstId: string | null = null;
+  let logFirstId: string | null = null;
   let convertedCursor = cursor?.offset === 0 ? { ...cursor, offset: 0 } : undefined;
   while (offset < source.length) {
     const end = source.indexOf(0x0a, offset);
@@ -62,7 +62,7 @@ export function convertBusLog(
     offset = end + 1;
     newOffset += line.bytes.length + 1;
     if (++lineCount === 1) {
-      firstId = line.id;
+      logFirstId = line.id;
     }
     if (cursor?.offset === offset) {
       if (cursor.lines !== lineCount || cursor.lastId !== line.id) {
@@ -74,13 +74,16 @@ export function convertBusLog(
   if (cursor !== undefined) {
     if (
       convertedCursor === undefined ||
-      cursor.firstId !== firstId ||
+      cursor.firstId !== logFirstId ||
       (cursor.offset === 0 && cursor.lines !== 0)
     ) {
       throw new Error("bus conversion could not verify the source cursor");
     }
     const { at, file, firstId, lastId, lines, offset, schema } = convertedCursor;
-    return { bytes: Buffer.concat(chunks), cursor: { at, file, firstId, lastId, lines, offset, schema } };
+    return {
+      bytes: Buffer.concat(chunks),
+      cursor: { at, file, firstId, lastId, lines, offset, schema },
+    };
   }
   return { bytes: Buffer.concat(chunks) };
 }

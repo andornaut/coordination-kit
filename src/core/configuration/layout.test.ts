@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -66,6 +66,7 @@ describe("workspace layout", () => {
 
   it("requires the canonical config even if config.json exists", () => {
     const { root } = makeFixture();
+    renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
     expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
   });
 

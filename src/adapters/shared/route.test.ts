@@ -91,7 +91,6 @@ describe("app review routes", () => {
         },
       },
       kits: {},
-      permissions: {},
       schema: 1,
       sharedRoles: ["workspace-reviewer"],
       timezone: "UTC",

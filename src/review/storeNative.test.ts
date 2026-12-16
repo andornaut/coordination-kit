@@ -47,7 +47,8 @@ it("surveys registered recipients and parents using each exact decision record",
   });
   writeFixtureJson(layout.routeFile, {
     host: GAME,
-    schema: 2,
+    recipient: "game-coordinator",
+    schema: 3,
     state: "active",
     targets: [`${GAME}/art`],
   });
