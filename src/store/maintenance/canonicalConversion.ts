@@ -1,6 +1,7 @@
 // Detached conversion only. The caller qualifies the selected source, owns the writer
 // fence and builds a new checkpoint. Nothing here selects or opens a store.
 import { WAKE_TEXT_FORMAT } from "../../adapters/claude/wakeFile.ts";
+import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Registry, RegistryDraft, RoleRecord } from "../../registry/schema.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
@@ -194,6 +195,12 @@ function payloadFor(context: ConversionContext, event: StoredEvent): JsonObject 
     return Object.fromEntries(result);
   }
   const result = visit(payload, "", "", payload) as Record<string, Json>;
+  // The caller has verified checkout continuity. Only the parent is a portable
+  // link. Own repository, reciprocal finishes and evidence keys identify source rows.
+  const parent = result.parent;
+  if (kind === "work.started" && isRecord(parent) && parent.repository === "game-coordinator") {
+    result.parent = { ...parent, repository: "games-workspace" };
+  }
   if (appEvents.has(kind)) {
     ensure(
       typeof result.appId === "string" && result.appId.length > 0,

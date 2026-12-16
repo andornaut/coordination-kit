@@ -1,4 +1,5 @@
 // Independent portable oracle. No registry resolver, event converter, filesystem or Git calls.
+import { isRecord } from "../core/encoding/pyjson.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, StoreError } from "../store/types.ts";
 import { compact, type Entry, type Item, type Journal, validate } from "./journal.ts";
@@ -15,6 +16,13 @@ export interface PortablePair {
 
 const digest = (value: unknown) => sha256(canonicalJson(value));
 const rename = (value: string) => (value === "game-coordinator" ? "games-workspace" : value);
+function previousParent({ data, kind }: Entry) {
+  const parent = data.parent;
+  return kind === "work.started" && isRecord(parent) && parent.repository === "game-coordinator"
+    ? parent
+    : undefined;
+}
+
 function expectedEntry(entry: Entry): Entry {
   const data = { ...entry.data };
   for (const key of ["owner", "blockOwner"]) {
@@ -22,6 +30,10 @@ function expectedEntry(entry: Entry): Entry {
     if (typeof value === "string") {
       data[key] = rename(value);
     }
+  }
+  const parent = previousParent(entry);
+  if (parent) {
+    data.parent = { ...parent, repository: "games-workspace" };
   }
   return { ...entry, data, role: entry.role === null ? null : rename(entry.role) };
 }
@@ -77,6 +89,7 @@ function checkItem(pair: PortablePair, id: string) {
     entries: actual.entries.length,
     expected: digest(expected),
     id,
+    parentReferences: source.entries.filter(previousParent).length,
     source: digest(source),
   };
 }
@@ -117,7 +130,11 @@ export function provePortableConversion(
     for (const item of affected) {
       changed.entries += item.changedEntries;
     }
-    return { items, repository };
+    return {
+      items,
+      parentReferences: items.reduce((sum, item) => sum + item.parentReferences, 0),
+      repository,
+    };
   });
   if (required) {
     ensure(canonicalJson(required) === canonicalJson(changed), "conversion-cohort-mismatch");
@@ -133,6 +150,7 @@ export function provePortableConversion(
     actual: manifest("actual"),
     changed,
     expected: manifest("expected"),
+    parentReferences: repositories.reduce((sum, repo) => sum + repo.parentReferences, 0),
     repositories,
     source: manifest("source"),
   };
