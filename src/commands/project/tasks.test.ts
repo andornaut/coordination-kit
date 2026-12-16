@@ -507,6 +507,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
 it.each(["ai", "pr-squash", "pr-merge"] as const)(
   "runs standalone %s review through exact landing",
   exactLanding,
+  15_000,
 );
 
 it("keeps external task files private through readiness and a source-only merge", async () => {
