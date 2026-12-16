@@ -15,3 +15,4 @@ shared workspace as the coordinator root.
 | wk-0003 | Support redacted Delivery Kit runner status | [wk-0003](../work/wk-0003.md) |
 | wk-0004 | Support Coordination Kit 17 | [wk-0004](../work/wk-0004.md) |
 | wk-0005 | Cover selected runner startup and public role briefs | [wk-0005](../work/wk-0005.md) |
+| wk-0006 | Publish one Workspace Kit getting-started guide | [wk-0006](../work/wk-0006.md) |
