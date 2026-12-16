@@ -6,25 +6,9 @@ workspace. [Games Workspace](https://github.com/andornaut/games-workspace) is on
 
 ## Install in a workspace
 
-Use Node.js 24.24 or later, tmux, and the configured agent harnesses. Run
-these commands from the workspace root. For one app, register the app at `.`.
-
-1. Install the Coordination Kit and Workspace Kit archives.
-
-   ```sh
-   npm install --save-dev \
-     https://github.com/andornaut/coordination-kit/releases/download/v17.0.0/coordination-kit-17.0.0.tgz \
-     https://github.com/andornaut/workspace-kit/releases/download/v0.8.0/workspace-kit-0.8.0.tgz
-   ```
-
-2. Create the workspace and bind its roles using the
-   [Coordination Kit setup guide](https://github.com/andornaut/coordination-kit/blob/v17.0.0/docs/guides/getting-started.md#set-up-an-app-workspace).
-3. Check the registered sessions before starting them.
-
-   ```sh
-   npx --no-install workspace-kit check --root .
-   npx --no-install workspace-kit start --root .
-   ```
+Use the [getting-started guide](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/getting-started.md)
+to set up registered sessions for one app or a shared workspace, with optional
+delegated delivery.
 
 ## Documentation
 

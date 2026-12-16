@@ -1,6 +1,7 @@
 # Workspace Kit documentation
 
-Start with [Install in a workspace](../README.md#install-in-a-workspace).
+Start with [Getting started](guides/getting-started.md) to assemble the kits
+and run the first workspace checks.
 
 - [Session operations](guides/session-operations.md) covers planning, startup,
   recovery, and stopping a workspace.
