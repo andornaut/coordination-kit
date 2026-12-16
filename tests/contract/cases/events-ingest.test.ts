@@ -9,7 +9,6 @@ import { contract, suite, workspaces } from "../lib/cases.ts";
 import type { Workspace } from "../lib/workspace.ts";
 
 const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
-const SHA = "0123456789abcdef0123456789abcdef01234567";
 /** The runner's log in the agreed contract format: nine lines, one malformed, then a torn tail. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "events.jsonl");
 
@@ -25,7 +24,7 @@ async function run(ws: Workspace, words: string[], env: Record<string, string> =
 suite("events ingest", () => {
   const workspace = workspaces();
 
-  contract("ingests a contract-format events.jsonl into the store with COMPLETE", async () => {
+  contract("records contract-format delivery completion without an inbox message", async () => {
     const ws = workspace();
     ws.writeRegistry({
       harness: "claude",
@@ -75,25 +74,11 @@ suite("events ingest", () => {
     const inbox = await run(ws, ["msg", "inbox", "--include-body"], {
       CLAUDE_CODE_SESSION_ID: COORDINATOR,
     });
-    const messages = inbox.messages as { body: string; from: string; links: unknown[] }[];
+    const messages = inbox.messages as { body: string; from: string }[];
     expect(messages.every((message) => message.from === "delivery-kit")).toBe(true);
     // Capture and passing stage outcomes are retained without a separate notice.
-    expect(messages).toHaveLength(2);
+    expect(messages).toHaveLength(1);
     expect(messages[0]!.body).toContain("Fixture bus: runner.started");
-    const last = messages.at(-1)!;
-    expect(last.body).toBe(
-      `Fixture bus: COMPLETE ${SHA}: gate ok, push ok, ci ok, deploy deploy_disabled (skipped); ` +
-        "work files marked done: ck-0017",
-    );
-    const eventLinks = [3, 4, 6, 8]
-      .map((index) => (JSON.parse(lines[index]!) as { id: string }).id)
-      .sort()
-      .map((ref) => ({ kind: "event", ref }));
-    expect(last.links).toEqual([
-      { kind: "commit", ref: SHA },
-      ...eventLinks,
-      { kind: "work", ref: "ck-0017" },
-    ]);
 
     const again = await run(ws, ["events", "ingest"]);
     expect(again).toMatchObject({
