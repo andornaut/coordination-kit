@@ -11,7 +11,7 @@ verification files from the same [public release][release]. If you are joining a
 skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
 
 ```sh
-kit_version=14.1.0
+kit_version=17.0.0
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 kit_dir="$HOME/.local/share/coordination-kit/$kit_version"

@@ -199,6 +199,8 @@ pass an occurrence from [an existing scheduler](../reference/review.md#use-an-ex
 
 ## Share work through Git
 
+Use Coordination Kit 17.0.0 or later.
+
 Run `ck init` in each standalone clone to create its private registry. Use the same
 committed project ID everywhere. From the primary checkout run the following commands.
 
