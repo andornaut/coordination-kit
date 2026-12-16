@@ -7,17 +7,24 @@ description: Review an exact candidate commit against its approved work item or 
 
 ## Maintain reviewer models
 
-When asked to maintain review configuration, read the project's committed
-`coordination-kit-review.json`. Query the harness's available model inventory
-and check the configured entry against the newest available model in the
-same family. Keep a supported rolling alias, such as Claude's `opus`. Update
-an exact pin only when the inventory confirms a newer available model in
-that family. Preserve other harness entries, the reviewer count, skills
-and the round limit. If the inventory is unavailable, leave the pin in place.
+When asked to maintain reviewer models, find the stage with `"type": "ai"`
+in the top-level `review` array of `coordination-kit.json`. Use the standalone
+project's configured base branch or the owning shared repository's local
+`main`. For an external install, use the configuration in its external
+directory and keep changes there. If the AI stage is absent, report that
+there are no reviewer pins to maintain.
+
+Query the harness's available model inventory. Check each configured model
+against the newest available model in the same family. Keep a supported
+rolling alias, such as Claude's `opus`. Update an exact pin only when the
+inventory confirms a newer available model in that family. If inventory is
+unavailable, leave the pin in place. Preserve other harness entries, reviewer
+names and skills, round limits, gate settings and stage order. Keep any
+standalone PR stage intact. Shared workspaces handle forge review externally.
 
 During candidate review, report a confirmed stale pin as advisory with the
-replacement model and evidence. The implementing agent updates the config
-as a normal source change. Do not infer the latest model from its name.
+replacement model and evidence. The implementing agent updates the owning
+configuration through its usual change process. Do not infer the latest model from its name.
 
 ## Review a candidate
 

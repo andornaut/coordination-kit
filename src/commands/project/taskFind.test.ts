@@ -37,7 +37,7 @@ function fixture() {
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   writeFixtureJson(join(root, "coordination-kit.json"), {
     project: { id: "product", roles: [MAINTAINER.role, BUILDER.role] },
-    review: "off",
+    review: [],
     schema: 1,
   });
   const layout = loadLayout(root);

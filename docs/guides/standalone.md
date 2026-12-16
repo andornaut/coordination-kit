@@ -15,7 +15,8 @@ applies to the relevant role.
 
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
 the CLI and run bare `ck init`. It infers the project ID,
-configures the `maintainer` role and uses review mode `off`. Use the
+configures the `maintainer` role and leaves review disabled. Set review stages in
+`coordination-kit.json` after initialization. Use the
 [CLI helper](getting-started.md#define-the-cli-helper) with the primary checkout as its root
 even in a task worktree. Native registration is optional for task commands.
 
@@ -87,7 +88,8 @@ For registered teams, `ck msg status ID` reports message disposition.
 ## Start and build
 
 Propose a small Ansible change. In a single-role project the owner defaults to `maintainer`.
-In a multi-role project pass `--owner ROLE`.
+In a multi-role project pass `--owner ROLE`. To override the AI stage for one task,
+pass `--ai-review required` or `--ai-review off` to `task propose`. The PR stage still applies.
 
 ```sh
 ck task propose task-0001 --title "Validate service settings" \
@@ -118,6 +120,12 @@ can read it.
 git fetch origin
 branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)
+```
+
+If AI review is required, run `ck task review task-0001 --head "$head"` now.
+Use the same base and head for review and ready.
+
+```sh
 ck task ready task-0001 --branch "$branch" --head "$head" \
   --summary "Rejects blank service names and covers valid names with a fixture." \
   --evidence "${candidate_checks:?}"
@@ -134,25 +142,27 @@ replacing a prerequisite with `task close` and `task replace-dependency`.
 
 ## Review and merge
 
-Set one of these policies in `coordination-kit.json`.
+Set the optional `review` array in `coordination-kit.json`. Omit it or use
+`[]` to disable review. Include each stage at most once. When using both,
+put [AI review](ai-review.md#configure-a-review) first, then `{"type": "pr"}`.
+AI runs before ready. The PR stage controls how the ready candidate merges.
 
-| Policy | Owner action                                                                                                                                                                                                                      |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `off`  | After project checks and authorization to push, run `ck task merge ID`. It pushes the exact candidate by fast-forward to the configured remote branch.                                                                            |
-| `chat` | Present the ready packet to the user. The operator records `task approve-review ID --head SHA --approval REF` after explicit approval. The owner then runs `task merge`.                                                          |
-| `pr`   | Push the candidate branch and run `task open-review ID`. A human can merge in the forge. For an agent-initiated merge, the operator records `task approve-review ID --head SHA --approval REF`, then the owner runs `task merge`. |
+- **Without PR review**, run `ck task merge ID` after checks and authorization
+  to push. It fast-forwards the configured remote branch to the exact candidate.
+- **With PR review**, push the candidate branch when authorized. Run
+  `ck task open-review ID` or link an existing PR or MR for that branch and
+  head with `ck task link-review ID --number N`. Complete review in the forge.
+  A human can merge there, or an authorized owner can run `ck task merge ID`.
+  The forge enforces its approvals, checks and branch protections.
 
-A correction that changes the head needs a new ready packet and any required approval. An
-existing PR or MR for that exact branch and head can be linked with `task link-review ID --number N`.
-After an ambiguous external action, check the forge or target branch before submitting again.
-The provider's authentication, required checks and branch protection apply to all merges.
+If the head changes, repeat the required checks and AI review and record a new
+ready candidate. Confirm the forge is reviewing the current head. After an
+ambiguous submission, check the forge or target branch before retrying.
+If the merge policy changes before merge and the target stays the same, run
+`task ready` again with the same head and `--refresh-policy`.
 
-If the review policy changes before merge and the target stays the same, run `task ready`
-again with the same head and `--refresh-policy`. The new packet includes a
-`candidateRevision`. When review is required, record the fresh approval with
-`task approve-review ID --head SHA --revision CANDIDATE_REVISION --approval REF`.
-
-For GitHub or GitLab use a configuration such as the following. GitHub uses the locally
+The example requires AI review followed by a GitHub PR. For PR alone,
+use `"review": [{"type": "pr"}]` with the same integration. GitHub uses the locally
 authenticated `gh` CLI. GitLab uses `glab`. Optionally configure `hostname` for a self-managed
 GitLab instance. `defaultBranch` and `remote` default to `main` and `origin`.
 Set GitHub's optional `mergeMethod` to `merge`, `squash` or `rebase` when the project
@@ -162,7 +172,20 @@ uses a specific method.
 {
   "schema": 1,
   "project": { "id": "examples", "roles": ["maintainer", "implementation"] },
-  "review": "pr",
+  "review": [
+    {
+      "type": "ai",
+      "rounds": 2,
+      "reviewers": [
+        {
+          "name": "correctness",
+          "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
+          "skill": "global:coordination-work-review"
+        }
+      ]
+    },
+    { "type": "pr" }
+  ],
   "defaultBranch": "main",
   "remote": "origin",
   "integration": {
@@ -190,7 +213,7 @@ their exact-commit evidence with `task verify ID --evidence REF`. A task only re
 after the target and required evidence are present. A GitHub or GitLab release, host rollout or
 game departure remains a separate action under that project's policy.
 
-For the default `off` policy, once the project authorizes the push, run the following.
+For a task without a PR stage, once the project authorizes the push, run the following.
 After merge, run the project's landing checks for the integrated SHA and set `landing_checks`
 to their evidence reference.
 
@@ -240,8 +263,8 @@ ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
 The maintainer can check handling with `ck msg status "$message_id"`. The durable inbox works
 when a wake is unavailable. Follow the [message lifecycle](../reference/store.md#message-lifecycle)
 to retain an unresolved message with its owner, reason and next boundary. A message can request
-a review or report results. To record a separate build decision, use `task approve`. Record any required
-exact-head review approval with `task approve-review`.
+a review or report results. Use `task approve` for a separate build decision. Record PR
+approvals in the forge.
 
 To schedule team check-ins, [configure a direct review route](../reference/review.md#review-route)
 with the project ID as its host. [Run one review](../reference/review.md#run-one-review) or
@@ -292,7 +315,7 @@ workspace evidence references stay local. Standalone candidate and landing evide
 points to a machine-local file is shown as `local-only` in the shared record. The CLI never
 copies the private journal to Git.
 
-Once sharing is active, synchronize the candidate and its approval before an external
+Once sharing is active, synchronize the candidate and any build approval before an external
 review creation or merge. Those operations check the current shared item immediately
 before submission. A later concurrent change can still race the external operation.
 Private holds and review policy continue to apply. A workspace item with missing or
@@ -334,7 +357,8 @@ these fields.
 | `comments` | Complete array of objects with numeric `id`, numeric `user.id` and original `body` |
 
 Keep this archive private. In a separate checkout remove the retired `taskStore` setting,
-retain the same roles, project ID and review settings, then run `ck init` and
+retain the same roles and project ID, [migrate review settings](upgrading.md#migrate-review-settings),
+then run `ck init` and
 `ck work migrate --archive FILE`. The importer checks project, ordering, count, attributed
 writers, parent batches and chained events offline. Archive provenance depends on the
 operator's trusted export. Check IDs, approvals, candidates and open work with `task list`

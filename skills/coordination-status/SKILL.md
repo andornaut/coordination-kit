@@ -37,8 +37,9 @@ when available. Distinguish a proposal awaiting approval from a recorded pending
 State when native prompt visibility is unknown.
 
 Report READY, integration, exact-commit CI verification, and delivery as separate milestones.
-In standalone mode, `ready` has a candidate, review approval covers that exact candidate,
-`merged` awaits landing verification, and `landed` has `mergedSha` and `landingEvidence`.
+In standalone mode, `ready` identifies the checked candidate. For a PR stage, report
+forge review separately. `merged` awaits landing verification and `landed` has
+`mergedSha` and `landingEvidence`.
 In shared mode, report the `finished` disposition alongside the separate READY, merged,
 and verified evidence. Report CI verified only when its evidence names the integrated commit.
 Cite the deployment or release evidence when delivery applies. Mark assumed delivery as

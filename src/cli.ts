@@ -12,7 +12,6 @@ import { init, projectRegister } from "./commands/project/init.ts";
 import {
   taskAiReview,
   taskApprove,
-  taskApproveReview,
   taskClose,
   taskFind,
   taskLinkReview,
@@ -275,7 +274,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "store rebuild": storeRebuildCommand,
   "store retire": storeRetireCommand,
   "task approve": taskApprove,
-  "task approve-review": taskApproveReview,
   "task close": taskClose,
   "task find": taskFind,
   "task link-review": taskLinkReview,

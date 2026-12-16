@@ -25,9 +25,9 @@ vi.mock("../../adapters/forge/index.ts", async (importOriginal) => ({
   },
 }));
 
-async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<void> {
-  const review = mode === "chat" ? "chat" : "pr";
+async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void> {
   vi.resetAllMocks();
+  const hasAi = mode !== "pr-squash";
   const scratch = mkdtempSync(join(tmpdir(), "ck-project-"));
   try {
     const repo = join(scratch, "product");
@@ -72,20 +72,11 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     git("config", "user.email", "maintainer@example.test");
     git("remote", "add", "origin", join(scratch, "remote"));
 
-    await setup(
-      "init",
-      "--project",
-      "product",
-      "--role",
-      "maintainer",
-      "--role",
-      "implementation",
-      "--review",
-      review,
-    );
-    if (review === "pr") {
+    await setup("init", "--project", "product", "--role", "maintainer", "--role", "implementation");
+    if (mode !== "ai") {
       const configFile = join(repo, "coordination-kit.json");
       const config = JSON.parse(readFileSync(configFile, "utf8"));
+      config.review = [{ type: "pr" }];
       config.integration = {
         provider: "github",
         repository: "example/product",
@@ -120,7 +111,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     );
 
     git("add", ".gitignore", "coordination-kit.json");
-    if (mode === "chat") {
+    if (hasAi) {
       mkdirSync(reviewerBin);
       writeFileSync(
         join(reviewerBin, "codex"),
@@ -140,21 +131,29 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
         ].join("\n"),
         { mode: 0o755 },
       );
+      const configFile = join(repo, "coordination-kit.json");
       writeFileSync(join(repo, "review.md"), "Report reproducible correctness issues.\n");
       writeFileSync(
-        join(repo, "coordination-kit-review.json"),
+        configFile,
         JSON.stringify({
-          reviewers: [
+          ...JSON.parse(readFileSync(configFile, "utf8")),
+          review: [
             {
-              model: { codex: "fixture-model", claude: "opus" },
-              name: "correctness",
-              skill: "review.md",
+              type: "ai",
+              reviewers: [
+                {
+                  model: { codex: "fixture-model", claude: "opus" },
+                  name: "correctness",
+                  skill: "review.md",
+                },
+              ],
+              rounds: 2,
             },
+            ...(mode === "ai" ? [] : [{ type: "pr" }]),
           ],
-          rounds: 2,
         }),
       );
-      git("add", "coordination-kit-review.json", "review.md");
+      git("add", "coordination-kit.json", "review.md");
     }
     git("commit", "-m", "Set up product workflow");
     git("push", "-u", "origin", "main");
@@ -178,7 +177,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
     const workFile = join(repo, "docs", "work", `${TASK}.md`);
     const rendered = await setup("task", "work-file", TASK);
-    if (mode === "chat") {
+    if (mode === "ai") {
       const linked = join(scratch, "linked");
       git("worktree", "add", "--detach", linked);
       const result = await ok(
@@ -225,7 +224,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       );
     const ready = async () => {
       const sha = git("rev-parse", "HEAD");
-      if (mode === "chat") {
+      if (hasAi) {
         expect(await requestReady(sha)).toMatchObject({
           code: 1,
           err: expect.stringContaining(
@@ -252,12 +251,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       });
       return sha;
     };
-    const first = await ready();
-    expect(await invoke(OWNER, "task", "merge", TASK)).toMatchObject({
-      code: 1,
-      err: "coordination-kit: project-review-approval-required\n",
-    });
-    await setup("task", "approve-review", TASK, "--head", first, "--approval", "chat:first-review");
+    await ready();
 
     const verifiedFile = [
       `${approved}${verification}### Input checks`,
@@ -273,7 +267,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       "Both input checks passed.",
       "",
     ].join("\n");
-    if (mode === "chat") {
+    if (mode === "ai") {
       const rejectWorkFile = async (invalid: string) => {
         writeFileSync(workFile, invalid);
         git("add", workFile);
@@ -295,24 +289,11 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
     git("add", workFile, "input.txt");
     git("commit", "-m", "Cover another input case");
     const head = await ready();
-    expect(await invoke(OWNER, "task", "merge", TASK)).toMatchObject({
-      code: 1,
-      err: "coordination-kit: project-review-approval-required\n",
-    });
-    if (review === "chat") {
+    if (mode === "ai") {
       await setup("work", "migrate");
       git("remote", "set-url", "--push", "origin", join(scratch, "missing-remote"));
       expect((await invoke(OWNER, "work", "sync")).err).toContain("work-push-unconfirmed");
       git("config", "--unset", "remote.origin.pushurl");
-      await setup(
-        "task",
-        "approve-review",
-        TASK,
-        "--head",
-        head,
-        "--approval",
-        "chat:exact-review",
-      );
       expect((await invoke(OWNER, "task", "merge", TASK)).err).toContain(
         "run work sync to reconcile the first publication",
       );
@@ -355,7 +336,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       await ok(OWNER, "task", "open-review", TASK);
       expect(forge.create).toHaveBeenCalledWith(expect.objectContaining({ headSha: head }));
 
-      // An unchanged head can return to review under a changed policy, with a new approval.
+      // An unchanged head can return to review under a changed policy.
       forge.read.mockResolvedValue(open);
       writeFileSync(policyFile, JSON.stringify(changed));
       const refreshed = JSON.parse(
@@ -377,26 +358,24 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       );
       expect(refreshed.task).toMatchObject({
         candidateRevision: expect.any(String),
-        requiresRevisionApproval: true,
         reviewRequest: null,
       });
-      const approve = [
-        "task",
-        "approve-review",
-        TASK,
-        "--head",
-        head,
-        "--approval",
-        "chat:refresh",
-      ];
-      expect(await invoke(MAINTAINER, ...approve)).toMatchObject({
-        code: 1,
-        err: "coordination-kit: project-candidate-revision-mismatch\n",
-      });
-      await setup(...approve, "--revision", refreshed.task.candidateRevision);
       await ok(OWNER, "task", "link-review", TASK, "--number", "4");
 
-      // Simulate the provider merge after a human action and check the exact merge SHA.
+      forge.read.mockResolvedValueOnce({ ...open, headSha: git("rev-parse", "origin/main") });
+      expect(await invoke(OWNER, "task", "merge", TASK)).toMatchObject({
+        code: 1,
+        err: "coordination-kit: project-review-head-mismatch\n",
+      });
+      expect(forge.merge).not.toHaveBeenCalled();
+      expect(JSON.parse(await ok(OWNER, "task", "merge", TASK))).toMatchObject({ submitted: true });
+      expect(forge.merge).toHaveBeenCalledExactlyOnceWith({
+        base: "main",
+        headSha: head,
+        number: 4,
+      });
+
+      // Simulate the provider merge and check the exact merge SHA.
       git("checkout", "main");
       if (mode === "pr-squash") {
         git("merge", "--squash", "task/input");
@@ -427,12 +406,11 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       expect(forgeTarget).toHaveBeenLastCalledWith(
         expect.objectContaining({ requiredChecks: ["landing-check"] }),
       );
-      expect(forge.merge).not.toHaveBeenCalled();
     }
     expect(JSON.parse(await setup("task", "list"))).toMatchObject({
       tasks: [{ id: TASK, owner: "implementation", state: "landed" }],
     });
-    if (mode === "chat") {
+    if (mode === "ai") {
       await setup("work", "compact");
       await setup("work", "sync");
       const propose = ["task", "propose"] as const;
@@ -526,7 +504,7 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
   }
 }
 
-it.each(["chat", "pr-squash", "pr-merge"] as const)(
+it.each(["ai", "pr-squash", "pr-merge"] as const)(
   "runs standalone %s review through exact landing",
   exactLanding,
 );
@@ -576,7 +554,7 @@ it("keeps external task files private through readiness and a source-only merge"
       return JSON.parse(result.out);
     };
 
-    await ok("init", "--project", "product", "--role", "maintainer", "--review", "off");
+    await ok("init", "--project", "product", "--role", "maintainer");
     await ok(
       "project",
       "register",
@@ -644,12 +622,19 @@ it("keeps external task files private through readiness and a source-only merge"
     );
     const skill = join(external, "review.md");
     writeFileSync(skill, "Review correctness.\n");
+    const configFile = join(external, "coordination-kit.json");
     writeFileSync(
-      join(external, "coordination-kit-review.json"),
+      configFile,
       JSON.stringify({
-        reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-        required: false,
-        rounds: 2,
+        ...JSON.parse(readFileSync(configFile, "utf8")),
+        review: [
+          {
+            type: "ai",
+            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+            required: false,
+            rounds: 2,
+          },
+        ],
       }),
     );
     const review = () => ok("task", "review", TASK, "--head", head);

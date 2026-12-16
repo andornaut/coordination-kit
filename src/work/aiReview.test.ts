@@ -29,17 +29,22 @@ function setup(
   mkdirSync(join(root, "docs/work"), { recursive: true });
   writeFileSync(join(root, "docs/work/ck-0001.md"), "Approved main scope");
   writeFileSync(join(root, "SKILL.md"), "Trusted criteria");
-  const config = join(root, "coordination-kit-review.json");
+  const config = join(root, "coordination-kit.json");
   writeFileSync(
     config,
     JSON.stringify({
-      rounds: 2,
-      reviewers: reviewers.map((name) => ({
-        name,
-        model: model ?? name,
-        skill,
-      })),
-      onExhausted,
+      review: [
+        {
+          type: "ai",
+          rounds: 2,
+          reviewers: reviewers.map((name) => ({
+            name,
+            model: model ?? name,
+            skill,
+          })),
+          onExhausted,
+        },
+      ],
     }),
   );
   git(root, "add", ".");
@@ -73,8 +78,20 @@ describe("AI work review", () => {
     const required = { ...item, override: "required" as const };
     const off = { ...item, override: "off" as const };
     const provider = vi.fn(() => ({ findings: [] }));
-    const config = join(externalRoot, "coordination-kit-review.json");
+    const config = join(externalRoot, "coordination-kit.json");
     expect(() => requireAiReview(item)).not.toThrow();
+    expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
+
+    const retired = join(externalRoot, "coordination-kit-review.json");
+    writeFileSync(retired, "{}");
+    expect(() => requireAiReview(item)).toThrow("ai-review-policy-migration-required");
+    expect(() => requireAiReview({ ...off, target: "refs/remotes/origin/missing" })).toThrow(
+      "ai-review-policy-migration-required",
+    );
+    rmSync(retired);
+
+    writeFileSync(config, JSON.stringify({ review: [] }));
+    expect(runAiReview(item, provider)).toEqual({ status: "off" });
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
 
     writeFileSync(join(externalRoot, "review.md"), "Review criteria");
@@ -82,9 +99,14 @@ describe("AI work review", () => {
       writeFileSync(
         config,
         JSON.stringify({
-          required,
-          reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-          rounds: 1,
+          review: [
+            {
+              type: "ai",
+              required,
+              reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+              rounds: 1,
+            },
+          ],
         }),
       );
     configure(false);
@@ -202,7 +224,7 @@ describe("AI work review", () => {
     const { input } = setup(undefined, ["same", "same"]);
     expect(() => runAiReview(input)).toThrow("ai-review-invalid-policy");
     git(input.root, "checkout", "main");
-    git(input.root, "rm", "coordination-kit-review.json");
+    git(input.root, "rm", "coordination-kit.json");
     git(input.root, "commit", "-m", "Disable review");
     expect(runAiReview(input)).toEqual({ status: "off" });
     expect(() => requireAiReview(input)).not.toThrow();
@@ -214,7 +236,7 @@ describe("exact review inputs", () => {
     const { advance, input } = setup(undefined, ["first"]);
     const base = git(input.root, "rev-parse", "main");
     const head = git(input.root, "rev-parse", "HEAD");
-    rmSync(join(input.root, "coordination-kit-review.json"));
+    rmSync(join(input.root, "coordination-kit.json"));
     writeFileSync(join(input.root, "docs/work/ck-0001.md"), "Replacement scope");
     advance("replacement");
     git(input.root, "replace", base, "HEAD");
@@ -267,8 +289,15 @@ describe("review harness", () => {
     writeFileSync(
       config,
       JSON.stringify({
-        reviewers: [{ name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" }],
-        rounds: 2,
+        review: [
+          {
+            type: "ai",
+            reviewers: [
+              { name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" },
+            ],
+            rounds: 2,
+          },
+        ],
       }),
     );
     git(input.root, "commit", "-am", "Update Codex model");
@@ -359,12 +388,17 @@ it("reads external review inputs and stores reports only in external state", () 
     return { findings: [] };
   });
   expect(runAiReview(externalInput, provider)).toEqual({ status: "off" });
-  const config = join(externalRoot, "coordination-kit-review.json");
+  const config = join(externalRoot, "coordination-kit.json");
   writeFileSync(
     config,
     JSON.stringify({
-      rounds: 1,
-      reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
+      review: [
+        {
+          type: "ai",
+          rounds: 1,
+          reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
+        },
+      ],
     }),
   );
   symlinkSync(join(input.root, "SKILL.md"), join(externalRoot, "SKILL.md"));

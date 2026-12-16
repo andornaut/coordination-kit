@@ -87,7 +87,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("Review policy: off.");
+    expect(first).toContain("Follow the configured review policy");
     expect(first).toContain("skip routine lifecycle skill announcements.");
     expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
@@ -99,7 +99,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("Review policy: off.", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("Follow the configured review policy", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -208,7 +208,7 @@ describe("standalone init", () => {
         },
       },
     });
-    expect(readJson(join(root, "coordination-kit.json"))).toMatchObject({ review: "off" });
+    expect(readJson(join(root, "coordination-kit.json"))).not.toHaveProperty("review");
     expect(
       await run(taskPropose, root, "fix", "--title", "Fix input", "--scope", "Reject blanks."),
     ).toMatchObject({
@@ -425,7 +425,6 @@ describe("standalone init", () => {
       config,
       JSON.stringify({
         project: { id: "sample", roles: ["maintainer", "constructor"] },
-        review: "off",
         schema: 1,
       }),
     );
@@ -474,7 +473,6 @@ describe("standalone init", () => {
       configFile: join(root, "coordination-kit.json"),
       project: {
         project: { id: "sample-project", roles: ["maintainer", "reviewer"] },
-        review: "off",
         schema: 1,
       },
       varDir: join(root, ".coordination-kit"),
@@ -512,8 +510,6 @@ describe("standalone init", () => {
         root,
         "--project",
         "sample",
-        "--review",
-        "pr",
         "--provider",
         "gitlab",
         "--repository",
@@ -524,7 +520,6 @@ describe("standalone init", () => {
     expect(config).toMatchObject({
       integration: { provider: "gitlab", repository: "group/subgroup/repo" },
       project: { id: "sample", roles: ["maintainer"] },
-      review: "pr",
     });
     expect(git(root, ["status", "--porcelain"])).toContain("?? coordination-kit.json");
     expect(git(root, ["status", "--porcelain"])).not.toContain(".coordination-kit/");
@@ -559,7 +554,7 @@ describe("standalone init", () => {
   it("preserves a pending initial configuration and refuses independently tracked runtime paths", async () => {
     const root = fixture();
     const configPath = join(root, "coordination-kit.json");
-    const config = '{"schema":1,"project":{"id":"sample","roles":["maintainer"]},"review":"off"}';
+    const config = '{"schema":1,"project":{"id":"sample","roles":["maintainer"]}}';
     writeFileSync(configPath, config);
     expect(await run(init, root, "--project", "other")).toMatchObject({ code: EXIT_INVALID });
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
@@ -580,7 +575,11 @@ describe("standalone init", () => {
   });
 
   it("validates optional forge, branch and remote settings", () => {
-    const minimum = { project: { id: "project", roles: ["maintainer"] }, review: "pr", schema: 1 };
+    const minimum = {
+      project: { id: "project", roles: ["maintainer"] },
+      review: [{ type: "pr" }],
+      schema: 1,
+    };
     expect(
       validateStandaloneConfig({
         ...minimum,
@@ -595,6 +594,18 @@ describe("standalone init", () => {
       }),
     ).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
     for (const patch of [
+      { review: "chat" },
+      {
+        integration: { provider: "github", repository: "group/repo" },
+        review: [
+          { type: "pr" },
+          {
+            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+            rounds: 1,
+            type: "ai",
+          },
+        ],
+      },
       { defaultBranch: "release/../trunk" },
       { remote: "-fetch" },
       { integration: { provider: "github", repository: "group/subgroup/repo" } },

@@ -374,11 +374,16 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 
 ## Standalone setup and work files
 
-- `init [--project ID] [--role ROLE] [--review off|chat|pr]` sets up a primary
-  standalone checkout. The defaults are an inferred project ID, the `maintainer` role and review
-  mode `off`. It establishes the project config, local registry, `docs/work/`,
+- `init [--project ID] [--role ROLE]` sets up a primary standalone checkout.
+  It infers the project ID, defaults to the `maintainer` role and leaves review
+  disabled. It establishes the project config, local registry, `docs/work/`,
   and the managed section in local project instructions. It reports the separate
   registration and startup commands.
+- Configure [review stages](configuration.md#candidate-review) in `coordination-kit.json`.
+  Override AI on `task propose` with `--ai-review required` or `--ai-review off`.
+  Run `task review ID --head SHA [--base SHA]` before `task ready` when required.
+  For a PR stage, use `task open-review ID` or `task link-review ID --number N`
+  after ready. The forge handles approvals. Run `task verify ID` after merge.
 - Standalone `task` commands can run without native session registration. Register roles for
   role routing and actions attributed to a native session. Task approval references, recorded
   ownership and review evidence remain part of the lifecycle.

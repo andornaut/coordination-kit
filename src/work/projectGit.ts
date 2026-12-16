@@ -118,7 +118,7 @@ function checkedTarget(git: GitRunner, repository: string, candidate: ProjectGit
   return targetSha;
 }
 
-/** Validate the candidate and read only file names for the chat review. */
+/** Validate the candidate and read only file names for the candidate record. */
 export function projectCandidate(
   git: GitRunner,
   repository: string,

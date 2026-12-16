@@ -431,7 +431,7 @@ describe("direct reviews", () => {
     const id = "standalone-example";
     writeFixtureJson(join(root, "coordination-kit.json"), {
       project: { id, roles: ["maintainer"] },
-      review: "chat",
+      review: [],
       schema: 1,
     });
     const layout = loadLayout(root);

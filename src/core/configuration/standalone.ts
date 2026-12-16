@@ -7,17 +7,17 @@ import {
   ID_PATTERN,
   Issues,
 } from "../validate.ts";
+import { checkReviewStages, type ReviewStage } from "./review.ts";
 
 export const STANDALONE_CONFIG_FILE = "coordination-kit.json";
 export const STANDALONE_STATE_DIR = ".coordination-kit";
-export const REVIEW_MODES = ["off", "chat", "pr"] as const;
 export const PROJECT_PROVIDERS = ["github", "gitlab"] as const;
 const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 
 export interface StandaloneConfig {
   readonly schema: 1;
   readonly project: { readonly id: string; readonly roles: readonly string[] };
-  readonly review: (typeof REVIEW_MODES)[number];
+  readonly review?: readonly ReviewStage[];
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: {
@@ -100,8 +100,8 @@ function checkIntegration(issues: Issues, value: unknown): void {
 export function validateStandaloneConfig(value: unknown): StandaloneConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["defaultBranch", "integration", "remote"],
-    required: ["schema", "project", "review"],
+    optional: ["defaultBranch", "integration", "remote", "review"],
+    required: ["schema", "project"],
   };
   if (checkObject(issues, "", shape, value)) {
     if (value.schema !== 1) {
@@ -117,7 +117,14 @@ export function validateStandaloneConfig(value: unknown): StandaloneConfig {
         );
       }
     }
-    checkEnum(issues, "/review", REVIEW_MODES, value.review);
+    checkReviewStages(issues, value.review, true);
+    if (
+      Array.isArray(value.review) &&
+      value.review.some((stage) => stage?.type === "pr") &&
+      value.integration === undefined
+    ) {
+      issues.add("/integration", "is required for PR review");
+    }
     if (
       value.defaultBranch !== undefined &&
       checkString(issues, "/defaultBranch", null, value.defaultBranch) &&

@@ -36,7 +36,7 @@ function fixture(mode: "workspace" | "standalone" = "workspace") {
   if (mode === "standalone") {
     writeFixtureJson(join(root, "coordination-kit.json"), {
       project: { id: "fixture", roles: ["maintainer"] },
-      review: "off",
+      review: [],
       schema: 1,
     });
   } else {

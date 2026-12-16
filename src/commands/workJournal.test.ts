@@ -70,7 +70,7 @@ async function fixture() {
     return { cwd, git: (...args: string[]) => git(cwd, ...args), invoke, ok, propose };
   };
   const a = clone("first");
-  await a.ok("init", "--project", "sample", "--role", "builder", "--review", "off");
+  await a.ok("init", "--project", "sample", "--role", "builder");
   a.git("add", "coordination-kit.json", ".gitignore");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");

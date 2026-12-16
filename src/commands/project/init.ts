@@ -53,7 +53,6 @@ export const INIT_OPTIONS = {
   provider: { type: "string" },
   remote: { type: "string" },
   repository: { type: "string" },
-  review: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
 
@@ -188,7 +187,6 @@ function proposedConfig(
         ? {}
         : { integration: { provider: values.provider, repository: values.repository } }),
       project: { id: project, roles: values.role ?? ["maintainer"] },
-      review: values.review ?? "off",
       schema: 1,
     });
     return { config, values };
@@ -210,7 +208,6 @@ function sameInit(
     (values.role === undefined ||
       (existing.project.roles.length === config.project.roles.length &&
         existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
-    (values.review === undefined || existing.review === config.review) &&
     (values["default-branch"] === undefined ||
       (existing.defaultBranch ?? "main") === config.defaultBranch) &&
     (values.remote === undefined || (existing.remote ?? "origin") === config.remote) &&
@@ -346,7 +343,7 @@ function projectInstructions(config: StandaloneConfig): string {
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
-    `Coordination Kit roles: ${config.project.roles.join(", ")}. Review policy: ${config.review}.`,
+    `Coordination Kit roles: ${config.project.roles.join(", ")}.`,
     "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
     "including from linked worktrees. Use `task propose`, `task list` and `task show` immediately.",
     "For routed session features, use `project register` and run `session start` in the",
@@ -411,7 +408,7 @@ function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
 function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
   const paths = externalPaths(git, repo, target);
   const { bindingFile, configFile, externalRoot, varDir } = paths;
-  if (values.provider !== undefined || values.repository !== undefined || values.review === "pr") {
+  if (values.provider !== undefined || values.repository !== undefined) {
     throw new Usage("external init does not support forge integration");
   }
   const instructionsFile = join(externalRoot, INSTRUCTIONS);

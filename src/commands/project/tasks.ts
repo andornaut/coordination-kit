@@ -26,7 +26,6 @@ import { Store } from "../../store/db.ts";
 import { holdGuard, listQuestions, storeHolds } from "../../store/decisions/questions.ts";
 import { closeProjectTask, replaceProjectDependency } from "../../store/projects/dependencies.ts";
 import {
-  approveProjectReview,
   approveProjectTask,
   landProjectTask,
   linkProjectReview,
@@ -95,11 +94,6 @@ export const TASK_REPLACE_OPTIONS = {
   ...TASK_APPROVE_OPTIONS,
   dependency: { type: "string" },
   replacement: { type: "string" },
-} as const;
-export const TASK_REVIEW_APPROVE_OPTIONS = {
-  ...TASK_APPROVE_OPTIONS,
-  head: { type: "string" },
-  revision: { type: "string" },
 } as const;
 export const TASK_AI_REVIEW_OPTIONS = {
   ...TASK_WRITE_OPTIONS,
@@ -317,14 +311,6 @@ function checkReview(context: Context, candidate: Candidate, review: Review): vo
   );
 }
 
-function exactApproval(record: ProjectTask, candidate: Candidate): void {
-  ensure(
-    record.reviewApproval?.headSha === candidate.headSha &&
-      record.reviewApproval.candidateRevision === record.candidateRevision,
-    "project-review-approval-required",
-  );
-}
-
 const VERIFICATION_SECTION = "\n\n## Verification\n\n";
 const OUTCOME_HEADING = "## Outcome";
 const VERIFICATION_STUB = [
@@ -400,9 +386,13 @@ function targetFields(settings: StandaloneConfig): readonly unknown[] {
   ];
 }
 
+function landingMode(settings: StandaloneConfig): "off" | "pr" {
+  return settings.review?.some(({ type }) => type === "pr") ? "pr" : "off";
+}
+
 function policySha(settings: StandaloneConfig): string {
   return hashPolicy([
-    settings.review,
+    landingMode(settings),
     ...targetFields(settings),
     settings.integration?.mergeMethod,
     [...(settings.integration?.requiredChecks ?? [])].sort(),
@@ -799,7 +789,7 @@ export const taskReady = task(
             evidence: required(values, "evidence"),
             headSha,
             policySha: policy,
-            review: context.settings.review,
+            review: landingMode(context.settings),
             summary: required(values, "summary"),
             ...(previous?.headSha === headSha &&
             previous.policySha === policy &&
@@ -811,25 +801,6 @@ export const taskReady = task(
         ),
         changedPaths: proof.changedPaths,
       };
-    }),
-  1,
-);
-
-export const taskApproveReview = task(
-  "task approve-review",
-  TASK_REVIEW_APPROVE_OPTIONS,
-  (context, values, [id]) =>
-    mutate(context, values, id!, "maintainer", (store, actor) => {
-      const record = exactTask(store, id!);
-      changedPolicy(context, candidateOf(record));
-      return approveProjectReview(
-        store,
-        actor,
-        record.id,
-        required(values, "head"),
-        approval(values),
-        text(values, "revision"),
-      );
     }),
   1,
 );
@@ -850,6 +821,7 @@ export const taskOpenReview = task(
       if (record.reviewRequest !== null) {
         return { duplicate: true, task: record };
       }
+      refresh(context, context.branch);
       refresh(context, candidate.branch);
       const pushed = projectBase(
         context.git,
@@ -857,6 +829,7 @@ export const taskOpenReview = task(
         `refs/remotes/${context.remote}/${candidate.branch}`,
       );
       ensure(pushed === candidate.headSha, "project-review-head-mismatch");
+      requireTaskReview(context, values, actor.role, record, candidate.baseSha, candidate.headSha);
       checkSharedCandidate(context, store, record.id);
       const review = await forge(context).create({
         base: context.branch,
@@ -891,6 +864,8 @@ export const taskLinkReview = task(
       const candidate = candidateOf(record);
       ensure(candidate.review === "pr", "project-pr-review-required");
       changedPolicy(context, candidate);
+      refresh(context, context.branch);
+      requireTaskReview(context, values, actor.role, record, candidate.baseSha, candidate.headSha);
       const review = await forge(context).read(reviewNumber(values));
       checkReview(context, candidate, review);
       ensure(review.state !== "closed", "project-review-closed");
@@ -928,7 +903,7 @@ async function readLinkedReview(
 
 function changedPolicy(context: Context, candidate: Candidate): void {
   ensure(
-    candidate.review === context.settings.review &&
+    candidate.review === landingMode(context.settings) &&
       candidate.policySha === policySha(context.settings),
     "project-review-policy-changed",
   );
@@ -965,9 +940,6 @@ export const taskMerge = task(
       const candidate = candidateOf(record);
       ensure(record.state === "ready", "project-task-not-ready");
       changedPolicy(context, candidate);
-      if (candidate.review !== "off") {
-        exactApproval(record, candidate);
-      }
       if (candidate.review === "pr") {
         ensure(
           context.layout.externalRoot === undefined,
@@ -975,6 +947,15 @@ export const taskMerge = task(
         );
         const review = await readLinkedReview(context, record, candidate);
         ensure(review.state === "open", "project-review-not-open");
+        refresh(context, context.branch);
+        requireTaskReview(
+          context,
+          values,
+          actor.role,
+          record,
+          candidate.baseSha,
+          candidate.headSha,
+        );
         checkSharedCandidate(context, store, record.id);
         await forge(context).merge({
           base: context.branch,
@@ -994,17 +975,9 @@ export const taskMerge = task(
         headSha: candidate.headSha,
         remoteRef: context.target,
       });
+      requireTaskReview(context, values, actor.role, record, candidate.baseSha, candidate.headSha);
       if (context.layout.externalRoot === undefined) {
         checkSharedCandidate(context, store, record.id);
-      } else {
-        requireTaskReview(
-          context,
-          values,
-          actor.role,
-          record,
-          candidate.baseSha,
-          candidate.headSha,
-        );
       }
       git(
         context,
@@ -1040,9 +1013,6 @@ export const taskVerify = task(
       if (candidate.review === "pr") {
         review = await readLinkedReview(context, record, candidate);
         ensure(review.state === "merged" && review.mergeSha !== null, "project-review-not-merged");
-      }
-      if (candidate.review === "chat") {
-        exactApproval(record, candidate);
       }
       refresh(context);
       const proof = landing(context, candidate, review);

@@ -117,16 +117,7 @@ it.each(["default", "explicit", "environment"] as const)(
         expect(result, args.join(" ")).toMatchObject({ code: 0, err: "" });
         return result.out;
       };
-      const init = [
-        "init",
-        "--external",
-        "--project",
-        "fixture",
-        "--role",
-        "maintainer",
-        "--review",
-        "off",
-      ];
+      const init = ["init", "--external", "--project", "fixture", "--role", "maintainer"];
 
       await ok(repo, ...init);
       let external = custom;

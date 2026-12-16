@@ -16,7 +16,6 @@ import {
   TASK_READ_OPTIONS,
   TASK_READY_OPTIONS,
   TASK_REPLACE_OPTIONS,
-  TASK_REVIEW_APPROVE_OPTIONS,
   TASK_START_OPTIONS,
   TASK_VERIFY_OPTIONS,
   TASK_WORK_FILE_OPTIONS,
@@ -224,8 +223,8 @@ export const SPECS = {
   },
   init: {
     forms: [
-      ["project?", "role?", "review?"],
-      ["project?", "role?", "review?", "provider", "repository"],
+      ["project?", "role?"],
+      ["project?", "role?", "provider", "repository"],
       ["external", "project?", "remote?", "default-branch?"],
     ],
     group: "project",
@@ -236,7 +235,6 @@ export const SPECS = {
       "default-branch": "BRANCH",
       project: "ID",
       remote: "REMOTE",
-      review: "off|chat|pr",
       provider: "github|gitlab",
       repository: "OWNER/REPO",
     },
@@ -330,13 +328,6 @@ export const SPECS = {
     options: TASK_READY_OPTIONS,
     summary: "record an exact candidate and print its review packet",
     values: { branch: "BRANCH", head: "SHA", base: "SHA", summary: "TEXT" },
-  },
-  "task approve-review": {
-    forms: [["ID", "head", "approval", "revision?", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_REVIEW_APPROVE_OPTIONS,
-    summary: "record the user's approval to merge this exact revision",
-    values: { head: "SHA", revision: "SHA" },
   },
   "task open-review": {
     forms: [["ID", "role?", "native-id?"]],

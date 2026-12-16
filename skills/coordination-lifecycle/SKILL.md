@@ -52,31 +52,41 @@ When creating or consuming a temporary artifact, link it to the existing work or
 [Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
 in the pinned package's `docs/reference/store.md`.
 
-Apply the [AI review criteria](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/ai-review.md#decide-when-to-review)
-before ready. Review substantial changes when feature complete. Skip a separate
-discretionary review for narrow, low-risk tweaks and iterations. Follow any
-configured ready gate.
+Read the optional `review` array in `coordination-kit.json`. Missing or empty
+means review is off. Each stage appears at most once, AI before PR. The AI
+stage requires review unless `required` is false. A per-item `required` or
+`off` overrides that default for AI alone. A required item needs configured
+reviewers. Follow the [AI review criteria](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/ai-review.md#decide-when-to-review)
+for discretionary reviews. Batch low-risk iterations. Review the exact
+candidate after checks pass and before ready. Repeat required review after
+changing the commit.
 
 ## Standalone project
 
-Read `coordination-kit.json` for project roles and review policy.
-
-1. The maintainer records the user's actual build approval with `task approve`. The assigned
-   owner runs `task start ID` after prerequisites land. Resume from the recorded stage.
-2. Work on the approved scope in the task branch. Use `task work-file ID` to prepare
-   `docs/work/ID.md` and commit it with the implementation. Run the repository's checks and
-   record the candidate branch, exact head, summary, and evidence with `task ready`.
-3. Follow the candidate's review policy. Under `off`, use `task merge` after the project checks.
-   Under `chat`, present the candidate's review packet and have the maintainer record explicit
-   approval for that candidate with `task approve-review` before merging. Under `pr`, publish
-   the candidate and run `task open-review` when authorized. The user can merge in the forge.
-   An authorized agent merge requires approval recorded by the maintainer for that exact
-   candidate. Recheck the candidate if the head or policy changes.
-4. Follow the integrated commit through the repository's current landing checks. Record evidence
-   for that commit with `task verify`, then confirm `task show ID` reports `landed` and the verified
-   SHA. Keep responsibility while required CI or applicable delivery remains open.
+1. Use `task propose` with `--ai-review required` or `--ai-review off` when
+   overriding the project default. Record any separate build approval with
+   `task approve`. The assigned owner runs `task start ID` after prerequisites
+   land. Resume existing work from its recorded stage.
+2. Use `task work-file ID --write` and commit the work file with the change.
+   For external installs, use the external configuration and keep the work
+   file private. Run checks, then `task review ID --head SHA` when required.
+   Use the same base, head and caller for `task ready`. Record the branch,
+   summary and check evidence.
+3. For a PR stage, publish the candidate when authorized. Run
+   `task open-review ID` or `task link-review ID --number N` for an existing
+   PR or MR. The forge controls approvals and merge. Follow the forge merge
+   or use `task merge ID` when authorized. Without a PR stage, an authorized
+   `task merge ID` pushes the exact candidate by fast-forward. External
+   installs support AI only and keep the team's normal source workflow.
+4. Run `task verify ID` after merge. Confirm `task show ID` reports `landed`
+   with the verified SHA. Follow required CI and applicable delivery.
 
 ## Shared workspace
+
+Read the owning repository's review configuration and approved work file
+on local `main`. Apply the file's `ai-review` override when present. Run
+`work review ID` on the candidate before `work ready ID` when required.
+The workspace's forge review stays outside Coordination Kit.
 
 Use the owning repository's work file, registry role, and store record. Run its work verbs with the
 repository as `--root` and the coordinator as `COORDINATION_KIT_ROOT`. Follow the existing

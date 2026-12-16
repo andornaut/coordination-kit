@@ -22,6 +22,7 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
+import { checkReviewStages, type ReviewStage } from "./review.ts";
 import {
   STANDALONE_CONFIG_FILE,
   STANDALONE_STATE_DIR,
@@ -47,6 +48,7 @@ export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
   readonly wakeMinutes: readonly number[];
+  readonly review?: readonly ReviewStage[];
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
   readonly appStateRoot?: "var";
@@ -148,11 +150,12 @@ export function validateWorkspaceConfig(
 ): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["appStateRoot"],
+    optional: ["appStateRoot", "review"],
     required: ["schema", "timezone", "wakeMinutes", "apps", "kits", "sharedRoles"],
   };
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
+    checkReviewStages(issues, config.review, false);
     if (config.schema !== 1) {
       issues.add("/schema", "must be 1");
     }
@@ -205,7 +208,7 @@ export function loadExternalLayout(
 ): Layout {
   const paths = externalPaths(git, sourceRoot, externalRoot);
   const layout = readLayout(paths.binding.root, paths.configFile, paths.varDir, paths.externalRoot);
-  if (layout.project?.integration !== undefined || layout.project?.review === "pr") {
+  if (layout.project?.integration !== undefined) {
     throw new Error("external installs do not support forge integration");
   }
   return layout;

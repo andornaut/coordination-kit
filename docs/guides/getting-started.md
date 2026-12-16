@@ -13,7 +13,7 @@ verification files from the same [public release][release]. If you are joining a
 skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
 
 ```sh
-kit_version=17.0.2
+kit_version=${kit_version:?Set kit_version to the selected release without the v prefix}
 kit_release="https://github.com/andornaut/coordination-kit/releases/download/v$kit_version"
 kit_archive="coordination-kit-$kit_version.tgz"
 kit_dir="$HOME/.local/share/coordination-kit/$kit_version"
@@ -54,7 +54,9 @@ the app repository itself, use the [CLI root rules](../reference/commands.md#usa
 With an installer-capable Coordination Kit CLI, commit a `tool-pins.json` like this in
 the primary checkout. This installs portable tools in repositories that use
 Ansible, Go or any other stack, without creating an npm manifest. This example
-pins the verified Coordination Kit 14.1.0 archive.
+shows the format of a verified historical pin. Replace all four values with
+those of your selected release. For the [review array](../reference/configuration.md#candidate-review),
+use a release that supports it and [migrate existing copies](upgrading.md#migrate-review-settings).
 
 ```json
 {
@@ -109,8 +111,9 @@ verified archive.
 ck init
 ```
 
-Bare `init` infers the project ID,
-defaults to `maintainer` and sets review mode to `off`. Start tracking work with
+Bare `init` infers the project ID and defaults to the `maintainer` role.
+Review starts disabled. Configure [review stages](standalone.md#review-and-merge)
+in `coordination-kit.json`. Start tracking work with
 the [standalone task walkthrough](standalone.md#start-and-build). Commit
 `coordination-kit.json` and the ignore rule. Keep the runtime state in the primary
 checkout and back it up separately.

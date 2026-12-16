@@ -6,6 +6,22 @@ that coordination reads, and where the kit keeps mutable state.
 Configuration never holds secret values. Use the operator's existing authentication and credential
 references.
 
+## Candidate review
+
+The optional top-level `review` array in `coordination-kit.json` lists stages
+in execution order. An absent field or `[]` disables review. Each stage can
+appear once. When both are present, AI must come first.
+
+- [AI](../guides/ai-review.md#configure-a-review) runs before ready. Set
+  `type` to `ai` and supply `rounds` and `reviewers`. The optional `required`
+  defaults to `true` and `onExhausted` defaults to `needs-decision`.
+  Per-item overrides affect only this stage.
+- [PR](../guides/standalone.md#review-and-merge) uses `{"type": "pr"}` for
+  standalone projects with a forge integration. Shared workspaces keep forge
+  review outside Coordination Kit. External installs support AI only.
+
+[Scheduled reviews](review.md#review-route) use separate routing settings.
+
 ## Coordinator root
 
 Coordinator commands, including `work find`, resolve the workspace in this order.

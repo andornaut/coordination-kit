@@ -3,8 +3,12 @@
 Shared work uses [tracked work files](../reference/work-files.md) and
 [store records](../reference/store.md#work-records) for approved scope, ownership and evidence.
 
-An opted-in project can require AI review before a candidate is ready. The
-review applies to one Git revision. A fix creates a new revision and the
+The [review stages](../reference/configuration.md#candidate-review) in
+`coordination-kit.json` put AI review before ready and optional standalone
+PR review after ready. The forge controls PR approvals. An item's AI
+override affects only the AI stage.
+
+AI review applies to one Git revision. A fix creates a new revision and the
 implementer submits it for the next round. The reviewer skill defines the
 blocking standard. Advisory findings and provider failures have distinct
 outcomes, and the round limit bounds the review and repair cycle.

@@ -1,5 +1,58 @@
 # Upgrading
 
+## Migrate review settings
+
+Move candidate review into the top-level `review` array in `coordination-kit.json`.
+For an external install, edit the configuration in the external directory.
+
+1. If you used `coordination-kit-review.json`, move its fields into the first
+   stage and add `"type": "ai"`. Preserve `rounds`, `reviewers`, any
+   `onExhausted` setting and any explicit `required` value. Omitting
+   `required` keeps the AI gate on. Keep per-item overrides in place.
+2. Replace the old standalone `"review": "pr"` with a `{"type": "pr"}` stage
+   after AI, or as the only stage if there was no AI configuration. Keep the
+   forge integration. Shared workspaces handle forge review externally.
+3. The old `off` and `chat` modes add no stage. Keep any AI stage from step 1.
+   If no stages remain, omit `review` or use `[]`. Chat approval is removed.
+   For required human review, configure PR review and enforce it in the forge.
+4. Retire the separate review file once its settings are transferred. Update
+   automation to configure review in JSON instead of passing `--review` to
+   `init`. Remove calls to `task approve-review`. Keep any separate build
+   approval and verify the integrated revision with `task verify`.
+
+See the [AI stage example](ai-review.md#configure-a-review) and
+[standalone merge workflow](standalone.md#review-and-merge). Upgrade all
+work-sync clients before sharing tasks with AI overrides.
+
+### Refresh installed copies
+
+The release owner packages the updated CLI, guides and skills in a
+[new major release](development.md#compatibility-and-releases). Maintainers
+of downstream bundles that embed these files republish them with the new
+dependency. Keep previously published archives and tags intact.
+
+Update the package or [archive pin](getting-started.md#install-pinned-archives-in-a-checkout)
+and migrate each configuration together. Installing the package alone
+leaves the old settings in place.
+
+- **Standalone projects** commit the updated configuration to the configured
+  base branch. Refresh the local remote-tracking ref used by task review.
+- **Shared workspaces** update each owning repository's `coordination-kit.json`
+  on local `main`. Preserve existing workspace fields. A repository that only
+  had a separate reviewer file can use the [AI example](ai-review.md#configure-a-review)
+  with its own reviewers. Keep forge policy with the existing owner.
+- **External installs** update the private pin, configuration and relative
+  skill files in the external directory. Leave the source checkout unchanged.
+
+For managed project copies, check the installer's skill refresh result or
+[run skills sync](getting-started.md#sync-project-skills) for each harness
+to update lifecycle and status. Review local edits before replacing files.
+Refresh the packaged `skills/coordination-work-review/SKILL.md` separately
+wherever it was copied. For a global reference, update the
+[shared reviewer skill](ai-review.md#configure-a-review) on each review
+machine. For a tracked skill, commit the updated copy on the base branch.
+A changed reviewer skill requires a fresh result when the gate applies.
+
 ## Adopt the Git work journal
 
 Use [offline migration](standalone.md#import-a-legacy-control-issue-offline) before

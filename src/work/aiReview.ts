@@ -13,14 +13,16 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 
 import { externalFileExists } from "../core/configuration/externalPaths.ts";
+import { checkReviewStages, type ReviewStage } from "../core/configuration/review.ts";
+import { STANDALONE_CONFIG_FILE } from "../core/configuration/standalone.ts";
 import { writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
+import { isObject, Issues } from "../core/validate.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { NATIVE_ID_VARIABLES } from "../store/sessions/identity.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 
-const configFile = "coordination-kit-review.json";
 const commitId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
@@ -48,12 +50,6 @@ interface ReviewInput {
   scope?: string;
   effectiveHarness?: () => Harness;
   explicitCaller?: boolean;
-}
-
-interface Reviewer {
-  name: string;
-  model: string | Record<Harness, string>;
-  skill: string;
 }
 
 interface Finding {
@@ -132,9 +128,6 @@ function externalFile(root: string, path: string): string | undefined {
 }
 
 function policy(input: ReviewInput, gating: boolean) {
-  if (input.override === "off") {
-    return null;
-  }
   const missing = () => {
     if (input.override === "required") {
       throw new ReasonedStoreError(
@@ -144,7 +137,14 @@ function policy(input: ReviewInput, gating: boolean) {
     }
     return null;
   };
-  const { git, root } = input;
+  const retiredPolicy = "coordination-kit-review.json";
+  const { externalRoot, git, root } = input;
+  if (externalRoot !== undefined) {
+    ensure(
+      !externalFileExists(join(externalRoot, retiredPolicy)),
+      "ai-review-policy-migration-required",
+    );
+  }
   const ref = input.target ?? "refs/heads/main";
   const listed = git(root, ["for-each-ref", "--format=%(refname) %(objectname)", ref]);
   const tip = listed
@@ -166,54 +166,41 @@ function policy(input: ReviewInput, gating: boolean) {
     ensure(object !== undefined, "ai-review-invalid-policy");
     return git(root, ["cat-file", "blob", object]);
   }
-  const raw = file(configFile);
+  if (externalRoot === undefined) {
+    ensure(
+      git(root, ["ls-tree", tip, "--", retiredPolicy]) === "",
+      "ai-review-policy-migration-required",
+    );
+  }
+  if (input.override === "off") {
+    return null;
+  }
+  const raw = file(STANDALONE_CONFIG_FILE);
   if (raw === undefined) {
     return missing();
   }
   try {
-    const config = JSON.parse(raw) as {
-      required?: boolean;
-      rounds: number;
-      reviewers: Reviewer[];
-      onExhausted?: "needs-decision" | "advisory";
-    };
-    const { onExhausted = "needs-decision", required = true, rounds } = config;
-    ensure(typeof required === "boolean", "ai-review-invalid-policy");
+    const config = JSON.parse(raw) as unknown;
+    ensure(isObject(config), "ai-review-invalid-policy");
+    const issues = new Issues();
+    checkReviewStages(
+      issues,
+      config.review,
+      input.externalRoot === undefined && isObject(config.project),
+    );
+    issues.throwIfAny(STANDALONE_CONFIG_FILE);
+    const stage = (config.review as readonly ReviewStage[] | undefined)?.find(
+      ({ type }) => type === "ai",
+    );
+    if (stage?.type !== "ai") {
+      return missing();
+    }
+    const { onExhausted = "needs-decision", required = true, rounds } = stage;
     if (gating && input.override === undefined && !required) {
       return null;
     }
-    ensure(Number.isInteger(rounds) && rounds >= 1 && rounds <= 5, "ai-review-invalid-policy");
-    ensure(
-      onExhausted === "needs-decision" || onExhausted === "advisory",
-      "ai-review-invalid-policy",
-    );
-    ensure(
-      Array.isArray(config.reviewers) &&
-        config.reviewers.length >= 1 &&
-        config.reviewers.length <= 8,
-      "ai-review-invalid-policy",
-    );
-    const names = new Set<string>();
     let selected: Harness | undefined;
-    const reviewers = config.reviewers.map(({ model, name, skill }) => {
-      ensure(
-        typeof name === "string" && label.test(name) && !names.has(name),
-        "ai-review-invalid-policy",
-      );
-      if (typeof model === "string") {
-        ensure(label.test(model), "ai-review-invalid-policy");
-      } else {
-        ensure(
-          typeof model === "object" &&
-            model !== null &&
-            Object.keys(model).length === 2 &&
-            HARNESSES.every((key) => typeof model[key] === "string" && label.test(model[key])),
-          "ai-review-invalid-policy",
-        );
-        selected ??= reviewHarness(input);
-      }
-      ensure(typeof skill === "string", "ai-review-invalid-policy");
-      names.add(name);
+    const reviewers = stage.reviewers.map(({ model, name, skill }) => {
       const useGlobalSkill = skill.startsWith("global:");
       ensure(
         (useGlobalSkill && input.externalRoot === undefined) ||
@@ -238,7 +225,8 @@ function policy(input: ReviewInput, gating: boolean) {
       if (typeof model === "string") {
         return { content, model, name, skill };
       }
-      return { content, harness: selected!, model: model[selected!], name, skill };
+      selected ??= reviewHarness(input);
+      return { content, harness: selected, model: model[selected], name, skill };
     });
     return {
       onExhausted,

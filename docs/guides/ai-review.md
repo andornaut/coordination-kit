@@ -11,8 +11,8 @@ affects shared contracts, persisted data, or delivery. Judge the whole
 candidate, including follow-ups. A small diff can still change a consequential
 behavior.
 
-Skip a separate AI review for a narrow, low-risk tweak or follow-up within an
-established workflow. Examples include copy edits, help text corrections, and
+When review is discretionary, skip a separate AI review for narrow, low-risk
+follow-ups. Examples include copy edits, help text corrections, and
 small refinements covered by focused checks. Batch routine iterations into the
 feature's review when it is still open.
 
@@ -26,29 +26,43 @@ Older clients cannot read those proposal records.
 
 ## Configure a review
 
-Add `coordination-kit-review.json` at the repository root. With no configuration,
-review is off. Set `"required": false` to configure reviewers while leaving the
-ready gate off by default. A file that omits `required` defaults to requiring
-review. This example allows two rounds with one reviewer. Configure one to five rounds and up to eight reviewers. The reviewer
-uses the model for the calling harness.
+Edit the top-level `review` array in `coordination-kit.json`. Omit it or use
+`[]` to disable review. Each stage can appear once. AI runs before ready.
+Standalone projects can add a [PR stage](standalone.md#review-and-merge)
+after AI or use PR alone. Shared workspaces manage forge review separately.
+
+This example shows the review field to add to the existing configuration.
+The AI stage requires review by default. Set `"required": false` to allow
+discretionary reviews and per-item opt-in. An item marked `required` needs
+a configured AI stage. Choose one to five rounds and one to eight reviewers.
 
 ```json
 {
-  "required": true,
-  "rounds": 2,
-  "onExhausted": "needs-decision",
-  "reviewers": [
+  "review": [
     {
-      "name": "correctness",
-      "model": {
-        "codex": "gpt-6.3-astra",
-        "claude": "opus"
-      },
-      "skill": "global:coordination-work-review"
+      "type": "ai",
+      "required": true,
+      "rounds": 2,
+      "onExhausted": "needs-decision",
+      "reviewers": [
+        {
+          "name": "correctness",
+          "model": {
+            "codex": "gpt-6.3-astra",
+            "claude": "opus"
+          },
+          "skill": "global:coordination-work-review"
+        }
+      ]
     }
   ]
 }
 ```
+
+For existing installations, [migrate the review settings](upgrading.md#migrate-review-settings)
+and [refresh installed copies](upgrading.md#refresh-installed-copies).
+Standalone task review reads the configured remote-tracking branch.
+Shared work review reads the owning repository's local `main`.
 
 Use the same `global:coordination-work-review` reference throughout related
 projects that share a review standard. Install the packaged reviewer skill at
@@ -74,11 +88,11 @@ Git directory and are available from linked worktrees. Review results are
 local to that clone.
 
 Use the reviewer skill's maintenance mode to check and update explicit model
-pins. A pin update belongs in the base branch and changes the review policy
-digest. Running a review leaves the candidate and the configured policy intact.
+pins in the AI stage. A pin update changes the review policy digest.
+Running a review leaves the candidate and the configured policy intact.
 
 For an [external install](standalone.md#set-up-an-external-install), keep
-`coordination-kit-review.json` and its skill files in the external directory.
+`coordination-kit.json` and its skill files in the external directory.
 Use a relative skill path there. Reports remain in the external directory.
 
 ## Run and resolve a review
@@ -107,6 +121,7 @@ checkout and caller options from ready. Pass its exact base if one was supplied.
 
 Read the structured review result before continuing.
 
+- `off` means no AI review ran. Check the item override and configured stages.
 - `passed` permits ready for the reviewed commit. Existing review and delivery
   requirements still apply.
 - `findings` means the implementer should fix the blocking findings, commit

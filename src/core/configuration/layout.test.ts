@@ -111,7 +111,7 @@ describe("standalone layout", () => {
     writeFixtureJson(join(root, "coordination-kit.json"), {
       schema: 1,
       project: { id: "dashboard", roles: ["operator"] },
-      review: "off",
+      review: [],
     });
     expect(loadLayout(root).config.apps).toEqual({});
     writeFixtureJson(join(root, "delivery-adapter.json"), {});

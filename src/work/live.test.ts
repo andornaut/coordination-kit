@@ -359,9 +359,14 @@ describe("work verbs", () => {
     const input = { id: "sk-0001", worktree: join(fixture.kit, "docs") };
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
-      "coordination-kit-review.json": JSON.stringify({
-        reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
-        rounds: 1,
+      "coordination-kit.json": JSON.stringify({
+        review: [
+          {
+            type: "ai",
+            reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+            rounds: 1,
+          },
+        ],
       }),
     });
     git(fixture.kit, "checkout", "-b", "candidate");
