@@ -13,3 +13,4 @@ shared workspace as the coordinator root.
 | wk-0001 | Track Workspace Kit work in Coordination Kit | [wk-0001](../work/wk-0001.md) |
 | wk-0002 | Align Workspace Kit documentation with the shared kit layout | [wk-0002](../work/wk-0002.md) |
 | wk-0003 | Support redacted Delivery Kit runner status | [wk-0003](../work/wk-0003.md) |
+| wk-0004 | Support Coordination Kit 17 | [wk-0004](../work/wk-0004.md) |
