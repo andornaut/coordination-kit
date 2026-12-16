@@ -19,19 +19,26 @@ reviewer. Configure one to five rounds and up to eight reviewers. Replace
     {
       "name": "correctness",
       "model": "YOUR_CODEX_MODEL",
-      "skill": "skills/work-review/SKILL.md"
+      "skill": "global:coordination-work-review"
     }
   ]
 }
 ```
 
-Copy the packaged `skills/coordination-work-review/SKILL.md` to the configured
-skill path or write your own. Commit both files to the base branch before
-submitting a candidate. Fetch the base branch if your project tracks it
-through a remote. Use the skill to state what blocks readiness. The
-bundled skill asks for concrete failures against approved scope, regressions
-and correctness defects. Add another reviewer with a distinct name and its
-own skill if you want, for example, an independent adversarial pass.
+Use the same `global:coordination-work-review` reference throughout related
+projects that share a review standard. Install the packaged reviewer skill at
+`~/.claude/skills/coordination-work-review/SKILL.md` on each review machine.
+If Codex also needs to discover the skill interactively, symlink
+`~/.codex/skills/coordination-work-review` to that Claude skill directory.
+Coordination Kit reads the Claude file directly. Updating it invalidates
+prior results under the old standard.
+
+Projects that need a repository-specific standard can use a tracked skill path
+such as `skills/work-review/SKILL.md` instead of a `global:` reference. Commit the
+configuration and any repository skill to the base branch before submitting a
+candidate. Fetch the base branch if your project tracks it through a remote.
+Add a reviewer with a distinct name and a different skill for an independent
+adversarial pass.
 
 Coordination Kit runs a fresh local `codex exec` process for each reviewer in
 sequence. The reviewer receives the committed diff, the approved scope and

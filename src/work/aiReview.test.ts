@@ -17,7 +17,7 @@ const blocker = {
   evidence: "Empty input returns an error",
 };
 
-function setup(onExhausted?: string, reviewers = ["first", "second"]) {
+function setup(onExhausted?: string, reviewers = ["first", "second"], skill = "SKILL.md") {
   const root = mkdtempSync(join(tmpdir(), "ai-review-test-"));
   paths.push(root);
   git(root, "init", "-b", "main");
@@ -32,7 +32,7 @@ function setup(onExhausted?: string, reviewers = ["first", "second"]) {
       reviewers: reviewers.map((name) => ({
         name,
         model: name,
-        skill: "SKILL.md",
+        skill,
       })),
       onExhausted,
     }),
@@ -137,6 +137,25 @@ describe("AI work review", () => {
       status: "passed",
     });
     expect(retry).toHaveBeenCalledExactlyOnceWith("second", expect.any(String), undefined);
+  });
+
+  it("binds the result to the contents of the canonical global Claude skill", () => {
+    const { input } = setup(undefined, ["first"], "global:coordination-work-review");
+    const home = join(input.root, "home");
+    const directory = join(home, ".claude/skills/coordination-work-review");
+    const candidate = { ...input, env: { HOME: home } };
+    mkdirSync(directory, { recursive: true });
+    expect(() => runAiReview(candidate)).toThrow("ai-review-invalid-policy");
+    const skill = join(directory, "SKILL.md");
+    writeFileSync(skill, "Shared review standard");
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Shared review standard");
+      return { findings: [] };
+    });
+    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(candidate)).not.toThrow();
+    writeFileSync(skill, "Updated shared review standard");
+    expect(() => requireAiReview(candidate)).toThrow("ai-review-required");
   });
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {

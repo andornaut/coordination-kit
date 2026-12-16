@@ -1,8 +1,16 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 
 import { writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
@@ -55,6 +63,16 @@ function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
+function globalSkill(name: string, env: NodeJS.ProcessEnv | undefined): string {
+  const home = env?.HOME ?? homedir();
+  ensure(label.test(name) && isAbsolute(home), "ai-review-invalid-policy");
+  const path = join(realpathSync(home), ".claude", "skills", name, "SKILL.md");
+  ensure(realpathSync(path) === path, "ai-review-invalid-policy");
+  const info = lstatSync(path);
+  ensure(info.isFile() && info.size <= 64_000, "ai-review-invalid-policy");
+  return readFileSync(path, "utf8");
+}
+
 function policy(input: ReviewInput) {
   const { git, root } = input;
   const ref = input.target ?? "refs/heads/main";
@@ -104,8 +122,11 @@ function policy(input: ReviewInput) {
         "ai-review-invalid-policy",
       );
       ensure(typeof model === "string" && label.test(model), "ai-review-invalid-policy");
+      ensure(typeof skill === "string", "ai-review-invalid-policy");
+      names.add(name);
+      const useGlobalSkill = skill.startsWith("global:");
       ensure(
-        typeof skill === "string" &&
+        useGlobalSkill ||
           skill
             .split("/")
             .every(
@@ -113,8 +134,9 @@ function policy(input: ReviewInput) {
             ),
         "ai-review-invalid-policy",
       );
-      names.add(name);
-      const content = file(skill);
+      const content = useGlobalSkill
+        ? globalSkill(skill.slice("global:".length), input.env)
+        : file(skill);
       ensure(
         content !== undefined && content.trim() !== "" && content.length <= 64_000,
         "ai-review-invalid-policy",
