@@ -129,7 +129,7 @@ describe("session start", () => {
     );
   });
 
-  it("counts current and historical app holds on session start", async () => {
+  it("counts canonical app holds on session start", async () => {
     const { coordinator, layout, tech } = setup();
     const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
     const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -141,7 +141,7 @@ describe("session start", () => {
         id: "historical",
         reason: "Earlier hold.",
         role: actor.role,
-        scope: `game:${GAME}`,
+        scope: `app:${GAME}`,
       },
     });
     store.append({
@@ -153,7 +153,7 @@ describe("session start", () => {
         id: "policy-historical",
         issuer: actor.role,
         reason: "Earlier policy.",
-        scope: `game:${GAME}`,
+        scope: `app:${GAME}`,
       },
     });
     store.close();

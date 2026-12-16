@@ -39,12 +39,11 @@ interface FileRecordContext {
   ) => VerifiedWorkerBinding | null;
 }
 
-const COORDINATOR = "game-coordinator";
 const DELIVERY_KIT = "delivery-kit";
 
-/** Fixed historical actor keys remain reserved even if absent from a reset journal. */
+/** Delivery Kit is reserved even when absent from the registry. */
 export function reservedRoutingRole(role: string): boolean {
-  return role === COORDINATOR || role === DELIVERY_KIT;
+  return role === DELIVERY_KIT;
 }
 
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -487,7 +486,9 @@ function eventRecords(
         : [quarantine(event, "policy-issuer-unverified")];
     case "reminder.claimed":
     case "reminder.settled":
-      return event.actor.role === COORDINATOR
+      return event.actor.role !== DELIVERY_KIT &&
+        event.actor.worker === undefined &&
+        registered(context, event.actor.role) !== null
         ? [coordinatorRecord(event, `reminders/${pathId}`)]
         : [quarantine(event, "coordinator-actor-unverified")];
     case "handoff.opened":

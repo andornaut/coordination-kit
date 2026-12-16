@@ -325,9 +325,9 @@ function workHolds(context: LiveContext, store: Store, at: Target): readonly Cov
   return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
 }
 
-/** A hold covers an item through its owner role, and through its game for a game repository. */
+/** A hold covers an item through its owner role, and through its app for an app repository. */
 function holdCover(at: Target): HoldCover {
-  return { game: at.repository.kind === "game" ? at.repository.name : null, owner: at.owner };
+  return { appId: at.repository.kind === "game" ? at.repository.name : null, owner: at.owner };
 }
 
 function target(context: LiveContext, worktree: string, id: string): Target {

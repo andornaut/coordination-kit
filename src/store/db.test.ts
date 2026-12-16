@@ -404,7 +404,7 @@ describe("Store", () => {
     const head = store.verify().head;
     store.close();
 
-    // Reconstruct the old actor from the journal after the registry name has changed.
+    // Preserve the exact recorded actor and quarantine it without a registered owner.
     const reopened = Store.open(TEST_CLOCK, store.path);
     try {
       expect(reopened.verify().head).toEqual(head);
@@ -415,8 +415,11 @@ describe("Store", () => {
       });
       expect(reconstructed).toEqual(
         reminders.map((event) => ({
-          data: { ...event, actor: coordinator },
-          path: `coordinator/reminders/r-1/${event.seq}.json`,
+          data: expect.objectContaining({
+            actor: coordinator,
+            quarantine: "coordinator-actor-unverified",
+          }),
+          path: `legacy/quarantine/${event.seq}.json`,
         })),
       );
     } finally {

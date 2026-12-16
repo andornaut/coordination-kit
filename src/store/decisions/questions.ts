@@ -1064,8 +1064,8 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
       if (scope === "role") {
         return cover?.owner != null && row.role === cover.owner;
       }
-      if (scope.startsWith("app:") || scope.startsWith("game:")) {
-        return cover?.game != null && scope.slice(scope.indexOf(":") + 1) === cover.game;
+      if (scope.startsWith("app:")) {
+        return cover?.appId != null && scope.slice("app:".length) === cover.appId;
       }
       return (JSON.parse(row.work as string) as { id: string; repository: string | null }[]).some(
         (item) =>
@@ -1085,9 +1085,6 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
       const { target } = hold.policy;
       if (target.kind === "role") {
         return target.role === cover?.owner;
-      }
-      if (target.kind === "game") {
-        return target.game === cover?.game;
       }
       if (target.kind === "app") {
         return target.app === ref.repository;
@@ -1109,11 +1106,11 @@ export interface CoveringHold {
   readonly reason: string | null;
 }
 
-/** What else a hold may cover besides the item itself: its owner role and its game. */
+/** What else a hold may cover besides the item itself: its owner role and its app. */
 export interface HoldCover {
   readonly owner: string | null;
-  /** The item's repository when it is a game, else null. */
-  readonly game: string | null;
+  /** The item's app ID, or null outside an app. */
+  readonly appId: string | null;
 }
 
 /**

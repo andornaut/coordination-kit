@@ -36,7 +36,6 @@ export interface HoldView {
 export type PolicyHoldTarget =
   | { readonly kind: "role"; readonly role: string }
   | { readonly kind: "app"; readonly app: string }
-  | { readonly kind: "game"; readonly game: string }
   | ({ readonly kind: "work" } & WorkRef);
 
 export interface PolicyHoldView extends HoldView {
@@ -108,14 +107,6 @@ export function policyHoldTarget(scope: string): PolicyHoldTarget {
   throw new StoreError("invalid-policy-scope");
 }
 
-function storedPolicyHoldTarget(scope: string): PolicyHoldTarget {
-  const [kind, value, ...rest] = scope.split(":");
-  if (kind === "game" && value !== undefined && TOKEN.test(value) && rest.length === 0) {
-    return { game: value, kind };
-  }
-  return policyHoldTarget(scope);
-}
-
 /** A work-only policy hold has no effect on a role's inbox wake or session count. */
 export function policyTargetCoversRole(
   target: PolicyHoldTarget,
@@ -125,18 +116,12 @@ export function policyTargetCoversRole(
   if (target.kind === "app") {
     return layout?.config.apps[target.app]?.roles.includes(role) === true;
   }
-  return (
-    (target.kind === "role" && target.role === role) ||
-    (target.kind === "game" &&
-      (layout === undefined
-        ? role.startsWith(`${target.game}/`)
-        : layout.config.apps[target.game]?.roles.includes(role) === true))
-  );
+  return target.kind === "role" && target.role === role;
 }
 
 function policyView(row: Row): PolicyHoldView {
   const scope = row.scope as string;
-  const target = storedPolicyHoldTarget(scope);
+  const target = policyHoldTarget(scope);
   return {
     id: row.id as string,
     policy: {
@@ -173,6 +158,9 @@ export function setPolicyHold(
   const target = policyHoldTarget(scope);
   if (target.kind === "app" && !Object.hasOwn(authority.layout.config.apps, target.app)) {
     throw new StoreError("policy-app-unregistered");
+  }
+  if (target.kind === "role" && !Object.hasOwn(authority.registry.roles, target.role)) {
+    throw new StoreError("policy-role-unregistered");
   }
   requireId(id);
   const approval = policyText(input.approval, "invalid-approval");

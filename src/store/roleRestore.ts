@@ -48,6 +48,9 @@ export interface RestoreInput {
   readonly expected: string;
 }
 
+// Detached restore proofs reconstruct the retired coordinator routing.
+const LEGACY_COORDINATOR = "game-coordinator";
+
 function file(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat !== undefined) {
@@ -180,6 +183,7 @@ function inspect(input: RestoreInput, source: string, target: string, final: boo
     ensure(Object.keys(roleReferences(store, target)).length === 0, "restore-target-history");
     const reminders = fileRecords(
       store.events({ kinds: ["reminder.claimed", "reminder.settled"] }),
+      { registeredRoles: new Set([LEGACY_COORDINATOR]) },
     );
     const quarantined = reminders.filter(({ path }) =>
       path.startsWith("legacy/quarantine/"),
@@ -235,7 +239,7 @@ function replay(input: RestoreInput, source: string, target: string) {
     ID_PATTERN.test(source) && ID_PATTERN.test(target) && source !== target,
     "restore-shared-roles-only",
   );
-  ensure(!reservedRoutingRole(target), "restore-target-reserved");
+  ensure(target !== LEGACY_COORDINATOR && !reservedRoutingRole(target), "restore-target-reserved");
   const first = inspect(input, source, target, false);
   const confirm = () => {
     const fresh = inspect(input, source, target, true);

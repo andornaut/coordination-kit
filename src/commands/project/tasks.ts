@@ -441,7 +441,7 @@ export const taskFind = task(
         const matches = result.matches.map((item) => {
           const ref = { id: item.id, repository };
           const holds = readIfAvailable(() =>
-            storeHolds(store, ref, { game: null, owner: item.owner }),
+            storeHolds(store, ref, { appId: null, owner: item.owner }),
           );
           const questions =
             pending?.filter(
