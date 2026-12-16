@@ -136,46 +136,20 @@ to pin the verified archive, configure two roles, seed the registry through the 
 exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the primary
 coordinator checkout for session and inbox commands. The demo uses Coordination Kit
 alone. Add [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace)
-for session planning and startup. Coordination Kit and Workspace Kit can run together
+for session planning and startup. Follow its
+[workspace lifecycle guide](https://github.com/andornaut/workspace-kit#stop-and-restart-a-workspace)
+to stop and restart sessions. Coordination Kit and Workspace Kit can run together
 without Delivery Kit. Add Delivery Kit for gates and coordinated delivery.
 
 For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace).
 
 ### Add Delivery Kit to an existing standalone project
 
-Add Delivery Kit in the existing primary checkout. Keep `coordination-kit.json`
-in standalone mode and keep the current registry and state directory. The
-standalone project ID also serves as the Delivery Kit app ID.
-
-1. Use [pinned archives](#install-pinned-archives-in-a-checkout) for Coordination Kit
-   14.3.0 or later and a Delivery Kit release that supports same-root delivery.
-2. Add `delivery-kit.json` for the project's gate, delivery settings and reporting.
-   Set `reports.recipient` to an existing role. Select the packaged adapter in
-   `delivery-adapter.json`:
-
-   ```json
-   {
-     "schema": 1,
-     "path": "node_modules/@andornaut/delivery-kit/adapters/coordination-kit.mjs"
-   }
-   ```
-
-3. Use a [revision-checked registry update](../reference/registry.md#create-and-extend-a-registry)
-   to set `operations.<project-id>.busOwner` to an existing active, unheld role.
-   Keep the role's current native conversation binding.
-4. From the same checkout, check the configuration. Replace `sample` with the existing
-   project ID:
-
-   ```sh
-   node node_modules/@andornaut/delivery-kit/dist/cli.js --root "$PWD" check-config --app sample
-   ```
-
-Keep using the same root for standalone `task` commands. The adapter exposes one
-app without moving the journal or changing task IDs, messages, questions or holds.
-Delivery Kit keeps its bus under `.coordination-kit/apps/<project-id>/bus`.
-Enabling the adapter sets up no review schedule or runner. Follow
-[Delivery Kit's runner guidance](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#validate-the-configuration)
-when ready to enable delivery.
+Keep the existing standalone configuration, registry and coordination state. The same
+project ID identifies the Delivery Kit app. Follow the
+[Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#add-delivery-to-an-existing-standalone-coordination-kit-project)
+to configure the adapter, reporting and runner. Continue to run `task` from the same
+Coordination Kit root.
 
 ## Start or resume a registered session
 

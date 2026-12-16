@@ -4,26 +4,12 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit tracks work and keeps messages and decisions available across agent sessions.
-Use it in a standalone Git repository or in a shared workspace where a coordinator serves
-multiple repositories.
+Coordination Kit tracks agent work and records messages, approvals, session bindings and
+shared reviews. Use it in one Git repository or across the repositories in a shared workspace.
 
-Start with Coordination Kit alone. Add a companion only for the workflow you need.
-
-| Workflow                                             | Tools                                                                                                           |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| Track work in one Git repository                     | Coordination Kit. Run `coordination-kit init` and use `task`.                                                   |
-| Collaborate across sessions without managed delivery | Coordination Kit. Register roles and use the durable inbox. This works in one repository or a shared workspace. |
-| Start and inspect registered workspace sessions      | Coordination Kit and [Workspace Kit](https://github.com/andornaut/workspace-kit). Delivery Kit is optional.     |
-| Run gates and coordinate delivery                    | Add [Delivery Kit](https://github.com/andornaut/delivery-kit).                                                  |
-
-- **Git** holds project configuration, tracked work files and the commits people review.
-  Use `task` to track a standalone change through landing and `work` to track an assigned
-  work file in a shared workspace.
-- **The coordination store** records messages, approvals, holds and work transitions outside
-  version control. Back it up separately from Git.
-- **The registry** binds roles to their Codex or Claude conversations and worktrees. A wake
-  prompts a recipient to check the inbox. The recipient records handling separately from inbox delivery.
+- [Delivery Kit](https://github.com/andornaut/delivery-kit) owns gates, release workflows and deployment.
+- [Workspace Kit](https://github.com/andornaut/workspace-kit) owns workspace session planning,
+  startup and shutdown.
 
 ## Get started
 
