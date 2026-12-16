@@ -24,7 +24,7 @@ npx --no-install workspace-kit brief --dispatch --role ROLE --root .
 
 The Coordination Kit send receipt supplies `senderVerification`, message
 state, and wake outcome. Use the
-[registry reference](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/reference/registry.md)
+[registry reference](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/registry.md)
 for role bindings and effective harnesses.
 
 ## Stop and restart a workspace
@@ -33,7 +33,7 @@ Use `workspace-kit stop --root .` before a reboot or to stop coordinated
 activity. The wake pause uses Coordination Kit within the
 [supported peer range](../reference/workspace-configuration.md#compatibility).
 Use it on the workspace, wake publishers, and Claude channels, with the same
-workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v16.1.0/docs/reference/store.md#workspace-wake-pause).
+workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/store.md#workspace-wake-pause).
 
 `stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
 workspace-managed runner. It requests a normal exit from each verified

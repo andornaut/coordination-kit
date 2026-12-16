@@ -9,8 +9,8 @@
 2. Park affected workspace writers. For each affected lane, use the installed
    Delivery Kit's `runner stop --app ID` from the workspace. Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
-   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v12.2.0/docs/reference/runner.md#supervision)
-   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v12.2.0/docs/guides/upgrading.md).
+   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v13.0.0/docs/reference/runner.md#supervision)
+   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v13.0.0/docs/guides/upgrading.md).
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
    migration. Session, startup, and adapter commands refuse

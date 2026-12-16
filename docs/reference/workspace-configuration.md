@@ -41,7 +41,7 @@ Omit `deliveryStartup` entirely for a sessions-only workspace.
 Workspace Kit's adapter forwards to the installed Delivery Kit adapter. To use
 that entry point, set `path` in `delivery-adapter.json` to
 `node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs`. See
-[Delivery Kit's adapter configuration](https://github.com/andornaut/delivery-kit/blob/v12.2.0/docs/reference/configuration.md#optional-coordinated-adapter).
+[Delivery Kit's adapter configuration](https://github.com/andornaut/delivery-kit/blob/v13.0.0/docs/reference/configuration.md#optional-coordinated-adapter).
 
 ## Compatibility
 
