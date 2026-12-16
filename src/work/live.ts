@@ -200,7 +200,11 @@ interface MainWorkFile {
 }
 
 /** `docs/work/<id>.md` as committed on the repository's local `main`, or null when absent. */
-function readMainWorkFile(git: GitRunner, repository: Repository, id: string): MainWorkFile | null {
+export function readMainWorkFile(
+  git: GitRunner,
+  repository: Repository,
+  id: string,
+): MainWorkFile | null {
   const path = `docs/work/${id}.md`;
   let text: string;
   try {
@@ -221,7 +225,7 @@ function readMainWorkFile(git: GitRunner, repository: Repository, id: string): M
 }
 
 /** Explicit owners may use a stored key or its public address, scoped to this repository. */
-function canonicalOwner(
+export function canonicalOwner(
   registry: Registry,
   repository: Repository,
   { fields }: MainWorkFile,

@@ -16,6 +16,7 @@ import {
   TASK_READY_OPTIONS,
   TASK_REPLACE_OPTIONS,
   TASK_REVIEW_APPROVE_OPTIONS,
+  TASK_START_OPTIONS,
   TASK_VERIFY_OPTIONS,
   TASK_WORK_FILE_OPTIONS,
   TASK_WRITE_OPTIONS,
@@ -269,7 +270,7 @@ export const SPECS = {
     group: "project",
     options: TASK_PROPOSE_OPTIONS,
     summary: "record an idea with the sole configured role as the default owner",
-    values: { scope: "TEXT", "depends-on": "TASK_ID" },
+    values: { scope: "TEXT", "depends-on": "[REPOSITORY:]TASK_ID" },
   },
   "task approve": {
     forms: [["ID", "approval", "role?", "native-id?"]],
@@ -278,10 +279,11 @@ export const SPECS = {
     summary: "record the user's approval to build as the project maintainer",
   },
   "task start": {
-    forms: [["ID", "role?", "native-id?"]],
+    forms: [["ID", "dependency-root?", "role?", "native-id?"]],
     group: "project",
-    options: TASK_WRITE_OPTIONS,
+    options: TASK_START_OPTIONS,
     summary: "start a proposed or approved task",
+    values: { "dependency-root": "DIR" },
   },
   "task close": {
     forms: [["ID", "as", "reason", "approval?", "role?", "native-id?"]],
@@ -291,11 +293,13 @@ export const SPECS = {
     values: { as: "declined|cancelled" },
   },
   "task replace-dependency": {
-    forms: [["ID", "dependency", "replacement", "approval", "role?", "native-id?"]],
+    forms: [
+      ["ID", "dependency", "replacement", "approval", "dependency-root?", "role?", "native-id?"],
+    ],
     group: "project",
     options: TASK_REPLACE_OPTIONS,
     summary: "explicitly replace a closed prerequisite before the dependant starts",
-    values: { dependency: "TASK_ID", replacement: "TASK_ID" },
+    values: { "dependency-root": "DIR", dependency: "TASK_ID", replacement: "TASK_ID" },
   },
   "task work-file": {
     forms: [["ID"], ["ID", "write", "worktree?"]],

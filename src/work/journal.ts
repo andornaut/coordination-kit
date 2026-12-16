@@ -2,13 +2,15 @@
 // their original identity, private references, ordering, and links to operational records.
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { PROJECT_TASK_KINDS } from "../store/projects/tasks.ts";
+import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
 import { ensure, type JsonObject, ReasonedStoreError, ROLE } from "../store/types.ts";
 import {
   checkRef,
+  evidenceKey,
   FINISH_STATUSES,
   SHA,
   WORK_STAGES,
+  type WorkStage,
   workText,
 } from "../store/work-records/work.ts";
 
@@ -366,7 +368,12 @@ export function validate(items: Journal, repository: string, roles?: readonly st
       if (kind === "project-task.proposed" || kind === "project-task.dependency-replaced") {
         ensure(
           Array.isArray(p.dependsOn) &&
-            p.dependsOn.every((d) => validId.test(d as string) && items.has(d as string)),
+            p.dependsOn.every(
+              (d) =>
+                typeof d === "string" &&
+                ((QUALIFIED_TASK.test(d) && !d.startsWith(`${repository}:`)) ||
+                  (validId.test(d) && items.has(d))),
+            ),
           invalid,
         );
         deps = p.dependsOn as string[];
@@ -403,16 +410,23 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
     const { at, data, kind, role } = entry;
     const task = PROJECT_TASK_KINDS.has(kind);
     const base = task ? `${kind}:${id}` : `${kind}:${repository}:${id}`;
-    const key = [
-      "project-task.proposed",
-      "project-task.started",
-      "project-task.approved",
-      "project-task.closed",
-      "work.started",
-      "work.finished",
-    ].includes(kind)
-      ? base
-      : `${base}:shared:${digest(entry)}`;
+    const key =
+      kind === "work.evidence"
+        ? evidenceKey({
+            ref: { id, repository },
+            sha: data.sha as string,
+            stage: data.stage as WorkStage,
+          })
+        : [
+              "project-task.proposed",
+              "project-task.started",
+              "project-task.approved",
+              "project-task.closed",
+              "work.started",
+              "work.finished",
+            ].includes(kind)
+          ? base
+          : `${base}:shared:${digest(entry)}`;
     const body = task
       ? { ...data, id }
       : {

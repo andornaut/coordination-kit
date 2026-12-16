@@ -7,7 +7,7 @@ import { withLock } from "../core/files/lock.ts";
 import { localGit, repositoryRoot } from "../core/git.ts";
 import { readRegistry } from "../registry/store.ts";
 import { withStore } from "../store/context.ts";
-import { canonicalJson, sha256 } from "../store/eventCodec.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError } from "../store/types.ts";
 import {
   appendEntries,
@@ -18,8 +18,8 @@ import {
   validate,
 } from "../work/journal.ts";
 import { legacyTasks } from "../work/legacyTasks.ts";
-import { openCoordinator, repositoryAt } from "../work/live.ts";
-import { prefix, reconcile, transport } from "../work/sync.ts";
+import { canonicalOwner, openCoordinator, readMainWorkFile, repositoryAt } from "../work/live.ts";
+import { cursorPath, prefix, reconcile, transport } from "../work/sync.ts";
 import { systemClock, text, verbFamily } from "./args.ts";
 
 export const MIGRATE_OPTIONS = { archive: { type: "string" } } as const;
@@ -36,11 +36,12 @@ const journal = verbFamily("work", (io, path) => {
       throw new ReasonedStoreError("registry-unavailable", "run init in this checkout first");
     }
   }
+  const workspace = project ? undefined : openCoordinator(git, coordinator);
   const repo = project
     ? { name: project.project.id, previousName: undefined }
-    : repositoryAt(git, openCoordinator(git, coordinator), root);
+    : repositoryAt(git, workspace!, root);
   ensure(!project || resolve(root) === resolve(layout.root), "project-primary-root-required");
-  return { clock: systemClock, cwd: io.cwd, env: io.env, layout, repo, root };
+  return { clock: systemClock, cwd: io.cwd, env: io.env, layout, repo, root, workspace };
 });
 
 interface Cursor {
@@ -59,7 +60,7 @@ function command(action: "migrate" | "compact" | "sync") {
         const repository = repo.name;
         const project = layout.project;
         const roles = project?.project.roles;
-        const path = join(layout.varDir, `work-sync-${sha256(repository)}.json`);
+        const path = cursorPath(layout.varDir, repository);
         const git = transport(root, env, project?.remote ?? "origin");
         return withLock(
           join(layout.varDir, "project-tasks.lock"),
@@ -137,7 +138,28 @@ function command(action: "migrate" | "compact" | "sync") {
             const remote = git.read(tip);
             validate(base, repository, roles);
             validate(remote, repository, roles);
-            const { conflicts, incoming, merged } = reconcile(base, items, remote);
+            const { conflicts, incoming, merged } = reconcile(base, items, remote, (item) => {
+              if (!context.workspace || !("roles" in repo)) {
+                return true;
+              }
+              const file = readMainWorkFile(localGit(env), repo, item.id);
+              if (!file) {
+                return false;
+              }
+              const owner = canonicalOwner(context.workspace.registry, repo, file);
+              const finish = item.entries.find((e) => e.kind === "work.finished");
+              const disposition = finish ? (finish.data.status ?? "done") : null;
+              if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {
+                return false;
+              }
+              if (disposition) {
+                return (
+                  file.status === disposition ||
+                  (disposition === "done" && file.status === "approved")
+                );
+              }
+              return file.status === "approved" || file.status === "done";
+            });
             validate(merged, repository, roles);
             store.transaction(() => {
               ensure(

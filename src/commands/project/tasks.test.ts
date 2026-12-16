@@ -240,6 +240,8 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       err: "coordination-kit: project-review-approval-required\n",
     });
     if (review === "chat") {
+      await setup("work", "migrate");
+      await setup("work", "sync");
       await setup(
         "task",
         "approve-review",
@@ -249,6 +251,10 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
         "--approval",
         "chat:exact-review",
       );
+      expect((await invoke(OWNER, "task", "merge", TASK)).err).toContain(
+        "work-candidate-unconfirmed",
+      );
+      await setup("work", "sync");
       expect(JSON.parse(await ok(OWNER, "task", "merge", TASK))).toMatchObject({ submitted: true });
       expect(JSON.parse(await ok(OWNER, "task", "verify", TASK))).toMatchObject({
         task: { mergedSha: head, state: "merged" },
@@ -365,6 +371,8 @@ async function exactLanding(mode: "chat" | "pr-squash" | "pr-merge"): Promise<vo
       tasks: [{ id: TASK, owner: "implementation", state: "landed" }],
     });
     if (mode === "chat") {
+      await setup("work", "compact");
+      await setup("work", "sync");
       const propose = ["task", "propose"] as const;
       const scope = ["--owner", "implementation", "--scope", "Declared scope"] as const;
       await setup(...propose, "old-prerequisite", ...scope, "--title", "Old prerequisite");

@@ -1,12 +1,17 @@
 import { spawnSync } from "node:child_process";
+import { join } from "node:path";
 
-import { canonicalJson } from "../store/eventCodec.ts";
+import type { Layout } from "../core/configuration/layout.ts";
+import { readJsonIfExists } from "../core/files/durable.ts";
+import type { Store } from "../store/db.ts";
+import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import {
   compact,
   type Entry,
   type Item,
   type Journal,
+  localItems,
   retained,
   terminal,
   validId,
@@ -85,16 +90,18 @@ function missing(item: Item, prior: Item) {
     ...item.entries.filter((e) => proof(e) && !seen.has(proofKey(e))),
   ];
 }
-export function reconcile(base: Journal, local: Journal, remote: Journal) {
+export function reconcile(
+  base: Journal,
+  local: Journal,
+  remote: Journal,
+  admit: (item: Item) => boolean = () => true,
+) {
   const merged = new Map(remote);
   const incoming = new Map<string, Entry[]>();
   const conflicts = new Set<string>();
   for (const [id, b] of base) {
     const current = remote.get(id);
     ensure(current && advance(b, current), "work-journal-history-lost");
-    if (!local.has(id)) {
-      conflicts.add(id);
-    }
   }
   for (const [id, item] of local) {
     const current = remote.get(id);
@@ -116,6 +123,11 @@ export function reconcile(base: Journal, local: Journal, remote: Journal) {
   for (const [id, item] of remote) {
     if (!local.has(id)) {
       incoming.set(id, item.entries);
+    }
+  }
+  for (const [id, item] of merged) {
+    if ((incoming.has(id) || !remote.has(id) || !same(item, remote.get(id))) && !admit(item)) {
+      conflicts.add(id);
     }
   }
   // A dependent must never become attached to the other side's contested ID.
@@ -171,12 +183,16 @@ export function transport(root: string, environment: NodeJS.ProcessEnv, remote: 
     }
     return result.stdout.trimEnd();
   }
+  const cache = new Map<string, Journal>();
   function read(commit: string | null): Journal {
     const items: Journal = new Map();
     if (commit === null) {
       return items;
     }
     ensure(oid.test(commit), "work-journal-tip-invalid");
+    if (cache.has(commit)) {
+      return cache.get(commit)!;
+    }
     const lines = git(["ls-tree", commit]);
     if (lines) {
       for (const line of lines.split("\n")) {
@@ -197,6 +213,7 @@ export function transport(root: string, environment: NodeJS.ProcessEnv, remote: 
         items.set(match[2]!, item);
       }
     }
+    cache.set(commit, items);
     return items;
   }
   function fetch(base: string | null) {
@@ -220,6 +237,15 @@ export function transport(root: string, environment: NodeJS.ProcessEnv, remote: 
     return tip;
   }
   function publish(items: Journal, tip: string | null) {
+    const prior = tip ? cache.get(tip) : undefined;
+    if (
+      tip &&
+      prior &&
+      prior.size === items.size &&
+      [...items].every(([id, item]) => prior.has(id) && same(prior.get(id), item))
+    ) {
+      return tip;
+    }
     const tree = git(
       ["mktree"],
       [...items.keys()]
@@ -255,4 +281,34 @@ export function transport(root: string, environment: NodeJS.ProcessEnv, remote: 
     git(["update-ref", "refs/coordination-kit/work-base", tip]);
   }
   return { fetch, pin, publish, read };
+}
+
+export function cursorPath(directory: string, repository: string) {
+  return join(directory, `work-sync-${sha256(repository)}.json`);
+}
+
+// A shared task may have been cancelled or replaced since this clone observed its
+// candidate. Check just this item immediately before an external side effect.
+export function checkSharedCandidate(
+  context: { layout: Layout; env: NodeJS.ProcessEnv },
+  store: Store,
+  id: string,
+) {
+  const { env, layout } = context;
+  const project = layout.project!;
+  const repository = project.project.id;
+  const cursor = readJsonIfExists(cursorPath(layout.varDir, repository)) as
+    { tip: string | null } | undefined;
+  if (!cursor?.tip) {
+    return;
+  }
+  const git = transport(layout.root, env, project.remote ?? "origin");
+  const remote = git.read(git.fetch(cursor.tip)).get(id);
+  const local = localItems(store, repository, true).get(id);
+  if (!local || !remote || !same(local, remote)) {
+    throw new ReasonedStoreError(
+      "work-candidate-unconfirmed",
+      "run work sync and verify the candidate",
+    );
+  }
 }

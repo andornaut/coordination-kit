@@ -1,7 +1,7 @@
 // The standalone lifecycle. The project owner performs external actions explicitly, using
 // the task's recorded candidate and review policy as the merge fence.
 import { createHash } from "node:crypto";
-import { join, relative } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 import { createForge, ForgeError } from "../../adapters/forge/index.ts";
 import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
@@ -14,10 +14,10 @@ import {
 import { findNamedWork } from "../../core/discovery.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import { LockBusy, withLock } from "../../core/files/lock.ts";
-import { systemGit } from "../../core/git.ts";
+import { localGit, systemGit } from "../../core/git.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
 import { registry, withStore } from "../../store/context.ts";
-import type { Store } from "../../store/db.ts";
+import { Store } from "../../store/db.ts";
 import { holdGuard, listQuestions, storeHolds } from "../../store/decisions/questions.ts";
 import { closeProjectTask, replaceProjectDependency } from "../../store/projects/dependencies.ts";
 import {
@@ -37,6 +37,7 @@ import {
 import { resolveOperator } from "../../store/sessions/identity.ts";
 import { ensure, StoreError } from "../../store/types.ts";
 import { projectBase, projectCandidate, projectLanding } from "../../work/projectGit.ts";
+import { checkSharedCandidate } from "../../work/sync.ts";
 import { proseLines } from "../../workfiles/docsAudit.ts";
 import {
   CALLER,
@@ -57,6 +58,10 @@ export const TASK_WORK_FILE_OPTIONS = {
 } as const;
 export const TASK_FIND_OPTIONS = { owner: { type: "string" } } as const;
 export const TASK_WRITE_OPTIONS = { ...CALLER, role: { type: "string" } } as const;
+export const TASK_START_OPTIONS = {
+  ...TASK_WRITE_OPTIONS,
+  "dependency-root": { multiple: true, type: "string" },
+} as const;
 export const TASK_PROPOSE_OPTIONS = {
   ...TASK_WRITE_OPTIONS,
   "depends-on": { multiple: true, type: "string" },
@@ -74,6 +79,7 @@ export const TASK_CLOSE_OPTIONS = {
   reason: { type: "string" },
 } as const;
 export const TASK_REPLACE_OPTIONS = {
+  ...TASK_START_OPTIONS,
   ...TASK_APPROVE_OPTIONS,
   dependency: { type: "string" },
   replacement: { type: "string" },
@@ -321,7 +327,7 @@ function taskFile(record: ProjectTask, legacy: boolean): string {
           "",
           "## References",
           "",
-          `Depends on: ${record.dependsOn.map((id) => `[${id}](${id}.md)`).join(", ")}`,
+          `Depends on: ${record.dependsOn.map((id) => (id.includes(":") ? id : `[${id}](${id}.md)`)).join(", ")}`,
         ]
       : []),
   ]
@@ -509,9 +515,14 @@ export const taskPropose = task(
   (context, values, [id]) =>
     mutate(context, values, id!, "maintainer", (store, actor) => {
       const assigned = projectRole(values, "owner", context.settings.project.roles);
+      const dependencies = (values["depends-on"] as string[] | undefined) ?? [];
+      ensure(
+        !dependencies.some((dep) => dep.startsWith(`${context.settings.project.id}:`)),
+        "invalid-project-task-dependency",
+      );
       ensure(context.settings.project.roles.includes(assigned), "project-owner-unconfigured");
       return proposeProjectTask(store, actor, {
-        dependsOn: (values["depends-on"] as string[] | undefined) ?? [],
+        dependsOn: dependencies,
         id: id!,
         owner: assigned,
         scope: required(values, "scope"),
@@ -531,11 +542,38 @@ export const taskApprove = task(
   1,
 );
 
+/** Resolve only explicitly supplied local checkouts. No private paths enter the item. */
+function dependencyLookup(context: Context, values: Values) {
+  const roots = new Map<string, ReturnType<typeof loadLayout>>();
+  for (const path of (values["dependency-root"] as string[] | undefined) ?? []) {
+    const layout = loadLayout(projectRoot(localGit(context.env), resolve(context.cwd, path)));
+    const id = layout.project?.project.id;
+    ensure(
+      id && id !== context.settings.project.id && !roots.has(id),
+      "project-task-dependency-root-invalid",
+    );
+    roots.set(id, layout);
+  }
+  return (ref: string) => {
+    const [name, id] = ref.split(":");
+    const layout = roots.get(name!);
+    ensure(layout, "project-task-dependency-root-required");
+    const store = Store.readLayout(context, layout, "inspect");
+    try {
+      return store ? readProjectTask(store.index, id!) : null;
+    } finally {
+      store?.close();
+    }
+  };
+}
+
 export const taskStart = task(
   "task start",
-  TASK_WRITE_OPTIONS,
+  TASK_START_OPTIONS,
   (context, values, [id]) =>
-    mutate(context, values, id!, "owner", (store, actor) => startProjectTask(store, actor, id!)),
+    mutate(context, values, id!, "owner", (store, actor) =>
+      startProjectTask(store, actor, id!, dependencyLookup(context, values)),
+    ),
   1,
 );
 
@@ -568,11 +606,17 @@ export const taskReplaceDependency = task(
   TASK_REPLACE_OPTIONS,
   (context, values, [id]) =>
     mutate(context, values, id!, "maintainer", (store, actor) =>
-      replaceProjectDependency(store, actor, id!, {
-        approval: approval(values),
-        dependency: required(values, "dependency"),
-        replacement: required(values, "replacement"),
-      }),
+      replaceProjectDependency(
+        store,
+        actor,
+        id!,
+        {
+          approval: approval(values),
+          dependency: required(values, "dependency"),
+          replacement: required(values, "replacement"),
+        },
+        dependencyLookup(context, values),
+      ),
     ),
   1,
 );
@@ -683,6 +727,7 @@ export const taskOpenReview = task(
         `refs/remotes/${context.remote}/${candidate.branch}`,
       );
       ensure(pushed === candidate.headSha, "project-review-head-mismatch");
+      checkSharedCandidate(context, store, record.id);
       const review = await forge(context).create({
         base: context.branch,
         body: [
@@ -791,6 +836,7 @@ export const taskMerge = task(
       if (candidate.review === "pr") {
         const review = await readLinkedReview(context, record, candidate);
         ensure(review.state === "open", "project-review-not-open");
+        checkSharedCandidate(context, store, record.id);
         await forge(context).merge({
           base: context.branch,
           headSha: candidate.headSha,
@@ -809,6 +855,7 @@ export const taskMerge = task(
         headSha: candidate.headSha,
         remoteRef: context.target,
       });
+      checkSharedCandidate(context, store, record.id);
       git(
         context,
         ["push", "--", context.remote, `${candidate.headSha}:refs/heads/${context.branch}`],

@@ -89,6 +89,8 @@ export interface TaskWrite {
 }
 
 const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+export const QUALIFIED_TASK = /^[a-z0-9][a-z0-9-]{0,63}:[a-z0-9][a-z0-9-]{0,63}$/;
+export type DependencyLookup = (ref: string) => ProjectTask | null;
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 export const PROJECT_TASK_DISPOSITIONS = {
@@ -310,7 +312,9 @@ export function proposeProjectTask(
       return duplicate(task);
     }
     for (const id of dependsOn) {
-      requiredTask(store.index, id);
+      if (!QUALIFIED_TASK.test(id)) {
+        requiredTask(store.index, id);
+      }
     }
     return change(store, actor, EVENT.proposed, input, { dependsOn, scope, title });
   });
@@ -362,7 +366,12 @@ export function approveProjectTask(
   });
 }
 
-export function startProjectTask(store: Store, actor: Actor, id: string): TaskWrite {
+export function startProjectTask(
+  store: Store,
+  actor: Actor,
+  id: string,
+  lookup?: DependencyLookup,
+): TaskWrite {
   checkActor(actor);
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
@@ -373,7 +382,11 @@ export function startProjectTask(store: Store, actor: Actor, id: string): TaskWr
     ensure(task.state === "proposed" || task.state === "approved", "project-task-not-startable");
     ensure(
       task.dependsOn.every(
-        (dependency) => requiredTask(store.index, dependency).state === "landed",
+        (dependency) =>
+          (QUALIFIED_TASK.test(dependency)
+            ? lookup?.(dependency)
+            : requiredTask(store.index, dependency)
+          )?.state === "landed",
       ),
       "project-task-dependency-unlanded",
     );

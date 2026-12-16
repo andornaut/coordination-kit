@@ -214,7 +214,13 @@ files stay on source branches. In a shared workspace select each registered repo
 Cross-repository parent IDs refer to the other repository by name. They do not publish its
 contents or grant access to it.
 
-Only `work sync` exchanges journal data. It fetches and fast-forwards
+For standalone prerequisites use `task propose ID --depends-on PROJECT:TASK_ID` with
+the usual title and scope. Synchronize the dependency checkout separately and supply
+`--dependency-root DIR` to `task start` or `task replace-dependency` for each external
+project involved. The CLI checks the local landing record. Missing evidence blocks
+the dependent start. Checkout paths stay local. Use bare IDs within the same project.
+
+`work sync` exchanges journal data. It fetches and fast-forwards
 `coordination-kit-work` on the ordinary source remote, defaulting to `origin`. The first
 sync creates an independent branch. Every reader of the repository can read the shared
 items. Trust its writers with work decisions. Restrict branch writes accordingly.
@@ -222,6 +228,12 @@ Review titles, scopes, approval references, candidate descriptions, evidence and
 publication before sharing. Keep private material out of these fields. Session bindings,
 messages, dispatch paths, runner data, operational holds, block reasons and unrestricted
 workspace evidence references stay local. The CLI never copies the private journal to Git.
+
+Once sharing is active, synchronize the candidate and its approval before an external
+review creation or merge. Those operations check the current shared item immediately
+before submission. A later concurrent change can still race the external operation.
+Private holds and review policy continue to apply. A workspace item with missing or
+incompatible source remains isolated until the source checkout catches up.
 
 Run `ck work compact` offline to select terminal receipts for the next sync. The local
 journal and Git history retain earlier details. Receipts preserve outcomes, dependency
