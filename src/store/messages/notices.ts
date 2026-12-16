@@ -53,10 +53,7 @@ export function shouldNotifyRunnerEvent(event: {
     );
   }
   return (
-    status === "blocked" ||
-    status === "failed" ||
-    status === "timeout" ||
-    !ROUTINE_TYPES.has(type)
+    status === "blocked" || status === "failed" || status === "timeout" || !ROUTINE_TYPES.has(type)
   );
 }
 

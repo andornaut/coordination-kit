@@ -1353,17 +1353,12 @@ offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
   coordination event and its inbox notice.
 - The initial `attempt` and its `attempt-captured` event share the attempt key. The capture
   carries the exact full `sha` for the verified gate snapshot or docs-only pinned push.
-- Routine slot status, attempts, captures, progress and passing stage outcomes stay in the event
-  history. A successful departure sends one COMPLETE. Failed, blocked and timed-out outcomes,
-  runner startup and pin mismatch notices are sent separately from `delivery-kit` to
-  `reports.recipient`, with message IDs derived from the event IDs.
-- New COMPLETE notices link the exact contributing runner events. Compaction checks structured
-  notice identity against the corresponding journal records before reducing a body. The
-  canonical records and message links survive reduction. Historical bodies keep their existing
-  protection rules.
-- The events, their messages and any COMPLETE are one transaction. Then the recipient is woken,
-  quarantined lines are appended, the cursor is written atomically, and only then are rotated
-  files the cursor has passed deleted.
+- Routine slot status, attempts, progress and passing stage outcomes stay in the
+  event history. Failed, blocked and timed-out outcomes, runner startup and pin
+  mismatch notices go to `reports.recipient` with IDs derived from the event IDs.
+- The events, actionable notices and completion records commit in one transaction.
+  A new notice can wake the recipient. Ingest then appends quarantined lines,
+  writes the cursor atomically and deletes rotated files the cursor has passed.
 
 ### COMPLETE
 

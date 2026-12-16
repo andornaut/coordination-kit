@@ -394,12 +394,7 @@ function workIds(value: string | null): string[] | null {
 }
 
 /** Record successful delivery once per app and SHA, retaining any imported message link. */
-function deriveComplete(
-  store: Store,
-  game: GameLayout,
-  to: string,
-  sha: string,
-): boolean {
+function deriveComplete(store: Store, game: GameLayout, to: string, sha: string): boolean {
   if (store.index.get("bus_completes", [game.id, sha]) !== undefined) {
     return false;
   }

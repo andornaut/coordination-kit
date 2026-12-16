@@ -379,7 +379,11 @@ describe("events ingest", () => {
         ),
         ...shipped(
           SHA2,
-          line("deploy_skipped", SHA2, "deploy", "skipped", { sha: SHA2, detail: `Deployment skipped for pushed ${SHA2}: every changed path matches deploy.skipPattern; CI pending until verified.`, work: ["ck-0002"] }),
+          line("deploy_skipped", SHA2, "deploy", "skipped", {
+            sha: SHA2,
+            detail: `Deployment skipped for pushed ${SHA2}: every changed path matches deploy.skipPattern; CI pending until verified.`,
+            work: ["ck-0002"],
+          }),
         ),
         ...shipped(
           third,
@@ -523,9 +527,14 @@ describe("events ingest", () => {
     writeFileSync(test.log, text(...shipped(SHA, skipped)));
     await ingestEvents(test.context, test.game);
     const id = derivedId("bus-event", skipped.id as string);
-    expect(messages(test.layout)).toMatchObject([{ id, body: expect.stringContaining("deploy_skipped") }]);
+    expect(messages(test.layout)).toMatchObject([
+      { id, body: expect.stringContaining("deploy_skipped") },
+    ]);
     renameSync(join(test.game.busDir, CURSOR_FILE), join(test.game.busDir, "lost"));
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({ delivered: 0, completed: 0 });
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      delivered: 0,
+      completed: 0,
+    });
     expect(messages(test.layout).map((message) => message.id)).toEqual([id]);
   });
 

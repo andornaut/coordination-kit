@@ -126,6 +126,9 @@ it("resumes selected ingest across restart and records one completion without a 
     expect(await ingestEvents(second, game)).toMatchObject({ completed: 0, delivered: 0 });
     expect(store.head()).toEqual(head);
     expect(readFileSync(join(game.busDir, CURSOR_FILE))).toEqual(cursor);
+    expect(await deliverReview(second, layout, game, SLOT)).toMatchObject({ status: "delivered" });
+    expect(store.index.rows("messages")).toEqual([]);
+    expect(store.events({ kinds: ["wake.claimed"] })).toHaveLength(0);
     expect(Store.readLayout(TEST_CONTEXT, layout)).toBeNull();
   } finally {
     second.admission.store.close();
