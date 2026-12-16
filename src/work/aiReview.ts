@@ -195,7 +195,7 @@ function policy(input: ReviewInput, gating: boolean) {
     if (stage?.type !== "ai") {
       return missing();
     }
-    const { onExhausted = "needs-decision", required = true, rounds } = stage;
+    const { onExhausted = "needs-decision", required, rounds } = stage;
     if (gating && input.override === undefined && !required) {
       return null;
     }

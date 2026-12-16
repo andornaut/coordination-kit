@@ -7,8 +7,8 @@ For an external install, edit the configuration in the external directory.
 
 1. If you used `coordination-kit-review.json`, move its fields into the first
    stage and add `"type": "ai"`. Preserve `rounds`, `reviewers`, any
-   `onExhausted` setting and any explicit `required` value. Omitting
-   `required` keeps the AI gate on. Keep per-item overrides in place.
+   `onExhausted` setting and any explicit `required` value. If the old file
+   omitted `required`, set it to `true` to preserve the gate. Keep per-item overrides.
 2. Replace the old standalone `"review": "pr"` with a `{"type": "pr"}` stage
    after AI, or as the only stage if there was no AI configuration. Keep the
    forge integration. Shared workspaces handle forge review externally.

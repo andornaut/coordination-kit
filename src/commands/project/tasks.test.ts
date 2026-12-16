@@ -140,6 +140,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           review: [
             {
               type: "ai",
+              required: true,
               reviewers: [
                 {
                   model: { codex: "fixture-model", claude: "opus" },

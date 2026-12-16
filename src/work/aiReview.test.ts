@@ -36,6 +36,7 @@ function setup(
       review: [
         {
           type: "ai",
+          required: true,
           rounds: 2,
           reviewers: reviewers.map((name) => ({
             name,
@@ -292,6 +293,7 @@ describe("review harness", () => {
         review: [
           {
             type: "ai",
+            required: true,
             reviewers: [
               { name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" },
             ],
@@ -395,6 +397,7 @@ it("reads external review inputs and stores reports only in external state", () 
       review: [
         {
           type: "ai",
+          required: true,
           rounds: 1,
           reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
         },

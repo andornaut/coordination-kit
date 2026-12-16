@@ -11,7 +11,7 @@ import {
 
 export interface AiReviewStage {
   readonly type: "ai";
-  readonly required?: boolean;
+  readonly required: boolean;
   readonly rounds: number;
   readonly onExhausted?: "needs-decision" | "advisory";
   readonly reviewers: readonly {
@@ -30,15 +30,13 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     issues,
     at,
     {
-      optional: ["required", "onExhausted"],
-      required: ["type", "rounds", "reviewers"],
+      optional: ["onExhausted"],
+      required: ["type", "required", "rounds", "reviewers"],
     },
     stage,
   );
   checkInteger(issues, `${at}/rounds`, { max: 5, min: 1 }, stage.rounds);
-  if (stage.required !== undefined) {
-    checkBoolean(issues, `${at}/required`, stage.required);
-  }
+  checkBoolean(issues, `${at}/required`, stage.required);
   if (stage.onExhausted !== undefined) {
     checkEnum(issues, `${at}/onExhausted`, ["needs-decision", "advisory"], stage.onExhausted);
   }

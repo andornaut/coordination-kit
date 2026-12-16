@@ -32,8 +32,8 @@ Standalone projects can add a [PR stage](standalone.md#review-and-merge)
 after AI or use PR alone. Shared workspaces manage forge review separately.
 
 This example shows the review field to add to the existing configuration.
-The AI stage requires review by default. Set `"required": false` to allow
-discretionary reviews and per-item opt-in. An item marked `required` needs
+Each AI stage needs an explicit `required` boolean. Use `true` to require review
+by default or `false` to allow discretionary reviews and per-item opt-in. An item marked `required` needs
 a configured AI stage. Choose one to five rounds and one to eight reviewers.
 
 ```json

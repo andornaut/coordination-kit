@@ -596,10 +596,20 @@ describe("standalone init", () => {
     for (const patch of [
       { review: "chat" },
       {
+        review: [
+          {
+            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+            rounds: 1,
+            type: "ai",
+          },
+        ],
+      },
+      {
         integration: { provider: "github", repository: "group/repo" },
         review: [
           { type: "pr" },
           {
+            required: true,
             reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
             rounds: 1,
             type: "ai",
