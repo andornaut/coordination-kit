@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { makeFixture, projectConfig, writeFixtureJson } from "../testFixtures.ts";
+import { projectConfig, writeFixtureJson } from "../testFixtures.ts";
 import { ValidationError } from "../validate.ts";
 import { addressedRoles, gameRecipients, validateReportsConfig } from "./delivery.ts";
 import { gameLayout, loadLayout } from "./layout.ts";
+import { makeWorkspaceFixture } from "./testWorkspace.ts";
 
 type Json = Record<string, unknown>;
 
@@ -109,7 +110,7 @@ describe("addressedRoles", () => {
 
 describe("gameRecipients", () => {
   it("reads a reports-only file and refuses malformed reports", () => {
-    const layout = loadLayout(makeFixture().root);
+    const layout = loadLayout(makeWorkspaceFixture().root);
     const games = ["archies-dog-walks", "chibis-way-home"];
     const { reports, schema } = projectConfig("Archie");
     const config = { reports, schema };

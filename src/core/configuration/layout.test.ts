@@ -1,213 +1,128 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { coordinatorConfig, makeFixture, writeFixtureJson } from "../testFixtures.ts";
-import { ValidationError } from "../validate.ts";
+import { makeFixture, writeFixtureJson } from "../testFixtures.ts";
 import {
   appLayout,
   appRoleKeys,
   gameLayout,
   loadLayout,
+  reviewScope,
   roleKeys,
   UnknownApp,
   UnknownGame,
   validateWorkspaceConfig,
 } from "./layout.ts";
 
-describe("loadLayout", () => {
-  it("resolves var/ and per-game paths relative to game-coordinator", () => {
-    const { base, root } = makeFixture();
-    const layout = loadLayout(root);
-    expect(layout.mode).toBe("legacy");
-    expect(layout.reviewDir).toBe(join(root, "var/game-dev"));
-    expect(layout.registryFile).toBe(join(root, "var/registry.json"));
-    expect(layout.registryLock).toBe(join(root, "var/registry.lock"));
-    expect(layout.routeFile).toBe(join(root, "var/route.json"));
-    const game = gameLayout(layout, "archies-dog-walks");
-    expect(game.repo).toBe(join(base, "archies-dog-walks"));
-    expect(game.configFile).toBe(join(base, "archies-dog-walks/delivery-kit.json"));
-    expect(game.busDir).toBe(join(root, "var/games/archies-dog-walks/bus"));
-    expect(() => gameLayout(layout, "unknown")).toThrow(UnknownGame);
-    expect(roleKeys(layout.config)).toContain("chibis-way-home/tech");
-    expect(roleKeys(layout.config)).toContain("game-coordinator");
-    expect(appRoleKeys(layout.config, "archies-dog-walks")).toEqual([
-      "archies-dog-walks/art",
-      "archies-dog-walks/gameplay",
-      "archies-dog-walks/tech",
-    ]);
-    expect(layout.config.games["archies-dog-walks"]?.roles).toEqual(["art", "gameplay", "tech"]);
-    expect(JSON.parse(JSON.stringify(layout.config))).toEqual(coordinatorConfig());
-    expect(validateWorkspaceConfig(layout.config)).toEqual(layout.config);
-  });
-
-  it("accepts an empty wake minute list, which schedules no review", () => {
-    const { root } = makeFixture();
-    writeFixtureJson(join(root, "config.json"), { ...coordinatorConfig(), wakeMinutes: [] });
-    expect(loadLayout(root).config.wakeMinutes).toEqual([]);
-  });
-
-  it("rejects absolute paths, invalid IDs and unknown keys", () => {
-    const { root } = makeFixture();
-    const config = coordinatorConfig();
-    (config.games as Record<string, Record<string, unknown>>).Bad_ID = {
-      name: "Bad",
-      path: "/abs",
-      roles: ["tech"],
-    };
-    config.extra = true;
-    writeFixtureJson(join(root, "config.json"), config);
-    try {
-      loadLayout(root);
-      expect.unreachable();
-    } catch (error) {
-      expect(error).toBeInstanceOf(ValidationError);
-      const issues = (error as ValidationError).issues.join("\n");
-      expect(issues).toContain("/games/Bad_ID: game ID must match");
-      expect(issues).toContain("/games/Bad_ID/path: must be a relative path");
-      expect(issues).toContain("/extra: unknown key");
-    }
-  });
-});
-
 const appConfig = {
-  apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
+  apps: {
+    dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator", "dashboard/tech"] },
+  },
   kits: {},
   schema: 1,
-  sharedRoles: [],
+  sharedRoles: ["coordinator"],
   timezone: "UTC",
   wakeMinutes: [],
 } as const;
 
-describe("app workspace layout", () => {
-  it("uses the canonical config and state directory for a fresh workspace", () => {
+describe("workspace layout", () => {
+  it.each([undefined, "var"] as const)(
+    "uses canonical paths with appStateRoot %s",
+    (appStateRoot) => {
+      const { base, root } = makeFixture();
+      const config = appStateRoot === undefined ? appConfig : { ...appConfig, appStateRoot };
+      const configFile = join(root, "coordination-kit.json");
+      const state = join(root, ".coordination-kit");
+      const runtime = appStateRoot === undefined ? state : join(root, appStateRoot);
+      writeFixtureJson(configFile, config);
+
+      const layout = loadLayout(root);
+      expect(layout).toMatchObject({
+        configFile,
+        mode: "app",
+        registryFile: join(state, "registry.json"),
+        reviewDir: join(runtime, "reviews"),
+        routeFile: join(state, "route.json"),
+        varDir: state,
+      });
+      const app = appLayout(layout, "dashboard");
+      expect(app).toMatchObject({
+        busDir: join(runtime, "apps/dashboard/bus"),
+        configFile: join(base, "dashboard/delivery-kit.json"),
+        stateDir: join(runtime, "apps/dashboard"),
+      });
+      expect(gameLayout(layout, "dashboard").busDir).toBe(app.busDir);
+      expect(() => gameLayout(layout, "unknown")).toThrow(UnknownGame);
+      expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
+      expect(roleKeys(layout.config)).toEqual(["operator", "dashboard/tech", "coordinator"]);
+      expect(appRoleKeys(layout.config, "dashboard")).toEqual(["operator", "dashboard/tech"]);
+      expect(JSON.parse(JSON.stringify(layout.config))).toEqual(config);
+      expect(validateWorkspaceConfig(layout.config)).toEqual(layout.config);
+      expect(existsSync(layout.varDir)).toBe(false);
+    },
+  );
+
+  it("requires the canonical config even if config.json exists", () => {
     const { root } = makeFixture();
-    writeFixtureJson(join(root, "coordination-kit.json"), appConfig);
-    const layout = loadLayout(root);
-    expect(layout).toMatchObject({
-      configFile: join(root, "coordination-kit.json"),
-      mode: "app",
-      registryFile: join(root, ".coordination-kit/registry.json"),
-      reviewDir: join(root, ".coordination-kit/reviews"),
-      routeFile: join(root, ".coordination-kit/route.json"),
-      varDir: join(root, ".coordination-kit"),
-    });
-    expect(appLayout(layout, "dashboard").busDir).toBe(
-      join(root, ".coordination-kit/apps/dashboard/bus"),
-    );
-    expect(existsSync(layout.varDir)).toBe(false);
+    expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
   });
 
-  it("rejects selecting either side of an incomplete workspace move", () => {
+  it("refuses a legacy registry in the alternate state directory", () => {
     const { root } = makeFixture();
     const oldRuntime = join(root, "var");
-    const newRuntime = join(root, ".coordination-kit");
-    const canonicalConfig = join(root, "coordination-kit.json");
     mkdirSync(oldRuntime);
     writeFileSync(join(oldRuntime, "registry.json"), "{}");
-    writeFixtureJson(canonicalConfig, appConfig);
+    writeFixtureJson(join(root, "coordination-kit.json"), { ...appConfig, appStateRoot: "var" });
     expect(() => loadLayout(root)).toThrow(`${oldRuntime}: conflicting workspace state`);
-    renameSync(oldRuntime, newRuntime);
-    expect(loadLayout(root).varDir).toBe(newRuntime);
-    renameSync(canonicalConfig, `${canonicalConfig}.staged`);
-    expect(() => loadLayout(root)).toThrow(`${newRuntime}: conflicting workspace state`);
   });
 
-  it("keeps the legacy game bus paths when its workspace changes storage roots", () => {
-    const { root } = makeFixture();
-    const game = "archies-dog-walks";
-    const old = loadLayout(root);
-    const bus = appLayout(old, game).busDir;
-    mkdirSync(bus, { recursive: true });
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      ...coordinatorConfig(),
-      appStateRoot: "var",
-    });
-    const next = loadLayout(root);
-    expect(next.mode).toBe(old.mode);
-    expect(next.registryFile).toBe(join(root, ".coordination-kit/registry.json"));
-    expect(appLayout(next, game).busDir).toBe(bus);
-    expect(roleKeys(next.config)).toEqual(roleKeys(old.config));
+  it("rejects legacy keys and unsupported state roots", () => {
+    const { apps: _apps, ...withoutApps } = appConfig;
+    expect(() => validateWorkspaceConfig({ ...withoutApps, games: {} })).toThrow(/\/apps:/);
+    expect(() => validateWorkspaceConfig({ ...appConfig, games: {} })).toThrow(
+      "/games: unknown key",
+    );
+    expect(() => validateWorkspaceConfig({ ...appConfig, appStateDir: "games" })).toThrow(
+      "/appStateDir: unknown key",
+    );
     expect(() => validateWorkspaceConfig({ ...appConfig, appStateRoot: "../outside" })).toThrow(
       "/appStateRoot: must be one of",
     );
   });
 
-  it("loads an arbitrary operator key and fresh app and review paths", () => {
-    const { base, root } = makeFixture();
-    writeFixtureJson(join(root, "config.json"), appConfig);
-    const layout = loadLayout(root);
-    const app = appLayout(layout, "dashboard");
-    expect(layout.mode).toBe("app");
-    expect(layout.config.apps.dashboard).toEqual(appConfig.apps.dashboard);
-    expect(layout.config.games.dashboard).toEqual(appConfig.apps.dashboard);
-    expect(roleKeys(layout.config)).toEqual(["operator"]);
-    expect(layout.reviewDir).toBe(join(root, "var/reviews"));
-    expect(app).toEqual({
-      appId: "dashboard",
-      busDir: join(root, "var/apps/dashboard/bus"),
-      configFile: join(base, "dashboard/delivery-kit.json"),
-      id: "dashboard",
-      name: "Dashboard",
-      repo: join(base, "dashboard"),
-      stateDir: join(root, "var/apps/dashboard"),
-    });
-    expect(gameLayout(layout, "dashboard").busDir).toBe(app.busDir);
-    expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
-    expect(JSON.parse(JSON.stringify(layout.config))).toEqual(appConfig);
-    expect(validateWorkspaceConfig(layout.config)).toEqual(layout.config);
+  it("validates app IDs and paths while omitting retired permissions", () => {
+    expect(() =>
+      validateWorkspaceConfig({
+        ...appConfig,
+        apps: { Bad_ID: { name: "Bad", path: "/abs", roles: ["tech"] } },
+      }),
+    ).toThrow(/\/apps\/Bad_ID\/path: must be a relative path/);
+    expect(validateWorkspaceConfig({ ...appConfig, permissions: "ignored" })).not.toHaveProperty(
+      "permissions",
+    );
   });
+});
 
-  it("keeps a migrated app's previous bus, review and registry paths and exact role keys", () => {
-    const { root } = makeFixture();
-    const old = loadLayout(root);
-    const id = "archies-dog-walks";
-    const game = gameLayout(old, id);
-    writeFixtureJson(old.configFile, {
-      ...appConfig,
-      appStateDir: "games",
-      apps: old.config.apps,
-      sharedRoles: old.config.sharedRoles,
-    });
-    const current = loadLayout(root);
-    expect(current.mode).toBe("app");
-    expect(appLayout(current, id)).toEqual({ ...game, appId: id });
-    expect(current.reviewDir).toBe(old.reviewDir);
-    expect(current.registryFile).toBe(old.registryFile);
-    expect(current.routeFile).toBe(old.routeFile);
-    expect(roleKeys(current.config)).toEqual(roleKeys(old.config));
-  });
-
-  it("ignores legacy permissions when loading app configuration", () => {
+describe("standalone layout", () => {
+  it("preserves unqualified roles and keeps the opted-in bus separate from review state", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
-      ...appConfig,
-      permissions: { operator: { apps: { dashboard: ["delivery:operate"] }, workspace: [] } },
+      schema: 1,
+      project: { id: "dashboard", roles: ["operator"] },
+      review: "off",
     });
-    const { config } = loadLayout(root);
-    expect(config).not.toHaveProperty("permissions");
-    expect(JSON.parse(JSON.stringify(config))).toEqual(appConfig);
-  });
-
-  it("ignores malformed legacy permissions in app and game configurations", () => {
-    const gameConfig = coordinatorConfig();
-    for (const config of [appConfig, gameConfig]) {
-      const validated = validateWorkspaceConfig({ ...config, permissions: "ignored" });
-      expect(validated).not.toHaveProperty("permissions");
-      expect(JSON.parse(JSON.stringify(validated))).toEqual(config);
-    }
-  });
-
-  it("rejects ambiguous maps and app state paths outside the supported directories", () => {
-    expect(() => validateWorkspaceConfig({ ...appConfig, games: {} })).toThrow(
-      "/: specify exactly one of apps or games",
+    expect(loadLayout(root).config.apps).toEqual({});
+    writeFixtureJson(join(root, "delivery-adapter.json"), {});
+    const layout = loadLayout(root);
+    expect(layout.mode).toBe("standalone");
+    expect(roleKeys(layout.config)).toEqual(["operator"]);
+    expect(appLayout(layout, "dashboard").busDir).toBe(
+      join(root, ".coordination-kit/apps/dashboard/bus"),
     );
-    expect(() => validateWorkspaceConfig({ ...appConfig, appStateDir: "../other" })).toThrow(
-      "/appStateDir: must be one of",
-    );
-    expect(() => validateWorkspaceConfig({ ...coordinatorConfig(), appStateDir: "games" })).toThrow(
-      "/appStateDir: is supported with apps",
+    expect(reviewScope(layout, "dashboard").stateDir).toBe(
+      join(root, ".coordination-kit/reviews/dashboard"),
     );
   });
 });

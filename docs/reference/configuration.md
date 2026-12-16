@@ -23,29 +23,20 @@ or the two environment variables above. See [command usage](commands.md#usage).
 
 Commit schema 1 as `coordination-kit.json` in the primary checkout. A config with a `project`
 field selects [standalone mode](../guides/standalone.md#install-and-initialize). A shared config
-uses exactly one of `apps` and `games`. All checkout paths are relative to that root.
-
-Without `coordination-kit.json`, existing shared installs load `config.json` and use `var/`.
-The canonical file takes precedence when present. The shared loader refuses coordination state
-in the alternate directory, including a journal, authority receipt, registry, route or
-state-root pointer. Follow the [in-place migration](../guides/upgrading.md#migrate-an-existing-workspace)
-to move an existing workspace.
+requires an `apps` map. All checkout paths are relative to the workspace root. Convert older
+workspace configuration and state before starting this reader. The shared loader refuses
+coordination state in `var/`, including a journal, registry, route or state-root pointer.
 
 - `timezone` and `wakeMinutes` (integers 0 to 59): the scheduled review minutes. An empty
   `wakeMinutes` schedules no review.
 - `apps.<id>`: report `name`, repository `path` and explicit registry `roles`, such as
   `operator` or `dashboard/tech`. The app ID need not be part of a role key.
-- `games.<id>`: the legacy shape with the same entry fields and role names such as `tech`.
-  The kit expands each name to `<game>/<role>`. See the
-  [legacy example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).
-- `kits.<id>.path` and `sharedRoles`.
+- `kits.<id>.path` and `sharedRoles`. Put the workspace coordinator's role key in
+  `sharedRoles` and bind that exact key in the registry.
 - Older `permissions` properties are ignored and can be removed after upgrading all readers.
-- `appStateDir` is optional with `apps`. It selects the `apps/` or `games/` directory name
-  under the app state root. It defaults to `apps`. A `games` configuration always uses `games/`.
-- App state follows the workspace state directory by default. Set `appStateRoot: "var"`
-  in a shared config to keep per-app runtime state, including each Delivery Kit bus, under
-  `var/` when migrating. The journal, registry and coordinator review state follow the
-  selected workspace state directory.
+- By default, per-app runtime state is in `.coordination-kit/apps/` and shared review
+  state is in `.coordination-kit/reviews/`. Set `appStateRoot: "var"` to use
+  `var/apps/` and `var/reviews/`. The journal and registry stay in `.coordination-kit/`.
 
 Registry entries, review routes and recipient references use the exact configured role keys.
 Keep GitHub workflows, issue forms and pull request templates in their native `.github/` paths.
@@ -90,22 +81,6 @@ in workspace configuration, and add the [local review route](review.md#review-ro
 The runner uses the installed CLI for review delivery and event ingest. Keep the existing route,
 recipient bindings and runner controls. See [runner compatibility](../guides/upgrading.md#upgrade-a-shared-workspace).
 
-### Migrate a legacy coordinator in place
-
-1. Have the live workspace owner verify and adopt the compatible Coordination Kit reader
-   before adopting an app-mode Delivery Kit writer. Use the existing owner, runner controls
-   and scheduled cutover boundary.
-2. In the existing workspace config, replace `games` with `apps` and replace each role name with its
-   current full registry key. For example, `games.dashboard.roles: ["tech"]` becomes
-   `apps.dashboard.roles: ["dashboard/tech"]`. Set `appStateDir: "games"` to preserve existing state paths.
-3. Retain the app IDs, checkout paths, registry bindings, `operations.<id>.busOwner`, route,
-   event and cursor files, and current store authority. The `games` setting preserves the
-   `games/<id>/bus/` and `game-dev/` subdirectory names. The live workspace owner adopts the
-   config and pins after verifying the exact bindings and runner ownership.
-
-Adopting app mode is separate from [moving the workspace paths](../guides/upgrading.md#migrate-an-existing-workspace).
-An existing `games` config can move to `coordination-kit.json` without changing its role model.
-
 ## Start a fresh coordinator
 
 1. Prepare the primary Git checkout with a valid `coordination-kit.json`, a pinned Coordination Kit
@@ -132,9 +107,9 @@ For a coordinator-only workspace, commit this `coordination-kit.json` in the pri
   "schema": 1,
   "timezone": "America/Toronto",
   "wakeMinutes": [],
-  "games": {},
+  "apps": {},
   "kits": {},
-  "sharedRoles": ["game-coordinator"]
+  "sharedRoles": ["coordinator"]
 }
 ```
 
@@ -151,7 +126,7 @@ const registry = createRegistry(() => new Date(), loadLayout(process.cwd()), {
   harness: "codex",
   host: { nativeProjectId, root: "." },
   roles: {
-    "game-coordinator": {
+    "coordinator": {
       ownership: "active",
       worktree: ".",
       conversations: { codex: conversationId },
@@ -178,8 +153,7 @@ JS
 ## State
 
 The state directory is `.coordination-kit/` for standalone projects and canonical shared workspaces.
-Shared workspaces have one journal in the primary checkout. Legacy shared installs use `var/`
-until migration.
+Shared workspaces have one journal in the primary checkout.
 The [work journal](../guides/standalone.md#share-work-through-git) uses the ordinary source
 remote independently of review settings. Keep the ignored `work-sync-*.json` cursors with
 their local coordination state. The previous `taskStore` option requires offline migration.
@@ -190,8 +164,8 @@ their local coordination state. The previous `taskStore` option requires offline
 | `delivery-kit.json` and app work files                                                               | Tracked              | Delivery and reporting configuration, work definitions and decision lines.                              |
 | `registry.json`, `registry.lock`, `route.json`, `handoffs/` in the state directory                   | Ignored              | Native bindings, review routing and role checkpoints.                                                   |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock.   |
-| `apps/<id>/bus/` or `games/<id>/bus/` under the app state root                                       | Ignored              | Runner state and event logs, ingest cursor and quarantine, review result receipts and decision markers. |
-| `reviews/` or `game-dev/` in the state directory                                                     | Ignored              | Local review and inbox diagnostics, acknowledgements and retentions.                                    |
+| `apps/<id>/bus/` under the app state root                                                            | Ignored              | Runner state and event logs, ingest cursor and quarantine, review result receipts and decision markers. |
+| `reviews/` under the app state root for shared workspaces                                            | Ignored              | Local review and inbox diagnostics, acknowledgements and retentions.                                    |
 | `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                  |
 | External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts, retirement archives and retained backups.                                   |
 

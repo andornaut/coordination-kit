@@ -4,12 +4,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { legacyStorePath, storePath } from "../../store/db.ts";
-import { makeFixture, stateRootFixture } from "../testFixtures.ts";
+import { stateRootFixture } from "../testFixtures.ts";
 import { loadLayout } from "./layout.ts";
+import { makeWorkspaceFixture } from "./testWorkspace.ts";
 import { stateRoot, StateRootError } from "./stateRoot.ts";
 
 function layout() {
-  return loadLayout(makeFixture().root);
+  return loadLayout(makeWorkspaceFixture().root);
 }
 
 function configure(value: unknown) {

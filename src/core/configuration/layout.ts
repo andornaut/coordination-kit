@@ -2,7 +2,7 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { readJson, readJsonIfExists } from "../files/durable.ts";
+import { readJson } from "../files/durable.ts";
 import {
   checkArray,
   checkEnum,
@@ -42,9 +42,9 @@ export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
   readonly wakeMinutes: readonly number[];
+  /** Compatibility view for callers pending migration to apps. */
   readonly games: Readonly<Record<string, GameEntry>>;
   readonly apps?: Readonly<Record<string, AppEntry>>;
-  readonly appStateDir?: "apps" | "games";
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
   readonly appStateRoot?: "var";
   readonly kits: Readonly<Record<string, KitEntry>>;
@@ -60,6 +60,7 @@ export interface Layout {
   /** Absolute workspace root. */
   readonly root: string;
   readonly config: WorkspaceConfig;
+  /** The legacy discriminator is retained for callers pending migration. */
   readonly mode: "legacy" | "app" | "standalone";
   readonly configFile: string;
   readonly varDir: string;
@@ -105,27 +106,21 @@ const WORKSPACE_STATE_FILES = [
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 export const ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
 
-function checkApps(issues: Issues, key: "apps" | "games", value: unknown): void {
-  if (!checkMap(issues, `/${key}`, value)) {
+function checkApps(issues: Issues, value: unknown): void {
+  if (!checkMap(issues, "/apps", value)) {
     return;
   }
   for (const [id, entry] of Object.entries(value)) {
-    const at = `/${key}/${id}`;
+    const at = `/apps/${id}`;
     if (!ID_PATTERN.test(id)) {
-      const label = key === "games" ? "game" : "app";
-      issues.add(at, `${label} ID must match ${String(ID_PATTERN)}`);
+      issues.add(at, `app ID must match ${String(ID_PATTERN)}`);
     }
     if (checkObject(issues, at, { required: ["name", "path", "roles"] }, entry)) {
       checkName(issues, `${at}/name`, NAME_PATTERN, entry.name);
       checkRelativePath(issues, `${at}/path`, entry.path);
       if (checkArray(issues, `${at}/roles`, { nonEmpty: true, unique: true }, entry.roles)) {
         entry.roles.forEach((role, index) =>
-          checkName(
-            issues,
-            `${at}/roles/${index}`,
-            key === "games" ? ID_PATTERN : ROLE_KEY_PATTERN,
-            role,
-          ),
+          checkName(issues, `${at}/roles/${index}`, ROLE_KEY_PATTERN, role),
         );
       }
     }
@@ -147,35 +142,25 @@ function checkKits(issues: Issues, value: unknown): void {
   }
 }
 
-function configuresApps(config: object): boolean {
-  return Object.prototype.propertyIsEnumerable.call(config, "apps");
-}
+type CanonicalConfig = Omit<WorkspaceConfig, "games">;
 
-function normalizedConfig(config: GameCoordinatorConfig): WorkspaceConfig {
+function normalizedConfig(config: CanonicalConfig): WorkspaceConfig {
   const normalized = { ...config };
-  // Accept old configuration files and omit the retired field from the normalized config.
   Reflect.deleteProperty(normalized, "permissions");
-  // Keep compatibility views out of JSON so a serialized config still declares exactly one map.
-  if (!configuresApps(config)) {
-    const apps = Object.fromEntries(
-      Object.entries(config.games).map(([id, entry]) => [
-        id,
-        { ...entry, roles: entry.roles.map((role) => `${id}/${role}`) },
-      ]),
-    );
-    return Object.defineProperty(normalized, "apps", { value: apps }) as WorkspaceConfig;
-  }
   return Object.defineProperty(normalized, "games", {
     enumerable: false,
     value: config.apps,
   }) as WorkspaceConfig;
 }
 
-export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE): WorkspaceConfig {
+export function validateWorkspaceConfig(
+  value: unknown,
+  configFile = STANDALONE_CONFIG_FILE,
+): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["apps", "games", "appStateDir", "appStateRoot", "permissions"],
-    required: ["schema", "timezone", "wakeMinutes", "kits", "sharedRoles"],
+    optional: ["appStateRoot", "permissions"],
+    required: ["schema", "timezone", "wakeMinutes", "apps", "kits", "sharedRoles"],
   };
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
@@ -189,24 +174,10 @@ export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE
         checkInteger(issues, `/wakeMinutes/${index}`, { max: 59, min: 0 }, minute),
       );
     }
-    const appMode = configuresApps(config);
     if (config.appStateRoot !== undefined) {
       checkEnum(issues, "/appStateRoot", [LEGACY_STATE_DIR], config.appStateRoot);
     }
-    if (appMode === Object.prototype.propertyIsEnumerable.call(config, "games")) {
-      issues.add("/", "specify exactly one of apps or games");
-    }
-    if (appMode) {
-      checkApps(issues, "apps", config.apps);
-      if (config.appStateDir !== undefined) {
-        checkEnum(issues, "/appStateDir", ["apps", "games"], config.appStateDir);
-      }
-    } else {
-      checkApps(issues, "games", config.games);
-      if (Object.hasOwn(config, "appStateDir")) {
-        issues.add("/appStateDir", "is supported with apps");
-      }
-    }
+    checkApps(issues, config.apps);
     checkKits(issues, config.kits);
     if (checkArray(issues, "/sharedRoles", { unique: true }, config.sharedRoles)) {
       config.sharedRoles.forEach((role, index) =>
@@ -215,7 +186,7 @@ export function validateWorkspaceConfig(value: unknown, configFile = CONFIG_FILE
     }
   }
   issues.throwIfAny(configFile);
-  return normalizedConfig(value as GameCoordinatorConfig);
+  return normalizedConfig(value as CanonicalConfig);
 }
 
 export const validateGameCoordinatorConfig = validateWorkspaceConfig;
@@ -234,42 +205,35 @@ function assertNoAlternateWorkspaceState(path: string): void {
 
 export function loadLayout(workspaceRoot: string): Layout {
   const root = resolve(workspaceRoot);
-  const canonicalFile = resolve(root, STANDALONE_CONFIG_FILE);
-  const source = readJsonIfExists(canonicalFile);
+  const configFile = resolve(root, STANDALONE_CONFIG_FILE);
+  const source = readJson(configFile);
   const project =
     isObject(source) && Object.hasOwn(source, "project")
       ? validateStandaloneConfig(source)
       : undefined;
-  const canonical = source !== undefined;
-  const configFile = canonical ? canonicalFile : resolve(root, CONFIG_FILE);
   const config =
     project === undefined
-      ? validateWorkspaceConfig(canonical ? source : readJson(configFile), configFile)
+      ? validateWorkspaceConfig(source, configFile)
       : normalizedConfig({
-          ...(lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
+          apps: lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
             ? {
-                apps: {
-                  [project.project.id]: {
-                    name: project.project.id,
-                    path: ".",
-                    roles: project.project.roles,
-                  },
+                [project.project.id]: {
+                  name: project.project.id,
+                  path: ".",
+                  roles: project.project.roles,
                 },
               }
-            : {}),
-          games: {},
+            : {},
           kits: {},
           schema: 1,
           sharedRoles: project.project.roles,
           timezone: "UTC",
           wakeMinutes: [],
         });
-  const mode = project === undefined ? (configuresApps(config) ? "app" : "legacy") : "standalone";
-  const varDir = resolve(root, canonical ? STANDALONE_STATE_DIR : LEGACY_STATE_DIR);
+  const mode = project === undefined ? "app" : "standalone";
+  const varDir = resolve(root, STANDALONE_STATE_DIR);
   if (project === undefined) {
-    assertNoAlternateWorkspaceState(
-      resolve(root, canonical ? LEGACY_STATE_DIR : STANDALONE_STATE_DIR),
-    );
+    assertNoAlternateWorkspaceState(resolve(root, LEGACY_STATE_DIR));
   }
   return {
     config,
@@ -279,10 +243,10 @@ export function loadLayout(workspaceRoot: string): Layout {
     ...(project === undefined ? {} : { project }),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
-    reviewDir: resolve(
-      varDir,
-      mode === "app" && config.appStateDir !== "games" ? "reviews" : "game-dev",
-    ),
+    reviewDir:
+      mode === "standalone"
+        ? resolve(varDir, "game-dev")
+        : resolve(appStateRoot(root, varDir, config), "reviews"),
     root,
     routeFile: resolve(varDir, "route.json"),
     varDir,
@@ -309,15 +273,13 @@ export class UnknownGame extends Error {
   }
 }
 
+function appStateRoot(root: string, varDir: string, config: WorkspaceConfig): string {
+  return config.appStateRoot === undefined ? varDir : resolve(root, config.appStateRoot);
+}
+
 function layoutForEntry(layout: Layout, appId: string, entry: AppEntry): GameLayout {
   const repo = resolve(layout.root, entry.path);
-  const stateDir = resolve(
-    layout.config.appStateRoot === undefined
-      ? layout.varDir
-      : resolve(layout.root, layout.config.appStateRoot),
-    layout.mode === "legacy" ? "games" : (layout.config.appStateDir ?? "apps"),
-    appId,
-  );
+  const stateDir = resolve(appStateRoot(layout.root, layout.varDir, layout.config), "apps", appId);
   const busDir = resolve(stateDir, "bus");
   return {
     busDir,
@@ -353,10 +315,10 @@ export function reviewScope(layout: Layout, id: string): GameLayout {
 }
 
 export function gameLayout(layout: Layout, game: string): GameLayout {
-  if (!Object.hasOwn(layout.config.games, game)) {
+  if (!Object.hasOwn(layout.config.apps, game)) {
     throw new UnknownGame(game);
   }
-  return layoutForEntry(layout, game, layout.config.games[game]!);
+  return layoutForEntry(layout, game, layout.config.apps[game]!);
 }
 
 /** Exact registry role keys for a configured app. */

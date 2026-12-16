@@ -3,9 +3,9 @@
     "delivery-kit-channel": {
       "command": "node",
       "args": [
-        "/absolute/path/to/game-coordinator/node_modules/@andornaut/coordination-kit/dist/cli.js",
+        "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
         "--root",
-        "/absolute/path/to/game-coordinator",
+        "/absolute/path/to/workspace",
         "claude",
         "channel"
       ]
