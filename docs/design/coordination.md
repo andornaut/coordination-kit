@@ -147,3 +147,4 @@ input to this check. Preparation and deletion need separate receipts.
 | ck-0165 | Add coordinated delivery to an existing standalone project     | [ck-0165.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0165.md) |
 | ck-0168 | Keep runner start identity out of notices                      | [ck-0168.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0168.md) |
 | ck-0171 | Fence workspace wakes during graceful stop                     | [ck-0171.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0171.md) |
+| ck-0172 | Align documentation across the kits                           | [ck-0172.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0172.md) |
