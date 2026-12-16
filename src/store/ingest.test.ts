@@ -381,7 +381,9 @@ describe("events ingest", () => {
           SHA2,
           line("deploy_skipped", SHA2, "deploy", "skipped", {
             sha: SHA2,
-            detail: `Deployment skipped for pushed ${SHA2}: every changed path matches deploy.skipPattern; CI pending until verified.`,
+            detail:
+              `Deployment skipped for pushed ${SHA2}: every changed path matches deploy.skipPattern; ` +
+              "CI pending until verified.",
             work: ["ck-0002"],
           }),
         ),

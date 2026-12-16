@@ -43,7 +43,7 @@ export function shouldNotifyRunnerEvent(event: {
   readonly sha: string | null;
   readonly detail: string | null;
 }): boolean {
-  const { type, status, sha, detail } = event;
+  const { detail, sha, status, type } = event;
   if (type === "deploy_skipped" && status === "skipped" && sha !== null) {
     const prefix = `Deployment skipped for pushed ${sha}: `;
     const suffix = "; CI pending until verified.";
