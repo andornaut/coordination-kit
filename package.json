@@ -25,7 +25,7 @@
   },
   "peerDependencies": {
     "@andornaut/coordination-kit": ">=13.2.1 <18",
-    "@andornaut/delivery-kit": ">=11.7.0 <13"
+    "@andornaut/delivery-kit": ">=11.7.0 <14"
   },
   "peerDependenciesMeta": {
     "@andornaut/delivery-kit": {
