@@ -10,12 +10,7 @@ import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
 import type { StoreContext } from "../store/db.ts";
 import { checkDeliveryAccess, type DeliveryAccess } from "../store/deliveryAuthority.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
-import {
-  legacyReviewResultsDir,
-  readReviewResult,
-  reviewResultsDir,
-  writeReviewResult,
-} from "./resultReceipt.ts";
+import { readReviewResult, reviewResultsDir, writeReviewResult } from "./resultReceipt.ts";
 import { storeReview } from "./storeBrief.ts";
 import type { NativeCollect } from "./storeNative.ts";
 
@@ -45,11 +40,7 @@ export async function deliverReview(
   signal?: AbortSignal,
 ): Promise<ReviewResult | undefined> {
   checkDeliveryAccess(options, layout, true);
-  // Shared workspaces keep the lock older CLI callers use. Standalone has no bus.
-  const directory =
-    layout.mode === "standalone"
-      ? reviewResultsDir(layout, game, options)
-      : legacyReviewResultsDir(game);
+  const directory = reviewResultsDir(layout, game, options);
   mkdirSync(directory, { recursive: true });
   let lock: LockHandle;
   try {

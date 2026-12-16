@@ -182,7 +182,7 @@ describe("read-only role rename preflight", () => {
         actor: { nativeId: null, role: "delivery-kit" },
         key: `review:${slot}`,
         kind: "review.brief",
-        payload: { game: GAME, messageId: `m-${slot}`, recipient: SOURCE, slot, ...fields },
+        payload: { appId: GAME, messageId: `m-${slot}`, recipient: SOURCE, slot, ...fields },
       });
     }
     store.close();

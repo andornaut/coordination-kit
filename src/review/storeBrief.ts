@@ -158,8 +158,8 @@ export interface BriefException {
 }
 
 export interface BriefRecord {
-  readonly game: string;
-  readonly gameName?: string;
+  readonly appId: string;
+  readonly appName?: string;
   readonly slot: number;
   readonly recipient: string;
   readonly messageId: string;
@@ -591,7 +591,7 @@ function survey(
   previous: BriefRecord | undefined,
   native: NativeSurvey,
   slot: number,
-): Omit<BriefRecord, "game" | "slot" | "recipient" | "messageId" | "result"> {
+): Omit<BriefRecord, "appId" | "slot" | "recipient" | "messageId" | "result"> {
   const rows = messageRows(store, null, ["sent", "delivered", "retained"]).sort((a, b) =>
     a.to_role === b.to_role ? 0 : (a.to_role as string) < (b.to_role as string) ? -1 : 1,
   );
@@ -720,7 +720,7 @@ function survey(
   const afterSeq =
     previous === undefined
       ? 0
-      : Number(store.index.get("review_briefs", [previous.game, previous.slot])?.seq ?? 0);
+      : Number(store.index.get("review_briefs", [previous.appId, previous.slot])?.seq ?? 0);
   const unread = unreadMessages(store, null);
   const queues = nativeQueueCounts(native.queues);
   const runnerEvents = store.events({ afterSeq, kinds: ["bus.event", "bus.complete"] });
@@ -1045,7 +1045,7 @@ async function wakeBrief(
   record: BriefRecord,
   recipient: string,
 ): Promise<void> {
-  const { game, messageId, slot, wakePlan } = record;
+  const { appId: game, messageId, slot, wakePlan } = record;
   if (wakePlan === undefined || record.recipient !== recipient) {
     return;
   }
@@ -1166,8 +1166,8 @@ export async function storeReview(
       const record: BriefRecord = {
         ...surveyed,
         eventDriven: true,
-        game: game.id,
-        gameName: game.name,
+        appId: game.id,
+        appName: game.name,
         messageId,
         ...(newlyOverdue === 0 ? {} : { newlyOverdue }),
         recipient,
@@ -1319,10 +1319,10 @@ export function showBrief(
     const display = publicName === undefined ? record : displayBrief(record, publicName);
     let body: string;
     if (record.eventDriven === true) {
-      const game = { id: record.game, name: record.gameName ?? record.game };
-      const previous = previousBrief(store, record.game, record.slot, event.seq);
+      const game = { id: record.appId, name: record.appName ?? record.appId };
+      const previous = previousBrief(store, record.appId, record.slot, event.seq);
       const afterSeq = previous
-        ? Number(store.index.get("review_briefs", [previous.game, previous.slot])?.seq ?? 0)
+        ? Number(store.index.get("review_briefs", [previous.appId, previous.slot])?.seq ?? 0)
         : 0;
       const deliveryFailures = store
         .events({ afterSeq, kinds: ["bus.event"] })

@@ -139,7 +139,7 @@ function fixture(
     kind: "review.brief",
     payload: {
       exceptions: [],
-      game: GAME,
+      appId: GAME,
       messageId: "review",
       recipient: source,
       slot: 1,

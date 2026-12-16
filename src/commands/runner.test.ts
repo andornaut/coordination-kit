@@ -11,6 +11,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_GIT, writeFixtureJson } from "../core/testFixtures.ts";
 import { createRegistry } from "../registry/index.ts";
 import { type ClaudeFixture, claudeFixture, GAME, RECIPIENT, SLOT } from "../review/fixtures.ts";
+import { reviewResultsDir } from "../review/resultReceipt.ts";
 import { showBrief } from "../review/storeBrief.ts";
 import { Store } from "../store/db.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
@@ -126,7 +127,7 @@ describe("review deliver", () => {
       ISO,
     ]);
     expect(missing).toMatchObject({ code: EXIT_INVALID, out: "" });
-    const record = join(fixture.game.busDir, "unblock", "review-deliver", `${SLOT}.json`);
+    const record = join(reviewResultsDir(fixture.layout, fixture.game), `${SLOT}.json`);
     mkdirSync(dirname(record), { recursive: true });
     writeFileSync(record, "{");
     const corrupt = await deliver(fixture);
@@ -144,7 +145,7 @@ describe("review deliver", () => {
     );
     expect(aborted).toMatchObject({ code: EXIT_INVALID, out: "" });
     expect(aborted.err).toContain("no delivery claimed");
-    expect(existsSync(join(fixture.game.busDir, "unblock", "review-deliver", `${SLOT}.json`))).toBe(
+    expect(existsSync(join(reviewResultsDir(fixture.layout, fixture.game), `${SLOT}.json`))).toBe(
       false,
     );
     const listeners = process.listenerCount("SIGTERM");

@@ -18,11 +18,6 @@ import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
 const STATUSES: ReadonlySet<string> = new Set(["delivered", "deferred", "skipped"]);
 const SHA256 = /^[a-f0-9]{64}$/;
 
-/** Legacy receipts and the lock shared with older review deliver processes. */
-export function legacyReviewResultsDir(game: GameLayout): string {
-  return join(game.busDir, "unblock", "review-deliver");
-}
-
 /** Coordination Kit's per-app receipt directory under the selected workspace state root. */
 export function reviewResultsDir(
   layout: Layout,
@@ -67,7 +62,7 @@ function verifiedBrief(
       event.actor.role !== DELIVERY_KIT_ACTOR.role ||
       event.actor.nativeId !== null ||
       event.actor.worker !== undefined ||
-      event.payload.game !== game ||
+      event.payload.appId !== game ||
       event.payload.slot !== slot ||
       event.payload.messageId !== derivedId("review-brief", game, slot)
     ) {
@@ -89,37 +84,7 @@ export function readReviewResult(
   slot: number,
 ): ReviewResult | undefined {
   checkDeliveryAccess(context, layout);
-  const name = `${slot}.json`;
-  const current = readReceipt(
-    context,
-    layout,
-    game,
-    slot,
-    join(reviewResultsDir(layout, game, context), name),
-  );
-  if (layout.mode === "standalone") {
-    return current;
-  }
-  const legacy = readReceipt(context, layout, game, slot, join(legacyReviewResultsDir(game), name));
-  if (
-    current !== undefined &&
-    legacy !== undefined &&
-    (current.status !== legacy.status ||
-      current.reason !== legacy.reason ||
-      current.detail !== legacy.detail)
-  ) {
-    throw new Error(`conflicting review receipts for ${game.id} at slot ${slot}`);
-  }
-  return current ?? legacy;
-}
-
-function readReceipt(
-  context: DeliveryAccess,
-  layout: Layout,
-  game: GameLayout,
-  slot: number,
-  path: string,
-): ReviewResult | undefined {
+  const path = join(reviewResultsDir(layout, game, context), `${slot}.json`);
   const value = readJsonIfExists(path);
   if (value === undefined) {
     return undefined;
@@ -128,7 +93,8 @@ function readReceipt(
   if (
     !isRecord(value) ||
     value.kind !== "review-deliver" ||
-    value.game !== game.id ||
+    value.appId !== game.id ||
+    "game" in value ||
     value.slot !== slot
   ) {
     throw invalid();
@@ -159,7 +125,7 @@ export function writeReviewResult(
   const directory = reviewResultsDir(layout, game, context);
   mkdirSync(directory, { recursive: true });
   const path = join(directory, `${slot}.json`);
-  const identity = { game: game.id, kind: "review-deliver", slot };
+  const identity = { appId: game.id, kind: "review-deliver", slot };
   if (
     context.env.COORDINATION_KIT_REVIEW_RESULT_REFERENCES !== "0" &&
     result.status === "delivered"

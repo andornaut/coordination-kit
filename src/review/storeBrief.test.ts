@@ -1,13 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
@@ -57,7 +49,7 @@ import { ART, COORDINATOR, fakeCodex, GAME, storeFixture, TECH } from "../store/
 import { blockWork, finishWork, readyWork, startWork } from "../store/work-records/work.ts";
 import { deliverReview } from "./deliver.ts";
 import { coordinationEmit } from "./emit.ts";
-import { legacyReviewResultsDir, reviewResultsDir } from "./resultReceipt.ts";
+import { reviewResultsDir } from "./resultReceipt.ts";
 import {
   BRIEF_MAX_BYTES,
   BRIEF_MAX_LINES,
@@ -324,44 +316,27 @@ describe("stored review brief", () => {
     });
   });
 
-  it.each([1, 2])("reuses a legacy schema %i receipt without rewriting it", async (schema) => {
+  it.each([1, 2])("rejects a schema %i receipt with the retired identity field", async (schema) => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
     const context = schema === 1 ? FULL_RECEIPT_CONTEXT : TEST_CONTEXT;
-    const first = await deliverReview(context, layout, game, SLOT);
-    const current = deliverRecord(layout, game, SLOT);
-    const legacy = join(legacyReviewResultsDir(game), `${SLOT}.json`);
-    expect(existsSync(legacy)).toBe(false);
-    const saved = readFileSync(current);
-    expect(JSON.parse(saved.toString())).toMatchObject({ schema });
-    renameSync(current, legacy);
-    expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toEqual(first);
-    expect(readFileSync(legacy)).toEqual(saved);
-    expect(existsSync(current)).toBe(false);
-  });
-
-  it("rejects conflicting receipts for the same app and slot", async () => {
-    const { layout } = await storeModeFixture();
-    const game = gameLayout(layout, GAME);
-    const result = await deliverReview(FULL_RECEIPT_CONTEXT, layout, game, SLOT);
-    const current = deliverRecord(layout, game, SLOT);
-    const legacy = join(legacyReviewResultsDir(game), `${SLOT}.json`);
-    const saved = readFileSync(current, "utf8");
-    writeFileSync(legacy, saved);
-    await expect(deliverReview(TEST_CONTEXT, layout, game, SLOT)).resolves.toEqual(result);
-    writeFileSync(legacy, JSON.stringify({ ...JSON.parse(saved), detail: "Different result" }));
-    await expect(deliverReview(TEST_CONTEXT, layout, game, SLOT)).rejects.toThrow(
-      "conflicting review receipts",
+    await deliverReview(context, layout, game, SLOT);
+    const path = deliverRecord(layout, game, SLOT);
+    const { appId, ...saved } = JSON.parse(readFileSync(path, "utf8"));
+    expect(appId).toBe(GAME);
+    expect(saved.schema).toBe(schema);
+    writeFileSync(path, JSON.stringify({ ...saved, game: appId }));
+    await expect(deliverReview(context, layout, game, SLOT)).rejects.toThrow(
+      "recorded review result is invalid",
     );
-    expect(readFileSync(current, "utf8")).toBe(saved);
   });
 
-  it("defers without writing while an older process holds the bus lock", async () => {
+  it("defers without writing while another process holds the receipt lock", async () => {
     const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
-    const legacy = legacyReviewResultsDir(game);
-    mkdirSync(legacy, { recursive: true });
-    const lock = holdLock(join(legacy, "deliver.lock"));
+    const directory = reviewResultsDir(layout, game);
+    mkdirSync(directory, { recursive: true });
+    const lock = holdLock(join(directory, "deliver.lock"));
     try {
       expect(await deliverReview(TEST_CONTEXT, layout, game, SLOT)).toMatchObject({
         reason: "recipient-busy",
@@ -386,7 +361,7 @@ describe("stored review brief", () => {
     try {
       expect(reference).toEqual({
         briefHash: selected.event(`review.brief:${GAME}:${SLOT}`)?.hash,
-        game: GAME,
+        appId: GAME,
         kind: "review-deliver",
         schema: 2,
         slot: SLOT,
@@ -496,7 +471,15 @@ describe("stored review brief", () => {
         actor: DELIVERY_KIT_ACTOR,
         key: `review.brief:${GAME}:${SLOT}`,
         kind: "review.brief",
-        payload: { exceptions: [], game: GAME, messageId, open: [], recipient, result, slot: SLOT },
+        payload: {
+          appId: GAME,
+          exceptions: [],
+          messageId,
+          open: [],
+          recipient,
+          result,
+          slot: SLOT,
+        },
       });
     } finally {
       store.close();
@@ -1495,7 +1478,7 @@ describe("brief exceptions", () => {
             counts,
             eventDriven: true,
             exceptions: slot === SLOT ? [pending] : exceptions,
-            game: GAME,
+            appId: GAME,
             messageId: derivedId("review-brief", GAME, slot),
             open: [],
             recipient: "game-coordinator",
