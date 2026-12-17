@@ -70,19 +70,10 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "revision": 3,
   "root": "/srv/workspace",
   "stateDir": "/srv/workspace/.coordination-kit",
-  "timezone": "America/Toronto",
   "codexControlSocket": null,
   "apps": [
-    {
-      "app": "dashboard",
-      "path": "/srv/dashboard",
-      "stateDir": "/srv/workspace/.coordination-kit/apps/dashboard"
-    },
-    {
-      "app": "workspace",
-      "path": "/srv/workspace",
-      "stateDir": "/srv/workspace/.coordination-kit/apps/workspace"
-    }
+    { "app": "dashboard", "path": "/srv/dashboard" },
+    { "app": "workspace", "path": "/srv/workspace" }
   ],
   "roles": [
     {
@@ -109,15 +100,10 @@ facts as one JSON object. It needs no session and runs while roles are held.
 }
 ```
 
-- `revision` is the registry revision; `root` and `stateDir` are absolute real paths.
-- `timezone` is the configured [time zone](configuration.md#time-zone), an IANA name, else null.
-  Other kits read it for their schedules, such as Delivery Kit's departures.
-- `apps` lists every configured app with its absolute `path` and its absolute per-app state
-  folder `stateDir`: `<root>/<appStateRoot>/apps/<id>` when
-  [`appStateRoot`](configuration.md#state) is set (`var` gives `var/apps/<id>`), else
-  `<stateDir>/apps/<id>`, which is inside the ignored `.coordination-kit/` directory. It is always
-  present; Coordination Kit does not create it. Other kits keep per-app state there (Delivery Kit
-  puts its `bus/` under it).
+- `revision` is the registry revision; `root` and `stateDir` are absolute real paths. `stateDir`
+  is Coordination Kit's own state folder. Other kits derive theirs from `root`, as
+  `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
+- `apps` lists every configured app with its absolute `path`.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`

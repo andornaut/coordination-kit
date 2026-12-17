@@ -12,7 +12,7 @@ import {
 import { isAbsolute, join, resolve } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
-import { appLayout, type Layout } from "../../core/configuration/layout.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
@@ -135,20 +135,12 @@ function reviewReceiptsDir(layout: Layout, id: string): string {
   return join(stateRoot(layout), "review-deliver", id);
 }
 
-/** Bind earlier releases' bus cursors, outboxes and review receipts by their exact bytes. */
-function cursorDigest(layout: Layout): string {
+/** Bind earlier releases' review receipts by their exact bytes. */
+function receiptsDigest(layout: Layout): string {
   return hash(
     Object.keys(layout.config.apps)
       .sort()
-      .map((id) => {
-        const { busDir } = appLayout(layout, id);
-        return {
-          cursor: digestFile(join(busDir, "events.cursor")),
-          id,
-          outbox: digestFile(join(busDir, "events.jsonl")),
-          reviewReceipts: receiptDigests(reviewReceiptsDir(layout, id)),
-        };
-      }),
+      .map((id) => ({ id, reviewReceipts: receiptDigests(reviewReceiptsDir(layout, id)) })),
   );
 }
 
@@ -203,7 +195,7 @@ export const historyPrune: Handler = storeVerb(
         hash({
           accounts: paths,
           authority: current,
-          cursors: cursorDigest(layout),
+          reviewReceipts: receiptsDigest(layout),
           ...(policy.measureStorage ? { measureStorage: true } : {}),
           ...(policy.retireProjections ? { retireProjections: true } : {}),
           stateRoot: storeRoot(layout),

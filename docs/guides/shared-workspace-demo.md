@@ -41,7 +41,7 @@ keep failing.
 cd "$workspace"
 npm init -y
 npm install --ignore-scripts --save-dev "${kit_archive_url:?}"
-printf '/node_modules/\n/.coordination-kit/\n' > .gitignore
+printf '/node_modules/\n/.*-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
   "schema": 2,

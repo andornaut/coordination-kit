@@ -59,7 +59,7 @@ uses only `node:` builtins and `flock(1)`; `dist/cli.js` embeds the same source.
 parameters come first and the subject last.
 
 - `loadLayout(root)` validates `coordination-kit.json` and resolves the state paths.
-  `appLayout(layout, appId)` gives an app's directory and runtime state paths, throwing
+  `appLayout(layout, appId)` gives an app's ID, display name and directory (`repo`), throwing
   `UnknownApp` for an unconfigured app. `projectApp(layout)` returns the app of a root with one
   app at `.`, else null. `validateConfig(value)` validates a configuration with each app's roles
   as role keys.

@@ -54,13 +54,9 @@ export interface WorkspaceConfig {
    */
   readonly renamed?: Readonly<Record<string, string>>;
   readonly review?: readonly ReviewStage[];
-  /** Preserve existing app runtime state paths under `var/`. */
-  readonly appStateRoot?: typeof LEGACY_STATE_DIR;
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: Integration;
-  /** The IANA time zone other kits use for schedules; Coordination Kit only reports it. */
-  readonly timezone?: string;
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
@@ -69,10 +65,12 @@ const CHECK_NAME = /^[^\p{C}]{1,128}$/u;
 
 /** Keys earlier schemas used, with the change that replaces each. */
 const REPLACED: Readonly<Record<string, string>> = {
+  appStateRoot: "remove it; Delivery Kit keeps its own state in .delivery-kit/",
   compaction: "remove it; store prune shrinks the store",
   kits: "list each kit as an app with its path",
   project: "list the project as an app with path . (and its roles, if several)",
   sharedRoles: "list each shared role as a single-role app",
+  timezone: "remove it; schedules use the system time zone",
   wakeMinutes: "remove it; scheduled reviews were removed",
 };
 
@@ -83,19 +81,6 @@ function safeSegment(segment: string, pattern: RegExp): boolean {
     !segment.endsWith(".") &&
     !segment.endsWith(".lock")
   );
-}
-
-/** Whether `value` names an IANA time zone the runtime knows; a UTC offset is not a zone name. */
-function isTimeZone(value: string): boolean {
-  if (/^[+-]/.test(value)) {
-    return false;
-  }
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: value });
-    return true;
-  } catch {
-    return false;
-  }
 }
 
 function checkSlug(issues: Issues, at: string, what: string, value: unknown): value is string {
@@ -268,14 +253,12 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   }
   const shape = {
     optional: [
-      "appStateRoot",
       "coordinator",
       "defaultBranch",
       "integration",
       "remote",
       "renamed",
       "review",
-      "timezone",
       ...Object.keys(REPLACED),
     ],
     required: ["schema", "apps"],
@@ -299,9 +282,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       }
     }
     checkReviewStages(issues, config.review, true);
-    if (config.appStateRoot !== undefined) {
-      checkEnum(issues, "/appStateRoot", [LEGACY_STATE_DIR], config.appStateRoot);
-    }
     if (
       config.defaultBranch !== undefined &&
       checkString(issues, "/defaultBranch", null, config.defaultBranch) &&
@@ -319,13 +299,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     }
     if (config.integration !== undefined) {
       checkIntegration(issues, config.integration);
-    }
-    if (
-      config.timezone !== undefined &&
-      checkString(issues, "/timezone", null, config.timezone) &&
-      !isTimeZone(config.timezone)
-    ) {
-      issues.add("/timezone", "must be an IANA time zone name, such as America/Toronto");
     }
     if (
       config.coordinator !== undefined &&
@@ -347,7 +320,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   issues.throwIfAny(configFile);
   const config = value as Json;
   return {
-    ...(config.appStateRoot === undefined ? {} : { appStateRoot: LEGACY_STATE_DIR }),
     apps,
     ...(coordinator === undefined ? {} : { coordinator }),
     ...(config.defaultBranch === undefined
@@ -364,7 +336,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       ? {}
       : { review: config.review as unknown as readonly ReviewStage[] }),
     schema: 2,
-    ...(config.timezone === undefined ? {} : { timezone: config.timezone as string }),
   };
 }
 

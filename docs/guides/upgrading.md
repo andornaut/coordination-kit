@@ -32,10 +32,10 @@ and the workspace itself is an entry of `apps`.
 - Make each `sharedRoles` entry a single-role app with its `path`. The workspace coordinator is
   the app at `"."`.
 - Name the report recipient in `coordinator`. It replaces `route.json`, which is no longer read.
-- Remove `kits`, `sharedRoles`, `compaction`, `wakeMinutes` and `events`, and remove
-  `provider`, `repository` and `hostname` from `integration`: the remote URL now names the forge
-  and project. Keep `timezone` if other kits read it for their schedules; it must be an IANA
-  [time zone](../reference/configuration.md#time-zone) name.
+- Remove `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot` and
+  `events`, and remove `provider`, `repository` and `hostname` from `integration`: the remote URL
+  now names the forge and project. Schedules use the system time zone, and each kit keeps its own
+  [state folder](../reference/configuration.md#kit-state).
 - Remove the `coordination-kit.json` of every app other than the root itself, or remove that app
   from one of the configurations: an app belongs to
   [one root](../reference/configuration.md#one-root-per-app), and `check` reports
@@ -56,8 +56,6 @@ Games Workspace's registry keys are unchanged. Replace its `coordination-kit.jso
 {
   "schema": 2,
   "coordinator": "games-workspace",
-  "appStateRoot": "var",
-  "timezone": "America/Toronto",
   "apps": {
     "ada-the-navigator": {
       "name": "Ada the Navigator",
@@ -88,13 +86,17 @@ Games Workspace's registry keys are unchanged. Replace its `coordination-kit.jso
 }
 ```
 
-The changes: `schema` 2; `wakeMinutes`, `kits` and `sharedRoles` removed; `timezone` kept for
-Delivery Kit's departure schedules; each kit and `games-workspace` listed as an app; game roles as
-names with `tech` as each game's default; `coordinator` set to `games-workspace`; and `renamed`
-recording the workspace's former app ID.
+The changes: `schema` 2; `timezone`, `wakeMinutes`, `appStateRoot`, `kits` and `sharedRoles`
+removed; each kit and `games-workspace` listed as an app; game roles as names with `tech` as each
+game's default; `coordinator` set to `games-workspace`; and `renamed` recording the workspace's
+former app ID.
 Coordination Kit 19 read that name from the checkout rebind; Coordination Kit 20 reads it only
 from `renamed`. History recorded as `game-coordinator`, including work records and open messages,
 then reads as `games-workspace`: check `msg peek` after the upgrade.
+
+Delivery Kit's runner buses move from `var/apps/<id>/bus/` to `.delivery-kit/apps/<id>/bus/` when
+Delivery Kit 15 is adopted; that move is a [Delivery Kit](#delivery-kit) step. Ignore `/.*-kit/`
+in `.gitignore` so every kit's state folder stays untracked.
 
 #### Standalone projects
 
@@ -278,9 +280,12 @@ Delivery Kit 15 is the matching release.
   [send a message](../reference/messages.md#send-a-message). The `delivery-kit` role must be
   registered.
 
-- **State folder:** read each app's absolute per-app state folder from
-  [`role list`](../reference/registry.md#role-list) `apps[].stateDir` and keep runner state such
-  as `bus/` under it. Coordination Kit does not create it.
+- **State folder:** keep Delivery Kit's state in its own folder `.delivery-kit/` beside
+  `delivery-kit.json` at the [root](../reference/registry.md#role-list) that `role list` reports,
+  such as `.delivery-kit/apps/<id>/bus/`; see [kit state](../reference/configuration.md#kit-state).
+  Move each runner bus from `var/apps/<id>/bus/` (or `.coordination-kit/apps/<id>/bus/`) there
+  with its runner stopped. Coordination Kit reports no per-app state folder and creates, reads or
+  moves nothing in it.
 - **Deployment evidence:** Coordination Kit no longer reads runner state or events. Record each
   deployment with `work commit APP:WORK_ID SHA --stage deployed`, or `--stage published` for a
   release, so [status](../reference/commands.md#status) and `work verify` can read it. Work that
@@ -293,7 +298,8 @@ Delivery Kit 15 is the matching release.
   `ROLE_KEY_PATTERN`, `loadReportsConfig` and `appReportRoles`. Use `identifyCaller`,
   `identifySession`, `isOperator` and `OPERATOR_ACTOR` from `./build/store`, and `validateConfig`,
   `parseAddress`, `resolveTargets`, `resolveTargetList`, `resolveRecipient`, `resolveSingleRole`
-  and `SLUG_PATTERN` from `./build/registry`.
+  and `SLUG_PATTERN` from `./build/registry`. `AppLayout` no longer has `stateDir` or `busDir`, and
+  `WorkspaceConfig` no longer has `appStateRoot`.
 
 ### Work history
 

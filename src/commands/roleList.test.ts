@@ -9,11 +9,9 @@ import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
   CODEX_TECH,
-  coordinatorConfig,
   makeFixture,
   registryInput,
   TEST_CLOCK,
-  writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
 import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./roleList.ts";
@@ -59,45 +57,37 @@ describe("role list", () => {
       "roles",
       "root",
       "stateDir",
-      "timezone",
     ]);
     expect(result.json).toMatchObject({
       codexControlSocket: SOCKET,
       revision: 1,
       root,
       stateDir: join(root, ".coordination-kit"),
-      timezone: null,
     });
     expect(result.json.apps).toEqual([
       {
         app: "archies-dog-walks",
         path: join(base, "archies-dog-walks"),
-        stateDir: join(root, ".coordination-kit", "apps", "archies-dog-walks"),
       },
       {
         app: "art-kit",
         path: join(base, "art-kit"),
-        stateDir: join(root, ".coordination-kit", "apps", "art-kit"),
       },
       {
         app: "chibis-way-home",
         path: join(base, "chibis-way-home"),
-        stateDir: join(root, ".coordination-kit", "apps", "chibis-way-home"),
       },
       {
         app: "delivery-kit",
         path: join(base, "delivery-kit"),
-        stateDir: join(root, ".coordination-kit", "apps", "delivery-kit"),
       },
       {
         app: "game-coordinator",
         path: root,
-        stateDir: join(root, ".coordination-kit", "apps", "game-coordinator"),
       },
       {
         app: "game-kit",
         path: join(base, "game-kit"),
-        stateDir: join(root, ".coordination-kit", "apps", "game-kit"),
       },
     ]);
     expect(result.json.roles).toEqual([
@@ -122,16 +112,6 @@ describe("role list", () => {
         worktree: root,
       },
     ]);
-  });
-
-  it("reports the configured time zone", async () => {
-    const { root } = fixture();
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      ...coordinatorConfig(),
-      timezone: "America/Toronto",
-    });
-    const result = await run(roleListCommand, root);
-    expect(result).toMatchObject({ code: 0, json: { timezone: "America/Toronto" } });
   });
 
   it("selects roles by address and refuses an unknown or malformed one", async () => {

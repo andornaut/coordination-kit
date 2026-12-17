@@ -119,8 +119,10 @@ coordination-kit init --external [--project ID] [--remote REMOTE] [--default-bra
 
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
 `.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
-first as `defaultRole`, else a single-role app), creates the registry, `docs/work/` and the ignore
-rule for `.coordination-kit/`, and prints the `defaultRole` and the `join` command for each role.
+first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
+the `defaultRole` and the `join` command for each role. Unless `.gitignore` already ignores them, it
+appends `/.*-kit/`, which ignores every kit's [state folder](configuration.md#kit-state) at the root
+(`.coordination-kit/`, `.delivery-kit/` and so on).
 Rerunning it with the same settings is a no-op.
 `--external` keeps the configuration and state outside the checkout. See
 [standalone projects](../guides/standalone.md).
@@ -198,8 +200,8 @@ Renames an app (`rename OLD NEW`, where a bare name is the app itself, not its d
 role of an app (`rename APP/OLD APP/NEW`). It edits `coordination-kit.json`: the app key or the role
 in `roles`, `defaultRole` and `coordinator` where they name it, and records `FROM: TO` in
 [renamed](configuration.md#renamed). It renames the registry's role keys, app operations, bus owners
-and transfer roles, keeping each binding, and moves `.coordination-kit/handoffs/FROM` and, for an
-app, its state directory under `apps/`. Commit `coordination-kit.json` afterwards.
+and transfer roles, keeping each binding, and moves `.coordination-kit/handoffs/FROM`. Other kits'
+state folders keep their paths. Commit `coordination-kit.json` afterwards.
 
 History keeps the names it recorded and reads under the new one: messages, questions, holds,
 handoffs, sessions, work records and their owners, and `FROM:WORK_ID` references in hold targets,
@@ -315,19 +317,18 @@ coordination-kit role list [ADDRESS...]
 
 Prints the registered roles, or those the addresses select, with their launch
 facts. Needs no session and works while roles are held. An unknown app or role is
-`unknown-address`; a malformed address exits 2. Each app's `stateDir` is its absolute per-app
-state folder; see [role list](registry.md#role-list).
+`unknown-address`; a malformed address exits 2. `stateDir` is Coordination Kit's own state
+folder; other kits derive theirs from `root`. See [role list](registry.md#role-list).
 
 ```text
-{revision, root, stateDir, timezone, codexControlSocket,
- apps:  [{app, path, stateDir}],
+{revision, root, stateDir, codexControlSocket,
+ apps:  [{app, path}],
  roles: [{address, app, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
 ```
 
 `role` is null for a single-role app. `cwd` is the app's directory for an app with several roles,
-else the registry host root. `timezone` is the configured
-[time zone](configuration.md#time-zone), else null. `codexControlSocket` is the control socket path
-when any role uses Codex, else null. All paths are absolute.
+else the registry host root. `codexControlSocket` is the control socket path when any role uses
+Codex, else null. All paths are absolute.
 
 ### role check
 

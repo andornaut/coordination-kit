@@ -1,15 +1,15 @@
 // `rename FROM TO`: rename an app (`rename OLD NEW`) or a role of one app (`rename APP/OLD
 // APP/NEW`). It edits coordination-kit.json (the app key or role, the coordinator and the
 // `renamed` map), renames the registry's role keys and app operations and moves the role's
-// handoff checkpoints and the app's state directory. History recorded under the former name reads
-// under the new one through `renamed`. The operator or a session of the renamed app may rename.
+// handoff checkpoints. History recorded under the former name reads under the new one through
+// `renamed`. The operator or a session of the renamed app may rename.
 import { lstatSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
 import { AddressError, OPERATOR, parseAddress, RESERVED_ROLES } from "../core/address.ts";
 import type { Handler } from "../core/cli/io.ts";
 import { currentName, validateConfig, type WorkspaceConfig } from "../core/configuration/config.ts";
-import { appLayout, type Layout } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeDurable } from "../core/files/durable.ts";
 import { holdLock } from "../core/files/lock.ts";
 import { isObject } from "../core/validate.ts";
@@ -149,15 +149,10 @@ function renamedConfig(raw: Record<string, unknown>, step: Plan): Record<string,
   return next;
 }
 
-/** The handoff checkpoints and, for an app, its state directory, each with its new path. */
+/** The handoff checkpoints of the renamed app or role, with their new path. */
 function directoryMoves(layout: Layout, step: Plan) {
   const { from, to } = step;
-  const moves = [{ from: join(layout.handoffsDir, from), to: join(layout.handoffsDir, to) }];
-  if (step.kind === "app") {
-    const apps = dirname(appLayout(layout, step.app).stateDir);
-    moves.push({ from: join(apps, from), to: join(apps, to) });
-  }
-  return moves;
+  return [{ from: join(layout.handoffsDir, from), to: join(layout.handoffsDir, to) }];
 }
 
 const exists = (path: string) => lstatSync(path, { throwIfNoEntry: false }) !== undefined;

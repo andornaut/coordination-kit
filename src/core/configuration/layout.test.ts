@@ -28,41 +28,36 @@ const appConfig = {
 } as const;
 
 describe("layout", () => {
-  it.each([undefined, "var"] as const)(
-    "uses canonical paths with appStateRoot %s",
-    (appStateRoot) => {
-      const { base, root } = makeFixture();
-      const config = appStateRoot === undefined ? appConfig : { ...appConfig, appStateRoot };
-      const configFile = join(root, "coordination-kit.json");
-      const state = join(root, ".coordination-kit");
-      const runtime = appStateRoot === undefined ? state : join(root, appStateRoot);
-      writeFixtureJson(configFile, config);
+  it("uses canonical paths", () => {
+    const { base, root } = makeFixture();
+    const configFile = join(root, "coordination-kit.json");
+    const state = join(root, ".coordination-kit");
+    writeFixtureJson(configFile, appConfig);
 
-      const layout = loadLayout(root);
-      expect(layout).toMatchObject({
-        configFile,
-        registryFile: join(state, "registry.json"),
-        varDir: state,
-      });
-      expect(appLayout(layout, "dashboard")).toMatchObject({
-        busDir: join(runtime, "apps/dashboard/bus"),
-        repo: join(base, "dashboard"),
-        stateDir: join(runtime, "apps/dashboard"),
-      });
-      expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
-      expect(roleKeys(layout.config)).toEqual([
-        "coordinator",
-        "dashboard/operator",
-        "dashboard/tech",
-      ]);
-      expect(appRoleKeys(layout.config, "dashboard")).toEqual([
-        "dashboard/operator",
-        "dashboard/tech",
-      ]);
-      expect(projectApp(layout)).toBeNull();
-      expect(existsSync(layout.varDir)).toBe(false);
-    },
-  );
+    const layout = loadLayout(root);
+    expect(layout).toMatchObject({
+      configFile,
+      registryFile: join(state, "registry.json"),
+      varDir: state,
+    });
+    expect(appLayout(layout, "dashboard")).toEqual({
+      appId: "dashboard",
+      name: "Dashboard",
+      repo: join(base, "dashboard"),
+    });
+    expect(() => appLayout(layout, "constructor")).toThrow(UnknownApp);
+    expect(roleKeys(layout.config)).toEqual([
+      "coordinator",
+      "dashboard/operator",
+      "dashboard/tech",
+    ]);
+    expect(appRoleKeys(layout.config, "dashboard")).toEqual([
+      "dashboard/operator",
+      "dashboard/tech",
+    ]);
+    expect(projectApp(layout)).toBeNull();
+    expect(existsSync(layout.varDir)).toBe(false);
+  });
 
   it("requires the canonical config even if config.json exists", () => {
     const { root } = makeFixture();
@@ -75,7 +70,7 @@ describe("layout", () => {
     const oldRuntime = join(root, "var");
     mkdirSync(oldRuntime);
     writeFileSync(join(oldRuntime, "registry.json"), "{}");
-    writeFixtureJson(join(root, "coordination-kit.json"), { ...appConfig, appStateRoot: "var" });
+    writeFixtureJson(join(root, "coordination-kit.json"), appConfig);
     expect(() => loadLayout(root)).toThrow(`${oldRuntime}: conflicting workspace state`);
   });
 

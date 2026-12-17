@@ -167,24 +167,26 @@ suite("mixed harness CLI", () => {
       '"problem":"socket-unavailable"',
     );
   });
-  contract("role list reports each app's absolute state folder without creating it", async () => {
+  contract("role list reports each app's path and only the kit's own state folder", async () => {
     const ws = workspace({ game: ARCHIE });
     configure(ws);
     const root = realpathSync(ws.coordinator);
-    const apps = async () => {
-      const result = await run(ws, ["role", "list"]);
-      expect(result.code, result.stderr).toBe(0);
-      return (JSON.parse(result.stdout) as { apps: { app: string; stateDir: string }[] }).apps;
+    const listed = await run(ws, ["role", "list"]);
+    expect(listed.code, listed.stderr).toBe(0);
+    const list = JSON.parse(listed.stdout) as Record<string, unknown> & {
+      apps: Record<string, unknown>[];
     };
-    // Without appStateRoot each app's folder is under the state directory.
-    expect((await apps()).find(({ app }) => app === ARCHIE)).toMatchObject({
-      stateDir: join(root, ".coordination-kit", "apps", ARCHIE),
+    expect(list.stateDir).toBe(join(root, ".coordination-kit"));
+    expect(list).not.toHaveProperty("timezone");
+    expect(list.apps.find(({ app }) => app === ARCHIE)).toEqual({
+      app: ARCHIE,
+      path: realpathSync(ws.repo),
     });
     ws.updateCoordinatorConfig({ appStateRoot: "var" });
-    const listed = await apps();
-    expect(listed.map(({ app, stateDir }) => [app, stateDir])).toEqual(
-      listed.map(({ app }) => [app, join(root, "var", "apps", app)]),
-    );
+    const refused = await run(ws, ["role", "list"]);
+    expect(refused.code).toBe(3);
+    expect(refused.stderr).toContain('"error":"config-invalid"');
+    expect(refused.stderr).toContain(".delivery-kit/");
     expect(existsSync(join(root, "var"))).toBe(false);
   });
 });

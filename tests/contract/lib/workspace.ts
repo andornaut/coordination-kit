@@ -73,7 +73,7 @@ export class Workspace {
     this.fakeBin = join(this.fakeDir, "bin");
     this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
-    this.state = join(this.coordinator, ".coordination-kit", "apps", this.game, "bus");
+    this.state = join(this.coordinator, ".delivery-kit", "apps", this.game, "bus");
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();
@@ -95,7 +95,7 @@ export class Workspace {
     execFileSync("git", ["init", "--quiet", this.coordinator], {
       env: { HOME: this.home, PATH: process.env.PATH },
     });
-    writeFileSync(join(this.coordinator, ".gitignore"), "/.coordination-kit/\n");
+    writeFileSync(join(this.coordinator, ".gitignore"), "/.*-kit/\n");
     writeJson(join(this.coordinator, "coordination-kit.json"), {
       schema: 2,
       apps: {

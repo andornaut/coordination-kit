@@ -9,11 +9,11 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { appLayout, loadLayout } from "../../core/configuration/layout.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, stateRootFixture } from "../../core/testFixtures.ts";
 import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
 
@@ -50,32 +50,31 @@ it("accounts for actual blocks across managed trees, sparse files and distinct h
   }
   const externalProof = file(join(external, "verification"));
   const previousState = file(join(layout.varDir, "old-receipt"));
-  const { busDir, stateDir } = appLayout(layout, "archies-dog-walks");
-  const runnerBus = directory(busDir);
-  const busRecord = file(join(runnerBus, "events.cursor"));
+  const nested = join(layout.varDir, "handoffs");
+  const checkpoints = directory(join(nested, "archies-dog-walks"));
+  const checkpoint = file(join(checkpoints, "current.md"));
   const extra = file(join(base, "temporary-checkpoint"));
   const excluded = file(join(base, "attention-unrelated"));
   const alias = join(external, "unrelated-alias");
   symlinkSync(excluded, alias);
   const expected = allocated([
     alias,
-    busRecord,
-    dirname(stateDir),
+    checkpoint,
+    checkpoints,
     external,
     externalProof,
     extra,
     join(layout.varDir, "work-protocol.json"),
     journal,
     layout.varDir,
+    nested,
     previousState,
     primary,
-    runnerBus,
     sparse,
-    stateDir,
   ]);
 
   expect(
-    historyPruneBudget(layout, journal, 0, [extra, primary, duplicate, runnerBus, extra]),
+    historyPruneBudget(layout, journal, 0, [extra, primary, duplicate, checkpoints, extra]),
   ).toMatchObject({
     additionalBytes: 0,
     admitted: true,
@@ -139,9 +138,7 @@ it("rejects explicit aliases, absent paths and source checkout scope without rea
   expect(() =>
     historyPruneBudget(layout, journal, 0, [file(join(otherCheckout, "unknown"))]),
   ).toThrow(code);
-  const { stateDir } = appLayout(layout, "archies-dog-walks");
-  directory(dirname(stateDir));
-  symlinkSync(otherCheckout, stateDir);
+  symlinkSync(otherCheckout, join(root, "var"));
   expect(() => historyPruneBudget(layout, journal, 0)).toThrow(code);
 });
 

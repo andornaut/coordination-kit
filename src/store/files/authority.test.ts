@@ -14,7 +14,7 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { appLayout, loadLayout } from "../../core/configuration/layout.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
 import {
   coordinatorConfig,
   stateRootFixture,
@@ -25,7 +25,7 @@ import {
 import { readRegistry } from "../../registry/store.ts";
 import { legacyStorePath, Store } from "../db.ts";
 import { recordSession } from "../sessions/handoffs.ts";
-import { COORDINATOR, GAME, storeFixture } from "../testStore.ts";
+import { COORDINATOR, storeFixture } from "../testStore.ts";
 import { GENESIS } from "../types.ts";
 import { type CutoverReceipt, fileAuthority } from "./authority.ts";
 
@@ -143,15 +143,10 @@ describe("file authority bootstrap", () => {
 });
 
 describe("activated fleet file authority", () => {
-  it("reopens and extends a canonical workspace journal with its app bus in var", () => {
-    const { layout, root } = storeFixture();
-    writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
-    writeFixtureJson(layout.configFile, { ...coordinatorConfig(), appStateRoot: "var" });
+  it("reopens and extends a canonical workspace journal", () => {
+    const { root } = storeFixture();
     const old = loadLayout(root);
     const external = stateRootFixture(old);
-    const bus = appLayout(old, GAME).busDir;
-    mkdirSync(bus, { recursive: true });
-    writeFileSync(join(bus, "events.jsonl"), "Fixture event data\n");
     const registry = readRegistry(old);
     const original = Store.forLayout(TEST_CONTEXT, old);
     const record = (store: Store, key: string) =>
@@ -167,8 +162,6 @@ describe("activated fleet file authority", () => {
     const current = loadLayout(root);
     expect(readRegistry(current)).toEqual(registry);
     expect(legacyStorePath(current)).toBe(join(external, "coordination.db"));
-    expect(appLayout(current, GAME).busDir).toBe(bus);
-    expect(readFileSync(join(bus, "events.jsonl"), "utf8")).toBe("Fixture event data\n");
     const reopened = Store.forLayout(TEST_CONTEXT, current);
     try {
       expect(reopened.verify()).toEqual(before);

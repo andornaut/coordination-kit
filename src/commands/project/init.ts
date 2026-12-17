@@ -100,12 +100,16 @@ export function isIgnored(git: GitRunner, root: string, path: string): boolean {
   }
 }
 
+/** Ignores every kit's state folder at the root: `.coordination-kit/`, `.delivery-kit/` and so on. */
+const KIT_STATE_PATTERN = "/.*-kit/";
+
 function ignoreRuntime(git: GitRunner, root: string): void {
   const path = join(root, ".gitignore");
   const previous = regularFile(path) ? readFileSync(path, "utf8") : "";
   const rules = [];
-  if (!isIgnored(git, root, `${STATE_DIR_NAME}/`)) {
-    rules.push(`/${STATE_DIR_NAME}/`);
+  // `.example-kit/` stands for another kit's state folder.
+  if (![`${STATE_DIR_NAME}/`, ".example-kit/"].every((dir) => isIgnored(git, root, dir))) {
+    rules.push(KIT_STATE_PATTERN);
   }
   if (isIgnored(git, root, CONFIG_FILE_NAME)) {
     rules.push(`!/${CONFIG_FILE_NAME}`);

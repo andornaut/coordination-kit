@@ -230,7 +230,7 @@ describe("standalone init", () => {
         roles,
       },
     });
-    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.coordination-kit/\n");
+    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n");
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
@@ -250,9 +250,12 @@ describe("standalone init", () => {
         "sample-project/reviewer": { conversations: {}, worktree: "." },
       },
     });
-    expect(git(root, ["check-ignore", "--", ".coordination-kit/registry.json"])).toContain(
+    for (const path of [
       ".coordination-kit/registry.json",
-    );
+      ".delivery-kit/apps/x/bus/runner.lock",
+    ]) {
+      expect(git(root, ["check-ignore", "--", path])).toContain(path);
+    }
     expect(git(root, ["ls-files", "--", "coordination-kit.json"])).toBe("");
     const before = [layout.configFile, layout.registryFile, ignore].map((path) =>
       readFileSync(path),

@@ -36,14 +36,13 @@ schema 2.
 | `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
 | `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
 | `remote`        | No       | The Git remote for the work journal and the forge, default `origin`.            |
-| `appStateRoot`  | No       | `"var"` keeps per-app runtime state under `var/apps/`; see [state](#state).     |
 | `renamed`       | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
-| `timezone`      | No       | An IANA time zone name for other kits' schedules; see [time zone](#time-zone).  |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
-(`project`, `kits`, `sharedRoles`, `compaction`, `wakeMinutes`, and the `provider`,
-`repository` and `hostname` of `integration`) are refused with the change that replaces them; see
-the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
+(`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
+the `provider`, `repository` and `hostname` of `integration`) are refused with the change that
+replaces them; see the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
+There is no time zone setting: schedules use the system time zone.
 
 ## Apps and roles
 
@@ -93,12 +92,6 @@ of a single-role app. It receives
 [wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
 the registry does not bind it, no report is sent.
 
-## Time zone
-
-The optional `timezone` is an IANA time zone name, such as `America/Toronto`, that the runtime
-knows; a UTC offset such as `+05:00` is refused. Coordination Kit does not use it. It reports it in
-[role list](registry.md#role-list) for other kits, such as Delivery Kit's departure schedules.
-
 ## Renamed
 
 [rename](commands.md#rename) records each former name in `renamed`, an object from the former app
@@ -146,13 +139,11 @@ The state directory is `.coordination-kit/` at the root, ignored by Git. One roo
 | `<app path>/docs/work/`                                                       | Tracked | Work files and decision lines.                                            |
 | `registry.json`, `registry.lock`, `handoffs/`                                 | Ignored | Session bindings and role checkpoints.                                    |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` | Ignored | The [journal and role records](store.md), authority receipt and lock.     |
-| `apps/<id>/` under the app state root                                         | Ignored | Per-app runtime state for other tools, such as Delivery Kit's runner.     |
 | `work-protocol.json`                                                          | Ignored | Optional pointer to an external state root.                               |
 | `wake/`, `channel/`, `artifacts/` under the state root                        | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 
-The app state root is the state directory, or `var/` with `"appStateRoot": "var"`. A `var/`
-directory holding a journal, registry or state pointer is refused as an unfinished layout
-migration.
+A `var/` directory holding a journal, registry or state pointer is refused as an unfinished
+layout migration.
 
 The state pointer `work-protocol.json` is `{"schema":2,"stateRoot":"/abs"}`, with exactly those
 fields. The state root must be absolute and outside every configured app, registered worktree and
@@ -168,11 +159,22 @@ workspace/
     registry.json, registry.lock, handoffs/
     coordination-authority.json, coordination/
     work-protocol.json                           optional external state pointer
+  delivery-kit.json, .delivery-kit/              another kit's configuration and state
 dashboard/
   docs/work/                                     tracked
 ```
 
 Registry and authority files use durable file replacement, and locks use `flock(1)`.
+
+### Kit state
+
+Kits share one root. Each kit keeps its configuration in `<root>/<kit>.json` and its state in its
+own sibling folder `<root>/.<kit>/`: `coordination-kit.json` and `.coordination-kit/`,
+`delivery-kit.json` and `.delivery-kit/`, `workspace-kit.json` and `.workspace-kit/`. Other kits
+derive their folder from the `root` that [role list](registry.md#role-list) reports, and keep
+per-app state inside it, such as Delivery Kit's `.delivery-kit/apps/<id>/bus/`. Coordination Kit
+reports no other kit's folder and creates, reads or moves nothing in it. The `.gitignore` pattern
+`/.*-kit/`, which [init](commands.md#init) writes, ignores every kit's state folder.
 
 See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
 and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).

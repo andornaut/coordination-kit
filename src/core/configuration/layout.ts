@@ -49,10 +49,6 @@ export interface AppLayout {
   readonly name: string;
   /** Absolute app directory. */
   readonly repo: string;
-  /** The app's runtime state. */
-  readonly stateDir: string;
-  /** Delivery Kit's runner state directory. The runner names its files there. */
-  readonly busDir: string;
 }
 
 const WORKSPACE_STATE_FILES = [
@@ -189,23 +185,10 @@ export class UnknownApp extends Error {
   }
 }
 
-function appStateRoot(layout: Layout): string {
-  return layout.config.appStateRoot === undefined
-    ? layout.varDir
-    : resolve(layout.root, layout.config.appStateRoot);
-}
-
 export function appLayout(layout: Layout, appId: string): AppLayout {
   if (!Object.hasOwn(layout.config.apps, appId)) {
     throw new UnknownApp(appId);
   }
   const entry: AppEntry = layout.config.apps[appId]!;
-  const stateDir = resolve(appStateRoot(layout), "apps", appId);
-  return {
-    appId,
-    busDir: resolve(stateDir, "bus"),
-    name: entry.name,
-    repo: resolve(layout.root, entry.path),
-    stateDir,
-  };
+  return { appId, name: entry.name, repo: resolve(layout.root, entry.path) };
 }
