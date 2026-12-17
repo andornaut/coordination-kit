@@ -60,6 +60,22 @@ Bare `harness doctor` diagnoses the sole configured role. For multiple roles, su
 `--role` or `--app`. Invalid scope exits 2. Unavailable workspace configuration exits 1
 with `doctor_configuration_unavailable`. Harness selection always needs explicit scope and revision.
 
+## App selector defaults
+
+Use `--app ID` to target delivery events or scheduled briefs. Use `--role ROLE`
+for a registered agent role.
+
+When `--app` is omitted:
+
+- `review deliver` uses the standalone project ID or the sole configured app.
+- `events ingest` uses the sole configured app.
+- `review show` looks across apps for the latest stored brief, or for a brief at
+  the supplied slot.
+
+For `review deliver` and `events ingest`, supply `--app` if no unique target
+exists. If an inherited coordinator root differs from the working directory,
+pass `--app` or select the coordinator root explicitly.
+
 ## Role rename preflight
 
 Run `coordination-kit role rename FROM TO --dry-run` with the coordinator root.
