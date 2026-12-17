@@ -162,8 +162,9 @@ and `CODEX_THREAD_ID` for Codex. A plain shell without either is the operator. T
 identity flags.
 
 In a new agent session, bind the session to its role once with
-[`join`](../reference/commands.md#join) and the role's address: `APP` for an app's default or
-only role, or `APP/ROLE`.
+[`join`](../reference/commands.md#join) and the role's address: `APP/ROLE`,
+`APP --default-role` for the app's `defaultRole`, or `APP` alone for a single-role app. A bare
+`APP` of an app with several roles is refused with `role-ambiguous`.
 
 ```sh
 ck join ops

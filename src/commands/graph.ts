@@ -1,6 +1,6 @@
 // Decision graph queries over the configured apps' work files and the store: `graph show [WORK]`
-// and `graph why DECISION`. Each prints one JSON object; a refusal prints `coordination-kit: CODE`
-// and exits 1, a usage error exits 2.
+// and `graph why DECISION`. Each prints one JSON object; a refusal prints one `{"error":CODE}` line
+// on stderr and exits 3, a transient failure exits 1 and a usage error exits 2.
 import type { Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";

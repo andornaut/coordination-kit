@@ -1,6 +1,6 @@
 // `join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show`. Each prints one
-// JSON object on stdout. A refusal prints `coordination-kit: CODE` on stderr and exits 1, and a
-// usage error exits 2.
+// JSON object on stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a
+// transient failure exits 1 and a usage error exits 2.
 import { AddressError, parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";

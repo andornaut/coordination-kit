@@ -106,7 +106,8 @@ The batch writes the same successor and evidence on every listed original in one
 nothing if any of them cannot be closed.
 
 For `--evidence`, cite a durable artifact, commit or receipt, starting with a letter or digit, such
-as `artifact:OWNER/ITEM/receipt.json` for a file under the artifact directory.
+as `artifact:OWNER/ITEM/receipt.json` for a file under `artifacts/` in the
+[state root](configuration.md#state).
 
 ## Record a user decision
 
