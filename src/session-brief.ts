@@ -1,96 +1,72 @@
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 
 import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
-import { renderBrief, roleContract } from "./role-catalog.ts";
-import { cliCommand, installedMessaging } from "./role-tools.ts";
-import { appForRole, plan } from "./session-plan.ts";
-import type {
-  Brief,
-  Layout,
-  Orientation,
-  Ports,
-  RoleList,
-  Session,
-  SessionSettings,
-  ToolSummary,
-} from "./types.ts";
+import { cliCommand, installedMessaging } from "./installed-kits.ts";
+import { appForRole } from "./session-plan.ts";
+import type { Brief, Layout, Orientation, Ports, RoleList, Session } from "./types.ts";
 
 export function checkpointFor({ handoffsDir }: Pick<Layout, "handoffsDir">, role: string): string {
   return resolve(handoffsDir, role, "current.md");
 }
 
+/**
+ * The roles a role's brief names as contacts: the other roles of its app and every role of a
+ * single-role app, such as a kit or the workspace role.
+ */
+function contacts(roleList: RoleList, role: string): string[] {
+  const app = appForRole(roleEntry(roleList, role));
+  return Object.keys(roleList.roles)
+    .sort()
+    .filter((other) => {
+      const otherApp = appForRole(roleEntry(roleList, other));
+      return other !== role && (otherApp === null || otherApp === app);
+    });
+}
+
+/**
+ * Write or locate a role's startup brief. It carries only live facts: the role, harness,
+ * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
+ * directory, the hold or join instruction and the registered contacts.
+ */
 export function startupBrief(
   layout: Layout,
   roleList: RoleList,
-  catalog: unknown,
   session: Session,
-  tools: ToolSummary | undefined,
   held: boolean,
   write = false,
-  settings?: SessionSettings,
 ): Brief {
   const { root, stateDir } = layout;
   const { cli, reason } = installedMessaging(root);
   if (cli === undefined) {
     throw new Error(reason);
   }
-  const workspaceScope = roleContract(catalog, session.role).scope === "workspace";
-  const app = appForRole(roleEntry(roleList, session.role));
-  const contacts = [];
-  const unavailableContacts = [];
-  for (const role of Object.keys(roleList.roles).sort()) {
-    try {
-      const contactApp = appForRole(roleEntry(roleList, role));
-      if (!workspaceScope && contactApp !== null && contactApp !== app) {
-        continue;
-      }
-      const [planned] = plan(roleList, { roles: [role], settings }, [], []);
-      if (planned === undefined) {
-        throw new Error(`${role}: not planned`);
-      }
-      const { cwd, harness, id, worktree } = planned;
-      contacts.push({
-        role,
-        harness,
-        id,
-        cwd,
-        worktree,
-        checkpoint: checkpointFor(layout, role),
-      });
-    } catch {
-      unavailableContacts.push(role);
-    }
-  }
-  // A fresh handoff target joins its role before anything else.
-  const join =
-    session.registered === false
-      ? "This conversation is not registered yet. " +
-        `First run ${cliCommand(cli, root)} join ${session.role}, ` +
-        "and keep the handoff hold.\n"
-      : "";
-  const text = `Orientation only. Preserve native questions, WIP and independent holds.\n${join}${renderBrief(
-    catalog,
-    {
-      root,
-      cli,
-      role: session.role,
-      harness: session.harness,
-      id: session.id,
-      cwd: session.cwd,
-      worktree: session.worktree,
-      registryRevision: roleList.revision,
-      checkpoint: checkpointFor(layout, session.role),
-      held,
-      contacts,
-      tools: tools?.capabilities,
-    },
-  )}${
-    unavailableContacts.length
-      ? `Unavailable role contacts: ${unavailableContacts.join(", ")}. Use supported owner reconciliation.\n`
-      : ""
-  }`;
+  const command = cliCommand(cli, root);
+  const fromRoot = (path: string) => {
+    const relativePath = relative(root, path);
+    return relativePath && !relativePath.startsWith("..") ? relativePath : path;
+  };
+  const others = contacts(roleList, session.role);
+  const text = [
+    "Orientation only. Preserve native questions, WIP and independent holds.",
+    // A fresh handoff target joins its role before anything else.
+    ...(session.registered === false
+      ? [
+          "This conversation is not registered yet. " +
+            `First run ${command} join ${session.role}, and keep the handoff hold.`,
+        ]
+      : []),
+    `Role ${session.role} on ${session.harness}. Conversation ${session.id}. ` +
+      `Registry revision ${roleList.revision}.`,
+    `Use ${command}`,
+    `Checkpoint ${fromRoot(checkpointFor(layout, session.role))}.`,
+    `Native directory ${session.cwd}. Role worktree ${session.worktree}.`,
+    held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",
+    "Follow the registered scope and preserve active holds and pending decisions.",
+    ...(others.length ? [`Registered contacts include ${others.join(", ")}.`] : []),
+    "",
+  ].join("\n");
   const hash = createHash("sha256").update(text).digest("hex");
   const briefsDir = resolve(stateDir, "session-briefs");
   const path = resolve(briefsDir, `${session.id}-${hash}.md`);

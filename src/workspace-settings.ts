@@ -3,7 +3,6 @@ import { basename, resolve } from "node:path";
 
 import { isObject } from "./coordination-cli.ts";
 import { Refusal } from "./refusal.ts";
-import { type Catalog, validateCatalog } from "./role-catalog.ts";
 import { TMUX_NAME, TMUX_NAME_RULE } from "./session-plan.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
@@ -19,8 +18,8 @@ export class ConfigMissing extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 2, sessions, delivery,
- * briefs}`. Every key is optional except the schema.
+ * Read workspace-kit.json at the workspace root: `{schema: 2, sessions, delivery}`. Every key is
+ * optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -39,11 +38,6 @@ export function readWorkspaceSettings(
   return parseSettings(root, file, metadata);
 }
 
-/** The role catalog, the `briefs` value of workspace-kit.json. */
-export function loadCatalog(root: string, readFile?: ReadFile): Catalog {
-  return validateCatalog(readWorkspaceSettings(root, readFile).briefs);
-}
-
 function unknownKeys(value: Record<string, unknown>, known: string[]): string[] {
   return Object.keys(value).filter((key) => !known.includes(key));
 }
@@ -55,11 +49,18 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (metadata.schema !== 2) {
     throw new Error(`${file}: schema must be 2`);
   }
-  const extra = unknownKeys(metadata, ["schema", "sessions", "delivery", "briefs"]);
+  if (Object.hasOwn(metadata, "briefs")) {
+    throw new Error(
+      `${file}: briefs is no longer supported; delete it. A role's brief text now comes from ` +
+        "the Markdown file that Coordination Kit resolves for the role (coordination-kit.json " +
+        "roles[].brief, default <app>/docs/roles/<role>.md)",
+    );
+  }
+  const extra = unknownKeys(metadata, ["schema", "sessions", "delivery"]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
-  const { briefs = {}, delivery = {}, sessions = {} } = metadata;
+  const { delivery = {}, sessions = {} } = metadata;
   if (isObject(delivery) && Object.hasOwn(delivery, "sshAgent")) {
     throw new Error(
       `${file}: delivery.sshAgent is no longer supported; delete it. The runner always starts ` +
@@ -134,11 +135,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     claudeRemoteControlTitlePrefix,
     "Claude Remote Control title prefix",
   );
-  try {
-    validateCatalog(briefs);
-  } catch (error) {
-    throw new Error(`${file}: briefs: ${(error as Error).message}`, { cause: error });
-  }
   return {
     sessions: {
       namespace,
@@ -147,6 +143,5 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
-    briefs,
   };
 }

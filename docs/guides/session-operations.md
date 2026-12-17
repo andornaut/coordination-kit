@@ -28,7 +28,7 @@ project, pending questions, quota, HOLD and Remote Control connection need the
 caller's own native verification.
 
 `check` covers configuration only and inspects no process, pane or
-conversation. It validates `workspace-kit.json` with its role catalog and
+conversation. It validates `workspace-kit.json` with its
 [tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
 workspace root and inside the peer ranges, that no two selected roles share a
@@ -38,7 +38,7 @@ tmux session, that each selected role's worktree exists, and that each
 `coordination-kit check` and `delivery-kit check --root ROOT`.
 
 `status` covers runtime only and changes nothing. It reports each selected
-session's tmux pane, frontend and conversation with its installed tools,
+session's tmux pane, frontend and conversation,
 `coordination-kit role check`, the workspace wake pause, and
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
 outcome. When the Delivery Kit status call fails, `delivery.runner` is

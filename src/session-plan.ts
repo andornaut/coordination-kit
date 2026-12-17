@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { isHarness, resolveAddresses, roleEntry } from "./coordination-cli.ts";
-import { coordinationCommand } from "./role-tools.ts";
+import { coordinationCommand } from "./installed-kits.ts";
 import type {
   Harness,
   Pane,

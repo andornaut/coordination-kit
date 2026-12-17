@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
 import { parseCommand } from "./command-line.ts";
+import { cliCommand, installedMessaging } from "./installed-kits.ts";
 import { operatorMessageId, queueOrientation } from "./session-brief.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
@@ -93,7 +94,6 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   let report: any;
   const ports: Ports = {
     ck,
-    tools: availableTools,
     processes: () => [],
     panes: () => [],
     dk: () => ({
@@ -230,7 +230,6 @@ test("--new is limited to launching Claude sessions", async (t) => {
     launch(
       {
         ck,
-        tools: availableTools,
         processes: () => [],
         panes: () => [],
         tmux: () => assert.fail("rejected --new touched tmux"),
@@ -253,7 +252,6 @@ test("--new is limited to launching Claude sessions", async (t) => {
   await launch(
     {
       ck,
-      tools: availableTools,
       processes: () => [],
       panes: () => [],
       tmux: (args) => {
@@ -279,7 +277,6 @@ test("--no-brief --new launches a fresh Claude handoff target that joins first",
   let report: any;
   const ports: Ports = {
     ck,
-    tools: availableTools,
     processes: () => [],
     panes: () => [],
     tmux: (args) => {
@@ -399,11 +396,11 @@ test("a missing session joins its existing tmux session", () => {
   assert.equal(created[created.indexOf("-n") + 1], "coordinator");
 });
 
-// workspace-kit.json with the fixture session settings and a role catalog.
-function writeWorkspace(root: string, briefs: unknown) {
+// workspace-kit.json with the fixture session settings.
+function writeWorkspace(root: string) {
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 2, sessions: settings, briefs }),
+    JSON.stringify({ schema: 2, sessions: settings }),
   );
 }
 
@@ -413,7 +410,7 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
   const root = join(dir, "repo");
   mkdirSync(join(root, ".coordination-kit"), { recursive: true });
   mkdirSync(join(dir, "reporting/.worktrees/reviewer"), { recursive: true });
-  writeWorkspace(root, { protocol: ["Preserve fixture work."] });
+  writeWorkspace(root);
   if (linkDependencies) {
     symlinkSync(
       fileURLToPath(new URL("../node_modules", import.meta.url)),
@@ -424,8 +421,6 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
   const state = roleState(dir);
   return { root, state, ck: coordinationKit(state) };
 }
-
-const availableTools = () => ({ launchIssues: [], capabilities: [] });
 
 test("status accepts only exact runtime ownership and preserves live panes", async (t) => {
   const { ck, root } = startupFixture(t);
@@ -469,7 +464,6 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
     await main(
       {
         ck,
-        tools: availableTools,
         processes: () => owners,
         panes: () => panes,
         tmux: () => assert.fail("status must leave tmux untouched"),
@@ -488,7 +482,6 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
     await main(
       {
         ck,
-        tools: availableTools,
         processes: () => [],
         panes: () => [],
         output: (text) => (report = JSON.parse(text)),
@@ -516,7 +509,6 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   let report: any;
   const ports: Ports = {
     ck,
-    tools: availableTools,
     processes: () => [],
     panes: () => [],
     output: (text) => (report = JSON.parse(text)),
@@ -581,32 +573,41 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
   const { ck, root } = startupFixture(t);
-  writeWorkspace(root, {
-    roles: {
-      coordinator: { scope: "workspace", owns: ["Shared release reviews."] },
-    },
-  });
   let output: any;
   await main(
     {
       ck: sendingKit(ck, () => assert.fail("artifact command sent message")),
       processes: () => [],
       panes: () => [],
-      tools: availableTools,
       tmux: () => assert.fail("artifact command launched frontend"),
       output: (text) => {
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "coordinator", "--no-brief"],
+    ["brief", "--root", root, "coordinator", "reporting/reviewer", "--no-brief"],
   );
-  assert.equal(output.sessions[0].state, "missing");
-  const brief = readFileSync(output.sessions[0].brief.path, "utf8");
-  assert.match(brief, /preserve the handoff hold/i);
-  assert.match(brief, /^Role coordinator on codex\./m);
-  assert.match(brief, /Checkpoint \.coordination-kit\/handoffs\/coordinator\/current\.md/);
-  assert.match(brief, /Owns Shared release reviews\./);
-  assert.match(brief, /Registered contacts include coordinator, reporting\/reviewer\./);
+  assert.deepEqual(
+    output.sessions.map(({ state }: Session) => state),
+    ["missing", "missing"],
+  );
+  const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
+  const [coordinator, reviewer] = output.sessions.map(read);
+  assert.match(coordinator, /^Role coordinator on codex\./m);
+  assert.doesNotMatch(coordinator, /Registered contacts/);
+  const command = cliCommand(installedMessaging(root).cli!, root);
+  const dir = dirname(root);
+  const expected = [
+    "Orientation only. Preserve native questions, WIP and independent holds.",
+    `Role reporting/reviewer on claude. Conversation ${target}. Registry revision 14.`,
+    `Use ${command}`,
+    "Checkpoint .coordination-kit/handoffs/reporting/reviewer/current.md.",
+    `Native directory ${dir}/reporting. Role worktree ${dir}/reporting/.worktrees/reviewer.`,
+    "Preserve the handoff hold.",
+    "Follow the registered scope and preserve active holds and pending decisions.",
+    "Registered contacts include coordinator.",
+    "",
+  ].join("\n");
+  assert.equal(reviewer, expected);
 });
 
 for (const mode of [
@@ -616,7 +617,6 @@ for (const mode of [
   "unverified",
   "wrong-pane",
   "changed-during-wait",
-  "missing-core",
 ]) {
   test(`resume startup boundary: ${mode}`, async (t) => {
     const { ck, root, state } = startupFixture(t);
@@ -629,10 +629,6 @@ for (const mode of [
       ck: sendingKit(ck, (args) => {
         calls.push(args);
         return { message: { state: "sent" }, wake: { status: "accepted" } };
-      }),
-      tools: () => ({
-        capabilities: [],
-        launchIssues: mode === "missing-core" ? ["missing core CLI"] : [],
       }),
       processes: () => (launched ? [currentFrontend] : []),
       panes: () =>
@@ -670,11 +666,6 @@ for (const mode of [
       },
     };
     const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--no-brief"] : [])];
-    if (mode === "missing-core") {
-      await assert.rejects(launch(ports, args), /missing core CLI/);
-      assert.deepEqual(calls, []);
-      return;
-    }
     await launch(ports, args);
     const sent = calls.filter((args) => args.includes("msg"));
     const shouldSend = mode === "normal" || mode === "delayed";
@@ -696,7 +687,6 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   const messages: any[] = [];
   const stored = new Map();
   const ports: Ports = {
-    tools: availableTools,
     processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
     panes: () => (visible ? [{ ...pane, frontends: [{ ...frontend, cwd: root }] }] : []),
     startupWait: async () => {},
@@ -752,14 +742,7 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   );
 });
 
-for (const mode of [
-  "blocked",
-  "missing",
-  "local-only",
-  "role-check",
-  "changed-registry",
-  "changed-catalog",
-]) {
+for (const mode of ["blocked", "missing", "local-only", "role-check", "changed-registry"]) {
   test(`explicit brief send preserves unavailable or protected owner: ${mode}`, async (t) => {
     const fixture = startupFixture(t);
     const { root, state } = fixture;
@@ -767,16 +750,9 @@ for (const mode of [
     let snapshots = 0;
     const ports: Ports = {
       ck: sendingKit(ck, () => assert.fail("ineligible owner messaged")),
-      tools: availableTools,
       processes: () => {
         if (++snapshots === 2 && mode === "changed-registry") {
           state.revision++;
-        }
-        if (snapshots === 2 && mode === "changed-catalog") {
-          const path = join(root, "workspace-kit.json");
-          const value = JSON.parse(readFileSync(path, "utf8"));
-          value.briefs.protocol.push("Keep fixture identity unchanged.");
-          writeFileSync(path, JSON.stringify(value));
         }
         return mode === "missing" ? [] : [{ ...frontend, cwd: root }];
       },
@@ -830,7 +806,6 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
       messages.push(args);
       return { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } };
     }),
-    tools: availableTools,
     processes: () => [claude],
     panes: () => [
       {

@@ -1,16 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { accessSync, constants, readFileSync, statSync } from "node:fs";
-import { delimiter, isAbsolute, resolve, sep } from "node:path";
+// The kits installed at the workspace root: their versions, peer ranges and CLIs.
+import { readFileSync, statSync } from "node:fs";
+import { isAbsolute, resolve, sep } from "node:path";
 
 import workspacePackage from "../package.json" with { type: "json" };
-import type {
-  Env,
-  RoleContract,
-  Session,
-  ToolCapability,
-  ToolReport,
-  ToolResult,
-} from "./types.ts";
 
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
@@ -122,37 +114,6 @@ export function kitProblems(kits: KitVersions): string[] {
   return problems;
 }
 
-export function probeBinary(command: string, args: string[], env: Env = process.env): ToolResult {
-  let executable;
-  for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
-    const candidate = resolve(directory, command);
-    try {
-      accessSync(candidate, constants.X_OK);
-      if (statSync(candidate).isFile()) {
-        executable = candidate;
-        break;
-      }
-    } catch {
-      // An absent or inaccessible PATH entry supplies no capability.
-    }
-  }
-  if (!executable) {
-    return { status: "missing", reason: `${command} is not executable on PATH` };
-  }
-  try {
-    const output = execFileSync(executable, args, {
-      encoding: "utf8",
-      maxBuffer: 4096,
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 1500,
-    });
-    const version = output.match(/\b\d+\.\d+(?:\.\d+)?(?:[-+][\w.-]+)?\b/)?.[0];
-    return { status: "available", executable, ...(version ? { version } : {}) };
-  } catch {
-    return { status: "unavailable", reason: `${command} version probe failed or timed out` };
-  }
-}
-
 /** A kit CLI found at the workspace root, or why none was. */
 export interface InstalledCli {
   status: "available" | "missing";
@@ -232,71 +193,4 @@ export function coordinationCommand(root: string): string {
     throw new Error(reason);
   }
   return cliCommand(cli, root);
-}
-
-export interface RoleToolPorts {
-  probe?: (command: string, args: string[]) => ToolResult;
-  messaging?: (root: string) => InstalledCli;
-}
-
-export function roleTools(
-  root: string,
-  session: Pick<Session, "cwd" | "harness" | "role" | "worktree">,
-  contract: Pick<RoleContract, "tools">,
-  ports: RoleToolPorts = {},
-): ToolReport {
-  const probe = ports.probe ?? probeBinary;
-  const messaging = (ports.messaging ?? installedMessaging)(root);
-  const launch = {
-    frontend: probe(session.harness, ["--version"]),
-    tmux: probe("tmux", ["-V"]),
-    flock: probe("flock", ["--version"]),
-    messaging: { ...messaging, peerRange: coordinationPeer },
-  };
-  const launchIssues = Object.entries(launch)
-    .filter(([, result]) => result.status !== "available")
-    .map(([name, result]) => `${session.role}: ${name}: ${result.reason}`);
-  const required = contract.tools.required;
-  const desired = [...new Set([...required, ...contract.tools.whenNeeded])];
-  const capabilities = desired.map((id): ToolCapability => {
-    let result: ToolResult;
-    if (id === "repository") {
-      try {
-        if (!statSync(session.cwd).isDirectory() || !statSync(session.worktree).isDirectory()) {
-          throw new Error("Missing path");
-        }
-        result = { status: "available", reason: "Registered root and edit worktree exist" };
-      } catch {
-        result = { status: "missing", reason: "Registered root or edit worktree missing" };
-      }
-    } else if (id === "git") {
-      result = probe("git", ["--version"]);
-    } else if (["role-messaging", "registry", "delivery-observation"].includes(id)) {
-      result = {
-        ...messaging,
-        reason:
-          messaging.reason ??
-          "Installed CLI metadata verified; native and resident state unverified",
-      };
-    } else if (id === "isolated-checks") {
-      result = {
-        ...probe("docker", ["--version"]),
-        reason: "Docker CLI probe only; engine, isolation and task admission remain unverified",
-      };
-    } else {
-      result = {
-        status: "unavailable",
-        reason:
-          "Requires supported tools advertised by this conversation; native capabilities unknown",
-      };
-    }
-    return { id, required: required.includes(id), ...result };
-  });
-  return {
-    launch,
-    launchIssues,
-    capabilities,
-    gaps: capabilities.filter((tool) => tool.status !== "available"),
-    nativeCapabilities: "unknown",
-  };
 }

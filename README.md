@@ -17,7 +17,7 @@ for session operations, delegated runner startup, compatibility, and work tracki
 
 ### Workspace configuration
 
-[`workspace-kit.json` settings, the role catalog, supported versions, and delegated runners](docs/reference/workspace-configuration.md).
+[`workspace-kit.json` settings, startup briefs, supported versions, and delegated runners](docs/reference/workspace-configuration.md).
 
 ### Stop and restart a workspace
 

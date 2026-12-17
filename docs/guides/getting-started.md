@@ -27,8 +27,8 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    `short` name in `coordination-kit.json`; see
    [Session names](../reference/workspace-configuration.md#session-names).
    Create `workspace-kit.json` at the workspace root with `"schema": 2`, and
-   optionally the session namespace and the role catalog for startup briefs,
-   as described in
+   optionally the session settings and the delivery runner settings, as
+   described in
    [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
    Ignore the kits' state folders in Git with `/.*-kit/`.
 4. For delegated runners, follow

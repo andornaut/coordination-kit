@@ -1,5 +1,5 @@
 import { errorMessage, isObject, operatorEnv, runKit } from "./coordination-cli.ts";
-import { deliveryCli, installedCli } from "./role-tools.ts";
+import { deliveryCli, installedCli } from "./installed-kits.ts";
 import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
 
 // Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,

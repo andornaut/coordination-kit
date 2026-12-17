@@ -10,7 +10,7 @@ import { test, type TestContext } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { main as check } from "./check.ts";
-import { coordinationCli, installedCli, installedMessaging, roleTools } from "./role-tools.ts";
+import { coordinationCli, installedCli, installedMessaging } from "./installed-kits.ts";
 import {
   operatorMessageId,
   orientationId,
@@ -195,7 +195,6 @@ test("check validates configuration and kit installs without inspecting sessions
     ck: coordinationKit(state),
     processes: () => assert.fail("check inspects no process"),
     panes: () => assert.fail("check inspects no pane"),
-    tools: () => assert.fail("check probes no tool"),
     output: (text) => (report = JSON.parse(text)),
     dk: (args) => {
       dkCalls.push(args);
@@ -283,9 +282,9 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.match(String(report.problems[0]), /schema must be 2/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 2, briefs: { roles: [] } });
+  write({ schema: 2, briefs: { roles: {} } });
   check(ports, args);
-  assert.match(String(report.problems[0]), /briefs: Invalid role catalog/);
+  assert.match(String(report.problems[0]), /briefs is no longer supported; delete it/);
 
   write({ schema: 2 });
   state.findings = [{ code: "broken-link" }];
@@ -330,10 +329,6 @@ test("status reports the workspace's delivery runner and each app's last outcome
     }),
     processes: () => [],
     panes: () => [],
-    tools: (root, session, contract) =>
-      roleTools(root, session, contract, {
-        probe: () => ({ status: "available" }),
-      }),
     output: (text) => (output = JSON.parse(text)),
     dk: (args) => {
       calls.push(args);
@@ -377,7 +372,6 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, []);
   assert.deepEqual(calls, [["status", "--root", root]]);
-  assert.equal(output.sessions[0].tools.launch.messaging.peerRange, ">=20.2.0 <21.0.0");
   assert.equal(output.roleCheck.passed, true);
   const runner = {
     status: "running",

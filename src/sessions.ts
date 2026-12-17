@@ -25,8 +25,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { catalogHash, roleContract } from "./role-catalog.ts";
-import { installedMessaging, probeBinary, roleTools } from "./role-tools.ts";
+import { installedMessaging } from "./installed-kits.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, verification } from "./session-plan.ts";
@@ -39,10 +38,8 @@ import type {
   Session,
   Sleep,
   Tmux,
-  ToolResult,
-  ToolSummary,
 } from "./types.ts";
-import { loadCatalog, readWorkspaceSettings } from "./workspace-settings.ts";
+import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 // flock --nonblock exits 1 when another descriptor holds the lock.
 const FLOCK_CONFLICT = 1;
@@ -323,7 +320,6 @@ async function sessionReport(
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
   const socketPath = roleList.codexControlSocket;
-  const catalog = loadCatalog(root);
   const settings = workspaceSettings.sessions;
   const roles = addresses.length
     ? resolveAddresses(roleList, addresses)
@@ -364,7 +360,6 @@ async function sessionReport(
     return current ? plan(current, options, panes, all) : null;
   };
   const observeSession = (role: string) => snapshot()?.find((session) => session.role === role);
-  const currentCatalog = () => catalogHash(loadCatalog(root)) === catalogHash(catalog);
   const planned = snapshot();
   if (!planned) {
     throw new Error("Registry changed; re-plan");
@@ -373,50 +368,15 @@ async function sessionReport(
   if (request.newConversation && sessions.some((session) => session.harness !== "claude")) {
     throw new Error("--new creates only Claude conversations");
   }
-  const probes = new Map<string, ToolResult>();
-  const probe = (binary: string, args: string[]) => {
-    const key = JSON.stringify([binary, args]);
-    const known = probes.get(key);
-    if (known) {
-      return known;
-    }
-    const result = probeBinary(binary, args);
-    probes.set(key, result);
-    return result;
-  };
-  const toolReports = new Map<string, ToolSummary>(
-    sessions.map((session) => [
-      session.role,
-      (ports.tools ?? roleTools)(root, session, roleContract(catalog, session.role), { probe }),
-    ]),
-  );
-  if (command === "status") {
-    sessions = sessions.map((session) => ({ ...session, tools: toolReports.get(session.role) }));
-  }
   if (command === "brief") {
     sessions = sessions.map((session) => ({
       ...session,
-      tools: toolReports.get(session.role),
-      brief: session.id
-        ? startupBrief(
-            layout,
-            roleList,
-            catalog,
-            session,
-            toolReports.get(session.role),
-            options.held,
-            true,
-            settings,
-          )
-        : null,
+      brief: session.id ? startupBrief(layout, roleList, session, options.held, true) : null,
     }));
   }
   const problems = sessions
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
-  for (const session of sessions) {
-    problems.push(...(toolReports.get(session.role)?.launchIssues ?? []));
-  }
   for (const session of sessions) {
     if (
       session.state === "live" &&
@@ -467,8 +427,7 @@ async function sessionReport(
         fresh?.state === "live" &&
         fresh.remoteRequested &&
         fresh.harness === fresh.effectiveHarness &&
-        fresh.id === session.id &&
-        currentCatalog();
+        fresh.id === session.id;
       sessions[index] = {
         ...session,
         observedState: fresh?.state ?? "unverified",
@@ -481,7 +440,7 @@ async function sessionReport(
                 reason: options.held
                   ? "HOLD preparation is artifact-only"
                   : "Fresh exact live effective owner, matching remote configuration " +
-                    "and unchanged registry/catalog required",
+                    "and unchanged registry required",
               },
       };
     }
@@ -498,19 +457,7 @@ async function sessionReport(
         if (!fresh) {
           throw new Error("Registry changed; re-plan");
         }
-        if (!currentCatalog()) {
-          throw new Error("Role catalog changed; re-plan");
-        }
-        const brief = startupBrief(
-          layout,
-          roleList,
-          catalog,
-          fresh,
-          toolReports.get(session.role),
-          options.held,
-          true,
-          settings,
-        );
+        const brief = startupBrief(layout, roleList, fresh, options.held, true);
         if (fresh.state !== "live") {
           fresh = roleChannel(layout, true, fresh);
         }
@@ -520,10 +467,7 @@ async function sessionReport(
           request.handoffMarker,
           tmux,
         );
-        const observe = () => {
-          const observed = observeSession(session.role);
-          return currentCatalog() ? observed : undefined;
-        };
+        const observe = () => observeSession(session.role);
         const started = result.action === "launch-requested" && !options.held;
         const observed = started
           ? // eslint-disable-next-line no-await-in-loop
@@ -537,8 +481,7 @@ async function sessionReport(
           observed.harness === fresh.harness &&
           observed.harness === observed.effectiveHarness &&
           observed.remoteRequested &&
-          exactRoleList() &&
-          currentCatalog()
+          exactRoleList()
             ? queueOrientation(ports, root, observed, brief)
             : {
                 id: orientationId(fresh, brief),
@@ -559,7 +502,6 @@ async function sessionReport(
               };
         sessions[index] = {
           ...result,
-          tools: toolReports.get(session.role),
           brief,
           orientation,
           observedState: observed?.state ?? "unverified",

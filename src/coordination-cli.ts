@@ -1,8 +1,8 @@
 import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
+import { type InstalledCli, installedMessaging } from "./installed-kits.ts";
 import { UnknownAddress } from "./refusal.ts";
-import { type InstalledCli, installedMessaging } from "./role-tools.ts";
 import type {
   AppEntry,
   CkPort,

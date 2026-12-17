@@ -18,15 +18,12 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
   "delivery": {
     "managed": true,
     "notify": ["example/maintainer"]
-  },
-  "briefs": {
-    "roles": { "maintainer": { "purpose": "Maintain the example app." } }
   }
 }
 ```
 
 `schema` must be 2. Every other key is optional. An unknown key at the top
-level, in `sessions`, in `delivery` or in `briefs` is refused.
+level, in `sessions` or in `delivery` is refused.
 
 | Key                                       | Default                   | Meaning                                                                         |
 | ----------------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
@@ -35,7 +32,6 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                          |
 | `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
 | `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.            |
-| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                            |
 
 `sessions.namespace` must be a valid tmux name: a letter or digit followed by
 letters, digits, hyphens or underscores. Any other character, including `.`,
@@ -52,15 +48,20 @@ that asks you to delete it.
 launch, with the title described under [Session names](#session-names).
 Codex Remote Control is a property of the Codex app-server daemon, which serves
 every Codex role. Workspace Kit does not enable or disable it; manage it on the
-daemon, for example with `codex app-server daemon enable-remote-control`. A `sessions.remoteControl` key is
-a settings error that asks you to rename it to `sessions.claudeRemoteControl`.
+daemon, for example with `codex app-server daemon enable-remote-control`. A
+`sessions.remoteControl` key is a settings error that asks you to rename it to
+`sessions.claudeRemoteControl`.
 
 The Delivery Kit runner always starts without `SSH_AUTH_SOCK`; see
-[Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent` key is a settings error
-that asks you to delete it.
+[Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent`
+key is a settings error that asks you to delete it.
 
 Workspace Kit does not choose the Claude model. Set it in Claude's own settings
 or with `/model`. A `sessions.claudeModel` key is a settings error that asks
+you to delete it.
+
+Workspace Kit takes no brief text from `workspace-kit.json`; see
+[Startup briefs](#startup-briefs). A `briefs` key is a settings error that asks
 you to delete it.
 
 Each Claude frontend receives wakes through an MCP server named
@@ -69,28 +70,6 @@ takes its role from the Claude session that starts it.
 Workspace Kit writes its launch configuration under `.workspace-kit/`.
 
 Workspace Kit is a CLI only: the package exports no modules.
-
-### Role catalog
-
-`briefs` defines startup briefs with these optional keys:
-
-- `roles`: a contract per role address or role type, with optional `name`,
-  `purpose`, `scope`, `owns`, `boundaries`, `handoffs` and `tools`
-  (`required` and `whenNeeded` tool IDs).
-- `roleTypes`: maps a role address to a contract in `roles`.
-- `tools`: a `description` per tool ID. Workspace Kit probes `repository`
-  (the registered root and edit worktree exist), `git`, `role-messaging`,
-  `registry` and `delivery-observation` (the installed Coordination Kit CLI)
-  and `isolated-checks` (the Docker CLI). It reports any other tool ID as
-  `unavailable`.
-- `protocol`: lines every brief repeats.
-- `workflow`: steps with `stage`, `owner` and `evidence`.
-- `references`: `label` and relative workspace `path` entries.
-
-`check` validates the catalog with the rest of the file. `start` and
-`brief --send` send no brief when the catalog changes while they run: `start`
-reports a role it has not launched yet as blocked, and `brief --send` reports
-the brief as `not-sent`.
 
 ## Session names
 
@@ -132,6 +111,26 @@ thread with `thread/read` and sends `thread/name/set` only when the thread has
 another name. Each such role's result reports `nameStatus`: `set`, `unchanged`,
 or `failed` with `nameReason`. A failure never blocks the launch: `start` adds
 `ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
+
+## Startup briefs
+
+`start` writes a startup brief for each role it launches and sends it to the
+new session after verifying the exact live binding; `brief` writes it, and
+`brief --send` sends it to a verified live session. Workspace Kit writes each
+brief to `.workspace-kit/session-briefs/<conversation>-<hash>.md`. A brief
+carries only live facts:
+
+- the role, its harness, its conversation and the registry revision;
+- the exact Coordination Kit command, `node 'CLI' --root 'ROOT'`;
+- the role's checkpoint, relative to the workspace root, its working directory
+  and its worktree;
+- for a held handoff target, the instruction to preserve the hold, and for a
+  fresh target with no registered conversation, the `join` to run first;
+- the registered contacts: the other roles of the role's app and every role of
+  a single-role app, such as a kit or the workspace role.
+
+The text of a brief identifies it: a changed fact produces a new brief and a
+new orientation message.
 
 ## Role worktrees
 

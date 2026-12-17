@@ -62,8 +62,6 @@ export interface WorkspaceSettings {
   /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
   deliveryManaged: boolean;
   deliveryNotify: string[];
-  /** The role catalog for startup briefs, validated with the rest of the file. */
-  briefs: unknown;
 }
 
 /** A frontend or other process from /proc. Identity fields are absent for other processes. */
@@ -90,30 +88,6 @@ export interface Pane {
 }
 
 export type SessionState = "live" | "dead" | "missing" | "blocked" | "unbound";
-
-export interface ToolResult {
-  status: string;
-  reason?: string;
-  executable?: string;
-  version?: string;
-  cli?: string;
-}
-
-export interface ToolCapability extends ToolResult {
-  id: string;
-  required: boolean;
-}
-
-export interface ToolReport {
-  launch: Record<string, ToolResult & { peerRange?: string | undefined }>;
-  launchIssues: string[];
-  capabilities: ToolCapability[];
-  gaps: ToolCapability[];
-  nativeCapabilities: string;
-}
-
-/** The parts of a tool report every command reads. */
-export type ToolSummary = Pick<ToolReport, "capabilities" | "launchIssues"> & Partial<ToolReport>;
 
 export interface Brief {
   path: string;
@@ -156,7 +130,6 @@ export interface Session {
   channelConfig?: string;
   channelServer?: string;
   action?: string;
-  tools?: ToolSummary | undefined;
   brief?: Brief | null;
   orientation?: Orientation;
   observedState?: string;
@@ -229,12 +202,6 @@ export interface Ports {
   processes?: () => ProcessInfo[];
   panes?: (all: ProcessInfo[]) => Pane[];
   tmux?: Tmux;
-  tools?: (
-    root: string,
-    session: Session,
-    contract: RoleContract,
-    ports: { probe: (command: string, args: string[]) => ToolResult },
-  ) => ToolSummary;
   wakePaused?: () => boolean;
   setWakePaused?: (paused: boolean) => void | Promise<void>;
   pendingRoles?: (ports: Ports, root: string) => Set<string>;
@@ -251,21 +218,4 @@ export interface Ports {
     request: Request,
     expectedRevision?: number,
   ) => Promise<Session[]>;
-}
-
-export interface ToolSelection {
-  required: string[];
-  whenNeeded: string[];
-}
-
-export interface RoleContract {
-  role: string;
-  type: string;
-  name: string;
-  purpose?: string;
-  scope?: string;
-  owns: string[];
-  boundaries: string[];
-  handoffs: string[];
-  tools: ToolSelection;
 }

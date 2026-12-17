@@ -163,8 +163,7 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
-  const briefs = { protocol: ["Preserve fixture work."] };
-  assert.deepEqual(settings({ schema: 2, delivery: { managed: true, notify }, briefs }), {
+  assert.deepEqual(settings({ schema: 2, delivery: { managed: true, notify } }), {
     sessions: {
       namespace: "workspace",
       claudeRemoteControl: true,
@@ -172,12 +171,10 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
     },
     deliveryManaged: true,
     deliveryNotify: notify,
-    briefs,
   });
   const defaults = settings({ schema: 2 });
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(defaults.briefs, {});
   assert.deepEqual(settings({ schema: 2, delivery: {}, sessions: {} }), defaults);
 });
 
@@ -236,8 +233,8 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     /sessions\.claudeModel is no longer supported; delete it\. .* Claude's own settings or with \/model/,
   );
   assert.throws(
-    () => settings({ schema: 2, briefs: { schema: 1 } }),
-    /briefs: Unknown role catalog keys: schema/,
+    () => settings({ schema: 2, briefs: {} }),
+    /briefs is no longer supported; delete it\. .* <app>\/docs\/roles\/<role>\.md\)/,
   );
 });
 

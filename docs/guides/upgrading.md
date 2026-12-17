@@ -41,6 +41,16 @@ downtime. See
    you restart a runner that used `inherit` or `desktop`, make sure each app's
    remote pushes without an agent socket. The key is now a settings error that
    tells you to delete it.
+4. Delete `briefs`, the role catalog. The key is now a settings error that
+   tells you to delete it. A startup brief now carries only live facts; see
+   [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
+   Move role responsibilities, boundaries and shared protocol into the
+   workspace's own documentation. The brief text changes, so each role's brief
+   and orientation message ID change once, and the next `start` or
+   `brief --send` sends a new orientation.
+5. Update report readers. `status`, `brief` and `start` no longer report a
+   session's `tools`, and `status` no longer adds a problem for a missing
+   frontend, `tmux` or `flock` binary.
 
 A workspace that upgrades from 0.13 straight to 0.15.0 also applies
 [Upgrade to 0.14.0](#upgrade-to-0140), including deleting `sessions.windows`.

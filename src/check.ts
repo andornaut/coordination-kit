@@ -1,6 +1,6 @@
-// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json with its role
-// catalog, the kits installed at the workspace root, the selected roles' session names and
-// worktrees, and the notify addresses, then runs `coordination-kit check` and
+// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the kits
+// installed at the workspace root, the selected roles' session names and worktrees, and the
+// notify addresses, then runs `coordination-kit check` and
 // `delivery-kit check --root ROOT`. It inspects no process, pane or conversation.
 import { existsSync } from "node:fs";
 
@@ -13,8 +13,8 @@ import {
   roleEntry,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
+import { kitProblems, kitVersions } from "./installed-kits.ts";
 import { Refusal } from "./refusal.ts";
-import { kitProblems, kitVersions } from "./role-tools.ts";
 import { sessionName, sessionNamespace } from "./session-plan.ts";
 import type { Ports, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
