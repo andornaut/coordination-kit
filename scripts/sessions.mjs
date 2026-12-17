@@ -523,7 +523,12 @@ export async function runSessions(ports, request, expectedRevision) {
   let targets = [];
   let identity = null;
   let configuration = [];
+  const kits = command === "check" ? kitVersions(root) : null;
   if (command === "check") {
+    if (kits.installed.deliveryKit === null)
+      issues.push(
+        `Workspace Delivery Kit missing (peer range ${kits.peerRanges.deliveryKit})`,
+      );
     try {
       identity = roleCheck(ports, root, options.roles);
       if (!identity.passed)
@@ -554,7 +559,7 @@ export async function runSessions(ports, request, expectedRevision) {
         ...(command === "check"
           ? {
               roleCheck: identity,
-              kits: kitVersions(root),
+              kits,
               delivery: {
                 check: configuration,
                 ...deliveryDiagnostics(

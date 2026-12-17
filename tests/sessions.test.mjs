@@ -228,14 +228,16 @@ test("check reports installed kits and selected delivery without blocking sessio
     process.exitCode = exitCode;
   });
   await sessions(ports, ["check", "--root", root]);
-  assert.equal(process.exitCode, exitCode);
-  assert.deepEqual(output.issues, []);
+  assert.equal(process.exitCode, 1);
+  assert.deepEqual(output.issues, [
+    `Workspace Delivery Kit missing (peer range ${output.kits.peerRanges.deliveryKit})`,
+  ]);
+  process.exitCode = exitCode;
   assert.equal(Object.hasOwn(output, "runners"), false);
   assert.deepEqual(calls, []);
   assert.equal(output.kits.installed.coordinationKit, "19.0.0");
   assert.equal(output.kits.installed.deliveryKit, null);
   assert.equal(output.kits.installed.workspaceKit, "0.5.1");
-  assert.equal(output.kits.deliveryKitOptional, true);
   assert.equal(
     output.sessions[0].tools.launch.messaging.peerRange,
     output.kits.peerRanges.coordinationKit,

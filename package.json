@@ -27,11 +27,6 @@
     "@andornaut/coordination-kit": ">=19.0.0 <20.0.0",
     "@andornaut/delivery-kit": ">=14.0.0 <15.0.0"
   },
-  "peerDependenciesMeta": {
-    "@andornaut/delivery-kit": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v19.0.0/coordination-kit-19.0.0.tgz",
     "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v14.0.0/delivery-kit-14.0.0.tgz",

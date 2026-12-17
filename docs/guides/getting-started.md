@@ -8,13 +8,15 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 1. Choose the workspace root. For one app, use the app's primary checkout and
    register the app at `.`. For a shared workspace, use its coordinator
    checkout and configure each app's path and roles there.
-2. Install the exact Coordination Kit and Workspace Kit releases. This example
-   uses Coordination Kit 19.0.0 and Workspace Kit 0.10.0. Use the existing pins
-   when joining a configured workspace.
+2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
+   releases at the workspace root. Workspace Kit requires Delivery Kit. This
+   example uses Coordination Kit 19.0.0, Delivery Kit 14.0.0 and Workspace Kit
+   0.10.0. Use the existing pins when joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
      https://github.com/andornaut/coordination-kit/releases/download/v19.0.0/coordination-kit-19.0.0.tgz \
+     https://github.com/andornaut/delivery-kit/releases/download/v14.0.0/delivery-kit-14.0.0.tgz \
      https://github.com/andornaut/workspace-kit/releases/download/v0.10.0/workspace-kit-0.10.0.tgz
    ```
 
@@ -25,8 +27,7 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
 4. For delegated runners, follow
    [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#one-app-with-coordination-kit).
-   The pair above was tested with Delivery Kit 14.0.0. Install the same
-   Delivery Kit pin at the workspace root, beside Coordination Kit, then
+   Then
    [configure which runners Workspace Kit starts](../reference/workspace-configuration.md#delegated-runner-startup).
    For sessions only, omit delivery settings. For independent delivery, use
    [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#delivery-kit-alone).

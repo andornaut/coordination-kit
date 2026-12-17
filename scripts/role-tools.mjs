@@ -38,8 +38,6 @@ export function kitVersions(root) {
       coordinationKit: coordinationPeer,
       deliveryKit: workspacePackage.peerDependencies[deliveryKit],
     },
-    deliveryKitOptional:
-      workspacePackage.peerDependenciesMeta[deliveryKit].optional,
   };
 }
 

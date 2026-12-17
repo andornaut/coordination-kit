@@ -43,9 +43,10 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    root. App checkouts no longer need it. Delete `delivery-workspace.json`. Set
    `delivery.notify` (or flat `deliveryNotify`) to the extra recipients, and
    give each app's `delivery-kit.json` the `app`, `name` and
-   `schedule.timezone` that Delivery Kit 15 requires. While runners are
-   stopped, move each app's bus from `var/apps/APP/bus` to the app's
-   `.delivery-kit/bus`. See
+   `schedule.timezone` that Delivery Kit 15 requires. Buses stay in
+   `var/apps/APP/bus`. Delivery Kit is now a required peer, and `check`
+   reports a missing install as an issue and no longer reports
+   `kits.deliveryKitOptional`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
 3. `start ADDRESS...` and `check ADDRESS...` select the delivery apps of the
    selected roles. Workspace Kit no longer uses the registry's

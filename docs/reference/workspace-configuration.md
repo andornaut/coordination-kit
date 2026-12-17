@@ -48,10 +48,12 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 Each key of `delivery.startup` is a delivery app. It must name an app in
 `coordination-kit role list`. Set the value to `coordinator` for a runner
 that Workspace Kit starts and stops, or `external` for a runner managed
-elsewhere. Omit `delivery` entirely for a sessions-only workspace.
+elsewhere. A workspace without `delivery` settings has no delivery apps and starts no runners.
 
-Delivery Kit requires Coordination Kit. Install the exact Delivery Kit archive
-at the workspace root, beside Coordination Kit. App checkouts do not need it.
+Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
+Kit. Install the exact Delivery Kit archive at the workspace root, beside
+Coordination Kit. App checkouts do not need it. `check` reports a missing
+install as an issue.
 Workspace Kit runs that install once per app, addressing the app by name. It
 passes no paths and no Delivery Kit or Coordination Kit environment variables.
 Delivery Kit resolves the app's checkout through Coordination Kit and refuses
@@ -66,8 +68,14 @@ an app without one. A missing install fails each Delivery Kit call.
 `ROOT` is the workspace root from `role list`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
 entry must be an app or role address in `role list`. Without entries the
-runner messages the app's default role. Delivery Kit owns runner state in the
-app's `.delivery-kit/bus`.
+runner messages the app's default role.
+
+Delivery Kit owns runner state and obtains its location from Coordination
+Kit: the workspace's per-app state folder (`var/apps/APP/bus`, ignored) in a
+shared workspace, or `.delivery-kit/` in a standalone project's checkout.
+Workspace Kit passes nothing for state. Configuration stays tracked:
+`delivery-kit.json` in the app's repository, and `coordination-kit.json` and
+`workspace-kit.json` in the workspace repository.
 
 `check` reports `delivery.check` as a list with `{appId, ok, problems}` per
 app, or `{app, error}` when the call fails. Any app that is not ok is an
@@ -109,6 +117,7 @@ underscores, and `sessions.windows` overrides either name.
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=19.0.0 <20.0.0` and optional Delivery Kit
-`>=14.0.0 <15.0.0`. Role tooling checks the installed Coordination Kit CLI.
+Package peers are Coordination Kit `>=19.0.0 <20.0.0` and Delivery Kit
+`>=14.0.0 <15.0.0`. Role tooling checks the installed Coordination Kit CLI, and `check` reports
+a missing Delivery Kit.
 Qualify the exact package set before upgrading.
