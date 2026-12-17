@@ -104,10 +104,22 @@ whose ID should not name its sessions:
 ```
 
 The name is the role's tmux window in `claude-NAMESPACE` or
-`codex-NAMESPACE`, its Claude `--name` and its Claude Remote Control title
-(`PREFIX: NAME` with `sessions.claudeRemoteControlTitlePrefix`, else the name). `check` reports two selected roles whose names
+`codex-NAMESPACE`, its Claude `--name`, its Claude Remote Control title
+(`PREFIX: NAME` with `sessions.claudeRemoteControlTitlePrefix`, else the name)
+and its Codex thread name. `check` reports two selected roles whose names
 collide in one tmux session. `start` places a new window at its alphabetical
 place; see [Start and recover sessions](../guides/session-operations.md#start-and-recover-sessions).
+
+### Codex thread names
+
+`start` gives the thread of each selected Codex role that it launches or keeps
+live the role's session name. It runs `codex app-server proxy --sock SOCKET`
+with the control socket that `role list` reports, upgrades the connection to a
+WebSocket, sends `initialize` and the `initialized` notification, reads the
+thread with `thread/read` and sends `thread/name/set` only when the thread has
+another name. Each such role's result reports `nameStatus`: `set`, `unchanged`,
+or `failed` with `nameReason`. A failure never blocks the launch: `start` adds
+`ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
 
 ## Delegated runner startup
 

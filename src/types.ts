@@ -198,6 +198,16 @@ export interface WakeControl {
   set: ((paused: boolean) => void | Promise<void>) | undefined;
 }
 
+/** `set` when Workspace Kit set a Codex thread's name, `unchanged` when the thread had it. */
+export type NameStatus = "set" | "unchanged";
+
+/** Give the Codex thread THREAD-ID the name NAME through the control socket at SOCKET. */
+export type CodexThreadNamePort = (
+  socket: string,
+  threadId: string,
+  name: string,
+) => Promise<NameStatus>;
+
 export type Tmux = (args: string[]) => string;
 export type Sleep = (ms: number) => Promise<unknown>;
 
@@ -228,6 +238,8 @@ export interface Ports {
   sleep?: Sleep;
   now?: () => number;
   socket?: string | undefined;
+  /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
+  codexThreadName?: CodexThreadNamePort;
   /** Launch the sessions `start` selected; see launchSessions. */
   launchSessions?: (
     ports: Ports,

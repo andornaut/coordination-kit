@@ -38,7 +38,7 @@ export function appForRole(entry: RoleEntry): string | null {
 }
 
 /**
- * The name of a role's session: its tmux window and its Claude `--name`.
+ * The name of a role's session: its tmux window, its Claude `--name` and its Codex thread name.
  * A role of an app with named roles is `<short>-<role>`, and the role of a single-role app is
  * `<short>`, where `<short>` is the app's short name from `role list`.
  */

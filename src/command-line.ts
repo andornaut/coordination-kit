@@ -110,9 +110,10 @@ export const commands: Record<string, CommandSpec> = {
     options: ["harness", "no-brief", "new", "handoff-marker"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
-      "Keep live sessions, launch missing or exited ones and send each launched session " +
-      "its brief. Without ADDRESS, select every role, start the workspace's Delivery Kit " +
-      "runner if this workspace manages it and is missing, and resume workspace wakes " +
+      "Keep live sessions, launch missing or exited ones, send each launched session its " +
+      "brief and name each Codex thread after its session. Without ADDRESS, select every " +
+      "role, start the workspace's Delivery Kit runner if this workspace manages it and is " +
+      "missing, and resume workspace wakes " +
       "after verifying them all. With ADDRESS, leave the runner alone.",
   },
   stop: {

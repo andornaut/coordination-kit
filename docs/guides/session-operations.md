@@ -11,7 +11,7 @@ and `--version` print text. Usage errors and failures print
 | Exit | Meaning                                                                                                                                                                                                                            |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0    | Success. `status` always exits 0 after printing its report, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                       |
-| 1    | `check` lists problems, `start` or `stop` blocks an entry, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                                                     |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, `start` lists problems, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                             |
 | 2    | Usage error.                                                                                                                                                                                                                       |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
 
@@ -20,7 +20,7 @@ and `--version` print text. Usage errors and failures print
 | `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                              |
 | `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
 | `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                   |
-| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                                        |
+| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                            |
 | `stop`   | `sessions`, `runner` and `wakes`                                                                                                               |
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
@@ -99,6 +99,12 @@ This is the only prompt Workspace Kit answers. The role is reported as blocked
 when the pane shows a directory-trust prompt or any other prompt, when the pane
 is unavailable, when no warning appears within 60 seconds, or when the warning
 is still shown at the timeout.
+
+After each Codex launch, and for each live Codex session it keeps, `start`
+sets the thread name to the session name through the Codex control socket; see
+[Codex thread names](../reference/workspace-configuration.md#codex-thread-names).
+A failure is reported in the role's `nameStatus` and in `problems`, and never
+blocks the launch.
 
 `--no-brief` prepares held sessions: it skips the role check, sends no brief,
 leaves the runner alone, leaves wakes paused and writes a brief that preserves the

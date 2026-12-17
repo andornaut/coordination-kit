@@ -618,3 +618,68 @@ test("start passes the role list revision on and a scoped start leaves the runne
     ],
   );
 });
+
+test("start names each Codex thread it launches or keeps, and a failure only adds a problem", async (t) => {
+  const socket = "/run/codex/control.sock";
+  const state = { ...roleState, codexControlSocket: socket };
+  const named: string[][] = [];
+  const naming: { failure?: Error } = {};
+  const output: string[] = [];
+  const ports = {
+    ...workspacePorts(t, state),
+    readFile: () => JSON.stringify({ schema: 2 }),
+    launchSessions: async (_ports: Ports, request: Request) => {
+      const role = String(request.addresses[0]);
+      const codex = role === "reporting/reviewer";
+      return [
+        {
+          role,
+          harness: codex ? "codex" : "claude",
+          id: codex ? codexId : claudeId,
+          name: codex ? "reporting-reviewer" : "reporting-operator",
+          state: codex ? "live" : "missing",
+          action: codex ? "preserved" : "launch-requested",
+        },
+      ] as Session[];
+    },
+    codexThreadName: async (...args: string[]) => {
+      named.push(args);
+      if (naming.failure) {
+        throw naming.failure;
+      }
+      return "set" as const;
+    },
+    output: (text: string) => output.push(text),
+  };
+  const args = ["--root", ports.root, "reporting"];
+  assert.equal(await main(ports, args), 0);
+  assert.deepEqual(named, [[socket, codexId, "reporting-reviewer"]]);
+  const report = JSON.parse(output[0]!);
+  assert.deepEqual(
+    report.sessions.map(({ nameStatus, role }: { nameStatus?: string; role: string }) => [
+      role,
+      nameStatus,
+    ]),
+    [
+      ["reporting/operator", undefined],
+      ["reporting/reviewer", "set"],
+    ],
+  );
+  assert.deepEqual(report.problems, []);
+
+  naming.failure = new Error("no answer from the Codex control socket within 15000 ms");
+  assert.equal(await main(ports, args), 1);
+  const failed = JSON.parse(output[1]!);
+  assert.deepEqual(failed.sessions[1], {
+    role: "reporting/reviewer",
+    harness: "codex",
+    state: "live",
+    action: "preserved",
+    nameStatus: "failed",
+    nameReason: "no answer from the Codex control socket within 15000 ms",
+  });
+  assert.deepEqual(failed.problems, [
+    "reporting/reviewer: Codex thread name not set: " +
+      "no answer from the Codex control socket within 15000 ms",
+  ]);
+});

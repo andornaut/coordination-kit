@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { codexThreadName } from "./codex-thread-name.ts";
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
@@ -24,10 +25,12 @@ import {
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
 import type {
+  CodexThreadNamePort,
   DkPort,
   Env,
   Json,
   Layout,
+  NameStatus,
   Ports,
   Request,
   RoleList,
@@ -221,6 +224,39 @@ export interface RoleResult {
   prompt?: string | undefined;
   conversation?: string | null;
   registered?: false;
+  /** The Codex thread name outcome: `set`, `unchanged` or `failed` with `nameReason`. */
+  nameStatus?: NameStatus | "failed";
+  nameReason?: string;
+}
+
+/** The actions after which a session runs: launched, kept, or kept with repaired markers. */
+const RUNNING_ACTIONS = ["launch-requested", "preserved", "markers-repaired"];
+
+/**
+ * Name a Codex session's thread after its session. A failure never blocks the launch: it is
+ * reported in the role's result and as a problem.
+ */
+async function nameThread(
+  name: CodexThreadNamePort,
+  socket: string | null,
+  session: Session,
+): Promise<Pick<RoleResult, "nameStatus" | "nameReason">> {
+  if (
+    session.harness !== "codex" ||
+    !session.id ||
+    !session.name ||
+    !RUNNING_ACTIONS.includes(session.action ?? "")
+  ) {
+    return {};
+  }
+  if (socket === null) {
+    return { nameStatus: "failed", nameReason: "role list reports no Codex control socket" };
+  }
+  try {
+    return { nameStatus: await name(socket, session.id, session.name) };
+  } catch (error) {
+    return { nameStatus: "failed", nameReason: errorMessage(error) };
+  }
 }
 
 interface LaunchOptions {
@@ -234,11 +270,11 @@ interface LaunchOptions {
 // check must pass before the launch.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
-  root: string,
+  roleList: RoleList,
   options: LaunchOptions,
-  revision: number,
   role: string,
 ): Promise<RoleResult> {
+  const { revision, root } = roleList;
   if (!options.noBrief) {
     const block = roleCheckBlock(ports, root, role);
     if (block) {
@@ -275,6 +311,11 @@ export async function launchRole(
     action: session.action,
     pane: session.pane,
     ...(session.registered === false ? { conversation: session.id, registered: false } : {}),
+    ...(await nameThread(
+      ports.codexThreadName ?? codexThreadName,
+      roleList.codexControlSocket,
+      session,
+    )),
   };
 }
 
@@ -313,16 +354,28 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
 }
 
 /**
- * The JSON report of start and stop: {schema, sessions, runner, wakes}. The
- * runner is null when the command left the workspace's Delivery Kit runner
- * alone, and wakes is null when stop left the wake pause alone.
+ * The JSON report of start and stop: {schema, sessions, runner, wakes}, and `problems` for start.
+ * The runner is null when the command left the workspace's Delivery Kit runner alone, and wakes
+ * is null when stop left the wake pause alone.
  */
 export function formatReport(
   sessions: unknown[],
   runner: RunnerResult | null,
   wakes: Json | null,
+  problems?: string[],
 ): string {
-  return JSON.stringify({ schema: 1, sessions, runner, wakes }, null, 2);
+  return JSON.stringify(
+    { schema: 1, sessions, runner, wakes, ...(problems ? { problems } : {}) },
+    null,
+    2,
+  );
+}
+
+/** start's problems that block nothing: each Codex thread it could not name. */
+function startProblems(roles: RoleResult[]): string[] {
+  return roles
+    .filter((result) => result.nameStatus === "failed")
+    .map((result) => `${result.role}: Codex thread name not set: ${result.nameReason}`);
 }
 
 function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] {
@@ -405,7 +458,7 @@ async function startWorkspace(
       roleResults.push({ role, harness, state: "unbound", action: "none" });
     } else {
       // eslint-disable-next-line no-await-in-loop
-      roleResults.push(await launchRole(ports, root, options, roleList.revision, role));
+      roleResults.push(await launchRole(ports, roleList, options, role));
     }
   }
   const channel = CHANNEL_SERVER;
@@ -428,11 +481,13 @@ async function startWorkspace(
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   const report = mergePrompts(roleResults, prompts);
+  const problems = startProblems(report);
   const finish = (wakes: Json, code: number) => {
-    ports.output(formatReport(report, runner, wakes));
+    ports.output(formatReport(report, runner, wakes, problems));
     return code;
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
+  const failed = blocked || problems.length > 0;
   if (wakesWerePaused && !options.roles.length && !options.noBrief && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
@@ -467,7 +522,7 @@ async function startWorkspace(
     } catch (error) {
       return finish({ paused: true, resumed: false, reason: errorMessage(error) }, 1);
     }
-    return finish({ paused: false, resumed: true }, blocked ? 1 : 0);
+    return finish({ paused: false, resumed: true }, failed ? 1 : 0);
   }
-  return finish({ paused: wakesWerePaused, resumed: false }, blocked ? 1 : 0);
+  return finish({ paused: wakesWerePaused, resumed: false }, failed ? 1 : 0);
 }

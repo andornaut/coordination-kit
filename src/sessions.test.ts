@@ -526,5 +526,6 @@ test("start passes the registered role key to the nested session command", async
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },
+    problems: [],
   });
 });
