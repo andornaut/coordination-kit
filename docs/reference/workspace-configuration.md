@@ -121,6 +121,31 @@ another name. Each such role's result reports `nameStatus`: `set`, `unchanged`,
 or `failed` with `nameReason`. A failure never blocks the launch: `start` adds
 `ROLE: Codex thread name not set: REASON` to its `problems` and exits 1.
 
+## Role worktrees
+
+Coordination Kit derives each role's worktree from its configuration:
+`<app dir>/.worktrees/<role>`, where `<app dir>` is the app's `path`, and
+`<app dir>/.worktrees/default` for a single-role app. `role list` reports it
+as `worktree`, and the session runs in its `cwd`, which is the worktree or, for
+an app below its checkout's root, the app's directory inside it. Coordination
+Kit never creates a worktree.
+
+Just before it launches a role, `start` creates its missing worktree with Git
+in the app's primary checkout, the app's `path` in `role list`. The branch is
+named after the role, `default` for a single-role app:
+
+- When the local branch exists, `git -C APP worktree add PATH BRANCH`.
+- Otherwise, a new branch from `main`:
+  `git -C APP worktree add -b BRANCH PATH main`.
+
+`start` never moves, resets or modifies an existing worktree or branch. It
+reports the role as blocked, without launching it, when the path exists but is
+not a registered worktree of that repository, when the branch is checked out in
+another worktree, or when Git fails. A role whose worktree `start` created
+reports `worktree` as `{"action": "created", "path", "branch"}`, with
+`"from": "main"` when it also created the branch. `check` and `status` only
+report a missing worktree.
+
 ## Delegated runner startup
 
 A workspace has one Delivery Kit runner, which schedules every delivery app.
@@ -206,8 +231,9 @@ imports no Coordination Kit modules and reads none of its files.
 `start`, `stop`, `status` and `brief` read `role list` again before each
 change and refuse when its revision has changed. Checkpoints live under the
 reported state directory, and Workspace Kit locks and briefs under
-`<root>/.workspace-kit/`. Session names come from `role list`; see
-[Session names](#session-names).
+`<root>/.workspace-kit/`. Session names and role worktrees come from
+`role list`; see [Session names](#session-names) and
+[Role worktrees](#role-worktrees).
 
 ## Compatibility
 

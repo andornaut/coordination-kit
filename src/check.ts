@@ -1,7 +1,9 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json with its role
-// catalog, the kits installed at the workspace root, the selected roles' session names and the
-// notify addresses, then runs `coordination-kit check` and `delivery-kit check --root ROOT`. It
-// inspects no process, pane or conversation.
+// catalog, the kits installed at the workspace root, the selected roles' session names and
+// worktrees, and the notify addresses, then runs `coordination-kit check` and
+// `delivery-kit check --root ROOT`. It inspects no process, pane or conversation.
+import { existsSync } from "node:fs";
+
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
@@ -19,7 +21,8 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /**
  * Problems with the selected roles' sessions: two roles whose derived session names collide in
- * one tmux session.
+ * one tmux session, and a role whose worktree is missing. `start` creates a missing worktree;
+ * `check` only reports it.
  */
 export function sessionProblems(
   settings: SessionSettings,
@@ -37,6 +40,12 @@ export function sessionProblems(
       targets.set(target, role);
     } else {
       problems.push(`${other} and ${role} both use the tmux window ${target}`);
+    }
+  }
+  for (const role of roles) {
+    const { worktree } = roleEntry(roleList, role);
+    if (!existsSync(worktree)) {
+      problems.push(`${role}: worktree missing: ${worktree}; start creates it`);
     }
   }
   return problems;

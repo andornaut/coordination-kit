@@ -14,12 +14,64 @@
    verification and export access. Clear retired pins only during a qualified
    migration.
 4. Apply the exact qualified package set and configuration. Declare `apps` or a
-   standalone `project` in `coordination-kit.json`. Key `sessions.windows` in
-   `workspace-kit.json` by registered role addresses. Verify versions and
+   standalone `project` in `coordination-kit.json`, with a `short` name for
+   each app whose ID should not name its sessions. Verify versions and
    recorded state before restarting.
 5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
+
+## Upgrade to 0.14.0
+
+Workspace Kit 0.14.0 requires Coordination Kit 20.2 (`>=20.2.0 <21.0.0`),
+which reports each app's short name and derives each role's worktree. Apply the
+[Coordination Kit 20.2 upgrade](https://github.com/andornaut/coordination-kit/blob/v20.2.0/docs/guides/upgrading.md#upgrade-to-coordination-kit-202)
+and these changes during step 4 of the planned downtime:
+
+1. Install Coordination Kit 20.2.0 or later with Workspace Kit 0.14.0. An
+   earlier Coordination Kit is outside the peer range, and its `role list`
+   output, which lacks `short`, is refused.
+2. Delete `sessions.windows` from `workspace-kit.json`. It is now a settings
+   error that tells you to delete it. Session names come from each app's short
+   name: `<short>-<role>` for a role of an app with named roles and `<short>`
+   for a single-role app. Set `apps[].short` in `coordination-kit.json` for
+   each app whose ID should not be the name, such as `"short": "ada"`. See
+   [Session names](../reference/workspace-configuration.md#session-names).
+   `check` reports two selected roles whose names collide in one tmux session.
+3. The tmux window, the Claude `--name` and the Remote Control title change
+   for each role whose derived name differs from its current window name,
+   including every role that used the former `app_<app>_<address>` and
+   `role_<address>` defaults. A frontend takes its names when it launches, so
+   stop those sessions with `workspace-kit stop ADDRESS` during the upgrade and
+   start them afterwards. Close each stopped session's old window first, so
+   that `start` creates the window under its new name instead of relaunching in
+   the old one.
+4. `start` names each Codex thread it launches or keeps live after its session
+   through the Codex control socket. See
+   [Codex thread names](../reference/workspace-configuration.md#codex-thread-names).
+5. `start` creates a missing role worktree before it launches the role, on the
+   role's existing local branch or a new branch from `main`, and reports the
+   role as blocked when it cannot. `check` reports a missing worktree as
+   `ROLE: worktree missing: PATH; start creates it`, and `status` reports
+   `ROLE: worktree missing: PATH` in place of
+   `registered root or worktree missing`. See
+   [Role worktrees](../reference/workspace-configuration.md#role-worktrees).
+6. Single-role apps, such as each kit and the workspace role, now run in
+   `<app dir>/.worktrees/default` instead of the app's checkout or
+   `.worktrees/coordinator`. With their sessions stopped, move an existing kit
+   worktree with
+   `git -C KIT worktree move .worktrees/coordinator .worktrees/default`, as the
+   [Coordination Kit guide](https://github.com/andornaut/coordination-kit/blob/v20.2.0/docs/guides/upgrading.md#move-each-role-to-its-worktree)
+   describes; otherwise `start` creates `.worktrees/default` on a new
+   `default` branch. A live session still in its old directory is reported as
+   blocked until it is restarted. If a Claude conversation does not resume
+   from the new directory, start a new session there and run
+   `coordination-kit join ADDRESS --replace`.
+7. Update report readers. The `start` report adds `problems` and exits 1 when
+   it lists any. A role's `start` result may add `worktree`
+   (`{"action": "created", "path", "branch"}`, with `"from": "main"` for a new
+   branch) and, for Codex, `nameStatus` (`set`, `unchanged` or `failed`) with
+   `nameReason`.
 
 ## Upgrade to 0.13.0
 

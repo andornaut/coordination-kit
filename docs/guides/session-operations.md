@@ -33,7 +33,8 @@ conversation. It validates `workspace-kit.json` with its role catalog and
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
 workspace root and inside the peer ranges, that no two selected roles share a
 [session name](../reference/workspace-configuration.md#session-names) in one
-tmux session, and that each `delivery.notify` entry is a registered address. It then runs
+tmux session, that each selected role's worktree exists, and that each
+`delivery.notify` entry is a registered address. It then runs
 `coordination-kit check` and `delivery-kit check --root ROOT`.
 
 `status` covers runtime only and changes nothing. It reports each selected
@@ -61,7 +62,7 @@ where `distSha256` is the SHA-256 of the running CLI file, like
 
 | Command               | Without `ADDRESS`                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `check [ADDRESS...]`  | Check the session name of every registered role. With `ADDRESS`, only those roles' names.               |
+| `check [ADDRESS...]`  | Check the session name and worktree of every registered role. With `ADDRESS`, only those roles'.        |
 | `status [ADDRESS...]` | Report every registered role, including unbound ones.                                                   |
 | `start [ADDRESS...]`  | Select every registered role and the workspace-managed runner, and resume wakes after a verified start. |
 | `brief ADDRESS...`    | Not allowed.                                                                                            |
@@ -85,8 +86,11 @@ whose name sorts after it, or after the last window. `start` never moves,
 renumbers or restarts existing windows, so an unsorted session stays as it is
 apart from the new window.
 
-Before each launch, `start` runs `coordination-kit role check ADDRESS` and
-reports a role that fails it as blocked without launching it. `brief --send`
+Before each launch, `start` creates the role's worktree when it is missing, as
+[Role worktrees](../reference/workspace-configuration.md#role-worktrees)
+describes, and reports the role as blocked without launching it when it cannot.
+It then runs `coordination-kit role check ADDRESS` and reports a role that
+fails it as blocked without launching it. `brief --send`
 applies the same guard, reports the brief as `not-sent` and exits 1. It also
 exits 1 when the send fails and reports the orientation as `unavailable`, since
 its outcome is then unverified.

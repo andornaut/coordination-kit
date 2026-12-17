@@ -20,6 +20,7 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import { gitRepository } from "./testing/git.ts";
 import type { Harness, Layout, Ports, Request, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
@@ -261,15 +262,17 @@ test("check validates configuration and kit installs without inspecting sessions
   check(ports, args);
   assert.match(String(report.problems[0]), /sessions\.windows is no longer supported; delete it/);
 
-  // ops's short name is the session name of example/tech.
+  // ops's short name is the session name of example/tech, and example/tech has no worktree.
   write({ schema: 2 });
+  const missing = join(root, ".worktrees/tech");
   state.roles.push(
-    roleEntry("example/tech", { app: "example", role: "tech", worktree: root, cwd: root }),
+    roleEntry("example/tech", { app: "example", role: "tech", worktree: missing, cwd: missing }),
     roleEntry("ops", { app: "ops", short: "example-tech", worktree: root, cwd: root }),
   );
   check(ports, args);
   assert.deepEqual(report.problems, [
     `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
+    `example/tech: worktree missing: ${missing}; start creates it`,
   ]);
   check(ports, [...args, "ops", "operator"]);
   assert.deepEqual(report.problems, []);
@@ -509,6 +512,7 @@ test("start passes the registered role key to the nested session command", async
   const exit = await start(
     {
       ck: coordinationKit(roles),
+      worktrees: gitRepository({ worktrees: { "/workspace": null } }),
       readFile: () => JSON.stringify({ schema: 2 }),
       launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);

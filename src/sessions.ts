@@ -428,9 +428,12 @@ async function sessionReport(
       );
     }
   }
+  // `start` creates a missing worktree before it launches the role; status and brief only report it.
   for (const session of sessions) {
-    if (!existsSync(session.cwd) || !existsSync(session.worktree)) {
-      problems.push(`${session.role}: registered root or worktree missing`);
+    if (!existsSync(session.worktree)) {
+      problems.push(`${session.role}: worktree missing: ${session.worktree}`);
+    } else if (!existsSync(session.cwd)) {
+      problems.push(`${session.role}: working directory missing: ${session.cwd}`);
     }
   }
   for (const session of sessions.filter((s) => s.id && s.state !== "live")) {

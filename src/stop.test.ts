@@ -14,6 +14,7 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
+import { gitRepository } from "./testing/git.ts";
 import type { Env, Pane, Ports, ProcessInfo, Session, Tmux } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
@@ -49,6 +50,7 @@ function workspace(t: TestContext) {
   const ck = coordinationKit(state);
   const ports = {
     ck,
+    worktrees: gitRepository({ worktrees: { [root]: null } }),
     env: {
       CODEX_THREAD_ID: id,
       CLAUDE_CODE_SESSION_ID: "unrelated",

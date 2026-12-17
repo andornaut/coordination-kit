@@ -80,10 +80,10 @@ export const commands: Record<string, CommandSpec> = {
     title: "Check the workspace configuration and kit installs.",
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
-      "the workspace root and their peer ranges, the roles' session names and the notify " +
-      "addresses, and run coordination-kit check and delivery-kit check. Print one JSON " +
-      "report and exit 1 if it lists problems. ADDRESS limits the session name check to " +
-      "those roles.",
+      "the workspace root and their peer ranges, the roles' session names and worktrees and " +
+      "the notify addresses, and run coordination-kit check and delivery-kit check. Print " +
+      "one JSON report and exit 1 if it lists problems. ADDRESS limits the session name and " +
+      "worktree checks to those roles.",
   },
   status: {
     addresses: "optional",
@@ -110,10 +110,10 @@ export const commands: Record<string, CommandSpec> = {
     options: ["harness", "no-brief", "new", "handoff-marker"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
-      "Keep live sessions, launch missing or exited ones, send each launched session its " +
-      "brief and name each Codex thread after its session. Without ADDRESS, select every " +
-      "role, start the workspace's Delivery Kit runner if this workspace manages it and is " +
-      "missing, and resume workspace wakes " +
+      "Keep live sessions, create each missing role worktree, launch missing or exited " +
+      "sessions, send each launched session its brief and name each Codex thread after its " +
+      "session. Without ADDRESS, select every role, start the workspace's Delivery Kit " +
+      "runner if this workspace manages it and is missing, and resume workspace wakes " +
       "after verifying them all. With ADDRESS, leave the runner alone.",
   },
   stop: {

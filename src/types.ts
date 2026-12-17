@@ -198,6 +198,13 @@ export interface WakeControl {
   set: ((paused: boolean) => void | Promise<void>) | undefined;
 }
 
+/** The file system and Git facts role worktree creation needs. */
+export interface WorktreePort {
+  exists: (path: string) => boolean;
+  /** Run `git ARGS`. */
+  git: (args: string[]) => ProcessResult;
+}
+
 /** `set` when Workspace Kit set a Codex thread's name, `unchanged` when the thread had it. */
 export type NameStatus = "set" | "unchanged";
 
@@ -238,6 +245,8 @@ export interface Ports {
   sleep?: Sleep;
   now?: () => number;
   socket?: string | undefined;
+  /** Create missing role worktrees in `start`; see ensureWorktree. */
+  worktrees?: WorktreePort;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */
   codexThreadName?: CodexThreadNamePort;
   /** Launch the sessions `start` selected; see launchSessions. */
