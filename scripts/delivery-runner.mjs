@@ -33,13 +33,11 @@ export function workspaceDk(root, timeout = 30000) {
 
 /**
  * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit status`
- * without an app: {"schema": 1, "apps": [STATUS]}, where each per-app status also
- * carries absolute `path` and `bus`. A workspace without Delivery Kit at its root
+ * without an app: {"schema": 1, "apps": [STATUS]} sorted by appId, where each
+ * per-app status also carries absolute `path` and `bus`. A workspace without Delivery Kit at its root
  * has no lanes.
  */
 export function deliveryLanes(ports, root) {
-  // CLEANUP (added 2026-12-17): confirm the schema, `apps`, `appId` and `path` field
-  // names against the Delivery Kit 15 candidate, then remove this note.
   const run =
     ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
   if (!run) return [];
