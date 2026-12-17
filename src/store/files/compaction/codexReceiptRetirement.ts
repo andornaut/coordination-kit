@@ -54,7 +54,14 @@ function fileDigest(path: string): string | undefined {
   }
 }
 
-/** Preview or apply the retirement of one checkpointed, inactive UUID under its existing lock. */
+/**
+ * Preview or apply the retirement of one checkpointed, inactive UUID under its existing lock. A
+ * receipt already gone, with its lock, is a successful no-op.
+ *
+ * CLEANUP (added 2026-12-17): `store prune --retire-wake-receipt` is deprecated, because a wake
+ * now removes its own receipt once its completion is stored and `store prune` removes the
+ * receipts earlier releases left. Remove this module and the option in Coordination Kit 21.
+ */
 export function retireCodexWakeReceipt(
   context: Pick<StoreContext, "env">,
   layout: Layout,
@@ -65,13 +72,22 @@ export function retireCodexWakeReceipt(
   ensure(isCanonicalUuid(wake), "invalid-codex-wake-id");
   const root = storeRoot(layout);
   const directory = join(root, "wake", "codex");
+  const path = join(directory, `${wake}.json`);
+  const lockPath = `${path}.lock`;
+  const kind = "codex-wake-receipt-retirement";
+  if (
+    lstatSync(path, { throwIfNoEntry: false }) === undefined &&
+    lstatSync(lockPath, { throwIfNoEntry: false }) === undefined
+  ) {
+    return apply === undefined
+      ? { kind, present: false, schema: 1, wake }
+      : { alreadyAbsent: true, kind, removed: false, schema: 1, wake };
+  }
   ensure(
     lstatSync(directory, { throwIfNoEntry: false })?.isDirectory() &&
       realpathSync(directory) === directory,
     "codex-receipt-path-invalid",
   );
-  const path = join(directory, `${wake}.json`);
-  const lockPath = `${path}.lock`;
   const lockFile = lstatSync(lockPath, { throwIfNoEntry: false });
   ensure(
     lockFile !== undefined && lockFile.isFile() && lockFile.nlink === 1,
@@ -120,7 +136,7 @@ export function retireCodexWakeReceipt(
         sameSelection(activeSelection(journalRoot), selection),
         "checkpoint-source-head-changed",
       );
-      const result = { kind: "codex-wake-receipt-retirement", plan, planSha256, schema: 1 };
+      const result = { kind, plan, planSha256, schema: 1 };
       if (apply === undefined) {
         return { ...result, present: present !== undefined };
       }
@@ -128,6 +144,8 @@ export function retireCodexWakeReceipt(
       if (present !== undefined) {
         unlinkSync(path);
       }
+      // The lock goes too: an operation that finds the receipt absent reads the stored proof.
+      unlinkSync(lockPath);
       // A prior apply may have stopped after unlinking and before syncing.
       fsyncDirectory(directory);
       return {

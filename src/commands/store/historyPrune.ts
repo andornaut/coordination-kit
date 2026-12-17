@@ -17,7 +17,7 @@ import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { SHA256_HEX } from "../../core/ids.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
-import { storeRoot } from "../../store/db.ts";
+import { Store, storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
 import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
@@ -27,6 +27,7 @@ import {
   applyFileHistoryPrune,
   planFileHistoryPrune,
 } from "../../store/files/compaction/historyPrune.ts";
+import { codexReceiptDirectory, sweepCodexReceipts } from "../../store/messages/codexReceipts.ts";
 import { ensure, StoreError } from "../../store/types.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
@@ -189,6 +190,22 @@ export const historyPrune: Handler = storeVerb(
           planDigest === undefined ? undefined : { planDigest },
         );
       }
+      // Each removal stands on its own stored completion, so the plan digest does not bind them.
+      const wakeReceipts = (remove: boolean) => {
+        const store = Store.readLayout(context, layout);
+        if (store === null) {
+          return { kept: 0, locks: 0, receipts: 0 };
+        }
+        try {
+          return sweepCodexReceipts(
+            (key) => store.event(key),
+            codexReceiptDirectory(layout),
+            remove,
+          );
+        } finally {
+          store.close();
+        }
+      };
       const capture = (current: typeof authority) =>
         hash({
           accounts: paths,
@@ -215,6 +232,7 @@ export const historyPrune: Handler = storeVerb(
           plan,
           planSha256: plan.digest,
           schema,
+          wakeReceipts: wakeReceipts(false),
           ...(targetBytes === undefined || plan.storage === undefined
             ? {}
             : {
@@ -222,6 +240,7 @@ export const historyPrune: Handler = storeVerb(
               }),
         };
       }
+      const removed = wakeReceipts(true);
       const result = applyFileHistoryPrune(path, qualify, {
         ...policy,
         assertCustody,
@@ -229,7 +248,7 @@ export const historyPrune: Handler = storeVerb(
         custody,
         planDigest,
       });
-      return { kind, planSha256: planDigest, result, schema };
+      return { kind, planSha256: planDigest, result, schema, wakeReceipts: removed };
     };
     return withLock(context.layout.registryLock, run, { readOnly: true, timeoutSeconds: 5 });
   },

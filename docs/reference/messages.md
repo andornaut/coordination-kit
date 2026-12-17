@@ -153,6 +153,11 @@ Coordination Kit notice. Collect your durable inbox with `coordination-kit msg i
   a pending question or active hold, or for Codex while the thread cannot take input now or its
   queue already holds the notice or cannot be verified (the `native-notice-*` reasons). The
   messages stay in the inbox.
+- A wake that fails before anything reaches the harness is `failed`, and the send's wake
+  evidence gives the cause as its `reason`. Only a Codex wake whose queue request may have gone
+  out is `ambiguous`, which stays outstanding like an accepted one.
+- A wake claimed by a process that stopped before completing it stops covering later sends after
+  10 minutes: the next send records it as `failed` (`wake-claim-abandoned`) and wakes again.
 - A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one.
   Repeated failed or guarded wakes send one
   [wake failure report](store.md#wake-failure-reports) to the configured

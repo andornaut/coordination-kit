@@ -186,7 +186,10 @@ export const SPECS = {
     ],
     group: "store",
     options: HISTORY_PRUNE_OPTIONS,
-    summary: "preview or apply an exact forward-only history prune without making a copy",
+    summary:
+      "preview or apply an exact forward-only history prune without making a copy, and remove " +
+      "redundant Codex wake receipts; --retire-wake-receipt is deprecated and removed in " +
+      "Coordination Kit 21",
     values: {
       "account-path": "ABSOLUTE_PATH",
       "plan-sha256": "SHA256",

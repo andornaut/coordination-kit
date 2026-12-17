@@ -41,7 +41,7 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { type Store, storeRoot } from "../db.ts";
+import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import {
   blockerPayload,
@@ -59,6 +59,7 @@ import {
   type WakeGuard,
   type WakeOutcome,
 } from "../types.ts";
+import { codexReceiptDirectory, removeCompletedCodexReceipt } from "./codexReceipts.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
 import { reportWakeFailures } from "./recovery.ts";
@@ -114,13 +115,24 @@ interface Delivery {
   readonly blocker: WakeBlocker | null;
 }
 
-/** Delivers one claimed wake to the role's current binding on one harness. */
+/**
+ * Delivers one claimed wake to the role's current binding on one harness. An adapter sets
+ * `attempt.sending` before anything may reach the harness, so an error raised earlier is a plain
+ * failure rather than an unknown outcome.
+ */
 type WakeAdapter = (
   context: WakeContext,
   role: string,
   target: Target,
   wake: { readonly id: string; readonly count: number },
+  attempt: { sending: boolean },
 ) => Promise<Delivery>;
+
+/**
+ * A claim with no completion after this long belongs to a process that stopped between claim and
+ * completion: a send gives up within seconds (each Codex connection has a 15-second deadline).
+ */
+export const ABANDONED_CLAIM_MS = 10 * 60_000;
 
 /** The recipient's current binding, or the registry reason no wake may go to it. */
 function wakeTarget(
@@ -360,7 +372,7 @@ async function noticeQueueGuard(
   }
 }
 
-const codexWake: WakeAdapter = async (context, role, target, wake) => {
+const codexWake: WakeAdapter = async (context, role, target, wake, attempt) => {
   const { layout } = context;
   const recipient = target.conversation;
   let refused: WakeGuard | undefined;
@@ -412,8 +424,8 @@ const codexWake: WakeAdapter = async (context, role, target, wake) => {
     throw new StoreError("wake-claim-unavailable");
   }
   const text = claimedCodexWakeText(claim);
-  const root = storeRoot(layout);
-  const receipt = await transport.send(join(root, "wake", "codex", `${wake.id}.json`), {
+  attempt.sending = true;
+  const receipt = await transport.send(join(codexReceiptDirectory(layout), `${wake.id}.json`), {
     recipient,
     requestId: wake.id,
     text,
@@ -625,10 +637,26 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     }
     const current = wakeTarget(context, role);
     const target = applyBinding(context, role, current, messages, check);
-    const outstanding =
+    let outstanding =
       check && "reason" in target
         ? null
         : outstandingWake(store, role, "conversation" in target ? target : null);
+    if (outstanding !== null && abandonedClaim(store, outstanding.id)) {
+      // The claiming process stopped before completing: end its claim as failed and wake again.
+      store.append({
+        actor: SYSTEM,
+        key: `wake.completed:${outstanding.id}`,
+        kind: "wake.completed",
+        payload: {
+          blocker: null,
+          detail: "wake-claim-abandoned",
+          outcome: "failed",
+          role,
+          wake: outstanding.id,
+        },
+      });
+      outstanding = null;
+    }
     if (outstanding !== null) {
       const later = coalescedMessages(store, role, outstanding.id, outstanding.seq);
       const last = later.at(-1);
@@ -695,17 +723,18 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     return result;
   }
   const { target } = claim;
+  const attempt = { sending: false };
   let delivery: Delivery;
   try {
     const attempted = await withWorkspaceWake(context.layout, () =>
-      ADAPTERS[target.harness](context, role, target, { count: claim.count, id: wake }),
+      ADAPTERS[target.harness](context, role, target, { count: claim.count, id: wake }, attempt),
     );
     delivery = attempted ?? { blocker: null, detail: WORKSPACE_WAKE_PAUSED, outcome: "guarded" };
   } catch (error) {
     delivery = {
       blocker: null,
-      detail: safeWakeReason(error instanceof StoreError ? error.code : null, "wake-error"),
-      outcome: target.harness === "claude" ? "failed" : "ambiguous",
+      detail: wakeErrorReason(error),
+      outcome: target.harness === "codex" && attempt.sending ? "ambiguous" : "failed",
     };
   }
   const reported = store.transaction(() => {
@@ -726,8 +755,47 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
       ? reportWakeFailures(store, context.layout, role)
       : null;
   });
+  if (target.harness === "codex") {
+    try {
+      removeCompletedCodexReceipt(
+        codexReceiptDirectory(context.layout),
+        wake,
+        store.event(`wake.completed:${wake}`),
+      );
+    } catch {
+      // A receipt left behind is redundant; store prune removes it.
+    }
+  }
   await wakeCoordinator(context, reported);
-  return { status: delivery.outcome, wake };
+  return {
+    status: delivery.outcome,
+    wake,
+    ...(delivery.outcome === "failed" && delivery.detail !== null
+      ? { reason: delivery.detail }
+      : {}),
+  };
+}
+
+/** Whether the outstanding wake `id` is a claim whose completion never came. */
+function abandonedClaim(store: Store, id: string): boolean {
+  const row = store.index.get("wakes", [id]);
+  return (
+    row !== undefined &&
+    row.completed_at == null &&
+    Date.parse(store.now()) - Date.parse(String(row.at)) >= ABANDONED_CLAIM_MS
+  );
+}
+
+/** The stored cause of an adapter error: its refusal code, else its system error code. */
+function wakeErrorReason(error: unknown): string {
+  if (error instanceof StoreError) {
+    return safeWakeReason(error.code, "wake-error");
+  }
+  const code = (error as NodeJS.ErrnoException | null)?.code;
+  return safeWakeReason(
+    typeof code === "string" ? `wake-error-${code.toLowerCase()}` : null,
+    "wake-error",
+  );
 }
 
 /** Wake the coordinator after a stored failure report. It never reports its own wakes. */

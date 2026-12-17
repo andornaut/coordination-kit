@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -12,7 +11,7 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
-import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/store.ts";
 import { Store, storeRoot } from "../db.ts";
 import { openQuestion, setHold } from "../decisions/questions.ts";
@@ -20,7 +19,13 @@ import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
 import { keyedMessageId, storePeek, storePeekMessage, storeSend } from "./service.ts";
-import { claimedCodexWakeText, type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
+import {
+  ABANDONED_CLAIM_MS,
+  claimedCodexWakeText,
+  type WakePorts,
+  wakeRecipient,
+  wakeState,
+} from "./wake.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
@@ -226,11 +231,14 @@ describe("Codex wakes", () => {
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
     expect(codexWakeProof(completion)).toEqual({
       queueId: `queue-${accepted.wake}`,
-      receiptSha256: createHash("sha256").update(readFileSync(receiptPath)).digest("hex"),
+      receiptSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
       recipient: ART,
       status: "accepted",
       textSha256: queueTextSha256(CURRENT_NOTICE),
     });
+    // The stored completion makes the receipt and its lock redundant.
+    expect(existsSync(receiptPath)).toBe(false);
+    expect(existsSync(`${receiptPath}.lock`)).toBe(false);
     expect(JSON.stringify(completion)).not.toContain(SECRET_BODY.trim());
     expect(codexWakeProof({ ...completion!, key: `wake.completed:${uuid(99)}` })).toBeUndefined();
     expect(
@@ -473,12 +481,39 @@ describe("Codex wakes", () => {
     const codex = fakeCodex(ART, () => {
       throw new NativeTimeout("unknown outcome");
     });
-    const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
+    const { layout, send, store } = setup({ connect: () => Promise.resolve(codex.client) });
     const { status, wake } = await send(ART_ROLE);
     expect(status).toBe("ambiguous");
     const completion = store.event(`wake.completed:${wake}`);
     expect(completion?.payload).not.toHaveProperty("codexReceipt");
     expect(codexWakeProof(completion)).toBeUndefined();
+    // An unknown outcome keeps its receipt for reconciliation.
+    const receiptPath = join(storeRoot(layout), "wake", "codex", `${wake}.json`);
+    expect(existsSync(receiptPath)).toBe(true);
+    expect(existsSync(`${receiptPath}.lock`)).toBe(true);
+  });
+
+  it("logs an error raised before the queue request as failed with its cause, and retries", async () => {
+    const codex = fakeCodex(ART);
+    const { send, store, wakes } = setup({ connect: () => Promise.resolve(codex.client) });
+    const event = store.event.bind(store);
+    const lookup = vi
+      .spyOn(store, "event")
+      .mockImplementation((key) => (key.startsWith("wake.claimed:") ? undefined : event(key)));
+    expect(await send(ART_ROLE)).toMatchObject({
+      reason: "wake-claim-unavailable",
+      status: "failed",
+    });
+    lookup.mockRestore();
+    expect(codex.adds()).toHaveLength(0);
+    expect(wakeState(store, ART_ROLE).outstanding).toBeNull();
+    expect(store.index.get("wake_failures", [ART_ROLE])).toMatchObject({ count: 1 });
+    expect(await send(ART_ROLE)).toMatchObject({ status: "accepted" });
+    expect(codex.adds()).toHaveLength(1);
+    expect(wakes().map(({ detail, outcome }) => ({ detail, outcome }))).toEqual([
+      { detail: "wake-claim-unavailable", outcome: "failed" },
+      { detail: null, outcome: "accepted" },
+    ]);
   });
 
   it("guards without connecting while the recipient has a pending store question", async () => {
@@ -544,6 +579,49 @@ describe("Codex wakes", () => {
     expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });
     expect(codex.adds()).toEqual([]);
     expect(store.index.rows("wakes")[0]?.detail).toBe("state-unavailable");
+  });
+});
+
+describe("abandoned claims", () => {
+  it("coalesces behind a recent claim and wakes again once the claim is abandoned", async () => {
+    const { layout } = storeFixture();
+    let now = Date.parse(TEST_NOW);
+    const store = Store.forLayout({ clock: () => new Date(now), env: {} }, layout);
+    try {
+      const context = { env: {}, layout, store };
+      const stuck = uuid(70);
+      sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(71), to: TECH_ROLE });
+      // The claiming process stopped before recording a completion.
+      store.append({
+        actor: { nativeId: null, role: null },
+        key: `wake.claimed:${stuck}`,
+        kind: "wake.claimed",
+        payload: {
+          conversation: TECH,
+          count: 1,
+          harness: "claude",
+          messages: [uuid(71)],
+          role: TECH_ROLE,
+          wake: stuck,
+        },
+      });
+      now += ABANDONED_CLAIM_MS - 1000;
+      sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(72), to: TECH_ROLE });
+      expect(await wakeRecipient(context, TECH_ROLE)).toEqual({ status: "coalesced", wake: stuck });
+      now += 2000;
+      sendMessage(store, SENDER, { body: SECRET_BODY, id: uuid(73), to: TECH_ROLE });
+      const woken = await wakeRecipient(context, TECH_ROLE);
+      expect(woken).toMatchObject({ status: "accepted" });
+      expect(woken.wake).not.toBe(stuck);
+      expect(store.event(`wake.completed:${stuck}`)?.payload).toMatchObject({
+        detail: "wake-claim-abandoned",
+        outcome: "failed",
+      });
+      expect(store.index.get("wake_failures", [TECH_ROLE])).toMatchObject({ count: 1 });
+      expect(onDisk(wakeFilePath(layout, TECH_ROLE))).toMatchObject({ count: 3 });
+    } finally {
+      store.close();
+    }
   });
 });
 

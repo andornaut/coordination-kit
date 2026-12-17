@@ -868,7 +868,10 @@ coordination-kit store prune --apply --plan-sha256 SHA256 [--account-path ABSOLU
 The one command that shrinks the store. Without `--apply` it previews an exact forward-only prune
 of closed history, without a copy, and its peak storage use. `--retire-projections` adds verified
 obsolete projections, `--target-bytes` reports cleanup progress and `--account-path` adds a
-location to the storage check. `--retire-wake-receipt` handles one checkpointed Codex receipt as a
-separate plan. `--apply --plan-sha256` applies the reviewed preview with the same options; the plan
-digest, custody digest, registry lock, storage budget and intent and receipt files guard it. A plan
-that changed since the preview is `history-prune-plan-changed`. See [the store](store.md).
+location to the storage check. `--apply --plan-sha256` applies the reviewed preview with the same
+options; the plan digest, custody digest, registry lock, storage budget and intent and receipt files
+guard it. A plan that changed since the preview is `history-prune-plan-changed`. The preview counts,
+and the apply removes, the Codex wake receipts and locks that stored completions make redundant,
+reported as `wakeReceipts: {receipts, locks, kept}`. `--retire-wake-receipt` handles one
+checkpointed Codex receipt as a separate plan, and is a successful no-op when the receipt is
+already gone; it is deprecated and removed in Coordination Kit 21. See [the store](store.md).

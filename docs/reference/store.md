@@ -241,7 +241,9 @@ role's current binding:
   [wake channel](messages.md#wake-channel) serving the role announces it, whichever conversation
   the role is bound to.
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
-  in the state directory. Definitive outcomes also keep a compact proof in the journal.
+  in the state directory. Definitive outcomes also keep a compact proof in the journal. Once the
+  completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that
+  wake again, and a later read of it uses the journal proof. An `ambiguous` wake keeps both.
 
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
 outstanding wake for its current binding. A generated work notice whose block or ready transition
@@ -271,7 +273,12 @@ guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
 
 An inbox read clears the outstanding wake on either harness. A `guarded` or `failed` wake leaves
 nothing outstanding, so the next stored original attempts one new wake. An `accepted` or Codex
-`ambiguous` wake stays outstanding until the recipient reads its inbox. An original arriving behind
+`ambiguous` wake stays outstanding until the recipient reads its inbox. An adapter error raised
+before anything reaches the harness is `failed`, with its cause as the reason: the refusal code,
+`wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
+error after the queue request may have gone out is `ambiguous`. A claim with no completion after
+10 minutes belongs to a process that stopped: the next wake attempt for the role records it as
+`failed` with `wake-claim-abandoned` and wakes again. An original arriving behind
 an outstanding wake records `wake.coalesced`. A rebind leaves the earlier binding's outstanding
 wake unmatched, so the next send wakes the new binding once.
 
@@ -283,10 +290,11 @@ wake is deferred and originals are still unread, the result reports their count 
 `msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads. Reason codes recorded by earlier releases stay readable.
 
-To retire one inactive, checkpointed Codex receipt, preview with
-`store prune --retire-wake-receipt UUID`, then apply the exact plan with
-`--apply --plan-sha256 SHA256` and the same UUID. Receipts without a definitive journal proof stay
-in place.
+[`store prune`](#prune-closed-message-history-without-a-copy) removes the receipts and locks that
+earlier releases left behind once their completions were stored. The deprecated
+`store prune --retire-wake-receipt UUID` (removed in Coordination Kit 21) still previews and, with
+`--apply --plan-sha256 SHA256` and the same UUID, retires one inactive, checkpointed receipt and
+its lock; a receipt already gone is a successful no-op.
 
 ### Wake failure reports
 
@@ -633,6 +641,11 @@ counts, the proposed retirement digest and the peak storage estimate. It creates
 - `--retire-projections` adds recognized role and coordinator projection files that match the
   verified replacement checkpoint. Files named by journal evidence and unknown or altered files
   stay in place.
+- `wakeReceipts` counts the Codex wake receipts and locks under `wake/codex/` that a stored
+  completion makes redundant (`receipts`, `locks`) and the wakes whose files stay (`kept`: no
+  stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
+  apply removes them in the same pass, outside the plan digest, since each removal rests on its
+  own stored completion.
 
 At a quiet boundary, run the preview, review its scope and storage figures, then run
 `store prune --apply --plan-sha256 SHA256` with the same options. The plan digest, a custody
