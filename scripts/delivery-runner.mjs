@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { isAbsolute, resolve } from "node:path";
+import { resolve } from "node:path";
 
 import { installedVersion } from "./role-tools.mjs";
 
@@ -16,7 +15,12 @@ export function runnerEnv(base, root, socket) {
   return env;
 }
 
+// Without roles, every lane with coordinator startup is selected. With roles,
+// only lanes whose registry bus owner is one of them.
 export function managedRunnerApps(apps, registry, deliveryStartup, roles) {
+  for (const app of Object.keys(deliveryStartup))
+    if (!Object.hasOwn(apps, app))
+      throw new Error(`Unknown app in deliveryStartup: ${app}`);
   return Object.keys(apps)
     .sort()
     .filter((app) => selectedLane(registry, deliveryStartup, roles, app));
@@ -25,7 +29,8 @@ export function managedRunnerApps(apps, registry, deliveryStartup, roles) {
 function selectedLane(registry, deliveryStartup, roles, app) {
   return (
     deliveryStartup[app] === "coordinator" &&
-    roles.includes(registry.operations?.[app]?.busOwner)
+    (roles === undefined ||
+      roles.includes(registry.operations?.[app]?.busOwner))
   );
 }
 
@@ -75,7 +80,10 @@ export function dkJson(ports, app, args, env) {
 }
 
 export function runnerStatus(ports, app, env) {
-  return dkJson(ports, app, ["status", "--app", app], env);
+  const status = dkJson(ports, app, ["status", "--app", app], env);
+  if (status?.appId !== app)
+    throw new Error(`Delivery Kit status did not identify app ${app}`);
+  return status;
 }
 
 // Delivery Kit allows 900 seconds to drain and 150 more for the locks to clear.
@@ -103,26 +111,6 @@ export function stopManagedRunner(ports, root, app) {
       action: "blocked",
       reason:
         "Delivery Kit did not verify a drained stop. Check the lane status before retrying",
-    };
-  }
-}
-
-function adapterSelector(root) {
-  try {
-    const selector = JSON.parse(
-      readFileSync(resolve(root, "delivery-adapter.json"), "utf8"),
-    );
-    if (
-      selector?.schema !== 1 ||
-      typeof selector.path !== "string" ||
-      !selector.path ||
-      isAbsolute(selector.path)
-    )
-      return { status: "unavailable" };
-    return { status: "configured", path: selector.path };
-  } catch (error) {
-    return {
-      status: error.code === "ENOENT" ? "not-configured" : "unavailable",
     };
   }
 }
@@ -163,7 +151,6 @@ function observeRunner(ports, app, env) {
   try {
     const status = runnerStatus(ports, app, env);
     if (
-      status.appId !== app ||
       !["running", "not running"].includes(status.status) ||
       typeof status.runner_lock_held !== "boolean" ||
       typeof status.loop_lock_held !== "boolean"
@@ -212,11 +199,9 @@ export function deliveryDiagnostics(
 ) {
   const { root, config } = layout;
   const apps = config.apps ?? {};
-  const adapter = adapterSelector(root);
   const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
   const runnerPorts = { dk: ports.dk ?? installedDk(layout, 3000) };
   return {
-    adapter,
     lanes: Object.keys(apps)
       .sort()
       .map((app) => {

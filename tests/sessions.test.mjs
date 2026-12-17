@@ -40,9 +40,6 @@ test("the launcher requires migration of old workspace settings", (t) => {
 });
 
 test("entry points refuse leftover admission pins before loading a workspace", async (t) => {
-  const adapter = fileURLToPath(
-    new URL("../scripts/delivery-adapter.mjs", import.meta.url),
-  );
   const pins = [
     [
       "app-coordinator-admission.json",
@@ -60,13 +57,6 @@ test("entry points refuse leftover admission pins before loading a workspace", a
     const match = (error) => error.message.includes(message);
     await assert.rejects(sessions(ports, ["check", "--root", root]), match);
     await assert.rejects(start(ports, ["--root", root]), match);
-    const result = spawnSync(
-      process.execPath,
-      [adapter, "--root", root, "workspace"],
-      { encoding: "utf8" },
-    );
-    assert.equal(result.status, 1);
-    assert.ok(result.stderr.includes(message), result.stderr);
   }
 });
 
@@ -84,7 +74,9 @@ test("an obsolete owner argument cannot fall through to ordinary launch", async 
 });
 
 test("the CLI rejects retired commands and runner process inspection", () => {
-  const cli = fileURLToPath(new URL("../bin/workspace-kit.mjs", import.meta.url));
+  const cli = fileURLToPath(
+    new URL("../bin/workspace-kit.mjs", import.meta.url),
+  );
   for (const [args, error] of [
     [["plan"], /Unknown command: plan/],
     [["migrate-session-markers"], /Unknown command: migrate-session-markers/],
@@ -110,7 +102,7 @@ test("session launch without a configured channel does not consult the MCP launc
   );
 });
 
-function installMessagingFixture(layout, version = "18.0.0") {
+function installMessagingFixture(layout, version = "19.0.0") {
   const dependency = join(
     layout.root,
     "node_modules/@andornaut/coordination-kit",
@@ -132,7 +124,7 @@ function installMessagingFixture(layout, version = "18.0.0") {
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["18.0.0", "18.1.2"]) {
+  for (const version of ["19.0.0", "19.1.2"]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -140,11 +132,11 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["17.0.2", "18.0.0-rc.1", "19.0.0", "018.0.0", "18"]) {
+  for (const version of ["18.0.0", "19.0.0-rc.1", "20.0.0", "019.0.0", "19"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /stable peer range >=18\.0\.0 <19\.0\.0/);
+    assert.match(messaging.reason, /stable peer range >=19\.0\.0 <20\.0\.0/);
   }
 });
 
@@ -178,7 +170,7 @@ test("check reports installed kits and selected delivery without blocking sessio
     operations: { example: { busOwner: "operator" } },
     transfers: [],
   });
-  installMessagingFixture(layout, "18.0.0");
+  installMessagingFixture(layout, "19.0.0");
   mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
   write("node_modules/@andornaut/workspace-kit/package.json", {
     name: "@andornaut/workspace-kit",
@@ -216,7 +208,7 @@ test("check reports installed kits and selected delivery without blocking sessio
             : {}),
           provenance: {
             resident_status: "attested",
-            resident: { version: "11.7.0" },
+            resident: { version: "14.0.0" },
           },
           delivery: {
             push_sha: pushSha,
@@ -237,7 +229,7 @@ test("check reports installed kits and selected delivery without blocking sessio
   assert.deepEqual(output.issues, []);
   assert.equal(Object.hasOwn(output, "runners"), false);
   assert.deepEqual(calls, []);
-  assert.equal(output.kits.installed.coordinationKit, "18.0.0");
+  assert.equal(output.kits.installed.coordinationKit, "19.0.0");
   assert.equal(output.kits.installed.deliveryKit, null);
   assert.equal(output.kits.installed.workspaceKit, "0.5.1");
   assert.equal(output.kits.deliveryKitOptional, true);
@@ -251,22 +243,19 @@ test("check reports installed kits and selected delivery without blocking sessio
   mkdirSync(join(root, dependency), { recursive: true });
   write(`${dependency}/package.json`, {
     name: "@andornaut/delivery-kit",
-    version: "12.0.0",
+    version: "14.0.0",
   });
-  const path =
-    "node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs";
-  write("delivery-adapter.json", { schema: 1, path });
   write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
   await sessions(ports, ["check", "--root", root]);
   assert.deepEqual(calls, [["example", ["status", "--app", "example"]]]);
-  assert.equal(output.kits.installed.deliveryKit, "12.0.0");
-  assert.deepEqual(output.delivery.adapter, { status: "configured", path });
+  assert.equal(output.kits.installed.deliveryKit, "14.0.0");
+  assert.equal(Object.hasOwn(output.delivery, "adapter"), false);
   assert.deepEqual(output.delivery.lanes, [
     {
       app: "example",
       startup: "coordinator",
       selectedForStartup: true,
-      installedDeliveryKit: "12.0.0",
+      installedDeliveryKit: "14.0.0",
       runner: {
         status: "running",
         runnerLockHeld: true,
@@ -274,7 +263,7 @@ test("check reports installed kits and selected delivery without blocking sessio
         idle: true,
         drained: false,
         identityStatus: "current",
-        deliveryKitVersion: "11.7.0",
+        deliveryKitVersion: "14.0.0",
         outcome: {
           pushSha,
           ci: "success",

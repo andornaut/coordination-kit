@@ -10,6 +10,7 @@ import {
   selectRoles,
   usage,
 } from "../scripts/start.mjs";
+import { managedRunnerApps } from "../scripts/delivery-runner.mjs";
 
 const app = "sample";
 const root = "/workspace";
@@ -18,18 +19,19 @@ const nativeEnv = {
   CODEX_THREAD_ID: "fixture-codex",
 };
 const stopped = {
+  appId: app,
   status: "not running",
   runner_lock_held: false,
   loop_lock_held: false,
   identity: null,
 };
 const running = {
+  appId: app,
   status: "running",
   runner_lock_held: true,
   loop_lock_held: true,
   identity: { pid: 5151 },
   identity_status: "current",
-  coordinator_cli: { supported: true },
 };
 const receipt = {
   schema: 1,
@@ -115,6 +117,7 @@ test("a missing runner starts through Delivery Kit with configured SSH and witho
 test("startup requires an exact receipt and the same running PID with both locks", () => {
   const scenarios = [
     [{ ...receipt, appId: "other" }, running, /exact startup receipt/],
+    [receipt, { ...running, appId: "other" }, /did not identify app sample/],
     [receipt, { ...running, identity: { pid: 5152 } }, /PID differs/],
     [receipt, { ...running, loop_lock_held: false }, /loop lock/],
     [
@@ -122,7 +125,6 @@ test("startup requires an exact receipt and the same running PID with both locks
       { ...running, identity_status: "unattested" },
       /identity is not current/,
     ],
-    [receipt, { ...running, coordinator_cli: {} }, /coordinator CLI/],
   ];
   for (const [startReceipt, status, reason] of scenarios) {
     const ports = runnerPorts([stopped, startReceipt, status]);
@@ -400,4 +402,29 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
     ),
     /unknown app in deliveryStartup: unknown/i,
   );
+});
+
+test("unscoped runner selection follows startup mode and role scope follows the bus owner", () => {
+  const apps = { owned: {}, unowned: {}, external: {} };
+  const owners = {
+    roles: { maintainer: {} },
+    operations: {
+      owned: { busOwner: "maintainer" },
+      unowned: { busOwner: "retired" },
+      external: { busOwner: "maintainer" },
+    },
+  };
+  const startup = {
+    owned: "coordinator",
+    unowned: "coordinator",
+    external: "external",
+  };
+  assert.deepEqual(managedRunnerApps(apps, owners, startup), [
+    "owned",
+    "unowned",
+  ]);
+  assert.deepEqual(managedRunnerApps(apps, owners, startup, ["maintainer"]), [
+    "owned",
+  ]);
+  assert.deepEqual(managedRunnerApps(apps, owners, startup, []), []);
 });

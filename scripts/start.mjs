@@ -105,8 +105,6 @@ export function verifyStarted(status, expectedPid) {
     problems.push("runner identity is not current");
   if (status.identity?.pid !== expectedPid)
     problems.push("runner PID differs from the startup receipt");
-  if (status.coordinator_cli?.supported !== true)
-    problems.push("coordinator CLI is not supported");
   return problems;
 }
 
@@ -333,11 +331,12 @@ async function startWorkspace(ports, root, layout, options, wake) {
   } = readWorkspaceSettings(root, ports.readFile);
   const roles = selectRoles(registry, options.roles);
   assertHarness(registry, options.harness, roles);
-  const apps = layout.config.apps;
-  for (const app of Object.keys(deliveryStartup))
-    if (!Object.hasOwn(apps, app))
-      throw new Error(`Unknown app in deliveryStartup: ${app}`);
-  const runnerApps = managedRunnerApps(apps, registry, deliveryStartup, roles);
+  const runnerApps = managedRunnerApps(
+    layout.config.apps,
+    registry,
+    deliveryStartup,
+    options.roles.length ? roles : undefined,
+  );
   const resumed = [];
   for (const role of roles)
     resumed.push(
@@ -401,10 +400,7 @@ async function startWorkspace(ports, root, layout, options, wake) {
           const env = runnerEnv(runnerPorts.env, root, runnerPorts.socket);
           for (const runner of runners) {
             const status = runnerStatus(runnerPorts, runner.app, env);
-            if (
-              status.appId !== runner.app ||
-              verifyStarted(status, runner.pid).length
-            )
+            if (verifyStarted(status, runner.pid).length)
               throw new Error(`Could not verify runner ${runner.app}`);
           }
           if ((await ports.readRegistry(layout)).revision !== registry.revision)

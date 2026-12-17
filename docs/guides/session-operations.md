@@ -3,7 +3,7 @@
 Run Workspace Kit from the workspace root or pass `--root DIR`.
 `check` is read-only. It prints one report and exits nonzero if it finds
 issues. The report covers session slots, installed kit versions, peer ranges,
-the configured adapter, and delivery lane scope. Use Delivery Kit status for
+and delivery lane scope. Use Delivery Kit status for
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.
 
@@ -32,7 +32,7 @@ npx --no-install workspace-kit brief --dispatch --role ROLE --root .
 
 The Coordination Kit send receipt supplies `senderVerification`, message
 state, and wake outcome. Use the
-[registry reference](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/registry.md)
+[registry reference](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/reference/registry.md)
 for role bindings and effective harnesses.
 
 ## Stop and restart a workspace
@@ -41,7 +41,7 @@ Use `workspace-kit stop --root .` before a reboot or to stop coordinated
 activity. The wake pause uses Coordination Kit within the
 [supported peer range](../reference/workspace-configuration.md#compatibility).
 Use it on the workspace, wake publishers, and Claude channels, with the same
-workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v18.0.0/docs/reference/store.md#workspace-wake-pause).
+workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/reference/store.md#workspace-wake-pause).
 
 `stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
 workspace-managed runner. It requests a normal exit from each verified

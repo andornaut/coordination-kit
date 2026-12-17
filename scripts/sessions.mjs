@@ -599,7 +599,7 @@ export async function main(
                 layout,
                 registry,
                 deliveryStartup,
-                slots.map((slot) => slot.role),
+                values.role ? slots.map((slot) => slot.role) : undefined,
                 ports,
               ),
             }

@@ -239,7 +239,6 @@ test("start clears the fence only after full exact restart", async (t) => {
         stdout: JSON.stringify({
           appId: app,
           status: "running",
-          coordinator_cli: { supported: true },
           identity_status: "current",
           identity: { pid: 42 },
           runner_lock_held: true,

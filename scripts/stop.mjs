@@ -140,15 +140,10 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     root,
     ports.readFile,
   );
-  const apps = layout.config.apps;
-  for (const app of Object.keys(deliveryStartup))
-    if (!Object.hasOwn(apps, app))
-      throw new Error(`Unknown app in deliveryStartup: ${app}`);
   const runnerApps = managedRunnerApps(
-    apps,
+    layout.config.apps,
     registry,
     deliveryStartup,
-    Object.keys(registry.roles),
   );
   const runnerPorts = {
     dk: ports.dk ?? installedDk(layout, stopCommandTimeout),

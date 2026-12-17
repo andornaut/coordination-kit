@@ -43,17 +43,19 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 ## Delegated runner startup
 
 Install the exact Delivery Kit archive in the workspace and each managed app
-checkout. Configure the app's bus owner and set its `delivery.startup` value to
-`coordinator`. Use `external` or omit the entry for lanes managed elsewhere.
-Omit `delivery` entirely for a sessions-only workspace.
+checkout. Keep Delivery Kit's
+[`delivery-workspace.json`](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/reference/configuration.md#workspace-configuration)
+beside `coordination-kit.json` with the same app IDs and paths. Set the app's
+`delivery.startup` value to `coordinator`. Use `external` or omit the entry
+for lanes managed elsewhere. Omit `delivery` entirely for a sessions-only
+workspace.
 
-Workspace Kit's adapter forwards to the installed Delivery Kit adapter. To use
-that entry point, set `path` in `delivery-adapter.json` to
-`node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs`. See
-[Delivery Kit's adapter configuration](https://github.com/andornaut/delivery-kit/blob/v13.0.0/docs/reference/configuration.md#optional-coordinated-adapter).
+`stop` and an unscoped `start` manage every `coordinator` lane. With
+`--role`, `start` and `check` select only the lanes whose registry bus owner
+is a selected role.
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=18.0.0 <19.0.0` and optional Delivery Kit
-`>=13.0.0 <14.0.0`. Role tooling checks the installed Coordination Kit CLI and
+Package peers are Coordination Kit `>=19.0.0 <20.0.0` and optional Delivery Kit
+`>=14.0.0 <15.0.0`. Role tooling checks the installed Coordination Kit CLI and
 registry export. Qualify the exact package set before upgrading.
