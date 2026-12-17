@@ -22,8 +22,11 @@ in [Coordination Kit interface](reference/workspace-configuration.md#coordinatio
 Run the checks from the Workspace Kit source checkout. `make check` runs every
 stage in containers, and `make lint`, `make test` and `make build` run one
 stage. `lint` runs the type check, Prettier, ESLint, Markdown lint and
-ShellCheck on the container scripts. `build` builds `dist/cli.js` and runs the
-package check.
+ShellCheck on the container scripts, and `make shellcheck` runs ShellCheck
+alone. `build` builds `dist/cli.js` and runs the package check. The package
+ships `README.md`, `dist/cli.js` and the docs that `package.json` `files`
+lists, but not `docs/work/`. The package check fails when a packaged doc links
+by relative path to a file outside the package.
 
 ```sh
 make check
@@ -55,7 +58,8 @@ npm run pack -- COMMIT_SHA /absolute/new/directory
 ```
 
 CI runs the checks natively with the pinned Node version. The `lint` job runs
-the type check, Prettier, ESLint, Markdown lint and ShellCheck. The `build`,
+the type check, Prettier, ESLint and Markdown lint, then ShellCheck with
+`make shellcheck`. The `build`,
 `test` and `package` jobs run alongside it, independent of its result, unless a
 push or pull request changes only `docs/`. The `package` job fills the cache
 volume, runs `npm run pack` for the exact commit and, on `main`, retains the

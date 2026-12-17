@@ -1,6 +1,14 @@
 // Pack the built package and inspect the archive: version, bin, files and a self-contained CLI.
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -19,6 +27,37 @@ function files(root: string): string[] {
     .filter((entry) => entry.isFile())
     .map((entry) => relative(root, join(entry.parentPath, entry.name)).replaceAll(sep, "/"))
     .sort();
+}
+
+/**
+ * Relative Markdown link targets that do not resolve to a file in the package, as
+ * `DOC: TARGET`. Fenced blocks and code spans are not read as links.
+ */
+function brokenLinks(pkg: string, docs: string[]): string[] {
+  const broken = [];
+  for (const doc of docs) {
+    let fenced = false;
+    for (const line of readFileSync(join(pkg, doc), "utf8").split("\n")) {
+      if (/^\s*(```|~~~)/.test(line)) {
+        fenced = !fenced;
+        continue;
+      }
+      if (fenced) {
+        continue;
+      }
+      for (const [, target = ""] of line.replaceAll(/`[^`]*`/g, "").matchAll(/\]\(([^)\s]+)\)/g)) {
+        const path = target.split("#")[0] ?? "";
+        if (!path || /^[A-Za-z][A-Za-z0-9+.-]*:/.test(path)) {
+          continue;
+        }
+        const resolved = resolve(dirname(join(pkg, doc)), path);
+        if (!resolved.startsWith(`${pkg}${sep}`) || !existsSync(resolved)) {
+          broken.push(`${doc}: ${target}`);
+        }
+      }
+    }
+  }
+  return broken;
 }
 
 function inspectPackage(root: string): void {
@@ -41,6 +80,7 @@ function inspectPackage(root: string): void {
     }
     const pkg = join(extracted, "package");
     const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
+      files: string[];
       version: string;
       bin?: Record<string, string>;
       exports?: unknown;
@@ -58,10 +98,19 @@ function inspectPackage(root: string): void {
     if (manifest.dependencies !== undefined) {
       throw new Error("package must not declare runtime dependencies");
     }
+    // The docs are an explicit list; work records stay in the repository.
+    const docs = manifest.files.filter((file) => file.endsWith(".md"));
+    if (docs.some((file) => file.startsWith("docs/work/"))) {
+      throw new Error("package must not list docs/work");
+    }
     const shipped = files(pkg);
-    const expected = ["README.md", "dist/cli.js", "package.json"];
+    const expected = [...docs, "dist/cli.js", "package.json"].sort();
     if (JSON.stringify(shipped) !== JSON.stringify(expected)) {
       throw new Error(`package files differ: ${shipped.join(", ")}`);
+    }
+    const broken = brokenLinks(pkg, docs);
+    if (broken.length) {
+      throw new Error(`packaged docs link outside the package: ${broken.join(", ")}`);
     }
     if ((statSync(join(pkg, "dist/cli.js")).mode & 0o111) === 0) {
       throw new Error("dist/cli.js is not executable");
