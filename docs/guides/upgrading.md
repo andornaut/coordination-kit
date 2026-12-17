@@ -103,6 +103,14 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
    Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or
    `COORDINATION_KIT_ROOT`.
+10. `check` covers configuration only and the new `status` covers runtime.
+    Move scripts that read sessions, `roleCheck` or `delivery.runner` from
+    `check` to `status`, which always exits 0. `check` reports `ok` and
+    `problems` instead of `issues`, adds `coordination-kit check`, and
+    requires a `sessions.windows` entry for each registered role. `stop
+ADDRESS` exits only the selected sessions. Every report carries
+    `schema: 1`, the root defaults to `COORDINATION_KIT_ROOT` before the
+    current directory, and a missing `workspace-kit.json` exits 3.
 
 ## Upgrade to 0.10.0
 

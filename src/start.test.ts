@@ -34,14 +34,14 @@ const nativeEnv = {
 };
 const stopped = {
   runner: {
-    running: false,
+    status: "not running",
     runner_lock_held: false,
     loop_lock_held: false,
     identity: null,
   },
 };
 const runner = {
-  running: true,
+  status: "running",
   runner_lock_held: true,
   loop_lock_held: true,
   identity: { pid: 5151 },
@@ -92,7 +92,9 @@ test("startup refuses ambiguous lock state before spawning", () => {
     { ...runner, identity_status: "stale", runner_lock_held: false },
     { ...runner, loop_lock_held: false },
     { ...stopped.runner, loop_lock_held: undefined },
-    { ...stopped.runner, running: true },
+    { ...stopped.runner, status: "running" },
+    // Delivery Kit 15 reports status, not the Delivery Kit 14 running boolean.
+    { ...stopped.runner, status: undefined, running: false },
   ]) {
     const ports = runnerPorts([{ runner: status }]);
     assert.equal(reconcileRunner(ports, root, notify).action, "blocked");

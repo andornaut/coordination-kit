@@ -1,9 +1,9 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync, realpathSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { helpText, parseCommand } from "./command-line.ts";
+import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
   readRoleList,
@@ -39,6 +39,7 @@ import type {
   Sleep,
   Tmux,
   WakeControl,
+  WorkspaceSettings,
 } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
@@ -320,15 +321,16 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
 }
 
 /**
- * The JSON report of start and stop: {sessions, runner, wakes}. The runner is
- * null when the command left the workspace's Delivery Kit runner alone.
+ * The JSON report of start and stop: {schema, sessions, runner, wakes}. The
+ * runner is null when the command left the workspace's Delivery Kit runner
+ * alone, and wakes is null when stop left the wake pause alone.
  */
 export function formatReport(
   sessions: unknown[],
   runner: RunnerResult | null,
-  wakes: Json,
+  wakes: Json | null,
 ): string {
-  return JSON.stringify({ sessions, runner, wakes }, null, 2);
+  return JSON.stringify({ schema: 1, sessions, runner, wakes }, null, 2);
 }
 
 function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] {
@@ -377,15 +379,16 @@ export async function main(
   const options = parseStartArgs(argv);
   if (options.help) {
     ports.output(usage);
-    return 0;
+    return EXIT_OK;
   }
-  const root = realpathSync(options.root ?? process.cwd());
+  const root = workspaceRoot(ports.env, options);
   assertOrdinaryWorkspace(root);
+  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
   const wake = workspaceWakeControl(root, ports);
   return withWorkspaceLifecycle(layout, () =>
-    startWorkspace(ports, root, layout, options, wake, roleList),
+    startWorkspace(ports, root, layout, options, wake, roleList, workspaceSettings),
   );
 }
 
@@ -396,6 +399,7 @@ async function startWorkspace(
   options: StartRequest,
   wake: WakeControl,
   roleList: RoleList,
+  workspaceSettings: WorkspaceSettings,
 ): Promise<number> {
   const wakesWerePaused = wake.paused?.(layout) === true;
   const {
@@ -403,7 +407,7 @@ async function startWorkspace(
     deliverySshAgent,
     deliveryStartup,
     sessions: settings,
-  } = readWorkspaceSettings(root, ports.readFile);
+  } = workspaceSettings;
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
   assertNotifyAddresses(roleList, deliveryNotify);

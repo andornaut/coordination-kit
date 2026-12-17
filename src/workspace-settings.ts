@@ -8,6 +8,16 @@ const token = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 type ReadFile = (path: string, encoding: "utf8") => string;
 
+/** workspace-kit.json is missing at the workspace root. The CLI exits 3 for it. */
+export class ConfigMissing extends Error {
+  readonly path: string;
+
+  constructor(path: string) {
+    super(`${path}: workspace configuration missing`);
+    this.path = path;
+  }
+}
+
 export function readWorkspaceSettings(
   root: string,
   readFile: ReadFile = readFileSync,
@@ -21,10 +31,10 @@ export function readWorkspaceSettings(
   try {
     metadata = JSON.parse(readFile(file, "utf8"));
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      throw new ConfigMissing(file);
     }
-    return parseSettings(root, file, {});
+    throw error;
   }
   return parseSettings(root, file, metadata);
 }

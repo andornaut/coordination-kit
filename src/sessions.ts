@@ -6,13 +6,12 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
-  realpathSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { helpText, parseCommand } from "./command-line.ts";
+import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   controlSocket,
   errorMessage,
@@ -21,18 +20,18 @@ import {
   roleCheck,
   roleCheckBlock,
   roleEntry,
+  wakeControl,
   workspaceLayout,
 } from "./coordination-cli.ts";
-import { assertNotifyAddresses, deliveryCheck, deliveryDiagnostics } from "./delivery-runner.ts";
+import { deliveryDiagnostics } from "./delivery-runner.ts";
 import { assertOrdinaryWorkspace } from "./retired-admission.ts";
 import { catalogHash, loadCatalog, roleContract } from "./role-catalog.ts";
-import { installedMessaging, kitVersions, probeBinary, roleTools } from "./role-tools.ts";
+import { installedMessaging, probeBinary, roleTools } from "./role-tools.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
 import { launchArgs, plan, quote, verification, windowName } from "./session-plan.ts";
 import type {
   Brief,
-  Json,
   Layout,
   Ports,
   Request,
@@ -264,32 +263,34 @@ export function launchSession(
   return { ...session, pane, action: "launch-requested" };
 }
 
+/** Run `status` or `brief`. Both print one JSON report and exit 0. */
 export async function main(
   ports: Ports = {},
   argv: string[] = process.argv.slice(2),
   retiredOwner?: unknown,
-): Promise<void> {
+): Promise<number> {
   if (retiredOwner != null) {
     throw new Error("The selected launcher owner interface has been retired");
   }
   const output = ports.output ?? console.log;
   if (!argv.length || ["--help", "-h"].includes(argv[0] ?? "")) {
     output(helpText());
-    return;
+    return EXIT_OK;
   }
   const request = parseCommand(argv);
-  if (!["check", "brief"].includes(request.command)) {
-    throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
-  }
   if (request.help) {
     output(helpText(request.command));
-    return;
+    return EXIT_OK;
+  }
+  if (!["status", "brief"].includes(request.command)) {
+    throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
   await runSessions(ports, request);
+  return EXIT_OK;
 }
 
 /**
- * Run check, brief or the internal launch step of start for a parsed request.
+ * Run status, brief or the internal launch step of start for a parsed request.
  * Start passes the role list revision it planned with as expectedRevision.
  */
 export async function runSessions(
@@ -298,23 +299,23 @@ export async function runSessions(
   expectedRevision?: number,
 ): Promise<void> {
   const { addresses, command } = request;
-  if (!addresses.length && command !== "check") {
+  if (!addresses.length && command !== "status") {
     throw new Error("Select at least one ADDRESS");
   }
-  const root = realpathSync(request.root ?? process.cwd());
+  const root = workspaceRoot(ports.env ?? process.env, request);
   assertOrdinaryWorkspace(root);
+  const workspaceSettings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
   const socketPath = controlSocket(roleList);
   const catalog = loadCatalog(root);
-  const workspaceSettings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const settings = workspaceSettings.sessions;
   const options = {
     roles: addresses.length
       ? resolveAddresses(roleList, addresses)
       : Object.keys(roleList.roles).sort(),
-    // Coordination Kit's role check reports unbound roles; check lists them.
-    includeUnbound: command === "check",
+    // Coordination Kit's role check reports unbound roles; status lists them.
+    includeUnbound: command === "status",
     harness: request.harness,
     held: request.noBrief,
     settings,
@@ -360,7 +361,10 @@ export async function runSessions(
       (ports.tools ?? roleTools)(root, session, roleContract(catalog, session.role), { probe }),
     ]),
   );
-  if (command !== "launch") {
+  if (command === "status") {
+    sessions = sessions.map((session) => ({ ...session, tools: toolReports.get(session.role) }));
+  }
+  if (command === "brief") {
     sessions = sessions.map((session) => ({
       ...session,
       tools: toolReports.get(session.role),
@@ -372,7 +376,7 @@ export async function runSessions(
             session,
             toolReports.get(session.role),
             options.held,
-            command === "brief",
+            true,
             settings,
           )
         : null,
@@ -530,15 +534,11 @@ export async function runSessions(
       }
     });
   }
-  // Check adds Coordination Kit's identity checks and Delivery Kit's
-  // configuration check to the process, pane and version facts above.
-  let identity: RoleCheckResult | null = null;
-  let configuration: Json | null = null;
-  const kits = command === "check" ? kitVersions(root) : null;
-  if (kits) {
-    if (kits.installed.deliveryKit === null) {
-      issues.push(`Workspace Delivery Kit missing (peer range ${kits.peerRanges.deliveryKit})`);
-    }
+  // Status adds Coordination Kit's identity checks, the wake pause and the
+  // Delivery Kit runner to the process and pane facts above.
+  let status = {};
+  if (command === "status") {
+    let identity: RoleCheckResult | null = null;
     try {
       identity = roleCheck(ports, root, options.roles);
       if (!identity.passed) {
@@ -547,35 +547,29 @@ export async function runSessions(
     } catch (error) {
       issues.push(errorMessage(error));
     }
+    let paused: boolean | null = null;
     try {
-      assertNotifyAddresses(roleList, workspaceSettings.deliveryNotify);
+      paused = ports.wakePaused ? ports.wakePaused(layout) : wakeControl(ports, root).paused();
     } catch (error) {
       issues.push(errorMessage(error));
     }
-    configuration = deliveryCheck(ports, root);
-    if (configuration.error) {
-      issues.push(`delivery-kit check failed: ${configuration.error}`);
-    } else if (!configuration.ok) {
-      issues.push("delivery-kit check reported problems");
-    }
+    status = {
+      roleCheck: identity,
+      wakes: { paused },
+      delivery: {
+        startup: workspaceSettings.deliveryStartup,
+        ...deliveryDiagnostics(ports, root),
+      },
+    };
   }
   (ports.output ?? console.log)(
     JSON.stringify(
       {
+        schema: 1,
         revision: roleList.revision,
         verification,
         codexControlSocket: socketPath,
-        ...(command === "check"
-          ? {
-              roleCheck: identity,
-              kits,
-              delivery: {
-                startup: workspaceSettings.deliveryStartup,
-                check: configuration,
-                ...deliveryDiagnostics(ports, root),
-              },
-            }
-          : {}),
+        ...status,
         sessions,
         issues,
       },
@@ -583,9 +577,4 @@ export async function runSessions(
       2,
     ),
   );
-  if (command === "check" && issues.length) {
-    // check reports listed issues through the exit code once its report is printed.
-    // eslint-disable-next-line require-atomic-updates
-    process.exitCode = 1;
-  }
 }

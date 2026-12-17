@@ -307,6 +307,39 @@ export function roleCheck(ports: Ports, root: string, addresses: string[]): Role
   }
 }
 
+/**
+ * Run `coordination-kit check`, which validates each app's work files and
+ * documentation. It prints `{schema, ok, apps}` and exits 0 when ok, else refuses
+ * with `check-failed` (exit 3) after the report. Returns the report, or {error}
+ * when the call fails or prints anything else.
+ */
+// CLEANUP (added 2026-12-17): the check report and its exit 3 come from the
+// Coordination Kit 20 source. Confirm them against the Coordination Kit 20
+// release, then remove this note.
+export function coordinationCheck(ports: Ports, root: string): Record<string, unknown> {
+  let result: ProcessResult;
+  try {
+    result = runCk(ports, root, ["check"]);
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+  if (!result.error && (result.status === 0 || result.status === 3)) {
+    try {
+      const output: unknown = JSON.parse(result.stdout ?? "");
+      if (
+        isObject(output) &&
+        typeof output.ok === "boolean" &&
+        output.ok === (result.status === 0)
+      ) {
+        return output;
+      }
+    } catch {
+      // Unparseable output is reported as an error below.
+    }
+  }
+  return { error: failure(result) };
+}
+
 export interface RoleCheckBlock {
   reason: string;
   roleCheck: unknown;

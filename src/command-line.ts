@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 import { errorMessage } from "./coordination-cli.ts";
@@ -5,8 +6,19 @@ import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
 
-/** A command line Workspace Kit cannot accept. The CLI exits 2 for it and 1 for other errors. */
+/** A command line Workspace Kit cannot accept. The CLI exits 2 for it. */
 export class UsageError extends Error {}
+
+/** Exit codes: problems reported or a failure is 1, usage 2, missing configuration 3. */
+export const EXIT_OK = 0;
+export const EXIT_PROBLEMS = 1;
+export const EXIT_USAGE = 2;
+export const EXIT_CONFIG_MISSING = 3;
+
+/** The workspace root: --root, then COORDINATION_KIT_ROOT, then the current directory. */
+export function workspaceRoot(env: Record<string, string | undefined>, request: Request): string {
+  return realpathSync(request.root ?? (env.COORDINATION_KIT_ROOT || process.cwd()));
+}
 
 interface OptionSpec {
   type: "string" | "boolean";
@@ -15,7 +27,7 @@ interface OptionSpec {
   description: string;
 }
 
-type AddressMode = "optional" | "required" | "none";
+type AddressMode = "optional" | "required";
 
 interface CommandSpec {
   addresses: AddressMode;
@@ -51,8 +63,8 @@ export const options: Record<string, OptionSpec> = {
   },
   root: {
     type: "string",
-    value: "PATH",
-    description: "Workspace root. Defaults to the current directory.",
+    value: "DIR",
+    description: "Workspace root. Defaults to COORDINATION_KIT_ROOT, then the current directory.",
   },
   help: { type: "boolean", short: "h", description: "Show this help." },
 };
@@ -60,11 +72,23 @@ export const options: Record<string, OptionSpec> = {
 export const commands: Record<string, CommandSpec> = {
   check: {
     addresses: "optional",
-    options: ["harness", "no-brief"],
-    title: "Report sessions, role checks, installed kits and delivery.",
+    options: [],
+    title: "Check the workspace configuration and kit installs.",
     description:
-      "Read-only. Print one JSON report and exit 1 if it lists issues. Without ADDRESS, " +
-      "check every role. --harness and --no-brief need ADDRESS.",
+      "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
+      "the workspace root and their peer ranges, the window map and the notify addresses, " +
+      "and run coordination-kit check and delivery-kit check. Print one JSON report and " +
+      "exit 1 if it lists problems. ADDRESS limits the window map check to those roles.",
+  },
+  status: {
+    addresses: "optional",
+    options: [],
+    title: "Report sessions, role checks, wakes and the delivery runner.",
+    description:
+      "Read-only and runtime only. Report each selected session's tmux pane and " +
+      "conversation, coordination-kit role check, the workspace wake pause and " +
+      "delivery-kit status for the runner. Print one JSON report and exit 0. Without " +
+      "ADDRESS, report every role.",
   },
   brief: {
     addresses: "required",
@@ -85,13 +109,14 @@ export const commands: Record<string, CommandSpec> = {
       "after verifying them all. With ADDRESS, leave the runner alone.",
   },
   stop: {
-    addresses: "none",
+    addresses: "optional",
     options: [],
     title: "Pause wakes, stop the delivery runner and exit sessions.",
     description:
-      "Pause workspace wakes, stop the workspace's Delivery Kit runner after it drains if " +
-      "this workspace manages it, and exit every registered session. Sessions with a " +
-      "pending prompt stay open.",
+      "Without ADDRESS, pause workspace wakes, stop the workspace's Delivery Kit runner " +
+      "after it drains if this workspace manages it, and exit every registered session. " +
+      "With ADDRESS, exit only those sessions and leave wakes and the runner alone. " +
+      "Sessions with a pending prompt stay open.",
   },
 };
 
@@ -110,7 +135,6 @@ function synopsis(command: string): string {
   return {
     optional: `${command} [ADDRESS...]`,
     required: `${command} ADDRESS...`,
-    none: command,
   }[spec(command).addresses];
 }
 
@@ -139,7 +163,7 @@ function optionLine(name: string): string {
 export function helpText(command?: string): string {
   if (command === undefined) {
     return [
-      "Usage: workspace-kit COMMAND [ADDRESS...] [options]",
+      "Usage: workspace-kit COMMAND [ADDRESS...] [options] [--root DIR]",
       "",
       "Commands:",
       ...Object.keys(commands).map((name) => `  ${synopsis(name).padEnd(20)} ${spec(name).title}`),
@@ -147,12 +171,14 @@ export function helpText(command?: string): string {
       "Run workspace-kit COMMAND --help for its options.",
     ].join("\n");
   }
-  const { addresses, description, options: names } = spec(command);
+  const { description, options: names } = spec(command);
   return [
     `Usage: workspace-kit ${synopsis(command)} [options]`,
     "",
     wrap(description, 0),
-    ...(addresses === "none" ? [] : ["", "Arguments:", wrap(ADDRESS, 11, "  ADDRESS ")]),
+    "",
+    "Arguments:",
+    wrap(ADDRESS, 11, "  ADDRESS "),
     "",
     "Options:",
     ...[...names, "root", "help"].map(optionLine),
@@ -215,14 +241,8 @@ export function parseCommand(argv: string[]): Request {
   if (request.help) {
     return request;
   }
-  if (addresses === "none" && positionals.length) {
-    throw usage(`${command} takes no ADDRESS`);
-  }
   if (addresses === "required" && !positionals.length) {
     throw usage(`${command} needs at least one ADDRESS`);
-  }
-  if (command === "check" && !positionals.length && (request.harness || request.noBrief)) {
-    throw usage("--harness and --no-brief need at least one ADDRESS");
   }
   if (request.harness && !["claude", "codex"].includes(request.harness)) {
     throw usage("--harness must be claude or codex");

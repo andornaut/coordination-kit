@@ -1,38 +1,57 @@
 # Session operations
 
-Run Workspace Kit from the workspace root or pass `--root DIR`.
+Run Workspace Kit from the workspace root, set `COORDINATION_KIT_ROOT`, or
+pass `--root DIR`. `--root` takes precedence over the variable, and the
+variable over the current directory.
 
-Every command prints one JSON report on stdout. Only `--help` prints text.
-Usage errors and failures print `workspace-kit: MESSAGE` on stderr and exit 2
-for a usage error and 1 otherwise. `check` exits 1 when its report lists
-issues, and `start` and `stop` exit 1 when an entry is blocked.
+Every command prints one JSON report with `schema: 1` on stdout. Only `--help`
+prints text. Usage errors and failures print `workspace-kit: MESSAGE` on
+stderr.
 
-| Command | Report                                                                                     |
-| ------- | ------------------------------------------------------------------------------------------ |
-| `check` | `revision`, `codexControlSocket`, `roleCheck`, `kits`, `delivery`, `sessions` and `issues` |
-| `brief` | `revision`, `codexControlSocket`, `sessions` with each brief, and `issues`                 |
-| `start` | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                    |
-| `stop`  | `sessions`, `runner` and `wakes`                                                           |
+| Exit | Meaning                                                                                |
+| ---- | -------------------------------------------------------------------------------------- |
+| 0    | Success. `status` and `brief` always exit 0 after printing their report.               |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, or a command failed.        |
+| 2    | Usage error.                                                                           |
+| 3    | `workspace-kit.json` is missing. Stderr has `{schema, error: "config-missing", path}`. |
 
-`check` is read-only and exits 1 if it finds issues. The report combines `coordination-kit role check`, which checks
-bindings, conversations and the Codex socket, with sessions, panes and
-processes, installed kit versions, peer ranges, `delivery-kit check`, and
-the runner's status with each delivery app's last outcome. A role without a conversation on its harness is reported
-as `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use Delivery Kit status for
-runner lock, idle, and drain state, attested package provenance, and known CI
-and deployment outcomes for the last push.
+| Command  | Report                                                                                                                       |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`startup` and `check`) and `problems`                            |
+| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`startup`, `runner` and `apps`), `sessions` and `issues` |
+| `brief`  | `revision`, `codexControlSocket`, `sessions` with each brief, and `issues`                                                   |
+| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                      |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                             |
+
+`check` covers configuration only and inspects no process, pane or
+conversation. It validates `workspace-kit.json` and the role catalog, checks
+that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
+workspace root and inside the peer ranges, that `sessions.windows` names a
+window for each selected role and no unregistered role, and that each
+`delivery.notify` entry is a registered address. It then runs
+`coordination-kit check` and `delivery-kit check --root ROOT`.
+
+`status` covers runtime only and changes nothing. It reports each selected
+session's tmux pane, frontend and conversation with its installed tools,
+`coordination-kit role check`, the workspace wake pause, and
+`delivery-kit status --root ROOT` for the runner with each delivery app's last
+outcome. A role without a conversation on its harness is reported as
+`unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use
+Delivery Kit status for runner lock, idle, and drain state, attested package
+provenance, and known CI and deployment outcomes for the last push.
 
 Pass addresses as positional `ADDRESS` arguments, as
 `coordination-kit role list` prints them: `APP` selects all of the app's
 roles and `APP/ROLE` selects one role. `workspace-kit --help` lists the
 commands, and `workspace-kit COMMAND --help` lists each command's options.
 
-| Command              | Without `ADDRESS`                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `check [ADDRESS...]` | Inspect every registered role, including unbound ones. `--harness` and `--no-brief` need explicit addresses. |
-| `start [ADDRESS...]` | Select every registered role and the workspace-managed runner, and resume wakes after a verified start.      |
-| `brief ADDRESS...`   | Not allowed.                                                                                                 |
-| `stop`               | Takes no address and operates on the whole workspace.                                                        |
+| Command               | Without `ADDRESS`                                                                                       |
+| --------------------- | ------------------------------------------------------------------------------------------------------- |
+| `check [ADDRESS...]`  | Check the window of every registered role. With `ADDRESS`, only those roles' windows.                   |
+| `status [ADDRESS...]` | Report every registered role, including unbound ones.                                                   |
+| `start [ADDRESS...]`  | Select every registered role and the workspace-managed runner, and resume wakes after a verified start. |
+| `brief ADDRESS...`    | Not allowed.                                                                                            |
+| `stop [ADDRESS...]`   | Pause wakes, stop the managed runner and exit every session. With `ADDRESS`, exit only those sessions.  |
 
 ## Start and recover sessions
 
@@ -71,7 +90,9 @@ harnesses with `coordination-kit role list`; see the
 ## Stop and restart a workspace
 
 Use `workspace-kit stop --root .` before a reboot or to stop coordinated
-activity. The wake pause uses `coordination-kit wake pause` from the
+activity. `workspace-kit stop ADDRESS` exits only the selected sessions, with
+the same pending-prompt guard, and leaves wakes and the runner alone; its
+report has `runner` and `wakes` set to `null`. The wake pause uses `coordination-kit wake pause` from the
 [supported peer range](../reference/workspace-configuration.md#compatibility),
 which wake publishers and Claude channels of the same workspace observe.
 

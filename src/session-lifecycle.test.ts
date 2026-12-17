@@ -92,11 +92,7 @@ const session = (): Session => ({
   marker: "fixture-marker",
 });
 
-test("check reports Coordination Kit's role check beside the session facts", async (t) => {
-  const originalExitCode = process.exitCode;
-  t.onTestFinished(() => {
-    process.exitCode = originalExitCode;
-  });
+test("status reports Coordination Kit's role check and wakes beside the session facts", async (t) => {
   const { ck, root, state } = startupFixture(t);
   let report: any;
   const ports: Ports = {
@@ -110,20 +106,28 @@ test("check reports Coordination Kit's role check beside the session facts", asy
     }),
     output: (text) => (report = JSON.parse(text)),
   };
-  await main(ports, ["check", "--root", root, "coordinator"]);
+  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
+  assert.equal(report.schema, 1);
   assert.equal(report.codexControlSocket, "/run/codex/control.sock");
+  assert.deepEqual(report.wakes, { paused: false });
+  assert.deepEqual(report.delivery.runner, { status: "unavailable" });
   assert.deepEqual(report.roleCheck, {
     passed: true,
     report: { roles: [{ address: "coordinator", passed: true }] },
   });
   assert.deepEqual(report.issues, []);
-  assert.deepEqual(ck.calls.at(-1)!.args, ["role", "check", "coordinator"]);
+  assert.deepEqual(
+    ck.calls.slice(-2).map(({ args }) => args),
+    [
+      ["role", "check", "coordinator"],
+      ["wake", "status"],
+    ],
+  );
   state.roles[0]!.conversations = { claude: target, codex: null };
-  await main(ports, ["check", "--root", root, "coordinator"]);
+  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
   assert.equal(report.roleCheck.passed, false);
   assert.equal(report.sessions[0].state, "unbound");
   assert.deepEqual(report.issues, ["coordination-kit role check reported failing roles"]);
-  assert.equal(process.exitCode, 1);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
@@ -332,11 +336,7 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
 
 const availableTools = () => ({ launchIssues: [], capabilities: [] });
 
-test("session check accepts only exact runtime ownership and preserves live panes", async (t) => {
-  const originalExitCode = process.exitCode;
-  t.onTestFinished(() => {
-    process.exitCode = originalExitCode;
-  });
+test("status accepts only exact runtime ownership and preserves live panes", async (t) => {
   const { ck, root } = startupFixture(t);
   const owner = { ...frontend, cwd: root };
   const exact = { ...pane, frontends: [owner] };
@@ -381,32 +381,23 @@ test("session check accepts only exact runtime ownership and preserves live pane
         tools: availableTools,
         processes: () => owners,
         panes: () => panes,
-        tmux: () => assert.fail("checking must leave tmux untouched"),
+        tmux: () => assert.fail("status must leave tmux untouched"),
         output: (text) => ([observed] = JSON.parse(text).sessions),
       },
-      ["check", ...selection],
+      ["status", ...selection],
     );
     assert.equal(observed.state, expected, name);
     if (name === "local-only frontend") {
       assert.equal(observed.remoteRequested, false);
     }
   }
-  const ports: Ports = {
-    ck,
-    tools: availableTools,
-    processes: () => [],
-    panes: () => [],
-    output: () => {},
-  };
-  await assert.rejects(main(ports, ["check", ...selection, "--harness", "claude"]), /--no-brief/);
-  await main(ports, ["check", ...selection, "--harness", "claude", "--no-brief"]);
+  await assert.rejects(
+    main({}, ["status", ...selection, "--harness", "claude"]),
+    /Unknown option --harness for status/,
+  );
 });
 
-test("read-only check defaults to every role and reports an unbound role", async (t) => {
-  const originalExitCode = process.exitCode;
-  t.onTestFinished(() => {
-    process.exitCode = originalExitCode;
-  });
+test("read-only status defaults to every role and reports an unbound role", async (t) => {
   const { ck, root, state } = startupFixture(t);
   state.roles[1]!.conversations = {
     ...state.roles[1]!.conversations,
@@ -420,7 +411,7 @@ test("read-only check defaults to every role and reports an unbound role", async
     panes: () => [],
     output: (text) => (report = JSON.parse(text)),
   };
-  await main(ports, ["check", "--root", root]);
+  assert.equal(await main(ports, ["status", "--root", root]), 0);
   assert.deepEqual(
     report.sessions.map(({ role }: { role: string }) => role),
     ["coordinator", "reporting/reviewer"],
@@ -428,8 +419,7 @@ test("read-only check defaults to every role and reports an unbound role", async
   const art = report.sessions.find(({ role }: { role: string }) => role === "reporting/reviewer");
   assert.equal(art.state, "unbound");
   assert.equal(art.id, null);
-  assert.equal(art.brief, null);
-  assert.equal(process.exitCode, 1);
+  assert.equal(Object.hasOwn(art, "brief"), false);
   assert.match(art.reason, /no registered claude conversation/);
   await assert.rejects(main(ports, ["resume", "--root", root]), /Unknown command: resume/);
   await assert.rejects(main(ports, ["brief", "--root", root]), /needs at least one ADDRESS/);
@@ -765,7 +755,7 @@ test("send flag cannot add messaging to other commands", async () => {
 });
 
 test("a handoff marker is accepted only for start", async () => {
-  for (const command of ["check", "brief"]) {
+  for (const command of ["check", "status", "brief"]) {
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(
       main({}, [command, "--handoff-marker", "fixture"]),
@@ -791,7 +781,7 @@ test("help comes from the command table without inspecting the workspace", async
   const ports: Ports = { output: (value) => (output = value) };
   await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Commands:\n {2}check \[ADDRESS\.\.\.\]/);
-  for (const command of ["brief", "start", "stop"]) {
+  for (const command of ["status", "brief", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }
   assert.doesNotMatch(output, /resume|--role|--held|--dispatch|--send/);
@@ -802,5 +792,6 @@ test("help comes from the command table without inspecting the workspace", async
   assert.doesNotMatch(output, /--new|--handoff-marker/);
   await main(ports, ["check", "--help"]);
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
-  assert.doesNotMatch(output, /--send|--new|--handoff-marker/);
+  assert.doesNotMatch(output, /--send|--new|--handoff-marker|--harness|--no-brief/);
+  assert.match(output, /--root DIR/);
 });

@@ -34,12 +34,15 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 
 ## Check, start, and stop
 
-Check the app roots, registered roles, and effective harnesses before starting.
-The read-only check prints one report and exits nonzero if it finds issues.
+Check the configuration and kit installs before starting. The read-only check
+prints one report and exits 1 if it finds problems.
 
 ```sh
 npx --no-install workspace-kit check --root .
 ```
+
+After starting, `workspace-kit status --root .` reports the sessions, role
+checks, the wake pause and the runner.
 
 Start the registered sessions and, when delegated, the missing runner.
 

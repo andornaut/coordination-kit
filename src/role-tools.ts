@@ -75,6 +75,54 @@ export function kitVersions(root: string): KitVersions {
   };
 }
 
+const stable = /^(\d+)\.(\d+)\.(\d+)$/;
+
+function compareVersions(left: number[], right: number[]): number {
+  for (let index = 0; index < 3; index++) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference) {
+      return difference;
+    }
+  }
+  return 0;
+}
+
+/** Whether a stable version lies in a `>=A.B.C <D.E.F` peer range. */
+export function inPeerRange(range: string, version: string): boolean {
+  const bounds = /^>=(\d+\.\d+\.\d+) <(\d+\.\d+\.\d+)$/.exec(range);
+  const parsed = stable.exec(version);
+  if (!bounds || !parsed) {
+    return false;
+  }
+  const numbers = (value: string) => value.split(".").map(Number);
+  const current = parsed.slice(1).map(Number);
+  return (
+    compareVersions(current, numbers(bounds[1] ?? "")) >= 0 &&
+    compareVersions(current, numbers(bounds[2] ?? "")) < 0
+  );
+}
+
+/** Problems with the kits installed at the workspace root. */
+export function kitProblems(kits: KitVersions): string[] {
+  const problems = [];
+  if (kits.installed.workspaceKit === null) {
+    problems.push("Workspace Kit is not installed at the workspace root");
+  }
+  for (const [kit, label] of [
+    ["coordinationKit", "Coordination Kit"],
+    ["deliveryKit", "Delivery Kit"],
+  ] as const) {
+    const version = kits.installed[kit];
+    const range = kits.peerRanges[kit];
+    if (version === null) {
+      problems.push(`Workspace ${label} missing (peer range ${range})`);
+    } else if (!inPeerRange(range, version)) {
+      problems.push(`Workspace ${label} ${version} is outside the peer range ${range}`);
+    }
+  }
+  return problems;
+}
+
 export function probeBinary(command: string, args: string[], env: Env = process.env): ToolResult {
   let executable;
   for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {

@@ -1,9 +1,13 @@
-import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { helpText, parseCommand } from "./command-line.ts";
-import { pendingQuestionRoles, readRoleList, workspaceLayout } from "./coordination-cli.ts";
+import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import {
+  pendingQuestionRoles,
+  readRoleList,
+  resolveAddresses,
+  workspaceLayout,
+} from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
 import { assertOrdinaryWorkspace } from "./retired-admission.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
@@ -112,14 +116,19 @@ export async function main(
   const output = ports.output ?? console.log;
   if (request.help) {
     output(helpText("stop"));
-    return 0;
+    return EXIT_OK;
   }
-  const root = realpathSync(request.root ?? process.cwd());
+  const root = workspaceRoot(ports.env ?? process.env, request);
   assertOrdinaryWorkspace(root);
+  const { deliveryStartup, sessions: settings } = readWorkspaceSettings(root, ports.readFile);
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
-  const { deliveryStartup, sessions: settings } = readWorkspaceSettings(root, ports.readFile);
+  // stop ADDRESS exits only the selected sessions and leaves wakes and the runner alone.
+  const scoped = request.addresses.length > 0;
+  const selected = new Set(
+    scoped ? resolveAddresses(roleList, request.addresses) : Object.keys(roleList.roles),
+  );
   const runnerPorts = {
     dk: ports.dk ?? workspaceDk(root, stopCommandTimeout),
     env: ports.env ?? process.env,
@@ -136,10 +145,12 @@ export async function main(
   return withWorkspaceLifecycle(layout, () =>
     resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
       currentRoleList();
-      await wake.set!(layout, true);
-      currentRoleList();
+      if (!scoped) {
+        await wake.set!(layout, true);
+        currentRoleList();
+      }
       const runner =
-        deliveryStartup === "coordinator" ? stopManagedRunner(runnerPorts, root) : null;
+        !scoped && deliveryStartup === "coordinator" ? stopManagedRunner(runnerPorts, root) : null;
       const observe = (previousSession?: Session) => {
         const sessions = observeRegisteredSessions(
           currentRoleList(),
@@ -150,7 +161,7 @@ export async function main(
         currentRoleList();
         return sessions;
       };
-      const sessions = observe();
+      const sessions = observe().filter((session) => selected.has(session.role));
       const pending = sessions.some((session) => session.state === "live")
         ? (ports.pendingRoles ?? pendingQuestionRoles)(ports, root)
         : new Set<string>();
@@ -167,10 +178,10 @@ export async function main(
           ),
         );
       }
-      output(formatReport(report, runner, { paused: true }));
+      output(formatReport(report, runner, scoped ? null : { paused: true }));
       return report.some((item) => item.state === "blocked") || runner?.action === "blocked"
-        ? 1
-        : 0;
+        ? EXIT_PROBLEMS
+        : EXIT_OK;
     }),
   );
 }

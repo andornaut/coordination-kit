@@ -99,7 +99,30 @@ test("stop fences wakes before draining exact managed apps and retries without c
   assert.equal(await stop(ports, args), 0);
   assert.equal(await stop(ports, args), 0);
   assert.deepEqual(calls, [["wakes", true], ["stop"], ["wakes", true], ["stop"]]);
+  const stopped = {
+    role: "operator",
+    harness: "codex",
+    state: "stopped",
+    action: "already-stopped",
+  };
   assert.deepEqual(JSON.parse(String(output.at(-1))), {
+    schema: 1,
+    sessions: [stopped],
+    runner: { action: "already-stopped" },
+    wakes: { paused: true },
+  });
+});
+
+test("stop ADDRESS exits only the selected sessions and leaves wakes and the runner alone", async (t) => {
+  const { calls, output, ports, root, state } = workspace(t);
+  state.roles.push(
+    roleEntry("other", { app: "other", conversations: { codex: null }, worktree: root, cwd: root }),
+  );
+  const args = ["--root", root];
+  assert.equal(await stop(ports, [...args, "example"]), 0);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(JSON.parse(String(output.at(-1))), {
+    schema: 1,
     sessions: [
       {
         role: "operator",
@@ -108,10 +131,10 @@ test("stop fences wakes before draining exact managed apps and retries without c
         action: "already-stopped",
       },
     ],
-    runner: { action: "already-stopped" },
-    wakes: { paused: true },
+    runner: null,
+    wakes: null,
   });
-  await assert.rejects(stop(ports, [...args, "operator"]), /stop takes no ADDRESS/);
+  await assert.rejects(stop(ports, [...args, "missing"]), /Unknown ADDRESS missing/);
 });
 
 test("stop verifies a normal exit when draft and question visibility is unavailable", async (t) => {
@@ -249,7 +272,7 @@ test("start clears the fence only after full exact restart", async (t) => {
         status: 0,
         stdout: JSON.stringify({
           runner: {
-            running: true,
+            status: "running",
             identity_status: "current",
             identity: { pid: 42 },
             runner_lock_held: true,

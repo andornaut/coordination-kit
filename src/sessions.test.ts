@@ -1,20 +1,29 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
+import { main as check } from "./check.ts";
 import { installedMessaging, roleTools } from "./role-tools.ts";
 import { orientationId, queueOrientation } from "./session-brief.ts";
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
 import type { Harness, Layout, Ports, Request } from "./types.ts";
-import { readWorkspaceSettings } from "./workspace-settings.ts";
+import { ConfigMissing, readWorkspaceSettings } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -43,7 +52,7 @@ test("entry points refuse leftover admission pins before loading a workspace", a
     const message = `Retired admission pin .coordination-kit/${pin}`;
     const match = (error: Error) => error.message.includes(message);
     // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(sessions(ports, ["check", "--root", root]), match);
+    await assert.rejects(sessions(ports, ["status", "--root", root]), match);
     // eslint-disable-next-line no-await-in-loop
     await assert.rejects(start(ports, ["--root", root]), match);
   }
@@ -52,7 +61,7 @@ test("entry points refuse leftover admission pins before loading a workspace", a
 test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
   const ports = { ck: () => assert.fail("workspace was loaded") };
   const owner = {};
-  await assert.rejects(sessions(ports, ["check"], owner), /owner interface has been retired/);
+  await assert.rejects(sessions(ports, ["status"], owner), /owner interface has been retired/);
   await assert.rejects(start(ports, [], owner), /owner interface has been retired/);
 });
 
@@ -71,6 +80,30 @@ test("the CLI rejects retired commands and runner process inspection", () => {
     });
     assert.equal(result.status, 2, "usage errors exit 2");
     assert.match(result.stderr, error);
+  }
+});
+
+test("the CLI takes --root, then COORDINATION_KIT_ROOT, and exits 3 without workspace-kit.json", (t) => {
+  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
+  const fromEnv = realpathSync(workspace(t).root);
+  const fromFlag = realpathSync(workspace(t).root);
+  for (const command of ["check", "status", "start", "stop"]) {
+    for (const [args, expected] of [
+      [[], fromEnv],
+      [["--root", fromFlag], fromFlag],
+    ] as [string[], string][]) {
+      const result = spawnSync(process.execPath, [cli, command, ...args], {
+        cwd: tmpdir(),
+        encoding: "utf8",
+        env: { ...process.env, COORDINATION_KIT_ROOT: fromEnv },
+      });
+      assert.equal(result.status, 3, `${command} exits 3`);
+      assert.deepEqual(JSON.parse(result.stderr), {
+        schema: 1,
+        error: "config-missing",
+        path: join(expected, "workspace-kit.json"),
+      });
+    }
   }
 });
 
@@ -120,25 +153,128 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   }
 });
 
-test("check reports installed kits and the workspace's delivery without blocking sessions", async (t) => {
+function installPackage(root: string, name: string, version: string) {
+  const dependency = join(root, "node_modules", name);
+  mkdirSync(dependency, { recursive: true });
+  writeFileSync(join(dependency, "package.json"), JSON.stringify({ name, version }));
+}
+
+test("check validates configuration and kit installs without inspecting sessions", async (t) => {
+  const layout = workspace(t);
+  const { root } = layout;
+  const write = (value: unknown) =>
+    writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
+  installMessagingFixture(layout, "19.0.0");
+  installPackage(root, "@andornaut/workspace-kit", "0.5.1");
+  let report: any;
+  const dkCalls: string[][] = [];
+  let deliveryProblems: string[] = [];
+  const state = {
+    revision: 1,
+    roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
+    findings: [] as unknown[],
+  };
+  const ports: Ports = {
+    ck: coordinationKit(state),
+    processes: () => assert.fail("check inspects no process"),
+    panes: () => assert.fail("check inspects no pane"),
+    tools: () => assert.fail("check probes no tool"),
+    output: (text) => (report = JSON.parse(text)),
+    dk: (args) => {
+      dkCalls.push(args);
+      const ok = !deliveryProblems.length;
+      return {
+        status: ok ? 0 : 1,
+        stdout: JSON.stringify({
+          schema: 1,
+          ok,
+          apps: [{ appId: "example", config: root, problems: deliveryProblems }],
+          problems: [],
+        }),
+      };
+    },
+  };
+  const args = ["--root", root];
+  assert.throws(() => check(ports, args), ConfigMissing);
+
+  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "coordinator" });
+  assert.equal(check(ports, args), 1);
+  assert.deepEqual(report.problems, [
+    `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
+  ]);
+  assert.equal(report.schema, 1);
+  assert.equal(report.ok, false);
+  assert.equal(report.kits.installed.coordinationKit, "19.0.0");
+  assert.equal(report.kits.installed.deliveryKit, null);
+  assert.equal(report.kits.installed.workspaceKit, "0.5.1");
+
+  installPackage(root, "@andornaut/delivery-kit", "15.0.0");
+  check(ports, args);
+  assert.deepEqual(report.problems, [
+    "Workspace Delivery Kit 15.0.0 is outside the peer range >=14.0.0 <15.0.0",
+  ]);
+  installPackage(root, "@andornaut/delivery-kit", "14.1.0");
+  dkCalls.length = 0;
+  assert.equal(check(ports, args), 0);
+  assert.deepEqual(dkCalls, [["check", "--root", root]]);
+  assert.deepEqual(report, {
+    schema: 1,
+    ok: true,
+    revision: 1,
+    kits: report.kits,
+    coordination: { check: { apps: [{ app: "fixture", findings: [] }], ok: true, schema: 1 } },
+    delivery: {
+      startup: "coordinator",
+      check: {
+        schema: 1,
+        ok: true,
+        apps: [{ appId: "example", config: root, problems: [] }],
+        problems: [],
+      },
+    },
+    problems: [],
+  });
+
+  write({ sessions: { windows: { ghost: "ghost" } }, deliveryNotify: ["nobody"] });
+  assert.equal(check(ports, args), 1);
+  assert.deepEqual(report.problems, [
+    "sessions.windows names an unregistered role: ghost",
+    "sessions.windows has no window for operator",
+    "Unknown address in deliveryNotify: nobody",
+  ]);
+
+  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "sometimes" });
+  check(ports, args);
+  assert.match(String(report.problems[0]), /deliveryStartup must be "coordinator" or "external"/);
+  assert.equal(report.delivery.startup, null);
+
+  write({ sessions: { windows: { operator: "operator" } } });
+  state.findings = [{ code: "broken-link" }];
+  deliveryProblems = ["delivery-kit.json: schedule must be an object"];
+  assert.equal(check(ports, args), 1);
+  assert.equal(report.coordination.check.ok, false);
+  assert.equal(report.delivery.check.ok, false);
+  assert.deepEqual(report.problems, [
+    "coordination-kit check reported problems",
+    "delivery-kit check reported problems",
+  ]);
+});
+
+test("status reports the workspace's delivery runner and each app's last outcome", async (t) => {
   const layout = workspace(t);
   const { root, varDir } = layout;
   mkdirSync(varDir);
-  const write = (file: string, value: unknown) =>
-    writeFileSync(join(root, file), JSON.stringify(value));
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ deliveryStartup: "coordinator" }),
+  );
   installMessagingFixture(layout, "19.0.0");
-  mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
-  write("node_modules/@andornaut/workspace-kit/package.json", {
-    name: "@andornaut/workspace-kit",
-    version: "0.5.1",
-  });
   let output: any;
   let includeLegacyIdentity = false;
   let runnerFields = true;
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls: string[][] = [];
-  let checkProblems: string[] = [];
   const ports: Ports = {
     ck: coordinationKit({
       revision: 1,
@@ -161,25 +297,13 @@ test("check reports installed kits and the workspace's delivery without blocking
     output: (text) => (output = JSON.parse(text)),
     dk: (args) => {
       calls.push(args);
-      if (args[0] === "check") {
-        const ok = !checkProblems.length;
-        return {
-          status: ok ? 0 : 1,
-          stdout: JSON.stringify({
-            schema: 1,
-            ok,
-            apps: [{ appId: "example", config: root, problems: checkProblems }],
-            problems: [],
-          }),
-        };
-      }
       return {
         status: 0,
         stdout: JSON.stringify({
           schema: 1,
           runner: runnerFields
             ? {
-                running: true,
+                status: "running",
                 runner_lock_held: true,
                 loop_lock_held: true,
                 idle: true,
@@ -209,42 +333,11 @@ test("check reports installed kits and the workspace's delivery without blocking
       };
     },
   };
-  const exitCode = process.exitCode;
-  t.onTestFinished(() => {
-    process.exitCode = exitCode;
-  });
-  await sessions(ports, ["check", "--root", root]);
-  assert.equal(process.exitCode, 1);
-  assert.deepEqual(output.issues, [
-    `Workspace Delivery Kit missing (peer range ${output.kits.peerRanges.deliveryKit})`,
-  ]);
-  process.exitCode = exitCode;
-  assert.equal(Object.hasOwn(output, "runner"), false);
-  assert.equal(output.kits.installed.coordinationKit, "19.0.0");
-  assert.equal(output.kits.installed.deliveryKit, null);
-  assert.equal(output.kits.installed.workspaceKit, "0.5.1");
-  assert.equal(
-    output.sessions[0].tools.launch.messaging.peerRange,
-    output.kits.peerRanges.coordinationKit,
-  );
-  assert.equal(output.roleCheck.passed, true);
-
-  const dependency = "node_modules/@andornaut/delivery-kit";
-  mkdirSync(join(root, dependency), { recursive: true });
-  write(`${dependency}/package.json`, {
-    name: "@andornaut/delivery-kit",
-    version: "15.0.0",
-  });
-  write("workspace-kit.json", { deliveryStartup: "coordinator" });
-  calls.length = 0;
-  await sessions(ports, ["check", "--root", root]);
+  assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.issues, []);
-  assert.equal(process.exitCode, exitCode);
-  assert.deepEqual(calls, [
-    ["check", "--root", root],
-    ["status", "--root", root],
-  ]);
-  assert.equal(output.kits.installed.deliveryKit, "15.0.0");
+  assert.deepEqual(calls, [["status", "--root", root]]);
+  assert.equal(output.sessions[0].tools.launch.messaging.peerRange, ">=19.0.0 <20.0.0");
+  assert.equal(output.roleCheck.passed, true);
   const runner = {
     status: "running",
     runnerLockHeld: true,
@@ -256,12 +349,6 @@ test("check reports installed kits and the workspace's delivery without blocking
   };
   assert.deepEqual(output.delivery, {
     startup: "coordinator",
-    check: {
-      schema: 1,
-      ok: true,
-      apps: [{ appId: "example", config: root, problems: [] }],
-      problems: [],
-    },
     runner,
     apps: [
       {
@@ -277,20 +364,13 @@ test("check reports installed kits and the workspace's delivery without blocking
   });
 
   includeLegacyIdentity = true;
-  await sessions(ports, ["check", "--root", root]);
+  await sessions(ports, ["status", "--root", root]);
   assert.deepEqual(output.delivery.runner, runner);
 
   runnerFields = false;
-  await sessions(ports, ["check", "--root", root]);
+  assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.delivery.runner, { status: "unavailable" });
   assert.deepEqual(output.issues, []);
-  assert.equal(process.exitCode, exitCode);
-
-  checkProblems = ["delivery-kit.json: schedule must be an object"];
-  await sessions(ports, ["check", "--root", root]);
-  assert.equal(output.delivery.check.ok, false);
-  assert.deepEqual(output.issues, ["delivery-kit check reported problems"]);
-  assert.equal(process.exitCode, 1);
 });
 
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {
@@ -387,6 +467,7 @@ test("start passes the registered role key to the nested session command", async
   assert.equal(exit, 0);
   assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
   assert.deepEqual(JSON.parse(messages[0]!), {
+    schema: 1,
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },

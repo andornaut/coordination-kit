@@ -89,6 +89,7 @@ export function isRunnerPid(pid: unknown): pid is number {
 
 /** The root runner fields Workspace Kit reads from Delivery Kit status. */
 export interface RunnerStatus {
+  /** Derived from the root runner's `status`, "running" or "not running". */
   running: boolean;
   runner_lock_held: boolean;
   loop_lock_held: boolean;
@@ -99,25 +100,22 @@ export interface RunnerStatus {
   provenance?: { resident_status?: unknown; resident?: { version?: unknown } } | null;
 }
 
-// CLEANUP (added 2026-12-17): the root runner fields below are pending
-// qualification against the Delivery Kit 15 release SHA. Remove this note once
-// they are confirmed.
 /**
- * The root runner from `status --root`, and the start and stop receipts. They
- * keep the Delivery Kit 14 lock and identity fields: `running`,
- * `runner_lock_held`, `loop_lock_held`, `identity_status` and `identity.pid`.
+ * The root runner from Delivery Kit 15 `status --root`: its `status`
+ * ("running" or "not running"), `runner_lock_held`, `loop_lock_held`,
+ * `identity_status` and `identity.pid`.
  */
 export function rootRunner(status: unknown): RunnerStatus {
   const runner = isObject(status) ? status.runner : undefined;
   if (
     !isObject(runner) ||
-    typeof runner.running !== "boolean" ||
+    (runner.status !== "running" && runner.status !== "not running") ||
     typeof runner.runner_lock_held !== "boolean" ||
     typeof runner.loop_lock_held !== "boolean"
   ) {
     throw new Error("Delivery Kit status did not describe the runner");
   }
-  return runner as unknown as RunnerStatus;
+  return { ...runner, running: runner.status === "running" } as unknown as RunnerStatus;
 }
 
 export function startReceiptPid(receipt: unknown): number | null {

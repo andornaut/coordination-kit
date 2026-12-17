@@ -57,14 +57,15 @@ with the workspace root and no Delivery Kit or Coordination Kit environment
 variables. A missing install fails each call, and `check` reports it as an
 issue.
 
-| Command                             | Delivery Kit call                                        |
-| ----------------------------------- | -------------------------------------------------------- |
-| `check`                             | `check --root ROOT`, then `status --root ROOT`           |
-| `start` without ADDRESS             | `status --root ROOT`, then `start --root ROOT` if needed |
-| `stop`                              | `stop --root ROOT`                                       |
-| `start ADDRESS`, `start --no-brief` | None                                                     |
+| Command                                             | Delivery Kit call                                        |
+| --------------------------------------------------- | -------------------------------------------------------- |
+| `check`                                             | `check --root ROOT`                                      |
+| `status`                                            | `status --root ROOT`                                     |
+| `start` without ADDRESS                             | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop` without ADDRESS                              | `stop --root ROOT`                                       |
+| `start ADDRESS`, `start --no-brief`, `stop ADDRESS` | None                                                     |
 
-`ROOT` is the workspace root from `role list`. `start` and `stop` only
+`ROOT` is the workspace root. `start` and `stop` only
 manage the runner when `delivery.startup` is `coordinator`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
 entry must be an app or role address in `role list`. Without entries the
@@ -74,9 +75,10 @@ or `null` when it left the runner alone. `stop` reports `stopped`,
 `already-stopped` or `blocked`, keeps Delivery Kit's default drain timeout
 and waits up to 1080 seconds for the command.
 
-`check` reports `delivery` as `startup`, `check` (Delivery Kit's check
-output, or `{error}` when the call fails), `runner` and each app's last
-`outcome`. A failed call or a check that is not ok is an issue.
+`check` reports `delivery` as `startup` and `check` (Delivery Kit's check
+output, or `{error}` when the call fails). A failed call or a check that is not
+ok is a problem. `status` reports `delivery` as `startup`, `runner` and each
+app's last `outcome`.
 
 ## State and configuration
 
@@ -101,16 +103,17 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                                                                                         |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths                                                               |
-| `role check [ADDRESS...]`                  | The identity part of `check`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
-| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                                                                                  |
-| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                                                                                    |
-| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
+| Command                                    | Workspace Kit uses                                                                                                                                                                          |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths                                                                |
+| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                    |
+| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                |
+| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                            |
+| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                                                                                     |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                       |
 
-`start`, `stop` and the session commands read `role list` again before each
+`start`, `stop`, `status` and `brief` read `role list` again before each
 change and refuse when its revision has changed. Checkpoints and Workspace Kit
 locks live under the reported state directory. Workspace Kit does not use the
 role list `apps`. A named role (non-null `role`) gets the default window name
@@ -122,5 +125,5 @@ underscores, and `sessions.windows` overrides either name.
 
 Package peers are Coordination Kit `>=19.0.0 <20.0.0` and Delivery Kit
 `>=14.0.0 <15.0.0`. Role tooling checks the installed Coordination Kit CLI, and `check` reports
-a missing Delivery Kit.
+a kit that is missing at the workspace root or outside its peer range.
 Qualify the exact package set before upgrading.

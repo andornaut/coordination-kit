@@ -42,6 +42,8 @@ export interface FixtureState {
   apps?: unknown[];
   questions?: unknown[];
   paused?: boolean;
+  /** Findings `check` reports; it refuses with exit 3 when there are any. */
+  findings?: unknown[];
   [field: string]: unknown;
 }
 
@@ -52,7 +54,7 @@ export type FixturePort = CkPort & {
 
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?,
- * questions?: [], paused?: boolean}. Like Coordination Kit, the port reports the
+ * questions?: [], paused?: boolean, findings?: []}. Like Coordination Kit, the port reports the
  * --root it was given, a state directory beneath it, and every app of the listed
  * roles, with a path only for apps with named roles. Tests mutate state between
  * calls to simulate concurrent writes.
@@ -91,6 +93,17 @@ export function coordinationKit(state: FixtureState): FixturePort {
         status: roles.every((role) => role.passed) ? 0 : 1,
         stdout: JSON.stringify({ roles }),
         stderr: "",
+      };
+    } else if (command === "check") {
+      const findings = state.findings ?? [];
+      return {
+        status: findings.length ? 3 : 0,
+        stdout: JSON.stringify({
+          apps: [{ app: "fixture", findings }],
+          ok: !findings.length,
+          schema: 1,
+        }),
+        stderr: findings.length ? JSON.stringify({ error: "check-failed" }) : "",
       };
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
