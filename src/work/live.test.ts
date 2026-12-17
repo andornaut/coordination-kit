@@ -527,9 +527,19 @@ describe("work verbs on work-file items", () => {
       "src/change.ts": "export const value = 1;\n",
     });
     workCommit(kit, item, { sha, stage: "merged" });
-    expect(
-      await refusal(() => workVerify(kit, item, () => Promise.resolve("pending" as const))),
-    ).toBe("work-checks-unverified");
+    // Checks that have not passed leave the item open and report their state.
+    expect(await workVerify(kit, item, () => Promise.resolve("pending" as const))).toEqual({
+      app: KIT,
+      ci: { sha, state: "pending" },
+      id: item.id,
+      owner: expect.any(String),
+      schema: 1,
+      workFile: { path: expect.stringContaining("sk-0001.md"), status: expect.any(String) },
+    });
+    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual([
+      "work.started",
+      "work.evidence",
+    ]);
     const finished = await verify();
     expect(finished.duplicate).toBe(false);
     expect(finished.record).toMatchObject({ finishedStatus: "done", state: "finished" });

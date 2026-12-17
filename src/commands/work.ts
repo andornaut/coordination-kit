@@ -363,15 +363,25 @@ export const workMerge = verb("work merge", WORK_ITEM_OPTIONS, {
   proposed: (context, _values, item) => taskMerge(context, item),
 });
 
-export const workVerify = verb("work verify", WORK_VERIFY_OPTIONS, {
-  file: (context, values, item) => {
-    none(values);
-    return verifyFile(context, item, async (_checkout, sha) =>
-      requiredChecksState(context, item.app, sha),
-    );
+export const workVerify = verb(
+  "work verify",
+  WORK_VERIFY_OPTIONS,
+  {
+    file: (context, values, item) => {
+      none(values);
+      return verifyFile(context, item, async (_checkout, sha) =>
+        requiredChecksState(context, item.app, sha),
+      );
+    },
+    proposed: (context, values, item) => taskVerify(context, item, text(values, "evidence")),
   },
-  proposed: (context, values, item) => taskVerify(context, item, text(values, "evidence")),
-});
+  1,
+  // Required checks that have not passed leave the item open: problems, not a refusal.
+  (result) => {
+    const { ci } = result as { ci?: { state: string } };
+    return ci !== undefined && ci.state !== "passed" ? "problems" : undefined;
+  },
+);
 
 export const workCancel = verb("work cancel", WORK_CANCEL_OPTIONS, {
   file: (context, values, item) => {

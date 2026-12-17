@@ -73,8 +73,9 @@ command follows one exit status rule:
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) with findings, [role check](#role-check) with a failing role,
-[work ai-review](#work-ai-review) with findings or `needs-decision`, and [work sync](#work-sync)
-with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
+[work ai-review](#work-ai-review) with findings or `needs-decision`,
+[work verify](#work-verify) with required checks that have not passed, and
+[work sync](#work-sync) with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
 also adds `pending`.
 
@@ -759,8 +760,9 @@ coordination-kit work verify WORK [--evidence REF]
 
 Closes an item after observing its merge on the configured `defaultBranch` (`main` unless set)
 and, when the configuration lists [required checks](configuration.md#integration), their success
-for that commit (`work-checks-unverified`). The merge and verification are recorded as stage
-evidence first. A `superseded` item needs a successor on that branch that names it. A declared
+for that commit. While they have not passed, the item stays open: the report's `ci` gives the
+commit and their state (`pending`, `failed` or `unknown`) and the command exits 1. The merge and
+verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared
 shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
 [upgrade marker](store.md#upgrade-marker).
 

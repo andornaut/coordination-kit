@@ -542,9 +542,10 @@ repeated transition writes nothing.
 
 - `done` or open: it finds the merge commit, the last recorded `merged` evidence or else the commit
   that set `status: done` (`work-merge-unobserved` without either), which must be on `main`
-  (`work-merge-not-on-main`). Configured `integration.requiredChecks` must pass for that commit
-  (`work-checks-unverified`). It records `merged` and `verified` evidence for the commit. An item
-  with a `shipment` field also needs its shipment evidence (`work-shipment-unverified`).
+  (`work-merge-not-on-main`). Configured `integration.requiredChecks` must pass for that commit;
+  until they do, it reports their state under `ci` and exits 1. It records `merged` and `verified`
+  evidence for the commit. An item with a `shipment` field also needs its shipment evidence
+  (`work-shipment-unverified`).
 - `superseded`: a work file on `main` must name it in `supersedes` (`successor-missing`).
 
 The `work.finished` payload is `{repository, id, owner}` for `done`, where `repository` holds the

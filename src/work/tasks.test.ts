@@ -368,7 +368,10 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       forge.verifyCi.mockImplementation((sha: string) =>
         Promise.resolve({ sha, state: sha === merge ? state : "passed" }),
       );
-      expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
+      // Pending checks are problems: the report prints and the command exits 1, quietly.
+      const pending = await invoke(OWNER, "work", "verify", TASK);
+      expect(pending).toMatchObject({ code: 1, err: "" });
+      expect(JSON.parse(pending.out)).toMatchObject({
         ci: { sha: merge, state: "pending" },
         task: { mergedSha: merge, state: "merged" },
       });

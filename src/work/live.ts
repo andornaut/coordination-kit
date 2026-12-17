@@ -518,16 +518,39 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
   return sha;
 }
 
+type ChecksState = "passed" | "failed" | "pending" | "unknown";
+
+/** Required checks that have not passed for the merge: problems a later `work verify` may clear. */
+interface UnverifiedOutput {
+  readonly schema: 1;
+  readonly app: string;
+  readonly id: string;
+  readonly owner: string;
+  readonly workFile: { readonly path: string; readonly status: string | null };
+  readonly ci: { readonly sha: string; readonly state: Exclude<ChecksState, "passed"> };
+}
+
 /**
  * `work verify`: close an item. A done or open item needs its merge on the default branch; with required
- * checks, `checks` must report them passed for that commit. The merge and verification are
- * recorded as stage evidence before the finish. A superseded item needs a successor there.
+ * checks, `checks` must report them passed for that commit, else the item stays open and the
+ * result reports their state under `ci`. The merge and verification are recorded as stage
+ * evidence before the finish. A superseded item needs a successor there.
  */
 export async function workVerify(
   context: WorkContext,
   item: ItemRef,
-  checks: (checkout: string, sha: string) => Promise<"passed" | "failed" | "pending" | "unknown">,
-): Promise<WorkOutput> {
+  checks: (checkout: string, sha: string) => Promise<"passed">,
+): Promise<WorkOutput>;
+export async function workVerify(
+  context: WorkContext,
+  item: ItemRef,
+  checks: (checkout: string, sha: string) => Promise<ChecksState>,
+): Promise<WorkOutput | UnverifiedOutput>;
+export async function workVerify(
+  context: WorkContext,
+  item: ItemRef,
+  checks: (checkout: string, sha: string) => Promise<ChecksState>,
+): Promise<WorkOutput | UnverifiedOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
   requireStatus(at, [...OPEN_STATUSES, "done", "superseded"], "work-not-done");
@@ -543,7 +566,14 @@ export async function workVerify(
   if (merged !== null) {
     const state = await checks(at.app.checkout!, merged);
     if (state !== "passed") {
-      throw new ReasonedStoreError("work-checks-unverified", `required checks are ${state}`);
+      return {
+        app: at.app.id,
+        ci: { sha: merged, state },
+        id: at.ref.id,
+        owner: at.owner,
+        schema: 1,
+        workFile: { path: at.file.path, status: at.file.status },
+      };
     }
   }
   return withWorkWrite(context, at, (store, at) => {

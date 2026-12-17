@@ -120,8 +120,8 @@ required checks or shipment. The recorded finish supplies the done status in `st
    neither exists (`work-merge-unobserved`). It must be on the checkout's local default branch,
    the configured [`defaultBranch`](configuration.md), `main` unless set
    (`work-merge-not-on-main`).
-2. With `requiredChecks` configured, the forge must report them passed for that commit
-   (`work-checks-unverified` otherwise).
+2. With `requiredChecks` configured, the forge must report them passed for that commit.
+   Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
    that declares `shipment` also needs that shipment: `source` needs the merge on `origin/main`,
    `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and `deployment`
