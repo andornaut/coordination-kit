@@ -36,7 +36,13 @@ describe("validateConfig", () => {
     });
     expect(config).not.toHaveProperty("deprecated");
     expect(config).not.toHaveProperty("briefRoot");
-    expect(validateConfig({ ...GAMES, briefRoot: "." }).briefRoot).toBe(".");
+    expect(validateConfig({ ...GAMES, briefRoot: "docs/roles" }).briefRoot).toBe("docs/roles");
+    const own = { ...GAMES.apps.dogs, briefRoot: "../dogs/docs/roles" };
+    expect(
+      validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: own } }).apps.dogs,
+    ).toMatchObject({
+      briefRoot: "../dogs/docs/roles",
+    });
   });
 
   it.each(["games-workspace", "nobody", 7])(
@@ -150,6 +156,14 @@ describe("validateConfig", () => {
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
     [{ ...GAMES, briefRoot: "/srv/briefs" }, "/briefRoot: must be a relative path"],
     [{ ...GAMES, briefRoot: 7 }, "/briefRoot: must be a non-empty string"],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "/srv/dogs" } } },
+      "/apps/dogs/briefRoot: must be a relative path",
+    ],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "" } } },
+      "/apps/dogs/briefRoot: must be a non-empty string",
+    ],
     [{ ...GAMES, renamed: { dogs: "cats" } }, "/renamed/dogs: is configured"],
     [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
     [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],

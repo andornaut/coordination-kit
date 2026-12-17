@@ -69,36 +69,42 @@ describe("role list", () => {
     expect(result.json.apps).toEqual([
       {
         app: "archies-dog-walks",
+        brief: null,
         path: join(base, "archies-dog-walks"),
         short: "archies-dog-walks",
         name: "Archie",
       },
       {
         app: "art-kit",
+        brief: null,
         path: join(base, "art-kit"),
         short: "art-kit",
         name: "art-kit",
       },
       {
         app: "chibis-way-home",
+        brief: null,
         path: join(base, "chibis-way-home"),
         short: "chibis-way-home",
         name: "Chibi",
       },
       {
         app: "delivery-kit",
+        brief: null,
         path: join(base, "delivery-kit"),
         short: "delivery-kit",
         name: "delivery-kit",
       },
       {
         app: "game-coordinator",
+        brief: null,
         path: root,
         short: "game-coordinator",
         name: "game-coordinator",
       },
       {
         app: "game-kit",
+        brief: null,
         path: join(base, "game-kit"),
         short: "game-kit",
         name: "game-kit",
@@ -132,39 +138,80 @@ describe("role list", () => {
     ]);
   });
 
-  it("reports each role's brief file under its app or a shared briefRoot, else null", async () => {
+  it("reports app and role briefs in each app's or the top-level brief root, else null", async () => {
     const { base, root } = fixture();
     const write = (path: string) => {
       mkdirSync(dirname(path), { recursive: true });
       writeFileSync(path, "# Brief\n");
     };
-    const briefs = async () =>
-      (await run(roleListCommand, root)).json.roles.map(
-        ({ address, brief }: { address: string; brief: string | null }) => [address, brief],
-      );
-    // A multi-role app's brief is named by the role, a single-role app's by the app ID.
-    const tech = join(base, "archies-dog-walks/docs/roles/tech.md");
+    const configure = (top?: string, archie?: string) => {
+      const config = coordinatorConfig() as { apps: Record<string, Record<string, unknown>> };
+      if (archie !== undefined) {
+        config.apps["archies-dog-walks"]!.briefRoot = archie;
+      }
+      writeFixtureJson(join(root, "coordination-kit.json"), {
+        ...config,
+        ...(top === undefined ? {} : { briefRoot: top }),
+      });
+    };
+    const briefs = async () => {
+      const { json } = await run(roleListCommand, root);
+      const byApp = (entries: { app: string; brief: string | null }[]) =>
+        entries
+          .filter(({ app }) => ["archies-dog-walks", "game-coordinator"].includes(app))
+          .map(({ app, brief }) => [app, brief]);
+      return {
+        apps: byApp(json.apps),
+        roles: json.roles.map(({ address, brief }: { address: string; brief: string | null }) => [
+          address,
+          brief,
+        ]),
+      };
+    };
+    // A declared role's own brief is named by the role, an app's brief by the app ID. An app
+    // without declared roles has only the app brief.
+    const tech = join(root, "docs/roles/tech.md");
     const coordinator = join(root, "docs/roles/game-coordinator.md");
     write(tech);
     write(coordinator);
-    expect(await briefs()).toEqual([
-      ["archies-dog-walks/tech", tech],
-      ["game-coordinator", coordinator],
-    ]);
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      ...coordinatorConfig(),
-      briefRoot: ".",
+    const none = {
+      apps: [
+        ["archies-dog-walks", null],
+        ["game-coordinator", null],
+      ],
+      roles: [
+        ["archies-dog-walks/tech", null],
+        ["game-coordinator", null],
+      ],
+    };
+    expect(await briefs()).toEqual(none);
+    configure("docs/roles");
+    expect(await briefs()).toEqual({
+      apps: [
+        ["archies-dog-walks", null],
+        ["game-coordinator", coordinator],
+      ],
+      roles: [
+        ["archies-dog-walks/tech", tech],
+        ["game-coordinator", null],
+      ],
     });
-    expect(await briefs()).toEqual([
-      ["archies-dog-walks/tech", null],
-      ["game-coordinator", coordinator],
-    ]);
-    const shared = join(root, "docs/roles/tech.md");
-    write(shared);
-    expect(await briefs()).toEqual([
-      ["archies-dog-walks/tech", shared],
-      ["game-coordinator", coordinator],
-    ]);
+    // The app's own brief root overrides the top-level one, for that app only.
+    configure("docs/roles", "../archies-dog-walks/briefs");
+    const own = join(base, "archies-dog-walks/briefs/tech.md");
+    const app = join(base, "archies-dog-walks/briefs/archies-dog-walks.md");
+    write(own);
+    write(app);
+    expect(await briefs()).toEqual({
+      apps: [
+        ["archies-dog-walks", app],
+        ["game-coordinator", coordinator],
+      ],
+      roles: [
+        ["archies-dog-walks/tech", own],
+        ["game-coordinator", null],
+      ],
+    });
   });
 
   it("reports each app's configured short name on the app and its roles", async () => {

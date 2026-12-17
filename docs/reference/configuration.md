@@ -14,6 +14,7 @@ schema 2.
 ```json
 {
   "schema": 2,
+  "briefRoot": "docs/roles",
   "apps": {
     "dashboard": {
       "name": "Dashboard",
@@ -31,7 +32,7 @@ schema 2.
 | ---------------- | -------- | ------------------------------------------------------------------------------- |
 | `schema`         | Yes      | `2`.                                                                            |
 | `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
-| `briefRoot`      | No       | The directory holding every role's brief; see [role briefs](#role-briefs).      |
+| `briefRoot`      | No       | The directory holding role briefs; see [role briefs](#role-briefs).             |
 | `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).    |
 | `defaultBranch`  | No       | The branch work items land on, default `main`.                                  |
 | `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
@@ -64,6 +65,8 @@ Its key in `apps` is the app ID.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
   the role `msg send --to APP --default-role` and `join APP --default-role` use, and the owner
   [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
+- `briefRoot`: the directory holding this app's [role briefs](#role-briefs), relative to the root.
+  It overrides the top-level `briefRoot` for this app.
 
 A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
 one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the
@@ -115,26 +118,56 @@ Coordination Kit never creates a worktree. Whoever sets up a role runs
 
 ### Role briefs
 
-Each role has a brief: free Markdown describing its responsibilities, which other tools such as
-Workspace Kit hand to the role's sessions. Coordination Kit does not read its content or impose a
-schema. The brief is `<brief root>/docs/roles/<role>.md` for a role of an app with `roles`, and
-`<brief root>/docs/roles/<app id>.md` for a single-role app. `<brief root>` is the directory
-`briefRoot` names, relative to the root, when it is set, else the app's directory.
+A brief is free Markdown describing a role's responsibilities, which other tools such as Workspace
+Kit hand to the role's sessions. Coordination Kit does not read its content or impose a schema.
 
-For example, without `briefRoot`:
+A brief root is a directory, relative to the root, that holds brief files directly; Coordination
+Kit imposes no tree under it. An app's own `briefRoot` applies to that app; the top-level
+`briefRoot` is the fallback for every app without one. In its brief root:
 
-- `dashboard/builder` of an app at `../dashboard` has the brief `../dashboard/docs/roles/builder.md`.
-- `workspace`, a single-role app at `.`, has the brief `docs/roles/workspace.md`.
+- Each role an app declares in `roles` must have its own brief, `<role>.md`.
+- `<app id>.md` is the optional app brief. It applies to every role of the app: in addition to
+  each declared role's own brief, and as the only brief of the one role of an app without
+  `roles`. An app without `roles` needs no brief.
 
-With `"briefRoot": "."`, every brief is under the root's `docs/roles/`: `dashboard/builder` has
-`docs/roles/builder.md` and `workspace` has `docs/roles/workspace.md`. Single-role apps can then
-share one directory without colliding, and roles of the same name in different apps share one
-brief.
+A session's full brief is the app brief, if any, followed by the role's own brief, if any; tools
+such as Workspace Kit compose them in that order. A declared role's brief may not be the file of
+an app's brief, as when a role is named like an app ID in a shared brief root.
 
-[role list](commands.md#role-list) reports each role's brief path, or null when the file is
-missing. [check](commands.md#check) reports every role without its brief file as a
-`brief-missing` finding and exits 1. [init](commands.md#init) writes a placeholder brief for each
-role it configures.
+```json
+{
+  "schema": 2,
+  "briefRoot": "docs/roles",
+  "apps": {
+    "ada-the-navigator": {
+      "path": "../ada-the-navigator",
+      "roles": ["art", "gameplay", "tech"],
+      "defaultRole": "tech",
+      "briefRoot": "../ada-the-navigator/docs/roles"
+    },
+    "archies-dog-walks": {
+      "path": "../archies-dog-walks",
+      "roles": ["art", "gameplay", "tech"],
+      "defaultRole": "tech"
+    },
+    "coordination-kit": { "path": "../coordination-kit" }
+  }
+}
+```
+
+- `ada-the-navigator/tech` has the brief `../ada-the-navigator/docs/roles/tech.md`, from the app's
+  own `briefRoot`.
+- `archies-dog-walks/tech` has the brief `docs/roles/tech.md`, from the top-level `briefRoot`.
+- `coordination-kit` declares no roles and needs no brief.
+- `docs/roles/archies-dog-walks.md`, if present, applies to every role of `archies-dog-walks`.
+
+[role list](commands.md#role-list) reports each app's brief and each declared role's own brief,
+each an absolute path, or null when the file is missing or no brief root applies.
+[check](commands.md#check) reports each declared role without a brief root as
+`brief-root-missing`, each whose file is missing as `brief-missing`, and each whose file is an
+app's brief as `brief-name-conflict`, and exits 1.
+[init](commands.md#init) with several roles sets `"briefRoot": "docs/roles"` and writes a
+placeholder brief for each role.
 
 ### One root per app
 

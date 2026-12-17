@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
 import { EXIT_OK, type Handler } from "../core/cli/io.ts";
-import { roleBrief } from "../core/configuration/briefs.ts";
+import { appBrief, roleBrief } from "../core/configuration/briefs.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -33,7 +33,10 @@ export interface RoleListEntry {
   readonly conversations: { readonly claude: string | null; readonly codex: string | null };
   readonly worktree: string;
   readonly cwd: string;
-  /** The role's brief file, or null when it is missing. */
+  /**
+   * The declared role's own brief file, or null when it is missing or the role is an app's
+   * implicit one. A session's brief is its app's brief followed by this one.
+   */
   readonly brief: string | null;
 }
 
@@ -47,6 +50,8 @@ export interface RoleList {
     readonly path: string | null;
     readonly short: string;
     readonly name: string;
+    /** The app brief file, which applies to every role of the app, or null when it is missing. */
+    readonly brief: string | null;
   }[];
   readonly roles: readonly RoleListEntry[];
 }
@@ -95,6 +100,7 @@ export function roleList(
       .sort()
       .map((app) => ({
         app,
+        brief: appBrief(root, layout.config, app),
         name: apps[app]!.name,
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,

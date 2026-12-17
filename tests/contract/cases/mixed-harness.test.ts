@@ -196,6 +196,7 @@ suite("mixed harness CLI", () => {
     expect(list).not.toHaveProperty("timezone");
     expect(list.apps.find(({ app }) => app === ARCHIE)).toEqual({
       app: ARCHIE,
+      brief: null,
       path: realpathSync(ws.repo),
       name: "Archie",
       short: ARCHIE,

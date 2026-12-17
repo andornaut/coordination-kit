@@ -53,7 +53,6 @@ function fixture(files: Record<string, string> = {}): string {
   scratches.push(root);
   const all: Record<string, string> = {
     "apps/beta/docs/design/core.md": design(["be-0001"]),
-    "apps/beta/docs/roles/beta.md": "# beta\n",
     "apps/beta/docs/guide.md": "# Guide\n",
     "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
     "coordination-kit.json": `${JSON.stringify({
@@ -62,7 +61,6 @@ function fixture(files: Record<string, string> = {}): string {
     })}\n`,
     "docs/design/core.md": design(["al-0001", "al-0002"]),
     "docs/guide.md": "# Guide\n",
-    "docs/roles/alpha.md": "# alpha\n",
     "docs/work/al-0001.md": work("al-0001", "approved"),
     "docs/work/al-0002.md": `${work("al-0002", "done")}See [gone](../gone.md).\n`,
     ...files,
@@ -156,49 +154,97 @@ it("notes the deprecated integration object without failing", async () => {
   ]);
 });
 
-it("reports each role without its brief file, under each app or a shared briefRoot", async () => {
-  const config = (briefRoot?: string) =>
+it("reports each declared role without a brief root or its brief file", async () => {
+  const config = (briefRoots: { top?: string; beta?: string } = {}) =>
     `${JSON.stringify({
       apps: {
         alpha: { path: "." },
-        beta: { defaultRole: "art", path: "apps/beta", roles: ["art", "tech"] },
+        beta: {
+          defaultRole: "art",
+          path: "apps/beta",
+          roles: ["art", "tech"],
+          ...(briefRoots.beta === undefined ? {} : { briefRoot: briefRoots.beta }),
+        },
       },
-      ...(briefRoot === undefined ? {} : { briefRoot }),
+      ...(briefRoots.top === undefined ? {} : { briefRoot: briefRoots.top }),
       schema: 2,
     })}\n`;
-  const root = fixture({
-    "apps/beta/docs/roles/art.md": "# art\n",
-    "coordination-kit.json": config(),
-  });
+  const root = fixture({ "coordination-kit.json": config() });
   const briefs = (json: { apps: { findings: { code: string; path: string }[] }[] }) =>
-    json.apps.map(({ findings }) => findings.filter(({ code }) => code === "brief-missing"));
+    json.apps.map(({ findings }) => findings.filter(({ code }) => code.startsWith("brief-")));
+
+  // Neither root is set: each declared role is a finding; the single-role app needs no brief.
+  const unset = await check(root);
+  expect(unset).toMatchObject({ code: EXIT_INVALID, err: "" });
+  expect(briefs(unset.json)).toEqual([
+    [],
+    ["art", "tech"].map((role) => ({
+      code: "brief-root-missing",
+      message: `role beta/${role} has no brief: set briefRoot on app beta or at the top level`,
+      path: "../../coordination-kit.json",
+    })),
+  ]);
+  expect((await check(root, "alpha")).code).toBe(EXIT_OK);
+
+  // The top-level root is the fallback; the file must exist in it.
+  writeFileSync(join(root, "coordination-kit.json"), config({ top: "docs/roles" }));
+  mkdirSync(join(root, "docs/roles"), { recursive: true });
+  writeFileSync(join(root, "docs/roles/art.md"), "# art\n");
   const missing = await check(root);
-  expect(missing).toMatchObject({ code: EXIT_INVALID, err: "" });
+  expect(missing.code).toBe(EXIT_INVALID);
   expect(briefs(missing.json)).toEqual([
     [],
     [
       {
         code: "brief-missing",
-        message: `role beta/tech has no brief: create ${join(root, "apps/beta/docs/roles/tech.md")}`,
-        path: "docs/roles/tech.md",
+        message: `role beta/tech has no brief: create ${join(root, "docs/roles/tech.md")}`,
+        path: "../../docs/roles/tech.md",
       },
     ],
   ]);
-  expect((await check(root, "alpha")).code).toBe(EXIT_OK);
+  writeFileSync(join(root, "docs/roles/tech.md"), "# tech\n");
+  expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
-  // A shared briefRoot holds every app's briefs: alpha's by app ID, beta's by role name.
-  writeFileSync(join(root, "coordination-kit.json"), config("shared"));
-  const shared = await check(root);
-  expect(shared.code).toBe(EXIT_INVALID);
-  expect(briefs(shared.json).map((found) => found.map(({ path }) => path))).toEqual([
-    ["shared/docs/roles/alpha.md"],
-    ["../../shared/docs/roles/art.md", "../../shared/docs/roles/tech.md"],
-  ]);
-  mkdirSync(join(root, "shared/docs/roles"), { recursive: true });
-  for (const name of ["alpha", "art", "tech"]) {
-    writeFileSync(join(root, `shared/docs/roles/${name}.md`), `# ${name}\n`);
+  // The app's own root overrides the top-level one.
+  writeFileSync(
+    join(root, "coordination-kit.json"),
+    config({ beta: "apps/beta/briefs", top: "docs/roles" }),
+  );
+  const own = await check(root);
+  expect(own.code).toBe(EXIT_INVALID);
+  expect(briefs(own.json)[1]!.map(({ path }) => path)).toEqual(["briefs/art.md", "briefs/tech.md"]);
+  mkdirSync(join(root, "apps/beta/briefs"), { recursive: true });
+  for (const role of ["art", "tech"]) {
+    writeFileSync(join(root, `apps/beta/briefs/${role}.md`), `# ${role}\n`);
   }
   expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+});
+
+it("reports a declared role whose brief is also an app's brief", async () => {
+  const root = fixture({
+    "coordination-kit.json": `${JSON.stringify({
+      apps: {
+        alpha: { path: "." },
+        beta: { defaultRole: "alpha", path: "apps/beta", roles: ["alpha", "tech"] },
+      },
+      briefRoot: "docs/roles",
+      schema: 2,
+    })}\n`,
+    "docs/roles/alpha.md": "# alpha\n",
+    "docs/roles/tech.md": "# tech\n",
+  });
+  const checked = await check(root, "beta");
+  const shared = join(root, "docs/roles/alpha.md");
+  expect(checked.code).toBe(EXIT_INVALID);
+  expect(checked.json.apps[0].findings).toEqual([
+    {
+      code: "brief-name-conflict",
+      message: `role beta/alpha and app alpha share the brief ${shared}: give one its own briefRoot`,
+      path: "../../docs/roles/alpha.md",
+    },
+  ]);
+  // An app brief is optional and never a finding.
+  expect((await check(root, "alpha")).code).toBe(EXIT_OK);
 });
 
 it("reports work-file and documentation findings per app, by app ID or for all", async () => {

@@ -34,7 +34,8 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 The workspace has one app with two roles. `defaultRole` names the builder as the role that
 `msg send --to dashboard --default-role` and `join dashboard --default-role` use; elsewhere
 `dashboard` means both roles. The workspace has no app at `.`, so no role receives
-[wake failure reports](../reference/configuration.md#wake-failure-reports).
+[wake failure reports](../reference/configuration.md#wake-failure-reports). Each declared role
+needs a [brief](../reference/configuration.md#role-briefs) in the brief root, `docs/roles/`.
 
 ```sh
 cd "$workspace"
@@ -44,6 +45,7 @@ printf '/node_modules/\n/.*-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
   "schema": 2,
+  "briefRoot": "docs/roles",
   "apps": {
     "dashboard": {
       "name": "Dashboard",
@@ -54,7 +56,10 @@ cat > coordination-kit.json <<'JSON'
   }
 }
 JSON
-git add .gitignore package.json package-lock.json coordination-kit.json
+mkdir -p docs/roles
+printf '# Planner\n\nRecords approvals and reviews changes.\n' > docs/roles/planner.md
+printf '# Builder\n\nOwns work items and records their progress.\n' > docs/roles/builder.md
+git add .gitignore package.json package-lock.json coordination-kit.json docs/roles
 git commit -m 'Configure the Dashboard workspace'
 ```
 

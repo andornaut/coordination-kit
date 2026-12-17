@@ -59,8 +59,8 @@ in the primary checkout. Replace all four values with those of your verified rel
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "20.3.1",
-      "archive": "coordination-kit-20.3.1.tgz",
+      "version": "20.3.2",
+      "archive": "coordination-kit-20.3.2.tgz",
       "sha256": "SHA256_OF_THE_ARCHIVE",
       "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }
@@ -98,9 +98,10 @@ ck init
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
 per role. Unless kit state folders are already ignored, `init` adds `/.*-kit/` to `.gitignore`,
 which keeps every kit's state folder, including `.coordination-kit/`, untracked. It creates
-`docs/work/` and the local registry, writes a placeholder
-[brief](../reference/configuration.md#role-briefs) for each role in `docs/roles/` (`ops.md` for a
-single-role checkout named `ops`), and adds a managed section to an untracked `AGENTS.md`.
+`docs/work/` and the local registry, and adds a managed section to an untracked `AGENTS.md`. With
+several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
+[brief](../reference/configuration.md#role-briefs) for each role there, such as
+`docs/roles/maintainer.md`; a single-role project needs no brief.
 Review starts disabled. For a checkout named `ops`:
 
 ```json

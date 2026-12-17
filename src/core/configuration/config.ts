@@ -33,15 +33,14 @@ export interface AppEntry extends AppRoles {
   readonly short: string;
   /** The app's directory relative to the configuration root, inside some Git checkout. */
   readonly path: string;
+  /** The directory, relative to the root, holding the app's briefs; overrides the top-level one. */
+  readonly briefRoot?: string;
 }
 
 export interface WorkspaceConfig {
   readonly schema: 2;
   readonly apps: Readonly<Record<string, AppEntry>>;
-  /**
-   * The directory, relative to the root, whose `docs/roles/` holds every role's brief. Unset, each
-   * app's own directory holds its roles' briefs.
-   */
+  /** The directory, relative to the root, holding briefs for each app without its own. */
   readonly briefRoot?: string;
   /** Deprecated keys the file still has, each accepted and ignored; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
@@ -189,7 +188,10 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   const at = `/apps/${id}`;
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
-  const shape = { optional: ["name", "short", "roles", "defaultRole"], required: ["path"] };
+  const shape = {
+    optional: ["briefRoot", "name", "short", "roles", "defaultRole"],
+    required: ["path"],
+  };
   if (!checkObject(issues, at, shape, value)) {
     return undefined;
   }
@@ -200,6 +202,9 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     checkSlug(issues, `${at}/short`, "short name", value.short);
   }
   checkRelativePath(issues, `${at}/path`, value.path);
+  if (value.briefRoot !== undefined) {
+    checkRelativePath(issues, `${at}/briefRoot`, value.briefRoot);
+  }
   let roles: string[] = [id];
   let defaultRole = id;
   if (value.roles === undefined) {
@@ -238,6 +243,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     return undefined;
   }
   return {
+    ...(value.briefRoot === undefined ? {} : { briefRoot: value.briefRoot as string }),
     defaultRole,
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,

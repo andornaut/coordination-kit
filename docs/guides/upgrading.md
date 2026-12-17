@@ -1,5 +1,23 @@
 # Upgrading
 
+## Upgrade to Coordination Kit 20.3.2
+
+- **Brief root:** `briefRoot` names the directory that holds the brief files themselves, with no
+  tree under it: set `"briefRoot": "docs/roles"` where 20.3.0 had `"briefRoot": "."`. 20.3.0's
+  `<brief root>/docs/roles/` layout and its default of each app's own directory are gone. An app
+  may set its own `briefRoot`, which overrides the top-level one for that app.
+- **Declared roles only:** each role an app declares in `roles` needs `<brief root>/<role>.md`.
+  [`check`](../reference/commands.md#check) reports one without a brief root as
+  `brief-root-missing`, one whose file is missing as `brief-missing`, and one whose file is also an
+  app's brief as `brief-name-conflict`, and exits 1. A single-role app needs no brief.
+- **App briefs:** `<brief root>/<app id>.md` is an optional app brief for every role of the app.
+  [`role list`](../reference/commands.md#role-list) adds `apps[].brief`; `roles[].brief` is now
+  the declared role's own brief, null for the one role of an app without `roles`. A session's
+  brief is the app brief followed by the role's own.
+- **init:** with several roles, `init` sets `"briefRoot": "docs/roles"` and writes
+  `docs/roles/<role>.md`; a single-role project gets neither. See
+  [role briefs](../reference/configuration.md#role-briefs).
+
 ## Upgrade to Coordination Kit 20.3
 
 - **Proposal work files:** `work file` prints, and `work file --write` writes, a proposal's work
@@ -22,13 +40,8 @@
   [`check`](../reference/commands.md#check) as `config-deprecated`; Coordination Kit 21 refuses
   it. A workspace or project without an app at `.` receives no reports. `rename` no longer edits
   `coordinator`. See [wake failure reports](../reference/configuration.md#wake-failure-reports).
-- **Role briefs:** every role needs a brief file, and [`check`](../reference/commands.md#check)
-  reports each role without one as `brief-missing` and exits 1. Before upgrading, add
-  `docs/roles/<role>.md` in the app's directory for each role of an app with `roles`, and
-  `docs/roles/<app id>.md` for a single-role app, or set `briefRoot` to keep every brief under one
-  directory. [`role list`](../reference/commands.md#role-list) adds each role's `brief` path, or
-  null, and `init` writes a placeholder brief for each role it configures. See
-  [role briefs](../reference/configuration.md#role-briefs).
+- **Role briefs:** [`check`](../reference/commands.md#check) reports a role without its brief.
+  Follow the [20.3.2 brief layout](#upgrade-to-coordination-kit-2032), which replaces 20.3.0's.
 - **Merge settings:** move `integration.requiredChecks` to a top-level `requiredChecks`, and
   `integration.mergeMethod` to the PR review stage, `{"type": "pr", "mergeMethod": "squash"}`,
   then remove `integration`. Coordination Kit 20 still accepts `integration` and maps its values

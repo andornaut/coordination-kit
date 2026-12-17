@@ -79,8 +79,20 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "stateDir": "/srv/workspace/.coordination-kit",
   "codexControlSocket": null,
   "apps": [
-    { "app": "dashboard", "path": "/srv/dashboard", "short": "dash" },
-    { "app": "workspace", "path": "/srv/workspace", "short": "workspace" }
+    {
+      "app": "dashboard",
+      "path": "/srv/dashboard",
+      "short": "dash",
+      "name": "Dashboard",
+      "brief": null
+    },
+    {
+      "app": "workspace",
+      "path": "/srv/workspace",
+      "short": "workspace",
+      "name": "workspace",
+      "brief": "/srv/workspace/docs/roles/workspace.md"
+    }
   ],
   "roles": [
     {
@@ -93,7 +105,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "conversations": { "claude": "00000000-0000-4000-8000-000000000001", "codex": null },
       "worktree": "/srv/dashboard/.worktrees/tech",
       "cwd": "/srv/dashboard/.worktrees/tech",
-      "brief": "/srv/dashboard/docs/roles/tech.md"
+      "brief": "/srv/workspace/docs/roles/tech.md"
     },
     {
       "address": "workspace",
@@ -114,8 +126,9 @@ facts as one JSON object. It needs no session and runs while roles are held.
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths. `stateDir`
   is Coordination Kit's own state folder. Other kits derive theirs from `root`, as
   `<root>/.<kit>/`; see [kit state](configuration.md#kit-state).
-- `apps` lists every configured app with its absolute `path` and its
-  [short name](configuration.md#apps-and-roles) `short`.
+- `apps` lists every configured app with its absolute `path`, its
+  [short name](configuration.md#apps-and-roles) `short`, its display `name`, and `brief`, the
+  absolute path of its app [brief](configuration.md#role-briefs), or null when the file is missing.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   its app's `short`, `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
@@ -123,8 +136,9 @@ facts as one JSON object. It needs no session and runs while roles are held.
   [role worktrees](configuration.md#role-worktrees) describes: `worktree` is
   `<app dir>/.worktrees/<role>`, `default` for a single-role app, and `cwd` is the app's directory
   inside it, which differs only for an app below its checkout's root. Both are reported whether or
-  not they exist. `brief` is the absolute path of the role's
-  [brief](configuration.md#role-briefs), or null when the file is missing.
+  not they exist. `brief` is the absolute path of the declared role's own
+  [brief](configuration.md#role-briefs), or null when the file is missing or the role is the one
+  role of an app without `roles`. A session's brief is its app's `brief` followed by this one.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 

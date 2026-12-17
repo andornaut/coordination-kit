@@ -2,7 +2,7 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
-import { roleBriefPath } from "../../core/configuration/briefs.ts";
+import { declaredRole, roleBriefPath } from "../../core/configuration/briefs.ts";
 import {
   assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
@@ -27,6 +27,9 @@ export const INIT_OPTIONS = {
   project: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
+
+/** The brief root `init` configures for a project with several roles. */
+const BRIEF_ROOT = "docs/roles";
 
 /** The primary checkout anchors the runtime state, including for registered linked worktrees. */
 export function projectRoot(git: GitRunner, root: string): string {
@@ -146,13 +149,18 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
 function proposedConfig(values: Values, defaultProject: string) {
   const project = text(values, "project") ?? defaultProject;
   try {
-    // Several roles name the first as the default role `msg send --to APP` and `join APP` use.
+    // Several roles name the first as the default role `msg send --to APP` and `join APP` use,
+    // and keep their briefs in the brief root `docs/roles`.
     const roles = values.role as string[] | undefined;
     const app = {
       path: ".",
       ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
     };
-    const source = { apps: { [project]: app }, schema: 2 };
+    const source = {
+      apps: { [project]: app },
+      ...(roles === undefined ? {} : { briefRoot: BRIEF_ROOT }),
+      schema: 2,
+    };
     const config = projectSettings({ config: validateConfig(source) })!;
     return { config, source, values };
   } catch (error) {
@@ -207,11 +215,14 @@ function placeholderBrief(role: string): string {
   ].join("\n");
 }
 
-/** Each role's brief, created when missing and otherwise kept as it is. */
+/**
+ * Each declared role's brief under the configured brief root, created when missing and otherwise
+ * kept as it is. A single-role project needs no brief.
+ */
 function briefPlan(repo: string, config: ProjectSettings) {
-  return config.project.roles.map((role) => {
+  return config.project.roles.filter(declaredRole).flatMap((role) => {
     const path = roleBriefPath(repo, config, role);
-    return { action: regularFile(path) ? "preserve" : "create", path, role };
+    return path === null ? [] : [{ action: regularFile(path) ? "preserve" : "create", path, role }];
   });
 }
 

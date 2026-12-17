@@ -37,14 +37,12 @@ suite("work", () => {
       const origin = join(ws.root, "origin.git");
       const files: Record<string, string> = {
         "apps/beta/docs/design/core.md": design("be-0001"),
-        "apps/beta/docs/roles/beta.md": "# beta\n",
         "apps/beta/docs/work/be-0001.md": work("be-0001"),
         "coordination-kit.json": `${JSON.stringify({
           apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
           schema: 2,
         })}\n`,
         "docs/design/core.md": design("al-0001"),
-        "docs/roles/alpha.md": "# alpha\n",
         "docs/work/al-0001.md": work("al-0001"),
         ".gitignore": "/.coordination-kit/\n/.worktrees/\n",
       };

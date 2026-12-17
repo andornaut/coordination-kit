@@ -183,7 +183,7 @@ describe("standalone init", () => {
     });
   });
 
-  it("scaffolds a placeholder brief per role, preserves an existing one and passes check", async () => {
+  it("scaffolds a placeholder brief per declared role, preserves an existing one and passes check", async () => {
     const root = fixture();
     const brief = (name: string) => join(root, "docs", "roles", `${name}.md`);
     mkdirSync(join(root, "docs", "roles"), { recursive: true });
@@ -200,26 +200,30 @@ describe("standalone init", () => {
         },
       },
     });
+    expect(readJson(join(root, "coordination-kit.json"))).toMatchObject({
+      briefRoot: "docs/roles",
+    });
     expect(readFileSync(brief("maintainer"), "utf8")).toMatch(/^# sample\/maintainer\n/);
     expect(readFileSync(brief("reviewer"), "utf8")).toBe("# Reviewer\n");
     expect(await run(init, root)).toMatchObject({
       json: { scaffold: { briefs: [{ action: "preserve" }, { action: "preserve" }] } },
     });
-    git(root, ["add", "-A"]);
     const author = ["-c", "user.name=Test", "-c", "user.email=test@example.test"];
-    git(root, [...author, "commit", "-qm", "Set up"]);
-    const checked = await run((io, _root, argv) => main(io, argv), root, "--root", root, "check");
-    expect(checked).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+    const checked = async (directory: string) => {
+      git(directory, ["add", "-A"]);
+      git(directory, [...author, "commit", "-qm", "Set up"]);
+      return run((io, _root, argv) => main(io, argv), directory, "--root", directory, "check");
+    };
+    expect(await checked(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 
-    // A single-role project's brief is named by its app ID.
+    // A single-role project needs no brief and no brief root.
     const single = fixture();
     expect(await run(init, single, "--project", "solo")).toMatchObject({
-      json: {
-        scaffold: {
-          briefs: [{ action: "create", path: join(single, "docs/roles/solo.md"), role: "solo" }],
-        },
-      },
+      json: { scaffold: { briefs: [] } },
     });
+    expect(readJson(join(single, "coordination-kit.json"))).not.toHaveProperty("briefRoot");
+    expect(existsSync(join(single, "docs", "roles"))).toBe(false);
+    expect(await checked(single)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
   });
 
   it("validates the inferred name and reuses an existing explicit project ID", async () => {

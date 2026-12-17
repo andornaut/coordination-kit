@@ -124,11 +124,13 @@ coordination-kit init [--project ID] [--role ROLE ...]
 
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
 `.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
-first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, writes a
-placeholder [brief](configuration.md#role-briefs) for each role that has none, and prints the
-`defaultRole` and the `join` command for each role, spelled with the running CLI entry and the
-absolute root. `scaffold.briefs` lists each brief as `{role, path, action}`, where `action` is
-`create` or `preserve`; an existing brief is never changed. Unless `.gitignore` already ignores them, it appends `/.*-kit/`, which ignores every
+first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
+the `defaultRole` and the `join` command for each role, spelled with the running CLI entry and the
+absolute root. With several roles it also sets `"briefRoot": "docs/roles"` and writes a placeholder
+[brief](configuration.md#role-briefs) `docs/roles/<role>.md` for each role that has none; a
+single-role project gets no brief and no `briefRoot`. `scaffold.briefs` lists each brief as
+`{role, path, action}`, where `action` is `create` or `preserve`; an existing brief is never
+changed. Unless `.gitignore` already ignores them, it appends `/.*-kit/`, which ignores every
 kit's [state folder](configuration.md#kit-state) at the root (`.coordination-kit/`,
 `.delivery-kit/` and so on), and `.worktrees/`, which ignores every
 [role worktree](configuration.md#role-worktrees), including those of apps below the root, and the
@@ -200,10 +202,13 @@ sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems
 findings, rules, candidates}], notes}` and exits 1 when any app has a finding. `notes` lists each
 deprecated configuration key as `{code: "config-deprecated", path, pointer, message}`; a note
 does not fail the check. An app other than the root that has its own `coordination-kit.json` is an
-`app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role of
-the app without its [brief](configuration.md#role-briefs) file is a `brief-missing` finding whose
-`path` is the expected file relative to the app and whose message names the role and the absolute
-path. See
+`app-root-conflict` finding; see [one root per app](configuration.md#one-root-per-app). Each role
+the app declares in `roles` needs its own [brief](configuration.md#role-briefs): without a brief
+root it is a `brief-root-missing` finding whose `path` is `coordination-kit.json`; when its file is
+missing, a `brief-missing` finding; when its file is also an app's brief, a `brief-name-conflict`
+finding. The `path` of the last two is the brief file, and each message names the role. An app
+without declared roles needs no brief, and an app brief is never a finding. Each `path` is relative
+to the app. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
 
 ### rename
@@ -340,7 +345,7 @@ folder; other kits derive theirs from `root`. See [role list](registry.md#role-l
 
 ```text
 {revision, root, stateDir, codexControlSocket,
- apps:  [{app, path, short, name}],
+ apps:  [{app, path, short, name, brief}],
  roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, worktree, cwd,
           brief}]}
 ```
@@ -349,8 +354,10 @@ folder; other kits derive theirs from `root`. See [role list](registry.md#role-l
 each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `worktree` is the role's derived
 [worktree](configuration.md#role-worktrees), `<app dir>/.worktrees/<role>` (`default` for a
 single-role app), and `cwd` the app's directory inside it, which differs only for an app below its
-checkout's root. Both are reported whether or not they exist. `brief` is the role's
-[brief](configuration.md#role-briefs) file, or null when it is missing. `codexControlSocket` is the control
+checkout's root. Both are reported whether or not they exist. An app's `brief` is its app
+[brief](configuration.md#role-briefs), which applies to every role of the app; a role's `brief` is
+the declared role's own brief, null for the one role of an app without `roles`. Each is null when
+the file is missing. A session's brief is the app brief followed by the role's own. `codexControlSocket` is the control
 socket path when any role uses Codex, else null. All paths are absolute.
 
 ### role check

@@ -13,10 +13,11 @@ own reports as `coordination-kit/watchdog`. `msg send --from` is the one place a
 sender, so a runner without a session can send as its own address: a configured role, or any other
 well-formed address, recorded as a declared sender.
 
-Each role's brief, the Markdown that describes its responsibilities, sits at a path derived from
-the configuration: `docs/roles/` under the app's directory, or under the one `briefRoot` that
-keeps every brief together. Coordination Kit reports the path and checks the file exists but never
-reads it, so the brief's form stays with the tools that use it. See
+Briefs, the Markdown that describes a role's responsibilities, sit in a brief root the
+configuration names: an app's own `briefRoot`, else the top-level one. Each declared role has its
+own brief named after the role, and an optional app brief named after the app applies to every
+role of the app. Coordination Kit reports the paths and checks that declared roles have their
+briefs but never reads them, so the brief's form stays with the tools that use it. See
 [role briefs](../reference/configuration.md#role-briefs).
 
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
@@ -137,3 +138,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0188 | Remove the prune machinery written for approval waits                   | [ck-0188.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0188.md) |
 | ck-0192 | Resolve role brief files                                                | [ck-0192.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0192.md) |
 | ck-0194 | Match the host name as a whole word                                     | [ck-0194.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0194.md) |
+| ck-0195 | Resolve briefs from an app or top-level brief root                      | [ck-0195.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0195.md) |
