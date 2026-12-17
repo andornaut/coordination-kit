@@ -41,12 +41,12 @@ export const dkCommand = {
 };
 
 /**
- * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit status`
+ * The workspace's Delivery Kit apps as [{app, path}], from `delivery-kit status`
  * without an app: {"schema": 1, "apps": [STATUS]} sorted by appId, where each
  * per-app status also carries absolute `path` and `bus`. A workspace without Delivery Kit at its root
- * has no lanes.
+ * has no delivery apps.
  */
-export function deliveryLanes(ports, root) {
+export function listDeliveryApps(ports, root) {
   const run =
     ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
   if (!run) return [];
@@ -105,17 +105,19 @@ export function deliveryCheck(ports, root) {
   };
 }
 
-// Without a selection, every lane with coordinator startup is selected. With
-// one, only the lanes of the selected apps.
-export function managedRunnerApps(lanes, deliveryStartup, selectedApps) {
-  const apps = lanes.map((lane) => lane.app);
+// Without a selection, every delivery app with coordinator startup is selected.
+// With one, only the selected apps.
+export function managedRunnerApps(deliveryApps, deliveryStartup, selectedApps) {
+  const apps = deliveryApps.map((deliveryApp) => deliveryApp.app);
   for (const app of Object.keys(deliveryStartup))
     if (!apps.includes(app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
-  return apps.filter((app) => selectedLane(deliveryStartup, selectedApps, app));
+  return apps.filter((app) =>
+    isSelectedForStartup(deliveryStartup, selectedApps, app),
+  );
 }
 
-function selectedLane(deliveryStartup, selectedApps, app) {
+function isSelectedForStartup(deliveryStartup, selectedApps, app) {
   return (
     deliveryStartup[app] === "coordinator" &&
     (selectedApps === undefined || selectedApps.includes(app))
@@ -136,9 +138,11 @@ export function currentRunnerPid(status) {
     : null;
 }
 
-/** Run the Delivery Kit installed in a lane's app checkout. */
-export function installedDk(lanes, timeout = 300000) {
-  const paths = Object.fromEntries(lanes.map(({ app, path }) => [app, path]));
+/** Run the Delivery Kit installed in an app's checkout. */
+export function installedDk(deliveryApps, timeout = 300000) {
+  const paths = Object.fromEntries(
+    deliveryApps.map(({ app, path }) => [app, path]),
+  );
   return (app, args, env) =>
     spawnSync(process.execPath, [resolve(paths[app], DK_CLI), ...args], {
       env,
@@ -188,7 +192,7 @@ export function stopManagedRunner(ports, root, app) {
       app,
       action: "blocked",
       reason:
-        "Delivery Kit did not verify a drained stop. Check the lane status before retrying",
+        "Delivery Kit did not verify a drained stop. Check the app's delivery status before retrying",
     };
   }
 }
@@ -270,20 +274,20 @@ function observeRunner(ports, app, env) {
 
 export function deliveryDiagnostics(
   root,
-  lanes,
+  deliveryApps,
   deliveryStartup,
   selectedApps,
   ports,
 ) {
   const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
-  const runnerPorts = { dk: ports.dk ?? installedDk(lanes, 3000) };
+  const runnerPorts = { dk: ports.dk ?? installedDk(deliveryApps, 3000) };
   return {
-    lanes: lanes.map(({ app, path }) => {
+    apps: deliveryApps.map(({ app, path }) => {
       const installedDeliveryKit = installedVersion(
         path,
         "@andornaut/delivery-kit",
       );
-      const selectedForStartup = selectedLane(
+      const selectedForStartup = isSelectedForStartup(
         deliveryStartup,
         selectedApps,
         app,

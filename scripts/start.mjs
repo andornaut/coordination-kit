@@ -14,7 +14,7 @@ import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
-  deliveryLanes,
+  listDeliveryApps,
   dkCommand,
   dkJson,
   installedDk,
@@ -23,7 +23,7 @@ import {
   runnerEnv,
   runnerStatus,
 } from "./delivery-runner.mjs";
-import { observeRegisteredSlots } from "./session-observation.mjs";
+import { observeRegisteredSessions } from "./session-observation.mjs";
 import { resumeLock, runSessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
@@ -173,7 +173,7 @@ export async function launchRole(ports, root, options, revision, role) {
         root,
         harness: options.harness,
         noBrief: options.noBrief,
-        dispatch: false,
+        send: false,
         newConversation: options.newConversation,
         handoffMarker: options.handoffMarker,
       },
@@ -182,13 +182,13 @@ export async function launchRole(ports, root, options, revision, role) {
   } catch (error) {
     return { role, state: "blocked", reason: error.message };
   }
-  const slot = JSON.parse(captured.join("\n")).slots[0];
+  const session = JSON.parse(captured.join("\n")).sessions[0];
   return {
     role,
-    harness: slot.harness,
-    state: slot.observedState ?? slot.state,
-    action: slot.action,
-    pane: slot.pane,
+    harness: session.harness,
+    state: session.observedState ?? session.state,
+    action: session.action,
+    pane: session.pane,
   };
 }
 
@@ -316,38 +316,38 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   } = readWorkspaceSettings(root, ports.readFile);
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
-  const lanes = deliveryLanes(ports, root);
+  const deliveryApps = listDeliveryApps(ports, root);
   const managedApps = managedRunnerApps(
-    lanes,
+    deliveryApps,
     deliveryStartup,
     options.roles.length ? appsForRoles(roleList, roles) : undefined,
   );
   // Held preparation starts sessions only.
   const runnerApps = options.noBrief ? [] : managedApps;
-  const resumed = [];
+  const roleResults = [];
   for (const role of roles) {
     const entry = roleList.roles[role];
     const harness = options.harness ?? entry.harness;
     // An unscoped start skips roles that Coordination Kit has not bound.
     if (!options.roles.length && entry.conversations[harness] === null)
-      resumed.push({ role, harness, state: "unbound", action: "none" });
+      roleResults.push({ role, harness, state: "unbound", action: "none" });
     else
-      resumed.push(
+      roleResults.push(
         await launchRole(ports, root, options, roleList.revision, role),
       );
   }
-  const launched = resumed
+  const launched = roleResults
     .filter(
       (r) =>
         settings.claudeChannel &&
-        r.action === "resume-requested" &&
+        r.action === "launch-requested" &&
         r.harness === "claude" &&
         r.pane,
     )
     .map((item) => ({ ...item, channel: settings.claudeChannel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
   const runnerPorts = {
-    dk: installedDk(lanes),
+    dk: installedDk(deliveryApps),
     ...ports,
     socket:
       deliverySshAgent === "desktop"
@@ -360,7 +360,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   const runners = runnerApps.map((app) =>
     reconcileRunner(runnerPorts, root, app),
   );
-  const report = mergePrompts(resumed, prompts);
+  const report = mergePrompts(roleResults, prompts);
   ports.output(formatReport(report, runners));
   const blocked =
     report.some((r) => r.state === "blocked") ||
@@ -379,14 +379,14 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           const current = readRoleList(ports, root);
           if (current.revision !== roleList.revision)
             throw new Error("Registry changed; retry start");
-          const slots = observeRegisteredSlots(current, settings, ports);
+          const sessions = observeRegisteredSessions(current, settings, ports);
           if (
-            slots.some(
-              (slot) =>
-                slot.state !== "unbound" &&
-                (slot.state !== "live" ||
-                  (!slot.remoteRequested &&
-                    (slot.harness === "codex" || settings.remoteControl))),
+            sessions.some(
+              (session) =>
+                session.state !== "unbound" &&
+                (session.state !== "live" ||
+                  (!session.remoteRequested &&
+                    (session.harness === "codex" || settings.remoteControl))),
             )
           )
             throw new Error(

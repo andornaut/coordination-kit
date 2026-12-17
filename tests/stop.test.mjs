@@ -92,7 +92,7 @@ function workspace(t) {
   return { root, state, ports, calls, output, frontend, pane };
 }
 
-test("stop fences wakes before draining exact managed lanes and retries without clearing", async (t) => {
+test("stop fences wakes before draining exact managed apps and retries without clearing", async (t) => {
   const { root, ports, calls, output } = workspace(t);
   const args = ["--root", root];
   assert.equal(await stop(ports, args), 0);
@@ -191,7 +191,7 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
   );
 });
 
-test("stop preserves all lanes when the fence fails and reports an unverified stop receipt", async (t) => {
+test("stop preserves all apps when the fence fails and reports an unverified stop receipt", async (t) => {
   const { root, ports, calls, output } = workspace(t);
   await assert.rejects(
     stop(
@@ -237,7 +237,9 @@ test("start clears the fence only after full exact restart", async (t) => {
     processes: () => [frontend],
     panes: () => [pane],
     sessions: ({ output }) => {
-      output(JSON.stringify({ slots: [{ harness: "codex", state: "live" }] }));
+      output(
+        JSON.stringify({ sessions: [{ harness: "codex", state: "live" }] }),
+      );
     },
     dk: (app, args) => {
       calls.push(args);

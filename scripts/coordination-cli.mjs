@@ -74,7 +74,7 @@ export function ckJson(ports, root, args) {
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
  * Workspace Kit does not use `apps`: role naming comes from each role entry and
- * delivery lanes come from Delivery Kit. Returns the other fields with `roles`
+ * delivery apps come from Delivery Kit. Returns the other fields with `roles`
  * keyed by address.
  */
 export function normaliseRoleList(raw) {

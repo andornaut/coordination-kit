@@ -7,7 +7,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
-  deliveryLanes,
+  listDeliveryApps,
   installedDk,
   managedRunnerApps,
   stopCommandTimeout,
@@ -15,7 +15,7 @@ import {
 } from "./delivery-runner.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
-import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
+import { observeRegisteredSessions, runTmux } from "./session-observation.mjs";
 import { resumeLock } from "./sessions.mjs";
 import { classifyPane, formatReport } from "./start.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
@@ -24,19 +24,21 @@ import {
   workspaceWakeControl,
 } from "./workspace-lifecycle.mjs";
 
-function hasVisiblePrompt(tmux, slot, channel) {
+function hasVisiblePrompt(tmux, session, channel) {
   try {
     return (
-      classifyPane(tmux(["capture-pane", "-p", "-t", slot.pane]), channel) !==
-      "none"
+      classifyPane(
+        tmux(["capture-pane", "-p", "-t", session.pane]),
+        channel,
+      ) !== "none"
     );
   } catch {
     return false;
   }
 }
 
-async function stopFrontend(slot, observe, ports, settings, pending) {
-  const { role, harness, pane, id, state, reason } = slot;
+async function stopFrontend(session, observe, ports, settings, pending) {
+  const { role, harness, pane, id, state, reason } = session;
   const label = { role, harness };
   if (state === "missing" || state === "dead")
     return { ...label, state: "stopped", action: "already-stopped" };
@@ -50,12 +52,12 @@ async function stopFrontend(slot, observe, ports, settings, pending) {
   });
   const tmux = ports.tmux ?? runTmux;
   if (
-    pending.has(slot.role) ||
-    hasVisiblePrompt(tmux, slot, settings.claudeChannel)
+    pending.has(session.role) ||
+    hasVisiblePrompt(tmux, session, settings.claudeChannel)
   )
     return blocked("A known pending prompt needs to be handled in its client");
   for (let press = 0; press < 2; press++) {
-    const current = observe(slot);
+    const current = observe(session);
     if (["dead", "missing"].includes(current?.state))
       return {
         ...label,
@@ -81,7 +83,7 @@ async function stopFrontend(slot, observe, ports, settings, pending) {
     if (press === 0) await (ports.sleep ?? delay)(100);
   }
   for (let attempt = 0; attempt < 10; attempt++) {
-    const actual = observe(slot);
+    const actual = observe(session);
     if (["dead", "missing"].includes(actual?.state))
       return { ...label, state: "stopped" };
     if (attempt < 9) await (ports.sleep ?? delay)(250);
@@ -101,15 +103,15 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
-  const { sessions, deliveryStartup } = readWorkspaceSettings(
+  const { sessions: settings, deliveryStartup } = readWorkspaceSettings(
     root,
     ports.readFile,
   );
   const env = ports.env ?? process.env;
-  const lanes = deliveryLanes({ ...ports, env }, root);
-  const runnerApps = managedRunnerApps(lanes, deliveryStartup);
+  const deliveryApps = listDeliveryApps({ ...ports, env }, root);
+  const runnerApps = managedRunnerApps(deliveryApps, deliveryStartup);
   const runnerPorts = {
-    dk: ports.dk ?? installedDk(lanes, stopCommandTimeout),
+    dk: ports.dk ?? installedDk(deliveryApps, stopCommandTimeout),
     env,
   };
   const currentRoleList = () => {
@@ -129,29 +131,31 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
         currentRoleList();
         return stopManagedRunner(runnerPorts, root, app);
       });
-      const observe = (previousSlot) => {
-        const slots = observeRegisteredSlots(
+      const observe = (previousSession) => {
+        const sessions = observeRegisteredSessions(
           currentRoleList(),
-          sessions,
+          settings,
           ports,
-          previousSlot,
+          previousSession,
         );
         currentRoleList();
-        return slots;
+        return sessions;
       };
-      const slots = observe();
-      const pending = slots.some((slot) => slot.state === "live")
+      const sessions = observe();
+      const pending = sessions.some((session) => session.state === "live")
         ? (ports.pendingRoles ?? pendingQuestionRoles)(ports, root)
         : new Set();
       const report = [];
-      for (const slot of slots)
+      for (const session of sessions)
         report.push(
           await stopFrontend(
-            slot,
+            session,
             (previous) =>
-              observe(previous).find((current) => current.role === slot.role),
+              observe(previous).find(
+                (current) => current.role === session.role,
+              ),
             ports,
-            sessions,
+            settings,
             pending,
           ),
         );

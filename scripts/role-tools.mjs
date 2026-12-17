@@ -104,18 +104,18 @@ export function installedMessaging(root) {
   }
 }
 
-export function roleTools(root, slot, contract, ports = {}) {
+export function roleTools(root, session, contract, ports = {}) {
   const probe = ports.probe ?? probeBinary;
   const messaging = (ports.messaging ?? installedMessaging)(root);
   const launch = {
-    frontend: probe(slot.harness, ["--version"]),
+    frontend: probe(session.harness, ["--version"]),
     tmux: probe("tmux", ["-V"]),
     flock: probe("flock", ["--version"]),
     messaging: { ...messaging, peerRange: coordinationPeer },
   };
   const launchIssues = Object.entries(launch)
     .filter(([, result]) => result.status !== "available")
-    .map(([name, result]) => `${slot.role}: ${name}: ${result.reason}`);
+    .map(([name, result]) => `${session.role}: ${name}: ${result.reason}`);
   const required = contract.tools.required;
   const desired = [...new Set([...required, ...contract.tools.whenNeeded])];
   const capabilities = desired.map((id) => {
@@ -123,8 +123,8 @@ export function roleTools(root, slot, contract, ports = {}) {
     if (id === "repository") {
       try {
         if (
-          !statSync(slot.cwd).isDirectory() ||
-          !statSync(slot.worktree).isDirectory()
+          !statSync(session.cwd).isDirectory() ||
+          !statSync(session.worktree).isDirectory()
         )
           throw new Error("Missing path");
         result = {

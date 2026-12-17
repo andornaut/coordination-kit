@@ -126,11 +126,11 @@ export function inspectPanes(all, tmux = runTmux) {
     });
 }
 
-export function observeRegisteredSlots(
+export function observeRegisteredSessions(
   roleList,
   settings,
   ports = {},
-  previousSlot,
+  previousSession,
 ) {
   const roles = Object.keys(roleList.roles);
   if (!roles.length) return [];
@@ -144,7 +144,7 @@ export function observeRegisteredSlots(
       roles,
       includeUnbound: true,
       settings,
-      previousSlot,
+      previousSession,
     },
     panes,
     all,

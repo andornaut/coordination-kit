@@ -11,7 +11,7 @@ import {
   plan,
   windowName,
 } from "../scripts/session-plan.mjs";
-import { markPane, resumeSlot } from "../scripts/sessions.mjs";
+import { markPane, launchSession } from "../scripts/sessions.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
@@ -48,14 +48,14 @@ test("uses exact app membership and independent workspace presentation", () => {
     namespace: "team",
     windows: { "other/editor": "editor" },
   };
-  const slots = plan(roleList, { roles, settings }, [], []);
+  const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
-    slots.map(({ role, appId, cwd, worktree, session, name }) => ({
+    sessions.map(({ role, appId, cwd, worktree, tmuxSession, name }) => ({
       role,
       appId,
       cwd,
       worktree,
-      session,
+      tmuxSession,
       name,
     })),
     [
@@ -64,7 +64,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         appId: "first",
         cwd: "/fixture/project-a",
         worktree: "/fixture/edits/0",
-        session: "codex-team",
+        tmuxSession: "codex-team",
         name: "app_first_maintainer",
       },
       {
@@ -72,7 +72,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         appId: null,
         cwd: "/fixture",
         worktree: "/fixture/edits/2",
-        session: "codex-team",
+        tmuxSession: "codex-team",
         name: "role_ops",
       },
       {
@@ -80,7 +80,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         appId: "second",
         cwd: "/fixture/project-b",
         worktree: "/fixture/edits/1",
-        session: "codex-team",
+        tmuxSession: "codex-team",
         name: "editor",
       },
     ],
@@ -160,7 +160,7 @@ test("requires an exact registered role while preserving the existing pane bindi
     dead: false,
     frontends: [frontend],
   };
-  const slots = plan(
+  const sessions = plan(
     roleList,
     {
       roles: ["ops"],
@@ -169,13 +169,13 @@ test("requires an exact registered role while preserving the existing pane bindi
     [pane],
     [frontend],
   );
-  const [slot] = slots;
-  assert.equal(slot.state, "live");
-  assert.equal(slot.pane, "%8");
-  assert.equal(slot.marker, marker(roleList.revision, "ops", "codex", id));
-  assert.equal(slot.role, "ops");
+  const [session] = sessions;
+  assert.equal(session.state, "live");
+  assert.equal(session.pane, "%8");
+  assert.equal(session.marker, marker(roleList.revision, "ops", "codex", id));
+  assert.equal(session.role, "ops");
   const calls = [];
-  markPane(slot, undefined, (args) => calls.push(args));
+  markPane(session, undefined, (args) => calls.push(args));
   assert.deepEqual(calls[0], [
     "set-option",
     "-p",
@@ -286,30 +286,30 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
 });
 
 test("uses normal harness permission modes and explicit Claude features", () => {
-  const slot = {
+  const session = {
     role: "maintainer",
     name: "maintainer-window",
     id: roleList.roles.maintainer.conversations.codex,
     cwd: "/fixture/project-a",
   };
-  assert.deepEqual(launchArgs({ ...slot, harness: "codex" }, socket), [
+  assert.deepEqual(launchArgs({ ...session, harness: "codex" }, socket), [
     "codex",
     "resume",
     "--remote",
     `unix://${socket}`,
     "-C",
-    slot.cwd,
-    slot.id,
+    session.cwd,
+    session.id,
   ]);
-  const defaults = ["claude", "--resume", slot.id, "--name", slot.name];
+  const defaults = ["claude", "--resume", session.id, "--name", session.name];
   assert.deepEqual(
-    launchArgs({ ...slot, harness: "claude" }, socket),
+    launchArgs({ ...session, harness: "claude" }, socket),
     defaults,
   );
   assert.deepEqual(
     launchArgs(
       {
-        ...slot,
+        ...session,
         harness: "claude",
         remoteControl: true,
         claudeModel: "opus",
@@ -321,7 +321,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
     [
       ...defaults,
       "--remote-control",
-      slot.name,
+      session.name,
       "--model",
       "opus",
       "--mcp-config",
@@ -358,7 +358,7 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   const settings = readSettings();
   const [claude, codex] = select(settings);
   const localArgs = ["claude", "--resume", id, "--name", "ada-tech"];
-  assert.equal(claude.session, "claude-games");
+  assert.equal(claude.tmuxSession, "claude-games");
   assert.equal(claude.name, "ada-tech");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
@@ -388,7 +388,7 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   const frontend = { harness: "claude", id, cwd: claude.cwd };
   const pane = {
     pane: "%8",
-    session: claude.session,
+    session: claude.tmuxSession,
     name: claude.name,
     role: claude.role,
     harness: claude.harness,
@@ -399,7 +399,7 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   const [live] = select(settings, [pane], [frontend]);
   assert.equal(live.state, "live");
   assert.equal(
-    resumeSlot(live, socket, undefined, () => assert.fail("tmux was called"))
+    launchSession(live, socket, undefined, () => assert.fail("tmux was called"))
       .action,
     "preserved",
   );

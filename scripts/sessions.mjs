@@ -23,7 +23,7 @@ import {
 import {
   deliveryCheck,
   deliveryDiagnostics,
-  deliveryLanes,
+  listDeliveryApps,
 } from "./delivery-runner.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
@@ -107,12 +107,12 @@ async function observeStartup(launched, observe, wait = delay) {
   return observed;
 }
 
-export function roleChannel({ root, varDir }, write, slot, server) {
-  if (slot.harness !== "claude" || server === undefined) return slot;
+export function roleChannel({ root, varDir }, write, session, server) {
+  if (session.harness !== "claude" || server === undefined) return session;
   const messaging = installedMessaging(root);
   if (messaging.status !== "available") throw new Error(messaging.reason);
   const frontendsDir = resolve(varDir, "session-frontends");
-  const path = resolve(frontendsDir, `${slot.id}.mcp.json`);
+  const path = resolve(frontendsDir, `${session.id}.mcp.json`);
   const content = `${JSON.stringify(
     {
       mcpServers: {
@@ -122,10 +122,10 @@ export function roleChannel({ root, varDir }, write, slot, server) {
             messaging.cli,
             "--root",
             root,
-            "claude",
+            "wake",
             "channel",
             "--conversation",
-            slot.id,
+            session.id,
           ],
         },
       },
@@ -148,27 +148,27 @@ export function roleChannel({ root, varDir }, write, slot, server) {
     mkdirSync(frontendsDir, { recursive: true });
     writeFileSync(path, content, { flag: "wx", mode: 0o600 });
   }
-  return { ...slot, channelConfig: path, channelServer: server };
+  return { ...session, channelConfig: path, channelServer: server };
 }
 
-export function markPane(slot, handoffMarker, tmux = runTmux) {
+export function markPane(session, handoffMarker, tmux = runTmux) {
   for (const [key, value] of Object.entries({
-    "session-role": slot.role,
-    "session-harness": slot.harness,
-    "agent-thread-id": slot.id,
-    "session-marker": slot.marker,
+    "session-role": session.role,
+    "session-harness": session.harness,
+    "agent-thread-id": session.id,
+    "session-marker": session.marker,
     ...(handoffMarker ? { "session-handoff-marker": handoffMarker } : {}),
   })) {
-    tmux(["set-option", "-p", "-t", slot.pane, `@${key}`, value]);
+    tmux(["set-option", "-p", "-t", session.pane, `@${key}`, value]);
   }
 }
 
-export function sortWindows(roleList, slot, tmux = runTmux, settings) {
+export function sortWindows(roleList, session, tmux = runTmux, settings) {
   const rows = tmux([
     "list-panes",
     "-s",
     "-t",
-    slot.session,
+    session.tmuxSession,
     "-F",
     "#{window_id}\t#{window_index}\t#{window_name}\t#{@session-role}\t#{@session-harness}",
   ]);
@@ -178,7 +178,7 @@ export function sortWindows(roleList, slot, tmux = runTmux, settings) {
     const known =
       Object.hasOwn(roleList.roles, role ?? "") &&
       windowName(roleList.roles[role], settings) === name &&
-      harness === slot.harness;
+      harness === session.harness;
     const item = groups.get(id) ?? {
       id,
       index: Number(index),
@@ -204,65 +204,69 @@ export function sortWindows(roleList, slot, tmux = runTmux, settings) {
   }
 }
 
-export function resumeSlot(slot, socket, handoffMarker, tmux = runTmux) {
-  if (slot.state === "live") {
-    if (slot.missingMarkers) markPane(slot, handoffMarker, tmux);
+export function launchSession(session, socket, handoffMarker, tmux = runTmux) {
+  if (session.state === "live") {
+    if (session.missingMarkers) markPane(session, handoffMarker, tmux);
     return {
-      ...slot,
-      action: slot.missingMarkers ? "markers-repaired" : "preserved",
+      ...session,
+      action: session.missingMarkers ? "markers-repaired" : "preserved",
     };
   }
-  if (!["missing", "dead"].includes(slot.state))
-    throw new Error(`${slot.role}: ${slot.reason}`);
+  if (!["missing", "dead"].includes(session.state))
+    throw new Error(`${session.role}: ${session.reason}`);
   // Quote every token, including the working directory and exact native ID.
   const launch = [
     "env",
     `CODEX_CONTROL_SOCKET=${socket}`,
-    ...launchArgs(slot, socket),
+    ...launchArgs(session, socket),
   ]
     .map(quote)
     .join(" ");
   // Preserve early trust/authentication exits for inspection without answering dialogs.
   const command = `tmux set-option -p -t "$TMUX_PANE" remain-on-exit on && exec ${launch}`;
-  let pane = slot.pane;
-  if (slot.state === "dead") {
-    // -k replaces only an idle shell left in an exact slot.
+  let pane = session.pane;
+  if (session.state === "dead") {
+    // -k replaces only an idle shell left in an exact session.
     tmux([
       "respawn-pane",
-      ...(slot.shell ? ["-k"] : []),
+      ...(session.shell ? ["-k"] : []),
       "-t",
       pane,
       "-c",
-      slot.cwd,
+      session.cwd,
       command,
     ]);
   } else {
-    let sessions;
+    let tmuxSessions;
     try {
-      sessions = tmux(["list-sessions", "-F", "#{session_name}"]).split("\n");
+      tmuxSessions = tmux(["list-sessions", "-F", "#{session_name}"]).split(
+        "\n",
+      );
     } catch (error) {
       if (!missingTmuxServer(error)) throw error;
-      sessions = [];
+      tmuxSessions = [];
     }
-    const existing = sessions.includes(slot.session);
+    const existing = tmuxSessions.includes(session.tmuxSession);
     pane = tmux([
       existing ? "new-window" : "new-session",
       "-d",
       "-P",
       "-F",
       "#{pane_id}",
-      ...(existing ? ["-t", `${slot.session}:`] : ["-s", slot.session]),
+      ...(existing
+        ? ["-t", `${session.tmuxSession}:`]
+        : ["-s", session.tmuxSession]),
       "-n",
-      slot.name,
+      session.name,
       "-c",
-      slot.cwd,
+      session.cwd,
       command,
     ]);
   }
-  markPane({ ...slot, pane }, handoffMarker, tmux);
+  markPane({ ...session, pane }, handoffMarker, tmux);
   tmux(["set-option", "-w", "-t", pane, "automatic-rename", "off"]);
   tmux(["set-option", "-w", "-t", pane, "allow-rename", "off"]);
-  return { ...slot, pane, action: "resume-requested" };
+  return { ...session, pane, action: "launch-requested" };
 }
 
 export async function main(
@@ -327,14 +331,15 @@ export async function runSessions(ports, request, expectedRevision) {
     const current = exactRoleList();
     return current ? plan(current, options, panes, all) : null;
   };
-  const observeSlot = (role) => snapshot()?.find((slot) => slot.role === role);
+  const observeSession = (role) =>
+    snapshot()?.find((session) => session.role === role);
   const currentCatalog = () =>
     catalogHash(loadCatalog(root)) === catalogHash(catalog);
-  let slots = snapshot();
-  if (!slots) throw new Error("Registry changed; re-plan");
+  let sessions = snapshot();
+  if (!sessions) throw new Error("Registry changed; re-plan");
   if (
     request.newConversation &&
-    slots.some((slot) => slot.harness !== "claude")
+    sessions.some((session) => session.harness !== "claude")
   )
     throw new Error("--new creates only Claude conversations");
   const probes = new Map();
@@ -344,72 +349,77 @@ export async function runSessions(ports, request, expectedRevision) {
     return probes.get(key);
   };
   const toolReports = new Map(
-    slots.map((slot) => [
-      slot.role,
-      (ports.tools ?? roleTools)(root, slot, roleContract(catalog, slot.role), {
-        probe,
-      }),
+    sessions.map((session) => [
+      session.role,
+      (ports.tools ?? roleTools)(
+        root,
+        session,
+        roleContract(catalog, session.role),
+        {
+          probe,
+        },
+      ),
     ]),
   );
   if (command !== "launch")
-    slots = slots.map((slot) => ({
-      ...slot,
-      tools: toolReports.get(slot.role),
-      brief: slot.id
+    sessions = sessions.map((session) => ({
+      ...session,
+      tools: toolReports.get(session.role),
+      brief: session.id
         ? startupBrief(
             layout,
             roleList,
             catalog,
-            slot,
-            toolReports.get(slot.role),
+            session,
+            toolReports.get(session.role),
             options.held,
             command === "brief",
             settings,
           )
         : null,
     }));
-  const issues = slots
+  const issues = sessions
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
-  for (const slot of slots)
-    issues.push(...toolReports.get(slot.role).launchIssues);
-  for (const slot of slots)
+  for (const session of sessions)
+    issues.push(...toolReports.get(session.role).launchIssues);
+  for (const session of sessions)
     if (
-      slot.state === "live" &&
-      !slot.remoteRequested &&
-      (slot.harness === "codex" || settings.remoteControl)
+      session.state === "live" &&
+      !session.remoteRequested &&
+      (session.harness === "codex" || settings.remoteControl)
     )
       issues.push(
-        `${slot.role}: live frontend lacks matching remote configuration; preserved`,
+        `${session.role}: live frontend lacks matching remote configuration; preserved`,
       );
-  for (const slot of slots)
-    if (!existsSync(slot.cwd) || !existsSync(slot.worktree))
-      issues.push(`${slot.role}: registered root or worktree missing`);
-  for (const slot of slots.filter((s) => s.id && s.state !== "live")) {
+  for (const session of sessions)
+    if (!existsSync(session.cwd) || !existsSync(session.worktree))
+      issues.push(`${session.role}: registered root or worktree missing`);
+  for (const session of sessions.filter((s) => s.id && s.state !== "live")) {
     try {
-      roleChannel(layout, false, slot, settings.claudeChannel);
+      roleChannel(layout, false, session, settings.claudeChannel);
     } catch (error) {
       issues.push(error.message);
     }
   }
-  if (command === "brief" && request.dispatch) {
-    for (const [index, slot] of slots.entries()) {
-      const fresh = observeSlot(slot.role);
+  if (command === "brief" && request.send) {
+    for (const [index, session] of sessions.entries()) {
+      const fresh = observeSession(session.role);
       const eligible =
         !options.held &&
         issues.length === 0 &&
         fresh?.state === "live" &&
         fresh.remoteRequested &&
         fresh.harness === fresh.effectiveHarness &&
-        fresh.id === slot.id &&
+        fresh.id === session.id &&
         currentCatalog();
-      slots[index] = {
-        ...slot,
+      sessions[index] = {
+        ...session,
         observedState: fresh?.state ?? "unverified",
         orientation: eligible
-          ? queueOrientation(root, fresh, slot.brief, ports.message)
+          ? queueOrientation(root, fresh, session.brief, ports.message)
           : {
-              id: orientationId(slot, slot.brief),
+              id: orientationId(session, session.brief),
               state: "not-sent",
               reason: options.held
                 ? "HOLD preparation is artifact-only"
@@ -422,8 +432,8 @@ export async function runSessions(ports, request, expectedRevision) {
     if (issues.length) throw new Error(issues.join("; "));
     const lockPath = resolve(layout.varDir, "session-resume.lock");
     await resumeLock(lockPath, async () => {
-      for (const [index, slot] of slots.entries()) {
-        let fresh = observeSlot(slot.role);
+      for (const [index, session] of sessions.entries()) {
+        let fresh = observeSession(session.role);
         if (!fresh) throw new Error("Registry changed; re-plan");
         if (!currentCatalog()) throw new Error("Role catalog changed; re-plan");
         const brief = startupBrief(
@@ -431,14 +441,14 @@ export async function runSessions(ports, request, expectedRevision) {
           roleList,
           catalog,
           fresh,
-          toolReports.get(slot.role),
+          toolReports.get(session.role),
           options.held,
           true,
           settings,
         );
         if (fresh.state !== "live")
           fresh = roleChannel(layout, true, fresh, settings.claudeChannel);
-        const result = resumeSlot(
+        const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
           request.handoffMarker,
@@ -447,10 +457,10 @@ export async function runSessions(ports, request, expectedRevision) {
         if (fresh.state === "missing")
           sortWindows(roleList, fresh, ports.tmux ?? runTmux, settings);
         const observe = () => {
-          const observed = observeSlot(slot.role);
+          const observed = observeSession(session.role);
           return currentCatalog() ? observed : undefined;
         };
-        const started = result.action === "resume-requested" && !options.held;
+        const started = result.action === "launch-requested" && !options.held;
         const observed = started
           ? await observeStartup(result, observe, ports.startupWait)
           : observe();
@@ -475,13 +485,13 @@ export async function runSessions(ports, request, expectedRevision) {
                     : "Existing owner preserved",
                 ...(started
                   ? {
-                      nextAction: `Verify the exact live binding, then run ./node_modules/.bin/workspace-kit brief --dispatch ${slot.role} from the workspace root`,
+                      nextAction: `Verify the exact live binding, then run ./node_modules/.bin/workspace-kit brief --send ${session.role} from the workspace root`,
                     }
                   : {}),
               };
-        slots[index] = {
+        sessions[index] = {
           ...result,
-          tools: toolReports.get(slot.role),
+          tools: toolReports.get(session.role),
           brief,
           orientation,
           observedState: observed?.state ?? "unverified",
@@ -491,7 +501,7 @@ export async function runSessions(ports, request, expectedRevision) {
   }
   // Check adds Coordination Kit's identity checks and Delivery Kit's
   // configuration check to the process, pane and version facts above.
-  let lanes = [];
+  let deliveryApps = [];
   let identity = null;
   let configuration = null;
   if (command === "check") {
@@ -503,7 +513,7 @@ export async function runSessions(ports, request, expectedRevision) {
       issues.push(error.message);
     }
     try {
-      lanes = deliveryLanes(ports, root);
+      deliveryApps = listDeliveryApps(ports, root);
     } catch (error) {
       issues.push(error.message);
     }
@@ -525,12 +535,12 @@ export async function runSessions(ports, request, expectedRevision) {
                 check: configuration,
                 ...deliveryDiagnostics(
                   root,
-                  lanes,
+                  deliveryApps,
                   deliveryStartup,
                   addresses.length
                     ? appsForRoles(
                         roleList,
-                        slots.map((slot) => slot.role),
+                        sessions.map((session) => session.role),
                       )
                     : undefined,
                   ports,
@@ -538,7 +548,7 @@ export async function runSessions(ports, request, expectedRevision) {
               },
             }
           : {}),
-        slots,
+        sessions,
         issues,
       },
       null,

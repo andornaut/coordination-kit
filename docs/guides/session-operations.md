@@ -5,7 +5,7 @@ Run Workspace Kit from the workspace root or pass `--root DIR`.
 issues. The report combines `coordination-kit role check`, which checks
 bindings, conversations and the Codex socket, with sessions, panes and
 processes, installed kit versions, peer ranges, `delivery-kit check`, and
-delivery lane scope. A role without a conversation on its harness is reported
+delivery scope. A role without a conversation on its harness is reported
 as `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use Delivery Kit status for
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.
@@ -38,10 +38,10 @@ target. `--new` creates a Claude conversation with its registered ID, and
 `--handoff-marker TEXT` records the original handoff marker on the pane.
 
 If a launched frontend becomes visible after the startup check, verify the
-exact live binding before dispatching its brief.
+exact live binding before sending its brief.
 
 ```sh
-npx --no-install workspace-kit brief --dispatch ADDRESS --root .
+npx --no-install workspace-kit brief --send ADDRESS --root .
 ```
 
 The Coordination Kit send receipt supplies `senderVerification`, message

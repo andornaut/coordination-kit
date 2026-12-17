@@ -3,8 +3,8 @@
 ## Upgrade during planned downtime
 
 1. Record pins, bindings, pending decisions, holds, delivery controls, schedules,
-   and cursors. For an app-only update, drain that app's lane.
-2. Park affected workspace writers. For each affected lane, use the installed
+   and cursors. For an app-only update, drain that app's delivery.
+2. Park affected workspace writers. For each affected app, use the installed
    Delivery Kit's `stop ID` (`runner stop --app ID` before Delivery Kit 15) from
    the workspace. Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
@@ -22,8 +22,8 @@
    configuration sets `appStateDir`, complete the kit owners' offline state
    migration before removing it. Verify versions and recorded state before
    restarting.
-5. Resume the recorded bindings. Use `workspace-kit start` for managed lanes and
-   the existing supervisor for external lanes. Verify runner identities,
+5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
+   and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
 ## Upgrade to the next release
@@ -36,21 +36,22 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. Workspace Kit lists delivery lanes with `delivery-kit status`, without an
+2. Workspace Kit lists delivery apps with `delivery-kit status`, without an
    app, from the Delivery Kit installed at the workspace root, which reads
    `delivery-workspace.json`. Keep that install for delegated runners. Runner
    commands use the Delivery Kit 15 forms `status APP`, `start APP` and
    `stop APP`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
-3. `start ADDRESS...` and `check ADDRESS...` select the lanes whose app is
-   the `app` of a selected role. Workspace Kit no longer uses the registry's
+3. `start ADDRESS...` and `check ADDRESS...` select the delivery apps of the
+   selected roles. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
 4. Host integrations that call `startupBrief` or `sortWindows` from the
    `sessions` export pass the result of `readRoleList` instead of a registry,
    and `sortWindows` no longer takes a configuration argument. `controlSocket`
    takes that role list instead of an environment, and `workspaceLayout`
    derives the layout from it.
-5. Update scripts for the new command line. Removed forms are usage errors:
+5. Update scripts for the new command line. Removed forms are usage errors
+   with no aliases:
 
    | Removed                           | Replacement                                       |
    | --------------------------------- | ------------------------------------------------- |
@@ -58,18 +59,35 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    | `resume --role ROLE`              | `start ADDRESS`                                   |
    | `resume --role ROLE --held --new` | `start ADDRESS --no-brief --new`                  |
    | `--held`                          | `--no-brief`                                      |
+   | `brief --dispatch`                | `brief --send`                                    |
 
    `start --no-brief` starts no runners and leaves wakes paused. Host
    integrations replace `resumeRole` from the `start` export with
-   `launchRole(ports, root, options, revision, role)`.
+   `launchRole(ports, root, options, revision, role)`, and the `sessions`
+   export's `resumeSlot` with `launchSession`.
 
 6. `check` runs `coordination-kit role check` and `delivery-kit check` and
    reports them as `roleCheck` and `delivery.check`. Workspace Kit no longer
    probes the Codex control socket: the report's `socket` object is now the
    path `codexControlSocket`, the `sessions` export no longer provides
-   `socketAvailable`, and `brief --dispatch` and `start` no longer refuse
-   when the socket does not answer. A role without a conversation has the state `unbound`
-   instead of `blocked`.
+   `socketAvailable`, and `brief --send` and `start` no longer refuse when
+   the socket does not answer. A role without a conversation has the state
+   `unbound` instead of `blocked`.
+7. The JSON reports use the shared vocabulary of app, role, session and
+   delivery. Update readers of these keys:
+
+   | Before                    | After                     |
+   | ------------------------- | ------------------------- |
+   | `slots`                   | `sessions`                |
+   | each entry's `session`    | `tmuxSession`             |
+   | `delivery.lanes`          | `delivery.apps`           |
+   | action `resume-requested` | action `launch-requested` |
+
+8. Claude frontends receive wakes through `coordination-kit wake channel`
+   instead of `claude channel`, and the orientation follow-up names
+   `msg peek ID` instead of `msg status ID`. While the sessions are stopped,
+   delete the `session-frontends/*.mcp.json` files under the state directory
+   so that `start` writes them again.
 
 ## Upgrade to 0.10.0
 
@@ -90,7 +108,7 @@ Delivery Kit 14. Apply these changes during step 4 of the planned downtime.
    JSON-only `graph`.
 
 `check` no longer reports `delivery.adapter`. `stop` and an unscoped `start`
-manage every lane whose `delivery.startup` is `coordinator`, whatever its
+manage every app whose `delivery.startup` is `coordinator`, whatever its
 registry bus owner.
 
 ## Migrate existing tmux markers

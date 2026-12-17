@@ -13,7 +13,7 @@ export const options = {
     description:
       "Prepare held sessions: send no startup brief and start no runners. The written brief preserves the handoff hold.",
   },
-  dispatch: {
+  send: {
     type: "boolean",
     description: "Send the brief after verifying the exact live session.",
   },
@@ -45,10 +45,10 @@ export const commands = {
   },
   brief: {
     addresses: "required",
-    options: ["dispatch", "harness", "no-brief"],
+    options: ["send", "harness", "no-brief"],
     title: "Write the startup brief of each selected role.",
     description:
-      "Write each brief under the state directory and print the JSON report. --dispatch also sends it to a verified live session.",
+      "Write each brief under the state directory and print the JSON report. --send also sends it to a verified live session.",
   },
   start: {
     addresses: "optional",
@@ -172,7 +172,7 @@ export function parseCommand(argv) {
     root: values.root,
     harness: values.harness,
     noBrief: values["no-brief"] === true,
-    dispatch: values.dispatch === true,
+    send: values.send === true,
     newConversation: values.new === true,
     handoffMarker: values["handoff-marker"],
   };
@@ -189,7 +189,7 @@ export function parseCommand(argv) {
     throw usage("--harness and --no-brief need at least one ADDRESS");
   if (request.harness && !["claude", "codex"].includes(request.harness))
     throw usage("--harness must be claude or codex");
-  if (request.dispatch && request.noBrief)
-    throw usage("--dispatch and --no-brief cannot be combined");
+  if (request.send && request.noBrief)
+    throw usage("--send and --no-brief cannot be combined");
   return request;
 }

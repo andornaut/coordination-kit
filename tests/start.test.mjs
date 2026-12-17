@@ -15,7 +15,7 @@ import {
   usage,
 } from "../scripts/start.mjs";
 import {
-  deliveryLanes,
+  listDeliveryApps,
   managedRunnerApps,
 } from "../scripts/delivery-runner.mjs";
 import {
@@ -53,14 +53,14 @@ const receipt = {
   status: { running: true },
 };
 
-// A workspace at "/" with Delivery Kit lanes and a scratch state directory.
-function workspacePorts(t, lanes, state) {
+// A workspace at "/" with Delivery Kit apps and a scratch state directory.
+function workspacePorts(t, apps, state) {
   const stateDir = mkdtempSync(join(tmpdir(), "workspace-kit-start-"));
   t.after(() => rmSync(stateDir, { recursive: true }));
   return {
     ck: coordinationKit({ ...state, stateDir }),
     workspaceDk: deliveryKitStatus(
-      lanes.map((app) => ({ app, path: `/${app}` })),
+      apps.map((app) => ({ app, path: `/${app}` })),
     ),
   };
 }
@@ -201,7 +201,7 @@ test("workspace metadata selects managed runners and SSH independently of sessio
           assert.equal(request.noBrief, false);
           output(
             JSON.stringify({
-              slots: [
+              sessions: [
                 {
                   role,
                   state: role === "maintainer" ? "blocked" : "live",
@@ -415,7 +415,7 @@ test("held preparation launches another harness without runners or wakes", async
         requests.push(request);
         output(
           JSON.stringify({
-            slots: [{ role: request.addresses[0], state: "live" }],
+            sessions: [{ role: request.addresses[0], state: "live" }],
           }),
         );
       },
@@ -455,7 +455,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
         throw new Error("unbound: no registered codex conversation");
       output(
         JSON.stringify({
-          slots: [{ role: request.addresses[0], state: "live" }],
+          sessions: [{ role: request.addresses[0], state: "live" }],
         }),
       );
     },
@@ -478,7 +478,7 @@ test("a selected role does not start its externally managed runner", async (t) =
       dk: () => assert.fail("start contacted an externally managed runner"),
       output: (text) => assert.doesNotMatch(text, /runner /),
       sessions: ({ output }) =>
-        output(JSON.stringify({ slots: [{ role, state: "live" }] })),
+        output(JSON.stringify({ sessions: [{ role, state: "live" }] })),
     },
     ["--root", "/", role],
   );
@@ -502,22 +502,25 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   );
 });
 
-test("delivery lanes come from the workspace Delivery Kit status listing", () => {
+test("delivery apps come from the workspace Delivery Kit status listing", () => {
   const workspaceDk = deliveryKitStatus([{ app: "sample", path: "/sample" }]);
   assert.deepEqual(
-    deliveryLanes({ workspaceDk, env: { ...nativeEnv, PATH: "/bin" } }, root),
+    listDeliveryApps(
+      { workspaceDk, env: { ...nativeEnv, PATH: "/bin" } },
+      root,
+    ),
     [{ app: "sample", path: "/sample" }],
   );
   assert.deepEqual(workspaceDk.calls, [
     { args: ["status"], env: { DELIVERY_KIT_ROOT: root, PATH: "/bin" } },
   ]);
-  assert.deepEqual(deliveryLanes({ workspaceDk: null }, root), []);
+  assert.deepEqual(listDeliveryApps({ workspaceDk: null }, root), []);
   const reply = (status, stdout, stderr = "") => ({
     workspaceDk: () => ({ status, stdout, stderr }),
   });
   assert.throws(
     () =>
-      deliveryLanes(reply(1, "", "delivery-kit: invalid workspace\n"), root),
+      listDeliveryApps(reply(1, "", "delivery-kit: invalid workspace\n"), root),
     /delivery-kit status failed: delivery-kit: invalid workspace$/,
   );
   for (const apps of [
@@ -529,7 +532,8 @@ test("delivery lanes come from the workspace Delivery Kit status listing", () =>
     ],
   ])
     assert.throws(
-      () => deliveryLanes(reply(0, JSON.stringify({ schema: 1, apps })), root),
+      () =>
+        listDeliveryApps(reply(0, JSON.stringify({ schema: 1, apps })), root),
       /Unexpected delivery-kit status output/,
     );
 });
@@ -552,7 +556,7 @@ test("unscoped runner selection follows startup mode and role scope follows app 
   assert.deepEqual(managedRunnerApps(apps, startup, []), []);
 });
 
-test("start passes the role list revision on and skips lanes of unselected apps", async (t) => {
+test("start passes the role list revision on and skips apps of unselected apps", async (t) => {
   const ports = workspacePorts(t, ["reporting"], roleState);
   const revisions = [];
   const result = await main(
@@ -560,13 +564,13 @@ test("start passes the role list revision on and skips lanes of unselected apps"
       ...ports,
       readFile: () =>
         JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
-      dk: () => assert.fail("start contacted the lane of an unselected app"),
+      dk: () => assert.fail("start contacted the app of an unselected app"),
       sessions: ({ output, ck }, request, revision) => {
         assert.equal(ck, ports.ck);
         revisions.push(revision);
         output(
           JSON.stringify({
-            slots: [{ role: request.addresses[0], state: "live" }],
+            sessions: [{ role: request.addresses[0], state: "live" }],
           }),
         );
       },

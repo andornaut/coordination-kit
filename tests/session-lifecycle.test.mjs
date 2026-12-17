@@ -21,7 +21,7 @@ import {
   roleChannel,
   processes,
   resumeLock,
-  resumeSlot,
+  launchSession,
   sortWindows,
 } from "../scripts/sessions.mjs";
 import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
@@ -85,7 +85,7 @@ const settings = {
   claudeChannel: "fixture-monitor",
   remoteControl: true,
 };
-const slot = () => ({
+const session = () => ({
   role: "coordinator",
   harness: "codex",
   state: "missing",
@@ -93,7 +93,7 @@ const slot = () => ({
   cwd: "/repo",
   worktree: "/repo",
   name: "coordinator",
-  session: "codex-fixture",
+  tmuxSession: "codex-fixture",
   remoteControl: true,
   marker: "fixture-marker",
 });
@@ -124,7 +124,7 @@ test("check reports Coordination Kit's role check beside the session facts", asy
   state.roles[0].conversations = { claude: target, codex: null };
   await main(ports, ["check", "--root", root, "coordinator"]);
   assert.equal(report.roleCheck.passed, false);
-  assert.equal(report.slots[0].state, "unbound");
+  assert.equal(report.sessions[0].state, "unbound");
   assert.deepEqual(report.issues, [
     "coordination-kit role check reported failing roles",
   ]);
@@ -143,7 +143,7 @@ test("Claude channel refuses a symlink config without changing its target", (t) 
         { root, varDir: join(root, "var") },
         true,
         {
-          ...slot(),
+          ...session(),
           role: "reporting/reviewer",
           harness: "claude",
           id: target,
@@ -180,7 +180,7 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
   });
   sortWindows(
     roleList,
-    slot(),
+    session(),
     (args) => {
       calls.push(args);
       return args[0] === "list-panes"
@@ -284,12 +284,12 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
 test("dead resume uses new quoted command and exact markers, never kill or send-keys", () => {
   const calls = [];
   const current = {
-    ...slot(),
+    ...session(),
     state: "dead",
     pane: "%1",
     cwd: "/repo/it's here",
   };
-  resumeSlot(current, "/managed/socket", "original+marker/path", (args) => {
+  launchSession(current, "/managed/socket", "original+marker/path", (args) => {
     calls.push(args);
     return "";
   });
@@ -315,9 +315,9 @@ test("dead resume uses new quoted command and exact markers, never kill or send-
   );
 });
 
-test("a missing shared slot joins its existing tmux session", () => {
+test("a missing session joins its existing tmux session", () => {
   const calls = [];
-  const result = resumeSlot(slot(), "/managed/socket", null, (args) => {
+  const result = launchSession(session(), "/managed/socket", null, (args) => {
     calls.push(args);
     return args[0] === "list-sessions"
       ? "codex-fixture"
@@ -325,7 +325,7 @@ test("a missing shared slot joins its existing tmux session", () => {
         ? "%2"
         : "";
   });
-  assert.equal(result.action, "resume-requested");
+  assert.equal(result.action, "launch-requested");
   const created = calls.find((args) => args[0] === "new-window");
   assert.equal(created.includes("codex-fixture:"), true);
   assert.equal(created[created.indexOf("-n") + 1], "coordinator");
@@ -412,7 +412,7 @@ test("session check accepts only exact runtime ownership and preserves live pane
         processes: () => owners,
         panes: () => panes,
         tmux: () => assert.fail("checking must leave tmux untouched"),
-        output: (text) => ([observed] = JSON.parse(text).slots),
+        output: (text) => ([observed] = JSON.parse(text).sessions),
       },
       ["check", ...selection],
     );
@@ -462,10 +462,10 @@ test("read-only check defaults to every role and reports an unbound role", async
   };
   await main(ports, ["check", "--root", root]);
   assert.deepEqual(
-    report.slots.map(({ role }) => role),
+    report.sessions.map(({ role }) => role),
     ["coordinator", "reporting/reviewer"],
   );
-  const art = report.slots.find(({ role }) => role === "reporting/reviewer");
+  const art = report.sessions.find(({ role }) => role === "reporting/reviewer");
   assert.equal(art.state, "unbound");
   assert.equal(art.id, null);
   assert.equal(art.brief, null);
@@ -496,20 +496,20 @@ test("orientation reuses its ID and reports an ambiguous send without private ou
       wake: { status: "accepted" },
     };
   };
-  const first = queueOrientation(root, slot(), brief, send);
-  const second = queueOrientation(root, slot(), brief, send);
+  const first = queueOrientation(root, session(), brief, send);
+  const second = queueOrientation(root, session(), brief, send);
   assert.equal(first.id, second.id);
   assert.equal(calls.length, 2, "one send per orientation, no dispatch");
   for (const flag of ["dispatch", "message", "--from", "unblock"])
     assert.equal(calls.flat().includes(flag), false, flag);
-  const failure = queueOrientation(root, slot(), brief, () => {
+  const failure = queueOrientation(root, session(), brief, () => {
     throw new Error("private output");
   });
   assert.equal(failure.id, first.id);
   assert.equal(failure.state, "unavailable");
   assert.equal(
     failure.nextAction,
-    `Check coordination-kit msg status ${first.id} with the canonical coordinator root before any retry`,
+    `Check coordination-kit msg peek ${first.id} with the canonical coordinator root before any retry`,
   );
   assert.equal(JSON.stringify(failure).includes("private output"), false);
 });
@@ -541,8 +541,8 @@ test("brief CLI writes orientation only and never launches or messages", async (
     },
     ["brief", "--root", root, "coordinator", "--no-brief"],
   );
-  assert.equal(output.slots[0].state, "missing");
-  const brief = readFileSync(output.slots[0].brief.path, "utf8");
+  assert.equal(output.sessions[0].state, "missing");
+  const brief = readFileSync(output.sessions[0].brief.path, "utf8");
   assert.match(brief, /preserve the handoff hold/i);
   assert.match(brief, /^Role coordinator on codex\./m);
   assert.match(
@@ -629,7 +629,7 @@ for (const mode of [
     const shouldSend = mode === "normal" || mode === "delayed";
     assert.equal(sent.length, shouldSend ? 1 : 0);
     assert.equal(
-      output.slots[0].orientation.state,
+      output.sessions[0].orientation.state,
       shouldSend ? "sent" : "not-sent",
     );
     assert.equal(
@@ -684,23 +684,23 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   };
   const selection = ["--root", root, "coordinator"];
   await launch(ports, selection);
-  assert.equal(output.slots[0].orientation.state, "not-sent");
+  assert.equal(output.sessions[0].orientation.state, "not-sent");
   assert.match(
-    output.slots[0].orientation.nextAction,
-    /brief --dispatch coordinator/,
+    output.sessions[0].orientation.nextAction,
+    /brief --send coordinator/,
   );
   assert.deepEqual(messages, []);
   visible = true;
   ports.tmux = () => assert.fail("live completion mutated tmux");
   await launch(ports, selection);
   assert.deepEqual(messages, []);
-  await main(ports, ["brief", "--dispatch", ...selection]);
-  const first = output.slots[0].orientation;
+  await main(ports, ["brief", "--send", ...selection]);
+  const first = output.sessions[0].orientation;
   assert.equal(first.state, "sent");
   assert.equal(first.wake, "accepted");
   assert.equal(first.handling, "unverified");
-  await main(ports, ["brief", "--dispatch", ...selection]);
-  assert.equal(output.slots[0].orientation.id, first.id);
+  await main(ports, ["brief", "--send", ...selection]);
+  assert.equal(output.sessions[0].orientation.id, first.id);
   assert.equal(messages.length, 2);
   assert.deepEqual([...stored.keys()], [first.id]);
   assert.equal(stored.get(first.id).to, "coordinator");
@@ -718,7 +718,7 @@ for (const mode of [
   "changed-registry",
   "changed-catalog",
 ]) {
-  test(`explicit brief dispatch preserves unavailable or protected owner: ${mode}`, async (t) => {
+  test(`explicit brief send preserves unavailable or protected owner: ${mode}`, async (t) => {
     const { root, state, ck } = startupFixture(t);
     let snapshots = 0;
     const ports = {
@@ -750,19 +750,19 @@ for (const mode of [
                 ],
               },
             ],
-      tmux: () => assert.fail("brief dispatch touched tmux"),
+      tmux: () => assert.fail("brief send touched tmux"),
       message: () => assert.fail("ineligible owner messaged"),
       output: (text) => {
-        const result = JSON.parse(text).slots[0].orientation;
+        const result = JSON.parse(text).sessions[0].orientation;
         assert.equal(result.state, "not-sent");
         assert.match(result.id, /^[0-9a-f-]{36}$/);
       },
     };
-    await main(ports, ["brief", "--dispatch", "--root", root, "coordinator"]);
+    await main(ports, ["brief", "--send", "--root", root, "coordinator"]);
   });
 }
 
-test("Claude brief dispatch sends to a verified live Claude session", async (t) => {
+test("Claude brief send reaches a verified live Claude session", async (t) => {
   const { root, state, ck } = startupFixture(t);
   state.roles[0].harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
@@ -783,7 +783,7 @@ test("Claude brief dispatch sends to a verified live Claude session", async (t) 
           frontends: [claude],
         },
       ],
-      tmux: () => assert.fail("brief dispatch touched tmux"),
+      tmux: () => assert.fail("brief send touched tmux"),
       message: (args) => {
         messages.push(args);
         return {
@@ -796,20 +796,20 @@ test("Claude brief dispatch sends to a verified live Claude session", async (t) 
         output = JSON.parse(text);
       },
     },
-    ["brief", "--dispatch", "--root", root, "coordinator"],
+    ["brief", "--send", "--root", root, "coordinator"],
   );
-  assert.equal(output.slots[0].harness, "claude");
-  assert.equal(output.slots[0].orientation.state, "sent");
+  assert.equal(output.sessions[0].harness, "claude");
+  assert.equal(output.sessions[0].orientation.state, "sent");
   assert.equal(messages.length, 1);
 });
 
-test("dispatch flag cannot add messaging to other commands", async () => {
+test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(
-    main({}, ["check", "--dispatch"]),
-    /Unknown option --dispatch for check/,
+    main({}, ["check", "--send"]),
+    /Unknown option --send for check/,
   );
   await assert.rejects(
-    main({}, ["brief", "coordinator", "--dispatch", "--no-brief"]),
+    main({}, ["brief", "coordinator", "--send", "--no-brief"]),
     /cannot be combined/,
   );
 });
@@ -827,6 +827,7 @@ test("removed forms are usage errors without aliases", async () => {
     ["resume", "coordinator"],
     ["check", "--role", "coordinator"],
     ["brief", "coordinator", "--held"],
+    ["brief", "coordinator", "--dispatch"],
   ])
     await assert.rejects(main({}, argv), /Unknown (command|option)/);
 });
@@ -838,10 +839,10 @@ test("help comes from the command table without inspecting the workspace", async
   assert.match(output, /Commands:\n  check \[ADDRESS\.\.\.\]/);
   for (const command of ["brief", "start", "stop"])
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
-  assert.doesNotMatch(output, /resume|--role|--held|--dispatch/);
+  assert.doesNotMatch(output, /resume|--role|--held|--dispatch|--send/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
-  assert.match(output, /--dispatch/);
+  assert.match(output, /--send/);
   assert.match(output, /--no-brief/);
   assert.doesNotMatch(output, /--new|--handoff-marker/);
   await main(ports, ["check", "--help"]);
@@ -849,5 +850,5 @@ test("help comes from the command table without inspecting the workspace", async
     output,
     /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/,
   );
-  assert.doesNotMatch(output, /--dispatch|--new|--handoff-marker/);
+  assert.doesNotMatch(output, /--send|--new|--handoff-marker/);
 });

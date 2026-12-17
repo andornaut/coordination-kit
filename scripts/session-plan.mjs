@@ -47,45 +47,45 @@ export function quote(value) {
 
 // Both harnesses start in the native root without --add-dir: a role worktree in another repository
 // raises a Claude directory-trust prompt, and Codex resume rejects the flag.
-export function launchArgs(slot, socket) {
-  if (slot.harness === "codex")
+export function launchArgs(session, socket) {
+  if (session.harness === "codex")
     return [
       "codex",
       "resume",
       "--remote",
       `unix://${socket}`,
       "-C",
-      slot.cwd,
-      slot.id,
+      session.cwd,
+      session.id,
     ];
-  if (slot.harness !== "claude") throw new Error("Invalid harness");
+  if (session.harness !== "claude") throw new Error("Invalid harness");
 
-  const name = slot.name ?? slot.role;
+  const name = session.name ?? session.role;
   const args = [
     "claude",
-    slot.create ? "--session-id" : "--resume",
-    slot.id,
+    session.create ? "--session-id" : "--resume",
+    session.id,
     "--name",
     name,
   ];
-  if (slot.remoteControl)
-    args.push("--remote-control", slot.remoteControlTitle ?? name);
-  if (slot.claudeModel !== undefined) {
+  if (session.remoteControl)
+    args.push("--remote-control", session.remoteControlTitle ?? name);
+  if (session.claudeModel !== undefined) {
     if (
-      typeof slot.claudeModel !== "string" ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/.test(slot.claudeModel)
+      typeof session.claudeModel !== "string" ||
+      !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/.test(session.claudeModel)
     )
       throw new Error("Invalid Claude model");
-    args.push("--model", slot.claudeModel);
+    args.push("--model", session.claudeModel);
   }
-  if (slot.channelConfig || slot.channelServer) {
-    if (!slot.channelConfig || !slot.channelServer)
+  if (session.channelConfig || session.channelServer) {
+    if (!session.channelConfig || !session.channelServer)
       throw new Error("Claude channel needs a configuration and server name");
     args.push(
       "--mcp-config",
-      slot.channelConfig,
+      session.channelConfig,
       "--dangerously-load-development-channels",
-      `server:${tmuxName(slot.channelServer, "Claude channel server name")}`,
+      `server:${tmuxName(session.channelServer, "Claude channel server name")}`,
     );
   }
   return args;
@@ -153,14 +153,14 @@ export function plan(roleList, options, panes, processes) {
     const id = record.conversations[harness];
     const { worktree, cwd } = record;
     const appId = appForRole(record);
-    const session = `${harness}-${namespace}`;
+    const tmuxSession = `${harness}-${namespace}`;
     const name = windowName(record, settings);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
-    const target = `${session}:${name}`;
+    const target = `${tmuxSession}:${name}`;
     if (targets.has(target))
       throw new Error(`Duplicate launch target ${target}`);
     targets.add(target);
-    const slot = {
+    const session = {
       role,
       appId,
       effectiveHarness: effective,
@@ -168,7 +168,7 @@ export function plan(roleList, options, panes, processes) {
       id: id ?? null,
       cwd,
       worktree,
-      session,
+      tmuxSession,
       name,
       ...(settings?.claudeModel !== undefined
         ? { claudeModel: settings.claudeModel }
@@ -184,11 +184,11 @@ export function plan(roleList, options, panes, processes) {
     if (!id) {
       const reason = `no registered ${harness} conversation`;
       if (!options.includeUnbound) throw new Error(`${role}: ${reason}`);
-      return { ...slot, state: "unbound", reason };
+      return { ...session, state: "unbound", reason };
     }
     const sameConversation = (frontend) =>
       frontend.harness === harness && frontend.id === id;
-    const previous = options.previousSlot;
+    const previous = options.previousSession;
     const isPreviousPane = (pane) =>
       previous?.state === "live" &&
       previous.role === role &&
@@ -199,7 +199,7 @@ export function plan(roleList, options, panes, processes) {
       (p) =>
         p.id === id ||
         isPreviousPane(p) ||
-        (p.session === session &&
+        (p.session === tmuxSession &&
           ((p.role === role && p.harness === harness) || p.name === name)) ||
         p.frontends.some(sameConversation),
     );
@@ -237,7 +237,7 @@ export function plan(roleList, options, panes, processes) {
       owners.length === 0 &&
       verifiedShell(live[0])
     ) {
-      // An exact slot whose frontend exited back to its shell is relaunchable.
+      // An exact session whose frontend exited back to its shell is relaunchable.
       state = "dead";
     } else if (live.length) {
       const p = live[0];
@@ -260,10 +260,11 @@ export function plan(roleList, options, panes, processes) {
       const p = relevant[0];
       state = verifiedShell(p) ? "dead" : "blocked";
       if (state === "blocked")
-        reason = "Dead slot lacks exact role, harness and conversation markers";
+        reason =
+          "Dead session lacks exact role, harness and conversation markers";
     }
     return {
-      ...slot,
+      ...session,
       state,
       ...(reason ? { reason } : {}),
       ...(state === "live"

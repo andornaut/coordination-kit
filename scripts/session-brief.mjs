@@ -20,15 +20,16 @@ export function startupBrief(
   layout,
   roleList,
   catalog,
-  slot,
+  session,
   tools,
   held,
   write = false,
   settings,
 ) {
   const { root, varDir } = layout;
-  const workspaceScope = roleContract(catalog, slot.role).scope === "workspace";
-  const app = appForRole(roleList.roles[slot.role]);
+  const workspaceScope =
+    roleContract(catalog, session.role).scope === "workspace";
+  const app = appForRole(roleList.roles[session.role]);
   const contacts = [];
   const unavailableContacts = [];
   for (const role of Object.keys(roleList.roles).sort()) {
@@ -58,13 +59,13 @@ export function startupBrief(
     "Orientation only. Preserve native questions, WIP and independent holds.\n" +
     renderBrief(catalog, {
       root,
-      role: slot.role,
-      harness: slot.harness,
-      id: slot.id,
-      cwd: slot.cwd,
-      worktree: slot.worktree,
+      role: session.role,
+      harness: session.harness,
+      id: session.id,
+      cwd: session.cwd,
+      worktree: session.worktree,
       registryRevision: roleList.revision,
-      checkpoint: checkpointFor(layout, slot.role),
+      checkpoint: checkpointFor(layout, session.role),
       held,
       contacts,
       tools: tools.capabilities,
@@ -74,7 +75,7 @@ export function startupBrief(
       : "");
   const hash = createHash("sha256").update(text).digest("hex");
   const briefsDir = resolve(varDir, "session-briefs");
-  const path = resolve(briefsDir, `${slot.id}-${hash}.md`);
+  const path = resolve(briefsDir, `${session.id}-${hash}.md`);
   if (write) writeBrief([varDir, briefsDir], path, text);
   return { path, hash };
 }
@@ -102,14 +103,14 @@ function writeBrief(directories, path, text) {
     throw new Error("Brief file is not an exact owned match");
 }
 
-export function orientationId(slot, brief) {
+export function orientationId(session, brief) {
   const bytes = createHash("sha256")
     .update(
       JSON.stringify([
         "role-orientation",
-        slot.role,
-        slot.harness,
-        slot.id,
+        session.role,
+        session.harness,
+        session.id,
         brief.hash,
       ]),
     )
@@ -123,7 +124,7 @@ export function orientationId(slot, brief) {
 
 export function queueOrientation(
   root,
-  slot,
+  session,
   brief,
   invoke = (args) =>
     JSON.parse(
@@ -135,7 +136,7 @@ export function queueOrientation(
       }),
     ),
 ) {
-  const id = orientationId(slot, brief);
+  const id = orientationId(session, brief);
   try {
     const messaging = installedMessaging(root);
     if (messaging.status !== "available") throw new Error(messaging.reason);
@@ -148,7 +149,7 @@ export function queueOrientation(
       "send",
       id,
       "--to",
-      slot.role,
+      session.role,
       "--body-file",
       brief.path,
     ]);
@@ -165,7 +166,7 @@ export function queueOrientation(
       state: "unavailable",
       handling: "unverified",
       reason: "The store send outcome is unverified",
-      nextAction: `Check coordination-kit msg status ${id} with the canonical coordinator root before any retry`,
+      nextAction: `Check coordination-kit msg peek ${id} with the canonical coordinator root before any retry`,
     };
   }
 }

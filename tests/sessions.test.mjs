@@ -100,12 +100,12 @@ test("the CLI rejects retired commands and runner process inspection", () => {
 
 test("session launch without a configured channel does not consult the MCP launcher", (t) => {
   const layout = workspace(t);
-  const slot = { harness: "claude", id: "registered-conversation" };
-  assert.equal(roleChannel(layout, true, slot), slot);
-  const codex = { ...slot, harness: "codex" };
+  const session = { harness: "claude", id: "registered-conversation" };
+  assert.equal(roleChannel(layout, true, session), session);
+  const codex = { ...session, harness: "codex" };
   assert.equal(roleChannel(layout, true, codex, "workspace-monitor"), codex);
   assert.throws(
-    () => roleChannel(layout, true, slot, "workspace-monitor"),
+    () => roleChannel(layout, true, session, "workspace-monitor"),
     /Workspace Coordination Kit CLI/,
   );
 });
@@ -181,8 +181,8 @@ test("check reports installed kits and selected delivery without blocking sessio
     workspaceDk: deliveryKitStatus([{ app: "example", path: root }]),
     processes: () => [],
     panes: () => [],
-    tools: (root, slot, contract) =>
-      roleTools(root, slot, contract, {
+    tools: (root, session, contract) =>
+      roleTools(root, session, contract, {
         probe: () => ({ status: "available" }),
       }),
     output: (text) => (output = JSON.parse(text)),
@@ -229,10 +229,10 @@ test("check reports installed kits and selected delivery without blocking sessio
   assert.equal(output.kits.installed.workspaceKit, "0.5.1");
   assert.equal(output.kits.deliveryKitOptional, true);
   assert.equal(
-    output.slots[0].tools.launch.messaging.peerRange,
+    output.sessions[0].tools.launch.messaging.peerRange,
     output.kits.peerRanges.coordinationKit,
   );
-  assert.equal(output.delivery.lanes[0].runner.status, "not-observed");
+  assert.equal(output.delivery.apps[0].runner.status, "not-observed");
   assert.deepEqual(output.delivery.check, { status: "passed" });
   assert.equal(output.roleCheck.passed, true);
 
@@ -262,7 +262,7 @@ test("check reports installed kits and selected delivery without blocking sessio
   assert.deepEqual(calls, [["example", ["status", "example"]]]);
   assert.equal(output.kits.installed.deliveryKit, "14.0.0");
   assert.equal(Object.hasOwn(output.delivery, "adapter"), false);
-  assert.deepEqual(output.delivery.lanes, [
+  assert.deepEqual(output.delivery.apps, [
     {
       app: "example",
       startup: "coordinator",
@@ -286,14 +286,14 @@ test("check reports installed kits and selected delivery without blocking sessio
     },
   ]);
 
-  const redacted = output.delivery.lanes[0].runner;
+  const redacted = output.delivery.apps[0].runner;
   includeLegacyIdentity = true;
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.lanes[0].runner, redacted);
+  assert.deepEqual(output.delivery.apps[0].runner, redacted);
 
   observedApp = "wrong-app";
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.lanes[0].runner, { status: "unavailable" });
+  assert.deepEqual(output.delivery.apps[0].runner, { status: "unavailable" });
   assert.deepEqual(output.issues, []);
   assert.equal(process.exitCode, exitCode);
 });
@@ -301,9 +301,9 @@ test("check reports installed kits and selected delivery without blocking sessio
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
-  const slot = { harness: "claude", id: "registered-conversation" };
+  const session = { harness: "claude", id: "registered-conversation" };
   const server = "workspace-monitor";
-  const ready = roleChannel(layout, true, slot, server);
+  const ready = roleChannel(layout, true, session, server);
   assert.equal(ready.channelServer, server);
   assert.deepEqual(JSON.parse(readFileSync(ready.channelConfig, "utf8")), {
     mcpServers: {
@@ -313,17 +313,17 @@ test("configured channel binds the exact installed CLI and registered conversati
           cli,
           "--root",
           layout.root,
-          "claude",
+          "wake",
           "channel",
           "--conversation",
-          slot.id,
+          session.id,
         ],
       },
     },
   });
-  assert.deepEqual(roleChannel(layout, false, slot, server), ready);
+  assert.deepEqual(roleChannel(layout, false, session, server), ready);
   assert.throws(
-    () => roleChannel(layout, true, slot, "another-server"),
+    () => roleChannel(layout, true, session, "another-server"),
     /not an exact owned match/,
   );
 });
@@ -331,19 +331,19 @@ test("configured channel binds the exact installed CLI and registered conversati
 test("orientation reports sender verification independently of its wake outcome", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
-  const slot = { role: "recipient", harness: "claude", id: "recipient-id" };
+  const session = { role: "recipient", harness: "claude", id: "recipient-id" };
   const body = "Orientation fixture";
   const brief = {
     path: join(layout.root, "brief.md"),
     hash: createHash("sha256").update(body).digest("hex"),
   };
   writeFileSync(brief.path, body);
-  const id = orientationId(slot, brief);
+  const id = orientationId(session, brief);
   const receipt = (senderVerification) => ({
     message: { state: "sent", senderVerification },
     wake: { status: "guarded" },
   });
-  const result = queueOrientation(layout.root, slot, brief, (args) => {
+  const result = queueOrientation(layout.root, session, brief, (args) => {
     assert.deepEqual(args, [
       cli,
       "--root",
@@ -352,7 +352,7 @@ test("orientation reports sender verification independently of its wake outcome"
       "send",
       id,
       "--to",
-      slot.role,
+      session.role,
       "--body-file",
       brief.path,
     ]);
@@ -389,7 +389,7 @@ test("start passes the registered role key to the nested session command", async
         calls.push([request.command, ...request.addresses, request.root]);
         output(
           JSON.stringify({
-            slots: [{ role: request.addresses[0], state: "live" }],
+            sessions: [{ role: request.addresses[0], state: "live" }],
           }),
         );
       },

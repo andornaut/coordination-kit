@@ -1,7 +1,7 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes roles from `coordination-kit role list` and delivery lanes
+Workspace Kit takes roles from `coordination-kit role list` and delivery apps
 from `delivery-kit status`.
 Use the registered role address for command arguments, `sessions.windows`,
 panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
@@ -48,20 +48,22 @@ checkout. Keep Delivery Kit's
 [`delivery-workspace.json`](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/reference/configuration.md#workspace-configuration)
 beside `coordination-kit.json` with the same app IDs and paths. Set the app's
 `delivery.startup` value to `coordinator`. Use `external` or omit the entry
-for lanes managed elsewhere. Omit `delivery` entirely for a sessions-only
+for runners managed elsewhere. Omit `delivery` entirely for a sessions-only
 workspace.
 
-Workspace Kit lists the lanes with `delivery-kit status`, without an app, from
-the Delivery Kit installed at the workspace root, with `DELIVERY_KIT_ROOT` set
-to the workspace. Without that install the workspace has no lanes. Each
-`delivery.startup` key must name a listed lane. Each lane's `status APP`,
-`start APP` and `stop APP` use the Delivery Kit installed in its app checkout.
+Workspace Kit lists the delivery apps with `delivery-kit status`, without an
+app, from the Delivery Kit installed at the workspace root, with
+`DELIVERY_KIT_ROOT` set to the workspace. Without that install the workspace
+has no delivery apps. Each `delivery.startup` key must name a listed app. Each
+app's `status APP`, `start APP` and `stop APP` use the Delivery Kit installed
+in its checkout. `check` also runs `delivery-kit check` from the workspace
+install and reports its result as `delivery.check`.
 `stop` keeps Delivery Kit's default drain timeout and waits up to 1080 seconds
 for the command.
 
-`stop` and an unscoped `start` manage every `coordinator` lane. With
-addresses, `start` and `check` select only the lanes whose app is the `app`
-of a selected role. `start --no-brief` starts no runners.
+`stop` and an unscoped `start` manage every `coordinator` app. With
+addresses, `start` and `check` select only the delivery apps of the selected
+roles. `start --no-brief` starts no runners.
 
 ## Coordination Kit interface
 
@@ -81,6 +83,8 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `check`: each role is bound, its conversation exists on its harness, and the Codex socket answers       |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                 |
 | `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                    |
+| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                      |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                        |
 
 `start`, `stop` and the session commands read `role list` again before each
 change and refuse when its revision has changed. Checkpoints and Workspace Kit
