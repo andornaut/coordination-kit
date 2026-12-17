@@ -1,6 +1,7 @@
 // The writer fence: a caller is the registry role whose effective harness conversation ID equals
 // the caller's native ID. An opt-in proof port can bind a Codex child from its environment
 // beneath an exact registered parent. `--worker` is attribution only.
+import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -160,9 +161,89 @@ export function resolveOperator(
   }
 }
 
-/** Check recorded attribution without binding historical actors to the live registry. */
+/** A plain shell's writes: the reserved operator identity. */
+export const OPERATOR_ACTOR: Actor = { nativeId: null, role: OPERATOR };
+
+/** The reserved sender of reports Coordination Kit stores itself, such as wake failure reports. */
+export const WATCHDOG_ACTOR: Actor = { nativeId: null, role: WATCHDOG };
+
+/** A session-bound caller. */
+export type SessionActor = Actor & { readonly role: string; readonly nativeId: string };
+
+/** The native ID per harness variable that is set. */
+function sessionIds(env: NodeJS.ProcessEnv): Partial<Record<Harness, string>> {
+  const ids: Partial<Record<Harness, string>> = {};
+  for (const [harness, name] of Object.entries(NATIVE_ID_VARIABLES) as [Harness, string][]) {
+    const value = env[name];
+    if (value !== undefined && value !== "") {
+      ids[harness] = value;
+    }
+  }
+  return ids;
+}
+
+/** The harness and native ID of the calling session, or null for a plain shell. */
+export function sessionOf(
+  env: NodeJS.ProcessEnv,
+): { readonly harness: Harness; readonly nativeId: string } | null {
+  const entries = Object.entries(sessionIds(env)) as [Harness, string][];
+  if (entries.length === 0) {
+    return null;
+  }
+  if (entries.length > 1) {
+    throw new StoreError("caller-ambiguous");
+  }
+  const [[harness, nativeId]] = entries as [[Harness, string]];
+  return { harness, nativeId };
+}
+
+/**
+ * The calling session's binding, or the operator without a session. A session that matches no
+ * registered role is `caller-unbound`; one that matches several is `caller-ambiguous`.
+ */
+export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Actor {
+  const ids = sessionIds(env);
+  if (Object.keys(ids).length === 0) {
+    return OPERATOR_ACTOR;
+  }
+  const matches: SessionActor[] = [];
+  for (const role of Object.keys(registry.roles).sort()) {
+    const bound = resolveConversation(registry, role);
+    if (bound !== null && ids[resolveHarness(registry, role)] === bound) {
+      matches.push({ nativeId: bound, role });
+    }
+  }
+  if (matches.length === 0) {
+    throw new StoreError("caller-unbound");
+  }
+  if (matches.length > 1) {
+    throw new StoreError("caller-ambiguous");
+  }
+  return matches[0]!;
+}
+
+/** The calling session's binding. A plain shell is `session-required`. */
+export function identifySession(registry: Registry, env: NodeJS.ProcessEnv): SessionActor {
+  const actor = identifyCaller(registry, env);
+  if (actor.nativeId === null) {
+    throw new StoreError("session-required");
+  }
+  return actor as SessionActor;
+}
+
+/** True for the operator: a caller without a session. */
+export function isOperator(actor: Actor): boolean {
+  return actor.role === OPERATOR && actor.nativeId === null && actor.worker === undefined;
+}
+
+/**
+ * Check recorded attribution without binding historical actors to the live registry: the
+ * operator (recorded as the operator role, or with a null role before Coordination Kit 20), or a
+ * role with its native ID.
+ */
 export function isRecordedOperator(actor: Actor): boolean {
-  return actor.role === null
-    ? actor.nativeId === null && actor.worker === undefined
-    : ROLE.test(actor.role) && actor.nativeId !== null;
+  if (actor.role === null || actor.role === OPERATOR) {
+    return actor.nativeId === null && actor.worker === undefined;
+  }
+  return ROLE.test(actor.role) && actor.nativeId !== null;
 }

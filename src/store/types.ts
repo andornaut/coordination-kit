@@ -1,12 +1,13 @@
 // Shared store types and errors.
+import { ROLE_KEY_PATTERN } from "../core/address.ts";
 import type { Actor } from "../registry/schema.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 
 export type { Actor } from "../registry/schema.ts";
 
 export const STORE_SCHEMA = 1;
-/** A registry role key: a shared role, or a game and its role joined by `/`. */
-export const ROLE = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
+/** A stored role key: `APP` or `APP/ROLE`. */
+export const ROLE = ROLE_KEY_PATTERN;
 /** The `prev_hash` of the first event. */
 export const GENESIS = "0".repeat(64);
 
