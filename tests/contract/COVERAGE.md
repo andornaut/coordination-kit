@@ -4,7 +4,7 @@ Every case under `cases/` runs against the built CLI in `dist/cli.js`, with
 `COORDINATION_KIT_ROOT` naming the fixture's game-coordinator.
 
 The cases drive store messages and wakes, wake-failure reports, the Claude channel's wake
-notifications, readiness probes and the entry points. Departures and the runner's own lines are
+notifications, readiness probes, the entry points and work items of apps sharing a checkout. Departures and the runner's own lines are
 delivery-kit's contract cases.
 
 Decisions the cases assert:
@@ -13,6 +13,7 @@ Decisions the cases assert:
 - Store messages: store-messages runs keyed send, peek, inbox, close and history with the same output on the Claude and Codex adapters. A session send to an app address and a plain-shell `--from delivery-kit --key K` send, whose retry is a duplicate, reach one inbox. A session that binds no role is refused with exit 3 and one `{"error":"caller-unbound"}` line.
 - Wake channel: claude-channel launches `wake channel` from the coordinator role's Claude session and follows that role across a rebind.
 - Usage errors exit 2; an unavailable read exits 1.
-- Coordinator root: `--root`, then `COORDINATION_KIT_ROOT`, then `DELIVERY_KIT_ROOT`.
+- Root: `--root`, then `COORDINATION_KIT_ROOT`, then the working directory. `--coordinator-root` is a usage error and `DELIVERY_KIT_ROOT` is ignored.
+- Work: two apps in one checkout list, start and show their own work files, a bare ID resolves to the app at the working directory, each app syncs its own journal branch, and `check` reports both apps.
 
 fsync calls themselves are not observable from outside the process without syscall tracing. The durable-write cases assert the observable half of the durable primitive: replacement by rename (a new inode) and no leftover temporary files.

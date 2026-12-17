@@ -36,9 +36,9 @@ suite("entry", () => {
       const result = await execute(command);
       expect(result.code, result.stderr).toBe(0);
       expect(result.stdout).toContain("usage: coordination-kit COMMAND");
-      expect(result.stdout).toContain("help work find");
+      expect(result.stdout).toContain("help work list");
       expect(result.stdout).not.toContain("store retire");
-      expect(result.stdout).toContain("work check");
+      expect(result.stdout).toContain("coordination-kit check");
       expect(result.stdout).not.toContain("check-config");
       expect(result.stderr).toBe("");
     }
@@ -62,26 +62,23 @@ suite("entry", () => {
   });
 
   contract(
-    "the coordinator root is --root, then COORDINATION_KIT_ROOT, then DELIVERY_KIT_ROOT",
+    "the root is --root, then COORDINATION_KIT_ROOT, then the working directory",
     async () => {
       const ws = workspace();
       const status = ["question", "list"];
       const ok = impl.command(ws, ["role", "check"]);
-      const run = (env: Record<string, string>, extra: string[] = []) =>
+      const run = (env: Record<string, string>, extra: string[] = [], cwd = ws.root) =>
         execute({
           ...ok,
           argv: [process.execPath, ok.argv[1]!, ...status, ...extra],
-          cwd: ws.root,
+          cwd,
           env,
         });
       const base = ws.baseEnv();
       const absent = join(ws.root, "absent");
       expect((await run({ ...base, COORDINATION_KIT_ROOT: ws.coordinator })).code).toBe(0);
-      expect((await run({ ...base, DELIVERY_KIT_ROOT: ws.coordinator })).code).toBe(0);
-      expect(
-        (await run({ ...base, COORDINATION_KIT_ROOT: absent, DELIVERY_KIT_ROOT: ws.coordinator }))
-          .code,
-      ).not.toBe(0);
+      expect((await run({ ...base, COORDINATION_KIT_ROOT: "" }, [], ws.coordinator)).code).toBe(0);
+      expect((await run({ ...base, DELIVERY_KIT_ROOT: ws.coordinator })).code).not.toBe(0);
       expect(
         (
           await run({ ...base, COORDINATION_KIT_ROOT: absent }, [
@@ -89,7 +86,7 @@ suite("entry", () => {
             ws.coordinator,
           ])
         ).code,
-      ).toBe(0);
+      ).toBe(2);
       expect(
         (await run({ ...base, COORDINATION_KIT_ROOT: absent }, ["--root", ws.coordinator])).code,
       ).toBe(0);
