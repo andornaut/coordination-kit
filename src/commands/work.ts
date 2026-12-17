@@ -139,7 +139,7 @@ export function workContext(io: Io, root: string): WorkContext {
   };
 }
 
-const work = verbFamily("work", workContext);
+const work = verbFamily(workContext);
 
 type Kind = "proposed" | "file";
 

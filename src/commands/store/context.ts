@@ -22,7 +22,7 @@ export function storeContext(
 }
 
 /** The store verbs' wrapper over `storeContext`. */
-export const storeVerb = verbFamily("store", storeContext);
+export const storeVerb = verbFamily(storeContext);
 
 /**
  * A work reference resolved with the one work resolver: `APP:WORK_ID`, or a bare ID in the app

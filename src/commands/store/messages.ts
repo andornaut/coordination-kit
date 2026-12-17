@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { AddressError, parseAddress } from "../../core/address.ts";
-import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { historyRoles } from "../../store/addresses.ts";
 import {
@@ -22,6 +22,7 @@ import {
 import { type MessageLink, StoreError } from "../../store/types.ts";
 import { openWorkTransferTarget } from "../../work/live.ts";
 import {
+  blankOption,
   errorMessage,
   fail,
   isoInstant,
@@ -29,7 +30,7 @@ import {
   required,
   text,
   Usage,
-  usageHint,
+  usage,
   type Values,
 } from "../args.ts";
 import { storeContext, storeVerb, workReference } from "./context.ts";
@@ -92,18 +93,12 @@ function links(values: Values): MessageLink[] {
   });
 }
 
-function sendUsage(io: Io, error: unknown): number {
-  const hint = usageHint("msg send", MSG_SEND_OPTIONS, error);
-  io.err(`coordination-kit: invalid_store_options (msg send)\n${hint}`);
-  return EXIT_USAGE;
-}
-
 function sendRequest(args: readonly string[]) {
   const { values } = parseOptions(MSG_SEND_OPTIONS, args);
   for (const [name, value] of Object.entries(values as Values)) {
     const entries = Array.isArray(value) ? value : [value];
     if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
-      throw new Usage(undefined, { kind: "blank", name });
+      throw blankOption(name);
     }
   }
   const file = text(values, "body-file");
@@ -148,7 +143,7 @@ export const msgSend: Handler = async (io, root, args) => {
       }
     }
   } catch (error) {
-    return sendUsage(io, error);
+    return usage(io, "msg send", MSG_SEND_OPTIONS, error);
   }
   try {
     const context = storeContext(io, root);
@@ -163,7 +158,7 @@ export const msgSend: Handler = async (io, root, args) => {
     io.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch (error) {
-    return fail(io, error, (error) => sendUsage(io, error));
+    return fail(io, error, (error) => usage(io, "msg send", MSG_SEND_OPTIONS, error));
   }
 };
 

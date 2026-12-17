@@ -60,17 +60,21 @@ export class Usage extends Error {
   }
 }
 
-function parserProblem(error: unknown): UsageProblem | undefined {
+/**
+ * The parser's problem as a usage error. Its message is curated: the parser's own message can
+ * repeat a supplied value.
+ */
+function parserUsage(error: unknown): Usage {
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   switch (code) {
     case "ERR_PARSE_ARGS_UNKNOWN_OPTION":
-      return "unknown-option";
+      return new Usage("unknown option", "unknown-option");
     case "ERR_PARSE_ARGS_INVALID_OPTION_VALUE":
-      return "option-value";
+      return new Usage("an option is missing its value or takes none", "option-value");
     case "ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL":
-      return "unexpected-positional";
+      return new Usage("unexpected positional argument", "unexpected-positional");
     default:
-      return undefined;
+      return new Usage();
   }
 }
 
@@ -108,10 +112,38 @@ function usageAdvice(options: Options, problem: UsageProblem | undefined): strin
   }
 }
 
-/** Use a registered command name and curated guidance, without rendering the error's message. */
-export function usageHint(command: string, options: Options, error: unknown): string {
+/** Curated guidance naming the command's help, or the top-level help without a command. */
+function usageHint(command: string | null, options: Options, error: unknown): string {
   const advice = usageAdvice(options, error instanceof Usage ? error.problem : undefined);
-  return `Hint: ${advice}Run coordination-kit ${command} --help for accepted syntax.\n`;
+  const help = command === null ? "" : `${command} `;
+  return `Hint: ${advice}Run coordination-kit ${help}--help for accepted syntax.\n`;
+}
+
+/**
+ * The one usage-error printer. It prints `coordination-kit: MESSAGE (COMMAND)`, where MESSAGE is
+ * the error's own message as one printable line, such as `--stage must be one of ...`, or
+ * `invalid arguments` without one, then `help`, by default a hint naming the command's help, and
+ * returns 2.
+ */
+export function usage(
+  io: Io,
+  command: string | null,
+  options: Options,
+  error: unknown,
+  help = usageHint(command, options, error),
+): number {
+  const message = reasonLine(errorMessage(error)) || "invalid arguments";
+  const scope = command === null ? "" : ` (${command})`;
+  io.err(`coordination-kit: ${message}${scope}\n${help}`);
+  return EXIT_USAGE;
+}
+
+/** A blank option value; `id` names the positional ID. */
+export function blankOption(name: string): Usage {
+  return new Usage(name === "id" ? "the ID is blank" : `--${name} is blank`, {
+    kind: "blank",
+    name,
+  });
 }
 
 /** The wall clock the command layer passes down to library code. */
@@ -139,7 +171,7 @@ export function parseOptions<const O extends Options>(
       tokens: true,
     });
   } catch (error) {
-    throw new Usage(errorMessage(error), parserProblem(error));
+    throw parserUsage(error);
   }
   const seen = new Set<string>();
   for (const token of parsed.tokens) {
@@ -180,17 +212,21 @@ export function optionalPositional<const O extends Options>(
     if (!(error instanceof Usage) || error.problem !== "positional-count") {
       throw error;
     }
-    parsed = parseOptions(options, args, 0);
+    try {
+      parsed = parseOptions(options, args, 0);
+    } catch (error) {
+      if (error instanceof Usage && error.problem === "positional-count") {
+        throw new Usage("expected at most 1 positional argument", "positional-count");
+      }
+      throw error;
+    }
   }
   const positional = parsed.positionals[0] ?? null;
   if (positional !== null && positional.trim() === "") {
-    throw new Usage(undefined, "blank-positional");
+    throw new Usage("a positional argument is blank", "blank-positional");
   }
   return { positional, values: parsed.values };
 }
-
-/** A verb family: its usage code is `invalid_FAMILY_options`. */
-export type Family = "store" | "work" | "graph";
 
 /**
  * What a printed result means for the exit code: nothing (0), problems the result reports (1,
@@ -200,14 +236,12 @@ export type Outcome = "problems" | Error | undefined;
 
 /**
  * The one wrapper for the store, `work` and `graph` verbs. It parses with `parseOptions`, also
- * refusing a blank option value or positional, builds the family's context and runs `action`. A
- * string result prints as is; any other result prints as one JSON line. The result exits 0, or by
- * its `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A
- * `Usage` error prints `coordination-kit: invalid_FAMILY_options (COMMAND)` with a hint and exits 2; any
- * other error goes to `fail`.
+ * refusing a blank option value or positional, builds the context and runs `action`. A string
+ * result prints as is; any other result prints as one JSON line. The result exits 0, or by its
+ * `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A `Usage`
+ * error prints through `usage` and exits 2; any other error goes to `fail`.
  */
 export function verbFamily<C>(
-  family: Family,
   contextOf: (io: Io, root: string) => C,
 ): <Result>(
   command: string,
@@ -216,12 +250,6 @@ export function verbFamily<C>(
   positionals?: number | "optional",
   outcome?: (result: Awaited<Result>) => Outcome,
 ) => Handler {
-  const usage = (io: Io, command: string, options: Options, error: unknown): number => {
-    const hint = usageHint(command, options, error);
-    const detail = isMalformedAddress(error) ? `${error.message}\n` : "";
-    io.err(`coordination-kit: invalid_${family}_options (${command})\n${detail}${hint}`);
-    return EXIT_USAGE;
-  };
   return (command, options, action, positionals = 0, outcome) =>
     async (io, root, args) => {
       let parsed;
@@ -235,11 +263,11 @@ export function verbFamily<C>(
         for (const [name, value] of Object.entries(parsed.values as Values)) {
           const entries = Array.isArray(value) ? value : [value];
           if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {
-            throw new Usage(undefined, { kind: "blank", name });
+            throw blankOption(name);
           }
         }
         if (parsed.positionals.some((value) => value.trim() === "")) {
-          throw new Usage(undefined, "blank-positional");
+          throw new Usage("a positional argument is blank", "blank-positional");
         }
       } catch (error) {
         return usage(io, command, options, error);
@@ -397,19 +425,16 @@ export function refuse(io: Io, code: string, details: JsonObject = {}): number {
 }
 
 /**
- * Report `error` by the one exit-code rule and return its exit code: `usage` prints a usage error
- * (by default its message) and returns 2; a refusal is its one JSON stderr line; anything else
- * prints `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]` for a transient refusal.
+ * Report `error` by the one exit-code rule and return its exit code: `printUsage` prints a usage
+ * error (by default `usage` without a command) and returns 2; a refusal is its one JSON stderr
+ * line; anything else prints `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`
+ * for a transient refusal.
  */
-export function fail(io: Io, error: unknown, usage?: (error: unknown) => number): number {
+export function fail(io: Io, error: unknown, printUsage?: (error: unknown) => number): number {
   const failure = classify(error);
   switch (failure.exit) {
     case EXIT_USAGE:
-      if (usage !== undefined) {
-        return usage(error);
-      }
-      io.err(`coordination-kit: ${errorMessage(error)}\n`);
-      return EXIT_USAGE;
+      return printUsage === undefined ? usage(io, null, {}, error) : printUsage(error);
     case EXIT_REFUSED:
       return refuse(
         io,

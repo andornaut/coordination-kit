@@ -4,13 +4,8 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import {
-  isMalformedAddress,
-  parseAddress,
-  resolveTargetList,
-  splitRoleKey,
-} from "../core/address.ts";
-import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
+import { EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -19,7 +14,7 @@ import {
 import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { fail, parseOptions, usageHint } from "./args.ts";
+import { fail, parseOptions, usage } from "./args.ts";
 
 export const ROLE_LIST_OPTIONS = {} as const;
 export const WAKE_OPTIONS = {} as const;
@@ -110,14 +105,6 @@ export function roleList(
   };
 }
 
-export function roleUsage(command: string, error: unknown, io: Parameters<Handler>[0]): number {
-  const detail = isMalformedAddress(error) ? `${error.message}\n` : "";
-  io.err(
-    `coordination-kit: invalid_role_options (${command})\n${detail}${usageHint(command, {}, error)}`,
-  );
-  return EXIT_USAGE;
-}
-
 /**
  * The `ADDRESS...` positionals of `role list` and `role check`: a malformed address is a usage
  * error, reported before the workspace is read.
@@ -132,7 +119,7 @@ export function roleAddresses(args: readonly string[]): string[] {
 
 /** Report a role command failure by the one exit-code rule; an unknown app or role refuses. */
 export function roleFailure(command: string, io: Parameters<Handler>[0], error: unknown): number {
-  return fail(io, error, (error) => roleUsage(command, error, io));
+  return fail(io, error, (error) => usage(io, command, {}, error));
 }
 
 export const roleListCommand: Handler = (io, root, args) => {
@@ -140,7 +127,7 @@ export const roleListCommand: Handler = (io, root, args) => {
   try {
     positionals = roleAddresses(args);
   } catch (error) {
-    return roleUsage("role list", error, io);
+    return usage(io, "role list", {}, error);
   }
   try {
     const layout = loadLayout(root);
@@ -157,7 +144,7 @@ function wakeCommand(command: string, paused?: boolean): Handler {
     try {
       parseOptions(WAKE_OPTIONS, args);
     } catch (error) {
-      return roleUsage(command, error, io);
+      return usage(io, command, {}, error);
     }
     try {
       const layout = loadLayout(root);

@@ -208,16 +208,17 @@ describe("dispatcher", () => {
     expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
     expect(help.out).not.toContain("role check");
-    const invalid = await Promise.all(
-      [
-        ["--help", "--help"],
-        ["--help", "--unknown"],
-        ["--", "--help"],
-      ].map((rest) => run("/nonexistent", "msg", "send", ...rest)),
-    );
-    for (const result of invalid) {
-      expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
+    for (const rest of [
+      ["--help", "--help"],
+      ["--help", "--unknown"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run("/nonexistent", "msg", "send", ...rest)).toEqual(help);
     }
+    expect(await run("/nonexistent", "msg", "send", "--", "--help")).toMatchObject({
+      code: EXIT_USAGE,
+      out: "",
+    });
   });
 
   it("accepts one root in either form and leaves tokens after -- for the command", async () => {
@@ -237,7 +238,7 @@ describe("dispatcher", () => {
     });
     expect(await dispatch("check", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("invalid_check_options (check)"),
+      err: expect.stringContaining("(check)\nHint:"),
       out: "",
     });
   });
@@ -247,14 +248,13 @@ describe("dispatcher", () => {
     { argv: ["help", "msg", "send", "extra"] },
     { argv: ["work", "--", "-h"] },
     { argv: ["help", "unknown"] },
-    { argv: ["--help", "--help"] },
     { argv: ["--version", "--version"] },
     { argv: ["--version", "--json", "--json"] },
     { argv: ["--version", "--json", "extra"] },
   ])("rejects invalid global arguments $argv", async ({ argv }) => {
     const result = await run("/nonexistent", ...argv);
     expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(result.err).toContain("usage: coordination-kit");
+    expect(result.err).toMatch(/usage: coordination-kit|Run coordination-kit --help/);
   });
 });
 

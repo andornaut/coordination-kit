@@ -14,7 +14,8 @@ import { claudeProjectsDir, transcriptPath } from "../registry/claudeLineage.ts"
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { roleAddresses, roleFailure, roleUsage } from "./roleList.ts";
+import { usage } from "./args.ts";
+import { roleAddresses, roleFailure } from "./roleList.ts";
 
 export const ROLE_CHECK_OPTIONS = {} as const;
 
@@ -161,7 +162,7 @@ export const roleCheckCommand: Handler = async (io, root, args) => {
   try {
     positionals = roleAddresses(args);
   } catch (error) {
-    return roleUsage("role check", error, io);
+    return usage(io, "role check", {}, error);
   }
   let result: RoleCheck;
   try {

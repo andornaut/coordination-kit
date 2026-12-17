@@ -140,7 +140,7 @@ describe("role list", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(roleListCommand, root, malformed)).toMatchObject({
         code: 2,
-        err: expect.stringContaining("invalid_role_options (role list)"),
+        err: expect.stringContaining("(role list)\nHint:"),
         json: null,
       });
     }

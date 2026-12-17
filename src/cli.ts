@@ -1,6 +1,6 @@
 // The dispatcher matches the longest command path first.
 
-import { errorMessage, fail, parseOptions, usageHint } from "./commands/args.ts";
+import { errorMessage, fail, parseOptions, Usage, usage } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { graphShow, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
@@ -67,7 +67,6 @@ const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })
   (a, b) => b.words.length - a.words.length,
 );
 const GLOBAL_OPTIONS = {
-  "--help": { help: { type: "boolean" } },
   "--version": { json: { type: "boolean" }, version: { type: "boolean" } },
   help: {},
 } as const;
@@ -230,36 +229,83 @@ function commandOf(args: readonly string[]) {
     : { command: match.command, rest: args.slice(match.words.length) };
 }
 
+/** The leading words of `words` that start some command: a command, a topic or nothing. */
+function knownPrefix(words: readonly string[]): string[] {
+  const prefix: string[] = [];
+  for (const word of words) {
+    const next = [...prefix, word].join(" ");
+    if (!COMMANDS.some((name) => name === next || name.startsWith(`${next} `))) {
+      break;
+    }
+    prefix.push(word);
+  }
+  return prefix;
+}
+
+/** A first word, or a word after a topic, that names no command: usage, naming the word. */
+function unknownCommand(io: Io, words: readonly string[]): number | undefined {
+  if (commandOf(words) !== undefined) {
+    return undefined;
+  }
+  const known = knownPrefix(words);
+  const word = words[known.length];
+  if (word === undefined || word.startsWith("-")) {
+    return undefined;
+  }
+  // The help of the topic the word follows, or the top-level usage.
+  const help = known.length === 0 ? USAGE : topicHelp(known)!;
+  return usage(io, null, {}, new Usage(`unknown command ${JSON.stringify(word)}`), help);
+}
+
+/** Help for the command or topic the words before `--` name, when `--help` or `-h` is among them. */
+function helpAnywhere(io: Io, args: readonly string[]): number | undefined {
+  const end = args.indexOf("--");
+  const scanned = end < 0 ? args : args.slice(0, end);
+  if (!scanned.some((token) => token === "--help" || token === "-h")) {
+    return undefined;
+  }
+  // Option values stay among the words; they follow the command words, which select the help.
+  const words = scanned.filter((token) => !token.startsWith("-"));
+  const found = commandOf(words);
+  const known = found === undefined ? knownPrefix(words) : found.command.split(" ");
+  if (found === undefined && known.length < words.length) {
+    return unknownCommand(io, words);
+  }
+  io.out(known.length === 0 ? USAGE : topicHelp(known)!);
+  return EXIT_OK;
+}
+
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const args = [...argv];
   let roots;
   try {
     roots = extractRoots(args);
   } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n${USAGE}`);
-    return EXIT_USAGE;
+    return usage(io, null, {}, new Usage(errorMessage(error)));
   }
   const [word] = args;
-  const last = args.at(-1);
-  if (word === "-h" && args.length === 1) {
-    io.out(USAGE);
-    return EXIT_OK;
+  const help = word === "help" ? undefined : helpAnywhere(io, args);
+  if (help !== undefined) {
+    return help;
   }
-  if (args.length > 1 && (word === "help" || last === "--help" || last === "-h")) {
-    const help = topicHelp(word === "help" ? args.slice(1) : args.slice(0, -1));
-    if (help !== undefined) {
-      io.out(help);
+  if (word === "help" && args.length > 1) {
+    const topic = topicHelp(args.slice(1));
+    if (topic !== undefined) {
+      io.out(topic);
       return EXIT_OK;
     }
+    const unknown = unknownCommand(io, args.slice(1));
+    if (unknown !== undefined) {
+      return unknown;
+    }
   }
-  if (word === "help" || word === "--help" || word === "--version") {
+  if (word === "help" || word === "--version") {
     let json;
     try {
       const options: Options = GLOBAL_OPTIONS[word];
       json = parseOptions(options, word === "help" ? args.slice(1) : args).values.json;
     } catch (error) {
-      io.err(`coordination-kit: ${errorMessage(error)}\n${USAGE}`);
-      return EXIT_USAGE;
+      return usage(io, null, {}, error);
     }
     if (word !== "--version") {
       io.out(USAGE);
@@ -288,17 +334,17 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
   }
   const found = commandOf(args);
   if (found === undefined) {
+    const unknown = unknownCommand(io, args);
+    if (unknown !== undefined) {
+      return unknown;
+    }
     io.err(topicHelp(args) ?? USAGE);
     return EXIT_USAGE;
   }
+  const { options } = SPECS[found.command];
   try {
     return await HANDLERS[found.command](io, resolveRoot(io, roots), found.rest);
   } catch (error) {
-    return fail(io, error, (error) => {
-      const message = errorMessage(error);
-      const hint = usageHint(found.command, SPECS[found.command].options, error);
-      io.err(`${message === "" ? "" : `coordination-kit: ${message}\n`}${hint}`);
-      return EXIT_USAGE;
-    });
+    return fail(io, error, (error) => usage(io, found.command, options, error));
   }
 }

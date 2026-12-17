@@ -26,7 +26,7 @@ import { cursorPath, journalBranch, reconcile, transport } from "../work/sync.ts
 import { verbFamily } from "./args.ts";
 import { workContext } from "./work.ts";
 
-const journal = verbFamily("work", (io, root) => {
+const journal = verbFamily((io, root) => {
   const context = workContext(io, root);
   try {
     readRegistry(context.layout);

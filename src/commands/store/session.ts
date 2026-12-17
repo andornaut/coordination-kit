@@ -40,7 +40,7 @@ function checkAddress(value: string): void {
   }
 }
 
-const joinVerb = verbFamily("store", (io: Io, root: string) => ({
+const joinVerb = verbFamily((io: Io, root: string) => ({
   ...storeContext(io, root),
   io,
 }));

@@ -229,7 +229,7 @@ describe("msg send", () => {
       // eslint-disable-next-line no-await-in-loop
       const result = await shell("msg", "send", ...argv);
       expect(result, argv.join(" ")).toMatchObject({ code: EXIT_USAGE, out: "" });
-      expect(result.err).toContain("invalid_store_options (msg send)");
+      expect(result.err).toContain("(msg send)\nHint:");
     }
   });
 });

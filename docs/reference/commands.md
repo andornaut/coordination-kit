@@ -2,7 +2,9 @@
 
 `coordination-kit --help` shows examples and the topics. `coordination-kit help work` lists a
 topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
-one command's syntax. A bare topic that needs a verb prints its verbs to stderr and exits 2.
+one command's syntax. `--help` or `-h` anywhere before `--` prints the help of the command or topic
+the other words name. A bare topic that needs a verb prints its verbs to stderr and exits 2, and an
+unknown command word is a usage error that names the word.
 
 ## Usage
 
@@ -63,13 +65,13 @@ addresses of the item's app.
 Commands print one JSON object on stdout. `status --format markdown` is the one human form. Every
 command follows one exit status rule:
 
-| Exit | Meaning                                                                                      | Stderr                                                                 |
-| ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| 0    | Success.                                                                                     | Nothing.                                                               |
-| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                               |
-| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.    |
-| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: ...` with a `Hint:` line naming the command's help. |
-| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                      |
+| Exit | Meaning                                                                                      | Stderr                                                                    |
+| ---- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 0    | Success.                                                                                     | Nothing.                                                                  |
+| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                                  |
+| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.       |
+| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: MESSAGE (COMMAND)` and a `Hint:` line naming its help. |
+| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                         |
 
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) with findings, [role check](#role-check) with a failing role,

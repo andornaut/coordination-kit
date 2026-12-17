@@ -8,7 +8,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
@@ -16,7 +16,7 @@ import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
 import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
 import { field, OPEN_STATUSES, readWorkFiles } from "../workfiles/files.ts";
-import { errorMessage, fail, optionalPositional, usageHint } from "./args.ts";
+import { errorMessage, fail, optionalPositional, usage } from "./args.ts";
 
 export const CHECK_OPTIONS = {} as const;
 
@@ -118,17 +118,12 @@ function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): 
 }
 
 export const check: Handler = (io, root, args) => {
-  const usage = (error: unknown): number => {
-    io.err(
-      `coordination-kit: invalid_check_options (check)\n${usageHint("check", CHECK_OPTIONS, error)}`,
-    );
-    return EXIT_USAGE;
-  };
+  const printUsage = (error: unknown) => usage(io, "check", CHECK_OPTIONS, error);
   let name: string | null;
   try {
     name = optionalPositional(CHECK_OPTIONS, args).positional;
   } catch (error) {
-    return usage(error);
+    return printUsage(error);
   }
   const git = systemGit(io.env);
   let apps: App[];
@@ -138,7 +133,7 @@ export const check: Handler = (io, root, args) => {
     const all = listApps(git, layout);
     apps = name === null ? all : [appNamed(all, name)];
   } catch (error) {
-    return fail(io, error, usage);
+    return fail(io, error, printUsage);
   }
   const checked = apps.map((app) => checkApp(git, layout, app));
   const ok = checked.every((app) => app.ok);

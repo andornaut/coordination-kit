@@ -40,7 +40,7 @@ describe("dist/cli.js", () => {
     const run = spawnSync(cli, ["check", "--bogus"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,
-      "coordination-kit: invalid_check_options (check)\n" +
+      "coordination-kit: unknown option (check)\n" +
         "Hint: Use only the options listed for this command. " +
         "Run coordination-kit check --help for accepted syntax.\n",
     ]);

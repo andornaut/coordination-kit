@@ -21,116 +21,170 @@ async function run(env: NodeJS.ProcessEnv, root: string, ...argv: string[]) {
 describe("the verb wrapper", () => {
   it.each([
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
-    ["store", ["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
-    ["work", ["work", "start", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work start"],
-    ["graph", ["graph", "show", "ck-0001", "--depth", "1"], EXIT_REFUSED, "graph show"],
-  ] as const)(
-    "refuses a repeated option for the %s family",
-    async (family, argv, once, command) => {
-      const { root } = makeFixture();
-      const [option, value] = argv.slice(-2) as [string, string];
-      expect((await run({}, root, ...argv)).code).toBe(once);
-      expect(await run({}, root, ...argv, option, value)).toEqual({
-        code: EXIT_USAGE,
-        err:
-          `coordination-kit: invalid_${family}_options (${command})\n` +
-          `Hint: Give ${option} only once. Run coordination-kit ${command} --help for accepted syntax.\n`,
-        out: "",
-      });
-    },
-  );
+    [["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
+    [["work", "start", "ck-0001", "--parent", "a"], EXIT_REFUSED, "work start"],
+    [["graph", "show", "ck-0001", "--depth", "1"], EXIT_REFUSED, "graph show"],
+  ] as const)("refuses a repeated option to %j", async (argv, once, command) => {
+    const { root } = makeFixture();
+    const [option, value] = argv.slice(-2) as [string, string];
+    expect((await run({}, root, ...argv)).code).toBe(once);
+    expect(await run({}, root, ...argv, option, value)).toEqual({
+      code: EXIT_USAGE,
+      err:
+        `coordination-kit: ${option} must be given once (${command})\n` +
+        `Hint: Give ${option} only once. Run coordination-kit ${command} --help for accepted syntax.\n`,
+      out: "",
+    });
+  });
 
   it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
     expect(await run({}, root, "store", "prune", "--apply", "--apply")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: invalid_store_options (store prune)\n" +
+        "coordination-kit: --apply must be given once (store prune)\n" +
         "Hint: Give --apply only once. Run coordination-kit store prune --help for accepted syntax.\n",
       out: "",
     });
   });
 
   it.each([
-    ["msg close", ["msg", "close", " "], "Supply a nonblank positional argument."],
-    ["hold list", ["hold", "list", "--state", ""], "Give --state a nonblank value."],
-  ] as const)("refuses a blank argument to %s", async (command, argv, hint) => {
+    [
+      "msg close",
+      ["msg", "close", " "],
+      "a positional argument is blank",
+      "Supply a nonblank positional argument.",
+    ],
+    [
+      "hold list",
+      ["hold", "list", "--state", ""],
+      "--state is blank",
+      "Give --state a nonblank value.",
+    ],
+  ] as const)("refuses a blank argument to %s", async (command, argv, message, hint) => {
     const { root } = makeFixture();
     expect(await run({}, root, ...argv)).toEqual({
       code: EXIT_USAGE,
       err:
-        `coordination-kit: invalid_store_options (${command})\n` +
+        `coordination-kit: ${message} (${command})\n` +
         `Hint: ${hint} Run coordination-kit ${command} --help for accepted syntax.\n`,
       out: "",
     });
   });
 
   it.each([
-    [["--DO_NOT_PRINT"], "Use only the options listed for this command."],
-    [["a", "/DO_NOT_PRINT"], "Use the number of arguments shown in the command syntax."],
-    [["--state"], "Check which options take values and supply the required values."],
-  ] as const)("guides recovery from malformed arguments %j", async (args, hint) => {
-    const { root } = makeFixture();
-    expect(await run({}, root, "hold", "list", ...args)).toEqual({
-      code: EXIT_USAGE,
-      err:
-        "coordination-kit: invalid_store_options (hold list)\n" +
-        `Hint: ${hint} Run coordination-kit hold list --help for accepted syntax.\n`,
-      out: "",
-    });
-  });
+    [["--DO_NOT_PRINT"], "unknown option", "Use only the options listed for this command."],
+    [
+      ["a", "/DO_NOT_PRINT"],
+      "expected at most 1 positional argument",
+      "Use the number of arguments shown in the command syntax.",
+    ],
+    [
+      ["--state"],
+      "an option is missing its value or takes none",
+      "Check which options take values and supply the required values.",
+    ],
+  ] as const)(
+    "guides recovery from malformed arguments %j without repeating them",
+    async (args, message, hint) => {
+      const { root } = makeFixture();
+      expect(await run({}, root, "hold", "list", ...args)).toEqual({
+        code: EXIT_USAGE,
+        err:
+          `coordination-kit: ${message} (hold list)\n` +
+          `Hint: ${hint} Run coordination-kit hold list --help for accepted syntax.\n`,
+        out: "",
+      });
+    },
+  );
 
   it("names a required registered option without rendering supplied values", async () => {
     const { root } = makeFixture();
     expect(await run({}, root, "msg", "send", "--body", "DO_NOT_PRINT")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: invalid_store_options (msg send)\n" +
+        "coordination-kit: --to is required (msg send)\n" +
         "Hint: Supply --to. Run coordination-kit msg send --help for accepted syntax.\n",
       out: "",
     });
   });
 
-  it.each(["store", "work", "graph"] as const)(
-    "reports the %s family's failures by the one exit-code rule",
-    async (family) => {
-      const failing = (error: Error) =>
-        verbFamily(family, () => ({}))("x run", {}, () => {
-          throw error;
-        });
-      const cases = [
-        [new Error("unexpected"), EXIT_INVALID, "coordination-kit: unexpected\n"],
-        [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],
-        [new StoreError("not-owner"), EXIT_REFUSED, '{"error":"not-owner"}\n'],
-        [
-          new ReasonedStoreError("session-held", "phase held"),
-          EXIT_REFUSED,
-          '{"error":"session-held","reason":"phase held"}\n',
-        ],
-        [
-          new Usage("DO_NOT_PRINT", { kind: "missing", name: "DO_NOT_PRINT" }),
-          EXIT_USAGE,
-          `coordination-kit: invalid_${family}_options (x run)\n` +
-            "Hint: Run coordination-kit x run --help for accepted syntax.\n",
-        ],
-      ] as const;
-      for (const [error, code, err] of cases) {
-        const output = { err: "", out: "" };
-        const io = {
-          cwd: "/",
-          env: {},
-          err: (text: string) => (output.err += text),
-          out: (text: string) => (output.out += text),
-        };
-        // eslint-disable-next-line no-await-in-loop
-        expect({ code: await failing(error)(io, "/", []), ...output }).toEqual({
-          code,
-          err,
-          out: "",
-        });
-      }
-    },
-  );
+  it("prints the command's own usage message", async () => {
+    const { root } = makeFixture();
+    expect(await run({}, root, "status", "--format", "html")).toEqual({
+      code: EXIT_USAGE,
+      err:
+        "coordination-kit: --format must be json or markdown (status)\n" +
+        "Hint: Run coordination-kit status --help for accepted syntax.\n",
+      out: "",
+    });
+  });
+
+  it("names an unknown command word and accepts --help anywhere before --", async () => {
+    const { root } = makeFixture();
+    const topic = await run({}, root, "work", "--help");
+    expect(await run({}, root, "work", "lst")).toEqual({
+      code: EXIT_USAGE,
+      err: `coordination-kit: unknown command "lst"\n${topic.out}`,
+      out: "",
+    });
+    const global = await run({}, root, "--help");
+    expect(await run({}, root, "bogus")).toEqual({
+      code: EXIT_USAGE,
+      err: `coordination-kit: unknown command "bogus"\n${global.out}`,
+      out: "",
+    });
+    const help = await run({}, root, "work", "verify", "--help");
+    expect(help).toMatchObject({ code: EXIT_OK, err: "" });
+    for (const argv of [
+      ["work", "--help", "verify"],
+      ["--help", "work", "verify"],
+      ["work", "verify", "ck-0001", "--evidence", "ref", "-h"],
+      ["work", "verify", "--help", "--unknown"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run({}, root, ...argv)).toEqual(help);
+    }
+    expect((await run({}, root, "work", "verify", "--", "--help")).code).toBe(EXIT_USAGE);
+  });
+
+  it("reports a verb's failures by the one exit-code rule", async () => {
+    const failing = (error: Error) =>
+      verbFamily(() => ({}))("x run", {}, () => {
+        throw error;
+      });
+    const cases = [
+      [new Error("unexpected"), EXIT_INVALID, "coordination-kit: unexpected\n"],
+      [new StoreError("journal-busy"), EXIT_INVALID, "coordination-kit: journal-busy\n"],
+      [new StoreError("not-owner"), EXIT_REFUSED, '{"error":"not-owner"}\n'],
+      [
+        new ReasonedStoreError("session-held", "phase held"),
+        EXIT_REFUSED,
+        '{"error":"session-held","reason":"phase held"}\n',
+      ],
+      [
+        new Usage("--example must be one of a, b", { kind: "missing", name: "example" }),
+        EXIT_USAGE,
+        "coordination-kit: --example must be one of a, b (x run)\n" +
+          "Hint: Run coordination-kit x run --help for accepted syntax.\n",
+      ],
+    ] as const;
+    for (const [error, code, err] of cases) {
+      const output = { err: "", out: "" };
+      const io = {
+        cwd: "/",
+        env: {},
+        err: (text: string) => (output.err += text),
+        out: (text: string) => (output.out += text),
+      };
+      // eslint-disable-next-line no-await-in-loop
+      expect({ code: await failing(error)(io, "/", []), ...output }).toEqual({
+        code,
+        err,
+        out: "",
+      });
+    }
+  });
 
   it("refuses a root without its configuration", async () => {
     const missing = join(makeFixture().base, "missing");

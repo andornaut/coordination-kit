@@ -1,13 +1,13 @@
 // `coordination-kit status [ADDRESS]`: the read-only status of every configured app's work items,
 // as JSON or, for people, a Markdown digest.
-import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
-import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
+import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
+import type { CommandSpec } from "../core/cli/usage.ts";
 import { localGit } from "../core/git.ts";
 import { collectStatus, incomplete } from "../status/collect.ts";
 import { STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
 import { StoreError } from "../store/types.ts";
-import { errorMessage, fail, optionalPositional, usageHint } from "./args.ts";
+import { fail, optionalPositional, Usage, usage } from "./args.ts";
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
@@ -30,14 +30,9 @@ export const STATUS_SPEC = {
 } as const satisfies CommandSpec & { group: "status" };
 
 const ISO = /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2}))?$/;
-const USAGE = usageText("coordination-kit", formSynopsis({}, "status", STATUS_SPEC));
 
-function usage(io: Io, reason?: string): number {
-  if (reason !== undefined) {
-    io.err(`coordination-kit: ${reason}\n`);
-  }
-  io.err(`coordination-kit: ${USAGE} [--root DIR]\n`);
-  return EXIT_USAGE;
+function statusUsage(io: Io, error: unknown): number {
+  return usage(io, "status", STATUS_OPTIONS, error);
 }
 
 export const status: Handler = (io, root, args) => {
@@ -45,22 +40,20 @@ export const status: Handler = (io, root, args) => {
   try {
     parsed = optionalPositional(STATUS_OPTIONS, args);
   } catch (error) {
-    const code = usage(io);
-    io.err(usageHint("status", STATUS_OPTIONS, error));
-    return code;
+    return statusUsage(io, error);
   }
   const { positional: address, values } = parsed;
   const format = values.format ?? "json";
   const states = values.state ?? [];
   const since = values.since ?? null;
   if (!["json", "markdown"].includes(format)) {
-    return usage(io, "--format must be json or markdown");
+    return statusUsage(io, new Usage("--format must be json or markdown"));
   }
   if (states.some((state) => !(STATE_FILTERS as readonly string[]).includes(state))) {
-    return usage(io, `--state must be one of ${STATE_FILTERS.join(", ")}`);
+    return statusUsage(io, new Usage(`--state must be one of ${STATE_FILTERS.join(", ")}`));
   }
   if (since !== null && (!ISO.test(since) || Number.isNaN(Date.parse(since)))) {
-    return usage(io, "--since needs an ISO date or timestamp with a timezone");
+    return statusUsage(io, new Usage("--since needs an ISO date or timestamp with a timezone"));
   }
   let report;
   try {
@@ -71,7 +64,7 @@ export const status: Handler = (io, root, args) => {
       states: states as StateFilter[],
     });
   } catch (error) {
-    return fail(io, error, (error) => usage(io, errorMessage(error)));
+    return fail(io, error, (error) => statusUsage(io, error));
   }
   io.out(format === "markdown" ? renderMarkdown(report) : `${JSON.stringify(report)}\n`);
   return incomplete(report) ? fail(io, new StoreError("status-incomplete")) : EXIT_OK;

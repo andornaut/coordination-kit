@@ -21,7 +21,7 @@ export const GRAPH_SHOW_OPTIONS = { depth: { type: "string" } } as const;
 export const GRAPH_WHY_OPTIONS = {} as const;
 
 /** The graph verbs' wrapper: Git over the real environment and the root's apps. */
-const graphVerb = verbFamily("graph", (io, root) => ({
+const graphVerb = verbFamily((io, root) => ({
   env: io.env,
   git: systemGit(io.env),
   root,

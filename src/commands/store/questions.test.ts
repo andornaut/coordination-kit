@@ -547,7 +547,7 @@ describe("question commands", () => {
     });
     for (const refused of await Promise.all([answer(), answer("--text", "")])) {
       expect(refused.code).toBe(EXIT_USAGE);
-      expect(refused.err).toContain("invalid_store_options (question answer)");
+      expect(refused.err).toContain("(question answer)\nHint:");
       expect(refused.err.endsWith(hint)).toBe(true);
     }
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
