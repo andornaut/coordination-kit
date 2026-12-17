@@ -53,8 +53,8 @@ Its key in `apps` is the app ID.
 - `name`: display name, default the app ID.
 - `roles`: two or more role names. Omit it for a single-role app.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
-  the role `msg send --to APP --default-role` and `join APP --default-role` use; nothing else
-  reads it. A single-role app takes no `defaultRole`: its one role is the default.
+  the role `msg send --to APP --default-role` and `join APP --default-role` use, and the owner
+  [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 
 A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
 one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the

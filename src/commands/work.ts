@@ -190,18 +190,11 @@ function none(values: Values): void {
 
 /**
  * The owner address, `APP/ROLE` or `APP` of a single-role app, resolved to a role key of the
- * item's app; without one, the only role of a single-role app.
+ * item's app; without one, the app's default role.
  */
 function ownerOf(app: App, value: string | undefined): string {
   if (value === undefined) {
-    const owner = app.roles.length === 1 ? app.roles[0] : undefined;
-    if (owner === undefined) {
-      throw new Usage("--owner is required: the app has several roles", {
-        kind: "missing",
-        name: "owner",
-      });
-    }
-    return owner;
+    return app.defaultRole;
   }
   parseAddress(value);
   const owner = ownerAddress(app, value);

@@ -527,13 +527,10 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     };
     const run = (cwd: string, ...args: string[]) => runAs({}, cwd, ...args);
     const scope = ["--title", "Review", "--description", "Check."];
+    // The first role is the app's default role.
     expect(
-      await run(repo, "init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
+      await run(repo, "init", "--project", "sample", "--role", "reviewer", "--role", "maintainer"),
     ).toMatchObject({ code: 0 });
-    expect(await run(repo, "work", "propose", "sample-0001", ...scope)).toMatchObject({
-      code: 2,
-      err: expect.stringContaining("--owner"),
-    });
     expect(
       await run(repo, "work", "propose", "sample-0001", "--owner", "sample", ...scope),
     ).toMatchObject({ code: 3, err: '{"error":"project-owner-unconfigured"}\n' });
@@ -544,9 +541,7 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     expect(
       await run(repo, "work", "propose", "sample-0001", "--owner", "sample/Reviewer", ...scope),
     ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });
-    expect(
-      await run(repo, "work", "propose", "sample-0001", "--owner", "sample/reviewer", ...scope),
-    ).toMatchObject({
+    expect(await run(repo, "work", "propose", "sample-0001", ...scope)).toMatchObject({
       code: 0,
       json: {
         task: {

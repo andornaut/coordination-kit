@@ -673,9 +673,9 @@ coordination-kit work propose WORK [--owner ADDRESS] --title TEXT --description 
 ```
 
 Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role of the item's app,
-`APP/ROLE`, or `APP` for a single-role app; another value is `project-owner-unconfigured`. An app
-with several roles needs `--owner` (a usage error without it); a single-role app defaults to its
-role.
+`APP/ROLE`, or `APP` for a single-role app; another value is `project-owner-unconfigured`.
+Without `--owner` the item's owner is the app's default role: its configured `defaultRole`, or the
+only role of a single-role app.
 `--ai-review` overrides the configured [AI review](configuration.md#review) for this item.
 
 ### work start
