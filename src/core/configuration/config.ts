@@ -66,7 +66,7 @@ const CHECK_NAME = /^[^\p{C}]{1,128}$/u;
 
 /** Keys earlier schemas used, with the change that replaces each. */
 const REPLACED: Readonly<Record<string, string>> = {
-  compaction: "remove it; store history prune shrinks the store",
+  compaction: "remove it; store prune shrinks the store",
   kits: "list each kit as an app with its path",
   project: "list the project as an app with path . (and its roles, if several)",
   sharedRoles: "list each shared role as a single-role app",

@@ -1,27 +1,26 @@
 // Message lifecycle over the store: sent, delivered on the recipient's own read, then handled or
-// superseded by the recipient. Every function trusts its `actor`; the CLI resolves it
-// through the registry fence or marks an unbound sender explicitly. Native wakes are separate
-// and never change message state.
+// superseded by the recipient or the operator. Every function trusts its `actor`; the CLI
+// resolves it from the session binding, an explicit sender, or the operator. Native wakes are
+// separate and never change message state.
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { RECORD_ID, requireMessageAnswer } from "../decisions/questions.ts";
 import { canonicalJson, normalizeLinks, REF, sha256 } from "../eventCodec.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { secretShape } from "../secrets.ts";
+import { isOperator } from "../sessions/identity.ts";
 import {
   type Actor,
   ensure,
   type Json,
   type JsonObject,
   type LegacyOrigin,
-  type MessageIntent,
   type MessageLink,
   type MessageState,
   type MessageTransfer,
   type MessageView,
   ROLE,
   type StoredEvent,
-  UNBOUND_MESSAGE_SENDER,
   type WorkRef,
 } from "../types.ts";
 import { checkRef } from "../work-records/work.ts";
@@ -88,10 +87,9 @@ function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
     evidence: parse<string[]>(row.evidence ?? "[]"),
     from: row.from_role as string,
     id: row.id as string,
-    intent: row.intent as MessageIntent,
     legacy: row.legacy == null ? null : parse<LegacyOrigin | null>(row.legacy),
     links: parse<MessageLink[]>(row.links),
-    senderVerification: verified ? "verified" : "unverified",
+    senderVerification: verified ? "verified" : "declared",
     state: row.state as MessageState,
     supersededBy: nullable("superseded_by"),
     to: row.to_role as string,
@@ -126,48 +124,36 @@ export function messageRows(
 export interface SendInput {
   readonly id: string;
   readonly to: string;
-  readonly intent: MessageIntent;
   readonly body: string;
   readonly links?: readonly MessageLink[];
 }
 
 export interface SendResult {
   readonly message: MessageView;
-  /** The same ID with the same content was already stored; nothing was written. */
+  /** The sender already stored this ID for the same recipient; nothing was written. */
   readonly duplicate: boolean;
 }
 
 /**
- * Commit the original. The same ID with identical sender, recipient, intent, body and links is
- * an idempotent no-op; any difference is `id-conflict`. Bodies matching a secret shape are
- * refused with `secret-shaped-body`.
+ * Commit the original from `actor.role`. The same ID again from the same sender to the same
+ * recipient returns the stored original, whatever the new body and links (the first write wins);
+ * any other reuse is `id-conflict`. Bodies matching a secret shape are refused with
+ * `secret-shaped-body`.
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
-  const unbound =
-    actor.role === UNBOUND_MESSAGE_SENDER && actor.nativeId === null && actor.worker === undefined;
-  ensure(actor.role !== null && (unbound || ROLE.test(actor.role)), "invalid-actor");
+  ensure(actor.role !== null && ROLE.test(actor.role), "invalid-actor");
   ensure(MESSAGE_ID.test(input.id), "invalid-id");
   ensure(ROLE.test(input.to), "invalid-role");
-  ensure(input.intent === "queue" || input.intent === "unblock", "invalid-intent");
-  ensure(typeof input.body === "string" && input.body !== "", "empty-body");
-  ensure(Buffer.byteLength(input.body, "utf8") <= MAX_BODY_BYTES, "body-too-large");
-  ensure(secretShape(input.body) === null, "secret-shaped-body");
-  const links = normalizeLinks(input.links ?? []);
-  const bodySha256 = sha256(input.body);
-  const intent = unbound ? "queue" : input.intent;
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
     if (existing !== undefined) {
-      ensure(
-        existing.from_role === actor.role &&
-          existing.to_role === input.to &&
-          existing.intent === intent &&
-          existing.body_sha256 === bodySha256 &&
-          canonicalJson(parse(existing.links)) === canonicalJson(links),
-        "id-conflict",
-      );
+      ensure(existing.from_role === actor.role && existing.to_role === input.to, "id-conflict");
       return { duplicate: true, message: rowView(store, existing, false) };
     }
+    ensure(typeof input.body === "string" && input.body !== "", "empty-body");
+    ensure(Buffer.byteLength(input.body, "utf8") <= MAX_BODY_BYTES, "body-too-large");
+    ensure(secretShape(input.body) === null, "secret-shaped-body");
+    const links = normalizeLinks(input.links ?? []);
     const at = store.now();
     store.append({
       actor,
@@ -176,14 +162,12 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
       kind: "msg.sent",
       payload: {
         body: input.body,
-        bodySha256,
+        bodySha256: sha256(input.body),
         createdAt: at,
         from: actor.role,
         id: input.id,
-        intent,
         links: links as unknown as Json,
         to: input.to,
-        worker: actor.worker ?? null,
       },
     });
     return { duplicate: false, message: rowView(store, messageRow(store, input.id)!, false) };
@@ -256,11 +240,12 @@ export function peekInbox(store: Reader, role: string): InboxResult {
   return { messages: messageRows(store, role, OPEN).map((row) => rowView(store, row, true)), role };
 }
 
+/** The message addressed to the caller; the operator may act on any recipient's message. */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
   ensure(MESSAGE_ID.test(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
-  ensure(actor.role !== null && row.to_role === actor.role, "not-recipient");
+  ensure(isOperator(actor) || row.to_role === actor.role, "not-recipient");
   return row;
 }
 
@@ -304,7 +289,7 @@ export function closeMessage(
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
     if (input.question !== undefined) {
-      requireMessageAnswer(store, actor, input.question, originalOf(row));
+      requireMessageAnswer(store, row.to_role as string, input.question, originalOf(row));
     }
     const payload: JsonObject = {
       evidence,
@@ -438,10 +423,11 @@ export function transferMessage(
       );
       return { duplicate: true, message: rowView(store, row, false) };
     }
-    ensure(collectionEvent(store, row, actor.role!), "message-collect-required");
+    const recipient = row.to_role as string;
+    ensure(collectionEvent(store, row, recipient), "message-collect-required");
     const owner = transferOwner(store, authority, id, input);
-    if (owner !== actor.role) {
-      verifyTransferAcceptance(store, actor.role!, owner, row, target);
+    if (owner !== recipient) {
+      verifyTransferAcceptance(store, recipient, owner, row, target);
     } else {
       ensure(target.acceptance === null, "unexpected-transfer-acceptance");
     }
@@ -480,7 +466,7 @@ function collectedBy(store: Store, row: Row, role: string, allowLocal = false): 
 
 /** Collect only this addressed original in the disposition's transaction. */
 function collectOriginal(store: Store, actor: Actor, row: Row): boolean {
-  const role = actor.role!;
+  const role = row.to_role as string;
   const local = actor.nativeId === null && actor.worker === undefined;
   // Only a local disposition can reuse a local inbox read as its collection.
   if (collectedBy(store, row, role, local)) {
@@ -556,15 +542,6 @@ export function messageWithBody(store: Reader, id: string): MessageView {
   return rowView(store, row, true);
 }
 
-/** Messages in one recipient's inbox in the given states, oldest first. A review seam read. */
-export function recipientMessages(
-  store: Store,
-  role: string,
-  states: readonly MessageState[],
-): MessageView[] {
-  return messageRows(store, role, states).map((row) => rowView(store, row, false));
-}
-
 export const MESSAGE_KINDS = [
   "msg.sent",
   "msg.imported",
@@ -604,47 +581,33 @@ function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject
 }
 
 /**
- * Message events in seq order, optionally touching one role (as sender, recipient, reader or
- * actor) and at or after `since`, at most `limit` of them.
+ * Message events in seq order, optionally touching one of `roles` (as sender, recipient, reader
+ * or actor) and at or after `since`, at most `limit` of them.
  */
 export function messageHistory(
   store: Store,
   options: {
-    readonly role?: string;
+    readonly roles?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   } = {},
 ): HistoryEntry[] {
-  return historyQuery(
-    store,
-    MESSAGE_KINDS,
-    options.role ?? null,
-    options.since ?? null,
-    options.limit ?? 1000,
-  );
-}
-
-function historyQuery(
-  store: Store,
-  kinds: readonly string[],
-  role: string | null,
-  since: string | null,
-  limit: number,
-): HistoryEntry[] {
+  const roles = options.roles === undefined ? null : new Set<unknown>(options.roles);
+  const since = options.since ?? null;
   return store
-    .events({ kinds })
+    .events({ kinds: MESSAGE_KINDS })
     .filter((event) => {
       if (since !== null && event.at < since) {
         return false;
       }
-      if (role === null || event.actor.role === role || event.payload.role === role) {
+      if (roles === null || roles.has(event.actor.role) || roles.has(event.payload.role)) {
         return true;
       }
       const row =
         typeof event.payload.id === "string" ? messageRow(store, event.payload.id) : undefined;
-      return row?.from_role === role || row?.to_role === role;
+      return roles.has(row?.from_role) || roles.has(row?.to_role);
     })
-    .slice(0, limit)
+    .slice(0, options.limit ?? 1000)
     .map((event) => ({
       actor: { role: event.actor.role, worker: event.actor.worker ?? null },
       at: event.at,

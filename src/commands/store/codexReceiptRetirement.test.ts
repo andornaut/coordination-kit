@@ -31,7 +31,6 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
     sendMessage(store, coordinator, {
       body: "A fixture original",
       id,
-      intent: "queue",
       to: recipient.role,
     });
     const result = await wakeRecipient(
@@ -79,7 +78,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
         err: (line) => (err += line),
         out: (line) => (out += line),
       },
-      ["--root", root, "store", "history", "prune", ...args],
+      ["--root", root, "store", "prune", ...args],
     );
     return { code, err, out };
   };

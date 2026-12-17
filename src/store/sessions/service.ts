@@ -14,7 +14,12 @@ import { applyHarness, switchHarness } from "../../registry/selection.ts";
 import { createRegistry, RevisionConflict, updateRegistry } from "../../registry/store.ts";
 import { optionalRegistry, registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { type HoldView, listQuestions, type QuestionView } from "../decisions/questions.ts";
+import {
+  heldRole,
+  type HoldView,
+  listQuestions,
+  type QuestionView,
+} from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
 import type { WakeStatus } from "../messages/wake.ts";
 import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
@@ -373,8 +378,7 @@ function startSession(
           .filter(
             (hold) =>
               hold.state === "active" &&
-              ((hold.role === role && hold.scope === "role") ||
-                appScopes.has(hold.scope as string)),
+              (heldRole(hold) === role || appScopes.has(hold.scope as string)),
           ).length,
         inbox: inbox.length,
         questions: store.index

@@ -85,8 +85,7 @@ export const MESSAGE_STATES: readonly MessageState[] = [
   "handled",
   "superseded",
 ];
-export type MessageIntent = "queue" | "unblock";
-/** Sender shown for local queue traffic without a binding, outside the registry role grammar. */
+/** The sender label of historical sends from an unbound caller, which replay as declared. */
 export const UNBOUND_MESSAGE_SENDER = "[unbound]";
 
 export interface MessageLink {
@@ -123,7 +122,6 @@ export interface MessageView {
   readonly id: string;
   readonly from: string;
   readonly to: string;
-  readonly intent: MessageIntent;
   readonly state: MessageState;
   /** Imported from an uncertain legacy delivery; the recipient alone can say whether it acted. */
   readonly unconfirmed: boolean;
@@ -131,8 +129,12 @@ export interface MessageView {
   readonly deliveredAt: string | null;
   readonly closedAt: string | null;
   readonly bodySha256: string;
-  readonly senderVerification: "verified" | "unverified";
-  /** Recipient decision metadata for an exact unverified original. */
+  /**
+   * `verified` when the sending session's binding was the sender, or Coordination Kit itself
+   * sent it; `declared` when the sender was named with `--from` or recorded without a binding.
+   */
+  readonly senderVerification: "verified" | "declared";
+  /** Recipient decision metadata for an exact original. */
   readonly decision?: MessageDecision;
   readonly links: readonly MessageLink[];
   readonly worker: string | null;

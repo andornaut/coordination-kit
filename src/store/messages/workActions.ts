@@ -20,7 +20,6 @@ export function sendWorkAction(
   sendMessage(store, actor, {
     body: action === "ready" ? `Review ready work ${work}.` : `Help clear the blocker on ${work}.`,
     id,
-    intent: "unblock",
     links: [
       { kind: "work", ref: work },
       { kind: "work-action", ref: `${action}:${seq}` },

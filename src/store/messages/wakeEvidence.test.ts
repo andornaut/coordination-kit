@@ -5,14 +5,21 @@ import { Store } from "../db.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { sendMessage } from "./messages.ts";
-import { storeDone, storeInbox, storePeek, storeSend, storeStatus } from "./service.ts";
+import {
+  keyedMessageId,
+  storeClose,
+  storeInbox,
+  storePeek,
+  storePeekMessage,
+  storeSend,
+} from "./service.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 const ART_ROLE = "archies-dog-walks/art";
 const TECH_ROLE = "archies-dog-walks/tech";
-const FIRST = "00000000-0000-4000-8000-000000000101";
-const SECOND = "00000000-0000-4000-8000-000000000102";
-const INDEPENDENT = "00000000-0000-4000-8000-000000000103";
+const FIRST = keyedMessageId("game-coordinator", "first");
+const SECOND = keyedMessageId("game-coordinator", "second");
+const INDEPENDENT = keyedMessageId("game-coordinator", "independent");
 
 describe("per-original wake status", () => {
   it("binds question references to the recipient and policy holds to their issuer", () => {
@@ -47,8 +54,8 @@ describe("per-original wake status", () => {
       },
     };
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    const request = { body: "Original remains in the store.", id: FIRST, to: ART_ROLE };
-    const result = await storeSend(sender, {}, request);
+    const request = { body: "Original remains in the store.", key: "first", to: ART_ROLE };
+    const result = await storeSend(sender, request);
     expect(result.wake).toMatchObject({
       evidence: {
         blocker: { id: "q-art-17", kind: "question", owner: ART_ROLE },
@@ -60,42 +67,42 @@ describe("per-original wake status", () => {
     });
 
     pending = false;
-    const repeated = await storeSend(sender, {}, request);
+    const repeated = await storeSend(sender, request);
     expect(repeated.duplicate).toBe(true);
     expect(repeated.wake).toEqual(result.wake);
     expect(codex.adds()).toHaveLength(0);
 
-    await storeSend(sender, {}, { body: "Unrelated recipient.", id: INDEPENDENT, to: TECH_ROLE });
-    const passive = await storePeek(recipient, {});
+    await storeSend(sender, { body: "Unrelated recipient.", key: "independent", to: TECH_ROLE });
+    const passive = await storePeek(recipient);
     expect(passive).toMatchObject({
       count: 1,
       messages: [{ body: request.body, id: FIRST, state: "sent", to: ART_ROLE }],
       role: ART_ROLE,
     });
-    expect((await storeStatus(sender, FIRST)).wake).toMatchObject(result.wake.evidence);
-    expect((await storeStatus(sender, FIRST)).message).toMatchObject({
+    expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject(result.wake.evidence);
+    expect((await storePeekMessage(sender, FIRST)).message).toMatchObject({
       deliveredAt: null,
       state: "sent",
     });
-    expect(await storePeek(recipient, {})).toEqual(passive);
+    expect(await storePeek(recipient)).toEqual(passive);
 
-    const collected = await storeInbox(recipient, {}, {});
+    const collected = await storeInbox(recipient, {});
     expect(collected).toMatchObject({
       messages: [{ body: request.body, id: FIRST, state: "delivered" }],
     });
-    expect(await storeInbox(recipient, {}, {})).toEqual(collected);
-    expect(await storePeek(recipient, {})).toEqual(collected);
-    expect((await storeStatus(sender, FIRST)).wake).toMatchObject({
+    expect(await storeInbox(recipient, {})).toEqual(collected);
+    expect(await storePeek(recipient)).toEqual(collected);
+    expect((await storePeekMessage(sender, FIRST)).wake).toMatchObject({
       nextAction: "reconcile-original",
       outcome: "guarded",
       wake: result.wake.evidence.wake,
     });
-    await storeDone(recipient, {}, FIRST, {});
-    expect(await storeStatus(sender, FIRST)).toMatchObject({
+    await storeClose(recipient, FIRST, {});
+    expect(await storePeekMessage(sender, FIRST)).toMatchObject({
       message: { state: "handled" },
       wake: { nextAction: "none" },
     });
-    expect((await storeStatus(sender, INDEPENDENT)).message.state).toBe("sent");
+    expect((await storePeekMessage(sender, INDEPENDENT)).message.state).toBe("sent");
   });
 
   it("keeps an ambiguous attempt and separate coalesced original visible across projection replay", async () => {
@@ -109,9 +116,9 @@ describe("per-original wake status", () => {
       layout,
       ports: { connect: () => Promise.resolve(codex.client) },
     };
-    const request = { body: "Original.", id: FIRST, to: ART_ROLE };
-    const ambiguous = await storeSend(sender, {}, request);
-    const coalesced = await storeSend(sender, {}, { ...request, id: SECOND });
+    const request = { body: "Original.", key: "first", to: ART_ROLE };
+    const ambiguous = await storeSend(sender, request);
+    const coalesced = await storeSend(sender, { ...request, key: "second" });
     expect(ambiguous.wake.evidence).toMatchObject({
       nextAction: "reconcile-without-resending",
       outcome: "ambiguous",
@@ -121,9 +128,9 @@ describe("per-original wake status", () => {
       nextAction: "reconcile-without-resending",
       outcome: "coalesced",
     });
-    for (const id of [FIRST, SECOND]) {
+    for (const key of ["first", "second"]) {
       // eslint-disable-next-line no-await-in-loop
-      expect((await storeSend(sender, {}, { ...request, id })).duplicate).toBe(true);
+      expect((await storeSend(sender, { ...request, key })).duplicate).toBe(true);
     }
     expect(codex.adds()).toHaveLength(1);
     const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -132,8 +139,8 @@ describe("per-original wake status", () => {
     } finally {
       store.close();
     }
-    expect((await storeStatus(sender, FIRST)).wake).toEqual(ambiguous.wake.evidence);
-    expect((await storeStatus(sender, SECOND)).wake).toEqual(coalesced.wake.evidence);
+    expect((await storePeekMessage(sender, FIRST)).wake).toEqual(ambiguous.wake.evidence);
+    expect((await storePeekMessage(sender, SECOND)).wake).toEqual(coalesced.wake.evidence);
   });
 
   it("keeps the first exact wake visible after a later successful attempt", async () => {
@@ -153,13 +160,13 @@ describe("per-original wake status", () => {
       },
     };
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    const first = await storeSend(sender, {}, { body: "Original.", id: FIRST, to: ART_ROLE });
+    const first = await storeSend(sender, { body: "Original.", key: "first", to: ART_ROLE });
     blocked = false;
-    const later = await storeSend(sender, {}, { body: "New arrival.", id: SECOND, to: ART_ROLE });
-    await storeInbox(recipient, {}, {});
-    await storeDone(recipient, {}, FIRST, {});
+    const later = await storeSend(sender, { body: "New arrival.", key: "second", to: ART_ROLE });
+    await storeInbox(recipient, {});
+    await storeClose(recipient, FIRST, {});
 
-    const status = await storeStatus(sender, FIRST);
+    const status = await storePeekMessage(sender, FIRST);
     expect(status.firstWake).toMatchObject({
       outcome: "guarded",
       reason: "recipient-question-pending",
@@ -177,7 +184,7 @@ describe("per-original wake status", () => {
     const store = Store.open(TEST_CLOCK, ":memory:");
     try {
       const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
-      sendMessage(store, actor, { body: "Legacy body.", id: FIRST, intent: "queue", to: ART_ROLE });
+      sendMessage(store, actor, { body: "Legacy body.", id: FIRST, to: ART_ROLE });
       store.append({
         actor,
         key: "wake.claimed:legacy",
@@ -200,11 +207,13 @@ describe("per-original wake status", () => {
     const { layout } = storeFixture();
     const sender = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: COORDINATOR }, layout };
     const recipient = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: TECH }, layout };
-    await storeSend(sender, {}, { body: "First.", id: FIRST, to: TECH_ROLE });
-    await storeSend(sender, {}, { body: "Second.", id: SECOND, to: TECH_ROLE });
-    expect((await storeStatus(recipient, FIRST)).wake).toMatchObject({ outcome: "accepted" });
-    expect((await storeStatus(recipient, SECOND)).wake).toMatchObject({ outcome: "coalesced" });
-    expect((await storeInbox(recipient, {}, {})).messages.map(({ state }) => state)).toEqual([
+    await storeSend(sender, { body: "First.", key: "first", to: TECH_ROLE });
+    await storeSend(sender, { body: "Second.", key: "second", to: TECH_ROLE });
+    expect((await storePeekMessage(recipient, FIRST)).wake).toMatchObject({ outcome: "accepted" });
+    expect((await storePeekMessage(recipient, SECOND)).wake).toMatchObject({
+      outcome: "coalesced",
+    });
+    expect((await storeInbox(recipient, {})).messages.map(({ state }) => state)).toEqual([
       "delivered",
       "delivered",
     ]);

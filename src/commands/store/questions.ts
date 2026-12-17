@@ -1,6 +1,6 @@
-// The question, hold and decision verbs: `question open|answer|project|cancel|list`,
-// `hold set|release|list` and `decision list`. Writes attribute a workspace role and preserve
-// record ownership. Each prints one JSON object on stdout; a refusal prints
+// The question and hold verbs: `question open|answer|link|cancel|list` and `hold set|release|list`.
+// Writes record the caller: the session's binding, or the operator at a plain shell; `question
+// open` needs a session. Each prints one JSON object on stdout; a refusal prints
 // `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
 // `question answer` on a pending question adds a hint that the question still withholds wakes.
 
@@ -8,7 +8,6 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
-import { registry } from "../../store/context.ts";
 import {
   HOLD_STATES,
   type HoldState,
@@ -18,31 +17,23 @@ import {
   RECORD_ID,
 } from "../../store/decisions/questions.ts";
 import {
-  storeDecisionList,
   storeHoldList,
   storeHoldRelease,
   storeHoldSet,
   storePendingQuestionOwner,
   storeQuestionAnswer,
   storeQuestionCancel,
+  storeQuestionLink,
   storeQuestionList,
   storeQuestionOpen,
-  storeQuestionProject,
 } from "../../store/decisions/questionService.ts";
-import { resolveCaller } from "../../store/sessions/identity.ts";
-import { ensure, StoreError } from "../../store/types.ts";
+import { StoreError } from "../../store/types.ts";
 import { parseWorkRef } from "../../work/live.ts";
-import { CALLER, callerOf, required, text, Usage, type Values } from "../args.ts";
+import { required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb } from "./context.ts";
-
-const ATTRIBUTION = { ...CALLER, role: { type: "string" } } as const;
-
-function attribution(values: Values) {
-  return { ...callerOf(values), ...optional("role", text(values, "role")) };
-}
+import { wellFormedAddress } from "./messages.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
-  ...ATTRIBUTION,
   "depends-on": { multiple: true, type: "string" },
   id: { type: "string" },
   message: { type: "string" },
@@ -53,7 +44,6 @@ export const QUESTION_OPEN_OPTIONS = {
 } as const;
 
 export const QUESTION_ANSWER_OPTIONS = {
-  ...ATTRIBUTION,
   by: { type: "string" },
   id: { type: "string" },
   supersedes: { type: "string" },
@@ -61,42 +51,32 @@ export const QUESTION_ANSWER_OPTIONS = {
   work: { type: "string" },
 } as const;
 
-export const QUESTION_PROJECT_OPTIONS = {
-  ...ATTRIBUTION,
+export const QUESTION_LINK_OPTIONS = {
   id: { type: "string" },
   "store-only": { type: "boolean" },
   work: { type: "string" },
 } as const;
 
 export const QUESTION_CANCEL_OPTIONS = {
-  ...ATTRIBUTION,
   id: { type: "string" },
   reason: { type: "string" },
 } as const;
 
+/** `id` is the optional ADDRESS positional. */
 export const QUESTION_LIST_OPTIONS = {
-  role: { type: "string" },
+  id: { type: "string" },
   state: { type: "string" },
 } as const;
 
+/** `id` is the optional hold ID before the TARGET positional. */
 export const HOLD_SET_OPTIONS = {
-  ...CALLER,
-  app: { type: "string" },
   id: { type: "string" },
-  owner: { type: "string" },
   reason: { type: "string" },
-  role: { type: "string" },
-  work: { type: "string" },
 } as const;
 
-export const HOLD_RELEASE_OPTIONS = { ...ATTRIBUTION, id: { type: "string" } } as const;
+export const HOLD_RELEASE_OPTIONS = { id: { type: "string" } } as const;
 
 export const HOLD_LIST_OPTIONS = QUESTION_LIST_OPTIONS;
-
-export const DECISION_LIST_OPTIONS = {
-  role: { type: "string" },
-  work: { type: "string" },
-} as const;
 
 function state<T extends string>(values: Values, states: readonly T[]): T[] | undefined {
   const value = text(values, "state");
@@ -113,11 +93,17 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
   return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
 }
 
+/** The optional ADDRESS positional of a list verb, well formed. */
+function addresses(values: Values): string[] {
+  const value = text(values, "id");
+  return value === undefined ? [] : [wellFormedAddress(value, { all: true })];
+}
+
 /**
- * Upgrade from msg decide without rewriting receipts. Collect the original, record the visible
- * prompt and choices with question open ID --message UUID --title TEXT --option LABEL ...,
- * then question answer ID --text TEXT for the exact user reply and permitted scope. Only after
- * handling within that scope, reconcile with msg done UUID --question ID.
+ * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
+ * optionally linking a collected original with `--message UUID`, then `question answer ID --text
+ * TEXT` for the exact user reply and permitted scope. Only after handling within that scope,
+ * reconcile the original with `msg close UUID --question ID`.
  */
 export const questionOpen: Handler = storeVerb(
   "question open",
@@ -138,7 +124,7 @@ export const questionOpen: Handler = storeVerb(
       }
     }
     const options = entries === undefined ? undefined : normalizeOptions(entries);
-    return storeQuestionOpen(context, attribution(values), {
+    return storeQuestionOpen(context, {
       ...(Array.isArray(dependencies) ? { dependsOn: dependencies.map(parseWorkRef) } : {}),
       ...optional("message", text(values, "message")),
       title: required(values, "title"),
@@ -149,16 +135,16 @@ export const questionOpen: Handler = storeVerb(
   },
 );
 
-/** The positional or flagged ID, read leniently so even a malformed command can name it. */
+/** The positional ID, read leniently so even a malformed command can name it. */
 function questionIdArgument(args: readonly string[]): string | null {
   try {
-    const { positionals, values } = parseArgs({
+    const { positionals } = parseArgs({
       allowPositionals: true,
       args: [...args],
       options: QUESTION_ANSWER_OPTIONS,
       strict: false,
     });
-    const id = values.id ?? positionals[0];
+    const id = positionals[0];
     return typeof id === "string" && RECORD_ID.test(id) ? id : null;
   } catch {
     return null;
@@ -181,7 +167,7 @@ function pendingQuestionHint(handler: Handler): Handler {
       if (owner !== null) {
         err +=
           `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes ` +
-          `to ${owner} until ${owner} answers or cancels it.\n`;
+          `to ${owner} until it is answered or cancelled.\n`;
       }
     }
     if (err !== "") {
@@ -196,7 +182,6 @@ export const questionAnswer: Handler = pendingQuestionHint(
     try {
       return await storeQuestionAnswer(
         { ...context, hostname: hostname() },
-        attribution(values),
         required(values, "id"),
         {
           text: required(values, "text"),
@@ -215,13 +200,12 @@ export const questionAnswer: Handler = pendingQuestionHint(
   }),
 );
 
-export const questionProject: Handler = storeVerb(
-  "question project",
-  QUESTION_PROJECT_OPTIONS,
+export const questionLink: Handler = storeVerb(
+  "question link",
+  QUESTION_LINK_OPTIONS,
   (context, values) =>
-    storeQuestionProject(
+    storeQuestionLink(
       { ...context, hostname: hostname() },
-      attribution(values),
       required(values, "id"),
       text(values, "work"),
       values["store-only"] === true,
@@ -232,12 +216,7 @@ export const questionCancel: Handler = storeVerb(
   "question cancel",
   QUESTION_CANCEL_OPTIONS,
   (context, values) =>
-    storeQuestionCancel(
-      context,
-      attribution(values),
-      required(values, "id"),
-      required(values, "reason"),
-    ),
+    storeQuestionCancel(context, required(values, "id"), required(values, "reason")),
 );
 
 export const questionList: Handler = storeVerb(
@@ -246,67 +225,34 @@ export const questionList: Handler = storeVerb(
   (context, values) => {
     const states = state<QuestionState>(values, QUESTION_STATES);
     return storeQuestionList(context, {
-      ...optional("role", text(values, "role")),
+      addresses: addresses(values),
       ...(states === undefined ? {} : { states }),
     });
   },
 );
 
-function holdTarget(values: Values) {
-  const selectors = (["app", "role", "work"] as const).filter((key) => values[key] !== undefined);
-  const [kind] = selectors;
-  if (!kind || selectors.length !== 1) {
-    throw new Usage("choose exactly one of --app, --role or --work");
-  }
-  return { kind, value: required(values, kind) };
-}
-
-export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context, values) => {
-  const { kind, value } = holdTarget(values);
-  const caller = callerOf(values);
-  let owner = text(values, "owner");
-  if (kind === "role") {
-    if (owner !== undefined) {
-      throw new Usage("--role already identifies the hold owner");
-    }
-    if (caller.nativeId !== undefined || caller.worker !== undefined) {
-      const actor = resolveCaller(registry(context), context.env, caller);
-      ensure(actor.role === value, "not-owner");
-    } else {
-      owner = value;
-    }
-  }
-  return storeHoldSet(
-    context,
-    { ...caller, ...optional("role", owner) },
-    {
-      id: required(values, "id"),
+export const holdSet: Handler = storeVerb(
+  "hold set",
+  HOLD_SET_OPTIONS,
+  (context, values, [target]) =>
+    storeHoldSet(context, {
       reason: required(values, "reason"),
-      scope: kind === "role" ? "role" : `${kind}:${value}`,
-    },
-  );
-});
+      target: target!.includes(":") ? target! : wellFormedAddress(target!),
+      ...optional("id", text(values, "id")),
+    }),
+  1,
+);
 
 export const holdRelease: Handler = storeVerb(
   "hold release",
   HOLD_RELEASE_OPTIONS,
-  (context, values) => storeHoldRelease(context, attribution(values), required(values, "id")),
+  (context, values) => storeHoldRelease(context, required(values, "id")),
 );
 
 export const holdList: Handler = storeVerb("hold list", HOLD_LIST_OPTIONS, (context, values) => {
   const states = state<HoldState>(values, HOLD_STATES);
   return storeHoldList(context, {
-    ...optional("role", text(values, "role")),
+    addresses: addresses(values),
     ...(states === undefined ? {} : { states }),
   });
 });
-
-export const decisionList: Handler = storeVerb(
-  "decision list",
-  DECISION_LIST_OPTIONS,
-  (context, values) =>
-    storeDecisionList(context, {
-      ...optional("role", text(values, "role")),
-      ...optional("work", text(values, "work")),
-    }),
-);

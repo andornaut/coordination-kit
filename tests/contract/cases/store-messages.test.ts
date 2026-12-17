@@ -14,10 +14,6 @@ const TECH = "00000000-0000-4000-8000-0000000000a2";
 const ART = "00000000-0000-4000-8000-0000000000a3";
 const BODY = "Store contract body.\n";
 
-function uuid(n: number): string {
-  return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
-}
-
 function configure(ws: Workspace): void {
   ws.writeRegistry({
     harness: "claude",
@@ -25,6 +21,7 @@ function configure(ws: Workspace): void {
     roles: {
       [`${ws.game}/art`]: { conversations: { codex: ART }, harness: "codex" },
       [`${ws.game}/tech`]: { conversations: { claude: TECH } },
+      "delivery-kit": { conversations: {} },
       "game-coordinator": { conversations: { claude: COORDINATOR } },
     },
     schema: 1,
@@ -32,69 +29,48 @@ function configure(ws: Workspace): void {
   writeFileSync(join(ws.coordinator, "body.txt"), BODY);
 }
 
-async function run(ws: Workspace, env: Record<string, string>, words: string[]) {
+async function attempt(ws: Workspace, env: Record<string, string>, words: string[]) {
   const command = impl.bare(ws, words);
   command.env = { ...command.env, ...env };
-  const result = await execute(command);
+  return execute(command);
+}
+
+async function run(ws: Workspace, env: Record<string, string>, words: string[]) {
+  const result = await attempt(ws, env, words);
   expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
-  return JSON.parse(result.stdout) as unknown;
+  return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
 /** The lifecycle as one recipient sees it, with role, IDs and times replaced by placeholders. */
-async function lifecycle(
-  ws: Workspace,
-  role: string,
-  recipient: Record<string, string>,
-  id: string,
-) {
+async function lifecycle(ws: Workspace, role: string, recipient: Record<string, string>) {
   const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
+  const key = `review-${role.replace("/", "-")}`;
+  const send = [
+    "msg",
+    "send",
+    "--key",
+    key,
+    "--to",
+    role,
+    "--body-file",
+    "body.txt",
+    "--link",
+    "work=ck-0017",
+  ];
+  const sent = await run(ws, sender, send);
+  const { id } = sent.message as { id: string };
+  const close = ["msg", "close", id, "--work", "ck-0017", "--evidence", "commit:abc123"];
   const outputs = [
-    await run(ws, sender, [
-      "msg",
-      "send",
-      id,
-      "--to",
-      role,
-      "--body-file",
-      "body.txt",
-      "--link",
-      "work=ck-0017",
-    ]),
-    await run(ws, sender, [
-      "msg",
-      "send",
-      id,
-      "--to",
-      role,
-      "--body-file",
-      "body.txt",
-      "--link",
-      "work=ck-0017",
-    ]),
-    await run(ws, recipient, ["msg", "inbox", "--role", role]),
-    await run(ws, recipient, ["msg", "inbox"]),
+    sent,
+    await run(ws, sender, send),
     await run(ws, recipient, ["msg", "peek"]),
+    await run(ws, recipient, ["msg", "inbox"]),
+    await run(ws, recipient, ["msg", "inbox"]),
     await run(ws, sender, ["msg", "peek", id]),
-    await run(ws, recipient, [
-      "msg",
-      "done",
-      id,
-      "--work",
-      "ck-0017",
-      "--evidence",
-      "commit:abc123",
-    ]),
-    await run(ws, recipient, [
-      "msg",
-      "done",
-      id,
-      "--work",
-      "ck-0017",
-      "--evidence",
-      "commit:abc123",
-    ]),
-    await run(ws, sender, ["msg", "status", id]),
-    await run(ws, sender, ["msg", "history", "--role", role]),
+    await run(ws, recipient, close),
+    await run(ws, recipient, close),
+    await run(ws, sender, ["msg", "peek", id]),
+    await run(ws, sender, ["msg", "history", role]),
   ];
   return JSON.parse(
     JSON.stringify(outputs)
@@ -128,21 +104,16 @@ suite("store messages", () => {
     }));
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     try {
-      const claude = await lifecycle(
-        ws,
-        `${ws.game}/tech`,
-        { CLAUDE_CODE_SESSION_ID: TECH },
-        uuid(1),
-      );
-      const codex = await lifecycle(ws, `${ws.game}/art`, { CODEX_THREAD_ID: ART }, uuid(2));
+      const claude = await lifecycle(ws, `${ws.game}/tech`, { CLAUDE_CODE_SESSION_ID: TECH });
+      const codex = await lifecycle(ws, `${ws.game}/art`, { CODEX_THREAD_ID: ART });
       expect(codex).toEqual(claude);
       expect(claude).toMatchObject([
         { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } },
         { duplicate: true, wake: { status: "coalesced" } },
+        { count: 1, messages: [{ body: BODY, state: "sent" }] },
         { count: 1, messages: [{ body: BODY, state: "delivered" }] },
         { count: 1, messages: [{ body: BODY, state: "delivered" }] },
-        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
-        { message: { body: BODY, id: "ID", state: "delivered" } },
+        { message: { body: BODY, id: "ID", state: "delivered" }, wake: { outcome: "accepted" } },
         {
           duplicate: false,
           message: { evidence: ["commit:abc123"], state: "handled", work: "ck-0017" },
@@ -174,7 +145,7 @@ suite("store messages", () => {
           {
             text:
               "Coordination Kit notice. Collect your durable inbox with " +
-              `\`coordination-kit msg inbox --role ${ws.game}/art\`. ` +
+              "`coordination-kit msg inbox`. " +
               "Act now on requests already within your authority. " +
               "Prompt the user only if an action requires their decision.",
             text_elements: [],
@@ -189,16 +160,62 @@ suite("store messages", () => {
     }
   });
 
-  contract("keeps a caller with a mismatched binding unbound", async () => {
+  contract("refuses a caller whose session binds no role", async () => {
     const ws = workspace();
     configure(ws);
-    const command = impl.bare(ws, ["msg", "send", "--to", `${ws.game}/tech`, "--body", "x"]);
     // Art's Codex ID in the Claude variable binds no role.
-    command.env = { ...command.env, CLAUDE_CODE_SESSION_ID: ART };
-    const result = await execute(command);
-    expect(result.code, result.stderr).toBe(0);
-    expect(JSON.parse(result.stdout)).toMatchObject({
-      message: { from: "[unbound]", intent: "queue", to: `${ws.game}/tech` },
+    const result = await attempt(ws, { CLAUDE_CODE_SESSION_ID: ART }, [
+      "msg",
+      "send",
+      "--to",
+      `${ws.game}/tech`,
+      "--body",
+      "x",
+    ]);
+    expect(result).toMatchObject({ code: 3, stderr: '{"error":"caller-unbound"}\n', stdout: "" });
+  });
+
+  contract("takes a session send and a keyed plain-shell send into one inbox", async () => {
+    const ws = workspace();
+    configure(ws);
+    const fromSession = await run(ws, { CLAUDE_CODE_SESSION_ID: COORDINATOR }, [
+      "msg",
+      "send",
+      "--to",
+      ws.game,
+      "--body",
+      "From the coordinator.",
+    ]);
+    expect(fromSession).toMatchObject({
+      duplicate: false,
+      message: { from: "game-coordinator", senderVerification: "verified", to: `${ws.game}/tech` },
+    });
+    const keyed = [
+      "msg",
+      "send",
+      "--from",
+      "delivery-kit",
+      "--key",
+      "run-1",
+      "--to",
+      `${ws.game}/tech`,
+      "--body-file",
+      "body.txt",
+    ];
+    const first = await run(ws, {}, keyed);
+    expect(first).toMatchObject({
+      duplicate: false,
+      message: { from: "delivery-kit", senderVerification: "declared" },
+    });
+    const { id } = first.message as { id: string };
+    expect(await run(ws, {}, keyed)).toMatchObject({ duplicate: true, message: { id } });
+    expect(await run(ws, { CLAUDE_CODE_SESSION_ID: TECH }, ["msg", "inbox"])).toMatchObject({
+      count: 2,
+      messages: [
+        { body: "From the coordinator.", from: "game-coordinator" },
+        { body: BODY, from: "delivery-kit", id },
+      ],
+      role: `${ws.game}/tech`,
     });
   });
 });

@@ -8,6 +8,7 @@ import { performance } from "node:perf_hooks";
 
 import {
   WAKE_TEXT_FORMAT,
+  WAKE_TEXT_FORMATS,
   wakeText,
   type WakeTextFormat,
   writeWakeFile,
@@ -305,8 +306,8 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
     return wakeText(noticeRole, addressed);
   }
   ensure(noticeRole === undefined, "wake-claim-unavailable");
-  if (textFormat === "action-v1" || textFormat === "action-v2") {
-    return wakeText(role, textFormat);
+  if ((WAKE_TEXT_FORMATS as readonly unknown[]).includes(textFormat)) {
+    return wakeText(role, textFormat as WakeTextFormat);
   }
   if (textFormat === "neutral") {
     return neutralWakeText(role);
@@ -328,8 +329,7 @@ function queuedWake(entry: QueueEntry, role: string): boolean {
       isRecord(item) &&
       item.type === "text" &&
       typeof item.text === "string" &&
-      (item.text === wakeText(role, "action-v1") ||
-        item.text === wakeText(role, "action-v2") ||
+      (WAKE_TEXT_FORMATS.some((format) => item.text === wakeText(role, format)) ||
         item.text === neutralWakeText(role) ||
         LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
   );

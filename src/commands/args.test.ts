@@ -42,18 +42,18 @@ describe("the verb wrapper", () => {
 
   it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
-    expect(await run({}, root, "store", "history", "prune", "--apply", "--apply")).toEqual({
+    expect(await run({}, root, "store", "prune", "--apply", "--apply")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: invalid_store_options (store history prune)\n" +
-        "Hint: Give --apply only once. Run coordination-kit store history prune --help for accepted syntax.\n",
+        "coordination-kit: invalid_store_options (store prune)\n" +
+        "Hint: Give --apply only once. Run coordination-kit store prune --help for accepted syntax.\n",
       out: "",
     });
   });
 
   it.each([
-    ["msg done", ["msg", "done", " "], "Supply a nonblank positional argument."],
-    ["hold list", ["hold", "list", "--role", ""], "Give --role a nonblank value."],
+    ["msg close", ["msg", "close", " "], "Supply a nonblank positional argument."],
+    ["hold list", ["hold", "list", "--state", ""], "Give --state a nonblank value."],
   ] as const)("refuses a blank argument to %s", async (command, argv, hint) => {
     const { root } = makeFixture();
     expect(await run({}, root, ...argv)).toEqual({
@@ -67,7 +67,7 @@ describe("the verb wrapper", () => {
 
   it.each([
     [["--DO_NOT_PRINT"], "Use only the options listed for this command."],
-    [["/DO_NOT_PRINT"], "Remove extra positional arguments."],
+    [["a", "/DO_NOT_PRINT"], "Use the number of arguments shown in the command syntax."],
     [["--state"], "Check which options take values and supply the required values."],
   ] as const)("guides recovery from malformed arguments %j", async (args, hint) => {
     const { root } = makeFixture();

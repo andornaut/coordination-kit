@@ -1,14 +1,17 @@
 // Questions, holds and decisions over the store. A question is a pending prompt owned by one role;
 // answering it closes it and records the exact answer, which becomes a typed decision once a work
-// item is linked. A hold is owned by the role that set it and only that role releases it. Every
-// writer trusts its `actor`: the CLI resolves it through the registry fence first, and these
-// functions refuse any other owner's record.
+// item is linked. A hold is owned by the caller that set it, holds a role or a work item, and only
+// its owner releases it. Every writer trusts its `actor`: the CLI resolves it from the session
+// binding first, and these functions refuse any other owner's record unless the caller is the
+// operator.
+import { SLUG_PATTERN } from "../../core/address.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { collectedMessage } from "../messages/collection.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { secretShape } from "../secrets.ts";
+import { isOperator } from "../sessions/identity.ts";
 import {
   type Actor,
   type CodexQuestionInput,
@@ -35,8 +38,9 @@ export interface HoldView {
   /** The owner; null for an imported hold whose ledger names no registered owner. */
   readonly role: string | null;
   /**
-   * `work:<id>`, `role` (the owner itself) or `app:<id>`. An imported hold is `work:` and its
-   * `<repository>:<id>` items joined by `,`; a replayed policy hold on work is `work:<repository>:<id>`.
+   * `role` (the owner itself), `role:<ROLE>` (another role), `work:<APP>:<WORK_ID>`, or the
+   * historical `work:<id>` and `app:<id>`. An imported hold is `work:` and its `<repository>:<id>`
+   * items joined by `,`; a replayed policy hold on work is `work:<repository>:<id>`.
    */
   readonly scope: string;
   /** `approval-ledger` for an imported hold, `user-policy` for a replayed policy hold, else null. */
@@ -56,7 +60,6 @@ export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const DECISION_REF = /^D([1-9][0-9]{0,5})$/;
 const BY = ROLE;
-const GAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const MAX_OPTIONS = 8;
@@ -109,7 +112,7 @@ export interface RecordedAnswer {
   readonly by: string;
   readonly supersedes: string | null;
   readonly text: string;
-  /** The work item it projects into; null until `question project --work` supplies one. */
+  /** The work item it projects into; null until `question link --work` supplies one. */
   readonly work: string | null;
   readonly projection: {
     readonly status: "pending" | "failed" | "applied" | "store-only";
@@ -123,6 +126,25 @@ type Reader = Pick<Store, "index">;
 function ownerOf(actor: Actor): string {
   ensure(actor.role !== null && ROLE.test(actor.role), "invalid-actor");
   return actor.role;
+}
+
+/** A role key as it appears in a generated `q-` or `h-` record ID. */
+function idPart(role: string): string {
+  return role.replaceAll(/[/_]/g, "-");
+}
+
+/** The next free `<prefix><n>` in `table`, skipping `reservedId`. */
+function nextRecordId(store: Reader, table: string, prefix: string, reservedId?: string): string {
+  let max = 0;
+  for (const row of store.index.rows(table)) {
+    const id = row.id as string;
+    const rest = id.startsWith(prefix) ? id.slice(prefix.length) : "";
+    if (/^[1-9][0-9]*$/.test(rest)) {
+      max = Math.max(max, Number(rest));
+    }
+  }
+  const id = `${prefix}${max + 1}`;
+  return id === reservedId ? `${prefix}${max + 2}` : id;
 }
 
 /** One line of private store text: a title, reason or option. */
@@ -203,17 +225,20 @@ function messageLink(row: Row): QuestionView["message"] {
     : undefined;
 }
 
-/** A citation proves the recipient recorded the user's reply. Its text determines permitted scope. */
+/**
+ * A citation proves the recipient's question recorded the user's reply, answered by the
+ * recipient or the operator. Its text determines permitted scope.
+ */
 export function requireMessageAnswer(
   store: Store,
-  actor: Actor,
+  recipient: string,
   questionId: string,
   original: NonNullable<QuestionView["message"]>,
 ): void {
   const question = store.index.get("questions", [questionId]);
   const link = question && messageLink(question);
   ensure(
-    question?.role === actor.role &&
+    question?.role === recipient &&
       link?.id === original.id &&
       link.bodySha256 === original.bodySha256,
     "message-question-mismatch",
@@ -223,11 +248,11 @@ export function requireMessageAnswer(
   ensure(
     question.state === "answered" &&
       opening?.kind === "question.opened" &&
-      opening.actor.role === actor.role &&
+      opening.actor.role === recipient &&
       opening.seq === question.opened_seq &&
       answer?.kind === "question.answer-recorded" &&
       answer.seq > opening.seq &&
-      answer.actor.role === actor.role &&
+      (answer.actor.role === recipient || isOperator(answer.actor)) &&
       answer.payload.id === questionId &&
       answer.payload.by === "user" &&
       typeof answer.payload.text === "string" &&
@@ -290,19 +315,9 @@ function optionsKey(options: readonly QuestionOption[] | null): string {
   );
 }
 
-/** The next role-scoped ID, `q-<role>-<n>`, with `/` in a game role written as `-`. */
+/** The next role-scoped ID, `q-<role>-<n>`, with `/` and `_` in the role key written as `-`. */
 function nextQuestionId(store: Store, role: string, reservedId?: string): string {
-  const prefix = `q-${role.replaceAll("/", "-")}-`;
-  const rows = store.index.rows("questions").filter((row) => (row.id as string).startsWith(prefix));
-  let max = 0;
-  for (const row of rows) {
-    const rest = (row.id as string).slice(prefix.length);
-    if (/^[1-9][0-9]*$/.test(rest)) {
-      max = Math.max(max, Number(rest));
-    }
-  }
-  const id = `${prefix}${max + 1}`;
-  return id === reservedId ? `${prefix}${max + 2}` : id;
+  return nextRecordId(store, "questions", `q-${idPart(role)}-`, reservedId);
 }
 
 export interface OpenInput {
@@ -396,19 +411,13 @@ export function openQuestion(
   });
 }
 
-/** Recorded owner for ordinary attribution. */
-export function questionOwner(store: Reader, id: string): string | undefined {
-  ensure(RECORD_ID.test(id), "invalid-id");
-  return questionRow(store, id)?.role as string | undefined;
-}
-
-/** The caller's own question, or `missing` and `not-owner`. */
+/** The caller's own question, or any question for the operator; else `missing` or `not-owner`. */
 function ownQuestion(store: Store, actor: Actor, id: string): Row {
   const role = ownerOf(actor);
   ensure(RECORD_ID.test(id), "invalid-id");
   const row = questionRow(store, id);
   ensure(row !== undefined, "missing");
-  ensure(row.role === role, "not-owner");
+  ensure(row.role === role || isOperator(actor), "not-owner");
   return row;
 }
 
@@ -776,50 +785,65 @@ export function cancelQuestion(
   });
 }
 
-/** Questions in opening order, optionally of one owner and in the given states. */
+/** Questions in opening order, optionally of one owner or of `roles`, in the given states. */
 export function listQuestions(
   store: Reader,
-  filter: { readonly role?: string; readonly states?: readonly QuestionState[] } = {},
+  filter: {
+    readonly role?: string;
+    readonly roles?: readonly string[];
+    readonly states?: readonly QuestionState[];
+  } = {},
 ): QuestionView[] {
   const states = filter.states ?? QUESTION_STATES;
+  const roles = filter.role === undefined ? filter.roles : [filter.role];
   return store.index
     .rows("questions")
     .filter(
       (row) =>
-        (filter.role === undefined || filter.role === row.role) &&
+        (roles === undefined || roles.includes(row.role as string)) &&
         states.includes(row.state as QuestionState),
     )
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))
     .map((row) => questionView(store, withAnswer(store, row)));
 }
 
-/** Decision records in recording order, optionally of one work item and one owning role. */
+/** Decision records in recording order, optionally of one work item. */
 export function listDecisions(
   store: Reader,
-  filter: { readonly work?: string; readonly role?: string } = {},
+  filter: { readonly work?: string } = {},
 ): DecisionRow[] {
   return store.index
     .rows("decisions")
-    .filter(
-      (row) =>
-        (filter.work === undefined || filter.work === row.work) &&
-        (filter.role === undefined || filter.role === row.role),
-    )
+    .filter((row) => filter.work === undefined || filter.work === row.work)
     .sort((a, b) => Number(a.seq) - Number(b.seq))
     .map(decisionRow);
 }
 
-/** Validate a new work, role or app hold scope. */
+/**
+ * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `work:<APP>:<WORK_ID>`, or the
+ * forms `hold set` no longer writes, `work:<WORK_ID>` and `app:<APP>`.
+ */
 export function holdScope(scope: string): string {
-  const [kind, ref, ...rest] = scope.split(":");
+  const [kind, ref, id, ...rest] = scope.split(":");
   ensure(
     rest.length === 0 &&
-      ((kind === "role" && ref === undefined) ||
-        (kind === "work" && ref !== undefined && WORK_ID.test(ref)) ||
-        (kind === "app" && ref !== undefined && GAME.test(ref))),
+      ((kind === "role" && id === undefined && (ref === undefined || ROLE.test(ref))) ||
+        (kind === "work" &&
+          ref !== undefined &&
+          (id === undefined ? WORK_ID.test(ref) : SLUG_PATTERN.test(ref) && WORK_ID.test(id))) ||
+        (kind === "app" && ref !== undefined && id === undefined && SLUG_PATTERN.test(ref))),
     "invalid-scope",
   );
   return scope;
+}
+
+/** The role a role hold holds: its owner for `role`, the named role for `role:<ROLE>`. */
+export function heldRole(row: ProjectionRow): string | null {
+  const scope = row.scope as string;
+  if (scope === "role") {
+    return (row.role as string | null) ?? null;
+  }
+  return scope.startsWith("role:") ? scope.slice("role:".length) : null;
 }
 
 function holdRow(store: Reader, id: string): Row | undefined {
@@ -845,20 +869,22 @@ export interface HoldResult {
 }
 
 /**
- * Set a hold owned by the caller's role. Setting the same ID again with identical owner, scope and
- * reason while it is active is a no-op; any other reuse, including after release, is `id-conflict`.
+ * Set a hold owned by the caller. Without `id` it gets the next owner-scoped ID, `h-<owner>-<n>`.
+ * Setting the same ID again with identical owner, scope and reason while it is active is a no-op;
+ * any other reuse, including after release, is `id-conflict`.
  */
 export function setHold(
   store: Store,
   actor: Actor,
-  input: { readonly id: string; readonly scope: string; readonly reason: string },
+  input: { readonly id?: string; readonly scope: string; readonly reason: string },
 ): HoldResult {
   const role = ownerOf(actor);
-  ensure(RECORD_ID.test(input.id), "invalid-id");
+  ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   const scope = holdScope(input.scope);
   const reason = storeText(input.reason, 1000, "invalid-reason");
   return store.transaction(() => {
-    const existing = holdRow(store, input.id);
+    const id = input.id ?? nextRecordId(store, "holds", `h-${idPart(role)}-`);
+    const existing = holdRow(store, id);
     if (existing !== undefined) {
       ensure(
         existing.state === "active" &&
@@ -871,28 +897,29 @@ export function setHold(
     }
     store.append({
       actor,
-      key: `hold.set:${input.id}`,
+      key: `hold.set:${id}`,
       kind: "hold.set",
-      payload: { id: input.id, reason, role, scope },
+      payload: { id, reason, role, scope },
     });
-    return { duplicate: false, hold: holdView(holdRow(store, input.id)!) };
+    return { duplicate: false, hold: holdView(holdRow(store, id)!) };
   });
 }
 
-/** Recorded owner for ordinary attribution. */
-export function regularHoldOwner(store: Reader, id: string): string | null | undefined {
+/** The role a hold holds, if it is a role hold; for the wake after a release. */
+export function holdTargetRole(store: Reader, id: string): string | null {
   ensure(HOLD_REF.test(id), "invalid-id");
-  return holdRow(store, id)?.role as string | null | undefined;
+  const row = holdRow(store, id);
+  return row === undefined ? null : heldRole(row);
 }
 
-/** Release the selected role's own hold. Repeating a release is a no-op. */
+/** Release the caller's own hold, or any hold for the operator. Repeating a release is a no-op. */
 export function releaseHold(store: Store, actor: Actor, id: string): HoldResult {
   const role = ownerOf(actor);
   ensure(HOLD_REF.test(id), "invalid-id");
   return store.transaction(() => {
     const row = holdRow(store, id);
     ensure(row !== undefined, "missing");
-    ensure(row.role === role, "not-owner");
+    ensure(row.role === role || isOperator(actor), "not-owner");
     if (row.state === "released") {
       return { duplicate: true, hold: holdView(row) };
     }
@@ -901,17 +928,20 @@ export function releaseHold(store: Store, actor: Actor, id: string): HoldResult 
   });
 }
 
-/** Holds in setting order, optionally of one owner and in the given states. */
+/** Holds in setting order, optionally owned by or holding one of `roles`, in the given states. */
 export function listHolds(
   store: Reader,
-  filter: { readonly role?: string; readonly states?: readonly HoldState[] } = {},
+  filter: { readonly roles?: readonly string[]; readonly states?: readonly HoldState[] } = {},
 ): HoldView[] {
   const states = filter.states ?? HOLD_STATES;
+  const selected = (role: string | null) => role !== null && filter.roles!.includes(role);
   return store.index
     .rows("holds")
     .filter(
       (row) =>
-        (filter.role === undefined || filter.role === row.role) &&
+        (filter.roles === undefined ||
+          selected((row.role as string | null) ?? null) ||
+          selected(heldRole(row))) &&
         states.includes(row.state as HoldState),
     )
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))
@@ -974,10 +1004,7 @@ export function holdGuard(store: Store, role: string, harness?: string | null): 
     .rows("holds")
     .filter(
       (row) =>
-        row.role === role &&
-        row.scope === "role" &&
-        row.state === "active" &&
-        !targetHolds.has(row.id as string),
+        heldRole(row) === role && row.state === "active" && !targetHolds.has(row.id as string),
     )
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))[0];
   return hold === undefined
@@ -1000,8 +1027,8 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
     .filter((row) => row.state === "active")
     .filter((row) => {
       const scope = row.scope as string;
-      if (scope === "role") {
-        return cover?.owner != null && row.role === cover.owner;
+      if (scope === "role" || scope.startsWith("role:")) {
+        return cover?.owner != null && heldRole(row) === cover.owner;
       }
       if (scope.startsWith("app:")) {
         return cover?.appId != null && scope.slice("app:".length) === cover.appId;

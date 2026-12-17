@@ -18,17 +18,10 @@ export const NATIVE_ID_VARIABLES: Readonly<Record<Harness, string>> = {
 export const DELIVERY_KIT_ROLE = "delivery-kit";
 export const DELIVERY_KIT_ACTOR: Actor = { nativeId: null, role: DELIVERY_KIT_ROLE };
 
-/**
- * The reserved sender of reports Coordination Kit stores itself, such as wake failure reports.
- * It is never a registry role, so no conversation can write as it.
- */
-export const COORDINATION_STORE_ROLE = "coordination-store";
-export const COORDINATION_STORE_ACTOR: Actor = { nativeId: null, role: COORDINATION_STORE_ROLE };
-
-/** A system sender writes with its reserved role, no native ID and no worker. */
+/** Coordination Kit's own sender writes as the watchdog, with no native ID and no worker. */
 export function systemSender(actor: Actor, sender: string | null): boolean {
   return (
-    (sender === DELIVERY_KIT_ROLE || sender === COORDINATION_STORE_ROLE) &&
+    sender === WATCHDOG &&
     actor.role === sender &&
     actor.nativeId === null &&
     actor.worker === undefined

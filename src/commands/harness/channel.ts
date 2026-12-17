@@ -1,9 +1,9 @@
-// `coordination-kit claude channel`: the stdio MCP server that the recipient Claude session launches
-// from game-coordinator's node_modules. It watches its role's wake file and emits one notification
-// per seq increase. The role is the one whose Claude conversation is `--conversation UUID`, else
-// the configured `coordinator`. The wake file and the channel status file are keyed by role, so
-// the channel keeps serving the role, and the doctor keeps finding its status, after
-// `session start` rebinds it after /clear.
+// `coordination-kit wake channel`: the stdio MCP server that the recipient Claude session launches
+// from the workspace's node_modules. It watches its role's wake file and emits one notification
+// per seq increase. The role is the one bound to the launching session's conversation
+// (`CLAUDE_CODE_SESSION_ID`), or to the conversation its /clear lineage reaches. The wake file and
+// the channel status file are keyed by role, so the channel keeps serving the role after a
+// rebind after /clear.
 import { writeSync } from "node:fs";
 
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
@@ -17,38 +17,15 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { claudeProjectsDir, clearSuccessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { readRegistry, RegistryMissing } from "../../registry/store.ts";
+import { readRegistry } from "../../registry/store.ts";
+import { sessionOf } from "../../store/sessions/identity.ts";
+import { StoreError } from "../../store/types.ts";
 import { errorMessage, parseOptions, Usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
 
 class ChannelUsage extends Error {}
-
-/** The configured coordinator and its Claude binding at launch. */
-function coordinatorBinding(root: string): { conversation: string | null; role: string } {
-  const layout = loadLayout(root);
-  const role = layout.config.coordinator;
-  if (role === undefined) {
-    throw new Error("no coordinator is configured; configure one, or pass --conversation UUID");
-  }
-  let registry;
-  try {
-    registry = readRegistry(layout);
-  } catch (error) {
-    if (error instanceof RegistryMissing) {
-      throw new Error(
-        `${layout.registryFile} does not exist; create the registry first, or pass --conversation UUID`,
-        { cause: error },
-      );
-    }
-    throw error;
-  }
-  if (resolveHarness(registry, role) !== "claude") {
-    throw new Error(`channel requires the claude harness for the coordinator ${role}`);
-  }
-  return { conversation: resolveConversation(registry, role), role };
-}
 
 interface ChannelBinding {
   readonly conversation: string;
@@ -133,7 +110,10 @@ interface ChannelOptions {
   readonly now?: () => number;
 }
 
-/** The `claude channel` handler; serves until its input ends. */
+/**
+ * The `wake channel` handler; serves until its input ends. A process without a Claude session is
+ * refused with `session-required`.
+ */
 export async function channel(
   io: Io,
   root: string,
@@ -142,27 +122,23 @@ export async function channel(
 ): Promise<number> {
   const input = options.input ?? process.stdin;
   const write = options.write ?? writeStdoutLine;
-  let conversation: string | undefined;
+  let conversation: string;
   let role: string | undefined;
   let proven: string | null = null;
   let pollSeconds: number;
   try {
-    const { values } = parseOptions(SPECS["claude channel"].options, args);
+    const { values } = parseOptions(SPECS["wake channel"].options, args);
     pollSeconds = Number(values["poll-seconds"] ?? DEFAULT_POLL_SECONDS);
     if (!Number.isFinite(pollSeconds) || pollSeconds <= 0) {
       throw new ChannelUsage("--poll-seconds must be a positive number");
     }
-    if (values.conversation !== undefined && !isCanonicalUuid(values.conversation)) {
-      throw new ChannelUsage("--conversation must be a canonical session UUID");
+    const session = sessionOf(io.env);
+    if (session?.harness !== "claude" || !isCanonicalUuid(session.nativeId)) {
+      throw new StoreError("session-required");
     }
-    conversation = values.conversation;
-    if (conversation === undefined) {
-      const coordinator = coordinatorBinding(root);
-      role = coordinator.role;
-      proven = coordinator.conversation;
-    }
+    conversation = session.nativeId;
   } catch (error) {
-    const message = errorMessage(error);
+    const message = error instanceof StoreError ? error.code : errorMessage(error);
     io.err(`coordination-kit: ${message}\n`);
     return error instanceof ChannelUsage || error instanceof Usage ? EXIT_USAGE : EXIT_INVALID;
   }
@@ -212,9 +188,9 @@ export async function channel(
       // The channel serves without its status file.
     }
   };
-  // `--conversation` names the role by its binding, else by the binding its /clear lineage
-  // reaches, at start or at a later poll that finds one; the role then stays fixed while its
-  // binding rotates.
+  // The session's conversation names the role by its binding, else by the binding its /clear
+  // lineage reaches, at start or at a later poll that finds one; the role then stays fixed while
+  // its binding rotates.
   const now = options.now ?? Date.now;
   let scanned: number | undefined;
   const locate = (): string => {
@@ -222,10 +198,10 @@ export async function channel(
     const at = now();
     if (role === undefined) {
       const registry = readRegistry(layout);
-      let found = boundConversation(registry, conversation!);
+      let found = boundConversation(registry, conversation);
       if (found === null && (scanned === undefined || at - scanned >= LINEAGE_SCAN_MS)) {
         scanned = at;
-        found = lineageBinding(registry, projectsDir, conversation!);
+        found = lineageBinding(registry, projectsDir, conversation);
       }
       if (found === null) {
         throw new Error(`no single claude role is bound to ${conversation}`);

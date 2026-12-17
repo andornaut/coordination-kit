@@ -137,7 +137,8 @@ function messageIdentity(payload: JsonObject, body: string): boolean {
   const { bodySha256, intent, links } = payload;
   return (
     bodySha256 === sha256(body) &&
-    (intent === "queue" || intent === "unblock") &&
+    // Coordination Kit 20 sends record no intent.
+    (intent === undefined || intent === "queue" || intent === "unblock") &&
     Array.isArray(links) &&
     links.every(
       (link: unknown) =>

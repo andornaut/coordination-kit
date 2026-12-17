@@ -1,28 +1,19 @@
-// Store the original before attempting a wake. Recipient actions use the exact binding.
+// Store the original before attempting a wake. The sender is the session's binding, the operator
+// at a plain shell, or an explicitly named `--from` sender; recipients act through their binding.
 import { randomUUID } from "node:crypto";
 
-import { roleKeys } from "../../core/configuration/layout.ts";
-import { systemGit } from "../../core/git.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
-import { resolveRole } from "../../registry/resolve.ts";
+import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
-import {
-  optionalRegistry,
-  registry,
-  roleAddress,
-  type StoreServiceContext,
-  withStore,
-} from "../context.ts";
+import { registeredRole } from "../addresses.ts";
+import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
-import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
+import { identifyCaller, identifySession } from "../sessions/identity.ts";
 import {
   type Actor,
-  type MessageIntent,
   type MessageLink,
   type MessageView,
   type MessageWakeView,
   StoreError,
-  UNBOUND_MESSAGE_SENDER,
   type WorkRef,
 } from "../types.ts";
 import {
@@ -43,84 +34,43 @@ import {
 import { wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
-function registered(roles: Registry, role: string, code: string): string {
-  try {
-    return resolveRole(roles, role);
-  } catch {
-    throw new StoreError(code);
+/** A send key: what makes a retried send the same message. */
+export const MESSAGE_KEY = /^[A-Za-z0-9._:-]{1,256}$/;
+
+/** The message ID a sender's key derives. */
+export function keyedMessageId(sender: string, key: string): string {
+  if (!MESSAGE_KEY.test(key)) {
+    throw new StoreError("invalid-key");
   }
+  return uuid5(NAMESPACE_URL, `coordination-kit:msg:${sender}:${key}`);
 }
 
-function addressed(
-  context: StoreServiceContext,
-  roles: Registry,
-  name: string,
-  code: string,
-): string {
+/**
+ * The sending actor. Without `from` it is the caller: the session's binding or the operator.
+ * With `from` it is that registered role, carrying the session's native ID only when the
+ * session's binding is that role.
+ */
+function senderActor(context: StoreServiceContext, roles: Registry, from?: string): Actor {
+  if (from === undefined) {
+    return identifyCaller(roles, context.env);
+  }
+  const role = registeredRole(context.layout, roles, from, "message-role-unregistered");
+  let caller: Actor | undefined;
   try {
-    return roleAddress(context, roles).storedRole(name);
-  } catch {
-    throw new StoreError(code);
-  }
-}
-
-interface MessageCallerOptions extends CallerOptions {
-  readonly role?: string;
-}
-
-type AddressedActor = Actor & { readonly role: string };
-
-function messageActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: MessageCallerOptions,
-  fallback?: "sender",
-): AddressedActor {
-  let role = options.role;
-  if (role === undefined && options.nativeId === undefined && options.worker === undefined) {
-    const local = systemGit(context.env)(context.layout.root, [
-      "config",
-      "--local",
-      "--get",
-      "--default",
-      ":",
-      "coordination-kit.role",
-    ]).replace(/\n$/, "");
-    const configured = roleKeys(context.layout.config);
-    // Configuration keys are stored IDs. Explicit and repository defaults are public names.
-    if (local === ":" && configured.length === 1) {
-      return {
-        nativeId: null,
-        role: registered(roles, configured[0]!, "message-role-unregistered"),
-      };
-    }
-    if (local !== ":") {
-      role = local;
-    }
-  }
-  if (role !== undefined) {
-    const stored = addressed(context, roles, role, "message-role-unregistered");
-    return { nativeId: null, role: registered(roles, stored, "message-role-unregistered") };
-  }
-  try {
-    return resolveCaller(roles, context.env, options);
+    caller = identifyCaller(roles, context.env);
   } catch (error) {
-    if (
-      fallback === "sender" &&
-      error instanceof StoreError &&
-      (error.code === "caller-unbound" || error.code === "caller-unidentified")
-    ) {
-      return { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
+    if (!(error instanceof StoreError)) {
+      throw error;
     }
-    throw error;
   }
+  return caller?.role === role && caller.nativeId !== null ? caller : { nativeId: null, role };
 }
 
 interface SendRequest {
   readonly to: string;
+  readonly from?: string;
+  readonly key?: string;
   readonly body: string;
-  readonly intent?: MessageIntent;
-  readonly id?: string;
   readonly links?: readonly MessageLink[];
 }
 
@@ -131,29 +81,22 @@ interface SendOutput {
   readonly wake: { readonly status: WakeStatus; readonly evidence: MessageWakeView };
 }
 
-/** Commit the original, then attempt one guarded recipient wake. Repeating it is read-only. */
+/**
+ * Commit the original, then attempt one guarded recipient wake. A repeated key from the same
+ * sender to the same recipient returns the stored original and writes nothing.
+ */
 export async function storeSend(
   context: StoreServiceContext,
-  options: MessageCallerOptions,
   request: SendRequest,
 ): Promise<SendOutput> {
   const roles = registry(context);
-  const actor = messageActor(context, roles, options, "sender");
-  const { publicName } = roleAddress(context, roles);
-  const to = registered(
-    roles,
-    addressed(context, roles, request.to, "recipient-unregistered"),
-    "recipient-unregistered",
-  );
-  const id = request.id ?? randomUUID();
-  if (!isCanonicalUuid(id)) {
-    throw new StoreError("invalid-id");
-  }
+  const to = registeredRole(context.layout, roles, request.to, "recipient-unregistered");
+  const actor = senderActor(context, roles, request.from);
+  const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.role!, request.key);
   return withStore(context, async (store) => {
     const sent = sendMessage(store, actor, {
       body: request.body,
       id,
-      intent: request.intent ?? "queue",
       links: request.links ?? [],
       to,
     });
@@ -176,9 +119,9 @@ export async function storeSend(
             : evidence.outcome;
     return {
       duplicate: sent.duplicate,
-      message: displayMessage(publicName, message),
+      message,
       schema: 1,
-      wake: { evidence: displayWake(publicName, evidence), status: attempt?.status ?? previous },
+      wake: { evidence, status: attempt?.status ?? previous },
     };
   });
 }
@@ -190,100 +133,64 @@ interface InboxOutput {
   readonly messages: readonly MessageView[];
 }
 
+/** The session role's open messages (all of them with `all`), recording delivery. */
 export async function storeInbox(
   context: StoreServiceContext,
-  options: MessageCallerOptions,
   selection: { readonly all?: boolean },
 ): Promise<InboxOutput> {
-  const roles = registry(context);
-  const actor = messageActor(context, roles, options);
-  const publicName = roleAddress(context, roles).publicName;
+  const actor = identifySession(registry(context), context.env);
   return withStore(context, (store) =>
     store.transaction(() => {
       const inbox = readInbox(store, actor, selection);
       return {
         count: inbox.messages.length,
-        messages: inbox.messages.map((message) => displayMessage(publicName, message)),
-        role: publicName(inbox.role),
+        messages: inbox.messages,
+        role: inbox.role,
         schema: 1,
       };
     }),
   );
 }
 
-// Project only typed endpoints after looking up message and wake evidence by stored ID.
-type PublicName = (role: string) => string;
-
-function statusPublicName(context: StoreServiceContext): PublicName {
-  const roles = optionalRegistry(context);
-  return roles ? roleAddress(context, roles).publicName : (role) => role;
-}
-
-function displayWake<T extends Omit<MessageWakeView, "nextAction">>(
-  publicName: PublicName,
-  value: T,
-): T {
-  const { blocker } = value;
-  if (!blocker || blocker.owner === null) {
-    return value;
-  }
-  return {
-    ...value,
-    blocker: {
-      ...blocker,
-      ...(blocker.kind === "registry" ? { id: publicName(blocker.id) } : {}),
-      owner: publicName(blocker.owner),
-    },
-  };
-}
-function displayMessage(publicName: PublicName, message: MessageView): MessageView {
-  const { transfer } = message;
-  return {
-    ...message,
-    from: publicName(message.from),
-    to: publicName(message.to),
-    ...(transfer ? { transfer: { ...transfer, owner: publicName(transfer.owner) } } : {}),
-  };
-}
-
-/** The caller role's open messages as `msg inbox` lists them, recording nothing. */
-export async function storePeek(
-  context: StoreServiceContext,
-  options: MessageCallerOptions,
-): Promise<InboxOutput> {
-  const roles = registry(context);
-  const { role } = messageActor(context, roles, options);
-  const { publicName } = roleAddress(context, roles);
+/** The session role's open messages as `msg inbox` lists them, recording nothing. */
+export async function storePeek(context: StoreServiceContext): Promise<InboxOutput> {
+  const { role } = identifySession(registry(context), context.env);
   return withStore(
     context,
     (store) => {
       const { messages } = peekInbox(store, role);
-      return {
-        count: messages.length,
-        messages: messages.map((message) => displayMessage(publicName, message)),
-        role: publicName(role),
-        schema: 1 as const,
-      };
+      return { count: messages.length, messages, role, schema: 1 as const };
     },
     { createMissing: false },
   );
 }
 
-/** One exact message record with its body, for any caller, recording nothing. */
+/**
+ * One exact message with its body and its wake diagnostics, for any caller, recording nothing.
+ */
 export async function storePeekMessage(
   context: StoreServiceContext,
   id: string,
-): Promise<{ readonly schema: 1; readonly message: MessageView }> {
-  const publicName = statusPublicName(context);
+): Promise<{
+  readonly schema: 1;
+  readonly message: MessageView;
+  readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
+  readonly wake: MessageWakeView;
+}> {
   if (!MESSAGE_ID.test(id)) {
     throw new StoreError("invalid-id");
   }
   return withStore(
     context,
-    (store) => ({
-      message: displayMessage(publicName, messageWithBody(store, id)),
-      schema: 1 as const,
-    }),
+    (store) => {
+      const message = messageWithBody(store, id);
+      return {
+        firstWake: firstMessageWake(store, id, message.to),
+        message,
+        schema: 1 as const,
+        wake: messageWake(store, id, message.to, message.state),
+      };
+    },
     { createMissing: false },
   );
 }
@@ -294,35 +201,25 @@ interface WriteOutput {
   readonly duplicate: boolean;
 }
 
-function displayWrite(publicName: PublicName, result: WriteResult) {
-  return { ...result, message: displayMessage(publicName, result.message) };
-}
-export async function storeDone(
+/** Close one message, or several superseded by the same successor, in one transaction. */
+export async function storeClose(
   context: StoreServiceContext,
-  options: MessageCallerOptions,
   id: string,
   input: CloseInput,
   additional: readonly string[] = [],
 ): Promise<WriteOutput | { readonly schema: 1; readonly results: readonly WriteResult[] }> {
-  const roles = registry(context);
-  const { publicName } = roleAddress(context, roles);
-  const actor = messageActor(context, roles, options);
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, (store) =>
     store.transaction(() => {
       if (additional.length === 0) {
-        return {
-          ...displayWrite(publicName, closeMessage(store, actor, id, input)),
-          schema: 1 as const,
-        };
+        return { ...closeMessage(store, actor, id, input), schema: 1 as const };
       }
       const originals = [id, ...additional];
       if (input.supersededBy === undefined || new Set(originals).size !== originals.length) {
         throw new StoreError("invalid-supersession-batch");
       }
       return {
-        results: originals.map((original) =>
-          displayWrite(publicName, closeMessage(store, actor, original, input)),
-        ),
+        results: originals.map((original) => closeMessage(store, actor, original, input)),
         schema: 1 as const,
       };
     }),
@@ -331,75 +228,34 @@ export async function storeDone(
 
 export async function storeTransfer(
   context: StoreServiceContext,
-  options: MessageCallerOptions,
   workTarget: (store: Store, roles: Registry, ref: WorkRef) => { owner: string; ref: WorkRef },
   id: string,
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  const actor = messageActor(context, roles, options);
-  const { publicName } = roleAddress(context, roles);
+  const actor = identifyCaller(roles, context.env);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
     workOwner: (ref: WorkRef, store: Store) => workTarget(store, roles, ref),
   };
   return withStore(context, (store) => ({
-    ...displayWrite(publicName, transferMessage(store, actor, authority, id, input)),
+    ...transferMessage(store, actor, authority, id, input),
     schema: 1 as const,
   }));
 }
 
-/** Exact message metadata and wake diagnostics, without the body. */
-export async function storeStatus(
-  context: StoreServiceContext,
-  id: string,
-): Promise<{
-  readonly schema: 1;
-  readonly message: MessageView;
-  readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
-  readonly wake: MessageWakeView;
-}> {
-  const publicName = statusPublicName(context);
-  if (!MESSAGE_ID.test(id)) {
-    throw new StoreError("invalid-id");
-  }
-  return withStore(
-    context,
-    (store) => {
-      const message = messageStatus(store, id);
-      const first = firstMessageWake(store, id, message.to);
-      return {
-        firstWake: first && displayWake(publicName, first),
-        message: displayMessage(publicName, message),
-        schema: 1 as const,
-        wake: displayWake(publicName, messageWake(store, id, message.to, message.state)),
-      };
-    },
-    { createMissing: false },
-  );
-}
-
-/**
- * Message events in seq order, metadata only.
- */
+/** Message events in seq order, metadata only, optionally touching one of `roles`. */
 export async function storeHistory(
   context: StoreServiceContext,
   selection: {
-    readonly role?: string;
+    readonly roles?: readonly string[];
     readonly since?: string;
     readonly limit?: number;
   },
 ): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
   return withStore(
     context,
-    (store) => ({
-      events: messageHistory(store, {
-        ...(selection.limit === undefined ? {} : { limit: selection.limit }),
-        ...(selection.role === undefined ? {} : { role: selection.role }),
-        ...(selection.since === undefined ? {} : { since: selection.since }),
-      }),
-      schema: 1 as const,
-    }),
+    (store) => ({ events: messageHistory(store, selection), schema: 1 as const }),
     { createMissing: false },
   );
 }

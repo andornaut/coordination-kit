@@ -1,4 +1,4 @@
-// Messages the store sends from a system sender. IDs derive from what the message is about, so a
+// Messages Coordination Kit sends as its watchdog. IDs derive from what the message is about, so a
 // repeated call stores nothing new. Historical runner-event notices keep their derived IDs and
 // routine types for compaction.
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
@@ -16,7 +16,10 @@ export const INTERMEDIATE_TYPES: ReadonlySet<string> = new Set([
   "deploy_retry",
 ]);
 
-/** A UUID derived from its parts, stable across processes and releases. */
+/**
+ * A UUID derived from its parts, stable across processes and releases. The `coordination-store`
+ * prefix is only a namespace, kept so historical IDs recompute.
+ */
 export function derivedId(...parts: readonly (string | number)[]): string {
   return uuid5(NAMESPACE_URL, `coordination-store:${parts.join(":")}`);
 }
@@ -36,7 +39,7 @@ export interface Notice {
 }
 
 /**
- * Store one notice from a system sender unless its ID is already stored. Returns true when this
+ * Store one notice from `sender` unless its ID is already stored. Returns true when this
  * call stored it. Runs in the caller's transaction.
  */
 export function storeNotice(store: Store, sender: Actor, notice: Notice): boolean {
@@ -47,7 +50,6 @@ export function storeNotice(store: Store, sender: Actor, notice: Notice): boolea
   return !sendMessage(store, sender, {
     body,
     id: notice.id,
-    intent: "queue",
     links: notice.links ?? [],
     to: notice.to,
   }).duplicate;

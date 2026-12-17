@@ -17,6 +17,6 @@ export interface Implementation {
   command(ws: Workspace, words: string[]): Command;
   /** A command line without configuration or state context. */
   bare(ws: Workspace, words: string[]): Command;
-  /** The Claude channel consumer (stdio MCP server). */
-  channel(ws: Workspace, args: string[]): Command;
+  /** The Claude channel consumer (stdio MCP server), launched by the Claude session `conversation`. */
+  channel(ws: Workspace, conversation: string, args: string[]): Command;
 }

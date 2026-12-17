@@ -1,11 +1,11 @@
 // Event-driven wake recovery: a report to the configured coordinator when a role's wakes keep
 // failing. The report ID derives from the role and pull epoch, so a repeat stores nothing new.
-// The sender is the reserved `coordination-store` system sender.
+// The sender is the reserved `coordination-kit/watchdog`.
 import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
-import { COORDINATION_STORE_ACTOR } from "../sessions/identity.ts";
+import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
 import { messageRow, messageRows } from "./messages.ts";
 import { derivedId, storeNotice } from "./notices.ts";
 
@@ -81,6 +81,6 @@ export function reportWakeFailures(store: Store, layout: Layout, role: string): 
     ],
     to: coordinator,
   };
-  const stored = storeNotice(store, COORDINATION_STORE_ACTOR, notice);
+  const stored = storeNotice(store, WATCHDOG_ACTOR, notice);
   return stored ? coordinator : null;
 }

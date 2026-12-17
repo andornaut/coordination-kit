@@ -49,7 +49,7 @@ function journal(tail: StoredEvent[]): FileProjection {
 }
 
 describe("checkpointed legacy message decisions", () => {
-  it("replays historical unverified receipts and preserves the legacy decline close", () => {
+  it("replays historical receipts and preserves the legacy decline close", () => {
     const source = Store.open(clockAt(CLOCK), MEMORY);
     try {
       sendMessage(source, SENDER, { ...ORIGINAL, body: "Current original", id: OPEN, links: [] });
@@ -57,14 +57,32 @@ describe("checkpointed legacy message decisions", () => {
       closeMessage(source, RECIPIENT, OPEN);
       const unbound = { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
       const runnerLookalike = { nativeId: "unverified", role: RUNNER.role };
-      const append = (id: string, body: string, actor: Actor = unbound) =>
-        sendMessage(source, actor, { body, id, intent: "queue", to: RECIPIENT.role });
+      // Originals as earlier releases recorded them, with an intent and unbound or runner senders.
+      const append = (id: string, body: string, actor: Actor = unbound) => {
+        source.append({
+          actor,
+          key: `msg.sent:${id}`,
+          kind: "msg.sent",
+          payload: {
+            body,
+            bodySha256: sha256(body),
+            createdAt: CLOCK,
+            from: actor.role,
+            id,
+            intent: "queue",
+            links: [],
+            to: RECIPIENT.role,
+            worker: null,
+          },
+        });
+        return { message: messageStatus(source, id) };
+      };
       const declined = append("pending-decline", "Decline fixture.").message;
       const approved = append("pending-approve", "Approve fixture.", runnerLookalike).message;
       const noReceipt = append("no-decision", "No legacy decision.", runnerLookalike).message;
       const generated = append("generated", "Runner fixture.", RUNNER).message;
-      expect(approved).toMatchObject({ senderVerification: "unverified" });
-      expect(generated).toMatchObject({ senderVerification: "verified" });
+      expect(approved).toMatchObject({ senderVerification: "declared" });
+      expect(generated).toMatchObject({ senderVerification: "declared" });
       const linked = append("00000000-0000-4000-8000-000000000050", "Linked original.").message;
       readInbox(source, RECIPIENT);
       openQuestion(source, RECIPIENT, { id: "q-linked", message: linked.id, title: "Inspect?" });
@@ -119,7 +137,7 @@ describe("checkpointed legacy message decisions", () => {
         ).toEqual(["question:q-linked"]);
         expect(closeMessage(reopened, RECIPIENT, noReceipt.id)).toMatchObject({
           duplicate: false,
-          message: { state: "handled", senderVerification: "unverified" },
+          message: { state: "handled", senderVerification: "declared" },
         });
         expect(closeMessage(reopened, RECIPIENT, noReceipt.id).duplicate).toBe(true);
         const beforeDecline = tail.length;
@@ -176,7 +194,7 @@ describe("checkpointed legacy message decisions", () => {
         });
         expect(messageStatus(reopened, declined.id)).toMatchObject({
           decision: { id: expect.stringMatching(/^q-msg-/), status: "declined" },
-          senderVerification: "unverified",
+          senderVerification: "declared",
         });
       } finally {
         reopened.close();

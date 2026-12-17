@@ -6,7 +6,7 @@
         "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
         "--root",
         "/absolute/path/to/workspace",
-        "claude",
+        "wake",
         "channel"
       ]
     }

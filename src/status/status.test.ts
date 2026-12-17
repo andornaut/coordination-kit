@@ -358,7 +358,6 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
   sendMessage(store, importer, {
     body: "Unread status fixture.",
     id: UNREAD,
-    intent: "queue",
     to: TECH_ROLE,
   });
   setHold(

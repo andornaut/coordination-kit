@@ -1,6 +1,6 @@
-// The stdio MCP channel server, driven as a Claude Code client drives it: it serves the configured
-// coordinator, emits one wake notification per increase of its role's wake file seq, follows the
-// role across a rebind and never carries a payload.
+// The stdio MCP channel server, driven as a Claude Code client drives it: it serves the role bound
+// to the launching session, emits one wake notification per increase of its role's wake file seq,
+// follows the role across a rebind and never carries a payload.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";
@@ -17,7 +17,7 @@ function wake(ws: Workspace, seq: number, count: number, role = "game-coordinato
 
 const ROTATED = "00000000-0000-4000-8000-0000000000f1";
 
-suite("claude channel server", () => {
+suite("wake channel server", () => {
   const workspace = workspaces();
 
   contract("emits one wake per seq increase, only after initialization", async () => {
@@ -54,7 +54,7 @@ suite("claude channel server", () => {
     await channel.waitFor(() => channel.channel().length === 3);
     const content =
       "Coordination Kit notice. Collect your durable inbox with " +
-      "`coordination-kit msg inbox --role game-coordinator`. " +
+      "`coordination-kit msg inbox`. " +
       "Act now on requests already within your authority. " +
       "Prompt the user only if an action requires their decision.";
     expect(channel.channel().map((message) => message.params)).toEqual([

@@ -36,7 +36,6 @@ function populate(store: Store): void {
     sendMessage(store, SENDER, {
       body: `body ${n}\n`,
       id: uuid(n),
-      intent: "queue",
       to: RECIPIENT.role,
     });
   }
@@ -70,7 +69,6 @@ describe("Store", () => {
       sendMessage(writer, SENDER, {
         body: "Timed.",
         id: uuid(1),
-        intent: "queue",
         to: RECIPIENT.role,
       });
       expect(writer.events().map((event) => event.at)).toEqual(["2026-01-02T03:04:05.000Z"]);
@@ -171,7 +169,7 @@ describe("Store", () => {
         to: target,
       },
     }).event;
-    sendMessage(source, SENDER, { body: "Completed", id: uuid(2), intent: "queue", to: other });
+    sendMessage(source, SENDER, { body: "Completed", id: uuid(2), to: other });
     const retiredWake = appendWake(source, "retired", other, uuid(2));
     // Earlier journals could close a message without an authenticated collection event.
     source.append({
@@ -180,7 +178,7 @@ describe("Store", () => {
       kind: "msg.closed",
       payload: { id: uuid(2), state: "handled" },
     });
-    sendMessage(source, SENDER, { body: "Still unread", id: uuid(3), intent: "queue", to: target });
+    sendMessage(source, SENDER, { body: "Still unread", id: uuid(3), to: target });
     const retainedWake = appendWake(source, "retained", target, uuid(3));
     const reset = source.head();
     const entries = source.events().map((event) => {
@@ -287,7 +285,7 @@ describe("Store", () => {
     const system = { nativeId: null, role: null };
     const coordinator = { nativeId: null, role: "game-coordinator" };
     const codex = "00000000-0000-4000-8000-0000000000d3";
-    sendMessage(store, SENDER, { body: "b\n", id: uuid(1), intent: "queue", to: RECIPIENT.role });
+    sendMessage(store, SENDER, { body: "b\n", id: uuid(1), to: RECIPIENT.role });
     const wake = (id: string) => {
       const claimed = store.append({
         actor: system,
@@ -366,7 +364,6 @@ describe("Store", () => {
     sendMessage(store, coordinator, {
       body: "Urgent work remains unread.",
       id: uuid(2),
-      intent: "queue",
       links: [{ kind: "unblock-recipient", ref: RECIPIENT.role }],
       to: "game-coordinator",
     });
@@ -442,7 +439,6 @@ describe("Store", () => {
         sendMessage(store, SENDER, {
           body: "Discard this message",
           id: uuid(1),
-          intent: "queue",
           to: RECIPIENT.role,
         });
         throw new Error("abort");

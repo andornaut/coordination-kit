@@ -11,22 +11,19 @@ import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
-import {
-  coordinatorConfig,
-  stateRootFixture,
-  TEST_CLOCK,
-  writeFixtureJson,
-} from "../../core/testFixtures.ts";
+import { stateRootFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
 import { resolveConversation } from "../../registry/resolve.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { channel } from "./channel.ts";
 
-function io(): Io & { errors: string[] } {
+/** The streams of a process launched by the Claude session `conversation`. */
+function io(conversation: string | null = RECIPIENT): Io & { errors: string[] } {
   const errors: string[] = [];
-  return { cwd: "/", env: {}, err: (text) => void errors.push(text), errors, out: () => undefined };
+  const env = conversation === null ? {} : { CLAUDE_CODE_SESSION_ID: conversation };
+  return { cwd: "/", env, err: (text) => void errors.push(text), errors, out: () => undefined };
 }
 
-describe("claude channel options", () => {
+describe("wake channel options", () => {
   it("serves the Claude recipient while the global default is Codex", async () => {
     const fixture = claudeFixture();
     updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
@@ -47,27 +44,22 @@ describe("claude channel options", () => {
     ]);
   });
 
-  it("refuses a Codex recipient even while the global default is Claude", async () => {
+  it("refuses a plain shell, a Codex session and a noncanonical conversation", async () => {
     const fixture = claudeFixture();
-    updateRegistry(TEST_CLOCK, fixture.layout, 1, (draft) => {
-      draft.roles["game-coordinator"]!.harness = "codex";
-      draft.roles["game-coordinator"]!.conversations.codex = RECIPIENT;
-    });
-    const errors = io();
-    expect(
-      await channel(errors, fixture.layout.root, [], {
-        input: new PassThrough(),
-        write: () => undefined,
-      }),
-    ).toBe(EXIT_INVALID);
-    expect(errors.errors.join("")).toContain("claude harness for the coordinator game-coordinator");
+    const streams = { input: new PassThrough(), write: () => undefined };
+    const codex = { ...io(null), env: { CODEX_THREAD_ID: RECIPIENT } };
+    for (const caller of [io(null), codex, io(RECIPIENT.toUpperCase().replace("0", "A"))]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await channel(caller, fixture.layout.root, [], streams)).toBe(EXIT_INVALID);
+      expect(caller.errors.join("")).toBe("coordination-kit: session-required\n");
+    }
   });
 
-  it("rejects a noncanonical conversation and the retired --app, --game and --state-dir", async () => {
+  it("rejects the retired --conversation, --app, --game and --state-dir", async () => {
     const fixture = claudeFixture();
     const streams = { input: new PassThrough(), write: () => undefined };
     for (const args of [
-      ["--conversation", RECIPIENT.toUpperCase().replace("0", "A")],
+      ["--conversation", RECIPIENT],
       ["--app", "archies-dog-walks"],
       ["--game", "archies-dog-walks"],
       ["--state-dir", join(fixture.base, "unblock")],
@@ -81,17 +73,6 @@ describe("claude channel options", () => {
     }
   });
 
-  it("requires a configured coordinator without --conversation", async () => {
-    const fixture = claudeFixture();
-    writeFixtureJson(join(fixture.layout.root, "coordination-kit.json"), coordinatorConfig());
-    const errors = io();
-    const streams = { input: new PassThrough(), write: () => undefined };
-    expect(await channel(errors, fixture.layout.root, [], streams)).toBe(EXIT_INVALID);
-    expect(errors.errors.join("")).toContain(
-      "no coordinator is configured; configure one, or pass --conversation UUID",
-    );
-  });
-
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {
     const { layout } = claudeFixture();
     const role = "game-coordinator";
@@ -102,15 +83,10 @@ describe("claude channel options", () => {
     const lines: string[] = [];
     const start = () => {
       const input = new PassThrough();
-      const done = channel(
-        io(),
-        layout.root,
-        ["--conversation", RECIPIENT, "--poll-seconds", "3600"],
-        {
-          input,
-          write: (line) => void lines.push(line),
-        },
-      );
+      const done = channel(io(), layout.root, ["--poll-seconds", "3600"], {
+        input,
+        write: (line) => void lines.push(line),
+      });
       const poll = () => input.write('{"method":"notifications/initialized"}\n');
       poll();
       return { done, input, poll };
@@ -142,12 +118,10 @@ describe("claude channel options", () => {
     const fixture = claudeFixture();
     const input = new PassThrough();
     const lines: string[] = [];
-    const done = channel(
-      io(),
-      fixture.layout.root,
-      ["--conversation", RECIPIENT, "--poll-seconds", "3600"],
-      { input, write: (line) => void lines.push(line) },
-    );
+    const done = channel(io(), fixture.layout.root, ["--poll-seconds", "3600"], {
+      input,
+      write: (line) => void lines.push(line),
+    });
     const poll = async (count: number) => {
       input.write('{"method":"notifications/initialized"}\n');
       await vi.waitFor(() => expect(lines).toHaveLength(count));
@@ -188,7 +162,7 @@ describe("claude channel options", () => {
   it("keys its status file by role, so it is still found after a /clear rebind", async () => {
     const fixture = claudeFixture();
     const input = new PassThrough();
-    const done = channel(io(), fixture.layout.root, ["--conversation", RECIPIENT], {
+    const done = channel(io(), fixture.layout.root, [], {
       input,
       write: () => undefined,
     });
@@ -217,7 +191,7 @@ describe("claude channel options", () => {
   });
 });
 
-describe("claude channel launched with a rotated conversation", () => {
+describe("wake channel launched with a rotated conversation", () => {
   const OLD = RECIPIENT;
   const id = (n: number) => `00000000-0000-4000-8000-0000000000${n.toString(16).padStart(2, "0")}`;
   const ROLE = "game-coordinator";
@@ -261,12 +235,12 @@ describe("claude channel launched with a rotated conversation", () => {
     });
     const input = new PassThrough();
     const lines: string[] = [];
-    const done = channel(
-      io(),
-      fixture.layout.root,
-      ["--conversation", OLD, "--poll-seconds", "3600"],
-      { input, now, projectsDir, write: (line) => void lines.push(line) },
-    );
+    const done = channel(io(OLD), fixture.layout.root, ["--poll-seconds", "3600"], {
+      input,
+      now,
+      projectsDir,
+      write: (line) => void lines.push(line),
+    });
     const poll = async () => {
       input.write('{"method":"notifications/initialized"}\n');
       await new Promise((resolve) => {

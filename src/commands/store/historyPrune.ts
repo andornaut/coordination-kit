@@ -37,7 +37,6 @@ const HASH = /^[a-f0-9]{64}$/;
 export const HISTORY_PRUNE_OPTIONS = {
   "account-path": { multiple: true, type: "string" },
   apply: { type: "boolean" },
-  "native-id": { type: "string" },
   "plan-sha256": { type: "string" },
   "retire-projections": { type: "boolean" },
   "retire-wake-receipt": { type: "string" },
@@ -154,7 +153,7 @@ function cursorDigest(layout: Layout): string {
 }
 
 export const historyPrune: Handler = storeVerb(
-  "store history prune",
+  "store prune",
   HISTORY_PRUNE_OPTIONS,
   (context, values) => {
     const apply = values.apply === true;

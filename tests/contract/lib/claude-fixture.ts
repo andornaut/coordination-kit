@@ -8,7 +8,7 @@ const RECIPIENT = "00000000-0000-4000-8000-000000000001";
 export const ARCHIE = "00000000-0000-4000-8000-000000000002";
 export const CHIBI = "00000000-0000-4000-8000-000000000003";
 
-/** A Claude-harness game whose configured coordinator holds RECIPIENT. */
+/** A Claude-harness game whose coordinator role holds RECIPIENT. */
 export function claudeGame(ws: Workspace): void {
   ws.writeRegistry({
     schema: 1,
@@ -44,9 +44,9 @@ export class Channel {
     });
   }
 
-  /** A channel for the configured coordinator. */
+  /** A channel launched by the coordinator role's session. */
   static open(ws: Workspace): Channel {
-    return new Channel(impl.channel(ws, ["--poll-seconds", "0.05"]));
+    return new Channel(impl.channel(ws, RECIPIENT, ["--poll-seconds", "0.05"]));
   }
 
   send(message: Message): void {

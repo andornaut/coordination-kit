@@ -162,9 +162,6 @@ describe("questions", () => {
       "gc-0001/D1",
     ]);
     expect(listDecisions(store, { work: "ag-0001" })).toHaveLength(2);
-    expect(listDecisions(store, { role: "game-coordinator" })).toMatchObject([
-      { by: "game-coordinator", id: "gc-0001/D1" },
-    ]);
     expect(listQuestions(store, { states: ["answered"] })).toHaveLength(3);
   });
 
@@ -228,7 +225,7 @@ describe("holds", () => {
       ),
     ).toBe("id-conflict");
     expect(listHolds(store, { states: ["active"] }).map((hold) => hold.id)).toEqual(["h-2", "h-3"]);
-    expect(listHolds(store, { role: TECH_ROLE }).map((hold) => hold.id)).toEqual(["h-1", "h-2"]);
+    expect(listHolds(store, { roles: [TECH_ROLE] }).map((hold) => hold.id)).toEqual(["h-1", "h-2"]);
   });
 });
 
@@ -290,7 +287,6 @@ describe("wake guard", () => {
       sendMessage(store, COORDINATOR_ACTOR, {
         body: "Body.",
         id: `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`,
-        intent: "queue",
         to: TECH_ROLE,
       });
       return wakeRecipient({ env: {}, layout, store }, TECH_ROLE);

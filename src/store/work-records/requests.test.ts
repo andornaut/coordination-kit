@@ -43,7 +43,7 @@ describe("historical requests", () => {
   it("verifies a source identity only against the intact original and its body digest", () => {
     const store = Store.fromEvents(TEST_CLOCK, []);
     try {
-      sendMessage(store, SENDER, { body: BODY, id: MESSAGE, intent: "queue", to: OWNER.role });
+      sendMessage(store, SENDER, { body: BODY, id: MESSAGE, to: OWNER.role });
       const original = store.eventByKey(`msg.sent:${MESSAGE}`)!;
       const proof = { bodySha256: sha256(BODY), id: MESSAGE, originalSeq: original.seq };
       expect(verifiedRequestSourceMessage(original, proof)).toBe(true);

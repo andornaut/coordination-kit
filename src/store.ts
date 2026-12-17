@@ -50,12 +50,12 @@ export {
   type AnswerOutput,
   type HoldOutput,
   type QuestionOutput,
-  storeDecisionList,
   storeHoldList,
   storeHoldRelease,
   storeHoldSet,
   storeQuestionAnswer,
   storeQuestionCancel,
+  storeQuestionLink,
   storeQuestionList,
   storeQuestionOpen,
 } from "./store/decisions/questionService.ts";
@@ -72,7 +72,6 @@ export {
   messageStatus,
   messageWithBody,
   readInbox,
-  recipientMessages,
   type SendInput,
   sendMessage,
   type SendResult,
@@ -87,13 +86,13 @@ export {
   workspaceCoordinator,
 } from "./store/messages/recovery.ts";
 export {
-  storeDone,
+  keyedMessageId,
+  storeClose,
   storeHistory,
   storeInbox,
   storePeek,
   storePeekMessage,
   storeSend,
-  storeStatus,
 } from "./store/messages/service.ts";
 export {
   NO_STORE_GUARD,
@@ -134,8 +133,6 @@ export {
 } from "./store/sessions/handoffs.ts";
 export {
   type CallerOptions,
-  COORDINATION_STORE_ACTOR,
-  COORDINATION_STORE_ROLE,
   DELIVERY_KIT_ACTOR,
   DELIVERY_KIT_ROLE,
   NATIVE_ID_VARIABLES,
@@ -162,7 +159,6 @@ export {
   type JsonObject,
   type LegacyOrigin,
   MESSAGE_STATES,
-  type MessageIntent,
   type MessageLink,
   type MessageState,
   type MessageView,

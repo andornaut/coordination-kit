@@ -7,7 +7,6 @@ import { MEMORY, Store } from "../db.ts";
 import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
 import { recordHistoricalRetention } from "../testStore.ts";
-import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
 import { messageDecision } from "./decisions.ts";
 import {
@@ -40,7 +39,6 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   return sendMessage(store, COORDINATOR, {
     body,
     id,
-    intent: "queue",
     links: [{ kind: "work", ref: "ck-0017" }],
     to: TECH.role,
   });
@@ -63,7 +61,6 @@ it("transfers a historically retained original to live work with addressed accep
     {
       body: "Please review.",
       id: ID,
-      intent: "queue",
       to: TECH.role,
     },
   );
@@ -84,7 +81,6 @@ it("transfers a historically retained original to live work with addressed accep
   sendMessage(store, owner, {
     body: "The exact action is now tracked in my work item.",
     id: OTHER,
-    intent: "queue",
     links: [
       { kind: "event-kind", ref: "message-transfer-accepted" },
       { kind: "work", ref: target.ref },
@@ -126,15 +122,14 @@ it("transfers a historically retained original to live work with addressed accep
   store.close();
 });
 
-it("transfers a collected unverified original to a live unverified successor", () => {
+it("transfers a collected declared original to a live declared successor", () => {
   const store = open();
   try {
-    const sender = { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
-    sendMessage(store, sender, { body: "Original", id: ID, intent: "queue", to: TECH.role });
+    const sender = { nativeId: null, role: COORDINATOR.role };
+    sendMessage(store, sender, { body: "Original", id: ID, to: TECH.role });
     sendMessage(store, sender, {
       body: "Follow-up",
       id: OTHER,
-      intent: "queue",
       links: [{ kind: "reply", ref: ID }],
       to: TECH.role,
     });
@@ -148,7 +143,7 @@ it("transfers a collected unverified original to a live unverified successor", (
       }),
     ).toMatchObject({
       duplicate: false,
-      message: { senderVerification: "unverified", state: "superseded", supersededBy: OTHER },
+      message: { senderVerification: "declared", state: "superseded", supersededBy: OTHER },
     });
   } finally {
     store.close();
@@ -169,7 +164,6 @@ it("preserves legacy delivery uncertainty without requiring a sender decision fo
           createdAt: "2026-11-18T12:00:00.000Z",
           from: ART.role,
           id,
-          intent: "queue",
           links: id === OTHER ? [{ kind: "reply", ref: ID }] : [],
           state: "sent",
           to: TECH.role,
@@ -265,7 +259,6 @@ describe("sendMessage", () => {
       bodySha256: createHash("sha256").update("Please review.\n").digest("hex"),
       from: "game-coordinator",
       id: ID,
-      intent: "queue",
       links: [{ kind: "work", ref: "ck-0017" }],
       state: "sent",
       to: "archies-dog-walks/tech",
@@ -278,17 +271,22 @@ describe("sendMessage", () => {
     expect(store.events().map((event) => event.key)).toEqual([`msg.sent:${ID}`]);
   });
 
-  it("treats the same ID and content as a no-op and refuses changed content", () => {
+  it("returns the first original for the same sender and recipient, and refuses other reuse", () => {
     const store = open();
     send(store);
     expect(send(store).duplicate).toBe(true);
+    // The first write wins: a retry with a different body returns the stored original.
+    const retried = send(store, ID, "Changed.\n");
+    expect(retried).toMatchObject({ duplicate: true, message: { id: ID } });
+    expect(messageWithBody(store, ID).body).toBe("Please review.\n");
     expect(store.events()).toHaveLength(1);
-    expect(() => send(store, ID, "Changed.\n")).toThrow("id-conflict");
+    expect(() =>
+      sendMessage(store, COORDINATOR, { body: "Please review.\n", id: ID, to: ART.role }),
+    ).toThrow("id-conflict");
     expect(() =>
       sendMessage(store, ART, {
         body: "Please review.\n",
         id: ID,
-        intent: "queue",
         links: [{ kind: "work", ref: "ck-0017" }],
         to: TECH.role,
       }),
@@ -298,19 +296,18 @@ describe("sendMessage", () => {
   it("refuses invalid IDs, roles, links, empty and oversized bodies", () => {
     const store = open();
     expect(() =>
-      sendMessage(store, COORDINATOR, { body: "x", id: "bad id", intent: "queue", to: TECH.role }),
+      sendMessage(store, COORDINATOR, { body: "x", id: "bad id", to: TECH.role }),
     ).toThrow("invalid-id");
-    expect(() =>
-      sendMessage(store, COORDINATOR, { body: "x", id: ID, intent: "queue", to: "Bad Role" }),
-    ).toThrow("invalid-role");
-    expect(() =>
-      sendMessage(store, COORDINATOR, { body: "", id: ID, intent: "queue", to: TECH.role }),
-    ).toThrow("empty-body");
+    expect(() => sendMessage(store, COORDINATOR, { body: "x", id: ID, to: "Bad Role" })).toThrow(
+      "invalid-role",
+    );
+    expect(() => sendMessage(store, COORDINATOR, { body: "", id: ID, to: TECH.role })).toThrow(
+      "empty-body",
+    );
     expect(() =>
       sendMessage(store, COORDINATOR, {
         body: "x".repeat(1024 * 1024 + 1),
         id: ID,
-        intent: "queue",
         to: TECH.role,
       }),
     ).toThrow("body-too-large");
@@ -318,7 +315,6 @@ describe("sendMessage", () => {
       sendMessage(store, COORDINATOR, {
         body: "x",
         id: ID,
-        intent: "queue",
         links: [{ kind: "Work", ref: "x" }],
         to: TECH.role,
       }),
@@ -559,7 +555,6 @@ describe("message lifecycle", () => {
           createdAt: "2026-11-18T12:00:00.000Z",
           from: ART.role,
           id,
-          intent: "queue",
           links: [],
           retention: { nextBoundary: "Review", owner: TECH.role, reason: "Legacy" },
           state,
@@ -617,7 +612,7 @@ describe("history and export", () => {
   it("lists message events in order without bodies, by role and time", () => {
     const store = open();
     send(store);
-    sendMessage(store, TECH, { body: "Reply.\n", id: OTHER, intent: "unblock", to: ART.role });
+    sendMessage(store, TECH, { body: "Reply.\n", id: OTHER, to: ART.role });
     readInbox(store, TECH);
     closeMessage(store, TECH, ID);
     const all = messageHistory(store);
@@ -633,7 +628,7 @@ describe("history and export", () => {
       id: ID,
       to: "archies-dog-walks/tech",
     });
-    expect(messageHistory(store, { role: ART.role }).map((entry) => entry.detail.id)).toEqual([
+    expect(messageHistory(store, { roles: [ART.role] }).map((entry) => entry.detail.id)).toEqual([
       OTHER,
     ]);
     expect(messageHistory(store, { since: all[2]!.at }).map((entry) => entry.kind)).toEqual([

@@ -1,12 +1,15 @@
 // Immutable role-owned views of the verified event stream. The journal remains complete when
-// ownership is unavailable. A projection never assigns a worker from an attribution label.
+// ownership is unavailable. A projection never assigns a worker from an attribution label. The
+// operator and the watchdog are recorded actors outside the registry: their own records sit under
+// their reserved role keys, and the operator's actions on another owner's record under that owner.
+import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { hasRecordedPolicyIssuer, policyHoldAsHold } from "../projections/policyHolds.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
-import { COORDINATION_STORE_ROLE, isRecordedOperator, systemSender } from "../sessions/identity.ts";
+import { isRecordedOperator } from "../sessions/identity.ts";
 import { type Json, type JsonObject, ROLE, type StoredEvent, StoreError } from "../types.ts";
 import type { FileRecord } from "./journal.ts";
 
@@ -39,12 +42,8 @@ interface FileRecordContext {
   ) => VerifiedWorkerBinding | null;
 }
 
+/** The historical runner role of review briefs, runner events and reminders. */
 const DELIVERY_KIT = "delivery-kit";
-
-/** Delivery Kit and the store's own sender are reserved even when absent from the registry. */
-export function reservedRoutingRole(role: string): boolean {
-  return role === DELIVERY_KIT || role === COORDINATION_STORE_ROLE;
-}
 
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 const WORK_EVENTS: ReadonlySet<string> = new Set(WORK_KINDS);
@@ -94,12 +93,28 @@ function registered(context: FileRecordContext | undefined, input: string | null
     : null;
 }
 
+/** An actor with a reserved identity: the operator or the watchdog, with no native ID or worker. */
+function reservedActor(event: StoredEvent): boolean {
+  const { nativeId, role, worker } = event.actor;
+  return (role === OPERATOR || role === WATCHDOG) && nativeId === null && worker === undefined;
+}
+
+/**
+ * The record's owner when the event's actor may write it: the owner itself, registered or
+ * reserved, or the operator acting on a registered owner's record.
+ */
 function actorOwner(
   context: FileRecordContext | undefined,
   event: StoredEvent,
   owner: string | null,
 ): string | null {
-  return event.actor.role === owner ? registered(context, owner) : null;
+  if (owner === null) {
+    return null;
+  }
+  if (event.actor.role === owner) {
+    return registered(context, owner) ?? (reservedActor(event) ? owner : null);
+  }
+  return event.actor.role === OPERATOR && reservedActor(event) ? registered(context, owner) : null;
 }
 
 function roleRecord(
@@ -206,12 +221,7 @@ function originalMessage(
   const imported = event.kind === "msg.imported";
   const from = text(payload, "from");
   const to = text(payload, "to");
-  // The store's own reports have a reserved sender outside the registry.
-  const sender = imported
-    ? registered(context, from)
-    : from === COORDINATION_STORE_ROLE && systemSender(event.actor, from)
-      ? from
-      : actorOwner(context, event, from);
+  const sender = imported ? registered(context, from) : actorOwner(context, event, from);
   const recipient = registered(context, to);
   if (owners.messages.has(id)) {
     throw new StoreError("filesystem-record-conflict");
@@ -297,10 +307,8 @@ function regularHoldOwner(
     owners.holds.set(id, owner);
     return owner;
   }
-  return registered(
-    context,
-    lookup(owners.holds, id, () => context?.holdOwner?.(id)),
-  );
+  const owner = lookup(owners.holds, id, () => context?.holdOwner?.(id));
+  return owner === OPERATOR || owner === WATCHDOG ? owner : registered(context, owner);
 }
 
 function workRecord(
@@ -480,7 +488,8 @@ function eventRecords(
       ) {
         return [coordinatorRecord(event, `handoffs/${pathHandoff}/hold-releases`)];
       }
-      return owner === null || (kind === "hold.released" && event.actor.role !== owner)
+      return owner === null ||
+        (kind === "hold.released" && actorOwner(context, event, owner) === null)
         ? [quarantine(event, "hold-owner-unverified")]
         : [roleRecord(context, event, owner, `holds/${pathId}/${sequence}`)];
     }

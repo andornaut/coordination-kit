@@ -116,10 +116,12 @@ describe("dispatcher", () => {
     expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
   });
 
-  it("keeps history prune as the only store-shrinking path", async () => {
+  it("keeps store prune as the only store-shrinking path", async () => {
     const store = await dispatch("help", "store");
     expect(store.code).toBe(EXIT_OK);
-    expect(store.out).toContain("store history prune");
+    expect(store.out).toContain("store prune");
+    expect(store.out).not.toContain("store history");
+    expect((await dispatch("store", "history", "prune")).code).toBe(EXIT_USAGE);
     expect(store.out).not.toContain("store compaction");
     expect((await dispatch("store", "compaction", "plan")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
@@ -138,7 +140,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(13);
+    expect(commands).toHaveLength(15);
     for (const [, { options }] of commands) {
       const parse = (...args: string[]) => parseOptions(options, args);
       expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });
@@ -169,16 +171,6 @@ describe("dispatcher", () => {
     );
   });
 
-  it("accepts nested help and rejects the hyphenated store history-prune path", async () => {
-    const verb = "history-prune";
-    const nested = verb.split("-");
-    const help = await dispatch("store", ...nested, "--help");
-    expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain(`usage: coordination-kit store ${nested.join(" ")}`);
-    expect(await dispatch("store", verb, "--help")).toMatchObject({ code: EXIT_USAGE, out: "" });
-    expect(await dispatch("store", verb)).toMatchObject({ code: EXIT_USAGE, out: "" });
-  });
-
   it.each([
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
@@ -206,7 +198,7 @@ describe("dispatcher", () => {
     const help = await run("/nonexistent", "msg", "send", "--help");
     expect(help).toMatchObject({ code: EXIT_OK, err: "" });
     expect(help.out).toContain("usage: coordination-kit msg send");
-    expect(help.out).toContain("--to ROLE");
+    expect(help.out).toContain("--to ADDRESS");
     expect(help.out).toContain("--root DIR");
     expect(help.out).not.toContain("role check");
     const invalid = await Promise.all(

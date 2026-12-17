@@ -26,23 +26,21 @@ import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
 import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
 import {
   INBOX_OPTIONS,
-  MSG_DONE_OPTIONS,
+  MSG_CLOSE_OPTIONS,
   MSG_HISTORY_OPTIONS,
   MSG_PEEK_OPTIONS,
   MSG_SEND_OPTIONS,
-  MSG_STATUS_OPTIONS,
   MSG_TRANSFER_OPTIONS,
 } from "./store/messages.ts";
 import {
-  DECISION_LIST_OPTIONS,
   HOLD_LIST_OPTIONS,
   HOLD_RELEASE_OPTIONS,
   HOLD_SET_OPTIONS,
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
+  QUESTION_LINK_OPTIONS,
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
-  QUESTION_PROJECT_OPTIONS,
 } from "./store/questions.ts";
 import { HANDOFF_ID_OPTIONS, HANDOFF_OPEN_OPTIONS, JOIN_OPTIONS } from "./store/session.ts";
 import {
@@ -68,8 +66,10 @@ const VALUES: Readonly<Record<string, string>> = {
   conversation: "UUID",
   "depends-on": "REPOSITORY:WORK_ID",
   evidence: "REF",
+  from: "ADDRESS",
   id: "SAFE_ID",
   intent: "queue|unblock",
+  key: "KEY",
   limit: "N",
   link: "KIND=REF",
   "native-id": "ID",
@@ -85,7 +85,7 @@ const VALUES: Readonly<Record<string, string>> = {
   supersedes: "D<N>",
   text: "TEXT",
   title: "TEXT",
-  to: "ROLE",
+  to: "ADDRESS",
   work: "WORK_ID",
   worker: "NAME",
 };
@@ -105,10 +105,10 @@ interface GroupedSpec extends CommandSpec {
     | "wake";
 }
 const INBOX = {
-  forms: [["all?", "role?", "native-id?", "worker?"]],
+  forms: [["all?"]],
   group: "msg",
   options: INBOX_OPTIONS,
-  summary: "collect open messages with their bodies and record delivery",
+  summary: "collect your session role's open messages with their bodies and record delivery",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -266,72 +266,63 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "body-file", "intent?", "id?", "link?", "role?", "native-id?", "worker?"],
-      ["to", "body", "intent?", "id?", "link?", "role?", "native-id?", "worker?"],
+      ["to", "from?", "key?", "body-file", "link?"],
+      ["to", "from?", "key?", "body", "link?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,
-    summary: "store a message, then attempt one guarded wake of the recipient",
-    values: { id: "UUID" },
+    summary:
+      "store a message from your session role, the operator or --from, then attempt one guarded " +
+      "wake; exit 3 is a permanent refusal",
   },
   "msg inbox": INBOX,
   "msg peek": {
-    forms: [["role?", "native-id?", "worker?"], ["id"]],
+    forms: [["id?"]],
     group: "msg",
     options: MSG_PEEK_OPTIONS,
-    summary: "list open messages, or read one message by ID, without recording anything",
+    summary:
+      "list your session role's open messages, or read one message with its wake diagnostics, " +
+      "without recording anything",
     values: { id: "ID" },
   },
-  "msg done": {
+  "msg close": {
     forms: [
-      ["ID", "work?", "superseded-by?", "question?", "evidence?", "role?", "native-id?", "worker?"],
-      ["ID", "superseded-by", "also", "work?", "evidence?", "role?", "native-id?", "worker?"],
+      ["ID", "work?", "superseded-by?", "question?", "evidence?"],
+      ["ID", "superseded-by", "also", "work?", "evidence?"],
     ],
     group: "msg",
-    options: MSG_DONE_OPTIONS,
+    options: MSG_CLOSE_OPTIONS,
     summary:
       "close as handled or superseded, optionally citing the linked user answer as question:ID evidence",
     values: { question: "SAFE_ID" },
   },
   "msg transfer": {
-    forms: [["ID", "to", "evidence", "acceptance?", "role?", "native-id?"]],
+    forms: [["ID", "to", "evidence", "acceptance?"]],
     group: "msg",
     options: MSG_TRANSFER_OPTIONS,
     summary:
       "transfer a collected original to live canonical work, a pending decision, or a successor",
     values: { acceptance: "MESSAGE_ID", to: "work:REPO:ID|question:ID|message:ID" },
   },
-  "msg status": {
-    forms: [["ID"]],
-    group: "msg",
-    options: MSG_STATUS_OPTIONS,
-    summary: "read exact message metadata and wake diagnostics",
-  },
   "msg history": {
-    forms: [["role?", "since?", "limit?"]],
+    forms: [["id?", "since?", "limit?"]],
     group: "msg",
     options: MSG_HISTORY_OPTIONS,
-    summary: "read message event metadata in order",
+    summary: "read message event metadata in order, optionally touching the addressed roles",
+    values: { id: "ADDRESS" },
   },
   "store rebuild": {
-    forms: [["native-id?", "worker?"]],
+    forms: [[]],
     group: "store",
     options: STORE_REBUILD_OPTIONS,
     summary: "verify the event hash chain and recreate every projection from the events",
   },
-  "store history prune": {
+  "store prune": {
     forms: [
-      ["account-path?", "retire-projections?", "target-bytes?", "native-id?"],
-      ["retire-wake-receipt", "native-id?"],
-      ["apply", "plan-sha256", "retire-wake-receipt", "native-id?"],
-      [
-        "apply",
-        "plan-sha256",
-        "account-path?",
-        "retire-projections?",
-        "target-bytes?",
-        "native-id?",
-      ],
+      ["account-path?", "retire-projections?", "target-bytes?"],
+      ["retire-wake-receipt"],
+      ["apply", "plan-sha256", "retire-wake-receipt"],
+      ["apply", "plan-sha256", "account-path?", "retire-projections?", "target-bytes?"],
     ],
     group: "store",
     options: HISTORY_PRUNE_OPTIONS,
@@ -345,91 +336,63 @@ export const SPECS = {
   },
   "question open": {
     forms: [
-      [
-        "title",
-        "id?",
-        "work?",
-        "option?",
-        "message?",
-        "depends-on?",
-        "role?",
-        "native-id?",
-        "worker?",
-      ],
-      [
-        "title",
-        "id?",
-        "work?",
-        "option-json",
-        "message?",
-        "depends-on?",
-        "role?",
-        "native-id?",
-        "worker?",
-      ],
+      ["id?", "title", "work?", "option?", "message?", "depends-on?"],
+      ["id?", "title", "work?", "option-json", "message?", "depends-on?"],
     ],
     group: "decisions",
     options: QUESTION_OPEN_OPTIONS,
     summary:
-      "record your prompt and choices, optionally linking a collected original for msg done --question",
+      "record your session role's prompt and choices, optionally linking a collected original " +
+      "for msg close --question",
     values: { message: "UUID" },
   },
   "question answer": {
-    forms: [["id", "work?", "text", "by?", "supersedes?", "role?", "native-id?", "worker?"]],
+    forms: [["id", "work?", "text", "by?", "supersedes?"]],
     group: "decisions",
     options: QUESTION_ANSWER_OPTIONS,
     summary:
       "record the answer and close the question; write the decision into the recorded work item, if any",
   },
-  "question project": {
-    forms: [["id", "work?", "store-only?", "role?", "native-id?", "worker?"]],
+  "question link": {
+    forms: [["id", "work?", "store-only?"]],
     group: "decisions",
-    options: QUESTION_PROJECT_OPTIONS,
+    options: QUESTION_LINK_OPTIONS,
     summary:
       "link or retry an answer, or permanently keep a linked unnumbered answer in the store only",
   },
   "question cancel": {
-    forms: [["id", "reason", "role?", "native-id?", "worker?"]],
+    forms: [["id", "reason"]],
     group: "decisions",
     options: QUESTION_CANCEL_OPTIONS,
-    summary: "cancel your own pending question",
+    summary: "cancel a pending question",
   },
   "question list": {
-    forms: [["role?", "state?"]],
+    forms: [["id?", "state?"]],
     group: "decisions",
     options: QUESTION_LIST_OPTIONS,
-    summary: "list questions in opening order",
-    values: { state: "pending|answered|cancelled" },
+    summary: "list questions in opening order, each answered one with its decision",
+    values: { id: "ADDRESS", state: "pending|answered|cancelled" },
   },
   "hold set": {
-    forms: [
-      ["id", "role", "reason", "native-id?", "worker?"],
-      ["id", "app", "reason", "owner?", "native-id?", "worker?"],
-      ["id", "work", "reason", "owner?", "native-id?", "worker?"],
-    ],
+    forms: [["id?", "TARGET", "reason"]],
     group: "decisions",
     options: HOLD_SET_OPTIONS,
-    summary: "set a hold owned by your role",
-    values: { app: "ID", owner: "ROLE", role: "ROLE", work: "WORK_ID" },
+    summary: "set a hold you own on an ADDRESS or an APP:WORK_ID work item",
+    values: { id: "HOLD_ID" },
   },
   "hold release": {
-    forms: [["id", "role?", "native-id?", "worker?"]],
+    forms: [["id"]],
     group: "decisions",
     options: HOLD_RELEASE_OPTIONS,
     summary: "release your own hold",
+    values: { id: "HOLD_ID" },
   },
   "hold list": {
-    forms: [["role?", "state?"]],
+    forms: [["id?", "state?"]],
     group: "decisions",
     options: HOLD_LIST_OPTIONS,
-    summary: "list holds in setting order",
-    values: { state: "active|released" },
-  },
-  "decision list": {
-    forms: [["work?", "role?"]],
-    group: "decisions",
-    options: DECISION_LIST_OPTIONS,
-    summary: "list decision records in recording order",
+    summary: "list holds in setting order, optionally owned by or holding the addressed roles",
+    values: { id: "ADDRESS", state: "active|released" },
   },
   "handoff open": {
     forms: [["HARNESS", "ADDRESS..."]],
@@ -505,15 +468,12 @@ export const SPECS = {
     options: WAKE_OPTIONS,
     summary: "resume workspace wakes",
   },
-  "claude channel": {
-    forms: [["conversation?", "poll-seconds?"]],
-    group: "harness",
-    options: {
-      conversation: { type: "string" },
-      "poll-seconds": { type: "string" },
-    },
+  "wake channel": {
+    forms: [["poll-seconds?"]],
+    group: "wake",
+    options: { "poll-seconds": { type: "string" } },
     summary:
-      "the stdio server the Claude recipient session starts; emits one notification per wake",
+      "the stdio server your Claude session starts; emits one notification per wake of its role",
   },
   status: STATUS_SPEC,
   "work check": {

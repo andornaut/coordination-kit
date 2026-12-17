@@ -58,7 +58,6 @@ describe("file store query projection", () => {
       sendMessage(writer, ACTOR, {
         id: ID,
         body: "Test message",
-        intent: "queue",
         to: "coordination-kit",
       });
       expect(reader.head().seq).toBe(0);
@@ -78,7 +77,6 @@ describe("file store query projection", () => {
       sendMessage(store, ACTOR, {
         id: ID,
         body: "Test message",
-        intent: "queue",
         to: "coordination-kit",
       });
     try {

@@ -1,23 +1,17 @@
-// The question, hold and decision verbs as the CLI runs them: resolve the caller through the
-// registry fence, apply one owner-checked write, then, when the write may have cleared the owner's
-// last wake guard, attempt one guarded wake for it. A recorded answer is projected separately
-// onto the caller's main work file, left unstaged, once it has a work item.
+// The question and hold verbs as the CLI runs them: identify the caller from its session binding
+// (or as the operator), apply one owner-checked write, then, when the write may have cleared a
+// role's last wake guard, attempt one guarded wake for it. A recorded answer is projected
+// separately onto the question owner's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
 
 import { systemGit } from "../../core/git.ts";
-import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
-import type { Registry } from "../../registry/schema.ts";
-import {
-  optionalRegistry,
-  registry,
-  roleAddress,
-  type StoreServiceContext,
-  withStore,
-} from "../context.ts";
+import { resolveHarness } from "../../registry/resolve.ts";
+import { addressedRoles } from "../addresses.ts";
+import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
-import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
+import { identifyCaller, identifySession } from "../sessions/identity.ts";
 import { type Actor, ensure, StoreError, type WorkRef } from "../types.ts";
 import {
   appendDecisionLine,
@@ -33,21 +27,19 @@ import {
   type DecisionRow,
   getQuestionDecision,
   type HoldState,
+  holdTargetRole,
   type HoldView,
   keepAnswerInStore,
-  listDecisions,
   listHolds,
   listQuestions,
   numberRecordedAnswer,
   openQuestion,
   type QuestionOption,
-  questionOwner,
   type QuestionState,
   type QuestionView,
   type RecordedAnswer,
   recordQuestionAnswer,
   recordQuestionProjection,
-  regularHoldOwner,
   releaseHold,
   setHold,
 } from "./questions.ts";
@@ -113,98 +105,9 @@ export async function wakeOwner(
   };
 }
 
-interface AttributionOptions extends CallerOptions {
-  readonly role?: string;
-}
-
-type RoleActor = Actor & { readonly role: string };
-
-function workspaceActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: AttributionOptions,
-): RoleActor | undefined {
-  ensure(
-    options.role === undefined || (options.nativeId === undefined && options.worker === undefined),
-    "conflicting-role-selectors",
-  );
-  const local =
-    options.role ??
-    (options.nativeId === undefined && options.worker === undefined
-      ? systemGit(context.env)(context.layout.root, [
-          "config",
-          "--local",
-          "--get",
-          "--default",
-          ":",
-          "coordination-kit.role",
-        ]).replace(/\n$/, "")
-      : ":");
-  if (local !== ":" || options.role !== undefined) {
-    try {
-      return { nativeId: null, role: roleAddress(context, roles).storedRole(local) };
-    } catch (error) {
-      if (error instanceof UnknownRole) {
-        throw new StoreError("role-unregistered");
-      }
-      throw error;
-    }
-  }
-  try {
-    // Existing native selectors remain usable as attribution when no role was selected.
-    return resolveCaller(roles, context.env, options);
-  } catch (error) {
-    if (
-      options.nativeId === undefined &&
-      options.worker === undefined &&
-      error instanceof StoreError &&
-      ["caller-unidentified", "caller-unbound", "caller-ambiguous"].includes(error.code)
-    ) {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
-function attributedActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: AttributionOptions,
-  operator: true,
-): Actor;
-function attributedActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: AttributionOptions,
-  operator?: false,
-  recordOwner?: () => string | null | undefined,
-): RoleActor;
-function attributedActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: AttributionOptions,
-  operator = false,
-  recordOwner?: () => string | null | undefined,
-): Actor {
-  const actor = workspaceActor(context, roles, options);
-  if (actor !== undefined) {
-    return actor;
-  }
-  const names = Object.keys(roles.roles);
-  const owner = recordOwner?.();
-  ensure(owner !== null, "invalid-actor");
-  const role = owner ?? (names.length === 1 ? names[0] : undefined);
-  if (role === undefined && operator) {
-    return { nativeId: null, role: null };
-  }
-  ensure(role !== undefined, recordOwner === undefined ? "role-required" : "missing");
-  ensure(Object.hasOwn(roles.roles, role), "role-unregistered");
-  return { nativeId: null, role };
-}
-
+/** Record a question owned by the calling session's role. */
 export async function storeQuestionOpen(
   context: StoreServiceContext & { readonly reservedQuestionId?: string },
-  options: AttributionOptions,
   request: {
     readonly id?: string;
     readonly message?: string;
@@ -215,22 +118,20 @@ export async function storeQuestionOpen(
   },
 ): Promise<QuestionOutput> {
   const roles = registry(context);
-  const actor = attributedActor(context, roles, options);
+  const actor = identifySession(roles, context.env);
   const harness = resolveHarness(roles, actor.role);
   const { dependsOn, ...question } = request;
   const input = {
     ...question,
     harness,
-    ...(actor.nativeId !== null && (harness === "codex" || dependsOn !== undefined)
+    ...(harness === "codex" || dependsOn !== undefined
       ? { codex: { dependsOn: dependsOn ?? [], thread: actor.nativeId } }
-      : dependsOn === undefined
-        ? {}
-        : { dependsOn }),
+      : {}),
   };
-  return withStore(context, (store) => {
-    const result = openQuestion(store, actor, input, context.reservedQuestionId);
-    return { ...result, question: displayQuestion(context, result.question), schema: 1 };
-  });
+  return withStore(context, (store) => ({
+    ...openQuestion(store, actor, input, context.reservedQuestionId),
+    schema: 1,
+  }));
 }
 
 function fileResult<T>(operation: () => T): { value: T } | { reason: string } {
@@ -341,48 +242,28 @@ function skippedProjection(result: {
 
 function answerProjection(
   context: AnswerContext,
-  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: true },
 ): Promise<AnswerOutput>;
 function answerProjection(
   context: AnswerContext,
-  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: false },
 ): Promise<AnswerProjectionOutput>;
 function answerProjection(
   context: AnswerContext,
-  options: AttributionOptions,
   id: string,
   step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: boolean },
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
-  const request = step.request;
-  const by = request?.by;
-  let storedBy = by;
-  if (by !== undefined && by !== "user") {
-    try {
-      storedBy = roleAddress(context, roles).storedRole(by);
-    } catch (error) {
-      if (!(error instanceof UnknownRole)) {
-        throw error;
-      }
-    }
-  }
+  const actor = identifyCaller(roles, context.env);
   return withStore(context, async (store) => {
-    const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
-    const recorded = recordQuestionAnswer(
-      context.hostname,
-      store,
-      actor,
-      id,
-      request && storedBy !== undefined ? { ...request, by: storedBy } : request,
-    );
+    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, step.request);
     const result =
       step.work === undefined
         ? recorded
         : { ...recorded, question: assignAnswerWork(store, actor, id, step.work).question };
+    const owner = result.question.role;
     const work = result.question.answer!.work;
     if (work === null && !step.wake) {
       throw new StoreError("question-work-required");
@@ -391,53 +272,43 @@ function answerProjection(
       work === null || result.question.answer!.projection.status === "store-only"
         ? skippedProjection(result)
         : projectAnswer(store, actor, result, () =>
-            mainWorkFile(systemGit(context.env), context.layout, roles, actor.role, work),
+            mainWorkFile(systemGit(context.env), context.layout, roles, owner, work),
           );
-    const display = {
-      ...projected,
-      decision: projected.decision && displayDecision(roleDisplay(context), projected.decision),
-      question: displayQuestion(context, projected.question),
-    };
-    return step.wake ? { ...display, wake: await wakeOwner(context, store, actor.role) } : display;
+    return step.wake ? { ...projected, wake: await wakeOwner(context, store, owner) } : projected;
   });
 }
 
 /**
- * Record the explicit answer, then independently attempt its Markdown projection and a wake. An
- * answer with no work item closes the question and waits for `question project --work`.
+ * Record the explicit answer, then independently attempt its Markdown projection and a wake of the
+ * question's owner. An answer with no work item closes the question and waits for
+ * `question link --work`.
  */
 export function storeQuestionAnswer(
   context: AnswerContext,
-  options: AttributionOptions,
   id: string,
   request: AnswerRequest,
 ): Promise<AnswerOutput> {
-  return answerProjection(context, options, id, { request, wake: true });
+  return answerProjection(context, id, { request, wake: true });
 }
 
 /**
- * Retry only the Markdown projection of the caller's recorded answer. `work` supplies the work
- * item of an answer recorded without one; an answer with neither is `question-work-required`.
+ * Link or retry only the Markdown projection of a recorded answer. `work` supplies the work item
+ * of an answer recorded without one; an answer with neither is `question-work-required`.
+ * `storeOnly` keeps a linked unnumbered answer in the store only.
  */
-export function storeQuestionProject(
+export function storeQuestionLink(
   context: AnswerContext,
-  options: AttributionOptions,
   id: string,
   work?: string,
   storeOnly = false,
 ): Promise<AnswerProjectionOutput> {
   if (storeOnly) {
-    const roles = registry(context);
-    return withStore(context, (store) => {
-      const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
-      const result = keepAnswerInStore(store, actor, id, work);
-      return skippedProjection({ ...result, question: displayQuestion(context, result.question) });
-    });
+    const actor = identifyCaller(registry(context), context.env);
+    return withStore(context, (store) =>
+      skippedProjection(keepAnswerInStore(store, actor, id, work)),
+    );
   }
-  return answerProjection(context, options, id, {
-    wake: false,
-    ...(work === undefined ? {} : { work }),
-  });
+  return answerProjection(context, id, { wake: false, ...(work === undefined ? {} : { work }) });
 }
 
 /** The owning role of a question still pending in the store, or null; for refusal guidance. */
@@ -447,158 +318,117 @@ export async function storePendingQuestionOwner(
 ): Promise<string | null> {
   return withStore(
     context,
-    (store) => {
-      const question = listQuestions(store, { states: ["pending"] }).find((row) => row.id === id);
-      return question === undefined ? null : displayQuestion(context, question).role;
-    },
+    (store) =>
+      listQuestions(store, { states: ["pending"] }).find((row) => row.id === id)?.role ?? null,
     { createMissing: false },
   );
 }
 
+/** Cancel a pending question, then attempt one guarded wake of its owner. */
 export async function storeQuestionCancel(
   context: StoreServiceContext,
-  options: AttributionOptions,
   id: string,
   reason: string,
 ): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
-  const roles = registry(context);
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, async (store) => {
-    const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
     const result = cancelQuestion(store, actor, id, reason);
     return {
       ...result,
-      question: displayQuestion(context, result.question),
       schema: 1 as const,
-      wake: await wakeOwner(context, store, actor.role),
+      wake: await wakeOwner(context, store, result.question.role),
     };
   });
 }
 
-type PublicRole = (role: string) => string;
-
-function roleDisplay(context: StoreServiceContext): PublicRole {
-  const roles = optionalRegistry(context);
-  const address = roles && roleAddress(context, roles);
-  return (role) => {
-    try {
-      return address?.publicName(role) ?? role;
-    } catch (error) {
-      if (error instanceof UnknownRole) {
-        return role;
-      }
-      throw error;
-    }
-  };
+/** Configured role keys the list selectors name, or every role without one. */
+function selection(context: StoreServiceContext, addresses: readonly string[]) {
+  return addresses.length === 0
+    ? {}
+    : { roles: addressedRoles(context.layout, addresses, "unknown-address", { all: true }) };
 }
 
-export function publicQuestion(row: QuestionView, publicName: PublicRole): QuestionView {
-  return {
-    ...row,
-    role: publicName(row.role),
-    ...(row.answer
-      ? {
-          answer: {
-            ...row.answer,
-            by: row.answer.by === "user" ? "user" : publicName(row.answer.by),
-          },
-        }
-      : {}),
-  };
-}
-
-function displayQuestion(context: StoreServiceContext, row: QuestionView): QuestionView {
-  return publicQuestion(row, roleDisplay(context));
-}
-
-export function publicHold(value: HoldView, publicName: PublicRole): HoldView {
-  return { ...value, role: value.role === null ? null : publicName(value.role) };
-}
-
-function displayHold(context: StoreServiceContext, row: HoldView): HoldView {
-  return publicHold(row, roleDisplay(context));
-}
-
-function displayDecision(publicName: PublicRole, row: DecisionRow): DecisionRow {
-  return {
-    ...row,
-    by: row.by === "user" ? "user" : publicName(row.by),
-    role: publicName(row.role),
-  };
-}
-
+/** Questions in opening order, optionally owned by the addressed roles. */
 export async function storeQuestionList(
   context: StoreServiceContext,
-  filter: { readonly role?: string; readonly states?: readonly QuestionState[] },
+  filter: { readonly addresses: readonly string[]; readonly states?: readonly QuestionState[] },
 ): Promise<{ readonly schema: 1; readonly questions: readonly QuestionView[] }> {
-  const publicName = roleDisplay(context);
+  const roles = selection(context, filter.addresses);
   return withStore(
     context,
     (store) => ({
-      questions: listQuestions(store, filter).map((row) => publicQuestion(row, publicName)),
+      questions: listQuestions(store, {
+        ...roles,
+        ...(filter.states === undefined ? {} : { states: filter.states }),
+      }),
       schema: 1 as const,
     }),
     { createMissing: false },
   );
 }
 
-export async function storeHoldSet(
-  context: StoreServiceContext,
-  options: AttributionOptions,
-  request: { readonly id: string; readonly scope: string; readonly reason: string },
-): Promise<HoldOutput> {
-  const actor = attributedActor(context, registry(context), options);
-  return withStore(context, (store) => {
-    const result = setHold(store, actor, request);
-    return { ...result, hold: displayHold(context, result.hold), schema: 1 };
-  });
+/**
+ * The scope a hold target selects: an address names one role (`role` when it is the owner
+ * itself), and `APP:WORK_ID` one work item of a configured app.
+ */
+function holdTargetScope(context: StoreServiceContext, owner: string, target: string): string {
+  const at = target.indexOf(":");
+  if (at < 0) {
+    const [role] = addressedRoles(context.layout, [target], "unknown-address");
+    return role === owner ? "role" : `role:${role!}`;
+  }
+  const app = target.slice(0, at);
+  ensure(Object.hasOwn(context.layout.config.apps, app), "unknown-address");
+  return `work:${app}:${target.slice(at + 1)}`;
 }
 
+/** Set a hold owned by the caller on an addressed role or an `APP:WORK_ID` work item. */
+export async function storeHoldSet(
+  context: StoreServiceContext,
+  request: { readonly id?: string; readonly target: string; readonly reason: string },
+): Promise<HoldOutput> {
+  const actor = identifyCaller(registry(context), context.env);
+  const scope = holdTargetScope(context, actor.role!, request.target);
+  return withStore(context, (store) => ({
+    ...setHold(store, actor, {
+      reason: request.reason,
+      scope,
+      ...(request.id === undefined ? {} : { id: request.id }),
+    }),
+    schema: 1 as const,
+  }));
+}
+
+/** Release a hold, then attempt one guarded wake of the role it held, if any. */
 export async function storeHoldRelease(
   context: StoreServiceContext,
-  options: AttributionOptions,
   id: string,
-): Promise<HoldOutput & { readonly wake: OwnerWake }> {
-  const roles = registry(context);
+): Promise<HoldOutput & { readonly wake: OwnerWake | null }> {
+  const actor = identifyCaller(registry(context), context.env);
   return withStore(context, async (store) => {
-    const actor = attributedActor(context, roles, options, false, () =>
-      regularHoldOwner(store, id),
-    );
     const result = releaseHold(store, actor, id);
+    const held = holdTargetRole(store, id);
     return {
       ...result,
-      hold: displayHold(context, result.hold),
       schema: 1 as const,
-      wake: await wakeOwner(context, store, actor.role),
+      wake: held === null ? null : await wakeOwner(context, store, held),
     };
   });
 }
 
+/** Holds in setting order, optionally owned by or holding the addressed roles. */
 export async function storeHoldList(
   context: StoreServiceContext,
-  filter: { readonly role?: string; readonly states?: readonly HoldState[] },
+  filter: { readonly addresses: readonly string[]; readonly states?: readonly HoldState[] },
 ): Promise<{ readonly schema: 1; readonly holds: readonly HoldView[] }> {
-  const publicName = roleDisplay(context);
+  const roles = selection(context, filter.addresses);
   return withStore(
     context,
     (store) => ({
-      holds: listHolds(store, filter).map((row) => publicHold(row, publicName)),
-      schema: 1 as const,
-    }),
-    {
-      createMissing: false,
-    },
-  );
-}
-
-export async function storeDecisionList(
-  context: StoreServiceContext,
-  filter: { readonly work?: string; readonly role?: string },
-): Promise<{ readonly schema: 1; readonly decisions: readonly DecisionRow[] }> {
-  const publicName = roleDisplay(context);
-  return withStore(
-    context,
-    (store) => ({
-      decisions: listDecisions(store, filter).map((row) => displayDecision(publicName, row)),
+      holds: listHolds(store, {
+        ...roles,
+        ...(filter.states === undefined ? {} : { states: filter.states }),
+      }),
       schema: 1 as const,
     }),
     { createMissing: false },

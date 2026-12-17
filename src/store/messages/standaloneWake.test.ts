@@ -33,8 +33,7 @@ async function setup(unloaded?: "null" | "missing") {
   const store = Store.forLayout(TEST_CONTEXT, layout);
   onTestFinished(() => store.close());
   setHold(store, sender, { id: "independent", scope: "role", reason: "review" });
-  const send = (id: string) =>
-    sendMessage(store, sender, { to: role, id, body: "private", intent: "queue" });
+  const send = (id: string) => sendMessage(store, sender, { to: role, id, body: "private" });
   send("00000000-0000-4000-8000-000000000001");
   const native = fakeCodex(TECH_CODEX);
   const thread = (id: string) => ({

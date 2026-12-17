@@ -10,10 +10,6 @@ import type { Workspace } from "../lib/workspace.ts";
 const COORDINATOR = "00000000-0000-4000-8000-0000000000b1";
 const TECH = "00000000-0000-4000-8000-0000000000b2";
 
-function uuid(n: number): string {
-  return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
-}
-
 async function run(ws: Workspace, conversation: string, words: string[]) {
   const command = impl.bare(ws, words);
   command.env = { ...command.env, CLAUDE_CODE_SESSION_ID: conversation };
@@ -52,13 +48,18 @@ suite("wake recovery", () => {
       // A directory where the role's wake file belongs makes each Claude wake fail.
       const wakes = join(ws.coordinator, ".coordination-kit", "wake", "roles");
       mkdirSync(join(wakes, ws.game, "tech.json"), { recursive: true });
-      const send = (n: number) =>
-        run(ws, COORDINATOR, ["msg", "send", uuid(n), "--to", tech, "--body", `Original ${n}.`]);
+      const ids: string[] = [];
+      const send = async (n: number) => {
+        const words = ["msg", "send", "--key", `original-${n}`, "--to", tech];
+        const sent = await run(ws, COORDINATOR, [...words, "--body", `Original ${n}.`]);
+        ids[n] = (sent.message as { id: string }).id;
+        return sent;
+      };
       const reports = async () => {
         const inbox = (await run(ws, COORDINATOR, ["msg", "inbox", "--all"])) as {
           messages: InboxMessage[];
         };
-        return inbox.messages.filter(({ from }) => from === "coordination-store");
+        return inbox.messages.filter(({ from }) => from === "coordination-kit/watchdog");
       };
 
       const sent = [await send(1), await send(2), await send(3)];
@@ -68,7 +69,7 @@ suite("wake recovery", () => {
       expect(first).toHaveLength(1);
       expect(first[0]!.body).toContain(`Wakes for ${tech} keep failing: 3 guarded or failed`);
       expect(first[0]!.senderVerification).toBe("verified");
-      expect(first[0]!.body).toContain(`Unread messages: ${uuid(1)}, ${uuid(2)}, ${uuid(3)}.`);
+      expect(first[0]!.body).toContain(`Unread messages: ${ids[1]}, ${ids[2]}, ${ids[3]}.`);
       expect(first[0]!.links).toEqual(
         expect.arrayContaining([
           { kind: "event-kind", ref: "wake-failure-report" },
@@ -99,13 +100,11 @@ suite("wake recovery", () => {
       expect(again.messages.map(({ body }) => body)).toEqual(
         inbox.messages.map(({ body }) => body),
       );
-      // Any caller reads one exact message, with its body, by ID.
-      expect(await run(ws, COORDINATOR, ["msg", "peek", uuid(2)])).toMatchObject({
-        message: { body: "Original 2.", id: uuid(2), state: "delivered" },
+      // Any caller reads one exact message, with its body and wake diagnostics, by ID.
+      expect(await run(ws, COORDINATOR, ["msg", "peek", ids[2]!])).toMatchObject({
+        message: { body: "Original 2.", id: ids[2], state: "delivered" },
+        wake: { outcome: "failed" },
       });
-      expect(
-        ((await run(ws, COORDINATOR, ["msg", "status", uuid(2)])) as { message: object }).message,
-      ).not.toHaveProperty("body");
       await send(5);
       await send(6);
       expect(await reports()).toHaveLength(1);
@@ -113,7 +112,7 @@ suite("wake recovery", () => {
       const second = await reports();
       expect(second).toHaveLength(2);
       expect(second[1]!.id).not.toBe(first[0]!.id);
-      expect(second[1]!.body).toContain(`Unread messages: ${uuid(5)}, ${uuid(6)}, ${uuid(7)}.`);
+      expect(second[1]!.body).toContain(`Unread messages: ${ids[5]}, ${ids[6]}, ${ids[7]}.`);
     },
   );
 });

@@ -89,7 +89,14 @@ const holdSet = (index: ProjectionIndex, event: StoredEvent): void => {
   const p = event.payload;
   const id = text(p, "id");
   const scope = text(p, "scope")!;
-  const work = scope.startsWith("work:") ? [{ id: scope.slice(5), repository: null }] : [];
+  // `work:<APP>:<WORK_ID>` names its app; a historical `work:<WORK_ID>` matches any.
+  const [kind, first, second] = scope.split(":");
+  const work =
+    kind !== "work"
+      ? []
+      : second === undefined
+        ? [{ id: first, repository: null }]
+        : [{ id: second, repository: first }];
   ensure(index.get("holds", [id]) === undefined, "duplicate-hold");
   index.put("holds", [id], {
     id,

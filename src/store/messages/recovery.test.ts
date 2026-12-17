@@ -44,7 +44,7 @@ function setup(options: { coordinator?: boolean; ports?: WakePorts } = {}) {
   let n = 0;
   const send = async (to: string) => {
     n++;
-    sendMessage(store, SENDER, { body: `Original ${n}.`, id: uuid(n), intent: "queue", to });
+    sendMessage(store, SENDER, { body: `Original ${n}.`, id: uuid(n), to });
     return wakeRecipient(
       {
         env: {},
@@ -56,7 +56,9 @@ function setup(options: { coordinator?: boolean; ports?: WakePorts } = {}) {
     );
   };
   const reports = () =>
-    messageRows(store, "game-coordinator").filter((row) => row.from_role === "coordination-store");
+    messageRows(store, "game-coordinator").filter(
+      (row) => row.from_role === "coordination-kit/watchdog",
+    );
   const setCoordinator = () => (layout = configureCoordinator(fixture.root));
   return { ...fixture, layout, reports, send, setCoordinator, store };
 }
@@ -97,13 +99,13 @@ describe("wake recovery", () => {
     expect(reports().map(({ id }) => id)).toEqual([first]);
     const report = messageRows(store, "game-coordinator").find(({ id }) => id === first)!;
     expect(report.body).toContain(`Wakes for ${TECH_ROLE} keep failing: 3 guarded or failed`);
-    // The store's reserved system sender: verified, never a registry role.
+    // The reserved watchdog sender: verified, never a registry role.
     expect(store.eventAt(Number(report.sent_seq))?.actor).toEqual({
       nativeId: null,
-      role: "coordination-store",
+      role: "coordination-kit/watchdog",
     });
     expect(messageStatus(store, first)).toMatchObject({
-      from: "coordination-store",
+      from: "coordination-kit/watchdog",
       senderVerification: "verified",
     });
     expect(report.body).toContain(`Wakes: ${wakes.join(", ")}.`);

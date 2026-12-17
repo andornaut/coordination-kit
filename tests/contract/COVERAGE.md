@@ -9,8 +9,9 @@ delivery-kit's contract cases.
 
 Decisions the cases assert:
 
-- Wake recovery: wake-recovery forces failed Claude wakes with an unwritable wake file and reads the configured coordinator's single report per pull epoch, from the verified `coordination-store` sender, back through `inbox`. It checks that `msg peek` lists the same bodies as `msg inbox` without recording delivery, that repeated inbox reads print the same open bodies, and that any caller reads one message by ID with `msg peek ID`.
-- Store messages: store-messages runs send, inbox, peek, done, status and history with the same output on the Claude and Codex adapters.
+- Wake recovery: wake-recovery forces failed Claude wakes with an unwritable wake file and reads the configured coordinator's single report per pull epoch, from the verified `coordination-kit/watchdog` sender, back through `inbox`. It checks that `msg peek` lists the same bodies as `msg inbox` without recording delivery, that repeated inbox reads print the same open bodies, and that any caller reads one message by ID, with its wake diagnostics, with `msg peek ID`.
+- Store messages: store-messages runs keyed send, peek, inbox, close and history with the same output on the Claude and Codex adapters. A session send to an app address and a plain-shell `--from delivery-kit --key K` send, whose retry is a duplicate, reach one inbox. A session that binds no role is refused with exit 3 and one `{"error":"caller-unbound"}` line.
+- Wake channel: claude-channel launches `wake channel` from the coordinator role's Claude session and follows that role across a rebind.
 - Usage errors exit 2; an unavailable read exits 1.
 - Coordinator root: `--root`, then `COORDINATION_KIT_ROOT`, then `DELIVERY_KIT_ROOT`.
 
