@@ -72,7 +72,7 @@ export const join: Handler = joinVerb(
       version: VERSION,
       ...(address === undefined ? {} : { address }),
     });
-    if (!("session" in joined) || context.layout.externalRoot !== undefined) {
+    if (!("session" in joined)) {
       return joined;
     }
     const skillSync = syncJoinedSkills(

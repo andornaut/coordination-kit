@@ -1,5 +1,4 @@
 // The dispatcher matches the longest command path first.
-import { resolve } from "node:path";
 
 import { errorMessage, fail, parseOptions, usageHint } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
@@ -63,9 +62,6 @@ import { workCompact, workSync } from "./commands/workJournal.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./core/cli/io.ts";
 import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
-import { discoverExternalRoot, loadExternalLayout } from "./core/configuration/external.ts";
-import { localGit } from "./core/git.ts";
-import { StoreError } from "./store/types.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -93,9 +89,6 @@ function topicHelp(words: readonly string[]): string | undefined {
       SPECS[command].summary,
       "",
       ROOT_HELP,
-      ...(command === "init" || externalCommand(command)
-        ? ["--external-root DIR selects an external standalone install."]
-        : []),
       ...children.flatMap(describeCommand),
       "",
     ].join("\n");
@@ -195,7 +188,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work unblock": workUnblock,
   "work verify": workVerify,
 };
-const ROOT_FLAGS = ["--root", "--external-root"] as const;
+const ROOT_FLAGS = ["--root"] as const;
 type Roots = Partial<Record<(typeof ROOT_FLAGS)[number], string>>;
 
 /** Remove root options anywhere before the terminator, preserving all other arguments. */
@@ -226,10 +219,8 @@ function extractRoots(args: string[]): Roots {
 }
 
 /** The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. */
-function resolveRoot(io: Io, roots: Roots): { readonly root: string; readonly inherited: boolean } {
-  const explicit = roots["--root"];
-  const inherited = explicit === undefined ? io.env.COORDINATION_KIT_ROOT || undefined : undefined;
-  return { inherited: inherited !== undefined, root: explicit ?? inherited ?? io.cwd };
+function resolveRoot(io: Io, roots: Roots): string {
+  return roots["--root"] ?? (io.env.COORDINATION_KIT_ROOT || io.cwd);
 }
 
 function commandOf(args: readonly string[]) {
@@ -237,25 +228,6 @@ function commandOf(args: readonly string[]) {
   return match === undefined
     ? undefined
     : { command: match.command, rest: args.slice(match.words.length) };
-}
-
-/** Work verbs over proposed items run in an external install; it has no forge or journal branch. */
-const EXTERNAL_WORK = new Set<Command>([
-  "work propose",
-  "work start",
-  "work file",
-  "work ready",
-  "work ai-review",
-  "work merge",
-  "work verify",
-  "work cancel",
-  "work replace-dependency",
-  "work list",
-  "work show",
-]);
-
-function externalCommand(command: Command): boolean {
-  return EXTERNAL_WORK.has(command) || command === "join" || command === "install";
 }
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {
@@ -320,42 +292,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     return EXIT_USAGE;
   }
   try {
-    const resolved = resolveRoot(io, roots);
-    const explicitExternal = roots["--external-root"] ?? io.externalRoot;
-    const source = resolve(io.cwd, resolved.root);
-    const creatingExternal =
-      found.command === "init" && found.rest.some((word) => word === "--external");
-    // A root inherited from COORDINATION_KIT_ROOT is a coordinator: it has no external install
-    // unless one is named.
-    const externalRoot =
-      found.command === "init" && explicitExternal !== undefined
-        ? explicitExternal
-        : !resolved.inherited || explicitExternal !== undefined
-          ? discoverExternalRoot(
-              localGit(io.env),
-              source,
-              io.env,
-              explicitExternal === undefined ? undefined : resolve(io.cwd, explicitExternal),
-            )
-          : undefined;
-    if (creatingExternal && externalRoot === undefined) {
-      return await init(io, resolved.root, found.rest);
-    }
-    if (externalRoot !== undefined) {
-      if (found.command === "init") {
-        return await init(
-          { ...io, externalRoot: resolve(io.cwd, externalRoot) },
-          resolved.root,
-          found.rest,
-        );
-      }
-      if (!externalCommand(found.command)) {
-        throw new StoreError("external-install-unsupported");
-      }
-      const layout = loadExternalLayout(source, externalRoot);
-      return await HANDLERS[found.command]({ ...io, externalRoot }, layout.root, found.rest);
-    }
-    return await HANDLERS[found.command](io, resolved.root, found.rest);
+    return await HANDLERS[found.command](io, resolveRoot(io, roots), found.rest);
   } catch (error) {
     return fail(io, error, (error) => {
       const message = errorMessage(error);

@@ -104,14 +104,3 @@ export function makeFixture(): Fixture {
 export function writeFixtureJson(path: string, value: unknown): void {
   writeJson(path, value);
 }
-
-/**
- * An external state root for `layout`: a fresh directory outside every repository, named by
- * `.coordination-kit/work-protocol.json`.
- */
-export function stateRootFixture(layout: { readonly varDir: string }): string {
-  const stateRoot = mkdtempSync(join(tmpdir(), "coordination-kit-state-"));
-  mkdirSync(layout.varDir, { recursive: true });
-  writeJson(join(layout.varDir, "work-protocol.json"), { schema: 2, stateRoot });
-  return stateRoot;
-}

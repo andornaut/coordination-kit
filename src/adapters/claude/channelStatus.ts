@@ -1,16 +1,15 @@
-// The channel server's status file: `<stateRoot>/channel/roles/<role>.json` (or
-// `var/channel/roles/` without a configured state root), written when `claude channel` resolves
-// its binding and rewritten after it verifies /clear lineage to a replacement. It is keyed by role, so
-// `harness doctor` finds it after a /clear rebind. It names the binding
-// the server serves, the CLI version and dist digest it loaded and its launch command, so both
-// can report what a session is running and whether its channel follows the current binding
-// without contacting it.
+// The channel server's status file: `.coordination-kit/channel/roles/<role>.json`, written when
+// `claude channel` resolves its binding and rewritten after it verifies /clear lineage to a
+// replacement. It is keyed by role, so `harness doctor` finds it after a /clear rebind. It names
+// the binding the server serves, the CLI version and dist digest it loaded and its launch
+// command, so both can report what a session is running and whether its channel follows the
+// current binding without contacting it.
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import { stateRoot } from "../../core/configuration/stateRoot.ts";
+import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
@@ -32,7 +31,7 @@ function channelStatusPath(layout: Layout, role: string, root?: string): string 
   if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("channel status needs a role name");
   }
-  return join(root ?? stateRoot(layout), "channel", "roles", `${role}.json`);
+  return join(root ?? stateDirectory(layout), "channel", "roles", `${role}.json`);
 }
 
 /** Write the status atomically; a failure never stops the channel. */

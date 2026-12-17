@@ -5,7 +5,7 @@
 import { parseAddress } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
-import { loadExternalLayout, loadLayout } from "../core/configuration/layout.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
 import { type GitRunner, localGit } from "../core/git.ts";
 import {
@@ -119,13 +119,8 @@ function primaryRoot(git: GitRunner, root: string): void {
 
 export function workContext(io: Io, root: string): WorkContext {
   const git = localGit(io.env);
-  if (io.externalRoot === undefined) {
-    primaryRoot(git, root);
-  }
-  const layout =
-    io.externalRoot === undefined
-      ? loadLayout(root)
-      : loadExternalLayout(root, io.externalRoot, git);
+  primaryRoot(git, root);
+  const layout = loadLayout(root);
   return {
     apps: listApps(git, layout),
     clock: systemClock,
@@ -410,20 +405,16 @@ async function listed(context: WorkContext): Promise<{
   readonly report: StatusReport | null;
   readonly complete: boolean;
 }> {
-  // An external install keeps its items in the store only: it has no work files to read.
-  const external = context.layout.externalRoot !== undefined;
-  let report: StatusReport | null = null;
-  if (!external) {
-    try {
-      report = collectStatus({ git: context.git, io: context }, context.layout.root, {
-        address: null,
-        audit: false,
-        since: null,
-        states: [],
-      });
-    } catch {
-      report = null;
-    }
+  let report: StatusReport | null;
+  try {
+    report = collectStatus({ git: context.git, io: context }, context.layout.root, {
+      address: null,
+      audit: false,
+      since: null,
+      states: [],
+    });
+  } catch {
+    report = null;
   }
   const items = new Map<string, Listed>();
   for (const item of report?.items ?? []) {
@@ -462,7 +453,7 @@ async function listed(context: WorkContext): Promise<{
     tasksRead = false;
   }
   return {
-    complete: (external || (report !== null && !incomplete(report))) && tasksRead,
+    complete: report !== null && !incomplete(report) && tasksRead,
     items: [...items.values()].sort(
       (a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1),
     ),

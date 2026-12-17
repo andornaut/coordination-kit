@@ -107,7 +107,7 @@ nothing if any of them cannot be closed.
 
 For `--evidence`, cite a durable artifact, commit or receipt, starting with a letter or digit, such
 as `artifact:OWNER/ITEM/receipt.json` for a file under `artifacts/` in the
-[state root](configuration.md#state).
+[state directory](configuration.md#state).
 
 ## Record a user decision
 
@@ -159,9 +159,8 @@ which named `--role`) and still replay.
 ## Wake files
 
 A wake file tells a Claude session that messages wait, without carrying them. Each role has one,
-`<stateRoot>/wake/roles/<role>.json`, where `<role>` is the role key, so `dashboard/builder` uses
-`wake/roles/dashboard/builder.json`. The [state root](configuration.md#state) defaults to the
-state directory.
+`.coordination-kit/wake/roles/<role>.json` in the [state directory](configuration.md#state), where
+`<role>` is the role key, so `dashboard/builder` uses `wake/roles/dashboard/builder.json`.
 
 ```json
 { "schema": 1, "seq": 3, "role": "dashboard/builder", "count": 2 }
@@ -217,8 +216,8 @@ file is skipped until a later poll.
 
 ### Channel status file
 
-When it resolves its role, the channel writes `<stateRoot>/channel/roles/<role>.json`, and updates
-it only after verifying `/clear` lineage to a new binding. A failed write never stops the channel.
+When it resolves its role, the channel writes `.coordination-kit/channel/roles/<role>.json`, and
+updates it only after verifying `/clear` lineage to a new binding. A failed write never stops the channel.
 The file shows that a channel resolved its role, never that it is still connected.
 
 ```json

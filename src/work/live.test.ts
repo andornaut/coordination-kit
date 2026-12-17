@@ -765,7 +765,7 @@ describe("work commands", () => {
     const protocol = join(layout.varDir, "work-protocol.json");
     writeFileSync(protocol, '{"schema":99}');
     expect(await run("work", "start", `${KIT}:sk-0001`)).toMatchObject({
-      err: '{"error":"invalid-state-root-config"}\n',
+      err: expect.stringContaining('{"error":"external-state-root","reason":"move '),
       exit: EXIT_REFUSED,
     });
     rmSync(protocol);

@@ -66,7 +66,7 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
   }
 }
 
-export function checkReviewStages(issues: Issues, value: unknown, allowPr: boolean): void {
+export function checkReviewStages(issues: Issues, value: unknown): void {
   if (value === undefined || !checkArray(issues, "/review", {}, value)) {
     return;
   }
@@ -83,12 +83,11 @@ export function checkReviewStages(issues: Issues, value: unknown, allowPr: boole
     } else if (
       checkObject(issues, at, { required: ["type"] }, stage) &&
       stage.type === "pr" &&
-      allowPr &&
       !pr
     ) {
       pr = true;
     } else {
-      issues.add(at, allowPr ? "must be a single AI or PR stage" : "must be an AI stage");
+      issues.add(at, "must be a single AI or PR stage");
     }
   }
 }

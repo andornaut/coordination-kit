@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -72,44 +72,47 @@ afterEach(() => {
 
 describe("AI work review", () => {
   it("inherits the project default and honors both item overrides", () => {
-    const { input } = setup();
-    const externalRoot = mkdtempSync(join(tmpdir(), "ai-review-default-"));
-    paths.push(externalRoot);
-    const item = { ...input, externalRoot, scope: "Approved change" };
+    const { config, input } = setup();
+    const item = { ...input, scope: "Approved change" };
     const required = { ...item, override: "required" as const };
     const off = { ...item, override: "off" as const };
     const provider = vi.fn(() => ({ findings: [] }));
-    const config = join(externalRoot, "coordination-kit.json");
+    const onMain = (change: () => void) => {
+      git(input.root, "checkout", "main");
+      change();
+      git(input.root, "add", "-A");
+      git(input.root, "commit", "-m", "Policy");
+      git(input.root, "checkout", "candidate");
+    };
+    onMain(() => rmSync(config));
     expect(() => requireAiReview(item)).not.toThrow();
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
 
-    const retired = join(externalRoot, "coordination-kit-review.json");
-    writeFileSync(retired, "{}");
+    const retired = join(input.root, "coordination-kit-review.json");
+    onMain(() => writeFileSync(retired, "{}"));
     expect(() => requireAiReview(item)).toThrow("ai-review-policy-migration-required");
-    expect(() => requireAiReview({ ...off, target: "refs/remotes/origin/missing" })).toThrow(
-      "ai-review-policy-migration-required",
-    );
-    rmSync(retired);
+    onMain(() => rmSync(retired));
 
-    writeFileSync(config, JSON.stringify({ review: [] }));
+    onMain(() => writeFileSync(config, JSON.stringify({ review: [] })));
     expect(runAiReview(item, provider)).toEqual({ status: "off" });
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
 
-    writeFileSync(join(externalRoot, "review.md"), "Review criteria");
     const configure = (runByDefault: boolean) =>
-      writeFileSync(
-        config,
-        JSON.stringify({
-          review: [
-            {
-              type: "ai",
-              blockOnFail: true,
-              runByDefault,
-              reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-              maxRounds: 1,
-            },
-          ],
-        }),
+      onMain(() =>
+        writeFileSync(
+          config,
+          JSON.stringify({
+            review: [
+              {
+                type: "ai",
+                blockOnFail: true,
+                runByDefault,
+                reviewers: [{ model: "fixture", name: "correctness", skill: "SKILL.md" }],
+                maxRounds: 1,
+              },
+            ],
+          }),
+        ),
       );
     configure(false);
     expect(() => requireAiReview(item)).not.toThrow();
@@ -378,41 +381,4 @@ describe("review harness", () => {
     expect(runAiReview(candidate)).toMatchObject({ status: "passed", round: 1 });
     expect(() => requireAiReview(candidate)).not.toThrow();
   });
-});
-
-it("reads external review inputs and stores reports only in external state", () => {
-  const { input } = setup();
-  const externalRoot = mkdtempSync(join(tmpdir(), "ck-external-review-"));
-  paths.push(externalRoot);
-  const externalInput = { ...input, externalRoot, scope: "Private approved scope" };
-  const provider = vi.fn((_model: string, prompt: string) => {
-    expect(prompt).toContain("Private approved scope");
-    expect(prompt).toContain("Private criteria");
-    expect(prompt).not.toContain("Trusted criteria");
-    return { findings: [] };
-  });
-  expect(runAiReview(externalInput, provider)).toEqual({ status: "off" });
-  const config = join(externalRoot, "coordination-kit.json");
-  writeFileSync(
-    config,
-    JSON.stringify({
-      review: [
-        {
-          type: "ai",
-          blockOnFail: true,
-          runByDefault: true,
-          maxRounds: 1,
-          reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
-        },
-      ],
-    }),
-  );
-  symlinkSync(join(input.root, "SKILL.md"), join(externalRoot, "SKILL.md"));
-  expect(() => runAiReview(externalInput, provider)).toThrow("ai-review-invalid-policy");
-  rmSync(join(externalRoot, "SKILL.md"));
-  writeFileSync(join(externalRoot, "SKILL.md"), "Private criteria");
-  expect(runAiReview(externalInput, provider)).toMatchObject({ status: "passed" });
-  expect(() => requireAiReview(externalInput)).not.toThrow();
-  expect(existsSync(join(externalRoot, "coordination-kit", "ai-work-review"))).toBe(true);
-  expect(existsSync(join(input.root, ".git", "coordination-kit"))).toBe(false);
 });

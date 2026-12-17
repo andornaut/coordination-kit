@@ -3,7 +3,7 @@ import { join } from "node:path";
 
 import type { Clock } from "../core/clock.ts";
 import type { Layout } from "../core/configuration/layout.ts";
-import { stateRoot } from "../core/configuration/stateRoot.ts";
+import { stateDirectory } from "../core/configuration/stateDirectory.ts";
 import { systemGit } from "../core/git.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
@@ -42,18 +42,13 @@ class Unwritten extends Error {
 
 export const MEMORY = ":memory:";
 
-/** Wake files and exported evidence still use the configured state root. */
+/** The state directory holding wake, channel and artifact files beside the journal. */
 export function storeRoot(layout: Layout): string {
-  return stateRoot(layout);
+  return stateDirectory(layout);
 }
 
 export function storePath(layout: Layout): string {
   return join(layout.varDir, "coordination");
-}
-
-/** A legacy path is checked for pending authority only. Its bytes are never opened. */
-export function legacyStorePath(layout: Layout): string {
-  return join(storeRoot(layout), "coordination.db");
 }
 
 export interface AppendResult {
@@ -204,7 +199,7 @@ export class Store {
     layout: Layout,
     options: { readonly createMissing?: boolean } = {},
   ): Store {
-    const selected = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout), {
+    const selected = fileAuthority(systemGit(context.env), layout, {
       create: options.createMissing !== false,
     });
     return selected === null
@@ -217,7 +212,7 @@ export class Store {
     layout: Layout,
     mode?: "inspect",
   ): Store | null {
-    const selected = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
+    const selected = fileAuthority(systemGit(context.env), layout);
     return selected === null
       ? null
       : Store.#openSelectedFiles(READ_ONLY_CLOCK, layout, selected, mode);
@@ -229,7 +224,7 @@ export class Store {
     { path, receipt }: NonNullable<ReturnType<typeof fileAuthority>>,
     mode?: "inspect",
   ): Store {
-    const binding = () => assertCheckoutBinding(layout, legacyStorePath(layout), receipt);
+    const binding = () => assertCheckoutBinding(layout, receipt);
     const store = Store.openFileProjection(
       clock,
       path,

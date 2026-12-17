@@ -73,16 +73,14 @@ changing the commit.
    overriding the project default. The owner runs `work start WORK` after
    prerequisites land; starting a proposed item is its approval. Resume
    existing work from its recorded stage.
-2. Use `work file WORK --write` and commit the work file with the change. For
-   external installs, keep the work file private. Run checks, then
-   `work ai-review WORK --head SHA` when required. Use the same base and head
+2. Use `work file WORK --write` and commit the work file with the change. Run
+   checks, then `work ai-review WORK --head SHA` when required. Use the same base and head
    for `work ready WORK --branch BRANCH --head SHA --summary TEXT --evidence TEXT`.
 3. For a PR stage, publish the candidate when authorized. Run `work pr WORK`,
    or `work pr WORK --number N` for an existing PR or MR. The forge comes from
    the remote URL and controls approvals and merge. Follow the forge merge or
    use `work merge WORK` when authorized. Without a PR stage, an authorized
-   `work merge WORK` pushes the exact candidate by fast-forward. External
-   installs support AI review only and keep the team's normal source workflow.
+   `work merge WORK` pushes the exact candidate by fast-forward.
 4. Run `work verify WORK` after merge. It observes the merge on main and the
    required checks, then records the item `landed`. Follow applicable delivery.
 

@@ -23,7 +23,7 @@ import {
   UnknownApp,
   WorkspaceStateConflict,
 } from "../core/configuration/layout.ts";
-import { StateRootError } from "../core/configuration/stateRoot.ts";
+import { StateRootError } from "../core/configuration/stateDirectory.ts";
 import { UnknownRole } from "../registry/resolve.ts";
 import {
   RegistryExists,
@@ -347,7 +347,10 @@ function refusalOf(
   if (error instanceof RevisionConflict) {
     return { code: "registry-conflict" };
   }
-  if (error instanceof StateRootError || error instanceof ForgeError) {
+  if (error instanceof StateRootError) {
+    return { code: error.code, reason: error.reason };
+  }
+  if (error instanceof ForgeError) {
     return { code: error.code };
   }
   if (error instanceof CheckoutBindingError && /^[a-z][a-z-]{0,63}$/.test(error.message)) {

@@ -1,14 +1,11 @@
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { EXIT_OK, type Handler, type Io } from "../../core/cli/io.ts";
-import { externalFileExists, externalPaths } from "../../core/configuration/externalPaths.ts";
+import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import {
   assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
-  defaultExternalRoot,
   LEGACY_STATE_DIR,
-  loadExternalLayout,
   loadLayout,
   type ProjectSettings,
   projectSettings,
@@ -26,10 +23,7 @@ import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, required, systemClock, text, Usage, type Values } from "../args.ts";
 
 export const INIT_OPTIONS = {
-  "default-branch": { type: "string" },
-  external: { type: "boolean" },
   project: { type: "string" },
-  remote: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
 
@@ -137,14 +131,8 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
   };
 }
 
-function proposedConfig(
-  values: Values,
-  defaultProject: string,
-  defaults?: { defaultBranch: string; remote: string },
-) {
+function proposedConfig(values: Values, defaultProject: string) {
   const project = text(values, "project") ?? defaultProject;
-  const defaultBranch = text(values, "default-branch") ?? defaults?.defaultBranch;
-  const remote = text(values, "remote") ?? defaults?.remote;
   try {
     // Several roles name the first as the default role `msg send --to APP` and `join APP` use.
     const roles = values.role as string[] | undefined;
@@ -152,12 +140,7 @@ function proposedConfig(
       path: ".",
       ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
     };
-    const source = {
-      apps: { [project]: app },
-      ...(defaultBranch === undefined ? {} : { defaultBranch }),
-      ...(remote === undefined ? {} : { remote }),
-      schema: 2,
-    };
+    const source = { apps: { [project]: app }, schema: 2 };
     const config = projectSettings({ config: validateConfig(source) })!;
     return { config, source, values };
   } catch (error) {
@@ -177,10 +160,7 @@ function sameInit(
     (values.project === undefined || existing.project.id === config.project.id) &&
     (values.role === undefined ||
       (existing.project.roles.length === config.project.roles.length &&
-        existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
-    (values["default-branch"] === undefined ||
-      (existing.defaultBranch ?? "main") === config.defaultBranch) &&
-    (values.remote === undefined || (existing.remote ?? "origin") === config.remote)
+        existing.project.roles.every((role, index) => config.project.roles[index] === role)))
   );
 }
 
@@ -358,109 +338,11 @@ function applyScaffold(git: GitRunner, repo: string, config: ProjectSettings) {
   return report;
 }
 
-function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
-  const paths = externalPaths(git, repo, target);
-  const { bindingFile, configFile, externalRoot, varDir } = paths;
-  const instructionsFile = join(externalRoot, INSTRUCTIONS);
-  const registryFile = join(varDir, "registry.json");
-  const configured = existingConfig(configFile);
-  const remote = text(values, "remote") ?? configured?.remote ?? "origin";
-  let defaultBranch = configured?.defaultBranch ?? "main";
-  if (configured === undefined && values["default-branch"] === undefined) {
-    try {
-      const prefix = `refs/remotes/${remote}/`;
-      const ref = git(repo, ["symbolic-ref", "--quiet", `${prefix}HEAD`]).trimEnd();
-      if (ref.startsWith(prefix)) {
-        defaultBranch = ref.slice(prefix.length);
-      }
-    } catch {
-      // A clone without a local remote HEAD uses main unless the operator names a branch.
-    }
-  }
-  const requested = proposedConfig(values, configured?.project.id ?? basename(repo), {
-    defaultBranch,
-    remote,
-  });
-  checkInit(configured, requested);
-  mkdirSync(externalRoot, { mode: 0o700, recursive: true });
-  const lock = join(externalRoot, "init.lock");
-  externalFileExists(lock);
-  return withLock(
-    lock,
-    () => {
-      const current = externalPaths(git, repo, externalRoot);
-      const existing = checkInit(existingConfig(configFile), requested);
-      const registryExists = externalFileExists(registryFile);
-      externalFileExists(join(varDir, "registry.lock"));
-      if (registryExists && existing === undefined) {
-        throw new StoreError("registry-without-config");
-      }
-      if (!current.hasBinding) {
-        writeJsonDurable(bindingFile, current.binding, { exclusive: true, mode: 0o600 });
-      }
-      ensureProjectDirectory(varDir);
-      const project = existing ?? requested.config;
-      if (existing === undefined) {
-        writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o600 });
-      }
-      if (!externalFileExists(instructionsFile)) {
-        writeDurable(
-          instructionsFile,
-          `## Coordination Kit for ${project.project.id}\n\n` +
-            "Use the primary checkout as `--root` and this directory as `--external-root`.\n" +
-            "In each new session, run `join ROLE` once to bind it. Use `work list` and `work show`\n" +
-            "to find existing work. Start new work only once the user agrees to it.\n",
-          { exclusive: true, mode: 0o600 },
-        );
-      }
-      const layout = loadExternalLayout(repo, externalRoot, git);
-      const registry = registryExists
-        ? readRegistry(layout)
-        : createRegistry(systemClock, layout, seed(project));
-      io.out(
-        `${JSON.stringify({
-          configFile,
-          defaultRole: project.apps[project.project.id]!.defaultRole,
-          duplicate: existing !== undefined && registryExists,
-          externalRoot,
-          instructionsFile,
-          join: [
-            "node",
-            join(externalRoot, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js"),
-            "--root",
-            repo,
-            "--external-root",
-            externalRoot,
-            "join",
-            "ROLE",
-          ],
-          project: project.project.id,
-          registryFile,
-          revision: registry.revision,
-          roles: project.project.roles,
-          schema: 1,
-        })}\n`,
-      );
-      return EXIT_OK;
-    },
-    { timeoutSeconds: 30 },
-  );
-}
-
 export const init: Handler = (io, root, args) => {
   try {
     const { values } = parseOptions(INIT_OPTIONS, args);
     const git = systemGit(io.env);
     const repo = projectRoot(git, root);
-    if (values.external === true || io.externalRoot !== undefined) {
-      return initExternal(
-        io,
-        git,
-        repo,
-        values,
-        io.externalRoot ?? defaultExternalRoot(git, repo, io.env),
-      );
-    }
     const configFile = join(repo, CONFIG_FILE_NAME);
     const configured = existingConfig(configFile);
     if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {

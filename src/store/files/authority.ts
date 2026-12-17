@@ -9,6 +9,7 @@ import {
   LEGACY_STATE_DIR,
   STATE_DIR_NAME,
 } from "../../core/configuration/layout.ts";
+import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import {
   fsyncDirectory,
@@ -28,8 +29,13 @@ const TARGET = "coordination";
 const WITNESS = "source-fence.json";
 const SHA256 = /^[a-f0-9]{64}$/;
 const NATIVE_ORIGIN = sha256("coordination-kit-native-file-authority-v1");
+/** The SQLite store of releases before file authority. Its bytes are never opened. */
+const LEGACY_STORE = "coordination.db";
 
-/** The persisted fleet cutover shape also records the origin of a new native journal. */
+/**
+ * The persisted fleet cutover shape also records the origin of a new native journal. `legacyPath`
+ * names the legacy store the receipt was written beside; it is kept for the witness only.
+ */
 export interface CutoverReceipt {
   readonly head: { readonly hash: string; readonly seq: number };
   readonly id: string;
@@ -131,12 +137,6 @@ function ensureDirectory(path: string, parent: string, code: string): void {
 
 function assertIgnoredTarget(git: GitRunner, layout: Layout, state: string): void {
   const { root } = layout;
-  if (layout.externalRoot !== undefined) {
-    if (!checkDirectory(layout.externalRoot, "file-authority-binding-mismatch")) {
-      throw new StoreError("file-authority-binding-mismatch");
-    }
-    return;
-  }
   if (
     !canonicalAbsolute(root) ||
     realpathSync(root) !== root ||
@@ -162,29 +162,28 @@ function assertIgnoredTarget(git: GitRunner, layout: Layout, state: string): voi
   }
 }
 
-function assertBinding(layout: Layout, legacyPath: string, receipt: CutoverReceipt): void {
-  if (receipt.root !== layout.root || receipt.legacyPath !== legacyPath) {
+function assertBinding(layout: Layout, receipt: CutoverReceipt): void {
+  if (receipt.root !== layout.root) {
     throw new StoreError("file-authority-binding-mismatch");
   }
 }
 
 /** A cached writer must not recreate a moved checkout or bypass a pending move. */
-export function assertCheckoutBinding(layout: Layout, legacyPath: string, receipt: CutoverReceipt) {
+export function assertCheckoutBinding(layout: Layout, receipt: CutoverReceipt) {
   if (!statIfPresent(layout.varDir)?.isDirectory()) {
     throw new StoreError("file-authority-binding-mismatch");
   }
-  if (layout.externalRoot !== undefined || !rebound(layout, legacyPath, receipt)) {
-    assertBinding(layout, legacyPath, receipt);
+  if (!rebound(layout, receipt)) {
+    assertBinding(layout, receipt);
   }
 }
 
 function activeAuthority(
   layout: Layout,
-  legacyPath: string,
   path: string,
   receipt: CutoverReceipt,
 ): ActiveFileAuthority {
-  assertCheckoutBinding(layout, legacyPath, receipt);
+  assertCheckoutBinding(layout, receipt);
   return verifiedAuthority(path, receipt);
 }
 
@@ -224,12 +223,11 @@ function verifiedAuthority(path: string, receipt: CutoverReceipt): ActiveFileAut
   return { kind: "files", path, receipt };
 }
 
-function assertNoLegacyState(layout: Layout, legacyPath: string): void {
-  const localPath = join(layout.varDir, "coordination.db");
-  const sourcePaths = new Set([legacyPath, localPath]);
-  if (layout.varDir === join(layout.root, STATE_DIR_NAME)) {
-    sourcePaths.add(join(layout.root, LEGACY_STATE_DIR, "coordination.db"));
-  }
+function assertNoLegacyState(layout: Layout): void {
+  const sourcePaths = [
+    join(layout.varDir, LEGACY_STORE),
+    join(layout.root, LEGACY_STATE_DIR, LEGACY_STORE),
+  ];
   for (const path of sourcePaths) {
     if (["", "-wal", "-shm", "-journal"].some((suffix) => statIfPresent(`${path}${suffix}`))) {
       throw new StoreError("file-authority-legacy-state");
@@ -254,21 +252,19 @@ function bootstrapWitness(path: string): CutoverReceipt | undefined {
   return witness;
 }
 
-/** Resolve an activated journal or explicitly bootstrap the ignored runtime directory on write. */
+/**
+ * Resolve an activated journal or explicitly bootstrap the ignored runtime directory on write. A
+ * pre-20 pointer to an external state root is refused first.
+ */
 export function fileAuthority(
   git: GitRunner,
   layout: Layout,
-  legacyPath: string,
   options: { readonly create?: boolean } = {},
 ): ActiveFileAuthority | null {
-  const { root, varDir } = layout;
-  const storageRoot = layout.externalRoot ?? root;
+  const { root } = layout;
+  const varDir = stateDirectory(layout);
   const state = STATE_DIR_NAME;
-  if (
-    layout.configFile !== join(storageRoot, CONFIG_FILE_NAME) ||
-    varDir !== join(storageRoot, state) ||
-    !canonicalAbsolute(legacyPath)
-  ) {
+  if (layout.configFile !== join(root, CONFIG_FILE_NAME) || varDir !== join(root, state)) {
     throw new StoreError("file-authority-binding-mismatch");
   }
   checkDirectory(varDir, "file-authority-non-primary-checkout");
@@ -277,9 +273,9 @@ export function fileAuthority(
   const receipt = readReceipt(marker);
   if (receipt !== undefined) {
     assertIgnoredTarget(git, layout, state);
-    return activeAuthority(layout, legacyPath, path, receipt);
+    return activeAuthority(layout, path, receipt);
   }
-  assertNoLegacyState(layout, legacyPath);
+  assertNoLegacyState(layout);
   if (options.create !== true) {
     try {
       bootstrapWitness(path);
@@ -288,7 +284,7 @@ export function fileAuthority(
       const activated = readReceipt(marker);
       if (activated !== undefined) {
         assertIgnoredTarget(git, layout, state);
-        return activeAuthority(layout, legacyPath, path, activated);
+        return activeAuthority(layout, path, activated);
       }
       throw error;
     }
@@ -296,7 +292,7 @@ export function fileAuthority(
   }
 
   assertIgnoredTarget(git, layout, state);
-  ensureDirectory(varDir, storageRoot, "file-authority-non-primary-checkout");
+  ensureDirectory(varDir, root, "file-authority-non-primary-checkout");
   const lock = join(varDir, LOCK);
   const file = statIfPresent(lock);
   if (file !== undefined && (!file.isFile() || file.nlink !== 1)) {
@@ -307,20 +303,20 @@ export function fileAuthority(
     () => {
       const activated = readReceipt(marker);
       if (activated !== undefined) {
-        return activeAuthority(layout, legacyPath, path, activated);
+        return activeAuthority(layout, path, activated);
       }
-      assertNoLegacyState(layout, legacyPath);
+      assertNoLegacyState(layout);
       const prior = bootstrapWitness(path);
       const witness = prior ?? {
         head: { hash: GENESIS, seq: 0 },
         id: randomUUID(),
-        legacyPath,
+        legacyPath: join(varDir, LEGACY_STORE),
         phase: "prepared",
         proof: NATIVE_ORIGIN,
         root,
         schema: 1,
       };
-      assertBinding(layout, legacyPath, witness);
+      assertBinding(layout, witness);
       ensureDirectory(path, varDir, "file-authority-target-directory");
       if (prior === undefined) {
         writeJsonDurable(join(path, WITNESS), witness);

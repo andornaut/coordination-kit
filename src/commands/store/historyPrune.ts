@@ -13,11 +13,10 @@ import { isAbsolute, join, resolve } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
-import { legacyStorePath, storeRoot } from "../../store/db.ts";
+import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
 import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
@@ -53,7 +52,7 @@ function canonicalPath(path: string): string {
 /** The filesystem journal the prune rewrites; a store without one has nothing to prune. */
 function fileJournalAuthority(context: StoreServiceContext) {
   const { layout } = context;
-  const source = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
+  const source = fileAuthority(systemGit(context.env), layout);
   if (source === null) {
     throw new StoreError("compaction-file-authority-required");
   }
@@ -130,9 +129,9 @@ function receiptDigests(directory: string) {
     });
 }
 
-/** Earlier releases' per-app review receipt directory under the state root. */
+/** Earlier releases' per-app review receipt directory under the state directory. */
 function reviewReceiptsDir(layout: Layout, id: string): string {
-  return join(stateRoot(layout), "review-deliver", id);
+  return join(storeRoot(layout), "review-deliver", id);
 }
 
 /** Bind earlier releases' review receipts by their exact bytes. */
@@ -198,7 +197,6 @@ export const historyPrune: Handler = storeVerb(
           reviewReceipts: receiptsDigest(layout),
           ...(policy.measureStorage ? { measureStorage: true } : {}),
           ...(policy.retireProjections ? { retireProjections: true } : {}),
-          stateRoot: storeRoot(layout),
         });
       const custody = capture(authority);
       const assertCustody = () =>

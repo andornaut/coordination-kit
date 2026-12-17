@@ -164,17 +164,16 @@ describe("join", () => {
     expect((await tech("join")).json).toMatchObject({ counts: { holds: 1 } });
   });
 
-  it("writes the journal locally when an external artifact root is configured", async () => {
+  it("refuses a pre-20 pointer to an external state root before writing", async () => {
     const { base, kit, layout } = setup();
-    const state = join(base, "state");
-    mkdirSync(state, { mode: 0o700 });
     writeFileSync(
       join(layout.varDir, "work-protocol.json"),
-      JSON.stringify({ schema: 2, stateRoot: state }),
+      JSON.stringify({ schema: 2, stateRoot: join(base, "state") }),
     );
-    expect((await kit("join")).code).toBe(EXIT_OK);
-    expect(existsSync(storePath(layout))).toBe(true);
-    expect(existsSync(join(state, "coordination"))).toBe(false);
+    const joined = await kit("join");
+    expect(joined.code).toBe(EXIT_REFUSED);
+    expect(JSON.parse(joined.err)).toMatchObject({ error: "external-state-root" });
+    expect(existsSync(storePath(layout))).toBe(false);
   });
 
   it("keeps the exact role key under the configured handoffs directory", async () => {

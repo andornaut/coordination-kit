@@ -23,45 +23,6 @@ recorded as such. A session caller must be active and unheld. The owner verbs (`
 `pr`, `merge`, `verify`, `cancel`, `replace-dependency`) refuse a session bound to another role
 with `not-owner`.
 
-## Set up an external install
-
-Use an external install when you share a source repository with people who do not use
-Coordination Kit. Keep the verified archive and CLI from [Get the CLI](getting-started.md#get-the-cli)
-outside the checkout and set `cli` to that CLI. From the primary checkout, run:
-
-```sh
-node "$cli" init --external
-```
-
-`init --external` keeps the configuration, registry, instructions and work files under
-`${XDG_DATA_HOME:-$HOME/.local/share}/coordination-kit/projects/`, in a directory per checkout,
-and prints it as `externalRoot` with the app ID as `project`. Set `external_dir` and `app_id`
-to those values and `kit_dir` to the directory holding the verified archive. Write the [archive pin](getting-started.md#install-pinned-archives-in-a-checkout)
-to `$external_dir/tool-pins.json`, then install it and join from the agent session.
-
-```sh
-node "$cli" --external-root "$external_dir" install --archives "$kit_dir"
-ck_external() {
-  node "$external_dir/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-    --external-root "$external_dir" "$@"
-}
-ck_external join "${app_id:?}"
-```
-
-Include the external `AGENTS.md` in the agent's startup instructions.
-An explicit `--external-root DIR` selects a custom directory. Otherwise discovery checks the
-project's own configuration, then the default external location, then
-`COORDINATION_KIT_EXTERNAL_ROOT`. For a nonstandard Git target, pass
-`--remote REMOTE --default-branch BRANCH` to `init`. The default is `origin` and its locally
-recorded default branch, or `main` if that ref is unavailable.
-
-`work file --write` writes the private work file in the external directory. `work ready` and
-`work verify` use the same exact Git evidence as an in-repository install. Coordination records
-stay local and `work sync` is unavailable. Land source using the team's usual process, or run
-`work merge` for a source-only fast-forward push. External installs support only the AI review
-stage, and do not create or link pull requests. Run your usual `git fetch` when you want ready
-or verify to use updated remote-tracking refs.
-
 ## Find an existing item
 
 Use `ck work list` for every item with its milestone, and `ck work show ID` for the exact owner,

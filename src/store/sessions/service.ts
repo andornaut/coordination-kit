@@ -428,12 +428,10 @@ function startSession(
           )
         : [];
     const checkpoint = join(context.layout.handoffsDir, role, "current.md");
-    const external = context.layout.externalRoot;
     return {
       bound:
         change.bound === true || change.rotation !== undefined || change.replaced !== undefined,
-      checkpoint: external === undefined ? relative(context.layout.root, checkpoint) : checkpoint,
-      ...(external === undefined ? {} : { instructions: join(external, "AGENTS.md") }),
+      checkpoint: relative(context.layout.root, checkpoint),
       conversation: actor.nativeId,
       counts: {
         holds: store.index

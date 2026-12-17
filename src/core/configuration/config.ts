@@ -281,7 +281,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
         }
       }
     }
-    checkReviewStages(issues, config.review, true);
+    checkReviewStages(issues, config.review);
     if (
       config.defaultBranch !== undefined &&
       checkString(issues, "/defaultBranch", null, config.defaultBranch) &&

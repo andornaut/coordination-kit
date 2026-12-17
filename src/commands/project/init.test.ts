@@ -20,7 +20,7 @@ import {
   type Handler,
 } from "../../core/cli/io.ts";
 import { loadLayout, validateConfig } from "../../core/configuration/layout.ts";
-import { stateRoot } from "../../core/configuration/stateRoot.ts";
+import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -243,7 +243,7 @@ describe("standalone init", () => {
       configFile: join(root, "coordination-kit.json"),
       varDir: join(root, ".coordination-kit"),
     });
-    expect(stateRoot(layout)).toBe(layout.varDir);
+    expect(stateDirectory(layout)).toBe(layout.varDir);
     expect(readRegistry(layout)).toMatchObject({
       roles: {
         "sample-project/maintainer": { conversations: {}, worktree: "." },

@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { makeFixture, stateRootFixture } from "../../core/testFixtures.ts";
+import { makeFixture } from "../../core/testFixtures.ts";
 import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
 
 const LIMIT_BYTES = 10_000_000_000;
@@ -36,10 +36,10 @@ function allocated(paths: readonly string[]): number {
 it("accounts for actual blocks across managed trees, sparse files and distinct hard-link inodes", () => {
   const { base, root } = makeFixture();
   const layout = loadLayout(root);
-  const external = stateRootFixture(layout);
+  const artifacts = directory(join(layout.varDir, "artifacts"));
   const journal = directory(join(layout.varDir, "coordination"));
   const primary = file(join(journal, "journal.jsonl"));
-  const duplicate = join(external, "journal-hard-link");
+  const duplicate = join(artifacts, "journal-hard-link");
   linkSync(primary, duplicate);
   const sparse = join(journal, "sparse");
   const fd = openSync(sparse, "wx");
@@ -48,28 +48,27 @@ it("accounts for actual blocks across managed trees, sparse files and distinct h
   } finally {
     closeSync(fd);
   }
-  const externalProof = file(join(external, "verification"));
+  const proof = file(join(artifacts, "verification"));
   const previousState = file(join(layout.varDir, "old-receipt"));
   const nested = join(layout.varDir, "handoffs");
   const checkpoints = directory(join(nested, "archies-dog-walks"));
   const checkpoint = file(join(checkpoints, "current.md"));
   const extra = file(join(base, "temporary-checkpoint"));
   const excluded = file(join(base, "attention-unrelated"));
-  const alias = join(external, "unrelated-alias");
+  const alias = join(artifacts, "unrelated-alias");
   symlinkSync(excluded, alias);
   const expected = allocated([
     alias,
+    artifacts,
     checkpoint,
     checkpoints,
-    external,
-    externalProof,
     extra,
-    join(layout.varDir, "work-protocol.json"),
     journal,
     layout.varDir,
     nested,
     previousState,
     primary,
+    proof,
     sparse,
   ]);
 

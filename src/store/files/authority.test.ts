@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -17,13 +19,12 @@ import { describe, expect, it } from "vitest";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import {
   coordinatorConfig,
-  stateRootFixture,
   TEST_CONTEXT,
   TEST_GIT,
   writeFixtureJson,
 } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { legacyStorePath, Store } from "../db.ts";
+import { Store } from "../db.ts";
 import { recordSession } from "../sessions/handoffs.ts";
 import { COORDINATOR, storeFixture } from "../testStore.ts";
 import { GENESIS } from "../types.ts";
@@ -47,7 +48,7 @@ function fixture(mode: "workspace" | "standalone" = "workspace") {
   const marker = join(layout.varDir, "coordination-authority.json");
   const path = join(layout.varDir, "coordination");
   const witness = join(path, "source-fence.json");
-  const authority = (create = false) => fileAuthority(TEST_GIT, layout, legacyPath, { create });
+  const authority = (create = false) => fileAuthority(TEST_GIT, layout, { create });
   return { authority, layout, legacyPath, marker, path, root, witness };
 }
 
@@ -146,7 +147,6 @@ describe("activated fleet file authority", () => {
   it("reopens and extends a canonical workspace journal", () => {
     const { root } = storeFixture();
     const old = loadLayout(root);
-    const external = stateRootFixture(old);
     const registry = readRegistry(old);
     const original = Store.forLayout(TEST_CONTEXT, old);
     const record = (store: Store, key: string) =>
@@ -161,7 +161,6 @@ describe("activated fleet file authority", () => {
 
     const current = loadLayout(root);
     expect(readRegistry(current)).toEqual(registry);
-    expect(legacyStorePath(current)).toBe(join(external, "coordination.db"));
     const reopened = Store.forLayout(TEST_CONTEXT, current);
     try {
       expect(reopened.verify()).toEqual(before);
@@ -178,27 +177,64 @@ describe("activated fleet file authority", () => {
     }
   });
 
-  it.each([false, true])(
-    "reads a preserved authority receipt with an external origin: %s",
-    (external) => {
-      const { layout: old, marker, path, root, witness } = fixture();
-      if (external) {
-        stateRootFixture(old);
-      }
-      const prepared = { ...PREPARED, legacyPath: legacyStorePath(old), root } as const;
-      const active = { ...prepared, phase: "active" } as const;
-      mkdirSync(path, { recursive: true });
-      writeFixtureJson(marker, active);
-      writeFixtureJson(witness, prepared);
-      const selected = fileAuthority(TEST_GIT, old, legacyStorePath(old));
-      expect(selected).toEqual({
-        kind: "files",
-        path,
-        receipt: active,
-      });
-      expect(JSON.parse(readFileSync(witness, "utf8"))).toEqual(prepared);
-    },
-  );
+  it("reads a preserved receipt whose legacy store was in a former external state root", () => {
+    const { authority, marker, path, root, witness } = fixture();
+    const prepared = { ...PREPARED, legacyPath: "/former/state/coordination.db", root } as const;
+    const active = { ...prepared, phase: "active" } as const;
+    mkdirSync(path, { recursive: true });
+    writeFixtureJson(marker, active);
+    writeFixtureJson(witness, prepared);
+    expect(authority()).toEqual({ kind: "files", path, receipt: active });
+    expect(JSON.parse(readFileSync(witness, "utf8"))).toEqual(prepared);
+  });
+
+  it("follows an earlier checkout rebind whose intent moved into the state directory", () => {
+    const { authority, layout, marker, path, root, witness } = fixture();
+    const from = join(tmpdir(), `retired-checkout-${process.pid}-${Date.now()}`);
+    const prepared = { ...PREPARED, legacyPath: "/former/state/coordination.db", root: from };
+    const active = { ...prepared, phase: "active" } as const;
+    mkdirSync(path, { recursive: true });
+    writeFixtureJson(marker, active);
+    writeFixtureJson(witness, prepared);
+    expect(() => authority()).toThrow("file-authority-binding-mismatch");
+
+    const id = (file: string) => {
+      const stat = lstatSync(file, { bigint: true });
+      return `${stat.dev}:${stat.ino}`;
+    };
+    const digest = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
+    const intent = {
+      from,
+      identity: {
+        authoritySha256: digest(marker),
+        checkout: id(root),
+        external: "0:0",
+        git: id(join(root, ".git")),
+        journal: id(path),
+        pointerSha256: "c".repeat(64),
+        runtime: id(layout.varDir),
+        sourceFenceSha256: digest(witness),
+      },
+      phase: "prepared",
+      schema: 1,
+      stateRoot: "/former/state",
+      to: root,
+    };
+    const intentFile = join(layout.varDir, `checkout-rebind-${PREPARED.id}.json`);
+    const activate = () =>
+      writeFileSync(
+        join(layout.varDir, "checkout-rebind.json"),
+        `${JSON.stringify({ phase: "active", preparedSha256: digest(intentFile), schema: 1 })}\n`,
+      );
+    writeFixtureJson(intentFile, intent);
+    activate();
+    expect(authority()).toEqual({ kind: "files", path, receipt: active });
+
+    writeFixtureJson(intentFile, { ...intent, identity: { ...intent.identity, checkout: "0:0" } });
+    expect(() => authority()).toThrow("rebind-incomplete");
+    activate();
+    expect(() => authority()).toThrow("rebind-binding");
+  });
 
   it("recognizes the retained fleet evidence regardless of the legacy DB's presence", () => {
     const { active, authority, legacyPath, path } = activatedFixture();

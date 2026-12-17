@@ -11,7 +11,7 @@ import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
-import { stateRootFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
+import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { resolveConversation } from "../../registry/resolve.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { channel } from "./channel.ts";
@@ -77,8 +77,6 @@ describe("wake channel options", () => {
     const { layout } = claudeFixture();
     const role = "game-coordinator";
     await setWorkspaceWakePaused(layout, true);
-    // The workspace fence stays in varDir even when wake files live outside the checkout.
-    stateRootFixture(layout);
     const seq = writeWakeFile(layout, { count: 1, role });
     const lines: string[] = [];
     const start = () => {

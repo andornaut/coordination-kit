@@ -17,9 +17,6 @@ else a nonempty `COORDINATION_KIT_ROOT`, else the working directory. Give `--roo
 before `--`, as `--root DIR` or `--root=DIR`. App files come from each app's configured
 [path](configuration.md#apps-and-roles) under the root.
 
-`--external-root DIR` selects an [external install](../guides/standalone.md#set-up-an-external-install)
-for `init`, `install`, `join` and the work verbs whose `--help` mentions it.
-
 ### Identity
 
 The caller is the calling session's [registry binding](registry.md): the role whose conversation on
@@ -97,9 +94,11 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `unknown-address`, `app-unknown`,
 `role-unregistered`, `project-primary-root-required`, `workspace-state-conflict` (an unfinished
-layout migration left state in `var/`) or `external-install-unsupported` (the command does not run
-in an external install). The `reason` of `config-invalid` and `registry-invalid` lists each problem,
-such as `/apps/sample/path: is required`, separated by semicolons.
+layout migration left state in `var/`) or `external-state-root` (the state directory holds a pointer
+to an external state root from a release before 20; see
+[the upgrade](../guides/upgrading.md#move-an-external-state-root)). The `reason` of `config-invalid`
+and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
+semicolons.
 
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
 or a single-value option given twice is a usage error. Only options shown with `...` repeat.
@@ -114,7 +113,6 @@ or 64 zeros from source.
 
 ```text
 coordination-kit init [--project ID] [--role ROLE ...]
-coordination-kit init --external [--project ID] [--remote REMOTE] [--default-branch BRANCH]
 ```
 
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
@@ -123,9 +121,7 @@ first as `defaultRole`, else a single-role app), creates the registry and `docs/
 the `defaultRole` and the `join` command for each role. Unless `.gitignore` already ignores them, it
 appends `/.*-kit/`, which ignores every kit's [state folder](configuration.md#kit-state) at the root
 (`.coordination-kit/`, `.delivery-kit/` and so on).
-Rerunning it with the same settings is a no-op.
-`--external` keeps the configuration and state outside the checkout. See
-[standalone projects](../guides/standalone.md).
+Rerunning it with the same settings is a no-op. See [standalone projects](../guides/standalone.md).
 
 ### install
 

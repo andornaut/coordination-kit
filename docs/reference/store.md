@@ -22,17 +22,18 @@ its primary checkout, whether it configures one app or many. Read-only commands 
 checkout untouched. The first write records the authority receipt `coordination-authority.json`
 in the state directory and its witness `coordination/source-fence.json`. A legacy database or
 sidecar without active file authority refuses with `file-authority-legacy-state`. Wake files,
-channel files and Codex receipts use the [state root](configuration.md#state). Projections are
-rebuilt in memory from committed events whenever the store opens. Events keep the names they
+channel files and Codex receipts are in the [state directory](configuration.md#state). Projections
+are rebuilt in memory from committed events whenever the store opens. Events keep the names they
 recorded; projections and event reads map former app IDs and role keys through the configuration's
 [renamed](configuration.md#renamed) map, including names inside event keys such as
 `work.started:APP:WORK_ID`.
 
-A checkout moved by an earlier checkout rebind keeps its receipts: `checkout-rebind.json` in the
-state directory and the prepared intent in the external state root. Store access and `status`
-verify them against the authority receipt and refuse a mismatch with `rebind-binding`, or a
-partial pair with `rebind-incomplete`. The rebind no longer names the app: record an app ID it
-changed in `renamed`.
+A checkout moved by an earlier checkout rebind keeps its receipts in the state directory:
+`checkout-rebind.json` and the prepared intent `checkout-rebind-ID.json`, which releases before 20
+wrote to the external state root. Store access and `status` verify them against the authority
+receipt, the checkout, its Git directory and the state directory, and refuse a mismatch with
+`rebind-binding`, or a partial pair with `rebind-incomplete`. The rebind no longer names the app:
+record an app ID it changed in `renamed`.
 
 ## Filesystem layout
 
@@ -245,7 +246,7 @@ role's current binding:
   [wake channel](messages.md#wake-channel) serving the role announces it, whichever conversation
   the role is bound to.
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
-  under the state root. Definitive outcomes also keep a compact proof in the journal.
+  in the state directory. Definitive outcomes also keep a compact proof in the journal.
 
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
 outstanding wake for its current binding. The store then checks, in order:
@@ -608,9 +609,8 @@ with its owner, reason and release boundary.
 replays the reduced checkpoint in memory and reports the head, active-state verification, eligible
 counts, the proposed retirement digest and the peak storage estimate. It creates no files.
 
-- The storage check counts allocated blocks across the state directory, the external state root,
-  the app runtime state and the journal. Add `--account-path ABSOLUTE_PATH` for each other
-  bookkeeping location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
+- The storage check counts allocated blocks across the state directory, the app runtime state and
+  the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
   (`history-prune-storage-limit`).
 - `--target-bytes BYTES` reports progress toward a one-time target for the same roots (for 1 GB,
   `1000000000`). It is informational.
@@ -637,7 +637,7 @@ remains the operator entry point; the library serves kits that embed the same li
   `Store.fromEvents(clock, events)` verifies and replays a detached snapshot.
   `Store.forLayout({clock, env}, layout)` opens a root's journal, creating it on the first write.
   `Store.readLayout({env}, layout)` opens it read-only: null when absent, and an append refuses
-  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and state root.
+  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and the state directory.
 - A store has `append({key, kind, actor, payload, at?})`, which returns `{event, duplicate}`,
   `transaction(body)`, `events({afterSeq, kinds})`, `head()`, `eventByKey(key)`, `verify()`,
   `rebuild()` and `index`. `canonicalJson` and `eventHash` reproduce the chain.

@@ -10,9 +10,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative } from "node:path";
+import { isAbsolute, join } from "node:path";
 
-import { externalFileExists } from "../core/configuration/externalPaths.ts";
 import { CONFIG_FILE_NAME } from "../core/configuration/layout.ts";
 import { checkReviewStages, type ReviewStage } from "../core/configuration/review.ts";
 import { writeJsonDurable } from "../core/files/durable.ts";
@@ -40,7 +39,6 @@ interface ReviewInput {
   override?: AiReviewOverride;
   reviewCommand?: string;
   git: GitRunner;
-  externalRoot?: string;
   root: string;
   id: string;
   head?: string;
@@ -105,25 +103,6 @@ function reviewHarness(input: ReviewInput): Harness {
   return input.effectiveHarness();
 }
 
-function externalFile(root: string, path: string): string | undefined {
-  const parts = path.split("/");
-  let file = root;
-  try {
-    for (const directory of parts.slice(0, -1)) {
-      file = join(file, directory);
-      ensure(lstatSync(file).isDirectory(), "ai-review-invalid-policy");
-    }
-    file = join(file, parts.at(-1)!);
-    ensure(lstatSync(file).isFile(), "ai-review-invalid-policy");
-    return readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return undefined;
-    }
-    throw error;
-  }
-}
-
 function policy(input: ReviewInput, gating: boolean) {
   const missing = () => {
     if (input.override === "required") {
@@ -135,13 +114,7 @@ function policy(input: ReviewInput, gating: boolean) {
     return null;
   };
   const retiredPolicy = "coordination-kit-review.json";
-  const { externalRoot, git, root } = input;
-  if (externalRoot !== undefined) {
-    ensure(
-      !externalFileExists(join(externalRoot, retiredPolicy)),
-      "ai-review-policy-migration-required",
-    );
-  }
+  const { git, root } = input;
   const ref = input.target ?? "refs/heads/main";
   const listed = git(root, ["for-each-ref", "--format=%(refname) %(objectname)", ref]);
   const tip = listed
@@ -152,9 +125,6 @@ function policy(input: ReviewInput, gating: boolean) {
     return missing();
   }
   function file(path: string): string | undefined {
-    if (input.externalRoot !== undefined) {
-      return externalFile(input.externalRoot, path);
-    }
     const entry = git(root, ["ls-tree", tip!, "--", path]);
     if (entry === "") {
       return undefined;
@@ -163,12 +133,10 @@ function policy(input: ReviewInput, gating: boolean) {
     ensure(object !== undefined, "ai-review-invalid-policy");
     return git(root, ["cat-file", "blob", object]);
   }
-  if (externalRoot === undefined) {
-    ensure(
-      git(root, ["ls-tree", tip, "--", retiredPolicy]) === "",
-      "ai-review-policy-migration-required",
-    );
-  }
+  ensure(
+    git(root, ["ls-tree", tip, "--", retiredPolicy]) === "",
+    "ai-review-policy-migration-required",
+  );
   if (input.override === "off") {
     return null;
   }
@@ -180,7 +148,7 @@ function policy(input: ReviewInput, gating: boolean) {
     const config = JSON.parse(raw) as unknown;
     ensure(isObject(config), "ai-review-invalid-policy");
     const issues = new Issues();
-    checkReviewStages(issues, config.review, input.externalRoot === undefined);
+    checkReviewStages(issues, config.review);
     issues.throwIfAny(CONFIG_FILE_NAME);
     const stage = (config.review as readonly ReviewStage[] | undefined)?.find(
       ({ type }) => type === "ai",
@@ -196,15 +164,11 @@ function policy(input: ReviewInput, gating: boolean) {
     const reviewers = stage.reviewers.map(({ model, name, skill }) => {
       const useGlobalSkill = skill.startsWith("global:");
       ensure(
-        (useGlobalSkill && input.externalRoot === undefined) ||
+        useGlobalSkill ||
           skill
             .split("/")
             .every(
-              (part) =>
-                /^[a-zA-Z0-9_.-]{1,128}$/u.test(part) &&
-                part !== "." &&
-                part !== ".." &&
-                (input.externalRoot === undefined || part !== ".git"),
+              (part) => /^[a-zA-Z0-9_.-]{1,128}$/u.test(part) && part !== "." && part !== "..",
             ),
         "ai-review-invalid-policy",
       );
@@ -245,16 +209,10 @@ function candidate(input: ReviewInput, tip: string) {
   );
   const base = input.base ?? git(root, ["merge-base", tip, sha]).trim();
   ensure(commitId.test(base) && base !== sha, "ai-review-empty-candidate");
-  const common =
-    input.externalRoot ??
-    git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
+  const common = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   ensure(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(id), "ai-review-invalid-work-id");
   const path = `docs/work/${id}.md`;
-  const scope =
-    input.scope ??
-    (input.externalRoot === undefined
-      ? git(root, ["show", `${tip}:${path}`])
-      : externalFile(input.externalRoot, path));
+  const scope = input.scope ?? git(root, ["show", `${tip}:${path}`]);
   ensure(scope !== undefined, "ai-review-scope-unavailable");
   ensure(scope.trim() !== "" && scope.length <= 64_000, "ai-review-scope-unavailable");
   return {
@@ -266,11 +224,7 @@ function candidate(input: ReviewInput, tip: string) {
   };
 }
 
-function readResults(directory: string, externalRoot?: string): Result[] {
-  if (externalRoot !== undefined) {
-    const raw = externalFile(externalRoot, relative(externalRoot, join(directory, "reports.json")));
-    return raw === undefined ? [] : (JSON.parse(raw) as Result[]);
-  }
+function readResults(directory: string): Result[] {
   try {
     return JSON.parse(readFileSync(join(directory, "reports.json"), "utf8")) as Result[];
   } catch (error) {
@@ -292,7 +246,7 @@ export function requireAiReview(raw: ReviewInput): void {
     return;
   }
   const { base, directory, scopeDigest, sha } = candidate(input, settings.tip);
-  const result = readResults(directory, input.externalRoot).find(
+  const result = readResults(directory).find(
     (entry) =>
       entry.sha === sha &&
       entry.base === base &&
@@ -440,30 +394,12 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
     return { status: "off" } as const;
   }
   const { base, directory, scope, scopeDigest, sha } = candidate(input, settings.tip);
-  if (input.externalRoot === undefined) {
-    mkdirSync(directory, { mode: 0o700, recursive: true });
-  } else {
-    let current = input.externalRoot;
-    for (const segment of relative(current, directory).split("/")) {
-      current = join(current, segment);
-      try {
-        mkdirSync(current, { mode: 0o700 });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-          throw error;
-        }
-      }
-      ensure(lstatSync(current).isDirectory(), "ai-review-invalid-report-directory");
-    }
-  }
+  mkdirSync(directory, { mode: 0o700, recursive: true });
   const lock = join(directory, "review.lock");
-  if (input.externalRoot !== undefined) {
-    externalFileExists(lock);
-  }
   return withLock(
     lock,
     () => {
-      const results = readResults(directory, input.externalRoot);
+      const results = readResults(directory);
       const { maxRounds, policyDigest } = settings;
       const same = (entry: Result) =>
         entry.sha === sha &&
@@ -513,9 +449,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             return completed;
           }
           try {
-            const review =
-              provider ??
-              runProvider.bind(null, input.externalRoot ? directory : tmpdir(), harness);
+            const review = provider ?? runProvider.bind(null, tmpdir(), harness);
             const response = review(
               model,
               [

@@ -102,15 +102,12 @@ const INBOX = {
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
   init: {
-    forms: [
-      ["project?", "role?"],
-      ["external", "project?", "remote?", "default-branch?"],
-    ],
+    forms: [["project?", "role?"]],
     group: "project",
     options: INIT_OPTIONS,
     summary:
       "set up Coordination Kit in a Git repository, defaulting the project ID from its checkout",
-    values: { "default-branch": "BRANCH", project: "ID", remote: "REMOTE" },
+    values: { project: "ID" },
   },
   install: {
     forms: [["archives"]],

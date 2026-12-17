@@ -13,11 +13,13 @@ replay unchanged, so the journal needs no migration.
    store compaction reservations and prepared history resets. Coordination Kit 20 cannot finish
    them.
 2. Stop every writer: role sessions, wake channels, runners and scheduled jobs. Take a backup of
-   the state directory.
+   the state directory, and of the external state root if `.coordination-kit/work-protocol.json`
+   names one.
 3. Upgrade Coordination Kit, Delivery Kit and Workspace Kit together, as one qualified set, and
    update every script, skill, policy and launcher that names a removed command or flag.
-4. Convert `coordination-kit.json` to schema 2, install the new CLI, then check the configuration
-   with `coordination-kit role list` and `coordination-kit check` before resuming the writers.
+4. Convert `coordination-kit.json` to schema 2, [move any external state root](#move-an-external-state-root)
+   into the state directory, install the new CLI, then check the configuration with
+   `coordination-kit role list` and `coordination-kit check` before resuming the writers.
 
 ### Convert the configuration
 
@@ -97,6 +99,8 @@ then reads as `games-workspace`: check `msg peek` after the upgrade.
 Delivery Kit's runner buses move from `var/apps/<id>/bus/` to `.delivery-kit/apps/<id>/bus/` when
 Delivery Kit 15 is adopted; that move is a [Delivery Kit](#delivery-kit) step. Ignore `/.*-kit/`
 in `.gitignore` so every kit's state folder stays untracked.
+Games Workspace's `work-protocol.json` names an external state root:
+[move it](#move-an-external-state-root) into `.coordination-kit/` before resuming the writers.
 
 #### Standalone projects
 
@@ -137,6 +141,42 @@ Every command reads `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working
 `--repository-root`, `--coordinator-root` and the `DELIVERY_KIT_ROOT` fallback are removed. App
 files come from each app's configured path, so work commands run from the workspace root take
 `APP:WORK_ID`.
+
+External installs are removed. `--external-root` and `init --external` with its `--remote` and
+`--default-branch` are usage errors, and `COORDINATION_KIT_EXTERNAL_ROOT` is ignored. A project set
+up with `init --external` sets up again with `init` in its primary checkout; nothing reads its
+external directory.
+
+### Move an external state root
+
+Coordination Kit 20 keeps every record in the state directory `.coordination-kit/`. A root whose
+`.coordination-kit/work-protocol.json` names a `stateRoot` kept its wake, channel, artifact and
+review files there; while that pointer exists, every command that reads the state refuses with
+`external-state-root`. With every writer stopped:
+
+1. Move these entries from the external state root into `.coordination-kit/`, keeping their names
+   and contents. Stop if an entry of the same name already exists there.
+
+   | Entry                                  | Holds                                                         |
+   | -------------------------------------- | ------------------------------------------------------------- |
+   | `wake/`                                | Wake files (`wake/roles/`) and Codex receipts (`wake/codex/`) |
+   | `channel/`                             | Channel status files (`channel/roles/`)                       |
+   | `artifacts/`                           | Files that evidence cites as `artifact:...`                   |
+   | `review-deliver/`                      | Earlier releases' review receipts, read by `store prune`      |
+   | `checkout-rebind-ID.json`              | The intent of an earlier checkout rebind                      |
+   | `coordination.db`, `coordination.db-*` | The pre-journal store and its sidecars, never opened          |
+
+   Move any other Coordination Kit records the root holds, such as an `archive/` or `transport/`
+   left by an earlier release, the same way: Coordination Kit 20 does not read them. Leave
+   entries other tools or roles own, such as scratch directories, for their owners.
+
+2. Delete `.coordination-kit/work-protocol.json`.
+3. Run `coordination-kit store rebuild`. It verifies the journal against the authority receipt
+   and, for a checkout moved by an earlier rebind, the moved intent; see
+   [location](../reference/store.md#location).
+
+Other kits that read wake or channel files through the pointer read them from the state
+directory, which `storeRoot(layout)` returns.
 
 ### Read one exit status rule
 
@@ -298,8 +338,9 @@ Delivery Kit 15 is the matching release.
   `ROLE_KEY_PATTERN`, `loadReportsConfig` and `appReportRoles`. Use `identifyCaller`,
   `identifySession`, `isOperator` and `OPERATOR_ACTOR` from `./build/store`, and `validateConfig`,
   `parseAddress`, `resolveTargets`, `resolveTargetList`, `resolveRecipient`, `resolveSingleRole`
-  and `SLUG_PATTERN` from `./build/registry`. `AppLayout` no longer has `stateDir` or `busDir`, and
-  `WorkspaceConfig` no longer has `appStateRoot`.
+  and `SLUG_PATTERN` from `./build/registry`. `AppLayout` no longer has `stateDir` or `busDir`,
+  `Layout` no longer has `externalRoot`, and `WorkspaceConfig` no longer has `appStateRoot`.
+  `storeRoot(layout)` is the state directory.
 
 ### Work history
 

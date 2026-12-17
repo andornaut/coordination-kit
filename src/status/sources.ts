@@ -1,6 +1,6 @@
 // Read the coordinator's status projections in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
-import { StateRootError } from "../core/configuration/stateRoot.ts";
+import { StateRootError } from "../core/configuration/stateDirectory.ts";
 import { Store } from "../store/db.ts";
 import {
   type HoldView,

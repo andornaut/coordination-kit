@@ -114,8 +114,7 @@ The optional `review` array lists work item review stages in execution order. An
   `--ai-review required|off` overrides it per item. See
   [AI review](../guides/ai-review.md#configure-a-review).
 - `{"type": "pr"}` lands proposed items through a pull or merge request; see
-  [review and merge](../guides/standalone.md#review-and-merge). External installs support AI
-  review only.
+  [review and merge](../guides/standalone.md#review-and-merge).
 
 ## Integration
 
@@ -139,17 +138,15 @@ The state directory is `.coordination-kit/` at the root, ignored by Git. One roo
 | `<app path>/docs/work/`                                                       | Tracked | Work files and decision lines.                                            |
 | `registry.json`, `registry.lock`, `handoffs/`                                 | Ignored | Session bindings and role checkpoints.                                    |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` | Ignored | The [journal and role records](store.md), authority receipt and lock.     |
-| `work-protocol.json`                                                          | Ignored | Optional pointer to an external state root.                               |
-| `wake/`, `channel/`, `artifacts/` under the state root                        | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
+| `wake/`, `channel/`, `artifacts/`                                             | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 
 A `var/` directory holding a journal, registry or state pointer is refused as an unfinished
 layout migration.
 
-The state pointer `work-protocol.json` is `{"schema":2,"stateRoot":"/abs"}`, with exactly those
-fields. The state root must be absolute and outside every configured app, registered worktree and
-Git checkout (`state-root-excluded`). A malformed pointer is `invalid-state-root-config`. Without
-a pointer, `wake/`, `channel/` and `artifacts/` are under the state directory. The journal always
-stays at the root.
+Every record stays in the state directory. Releases before 20 could keep wake, channel and artifact
+files in an external state root named by `.coordination-kit/work-protocol.json`; while that pointer
+exists, every command that reads the state refuses with `external-state-root`. Move the records in
+as [the upgrade](../guides/upgrading.md#move-an-external-state-root) describes.
 
 ```text
 workspace/
@@ -158,7 +155,7 @@ workspace/
   .coordination-kit/                             ignored
     registry.json, registry.lock, handoffs/
     coordination-authority.json, coordination/
-    work-protocol.json                           optional external state pointer
+    wake/, channel/, artifacts/
   delivery-kit.json, .delivery-kit/              another kit's configuration and state
 dashboard/
   docs/work/                                     tracked

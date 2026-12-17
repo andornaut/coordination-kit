@@ -1,5 +1,5 @@
-// Per-role wake files. `<stateRoot>/wake/roles/<role>.json` (or `var/wake/roles/` without a
-// configured state root) holds `{"schema":1,"seq":N,"role":ROLE,"count":C}` with a monotonic `seq`.
+// Per-role wake files. `.coordination-kit/wake/roles/<role>.json` holds
+// `{"schema":1,"seq":N,"role":ROLE,"count":C}` with a monotonic `seq`.
 // A game role's file is `<game>/<role>.json` under that directory. A writer replaces it
 // atomically; the Claude channel serving the role announces each increase once, whichever
 // conversation the role is bound to. A wake carries no payload: the recipient pulls its messages.
@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
-import { stateRoot } from "../../core/configuration/stateRoot.ts";
+import { stateDirectory } from "../../core/configuration/stateDirectory.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
@@ -21,12 +21,12 @@ interface Wake {
 
 const KEYS = ["count", "role", "schema", "seq"];
 
-/** The wake file of `role`: under the state root. */
+/** The wake file of `role`: under the state directory. */
 export function wakeFilePath(layout: Layout, role: string, root?: string): string {
   if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("wake needs a role name");
   }
-  return join(root ?? stateRoot(layout), "wake", "roles", `${role}.json`);
+  return join(root ?? stateDirectory(layout), "wake", "roles", `${role}.json`);
 }
 
 function positive(value: unknown): value is number {

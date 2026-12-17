@@ -24,7 +24,6 @@ import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
   CODEX_TECH,
-  stateRootFixture,
   TEST_CLOCK,
   TEST_CONTEXT,
 } from "../core/testFixtures.ts";
@@ -144,7 +143,6 @@ function initRepo(path: string): void {
 interface Fixture {
   readonly base: string;
   readonly root: string;
-  readonly stateRoot: string;
   readonly game: string;
   readonly sha: Record<string, string>;
 }
@@ -276,7 +274,6 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     transfers: [],
   } as unknown as Omit<Registry, "revision" | "updatedAt">);
 
-  const stateRoot = stateRootFixture(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
   const importer = { nativeId: null, role: "game-coordinator" };
   const tech = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
@@ -345,7 +342,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     },
   );
   store.close();
-  return { base, game, root, sha, stateRoot };
+  return { base, game, root, sha };
 }
 
 /** Every path under `directory` with its type, mode, size, mtime and content digest. */
@@ -900,10 +897,10 @@ describe("status", () => {
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
-    const before = [...fingerprint(fixture.base), ...fingerprint(fixture.stateRoot)];
+    const before = fingerprint(fixture.base);
     await cli(fixture, "--format", "markdown");
     await cli(fixture, "--audit");
-    expect([...fingerprint(fixture.base), ...fingerprint(fixture.stateRoot)]).toEqual(before);
+    expect(fingerprint(fixture.base)).toEqual(before);
   });
 
   it("reads each repository in a fixed number of git calls", () => {

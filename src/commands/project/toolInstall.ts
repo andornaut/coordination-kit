@@ -282,17 +282,17 @@ export const install: Handler = (io, root, args) => {
     }
     const archives = resolve(io.cwd, archiveDirectory);
     const git = systemGit(io.env);
-    const repo = io.externalRoot ?? projectRoot(git, root);
+    const repo = projectRoot(git, root);
     const pinPath = join(repo, PIN_FILE);
     const pins = regularBytes(pinPath);
     const tools = readPins(pins).map((pin) =>
       verify(pin, regularBytes(join(archives, pin.archive))),
     );
     const scope = join(repo, SCOPE);
-    if (io.externalRoot === undefined && git(repo, ["ls-files", "--", "node_modules"]) !== "") {
+    if (git(repo, ["ls-files", "--", "node_modules"]) !== "") {
       throw new StoreError("node-modules-tracked");
     }
-    if (io.externalRoot === undefined && !isIgnored(git, repo, "node_modules/")) {
+    if (!isIgnored(git, repo, "node_modules/")) {
       throw new ReasonedStoreError("node-modules-not-ignored", "add /node_modules/ to .gitignore");
     }
     for (const { pin } of tools) {

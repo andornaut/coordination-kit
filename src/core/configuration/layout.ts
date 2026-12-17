@@ -4,7 +4,6 @@ import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
-import { type GitRunner, systemGit } from "../git.ts";
 import { INVALID_JSON, ValidationError } from "../validate.ts";
 import {
   type AppEntry,
@@ -14,7 +13,6 @@ import {
   validateConfig,
   type WorkspaceConfig,
 } from "./config.ts";
-import { externalPaths } from "./externalPaths.ts";
 
 export {
   type AppEntry,
@@ -28,13 +26,10 @@ export {
   validateConfig,
   type WorkspaceConfig,
 } from "./config.ts";
-export { defaultExternalRoot, discoverExternalRoot } from "./externalPaths.ts";
 
 export interface Layout {
   /** Absolute root: the directory holding coordination-kit.json. */
   readonly root: string;
-  /** The state directory of an install outside the checkout. */
-  readonly externalRoot?: string;
   readonly config: WorkspaceConfig;
   readonly configFile: string;
   readonly varDir: string;
@@ -85,19 +80,6 @@ export function loadLayout(workspaceRoot: string): Layout {
   return readLayout(root, resolve(root, CONFIG_FILE_NAME), resolve(root, STATE_DIR_NAME));
 }
 
-export function loadExternalLayout(
-  sourceRoot: string,
-  externalRoot: string,
-  git: GitRunner = systemGit(process.env),
-): Layout {
-  const paths = externalPaths(git, sourceRoot, externalRoot);
-  const layout = readLayout(paths.binding.root, paths.configFile, paths.varDir, paths.externalRoot);
-  if (layout.config.integration !== undefined) {
-    throw new Error("external installs do not support forge integration");
-  }
-  return layout;
-}
-
 /** A configuration file that does not parse or validate; `issues` names each problem. */
 export class ConfigInvalid extends ValidationError {
   constructor(path: string, issues: readonly string[]) {
@@ -129,19 +111,13 @@ export class ConfigMissing extends JsonFileError {
   }
 }
 
-function readLayout(
-  root: string,
-  configFile: string,
-  varDir: string,
-  externalRoot?: string,
-): Layout {
+function readLayout(root: string, configFile: string, varDir: string): Layout {
   if (lstatSync(configFile, { throwIfNoEntry: false }) === undefined) {
     throw new ConfigMissing(configFile);
   }
   return {
     config: readConfig(configFile),
     configFile,
-    ...(externalRoot === undefined ? {} : { externalRoot }),
     handoffsDir: resolve(varDir, "handoffs"),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),

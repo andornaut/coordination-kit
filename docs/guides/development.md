@@ -5,7 +5,7 @@
 | Target               | Does                                                                                                                       |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: root and contract types, lint, build, unit tests, contracts and package inspection, then ShellCheck |
-| `make lint`          | Root and contract types, Prettier, ESLint with import rules, Markdown lint, packaged docs and work files, then ShellCheck  |
+| `make lint`          | Root and contract types, Prettier, ESLint with import rules, Markdown lint and packaged docs, then ShellCheck              |
 | `make test`          | Build, unit tests and the complete native contract suite                                                                   |
 | `make build`         | Build, then package inspection                                                                                             |
 
@@ -26,15 +26,15 @@ WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 `micromark-extension-math` 3.1.0 requires `katex` ^0.16.0. Remove it when upstream resolves a
 patched `katex` without the override.
 
-| Command                 | Checks                                                                                                             |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `npm run verify`        | Root and contract types, lint, wrapper syntax, build, unit tests, full contracts and package inspection.           |
-| `npm run check`         | Root and contract types.                                                                                           |
-| `npm run lint`          | Prettier, ESLint with the import rules, Markdown, packaged docs, work files and ShellCheck with `-x -P SCRIPTDIR`. |
-| `npm run build`         | Build the CLI and public build API bundles and declarations.                                                       |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                                                    |
-| `npm run contract`      | Build, contract types and the complete native contract suite.                                                      |
-| `npm run package:check` | Inspect the extracted CLI, skill installer, build API subpaths and strict NodeNext declarations.                   |
+| Command                 | Checks                                                                                                   |
+| ----------------------- | -------------------------------------------------------------------------------------------------------- |
+| `npm run verify`        | Root and contract types, lint, wrapper syntax, build, unit tests, full contracts and package inspection. |
+| `npm run check`         | Root and contract types.                                                                                 |
+| `npm run lint`          | Prettier, ESLint with the import rules, Markdown, packaged docs and ShellCheck with `-x -P SCRIPTDIR`.   |
+| `npm run build`         | Build the CLI and public build API bundles and declarations.                                             |
+| `npm test`              | Unit tests, using at most four workers by default; build first.                                          |
+| `npm run contract`      | Build, contract types and the complete native contract suite.                                            |
+| `npm run package:check` | Inspect the extracted CLI, skill installer, build API subpaths and strict NodeNext declarations.         |
 
 Explicit source or contract paths passed to `npm run verify --` select the corresponding suite;
 unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates the contract

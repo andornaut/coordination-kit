@@ -2,11 +2,10 @@
 // using the item's recorded candidate and review policy as the merge fence. Git operations run in
 // the checkout holding the item's app.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { createForge, ForgeError } from "../adapters/forge/index.ts";
-import { externalFileExists } from "../core/configuration/externalPaths.ts";
 import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
@@ -54,15 +53,13 @@ interface Target {
   readonly remote: string;
   /** The remote-tracking ref of the default branch. */
   readonly ref: string;
-  readonly external: boolean;
 }
 
 function targetOf(context: WorkContext, app: App): Target {
-  const external = context.layout.externalRoot !== undefined;
-  const checkout = external ? context.layout.root : appCheckout(app);
+  const checkout = appCheckout(app);
   const branch = context.layout.config.defaultBranch ?? "main";
   const remote = context.layout.config.remote ?? "origin";
-  return { app, branch, checkout, external, ref: `refs/remotes/${remote}/${branch}`, remote };
+  return { app, branch, checkout, ref: `refs/remotes/${remote}/${branch}`, remote };
 }
 
 /** The app a store-proposed item belongs to: its recorded app, else the legacy binding. */
@@ -154,9 +151,6 @@ async function mutate<T>(
     // Keep a task update and its external action ordered. The store itself still uses short
     // transactions. Closing the command releases the process-owned lock.
     const lock = join(context.layout.varDir, "project-tasks.lock");
-    if (target.external) {
-      externalFileExists(lock);
-    }
     return await withLock(
       lock,
       () => {
@@ -199,10 +193,7 @@ function requiredChecks(layout: Layout): readonly string[] {
 
 /** The forge the policy names: read from the remote only when review or checks use it. */
 function policyForge(context: WorkContext, target: Target): RemoteForge | undefined {
-  if (
-    target.external ||
-    (landingMode(context.layout) !== "pr" && requiredChecks(context.layout).length === 0)
-  ) {
+  if (landingMode(context.layout) !== "pr" && requiredChecks(context.layout).length === 0) {
     return undefined;
   }
   return remoteForge(context.git, target.checkout, target.remote);
@@ -230,10 +221,7 @@ function git(context: WorkContext, target: Target, args: readonly string[], fail
   }
 }
 
-function refresh(context: WorkContext, target: Target, branch = target.branch, explicit = false) {
-  if (target.external && !explicit) {
-    return;
-  }
+function refresh(context: WorkContext, target: Target, branch = target.branch) {
   git(
     context,
     target,
@@ -419,9 +407,7 @@ export async function taskWorkFile(
   if (!write) {
     return content;
   }
-  const { externalRoot } = context.layout;
-  const base = externalRoot ?? join(taskWorktree(context, target, record.id), target.app.within);
-  let directory = base;
+  let directory = join(taskWorktree(context, target, record.id), target.app.within);
   for (const part of ["docs", "work"]) {
     directory = join(directory, part);
     ensureDirectory(directory);
@@ -430,7 +416,7 @@ export async function taskWorkFile(
   try {
     writeDurable(path, content, {
       exclusive: true,
-      mode: externalRoot === undefined ? 0o644 : 0o600,
+      mode: 0o644,
     });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") {
@@ -570,9 +556,6 @@ function reviewSettings(context: WorkContext, target: Target, record: ProjectTas
   return {
     effectiveHarness: () => resolveHarness(registry(context), record.owner),
     env: context.env,
-    ...(context.layout.externalRoot === undefined
-      ? {}
-      : { externalRoot: context.layout.externalRoot }),
     git: context.git,
     id: record.id,
     ...(record.aiReview === undefined ? {} : { override: record.aiReview }),
@@ -614,26 +597,9 @@ function requireTaskReview(
 }
 
 function candidateWorkFile(context: WorkContext, target: Target, id: string, head: string) {
-  const { externalRoot } = context.layout;
-  if (externalRoot === undefined) {
-    const path =
-      target.app.within === "" ? `docs/work/${id}.md` : `${target.app.within}/docs/work/${id}.md`;
-    return git(context, target, ["show", `${head}:${path}`], "project-work-file-required");
-  }
-  const docs = join(externalRoot, "docs");
-  const directory = join(docs, "work");
-  const path = join(directory, `${id}.md`);
-  try {
-    ensure(
-      lstatSync(docs).isDirectory() &&
-        lstatSync(directory).isDirectory() &&
-        lstatSync(path).isFile(),
-      "project-work-file-required",
-    );
-    return readFileSync(path, "utf8").trim();
-  } catch {
-    throw new StoreError("project-work-file-required");
-  }
+  const path =
+    target.app.within === "" ? `docs/work/${id}.md` : `${target.app.within}/docs/work/${id}.md`;
+  return git(context, target, ["show", `${head}:${path}`], "project-work-file-required");
 }
 
 export function taskReady(
@@ -709,7 +675,6 @@ export function taskReady(
 
 /** `work pr`: open a pull or merge request for the pushed candidate, or link an existing one. */
 export function taskPr(context: WorkContext, item: ItemRef, number?: number) {
-  ensure(context.layout.externalRoot === undefined, "project-external-forge-mutation-unsupported");
   return mutate(context, item, "owner", async (store, actor, target) => {
     const record = exactTask(context, store, item);
     const candidate = candidateOf(record);
@@ -823,7 +788,6 @@ export function taskMerge(context: WorkContext, item: ItemRef) {
     ensure(record.state === "ready", "project-task-not-ready");
     changedPolicy(context, target, candidate);
     if (candidate.review === "pr") {
-      ensure(!target.external, "project-external-forge-mutation-unsupported");
       const review = await readLinkedReview(context, target, record, candidate);
       ensure(review.state === "open", "project-review-not-open");
       refresh(context, target);
@@ -841,26 +805,18 @@ export function taskMerge(context: WorkContext, item: ItemRef) {
       const ci = await forge(context, target).verifyCi(candidate.headSha);
       ensure(ci.state === "passed", "project-candidate-checks-unverified");
     }
-    refresh(context, target, target.branch, true);
+    refresh(context, target);
     projectCandidate(context.git, target.checkout, {
       baseSha: candidate.baseSha,
       headSha: candidate.headSha,
       remoteRef: target.ref,
     });
     requireTaskReview(context, target, record, candidate.baseSha, candidate.headSha);
-    if (!target.external) {
-      checkSharedCandidate(context, target, store, record.id);
-    }
+    checkSharedCandidate(context, target, store, record.id);
     git(
       context,
       target,
-      [
-        "push",
-        ...(target.external ? ["--no-follow-tags", "--recurse-submodules=no"] : []),
-        "--",
-        target.remote,
-        `${candidate.headSha}:refs/heads/${target.branch}`,
-      ],
+      ["push", "--", target.remote, `${candidate.headSha}:refs/heads/${target.branch}`],
       "project-push-unverified",
     );
     return { submitted: true, task: record };

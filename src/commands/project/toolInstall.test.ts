@@ -103,25 +103,6 @@ async function run(root: string, ...args: string[]) {
   return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
 }
 
-it("installs the pinned CLI into the external directory without an npm manifest", async () => {
-  const app = fixture();
-  const external = join(app.base, "external");
-  const options = ["--external-root", external];
-  expect(await run(app.root, "init", "--external", ...options)).toMatchObject({ code: 0 });
-  pins(external, { [ck]: pack(app, "coordination-kit", "18.1.0") });
-  expect(await run(app.root, "install", "--archives", app.archives, ...options)).toMatchObject({
-    code: 0,
-    json: { installation: [{ changed: true }] },
-  });
-  expect(readFileSync(join(external, "node_modules", ck, "SOURCE_COMMIT"), "utf8")).toBe(
-    `${SOURCE}\n`,
-  );
-  for (const path of ["node_modules", "package.json", "package-lock.json", "tool-pins.json"]) {
-    expect(existsSync(join(app.root, path))).toBe(false);
-  }
-  expect(existsSync(join(external, "package.json"))).toBe(false);
-});
-
 it("installs CK without npm, adds DK, verifies files, and safely repeats or rolls back", async () => {
   const app = fixture();
   const first = pack(app, "coordination-kit", "12.5.0");

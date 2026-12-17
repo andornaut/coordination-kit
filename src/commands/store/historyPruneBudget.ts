@@ -12,7 +12,6 @@ import {
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { type Layout, LEGACY_STATE_DIR, STATE_DIR_NAME } from "../../core/configuration/layout.ts";
-import { storeRoot } from "../../store/db.ts";
 import { ensure, StoreError } from "../../store/types.ts";
 
 const LIMIT_BYTES = 10_000_000_000;
@@ -158,12 +157,7 @@ function allocations(roots: readonly AccountRoot[]): bigint {
 }
 
 function managedRoots(layout: Layout): string[] {
-  return [
-    layout.varDir,
-    storeRoot(layout),
-    join(layout.root, LEGACY_STATE_DIR),
-    join(layout.root, STATE_DIR_NAME),
-  ];
+  return [layout.varDir, join(layout.root, LEGACY_STATE_DIR), join(layout.root, STATE_DIR_NAME)];
 }
 
 function checkedRoot(
