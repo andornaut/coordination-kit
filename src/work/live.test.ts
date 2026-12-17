@@ -488,7 +488,7 @@ describe("work verbs", () => {
     expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
 
     const io = liveIo(fixture, fixture.root);
-    const exit = await main(io, ["status", "--scope", `kit:${KIT}`, "--state", "done"]);
+    const exit = await main(io, ["status", "--kit", KIT, "--state", "done"]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
       expect.objectContaining({ deliveryVerified: true, id: input.id, status: "done" }),

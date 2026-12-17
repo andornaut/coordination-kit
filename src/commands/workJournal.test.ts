@@ -64,7 +64,7 @@ async function fixture() {
         "builder",
         "--title",
         title,
-        "--scope",
+        "--description",
         "Test the journal",
       );
     return { cwd, git: (...args: string[]) => git(cwd, ...args), invoke, ok, propose };
@@ -110,7 +110,7 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
       "child",
       "--title",
       "Child",
-      "--scope",
+      "--description",
       "Depends on losing claim",
       "--depends-on",
       "claim",
@@ -305,7 +305,7 @@ it("resolves qualified prerequisites from the selected local clone and never sha
       "child",
       "--title",
       "Consumer",
-      "--scope",
+      "--description",
       "Requires release",
       "--depends-on",
       "sample:prerequisite",

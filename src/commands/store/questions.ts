@@ -89,7 +89,7 @@ export const HOLD_SET_OPTIONS = {
   ...ATTRIBUTION,
   id: { type: "string" },
   reason: { type: "string" },
-  scope: { type: "string" },
+  target: { type: "string" },
 } as const;
 
 export const HOLD_RELEASE_OPTIONS = { ...ATTRIBUTION, id: { type: "string" } } as const;
@@ -103,7 +103,7 @@ export const POLICY_HOLD_RELEASE_OPTIONS = {
 export const POLICY_HOLD_SET_OPTIONS = {
   ...POLICY_HOLD_RELEASE_OPTIONS,
   reason: { type: "string" },
-  scope: { type: "string" },
+  target: { type: "string" },
 } as const;
 
 export const HOLD_LIST_OPTIONS = QUESTION_LIST_OPTIONS;
@@ -283,7 +283,7 @@ export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context
   storeHoldSet(context, attribution(values), {
     id: required(values, "id"),
     reason: required(values, "reason"),
-    scope: required(values, "scope"),
+    scope: required(values, "target"),
   }),
 );
 
@@ -301,7 +301,7 @@ export const policyHoldSet: Handler = storeVerb(
       approval: required(values, "approval"),
       id: required(values, "id"),
       reason: required(values, "reason"),
-      scope: required(values, "scope"),
+      scope: required(values, "target"),
     }),
 );
 

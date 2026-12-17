@@ -36,7 +36,7 @@ Preparation permits no activation. Link disposable artifacts to the handoff oper
 and follow the temporary artifact rules in the pinned package's `docs/reference/store.md`.
 
 1. Verify source and target bindings and preserve the original selection for rollback.
-   Run `handoff open --scope ROLE --to TARGET`, repeating `--scope` for each role.
+   Run `handoff open --role ROLE --to TARGET`, repeating `--role` for each role.
    Use `all` only with explicit authority. Check `handoff show ID` before advancing or retrying.
 2. Each source owner checkpoints worktrees, WIP, questions, holds, inbox IDs and next action,
    runs `handoff ready ID` and stays idle under its handoff hold. Once every selected source

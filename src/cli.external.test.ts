@@ -156,7 +156,7 @@ it.each(["default", "explicit", "environment"] as const)(
         id,
         "--title",
         title,
-        "--scope",
+        "--description",
         "Verify private task storage",
       );
       expect(await ok(repo, "task", "list")).toContain(id);

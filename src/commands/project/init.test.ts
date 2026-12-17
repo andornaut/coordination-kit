@@ -210,7 +210,15 @@ describe("standalone init", () => {
     });
     expect(readJson(join(root, "coordination-kit.json"))).not.toHaveProperty("review");
     expect(
-      await run(taskPropose, root, "fix", "--title", "Fix input", "--scope", "Reject blanks."),
+      await run(
+        taskPropose,
+        root,
+        "fix",
+        "--title",
+        "Fix input",
+        "--description",
+        "Reject blanks.",
+      ),
     ).toMatchObject({
       code: EXIT_OK,
       json: {
@@ -262,7 +270,17 @@ describe("standalone init", () => {
       "observer",
     );
     const propose = (id: string) =>
-      run(taskPropose, root, id, "--owner", "reviewer", "--title", "Review", "--scope", "Check.");
+      run(
+        taskPropose,
+        root,
+        id,
+        "--owner",
+        "reviewer",
+        "--title",
+        "Review",
+        "--description",
+        "Check.",
+      );
     const approve = (id: string) => run(taskApprove, root, id, "--approval", `chat:${id}`);
     const approved = async (id: string) => {
       expect(await propose(id)).toMatchObject({
@@ -288,7 +306,7 @@ describe("standalone init", () => {
         "reviewer",
         "--title",
         "Third",
-        "--scope",
+        "--description",
         "Test",
       ),
     ).toMatchObject({
@@ -783,7 +801,7 @@ describe("standalone project role defaults", () => {
     MAINTAINER,
     "--title",
     "Check the workflow",
-    "--scope",
+    "--description",
     "Check the project inputs.",
   ];
 

@@ -1,5 +1,18 @@
 # Upgrading
 
+## Update command selectors
+
+Update scripts when installing the new CLI. Stored tasks, holds, handoffs, and
+policies keep their existing format.
+
+- Use `--app ID`, `--kit ID`, `--role ROLE`, or `--workspace` with
+  `status` and `work find`. Omit the selector to search all repositories.
+- Use `--target` with the existing typed target values for holds and standing
+  compaction policies. With `handoff open`, repeat `--role` to select roles or
+  pass `--role all` to select the whole workspace.
+- Pass the requested change as `--description TEXT` to `task propose`.
+  Skill installation and sync already target the project by default.
+
 ## Migrate review settings
 
 Move candidate review into the top-level `review` array in `coordination-kit.json`.

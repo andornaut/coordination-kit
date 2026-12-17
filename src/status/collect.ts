@@ -855,7 +855,7 @@ function selectScope(
         ...(role ? [`role:${id}`] : []),
         ...(workspace === undefined ? [] : ["workspace"]),
       ];
-      throw new StatusUsageError(`--scope is ambiguous; use ${selectors.join(" or ")}`);
+      throw new StatusUsageError(`Status scope is ambiguous; use ${selectors.join(" or ")}`);
     }
     if (app) {
       return select(isApp);
@@ -870,9 +870,7 @@ function selectScope(
       return select((repo) => repo === workspace);
     }
   }
-  throw new StatusUsageError(
-    "--scope must name a configured app (app:ID), kit (kit:ID), registered role (role:KEY), workspace or all",
-  );
+  throw new StatusUsageError("Select a configured app or kit, a registered role or the workspace.");
 }
 
 /** Collect, derive and filter the status of every selected repository's items. */

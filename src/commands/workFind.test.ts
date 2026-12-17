@@ -107,7 +107,7 @@ describe("shared work discovery", () => {
   it("returns the exact committed work and scoped status evidence", async () => {
     const { game, root, sha } = fixture();
     work(game, "sg-0001", "Uncommitted title");
-    const result = await find(root, "sg-0001", "--scope", `app:${GAME}`);
+    const result = await find(root, "sg-0001", "--app", GAME);
     expect(result).toMatchObject({
       code: EXIT_OK,
       json: {
@@ -165,7 +165,7 @@ describe("shared work discovery", () => {
   it("distinguishes an unavailable selected checkout from a complete miss", async () => {
     const { game, root } = fixture();
     renameSync(game, `${game}-moved`);
-    expect(await find(root, "missing work", "--scope", `app:${GAME}`)).toMatchObject({
+    expect(await find(root, "missing work", "--app", GAME)).toMatchObject({
       code: EXIT_INVALID,
       json: {
         availability: { complete: false, repositories: [{ name: GAME, status: "unavailable" }] },
@@ -173,7 +173,7 @@ describe("shared work discovery", () => {
         status: "unavailable",
       },
     });
-    expect(await find(root, "missing work", "--scope", "workspace")).toMatchObject({
+    expect(await find(root, "missing work", "--workspace")).toMatchObject({
       code: EXIT_OK,
       json: { availability: { complete: true }, matches: [], status: "no-match" },
     });
@@ -185,7 +185,16 @@ describe("shared work discovery", () => {
     expect(bad).toMatchObject({ code: EXIT_USAGE, json: null });
     expect(bad.err).not.toContain("private-text-marker");
     expect(bad.err).not.toContain("INVALID/ROLE/MARKER");
-    expect(await find(root, "query", "--scope", "app:missing")).toMatchObject({
+    expect(await find(root, "query", "--role", TECH_ROLE, "--workspace")).toMatchObject({
+      code: EXIT_USAGE,
+      err: expect.stringContaining("Choose at most one"),
+      json: null,
+    });
+    expect(await find(root, "query", "--scope", "all")).toMatchObject({
+      code: EXIT_USAGE,
+      json: null,
+    });
+    expect(await find(root, "query", "--app", "missing")).toMatchObject({
       code: EXIT_USAGE,
       json: null,
     });

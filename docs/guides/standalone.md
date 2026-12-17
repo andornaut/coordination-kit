@@ -93,7 +93,7 @@ pass `--ai-review required` or `--ai-review off` to `task propose`. The PR stage
 
 ```sh
 ck task propose task-0001 --title "Validate service settings" \
-  --scope "Reject a blank service name in the role and cover it with a local fixture."
+  --description "Reject a blank service name in the role and cover it with a local fixture."
 ```
 
 ```sh

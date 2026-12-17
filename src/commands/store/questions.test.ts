@@ -161,7 +161,7 @@ describe("question commands", () => {
   it("uses the repository role default and keeps policy approval mandatory", async () => {
     const { reader, root } = setup();
     execFileSync("git", ["config", "--local", "coordination-kit.role", TECH_ROLE], { cwd: root });
-    const held = await reader("hold", "set", "h-default", "--scope", "role", "--reason", "Pause");
+    const held = await reader("hold", "set", "h-default", "--target", "role", "--reason", "Pause");
     expect(held.json).toMatchObject({ hold: { role: TECH_ROLE, state: "active" } });
     expect((await reader("hold", "release", "h-default")).json).toMatchObject({
       hold: { role: TECH_ROLE, state: "released" },
@@ -170,7 +170,7 @@ describe("question commands", () => {
       "hold",
       "policy-set",
       "policy-default",
-      "--scope",
+      "--target",
       `role:${ART_ROLE}`,
       "--reason",
       "Pause",
@@ -832,7 +832,7 @@ describe("hold commands", () => {
         "hold",
         "policy-set",
         "policy-alpha",
-        "--scope",
+        "--target",
         scope,
         "--reason",
         "User paused the app.",
@@ -879,9 +879,9 @@ describe("hold commands", () => {
   it("fences set and release to the owner and lists holds", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect(
-      (await stranger("hold", "set", "h-1", "--scope", "role", "--reason", "Paused")).err,
+      (await stranger("hold", "set", "h-1", "--target", "role", "--reason", "Paused")).err,
     ).toBe("coordination-kit: role-required\n");
-    const set = await tech("hold", "set", "h-1", "--scope", "role", "--reason", "Paused");
+    const set = await tech("hold", "set", "h-1", "--target", "role", "--reason", "Paused");
     expect(set.json).toMatchObject({
       hold: { id: "h-1", role: TECH_ROLE, scope: "role", state: "active" },
     });
@@ -904,7 +904,7 @@ describe("hold commands", () => {
       "hold",
       "policy-set",
       "policy-current",
-      "--scope",
+      "--target",
       `role:${TECH_ROLE}`,
       "--reason",
       "User paused Tech.",
@@ -913,7 +913,7 @@ describe("hold commands", () => {
     ];
     const release = ["hold", "policy-release", "policy-current", "--approval", "request-2"];
     expect(
-      (await coordinator(...args.with(args.indexOf("--scope") + 1, "role:unknown"))).err,
+      (await coordinator(...args.with(args.indexOf("--target") + 1, "role:unknown"))).err,
     ).toContain("policy-role-unregistered");
     expect((await reader(...args)).json).toMatchObject({
       duplicate: false,
@@ -944,7 +944,7 @@ describe("hold commands", () => {
     });
     expect((await tech("hold", "release", "policy-current")).err).toContain("missing");
 
-    await tech("hold", "set", "independent", "--scope", "role", "--reason", "Other hold.");
+    await tech("hold", "set", "independent", "--target", "role", "--reason", "Other hold.");
     await tech("question", "open", "q-independent", "--title", "Keep waiting?");
     expect((await reader(...release)).json).toMatchObject({
       duplicate: false,
@@ -968,7 +968,7 @@ describe("hold commands", () => {
         "hold",
         "policy-set",
         id,
-        "--scope",
+        "--target",
         scope,
         "--reason",
         "User paused.",
@@ -999,7 +999,7 @@ describe("hold commands", () => {
 
   it("withholds a wake while the hold is active and wakes the owner on release", async () => {
     const { coordinator, tech } = setup();
-    await tech("hold", "set", "h-1", "--scope", "role", "--reason", "Paused");
+    await tech("hold", "set", "h-1", "--target", "role", "--reason", "Paused");
     const sent = await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Hello.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const released = await tech("hold", "release", "h-1");

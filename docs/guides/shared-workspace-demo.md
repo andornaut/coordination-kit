@@ -176,7 +176,7 @@ git add docs/design/help.md docs/work/dash-0001.md
 git commit -m 'Approve Dashboard README work'
 ck msg send --to builder --link work=dashboard:dash-0001 \
   --body 'dash-0001 is approved on Dashboard main.'
-ck status --scope app:dashboard --format markdown
+ck status --app dashboard --format markdown
 ```
 
 The status report lists `dash-0001` as approved. The work file supplies the approved
@@ -242,7 +242,7 @@ app_work evidence dash-0001 --stage verified --sha "$candidate" --ref "git:$cand
 
 app_work finish dash-0001
 app_work show dash-0001
-ck status --scope app:dashboard --format markdown
+ck status --app dashboard --format markdown
 ```
 
 `work show` reports an approved work file and a finished store record. In the status report,

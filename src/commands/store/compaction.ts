@@ -117,7 +117,7 @@ export const COMPACTION_POLICY_SET_OPTIONS = {
   id: { type: "string" },
   "min-age-days": { type: "string" },
   "native-id": { type: "string" },
-  scope: { type: "string" },
+  target: { type: "string" },
   window: { type: "string" },
 } as const;
 
@@ -340,7 +340,7 @@ export const compactionPolicySet: Handler = storeVerb(
   (context, values) => {
     const roles = registry(context);
     const actor = resolveOperator(roles, context.env, callerOf(values));
-    const scope = required(values, "scope");
+    const scope = required(values, "target");
     const target = closedHistoryPolicyScope(scope);
     if (target.kind === "role" && !Object.hasOwn(roles.roles, target.role)) {
       throw new StoreError("compaction-policy-role-unregistered");

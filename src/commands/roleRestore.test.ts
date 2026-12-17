@@ -2507,17 +2507,9 @@ describe("checkout rebind", () => {
       store.close();
     }
     const scoped = ["--repository-root", to, "--coordinator-root", to];
-    const found = await run([
-      "work",
-      "find",
-      old.id,
-      "--coordinator-root",
-      to,
-      "--scope",
-      "workspace",
-    ]);
+    const found = await run(["work", "find", old.id, "--coordinator-root", to, "--workspace"]);
     expect(found.report).toMatchObject({ status: "match", matches: [{ repository: target }] });
-    const all = await run(["work", "find", old.id, "--coordinator-root", to, "--scope", "all"]);
+    const all = await run(["work", "find", old.id, "--coordinator-root", to]);
     expect(all.report).toMatchObject({ matches: [{ repository: target }] });
     const shown = await run(["work", "show", old.id, ...scoped]);
     expect(shown.report).toMatchObject({
@@ -2715,12 +2707,12 @@ describe("checkout rebind", () => {
     expect(after.seq).toBe(before.seq + 2);
     expect((await finish(id)).report).toMatchObject({ duplicate: true, record });
     expect((await run(["work", "show", id, ...scoped])).report).toMatchObject({ record });
-    const found = await run(["work", "find", id, "--coordinator-root", to, "--scope", "workspace"]);
+    const found = await run(["work", "find", id, "--coordinator-root", to, "--workspace"]);
     expect(found.report).toMatchObject({
       matches: [{ blocked: false, repository: target, store: record }],
       status: "match",
     });
-    const status = await run(["status", "--coordinator-root", to, "--scope", "workspace"]);
+    const status = await run(["status", "--coordinator-root", to, "--workspace"]);
     const { items } = status.report as { items: { id: string }[] };
     expect(items.find((item) => item.id === id)).toMatchObject({
       blocked: false,

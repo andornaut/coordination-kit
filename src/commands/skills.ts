@@ -18,7 +18,6 @@ export { syncProjectSkills } from "./managedSkills.ts";
 
 export const SKILLS_INSTALL_OPTIONS = {
   harness: { type: "string" },
-  scope: { type: "string" },
 } as const;
 
 export const SKILLS_SYNC_OPTIONS = {
@@ -43,9 +42,6 @@ export const skillsInstall: Handler = (io, root, args) => {
     if (harness !== "codex" && harness !== "claude") {
       throw new Usage("--harness must be codex or claude");
     }
-    if ((values.scope ?? "project") !== "project") {
-      throw new Usage("--scope must be project");
-    }
     const checkout = projectRoot(systemGit(io.env), root);
     const bytes = bundledSkill(io, name);
     const base = skillDirectory(checkout, SKILL_DIRECTORIES[harness]);
@@ -67,9 +63,6 @@ export const skillsSync: Handler = (io, root, args) => {
     const harness = required(values, "harness");
     if (harness !== "codex" && harness !== "claude") {
       throw new Usage("--harness must be codex or claude");
-    }
-    if ((values.scope ?? "project") !== "project") {
-      throw new Usage("--scope must be project");
     }
     const approvals = skillAdoptions(values.adopt ?? []);
     if (approvals === null) {

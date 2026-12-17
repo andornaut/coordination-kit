@@ -302,7 +302,7 @@ const POLICY = ["--policy", "standing-history"];
 function policyTerms(window = "100", minAgeDays = "0"): string[] {
   return [
     "standing-history",
-    "--scope",
+    "--target",
     `role:${OWNER.role}`,
     "--window",
     window,

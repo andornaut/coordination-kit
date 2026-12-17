@@ -16,8 +16,8 @@ in the pinned package's `docs/reference/store.md`.
 ## Prepare and accept
 
 1. Resolve the authorized roles and exact source and target bindings in the registry. Preserve
-   the original selection for rollback. Open with `handoff open --scope ROLE --to TARGET`, repeating
-   `--scope` for each selected role. Use `all` only if explicitly authorized. Recheck the exact
+   the original selection for rollback. Open with `handoff open --role ROLE --to TARGET`, repeating
+   `--role` for each selected role. Use `all` only if explicitly authorized. Recheck the exact
    handoff with `handoff show ID` before continuing or retrying.
 2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
    holds, relevant inbox IDs, and the next action, then runs `handoff ready ID`. READY sets its hold.

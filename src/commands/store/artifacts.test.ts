@@ -268,7 +268,7 @@ it("tracks a standalone file-backed task through the same artifact command", asy
     "maintainer",
     "--title",
     "Verify CLI",
-    "--scope",
+    "--description",
     "Run a focused verification.",
   );
   await setup("task", "approve", "task-0001", "--approval", "chat:build");

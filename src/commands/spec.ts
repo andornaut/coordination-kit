@@ -247,18 +247,18 @@ export const SPECS = {
     values: { archives: "DIR" },
   },
   "skills install": {
-    forms: [["SKILL", "harness", "scope?"]],
+    forms: [["SKILL", "harness"]],
     group: "project",
     options: SKILLS_INSTALL_OPTIONS,
     summary: "install lifecycle, status, session, agent-cleanup or legacy handoff and recovery",
-    values: { harness: "codex|claude", scope: "project" },
+    values: { harness: "codex|claude" },
   },
   "skills sync": {
-    forms: [["harness", "scope?", "adopt?"]],
+    forms: [["harness", "adopt?"]],
     group: "project",
     options: SKILLS_SYNC_OPTIONS,
     summary: "install or update managed reusable skills and report local conflicts",
-    values: { adopt: "SKILL=SHA256", harness: "codex|claude", scope: "project" },
+    values: { adopt: "SKILL=SHA256", harness: "codex|claude" },
   },
   "project register": {
     forms: [["role?", "harness?", "native-id?", "native-project-id?", "worktree?"]],
@@ -268,11 +268,17 @@ export const SPECS = {
     values: { harness: "claude|codex", "native-project-id": "ID", worktree: "PATH" },
   },
   "task propose": {
-    forms: [["ID", "owner?", "title", "scope", "depends-on?", "ai-review?", "role?", "native-id?"]],
+    forms: [
+      ["ID", "owner?", "title", "description", "depends-on?", "ai-review?", "role?", "native-id?"],
+    ],
     group: "project",
     options: TASK_PROPOSE_OPTIONS,
     summary: "record an idea with the sole configured role as the default owner",
-    values: { "ai-review": "required|off", scope: "TEXT", "depends-on": "[REPOSITORY:]TASK_ID" },
+    values: {
+      "ai-review": "required|off",
+      description: "TEXT",
+      "depends-on": "[REPOSITORY:]TASK_ID",
+    },
   },
   "task approve": {
     forms: [["ID", "approval", "role?", "native-id?"]],
@@ -474,7 +480,7 @@ export const SPECS = {
     },
   },
   "store compaction policy set": {
-    forms: [["id", "scope", "window", "min-age-days", "approval", "native-id?"]],
+    forms: [["id", "target", "window", "min-age-days", "approval", "native-id?"]],
     group: "store",
     options: COMPACTION_POLICY_SET_OPTIONS,
     summary: "record or amend a standing closed-history policy with the user's approval",
@@ -482,7 +488,7 @@ export const SPECS = {
       approval: "USER_APPROVAL_REF",
       id: "POLICY_ID",
       "min-age-days": "DAYS",
-      scope: "all|role:ROLE|app:APP",
+      target: "all|role:ROLE|app:APP",
       window: "COUNT",
     },
   },
@@ -731,18 +737,18 @@ export const SPECS = {
     values: { state: "pending|answered|cancelled" },
   },
   "hold set": {
-    forms: [["id", "scope", "reason", "role?", "native-id?", "worker?"]],
+    forms: [["id", "target", "reason", "role?", "native-id?", "worker?"]],
     group: "decisions",
     options: HOLD_SET_OPTIONS,
     summary: "set a hold owned by your role",
-    values: { scope: "work:WORK_ID|role|app:ID" },
+    values: { target: "work:WORK_ID|role|app:ID" },
   },
   "hold policy-set": {
-    forms: [["id", "scope", "reason", "approval", "role?", "native-id?"]],
+    forms: [["id", "target", "reason", "approval", "role?", "native-id?"]],
     group: "decisions",
     options: POLICY_HOLD_SET_OPTIONS,
     summary: "record an explicit user policy hold with policy authority",
-    values: { scope: "role:ROLE|app:APP|work:REPOSITORY:WORK_ID" },
+    values: { target: "role:ROLE|app:APP|work:REPOSITORY:WORK_ID" },
   },
   "hold policy-release": {
     forms: [["id", "approval", "role?", "native-id?"]],
@@ -818,11 +824,11 @@ export const SPECS = {
     summary: "record your session start and print your binding, checkpoint and open counts",
   },
   "handoff open": {
-    forms: [["scope", "to", "id?", "native-id?", "worker?"]],
+    forms: [["role", "to", "id?", "native-id?", "worker?"]],
     group: "session",
     options: HANDOFF_OPEN_OPTIONS,
     summary: "open a handoff for selected roles or the full workspace",
-    values: { id: "ID", scope: "ROLE|all", to: "claude|codex" },
+    values: { id: "ID", role: "ROLE|all", to: "claude|codex" },
   },
   "handoff ready": {
     forms: [["id?", "native-id?", "worker?"]],
@@ -974,11 +980,15 @@ export const SPECS = {
     values: { "previous-repository": "REPOSITORY" },
   },
   "work find": {
-    forms: [["DESCRIPTION", "scope?", "owner?"]],
+    forms: ["app?", "kit", "role", "workspace"].map((selector) => [
+      "DESCRIPTION",
+      selector,
+      "owner?",
+    ]),
     group: "status",
     options: WORK_FIND_OPTIONS,
     summary: "find shared work by canonical ID or description without writing",
-    values: { scope: "all|workspace|app:ID|kit:ID|role:KEY|NAME" },
+    values: { app: "ID", kit: "ID", role: "ROLE" },
   },
   "work review": {
     forms: [["ID", "native-id?", "worker?"]],

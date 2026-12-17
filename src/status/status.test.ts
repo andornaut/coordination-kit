@@ -467,7 +467,7 @@ describe("status", () => {
     const missing = await buildFixture("different-checkout-name");
     renameSync(missing.game, join(missing.base, "moved-checkout"));
 
-    const result = await cli(missing, "--scope", GAME);
+    const result = await cli(missing, "--app", GAME);
 
     expect(result.code).toBe(EXIT_INVALID);
     expect(JSON.parse(result.out).repositories).toMatchObject([
@@ -484,10 +484,12 @@ describe("status", () => {
       delete draft.roles[KIT];
     });
     const scopes = [
-      [`app:${GAME}`, "game", GAME, unregistered.game],
-      [`kit:${KIT}`, "kit", KIT, join(unregistered.base, KIT)],
+      ["--app", "game", GAME, unregistered.game],
+      ["--kit", "kit", KIT, join(unregistered.base, KIT)],
     ] as const;
-    const results = await Promise.all(scopes.map(([scope]) => cli(unregistered, "--scope", scope)));
+    const results = await Promise.all(
+      scopes.map(([flag, , name]) => cli(unregistered, flag, name)),
+    );
     for (const [index, result] of results.entries()) {
       const [, kind, name, path] = scopes[index]!;
       expect(result.code).toBe(EXIT_INVALID);
@@ -508,7 +510,7 @@ describe("status", () => {
     updateRegistry(TEST_CLOCK, layout, 2, (draft) => {
       draft.roles[KIT] = { conversations: {}, ownership: "active", worktree: `../${KIT}` };
     });
-    const registered = await cli(unregistered, "--scope", `kit:${KIT}`);
+    const registered = await cli(unregistered, "--kit", KIT);
     expect(registered.code).toBe(EXIT_OK);
     expect(JSON.parse(registered.out).repositories).toMatchObject([
       { name: KIT, roles: [KIT], status: "available" },
@@ -927,7 +929,7 @@ describe("status", () => {
     expect(run(fixture, { scope: KIT }).pendingQuestions).toEqual([]);
     expect(run(fixture, { scope: KIT }).unread).toEqual([]);
     expect(run(fixture, { scope: KIT }).activeHolds).toEqual([]);
-    expect(() => run(fixture, { scope: "nowhere" })).toThrow(/--scope/);
+    expect(() => run(fixture, { scope: "nowhere" })).toThrow("Select a configured app or kit");
   });
 
   it("keeps the explicit app, role and workspace scopes distinct when their names collide", async () => {
@@ -1045,11 +1047,11 @@ describe("status", () => {
     const role = run(collision, { scope: `role:${id}` });
     expect(role.repositories).toMatchObject([{ kind: "game", path: app }]);
     expect(role.items.map(({ id: workId }) => workId)).toEqual(["sc-0001"]);
-    const ambiguous = await cli(collision, "--scope", id);
-    expect(ambiguous.code).toBe(EXIT_USAGE);
-    expect(ambiguous.err).toContain(
-      `--scope is ambiguous; use app:${id} or role:${id} or workspace`,
-    );
+    const selected = await cli(collision, "--app", id);
+    expect(JSON.parse(selected.out).repositories).toMatchObject([{ kind: "game", path: app }]);
+    const conflict = await cli(collision, "--app", id, "--workspace");
+    expect(conflict.code).toBe(EXIT_USAGE);
+    expect(conflict.err).toContain("Choose at most one");
     const digest = await cli(collision, "--format", "markdown");
     const appDigest = digest.out.slice(0, digest.out.indexOf(`## ${id} (workspace)`));
     const workspaceDigest = digest.out.slice(digest.out.indexOf(`## ${id} (workspace)`));
@@ -1066,15 +1068,17 @@ describe("status", () => {
     expect(run(fixture, { scope: `role:${TECH_ROLE}` }).items).toEqual(
       run(fixture, { scope: TECH_ROLE }).items,
     );
-    const badScopes = [
-      `kit:${GAME}`,
-      `role:${GAME}`,
-      `app:${KIT}`,
-      "app:missing",
-      "workspace:other",
+    const badSelectors = [
+      ["--kit", GAME],
+      ["--role", GAME],
+      ["--app", KIT],
+      ["--app", "missing"],
+      ["--workspace", "other"],
+      ["--role", ""],
+      ["--scope", "all"],
     ];
-    const invalid = await Promise.all(badScopes.map((scope) => cli(fixture, "--scope", scope)));
-    expect(invalid.map(({ code }) => code)).toEqual(badScopes.map(() => EXIT_USAGE));
+    const invalid = await Promise.all(badSelectors.map((args) => cli(fixture, ...args)));
+    expect(invalid.map(({ code }) => code)).toEqual(badSelectors.map(() => EXIT_USAGE));
   });
 
   it("scopes approved work using explicit owners and the Tech fallback before work starts", async () => {
@@ -1159,7 +1163,7 @@ describe("status", () => {
     commit(compactFixture.game, "Declare the historical delivery boundary", {
       [gapPath]: gapFile.replace("status: done", "status: done\nshipment: deployment"),
     });
-    const compact = await cli(compactFixture, "--format", "markdown", "--scope", `app:${GAME}`);
+    const compact = await cli(compactFixture, "--format", "markdown", "--app", GAME);
     expect(compact.code, compact.err).toBe(EXIT_OK);
     expect(compact.out).not.toContain("sg-0014:");
     expect(compact.out).toContain("Closed evidence gaps (2). Use `--state unverified`");
@@ -1179,7 +1183,7 @@ describe("status", () => {
       out: "",
     });
     expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
-    expect((await cli(fixture, "--scope", "nowhere")).code).toBe(EXIT_USAGE);
+    expect((await cli(fixture, "--app", "nowhere")).code).toBe(EXIT_USAGE);
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {

@@ -12,10 +12,11 @@ import {
 import { DEFAULT_VERIFY_SINCE } from "../status/derive.ts";
 import { ROLE } from "../store/types.ts";
 import { parseOptions, Usage, usageHint } from "./args.ts";
+import { STATUS_SELECTOR_OPTIONS, statusScope } from "./status.ts";
 
 export const WORK_FIND_OPTIONS = {
   owner: { type: "string" },
-  scope: { type: "string" },
+  ...STATUS_SELECTOR_OPTIONS,
 } as const;
 
 function usage(io: Io, problem: unknown): number {
@@ -40,10 +41,7 @@ export const workFind: Handler = (io, root, args) => {
       io.err("coordination-kit: --owner must be an exact role key.\n");
       return usage(io, undefined);
     }
-    scope = values.scope ?? "all";
-    if (scope.trim() === "") {
-      throw new Usage(undefined, { kind: "blank", name: "scope" });
-    }
+    scope = statusScope(values);
   } catch (error) {
     return usage(io, error);
   }

@@ -631,10 +631,10 @@ Use the user's explicit approval to record a policy such as the following.
 
 ```sh
 coordination-kit --root "$workspace" store compaction policy set "$policy" \
-  --scope all --window 0 --min-age-days 0 --approval "$user_ref"
+  --target all --window 0 --min-age-days 0 --approval "$user_ref"
 ```
 
-- `--scope` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
+- `--target` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
   configured app, read at each run. It covers originals addressed to those recipients.
 - `--window 0 --min-age-days 0` applies no count or age floor. Eligible handled and verified
   superseded bodies, including eligible generated review summaries, can expire on the next
@@ -1182,7 +1182,7 @@ to allocate a number. It can still block subsequent answers or record a file fai
 
 ### Holds
 
-`hold set H --scope work:W|role|app:A --reason R` records an active hold owned by the
+`hold set H --target work:W|role|app:A --reason R` records an active hold owned by the
 caller; `role` scopes it to the owner itself. Repeating it with the same owner, scope and reason
 while active is a no-op; any other reuse of the ID, including after release, is `id-conflict`.
 `hold release H` releases the caller's own hold, including an imported
@@ -1191,7 +1191,7 @@ while active is a no-op; any other reuse of the ID, including after release, is 
 
 ### User policy holds
 
-Use `hold policy-set H --scope S --reason R --approval REF` to record an explicit user
+Use `hold policy-set H --target TARGET --reason R --approval REF` to record an explicit user
 instruction. `REF` cites that instruction. `H` is a distinct `policy-` ID.
 Set appends `hold.policy-set` with the ID, issuer, scope, reason and approval reference.
 
@@ -1268,7 +1268,7 @@ its own readiness and activation.
 
 | Command                      | Caller                    | From state                      | To state    | Requires                                  |
 | ---------------------------- | ------------------------- | ------------------------------- | ----------- | ----------------------------------------- |
-| `handoff open --scope ...`   | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
+| `handoff open --role ...`    | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
 | `handoff ready`              | each role, source binding | `preparing`                     | unchanged   | Sets the hold `handoff-<id>-<role>`.      |
 | `handoff state ID prepared`  | Operator                  | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
 | `handoff state ID sent`      | Operator                  | `prepared`                      | `sent`      |                                           |
@@ -1276,8 +1276,9 @@ its own readiness and activation.
 | `handoff state ID completed` | Operator                  | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
 | `handoff state ID cancelled` | Operator                  | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
 
-- `--scope all` takes every registered role not already on the target harness; a named role
-  already on it is `already-on-target`. The default ID is `h-<n>`. Repeating `open` with
+- Repeat `--role ROLE` for each selected role, or use `--role all` alone for every
+  registered role still on another harness. A named role already on the target
+  returns `already-on-target`. The default ID is `h-<n>`. Repeating `open` with
   the same ID, scope and target, `ready`, `active` or the current state is a no-op; any other
   order is `invalid-transition`, `handoff-not-preparing` or `handoff-not-sent`.
 - `handoff ready` and `handoff active` accept an ID or use the caller's open handoff; a role outside it

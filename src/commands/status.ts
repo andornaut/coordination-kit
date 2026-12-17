@@ -6,27 +6,71 @@ import { localGit } from "../core/git.ts";
 import { collectStatus, incomplete, StatusUsageError } from "../status/collect.ts";
 import { DEFAULT_VERIFY_SINCE, STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
-import { errorMessage, FORMAT_OPTIONS, parseOptions, usageHint } from "./args.ts";
+import { errorMessage, FORMAT_OPTIONS, parseOptions, Usage, usageHint } from "./args.ts";
 import { selectedGeneration } from "./store/selected.ts";
+
+export const STATUS_SELECTOR_OPTIONS = {
+  app: { type: "string" },
+  kit: { type: "string" },
+  role: { type: "string" },
+  workspace: { type: "boolean" },
+} as const;
+
+const SELECTORS = "Choose at most one of --app ID, --kit ID, --role ROLE or --workspace.";
+
+export function statusScope(values: {
+  app?: string;
+  kit?: string;
+  role?: string;
+  workspace?: boolean;
+}): string {
+  const selected = [];
+  for (const name of ["app", "kit", "role"] as const) {
+    const value = values[name];
+    if (value === undefined) {
+      continue;
+    }
+    if (value.trim() === "") {
+      throw new Usage(undefined, { kind: "blank", name });
+    }
+    selected.push(`${name}:${value}`);
+  }
+  if (values.workspace === true) {
+    selected.push("workspace");
+  }
+  if (selected.length > 1) {
+    throw new StatusUsageError(SELECTORS);
+  }
+  return selected[0] ?? "all";
+}
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
   ...FORMAT_OPTIONS,
-  scope: { type: "string" },
+  ...STATUS_SELECTOR_OPTIONS,
   since: { type: "string" },
   state: { multiple: true, type: "string" },
   "verify-since": { type: "string" },
 } as const;
 
 export const STATUS_SPEC = {
-  forms: [["scope?", "since?", "state?", "audit?", "verify-since?", "format?"]],
+  forms: ["app?", "kit", "role", "workspace"].map((selector) => [
+    selector,
+    "since?",
+    "state?",
+    "audit?",
+    "verify-since?",
+    "format?",
+  ]),
   group: "status",
   options: STATUS_OPTIONS,
   summary:
     "read-only status of registered work items, store records and imported requests (JSON by default)",
   values: {
+    app: "ID",
     format: "json|markdown",
-    scope: "all|workspace|app:ID|kit:ID|role:KEY|NAME",
+    kit: "ID",
+    role: "ROLE",
     since: "ISO_TIMESTAMP",
     state: "STATE",
     "verify-since": "ISO_TIMESTAMP",
@@ -41,16 +85,21 @@ function usage(io: Io, reason?: string): number {
     io.err(`coordination-kit: ${reason}\n`);
   }
   io.err(`coordination-kit: ${USAGE} [--root DIR]\n`);
-  io.err("Scopes are all, workspace, app:ID, kit:ID, role:KEY or an unambiguous bare name.\n");
+  io.err(`${SELECTORS} Omit selectors to include all repositories.\n`);
   return EXIT_USAGE;
 }
 
 export const status: Handler = (io, root, args) => {
   let values;
+  let scope;
   try {
     ({ values } = parseOptions(STATUS_OPTIONS, args));
+    scope = statusScope(values);
   } catch (error) {
     const code = usage(io);
+    if (error instanceof StatusUsageError) {
+      return code;
+    }
     io.err(usageHint("status", STATUS_OPTIONS, error));
     return code;
   }
@@ -83,7 +132,7 @@ export const status: Handler = (io, root, args) => {
       root,
       {
         audit: values.audit === true,
-        scope: values.scope ?? "all",
+        scope,
         since,
         states: states as StateFilter[],
         verifySince,

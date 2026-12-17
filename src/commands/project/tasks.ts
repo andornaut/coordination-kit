@@ -76,8 +76,8 @@ export const TASK_PROPOSE_OPTIONS = {
   ...TASK_WRITE_OPTIONS,
   "ai-review": { type: "string" },
   "depends-on": { multiple: true, type: "string" },
+  description: { type: "string" },
   owner: { type: "string" },
-  scope: { type: "string" },
   title: { type: "string" },
 } as const;
 export const TASK_APPROVE_OPTIONS = {
@@ -555,7 +555,7 @@ export const taskPropose = task(
         dependsOn: dependencies,
         id: id!,
         owner: assigned,
-        scope: required(values, "scope"),
+        scope: required(values, "description"),
         title: required(values, "title"),
       });
     }),

@@ -167,7 +167,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "implementation",
       "--title",
       "Fix input",
-      "--scope",
+      "--description",
       "Reject blank input.",
     );
     const approval = await ok(OWNER, "task", "approve", TASK, "--approval", "chat:build");
@@ -416,7 +416,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       await setup("work", "compact");
       await setup("work", "sync");
       const propose = ["task", "propose"] as const;
-      const scope = ["--owner", "implementation", "--scope", "Declared scope"] as const;
+      const scope = ["--owner", "implementation", "--description", "Declared scope"] as const;
       await setup(...propose, "old-prerequisite", ...scope, "--title", "Old prerequisite");
       await setup(
         ...propose,
@@ -576,7 +576,7 @@ it("keeps external task files private through readiness and a source-only merge"
       "maintainer",
       "--title",
       "Fix input",
-      "--scope",
+      "--description",
       "Reject blank input.",
       "--ai-review",
       "required",

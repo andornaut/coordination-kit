@@ -122,7 +122,7 @@ describe("dispatcher", () => {
   it("lists only nested maintenance paths in topic and exact help", async () => {
     const policy = await dispatch("help", "store", "compaction", "policy");
     expect(policy.code).toBe(EXIT_OK);
-    expect(policy.out).toContain("store compaction policy set POLICY_ID --scope");
+    expect(policy.out).toContain("store compaction policy set POLICY_ID --target");
     expect(policy.out).not.toContain("compaction-policy-set");
     expect(policy.out).not.toContain("--id");
     const exact = await dispatch("help", "store", "compaction", "policy", "set");
@@ -133,6 +133,13 @@ describe("dispatcher", () => {
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
   });
+
+  it.each(["hold set", "hold policy-set", "store compaction policy set", "handoff open"] as const)(
+    "rejects the retired scope flag for %s",
+    (command) => {
+      expect(() => parseOptions(SPECS[command].options, ["--scope", "all"])).toThrow(Usage);
+    },
+  );
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);

@@ -13,8 +13,8 @@ recording decisions, or writing back. State when remote freshness is unknown.
 
 Use `task find "description"` for standalone tasks or `work find "description"` from the shared
 coordinator. Prefer an exact ID when supplied. Use `--owner ROLE` and, for shared records,
-`--scope` when the request identifies one. For a `match`, check the exact ID, type, repository,
-and owner. If `ambiguous`, narrow the query or report the plausible matches. If `no-match`,
+one of `--app ID`, `--kit ID`, `--role ROLE` or `--workspace`. For a `match`, check the exact ID, type,
+repository and owner. If `ambiguous`, narrow the query or report the plausible matches. If `no-match`,
 report the scope searched. An `unavailable` read leaves the result unknown.
 
 - **Standalone project.** Use `task show ID` for the recorded stage, candidate, and dependencies.
@@ -26,8 +26,8 @@ report the scope searched. An `unavailable` read leaves the result unknown.
   or as a lookup fallback on an older install. Use `work show ID` with the owning repository as
   `--root` and the coordinator as `COORDINATION_KIT_ROOT` for exact work detail. Read `items`,
   `pendingQuestions`, `activeHolds`, and `unmatchedRequests` together. Use the explicit
-  `app:ID`, `kit:ID`, or `role:KEY` scopes if names collide. Check repository and store
-  availability even when the work list is empty.
+  `--app ID`, `--kit ID`, `--role ROLE` or `--workspace` to select the requested records. Check repository
+  and store availability even when the work list is empty.
 
 ## Report the evidence
 

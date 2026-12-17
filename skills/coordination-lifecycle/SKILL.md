@@ -30,7 +30,7 @@ boundary. Use the same recipient role for each disposition.
 
 Search the user's description or supplied exact ID with `task find "description"` for standalone
 tasks or `work find "description"` from the shared coordinator. Narrow by `--owner ROLE` and, for
-shared records, `--scope` when the request identifies one. On older installs use
+shared records, one of `--app ID`, `--kit ID`, `--role ROLE` or `--workspace`. On older installs use
 `task list` and `task show ID`, or scoped `status --format json` and `work show ID` in the owning
 repository. Read applicable pending questions and holds before starting or resuming.
 

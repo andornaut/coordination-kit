@@ -20,7 +20,7 @@ export const SESSION_START_OPTIONS = CALLER;
 export const HANDOFF_OPEN_OPTIONS = {
   ...CALLER,
   id: { type: "string" },
-  scope: { multiple: true, type: "string" },
+  role: { multiple: true, type: "string" },
   to: { type: "string" },
 } as const;
 export const HANDOFF_ROLE_OPTIONS = { ...CALLER, id: { type: "string" } } as const;
@@ -45,7 +45,7 @@ export const handoffOpen: Handler = storeVerb(
   HANDOFF_OPEN_OPTIONS,
   (context, values) => {
     const to = required(values, "to");
-    const scope = (values.scope as string[] | undefined) ?? [];
+    const scope = (values.role as string[] | undefined) ?? [];
     if (!(HARNESSES as readonly string[]).includes(to) || scope.length === 0) {
       throw new Usage();
     }

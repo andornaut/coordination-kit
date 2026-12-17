@@ -114,16 +114,7 @@ function checkPackage(
     const install = () =>
       spawnSync(
         process.execPath,
-        [
-          join(pkg, "dist/cli.js"),
-          "skills",
-          "install",
-          skill,
-          "--harness",
-          harness,
-          "--scope",
-          "project",
-        ],
+        [join(pkg, "dist/cli.js"), "skills", "install", skill, "--harness", harness],
         { cwd: skillsProject, encoding: "utf8" },
       );
     for (const installed of [true, false]) {

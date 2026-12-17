@@ -363,10 +363,10 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
 | `question close-legacy SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                              | Close your own pending question opened under Codex, citing the user approval; see [questions](store.md#questions).                 |
-| `hold set SAFE_ID --scope work:WORK_ID\|role\|app:ID --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                         | Holds owned by your role; see [holds](store.md#holds).                                                                             |
-| `hold policy-set SAFE_ID --scope SCOPE --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                                                        | Record or release an exact user policy hold with policy authority.                                                                 |
+| `hold set SAFE_ID --target work:WORK_ID\|role\|app:ID --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                        | Holds owned by your role; see [holds](store.md#holds).                                                                             |
+| `hold policy-set SAFE_ID --target TARGET --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                                                      | Record or release an exact user policy hold with policy authority.                                                                 |
 | `session start`                                                                                                                                                                                                                                                                                           | Record your session start, rebind after Claude `/clear`, print binding and counts; see [sessions](store.md#sessions-and-handoffs). |
-| `handoff open [ID] --scope ROLE\|all... --to claude\|codex`, `handoff state ID prepared\|sent\|completed\|cancelled`, `handoff ready [SAFE_ID]`, `handoff active [SAFE_ID]`, `handoff show [ID]`                                                                                                          | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
+| `handoff open [ID] --role ROLE\|all... --to claude\|codex`, `handoff state ID prepared\|sent\|completed\|cancelled`, `handoff ready [SAFE_ID]`, `handoff active [SAFE_ID]`, `handoff show [ID]`                                                                                                           | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
 | `decision list [--work WORK_ID] [--role ROLE]`                                                                                                                                                                                                                                                            | Read decision records in recording order.                                                                                          |
 | `store export --since ISO_TIMESTAMP`, `store rebuild`                                                                                                                                                                                                                                                     | Export for rollback, verify the chain and rebuild projections; see [store](store.md).                                              |
 | `store retire [--dry-run]`, `store retire --apply`                                                                                                                                                                                                                                                        | Import open requests and archive frozen protocol state; see [retirement](store.md#retirement).                                     |
@@ -380,7 +380,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `review deliver --app ID --slot ISO_TIMESTAMP`                                                                                                                                                                                                                                                            | Deliver one slot's scheduled review once; see [review](review.md#cli-seam).                                                        |
 | `review show [--app ID] [--slot ISO_TIMESTAMP]`                                                                                                                                                                                                                                                           | Print a stored brief's full record; see [stored brief](review.md#stored-brief).                                                    |
 | `events ingest --app ID`                                                                                                                                                                                                                                                                                  | Ingest the runner's event log into the store; see [runner events](store.md#runner-events).                                         |
-| `status [--scope SCOPE] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                                                    | Read-only status of every registered repository's work items; see [status](#status).                                               |
+| `status [--app ID\|--kit ID\|--role ROLE\|--workspace] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                     | Read-only status of every registered repository's work items; see [status](#status).                                               |
 | `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
 | `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
 | `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.                                   |
@@ -412,16 +412,15 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 
 Quote the description so it is one argument. Use a standalone primary checkout as the root
 for `task find DESCRIPTION [--owner ROLE]`. Use the shared coordinator as the root for
-`work find DESCRIPTION [--scope SCOPE] [--owner ROLE]`.
+`work find DESCRIPTION [--app ID | --kit ID | --role ROLE | --workspace] [--owner ROLE]`.
 
 ```sh
 coordination-kit --root /path/to/project task find "Validate input" --owner implementation
-coordination-kit --root /path/to/coordinator work find "Report latency" --scope app:dashboard
+coordination-kit --root /path/to/coordinator work find "Report latency" --app dashboard
 ```
 
-Work discovery uses the same [scope names as status](#status), including `all`, `workspace`,
-`app:ID`, `kit:ID` and `role:KEY`. It defaults to `all`. Use `--owner ROLE` to narrow either
-command to an exact role.
+Work discovery uses the same [selectors as status](#status) and searches every repository by
+default. Use `--owner ROLE` to narrow either command to an exact owner.
 
 The JSON result has `schema: 1`. Its `status` is `match`, `ambiguous`, `no-match` or
 `unavailable`. The `match` field gives the best tier. An exact ID (`id`) takes precedence,
@@ -438,7 +437,7 @@ confirm approval and ownership before acting.
 
 ## Skills sync
 
-`skills sync --harness codex|claude [--scope project] [--adopt SKILL=SHA256]...` installs or
+`skills sync --harness codex|claude [--adopt SKILL=SHA256]...` installs or
 updates lifecycle and status from the running CLI release.
 Choose a harness with `--harness`. Scope defaults to `project`, the only supported value.
 Use the project's primary checkout as `--root`.
@@ -463,7 +462,7 @@ while preserving the registered binding. Resolve it with explicit sync.
 
 ## Skills install
 
-`skills install SKILL --harness codex|claude [--scope project]` installs one skill bundled with
+`skills install SKILL --harness codex|claude` installs one skill bundled with
 the current CLI release. Choose a harness with `--harness`. Scope defaults to `project`.
 Use `--root DIR` to select the project explicitly.
 
@@ -568,7 +567,7 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
 ### Standing closed-history policy
 
-- `store compaction policy set POLICY_ID --scope all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
+- `store compaction policy set POLICY_ID --target all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
   records a policy, or amends an active one as its next revision, and prints
   `{schema, duplicate, policy}`. Set `--window 0 --min-age-days 0` to opt in to expiring eligible
   bodies without a count or age floor. Positive windows must be at least 100. A zero window
@@ -734,10 +733,9 @@ commands.
   `pendingQuestions` reports stored wording, ordered options and the opening thread of a question
   with a Codex record when available. `unread` lists exact original IDs and wake evidence within
   the selection. Reading status leaves delivery and native prompts untouched.
-- **Scope.** Use `all` for every repository, `workspace` for the workspace repository,
-  `app:ID` for an app, `kit:ID` for a kit or `role:KEY` for work and records owned by that role.
-  Unambiguous bare app IDs, kit IDs and role keys still work. When names collide, choose
-  the explicit scope in the error. Use a prefix for app, kit or role IDs named `all` or `workspace`.
+- **Selectors.** Use at most one of `--app ID`, `--kit ID`, `--role ROLE` or `--workspace`.
+  Omit selectors to include every repository. The role selector shows work and records owned
+  by that role.
   A configured app or kit without a registered role reports `repository-role-unregistered`.
   The work commands and status both use the explicit `owner` if
   given, then the repository's only role, then the game's registered `design` role with Tech
@@ -876,4 +874,4 @@ title.
 The command exits 0, or 1 when the store is unavailable, a selected
 repository lacks a registered role, a selected repository or a game's bus cannot be read,
 or a bus event file is unreadable; the output is still
-printed. A usage error, including an unknown `--scope` or `--state`, exits 2.
+printed. A usage error, including an invalid selector or unknown `--state`, exits 2.

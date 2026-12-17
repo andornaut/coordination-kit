@@ -92,7 +92,7 @@ it("selects delivery in an existing standalone checkout without migrating or ini
       "maintainer",
       "--title",
       "Fix input",
-      "--scope",
+      "--description",
       "Reject blanks.",
     );
     await cli(BUILDER, "question", "open", "q-input", "--title", "Reject whitespace?");
@@ -101,7 +101,7 @@ it("selects delivery in an existing standalone checkout without migrating or ini
       "hold",
       "set",
       "h-input",
-      "--scope",
+      "--target",
       "role",
       "--reason",
       "Waiting for input.",

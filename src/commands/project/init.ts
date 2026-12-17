@@ -322,7 +322,7 @@ function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
       localExclude,
       next: [
         'coordination-kit --root "$primary" task list',
-        `coordination-kit --root "$primary" task propose example${ownerOption} --title "Title" --scope "Scope"`,
+        `coordination-kit --root "$primary" task propose example${ownerOption} --title Title --description Change`,
       ],
       routedSessionSetup: [
         ...config.project.roles.map(
