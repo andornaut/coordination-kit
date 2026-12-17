@@ -11,7 +11,7 @@ import { storeExport } from "../../store/messages/service.ts";
 import { StoreError } from "../../store/types.ts";
 import { importApprovalLedger } from "../../work/approvals.ts";
 import { CALLER, callerOf, isoInstant, required, Usage } from "../args.ts";
-import { CLOSED_HISTORY_PLAN_OPTIONS, closedHistoryPlan } from "./compaction.ts";
+import { CLOSED_HISTORY_PLAN_OPTIONS, closedHistoryPlan, compactionConfig } from "./compaction.ts";
 import { storeVerb } from "./context.ts";
 
 export const STORE_IMPORT_OPTIONS = {
@@ -65,7 +65,7 @@ export const storeCompactionPlanCommand: Handler = storeVerb(
   "store compaction plan",
   STORE_COMPACTION_PLAN_OPTIONS,
   (context, values) => {
-    if (Object.keys(values).length > 0) {
+    if (Object.keys(values).length > 0 || compactionConfig(context.layout) !== undefined) {
       return closedHistoryPlan(context, values);
     }
     const { revision, roles } = registry(context);

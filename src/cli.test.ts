@@ -122,7 +122,7 @@ describe("dispatcher", () => {
   it("lists only nested maintenance paths in topic and exact help", async () => {
     const compaction = await dispatch("help", "store", "compaction");
     expect(compaction.code).toBe(EXIT_OK);
-    expect(compaction.out).toContain("store compaction plan --policy POLICY_ID");
+    expect(compaction.out).toContain("store compaction plan --restore ABSOLUTE_DIR");
     expect(compaction.out).not.toContain("store compaction policy set");
     expect(compaction.out).not.toContain("compaction-policy-set");
     expect((await dispatch("store", "compaction", "policy", "list")).code).toBe(EXIT_USAGE);

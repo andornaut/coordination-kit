@@ -2,8 +2,8 @@
 
 ## Update command selectors
 
-Update scripts when installing the new CLI. Stored tasks, holds, handoffs, and
-policies keep their existing format.
+Update scripts when installing the new CLI. Stored tasks, holds and handoffs
+keep their existing format.
 
 - Use `--app ID`, `--kit ID`, `--role ROLE`, or `--workspace` with
   `status` and `work find`. Omit the selector to search all repositories.
@@ -14,13 +14,26 @@ policies keep their existing format.
 - Pass the requested change as `--description TEXT` to `task propose`.
   Skill installation and sync already target the project by default.
 
-## Move standing compaction policies to config
+## Upgrade standing compaction
 
-Transfer the approved retention terms and approval reference to
-[`compaction` in `coordination-kit.json`](../reference/store.md#standing-closed-history-policy).
-Do this at a quiet boundary after completing or cancelling any in-flight
-policy run with the old CLI. Prepare new evidence and receipts with the new CLI.
-Prior journal policy events remain readable as history.
+1. Resolve pending runs with the old CLI and configuration before switching.
+   Finish activation or cancel the exact reservation before fencing and
+   retire the unused receipt. Cancellation releases a reservation only.
+   After fencing, finish the exact activation retry with the old CLI.
+2. The upgrade leaves live configuration untouched. At the planned cutover,
+   replace named entries with [one workspace-wide rule](../reference/configuration.md#closed-message-retention).
+   Use `keepRecent` for the former count window and retain `minAgeDays`.
+   Drop names, recipient selectors and approval references. A rule limited
+   to one role or app cannot be carried over without widening its scope.
+   Omit `compaction` unless the terms apply to every recipient.
+3. Remove policy selection arguments from scripts. With the rule configured,
+   run `store compaction plan` for a preview and add `--restore DIR` to
+   qualify. Generate fresh schema 3 evidence and a new receipt. Configured
+   activation takes no approval argument and returns no approval field.
+   Keep the separate approval steps for ordinary and explicit cohort runs.
+
+Prior journal policy events remain readable as history. See the
+[standing compaction runbook](../reference/store.md#standing-closed-history-policy).
 
 ## Migrate review settings
 

@@ -74,12 +74,7 @@ export function requirePolicyApproval(approval: unknown): asserts approval is st
   ensure(typeof approval === "string" && REF.test(approval), "compaction-policy-approval-invalid");
 }
 
-export function checkPolicyTerms(terms: {
-  readonly [K in keyof ClosedHistoryPolicyTerms]?: unknown;
-}): ClosedHistoryPolicyTerms {
-  const { approval, minAgeDays, scope, window } = terms;
-  ensure(typeof scope === "string", "compaction-policy-scope-invalid");
-  closedHistoryPolicyScope(scope);
+export function checkRetentionTerms(window: unknown, minAgeDays: unknown) {
   ensure(
     typeof window === "number" &&
       Number.isSafeInteger(window) &&
@@ -94,8 +89,18 @@ export function checkPolicyTerms(terms: {
       (window !== 0 || minAgeDays === 0),
     "compaction-policy-age-invalid",
   );
+  return { minAgeDays, window };
+}
+
+export function checkPolicyTerms(terms: {
+  readonly [K in keyof ClosedHistoryPolicyTerms]?: unknown;
+}): ClosedHistoryPolicyTerms {
+  const { approval, minAgeDays, scope, window } = terms;
+  ensure(typeof scope === "string", "compaction-policy-scope-invalid");
+  closedHistoryPolicyScope(scope);
+  const retention = checkRetentionTerms(window, minAgeDays);
   requirePolicyApproval(approval);
-  return { approval, minAgeDays, scope, window };
+  return { ...retention, approval, scope };
 }
 
 /** Apply one policy event. A revoked policy is final; a set while active amends it. */
@@ -202,7 +207,7 @@ export function boundClosedHistoryPolicy(
  * `roles` is null when the scope covers every registered role.
  */
 export function closedHistoryPolicyCohort(
-  policy: ClosedHistoryPolicyTerms,
+  policy: Pick<ClosedHistoryPolicyTerms, "minAgeDays" | "window">,
   roles: ReadonlySet<string> | null,
   referenceAt: string,
 ): ClosedHistoryCohortRule {

@@ -10,7 +10,7 @@ import {
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
-import { loadExternalLayout, loadLayout } from "../../core/configuration/layout.ts";
+import { type Layout, loadExternalLayout, loadLayout } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { fsyncDirectory, readJson } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
@@ -31,10 +31,8 @@ import {
   verifyClosedHistoryCohort,
 } from "../../store/files/compaction/closedHistoryCohort.ts";
 import {
-  checkPolicyTerms,
+  checkRetentionTerms,
   closedHistoryPolicyCohort,
-  type ClosedHistoryPolicyTerms,
-  requirePolicyId,
 } from "../../store/files/compaction/closedHistoryPolicy.ts";
 import { verifyClosedHistoryReplay } from "../../store/files/compaction/closedHistoryReplay.ts";
 import {
@@ -70,7 +68,6 @@ export const CLOSED_HISTORY_PLAN_OPTIONS = {
   "closed-history": { type: "string" },
   cohort: { type: "string" },
   "cohort-sha256": { type: "string" },
-  policy: { type: "string" },
   restore: { type: "string" },
 } as const;
 
@@ -201,8 +198,7 @@ function messageProof(input: unknown, events: readonly StoredEvent[]): string {
   return input.id;
 }
 
-function evidence(path: string, events: readonly StoredEvent[]) {
-  const value = regularJson(path);
+function evidence(value: unknown, events: readonly StoredEvent[]) {
   if (
     !isRecord(value) ||
     Object.keys(value).sort().join(",") !==
@@ -332,30 +328,19 @@ function registeredScope(context: StoreServiceContext): CompactionScope {
   };
 }
 
-type PolicySnapshot = {
-  readonly policy: ClosedHistoryPolicyTerms;
-  readonly roles: readonly string[] | null;
-};
+type PolicySnapshot = ReturnType<typeof checkRetentionTerms>;
 
 type ClosedHistoryMode =
   | { readonly kind: "cohort"; readonly approval: string; readonly cohort: ClosedHistoryCohort }
-  | { readonly kind: "policy"; readonly id: string; readonly snapshot?: PolicySnapshot };
+  | { readonly kind: "policy"; readonly snapshot?: PolicySnapshot };
 
-/** The one-time cohort and approval, or a standing policy in their place; none for ordinary. */
-function closedHistoryMode(values: Values): ClosedHistoryMode | undefined {
-  const policy = text(values, "policy");
-  const cohortOptions = ["closed-history", "cohort", "cohort-sha256"].some(
-    (name) => values[name] !== undefined,
-  );
-  if (policy !== undefined) {
-    if (cohortOptions) {
-      throw new Usage();
-    }
-    requirePolicyId(policy);
-    return { id: policy, kind: "policy" };
-  }
+export function compactionConfig(layout: Layout) {
+  return layout.project?.compaction ?? layout.config.compaction;
+}
+
+function cohortMode(values: Values): ClosedHistoryMode | undefined {
   if (text(values, "closed-history") === undefined) {
-    if (cohortOptions) {
+    if (values.cohort !== undefined || values["cohort-sha256"] !== undefined) {
       throw new Usage();
     }
     return undefined;
@@ -371,78 +356,48 @@ function closedHistoryMode(values: Values): ClosedHistoryMode | undefined {
   return { approval, cohort, kind: "cohort" };
 }
 
-function configuredPolicy(context: StoreServiceContext, id: string) {
-  requirePolicyId(id);
+function configuredPolicy(context: StoreServiceContext): PolicySnapshot {
   const { externalRoot, root } = context.layout;
   const layout =
     externalRoot === undefined ? loadLayout(root) : loadExternalLayout(root, externalRoot);
-  const policies = layout.project?.compaction ?? layout.config.compaction;
-  const value = policies !== undefined && Object.hasOwn(policies, id) ? policies[id] : undefined;
+  const value = compactionConfig(layout);
   if (value === undefined) {
     throw new StoreError("compaction-policy-missing");
   }
-  if (
-    !isRecord(value) ||
-    Object.keys(value).some(
-      (key) => !["all", "app", "role", "approval", "window", "minAgeDays"].includes(key),
-    ) ||
-    ["all", "app", "role"].filter((key) => Object.hasOwn(value, key)).length !== 1
-  ) {
-    throw new StoreError("compaction-policy-config-invalid");
-  }
-  const { all, app, role } = value;
-  let scope: string;
-  let roles: readonly string[] | null;
-  if (all === true) {
-    scope = "all";
-    roles = null;
-  } else if (typeof app === "string" && Object.hasOwn(layout.config.apps, app)) {
-    scope = `app:${app}`;
-    roles = [...layout.config.apps[app]!.roles].sort();
-  } else if (typeof role === "string" && Object.hasOwn(registry(context).roles, role)) {
-    scope = `role:${role}`;
-    roles = [role];
-  } else {
-    throw new StoreError("compaction-policy-config-invalid");
-  }
-  const policy = checkPolicyTerms({ ...value, scope });
-  return { policy, roles };
+  return checkRetentionTerms(value.keepRecent, value.minAgeDays);
 }
 
-/** Bind retention terms and app membership for every phase of a compaction run. */
+/** Bind the workspace retention terms for every phase of a compaction run. */
 function policyRun(
   context: StoreServiceContext,
   events: readonly StoredEvent[],
   mode: Extract<ClosedHistoryMode, { kind: "policy" }>,
 ) {
-  const { id } = mode;
-  const snapshot = mode.snapshot ?? configuredPolicy(context, id);
-  const { policy, roles } = snapshot;
-  const configSha256 = sha256(canonicalJson(snapshot));
+  const policy = mode.snapshot ?? configuredPolicy(context);
+  const configSha256 = sha256(canonicalJson(policy));
   const cohort = closedHistoryPolicyCohort(
     policy,
-    roles === null ? null : new Set(roles),
+    null,
     events.at(-1)?.at ?? "1970-01-01T00:00:00.000Z",
   );
   return {
     assertCurrent() {
       if (
         mode.snapshot === undefined &&
-        sha256(canonicalJson(configuredPolicy(context, id))) !== configSha256
+        sha256(canonicalJson(configuredPolicy(context))) !== configSha256
       ) {
         throw new StoreError("compaction-policy-changed");
       }
     },
-    binding: { configSha256, id },
+    binding: { configSha256 },
     cohort,
     policy,
-    snapshot,
+    snapshot: policy,
   };
 }
 
 function policySummary({ binding, policy }: ReturnType<typeof policyRun>) {
-  const { approval, minAgeDays, scope, window } = policy;
-  return { ...binding, approval, minAgeDays, scope, window };
+  return { ...binding, keepRecent: policy.window, minAgeDays: policy.minAgeDays };
 }
 
 function qualifyHistory(
@@ -569,13 +524,15 @@ function reviewedClosedHistory(
             kind: "closed-history-policy" as const,
             policy: policy!.binding,
             policySnapshot: policy!.snapshot,
-            schema: 2 as const,
+            schema: 3 as const,
           };
   return { approved, cohort, plan, policy, proof, scope, selectors };
 }
 
 export function closedHistoryPlan(context: StoreServiceContext, values: Values) {
-  const mode = closedHistoryMode(values);
+  const mode =
+    cohortMode(values) ??
+    (compactionConfig(context.layout) === undefined ? undefined : { kind: "policy" as const });
   if (mode === undefined) {
     throw new Usage();
   }
@@ -692,48 +649,40 @@ function operation(context: StoreServiceContext, values: Values, activationId?: 
   const { layout } = context;
   const file = required(values, "receipt");
   const proofPath = required(values, "evidence");
-  const mode = closedHistoryMode(values);
   const { cutover, excluded, path, restored, restoredSource } = restoreSource(context, values);
   externalPath(canonicalPath(file, dirname(file)), ...excluded, restored);
-  let initial: ReturnType<typeof evidence>;
-  let review: ReturnType<typeof reviewedClosedHistory> | undefined;
-  if (mode === undefined) {
-    initial = evidence(proofPath, restoredSource.events);
-  } else {
-    externalPath(canonicalPath(proofPath), ...excluded, restored);
-    const supplied = regularJson(proofPath);
-    // Once the source is permanently fenced, finish the exact operation even if
-    // the policy has changed. Candidate replay still has to match the stored fence.
-    let runMode = mode;
-    if (mode.kind === "policy" && activationId !== undefined) {
+  externalPath(canonicalPath(proofPath), ...excluded, restored);
+  const supplied = regularJson(proofPath);
+  let mode = cohortMode(values);
+  if (mode === undefined && isRecord(supplied) && supplied.kind === "closed-history-policy") {
+    mode = { kind: "policy" };
+    if (activationId !== undefined) {
       const fence = readFileJournalFence(tailPath(path, restoredSource.previous?.selection));
       const stored: unknown = fence === undefined ? null : JSON.parse(fence.toString("utf8"));
+      // After fencing, the original evidence can only produce the exact fenced checkpoint.
       if (isRecord(stored) && stored.id === activationId) {
-        const snapshot = isRecord(supplied) ? supplied.policySnapshot : undefined;
-        if (
-          !isRecord(snapshot) ||
-          !isRecord(snapshot.policy) ||
-          (snapshot.roles !== null &&
-            (!Array.isArray(snapshot.roles) ||
-              snapshot.roles.some((role) => typeof role !== "string" || !ROLE.test(role))))
-        ) {
+        const snapshot = supplied.policySnapshot;
+        if (!isRecord(snapshot)) {
           throw new StoreError("closed-history-evidence-mismatch");
         }
-        runMode = {
-          ...mode,
-          snapshot: {
-            policy: checkPolicyTerms(snapshot.policy),
-            roles: snapshot.roles as string[] | null,
-          },
+        mode = {
+          kind: "policy",
+          snapshot: checkRetentionTerms(snapshot.window, snapshot.minAgeDays),
         };
       }
     }
+  }
+  let initial: ReturnType<typeof evidence>;
+  let review: ReturnType<typeof reviewedClosedHistory> | undefined;
+  if (mode === undefined) {
+    initial = evidence(supplied, restoredSource.events);
+  } else {
     review = reviewedClosedHistory(
       context,
       restoredSource,
       registeredScope(context),
       cutover,
-      runMode,
+      mode,
     );
     if (review.proof === null || canonicalJson(supplied) !== canonicalJson(review.proof)) {
       throw new StoreError("closed-history-evidence-mismatch");
@@ -842,23 +791,12 @@ export const compactionPrepare: Handler = storeVerb(
     }),
 );
 
-/** A standing policy replaces the per-run activation approval and cites its own. */
-function activationApproval(values: Values): string | undefined {
-  if (text(values, "policy") !== undefined) {
-    if (values.approval !== undefined) {
-      throw new Usage();
-    }
-    return undefined;
-  }
-  return required(values, "approval");
-}
-
 export const compactionActivate: Handler = storeVerb(
   "store compaction activate",
   COMPACTION_ACTIVATE_OPTIONS,
   (context, values) => {
     const id = required(values, "id");
-    const approval = activationApproval(values);
+    const approval = text(values, "approval");
     if (!isCanonicalUuid(id) || (approval !== undefined && !reference(approval, REF))) {
       throw new StoreError("compaction-activation-invalid");
     }
@@ -868,6 +806,13 @@ export const compactionActivate: Handler = storeVerb(
         throw new StoreError("compaction-receipt-unsupported");
       }
       const input = operation(context, values, id);
+      if ((input.policy === undefined) !== (approval !== undefined)) {
+        throw new Usage(
+          input.policy === undefined
+            ? "supply --approval"
+            : "configured compaction takes no --approval",
+        );
+      }
       const saved = regularJson(input.file);
       if (!isRecord(saved) || saved.schema !== 2 || !reference(saved.restoreDigest, HEX)) {
         throw new StoreError("compaction-receipt-invalid");
@@ -893,7 +838,7 @@ export const compactionActivate: Handler = storeVerb(
       );
       return {
         ...record,
-        approval: approval ?? input.policy!.policy.approval,
+        ...(approval === undefined ? {} : { approval }),
         checkpoint: { digest, head },
       };
     });

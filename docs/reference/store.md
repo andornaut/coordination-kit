@@ -120,6 +120,11 @@ unavailable paths before making a cleanup decision about them.
 
 ## Compaction planning
 
+With a [standing rule](#standing-closed-history-policy), `store compaction plan`
+previews closed message retention for the workspace. An explicit
+[one-time cohort](#one-time-closed-history-compaction) selects its own procedure.
+The ordinary plan below applies when neither is present.
+
 The read-only filesystem plan counts up to 100 recent closed originals per recipient by
 verified close sequence. Each recognized routine source stream has its own 100-event
 window by committed sequence. Initial routine streams cover session starts per role and
@@ -168,8 +173,9 @@ copies and backups through the review. Pruning after that review requires a sepa
 
 ## Filesystem compaction runbook
 
-Run these commands from the primary workspace checkout.
-Use the existing scheduled review and operator approval lane.
+Run these commands from the primary workspace checkout. These steps describe
+ordinary compaction without a `compaction` rule. The configured and one-time
+procedures share the restore, custody and recovery requirements below.
 
 Verify journal writer custody independently of deployment outcome. A runner's
 `deploy-pending` marker records delivery work that may still need attention after
@@ -614,118 +620,109 @@ eligibility independent of legacy prose and import-time disposition.
 
 ## Standing closed-history policy
 
-A standing policy replaces the cohort file and the per-run activation approval for recurring
-closed-history compaction. The user approves the policy once. Each run derives its cohort from
-the policy and cites the policy as its approval. The
-[one-time procedure](#one-time-closed-history-compaction) describes the shared protections.
-Qualifying and activating either form requires an independent restore, evidence, a receipt, and
-replay and writer-custody checks.
-
-Define the approved policy in `coordination-kit.json`, keyed by the ID you pass
-to `--policy`.
+Set a single top-level rule in `coordination-kit.json`. It applies to every
+recipient in the workspace. Run compaction explicitly. Plan, prepare and
+activate use this rule automatically unless you supply an
+[explicit one-time cohort](#one-time-closed-history-compaction).
 
 ```json
 {
   "compaction": {
-    "closed-messages": {
-      "all": true,
-      "approval": "decision:42",
-      "minAgeDays": 30,
-      "window": 100
-    }
+    "keepRecent": 100,
+    "minAgeDays": 30
   }
 }
 ```
 
-- Select exactly one of `"all": true`, `"role": "ROLE"`, or `"app": "ID"`.
-  App selection uses the app's configured roles.
-- A positive `window` keeps that many recent closed originals per recipient and
-  must be at least 100. `minAgeDays` measures from close, or the original when
-  there is no close, to the restore's head event.
-- Set `window` and `minAgeDays` to zero to remove the count and age floors for
-  eligible messages. Open handoffs, ambiguous history, and independent references
-  that need the body still protect it.
-- Edit the config to change a policy or remove its entry to retire it. A change
-  to policy terms or selected app membership requires a fresh plan and receipt.
+- `keepRecent` protects the most recent closed originals **per recipient**.
+  A positive count must be at least 100.
+- `minAgeDays` measures age from the close, or the original when there is no
+  close, to the head event of the history being evaluated. Both count and
+  age protections apply independently.
+- To remove both floors, set both fields to zero. A zero count requires a
+  zero age. Removing the entire rule selects the [ordinary procedure](#filesystem-compaction-runbook).
 
-Zero-window qualification requires a verified recipient close. An imported disposition alone
-leaves the body protected. A handled original needs proof of handling, which can come from the
-durable structured records of a generated review. A superseded original needs a verified
-successor.
+A zero count still requires a verified recipient close. An imported disposition
+alone leaves the body protected. A handled original needs proof of handling,
+which can come from the durable structured records of a generated review.
+A superseded original needs a verified successor.
 
-Open or retained bodies, unresolved delivery, unverified dispositions, active dependencies and
-still-needed sole evidence stay protected. In zero-window mode, closed messages outside the
-policy scope protect linked bodies only when an independent protection applies. A live dependency
-still protects its target through closed or already-expired messages. Expiring a body preserves
-the original ID, disposition, links and deduplication information. Review the reported protection
-reasons to identify bodies that still need an owner action or independently verified evidence.
+Open or retained bodies, unresolved delivery, unverified dispositions, active
+dependencies and still-needed sole evidence stay protected. A live dependency
+protects its target through closed or already-expired messages. Expiring a body
+preserves the original ID, disposition, links and deduplication information.
+Review the reported protection reasons for any remaining owner action.
 
 ### Preview a standing policy
 
-Check whether the active policy has eligible bodies before making backup or restore copies.
+Check eligibility before making backup or restore copies.
 
 ```sh
-coordination-kit --root "$workspace" store compaction plan --policy "$policy"
+coordination-kit --root "$workspace" store compaction plan
 ```
 
-The preview applies the same eligibility rules to the selected checkpoint and active committed
-tail. Record `head` (sequence and hash), `registryRevision`, and the exact policy binding
-(`policy.id` and `policy.configSha256`). Review `selectedCount`,
-the selected IDs and the protection reasons in `excluded`. The preview checks for concurrent
-changes to the observed state before returning results. It runs read-only and skips restore
-creation, receipt preparation and replay-equivalence checks.
+The read-only preview evaluates the selected checkpoint and committed tail.
+Record `head` (sequence and hash), `registryRevision` and `policy.configSha256`.
+Review `selectedCount`, the selected IDs and the protection reasons in
+`excluded`. The preview checks for concurrent changes before returning.
+It creates no restore, replay proof or receipt.
 
-If `selectedCount` is zero, end the pass before making copies. If it is positive, take a fresh
-independent restore and run the full qualification below. Only a qualified plan produces the
-evidence required by prepare and activate.
+If `selectedCount` is zero, end the pass. Otherwise, take a fresh independent
+restore as described in the [runbook](#filesystem-compaction-runbook).
+Only full qualification produces evidence for prepare and activate.
 
 ### Qualify and apply a standing policy
 
-Run each step from the primary workspace checkout. Take the independent
-restore as described in the [runbook](#filesystem-compaction-runbook).
+Run each step from the primary workspace checkout. Keep the restore, evidence
+and receipt together. Use the same retention terms throughout the run.
 
-1. Plan with the policy instead of a cohort, review the output and extract the evidence.
+1. Qualify against the restore. Review the result and extract the evidence
+   only when the qualified selection is nonempty.
 
    ```sh
    coordination-kit --root "$workspace" store compaction plan \
-     --policy "$policy" --restore "$restore" > "$plan"
+     --restore "$restore" > "$plan"
    jq -e '.evidence' "$plan" > "$evidence"
    ```
 
-   The policy is read from the current configuration. The cohort is every original to a covered recipient that meets the
-   age rule. `selected` and `excluded` list only cohort members. Open, retained, referenced,
-   within-window and otherwise protected members appear in `excluded` with their reason and are
-   never selected. The output adds `policy` with its `id`, `configSha256` and
-   terms. `cohort: {count, sha256}` summarizes the canonical JSON array of
-   selected IDs. The schema 2 recipe in `evidence` has
-   `kind: "closed-history-policy"`, `baseHead`, `cohort`, `cutoverId`, `policy`, `policySnapshot`,
-   `registryRevision` and `selected`.
+   The cohort includes originals meeting the age rule across all recipients.
+   `selected` and `excluded` cover cohort members. The latter gives reasons
+   for protecting bodies, including the recent messages kept for each recipient.
+   `cohort: {count, sha256}` summarizes the canonical JSON array of selected IDs.
 
-2. Prepare with a fresh receipt path. Prepare checks the policy binding against
-   the current config. The schema 2 receipt records `policy` and `cohort`.
+   The schema 3 proof in `evidence` has `kind: "closed-history-policy"`,
+   `baseHead`, `cohort`, `cutoverId`, `policy`, `policySnapshot`,
+   `registryRevision` and `selected`. The binding contains only
+   `policy.configSha256`, the SHA-256 digest of the canonical JSON for
+   `policySnapshot`. The snapshot stores `keepRecent` as `window` alongside
+   `minAgeDays`. There is no policy ID. The receipt ID identifies this run.
+
+2. Prepare with a fresh receipt path. Prepare checks the configured terms,
+   restore and live journal through the base head. The schema 2 receipt records the
+   policy binding and cohort.
 
    ```sh
    coordination-kit --root "$workspace" store compaction prepare \
-     --policy "$policy" --restore "$restore" --evidence "$evidence" --receipt "$receipt"
+     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
    ```
 
-3. Activate with the returned receipt ID and no `--approval`. Under the reservation, activation
-   checks the bound config and qualifies the selection. A missing or changed
-   policy refuses a new activation. If the source was already fenced, retry the
-   same activation with its exact evidence and receipt. The retry verifies the
-   saved policy terms against the fenced selection. The output's `approval` is
-   the policy's approval reference.
+3. Activate using the returned receipt ID. The configured command takes no
+   `--approval` and returns no `approval` field. Under the reservation it
+   rechecks the binding and qualifies the selection against the live history.
 
    ```sh
    coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
-     --policy "$policy" --restore "$restore" --evidence "$evidence" \
-     --receipt "$receipt"
+     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
    ```
 
-4. Verify the result and keep the restore as in step 4 of the one-time procedure.
+   Changed or missing terms prevent a new activation with the old proof.
+   Replan and prepare fresh evidence and a new receipt if the terms change
+   before fencing. After fencing, retry the exact activation with its original
+   evidence and receipt. The retry verifies the saved terms against the
+   fenced selection.
 
-`--policy` cannot be combined with `--closed-history`, `--cohort`, `--cohort-sha256` or the
-activation `--approval`.
+4. Verify the result and keep the restore as in step 4 of the
+   [one-time procedure](#one-time-closed-history-compaction).
 
 ## Schema
 
@@ -773,7 +770,7 @@ In-memory projection maps derived from committed events:
 - `policy_holds`: one row per coordinator-issued user hold with issuer, exact scope and the
   approval references for set and release.
 - `compaction_policies`: historical rows replayed from journaled policy events.
-  Current [standing policies](#standing-closed-history-policy) are read from config.
+  The current [standing rule](#standing-closed-history-policy) comes from configuration.
 - `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
   covered work items, source, ledger state, reason, state (`active` or `released`) and times.
 - `sessions`: the latest `session.started` per role: harness, native ID, CLI version and time.

@@ -21,9 +21,23 @@ appear once. When both are present, AI must come first.
 
 [Scheduled reviews](review.md#review-route) use separate routing settings.
 
-Define recurring closed-history retention under
-[`compaction`](store.md#standing-closed-history-policy). Run compaction
-explicitly when needed.
+## Closed message retention
+
+The optional top-level `compaction` object in `coordination-kit.json` contains
+only `keepRecent` and `minAgeDays`. One rule applies across the workspace.
+Each recipient keeps their own recent messages. The age floor also protects
+newer messages. Configuration selects the [standing compaction procedure](store.md#standing-closed-history-policy)
+when you run it. It schedules no work.
+
+```json
+{
+  "compaction": { "keepRecent": 100, "minAgeDays": 30 }
+}
+```
+
+Omit `compaction` for [ordinary compaction](store.md#filesystem-compaction-runbook).
+An [explicit one-time cohort](store.md#one-time-closed-history-compaction)
+uses its own selection and approvals even when the rule is configured.
 
 ## Coordinator root
 

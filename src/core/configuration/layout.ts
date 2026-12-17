@@ -24,6 +24,8 @@ import {
 } from "../validate.ts";
 import { checkReviewStages, type ReviewStage } from "./review.ts";
 import {
+  checkCompactionConfig,
+  type CompactionConfig,
   STANDALONE_CONFIG_FILE,
   STANDALONE_STATE_DIR,
   type StandaloneConfig,
@@ -48,7 +50,7 @@ export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
   readonly wakeMinutes: readonly number[];
-  readonly compaction?: Readonly<Record<string, unknown>>;
+  readonly compaction?: CompactionConfig;
   readonly review?: readonly ReviewStage[];
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
@@ -157,9 +159,7 @@ export function validateWorkspaceConfig(
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
     checkReviewStages(issues, config.review, false);
-    if (config.compaction !== undefined) {
-      checkMap(issues, "/compaction", config.compaction);
-    }
+    checkCompactionConfig(issues, config.compaction);
     if (config.schema !== 1) {
       issues.add("/schema", "must be 1");
     }

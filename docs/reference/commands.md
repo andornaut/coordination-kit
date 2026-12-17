@@ -334,7 +334,7 @@ See [cutover limits](../design/registry.md#cutover-and-recovery-boundary).
 
 Place the ID directly after the verb. Optional IDs retain their defaults. For example,
 use `question answer q-1 --text Yes`, `hold release h-1` and `handoff state h-1 prepared`.
-Named references such as `--work` and `--policy` keep their meanings.
+Use named options such as `--work` for references to other records.
 
 Use `help store compaction` or `help store history reset` to explore maintenance commands.
 
@@ -508,6 +508,12 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 
 ## Filesystem compaction commands
 
+An explicit [one-time cohort](#one-time-closed-history-compaction) takes
+precedence. Otherwise, a top-level `compaction` rule selects the
+[configured procedure](#standing-closed-history-policy) for plan, prepare
+and activate. The ordinary forms below apply when the rule is absent.
+Reservation and cancellation use the same commands in all three cases.
+
 - `store history prune` previews exact no-copy pruning and its peak storage use.
   `--retire-projections` adds verified obsolete projections. `--target-bytes BYTES` reports
   one-time cleanup progress. `--retire-wake-receipt UUID` handles one checkpointed Codex receipt
@@ -566,24 +572,23 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
 ### Standing closed-history policy
 
-Define standing policies in [`coordination-kit.json`](store.md#standing-closed-history-policy).
-Edit or delete an entry to change or retire its policy.
+Configure [one retention rule](configuration.md#closed-message-retention)
+for the workspace. The CLI selects it automatically for these commands.
 
-- `store compaction plan --policy POLICY_ID` prints a schema 1 result with
-  `kind: "closed-history-compaction-preview"` using the selected checkpoint and committed tail.
-  Add `--restore ABSOLUTE_DIR` to run full qualification. See [preview a standing policy](store.md#preview-a-standing-policy).
-- `store compaction plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
-  policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 2
-  with `kind: "closed-history-policy"`.
-- `store compaction prepare --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
-  writes a schema 2 receipt that adds `policy` and `cohort`.
-- `store compaction activate RECEIPT_ID --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
-  takes no `--approval`. Its output's `approval` is the policy's approval reference.
+- `store compaction plan` returns a read-only schema 1
+  `closed-history-compaction-preview` for the selected checkpoint and committed tail.
+- `store compaction plan --restore ABSOLUTE_DIR` qualifies the selection on an
+  independent restore. For a nonempty selection, `evidence` contains a schema 3
+  proof with `kind: "closed-history-policy"`. Its `policy.configSha256` binds
+  the retention terms. There is no policy ID.
+- `store compaction prepare --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+  checks the proof and writes a new receipt with the policy and cohort digests.
+- `store compaction activate RECEIPT_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
+  rechecks the selection and binding. It accepts no `--approval` and omits
+  `approval` from the result.
 
-Plan, prepare and activate
-refuse with `compaction-policy-missing`, `compaction-policy-revoked` or `compaction-policy-changed`
-unless the revision active at the restore head is still active in the live journal.
-See the [standing policy runbook](store.md#standing-closed-history-policy).
+See the [standing policy runbook](store.md#standing-closed-history-policy)
+for protection rules, recovery and verification.
 
 ## Temporary artifact commands
 

@@ -1,7 +1,7 @@
 import {
   checkArray,
   checkEnum,
-  checkMap,
+  checkInteger,
   checkName,
   checkObject,
   checkString,
@@ -15,11 +15,26 @@ export const STANDALONE_STATE_DIR = ".coordination-kit";
 export const PROJECT_PROVIDERS = ["github", "gitlab"] as const;
 const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 
+export interface CompactionConfig {
+  readonly keepRecent: number;
+  readonly minAgeDays: number;
+}
+
+export function checkCompactionConfig(issues: Issues, value: unknown): void {
+  if (value === undefined) {
+    return;
+  }
+  if (checkObject(issues, "/compaction", { required: ["keepRecent", "minAgeDays"] }, value)) {
+    checkInteger(issues, "/compaction/keepRecent", { min: 0 }, value.keepRecent);
+    checkInteger(issues, "/compaction/minAgeDays", { min: 0 }, value.minAgeDays);
+  }
+}
+
 export interface StandaloneConfig {
   readonly schema: 1;
   readonly project: { readonly id: string; readonly roles: readonly string[] };
   readonly review?: readonly ReviewStage[];
-  readonly compaction?: Readonly<Record<string, unknown>>;
+  readonly compaction?: CompactionConfig;
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: {
@@ -120,9 +135,7 @@ export function validateStandaloneConfig(value: unknown): StandaloneConfig {
       }
     }
     checkReviewStages(issues, value.review, true);
-    if (value.compaction !== undefined) {
-      checkMap(issues, "/compaction", value.compaction);
-    }
+    checkCompactionConfig(issues, value.compaction);
     if (
       Array.isArray(value.review) &&
       value.review.some((stage) => stage?.type === "pr") &&
