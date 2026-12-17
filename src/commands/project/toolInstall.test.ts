@@ -59,7 +59,7 @@ function pack(
   if (name === "coordination-kit") {
     writeFileSync(join(dir, "dist", "registry.js"), "export const loadLayout = () => 'fixture';\n");
     files.push("dist/registry.js");
-    for (const skill of ["handoff", "lifecycle", "recovery", "status"]) {
+    for (const skill of ["lifecycle", "session", "status"]) {
       const file = `skills/coordination-${skill}/SKILL.md`;
       mkdirSync(dirname(join(dir, file)), { recursive: true });
       const bytes = readFileSync(join(projectRoot, file), "utf8");

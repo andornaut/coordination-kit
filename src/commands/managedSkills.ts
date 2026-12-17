@@ -21,13 +21,10 @@ import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
 
 export const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as const;
-/** The bundled skills `join` keeps in sync. Handoff and recovery stay managed only where a sync
- * before Coordination Kit 13 installed them. */
+/** The bundled skills `join` keeps in sync. */
 export const MANAGED_SKILLS = {
   cleanup: "agent-cleanup",
-  handoff: "coordination-handoff",
   lifecycle: "coordination-lifecycle",
-  recovery: "coordination-recovery",
   review: "coordination-work-review",
   session: "coordination-session",
   status: "coordination-status",
@@ -37,6 +34,8 @@ export type SkillHarness = keyof typeof SKILL_DIRECTORIES;
 type Skill = keyof typeof MANAGED_SKILLS;
 const SKILLS = Object.keys(MANAGED_SKILLS) as Skill[];
 const SHA256 = /^[0-9a-f]{64}$/;
+/** Manifest keys of skills no longer bundled. Sync drops them and leaves their files in place. */
+const RETIRED_SKILLS = new Set(["handoff", "recovery"]);
 const MANIFEST = ".coordination-kit.json";
 
 interface ManifestEntry {
@@ -221,13 +220,16 @@ function manifestOf(path: string, bytes: Buffer | null): Manifest {
   const skills: Partial<Record<Skill, ManifestEntry>> = {};
   for (const [key, entry] of Object.entries(parsed.skills)) {
     if (
-      !Object.hasOwn(MANAGED_SKILLS, key) ||
+      !(Object.hasOwn(MANAGED_SKILLS, key) || RETIRED_SKILLS.has(key)) ||
       !object(entry) ||
       !sha(entry.sha256) ||
       !Object.keys(entry).every((field) => field === "sha256" || field === "previous") ||
       (entry.previous !== undefined && !sha(entry.previous))
     ) {
       conflict(path, "invalid-manifest");
+    }
+    if (RETIRED_SKILLS.has(key)) {
+      continue;
     }
     skills[key as Skill] = {
       ...(entry.previous === undefined ? {} : { previous: entry.previous }),
@@ -316,10 +318,6 @@ function sync(
   const updates: SkillUpdate[] = [];
   const conflicts: Conflict[] = [];
   for (const skill of SKILLS) {
-    // Keep managing only existing 12.5 entries of the legacy skills.
-    if ((skill === "handoff" || skill === "recovery") && current.skills[skill] === undefined) {
-      continue;
-    }
     try {
       updates.push(planSkill(io, checkout, base, current, skill));
     } catch (error) {

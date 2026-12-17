@@ -109,7 +109,6 @@ describe("managed skill sync", () => {
   it("preflights every skill and reports unmanaged bytes without writing anything", () => {
     const { io, root } = fixture();
     put(join(root, STATUS), "Local status.");
-    put(join(root, RECOVERY), "Local recovery.");
     expect(syncProjectSkills(io, root, "codex")).toMatchObject({
       conflicts: [{ path: STATUS, reason: "unmanaged-bytes", sha256: sha("Local status.") }],
       status: "conflict",
@@ -117,48 +116,67 @@ describe("managed skill sync", () => {
     expect(existsSync(join(root, MANIFEST))).toBe(false);
     expect(existsSync(join(root, LIFECYCLE))).toBe(false);
     expect(readFileSync(join(root, STATUS), "utf8")).toBe("Local status.");
-    // A legacy entry the manifest never managed is left alone.
-    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Local recovery.");
   });
 
   it("updates prior managed bytes and resumes an intent with one file already replaced", () => {
     const { io, root, scratch } = fixture();
     expect(syncProjectSkills(io, root, "codex").status).toBe("synced");
-    // A 12.5 manifest owns both legacy skills, including during an interrupted update.
-    put(join(root, HANDOFF), bundledSkill(io, MANAGED_SKILLS.handoff));
-    put(join(root, RECOVERY), bundledSkill(io, MANAGED_SKILLS.recovery));
     const second = versionedBundle(io, join(scratch, "bundle"), {
-      handoff: "Second handoff.",
-      recovery: "Second recovery.",
+      lifecycle: "Second lifecycle.",
+      status: "Second status.",
     });
-    const handoffBefore = sha(readFileSync(join(root, HANDOFF)));
-    const recoveryBefore = sha(readFileSync(join(root, RECOVERY)));
+    const lifecycleBefore = sha(readFileSync(join(root, LIFECYCLE)));
+    const statusBefore = sha(readFileSync(join(root, STATUS)));
+    // An interrupted update published its intent and replaced one of the two files.
     const current = manifest(root);
-    current.skills.handoff = { previous: handoffBefore, sha256: sha("Second handoff.") };
-    current.skills.recovery = { previous: recoveryBefore, sha256: sha("Second recovery.") };
+    current.skills.lifecycle = { previous: lifecycleBefore, sha256: sha("Second lifecycle.") };
+    current.skills.status = { previous: statusBefore, sha256: sha("Second status.") };
     delete current.version;
     put(join(root, MANIFEST), JSON.stringify(current));
-    put(join(root, HANDOFF), "Second handoff.");
+    put(join(root, LIFECYCLE), "Second lifecycle.");
 
     expect(syncProjectSkills(second, root, "codex")).toMatchObject({
       skills: [
         { action: "unchanged", skill: "cleanup" },
-        { action: "unchanged", skill: "handoff" },
         { action: "unchanged", skill: "lifecycle" },
-        { action: "updated", skill: "recovery" },
         { action: "unchanged", skill: "review" },
         { action: "unchanged", skill: "session" },
-        { action: "unchanged", skill: "status" },
+        { action: "updated", skill: "status" },
       ],
       status: "synced",
     });
     expect(readFileSync(join(root, MANIFEST), "utf8")).not.toContain("previous");
-    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Second recovery.");
-    put(join(root, RECOVERY), "Edited.");
+    expect(readFileSync(join(root, STATUS), "utf8")).toBe("Second status.");
+    put(join(root, STATUS), "Edited.");
     expect(syncProjectSkills(second, root, "codex")).toMatchObject({
-      conflicts: [{ path: RECOVERY, reason: "unmanaged-bytes" }],
+      conflicts: [{ path: STATUS, reason: "unmanaged-bytes" }],
     });
-    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Edited.");
+    expect(readFileSync(join(root, STATUS), "utf8")).toBe("Edited.");
+  });
+
+  it("stops managing the retired handoff and recovery skills and leaves their files in place", () => {
+    const { io, root } = fixture();
+    expect(syncProjectSkills(io, root, "codex").status).toBe("synced");
+    put(join(root, HANDOFF), "Earlier handoff.");
+    put(join(root, RECOVERY), "Earlier recovery.");
+    const current = manifest(root);
+    current.skills.handoff = { sha256: sha("Earlier handoff.") };
+    current.skills.recovery = {
+      previous: sha("Older recovery."),
+      sha256: sha("Earlier recovery."),
+    };
+    current.version = "19.0.0";
+    put(join(root, MANIFEST), JSON.stringify(current));
+
+    const result = syncProjectSkills(io, root, "codex");
+    expect(result).toMatchObject({
+      skills: Array.from({ length: 5 }, () => ({ action: "unchanged" })),
+      status: "synced",
+    });
+    expect(Object.keys(manifest(root).skills).sort()).toEqual(Object.keys(MANAGED_SKILLS).sort());
+    expect(manifest(root).version).toBe(VERSION);
+    expect(readFileSync(join(root, HANDOFF), "utf8")).toBe("Earlier handoff.");
+    expect(readFileSync(join(root, RECOVERY), "utf8")).toBe("Earlier recovery.");
   });
 
   it("refuses symlink entries and malformed manifests without touching the destinations", () => {

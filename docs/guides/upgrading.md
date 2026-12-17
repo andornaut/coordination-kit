@@ -314,6 +314,9 @@ Delivery Kit 15 is the matching release.
   and whenever the installed version differs from the last sync. Remove local copies of
   `agent-cleanup` and `coordination-work-review` that differ from the release, or the sync
   reports a conflict and changes nothing.
+- The `coordination-handoff` and `coordination-recovery` skills are removed;
+  `coordination-session` covers handoffs and recovery. `join` stops managing them and leaves
+  existing copies in place, so delete their `.claude/skills/` and `.agents/skills/` directories.
 
 ### Renames
 
