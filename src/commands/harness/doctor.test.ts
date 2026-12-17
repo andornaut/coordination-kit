@@ -89,8 +89,6 @@ describe("harness doctor handler", () => {
       kits: {},
       schema: 1,
       sharedRoles: [role],
-      timezone: "UTC",
-      wakeMinutes: [],
     });
     const implicit = await run(root);
     expect(implicit.out).toContain(role);

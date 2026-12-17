@@ -1,12 +1,11 @@
-import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, lstatSync, mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it, vi } from "vitest";
 
 import { main } from "../cli.ts";
-import { appLayout } from "../core/configuration/layout.ts";
 import * as durable from "../core/files/durable.ts";
-import { TEST_CLOCK, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
 import { updateRegistry } from "../registry/store.ts";
 import { Store, storePath } from "../store/db.ts";
 import { COORDINATOR, GAME, storeFixture } from "../store/testStore.ts";
@@ -40,17 +39,10 @@ async function run(root: string, ...args: string[]) {
 }
 
 describe("read-only role rename preflight", () => {
-  it("verifies the selected journal and inventories routes without writing or printing payloads", async () => {
+  it("verifies the selected journal and inventories references without writing or printing payloads", async () => {
     const { layout, root } = storeFixture();
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       draft.operations[GAME] = { busOwner: SOURCE };
-    });
-    writeFixtureJson(layout.routeFile, {
-      host: GAME,
-      recipient: SOURCE,
-      schema: 3,
-      state: "active",
-      targets: [`${GAME}/tech`],
     });
     expect((await run(root, "session", "start")).code).toBe(0);
     expect((await run(root, "question", "open", "q-1", "--title", "DO_NOT_PRINT")).code).toBe(0);
@@ -61,7 +53,7 @@ describe("read-only role rename preflight", () => {
       blockers: [],
       canApply: false,
       dryRun: true,
-      from: { busOwner: [GAME], registered: true, reviewRecipient: true, role: SOURCE },
+      from: { busOwner: [GAME], registered: true, role: SOURCE },
       journal: {
         head: { seq: 2 },
         sourceReferences: { "events.actor": 2, "questions.role": 1, "sessions.role": 1 },
@@ -75,21 +67,15 @@ describe("read-only role rename preflight", () => {
     expect(snapshot(layout.varDir)).toEqual(before);
   });
 
-  it("refuses a missing journal, an occupied destination and unreadable reports without creating state", async () => {
+  it("refuses a missing journal and an occupied destination without creating state", async () => {
     const { layout, root } = storeFixture();
     mkdirSync(join(layout.handoffsDir, TARGET), { recursive: true });
-    writeFileSync(appLayout(layout, GAME).configFile, "{");
     const before = snapshot(layout.varDir);
     const result = await run(root, ...SCAN);
     expect(result.code).toBe(1);
     expect(JSON.parse(result.out)).toMatchObject({
-      blockers: expect.arrayContaining([
-        "journal-absent",
-        "target-referenced",
-        "reports-unavailable",
-      ]),
+      blockers: expect.arrayContaining(["journal-absent", "target-referenced"]),
       journal: null,
-      unavailableReports: [GAME],
     });
     const conflict = await run(root, "role", "rename", SOURCE, `${GAME}/tech`, "--dry-run");
     expect(JSON.parse(conflict.out).blockers).toContain("target-configured");

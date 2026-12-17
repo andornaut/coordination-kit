@@ -1,6 +1,6 @@
-// @andornaut/coordination-kit/build/store: the file journal, its message lifecycle,
-// wakes, the registry writer fence, runner event ingest, the retirement, imported requests, work
-// records, and questions, holds and decisions.
+// @andornaut/coordination-kit/build/store: the file journal, its message lifecycle, wakes, the
+// registry writer fence, the retirement, imported requests, work records, and questions, holds and
+// decisions.
 export {
   type RoleCutoverOperationV1,
   type RoleCutoverResultV1,
@@ -85,21 +85,6 @@ export {
   storeQuestionOpen,
 } from "./store/decisions/questionService.ts";
 export { canonicalJson, eventHash } from "./store/eventCodec.ts";
-export {
-  busEventId,
-  type BusLine,
-  type Cursor,
-  CURSOR_FILE,
-  EVENT_KINDS,
-  EVENT_STATUSES,
-  type IngestContext,
-  ingestEvents,
-  type IngestResult,
-  LOG_FILE,
-  parseBusLine,
-  QUARANTINE_FILE,
-  readCursor,
-} from "./store/ingest.ts";
 export { storeRebuild } from "./store/maintenance/rebuild.ts";
 export {
   COORDINATOR_ROLE,
@@ -128,7 +113,7 @@ export {
   type SendResult,
   type WriteResult,
 } from "./store/messages/messages.ts";
-export { derivedId, type Notice, reportsRecipient, storeNotice } from "./store/messages/notices.ts";
+export { derivedId, type Notice, storeNotice } from "./store/messages/notices.ts";
 export {
   reportWakeFailures,
   WAKE_FAILURE_REPORT,
@@ -148,8 +133,6 @@ export {
 } from "./store/messages/service.ts";
 export {
   NO_STORE_GUARD,
-  pendingWakeRoles,
-  rearmWake,
   type StoreWakeGuard,
   type WakeContext,
   type WakePorts,

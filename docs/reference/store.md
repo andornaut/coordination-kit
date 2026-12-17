@@ -2,7 +2,7 @@
 
 The coordination store behind the `msg`, `work`, `graph`, `question`, `hold`, `decision`,
 `session` and `handoff` commands: its schema, the library API, the writer fence, wakes, questions, holds and decisions,
-runner event ingest, work records, the decision graph and imported requests.
+work records, the decision graph and imported requests.
 
 ## Everyday operations
 
@@ -66,7 +66,7 @@ record IDs are illustrative. Subdirectories appear as records are written.
 | `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and bounded journal writer lock. A pending transaction may leave prepare or staging files in `journal/` for recovery.                              |
 | `roles/<encoded-role>/messages/`       | Sender-owned originals and separate recipient-owned dispositions by exact message ID and event sequence. `%2F` encodes a slash in a game role key.                             |
 | `roles/<encoded-role>/`                | Per-role inbox reads and wakes, sessions, work, requests, questions, decisions and holds. Verified worker work records can use a child namespace under the actual parent role. |
-| `coordinator/`                         | Policy holds, compaction policies, handoff records, runner ingest and scheduled review evidence.                                                                               |
+| `coordinator/`                         | Policy holds, compaction policies, handoff records and historical runner and review evidence.                                                                                  |
 | `legacy/quarantine/`                   | Events or event parts whose ownership or scope could not be verified. They stay available as evidence with their reason.                                                       |
 
 Preserve any existing authority receipt, qualification and source-fence records when upgrading.
@@ -296,12 +296,6 @@ links the original with `message=ID` and the target with its exact link kind
 and reference, and marks `event-kind=message-transfer-accepted`. Supply its
 ID with `--acceptance`. An unresolved original stays open until the recipient
 closes or transfers it.
-
-The scheduled review queues overdue dependencies in one packet per owner.
-The original, owner and required action identify the dependency. A retry or
-new deadline for the same dependency reuses the key stored in the review
-record independently of the packet. The packet keeps the original open and
-uses the recipient's existing wake guards.
 
 ## Prune closed message history without a copy
 
@@ -602,7 +596,7 @@ replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
 An import-only record supplies no new evidence of a historical owner close.
 The archived checkpoint retains only the fingerprints necessary to preserve
 legacy delivery deduplication. The archive format requires a qualified reader
-on every active writer and ingest path before activation.
+on every active writer before activation.
 
 Keep the independently verified restore and a copy of the **activation output**
 in evidence custody. That receipt binds the exact restored source. The
@@ -614,8 +608,8 @@ break recovery for that receipt.
 
 For new messages, record exact recipient collection and closure through the
 normal lifecycle. Use full IDs in typed message, work and question references.
-Let delivery ingest record canonical completion keys. This keeps later
-eligibility independent of legacy prose and import-time disposition.
+This keeps later eligibility independent of legacy prose and import-time
+disposition.
 
 ## Standing closed-history policy
 
@@ -750,6 +744,8 @@ In-memory projection maps derived from committed events:
 - `wakes`: the wake log, one row per claimed or guarded wake with its harness, conversation,
   count, outcome and detail.
 
+Historical runner events and review briefs replay into these maps. Nothing writes new ones.
+
 - `bus_events`: one row per runner event, unique per (game, type, key), indexed by (game, sha).
 - `bus_completes`: one row per (game, sha) COMPLETE with its source, message ID and work IDs.
 - `bus_work`: each work ID once per game, with the commit whose COMPLETE first listed it.
@@ -788,7 +784,9 @@ Event kinds: `msg.sent`, `msg.imported`, `inbox.read`, `msg.closed`, `msg.retain
 `question.cancelled`,
 `hold.set`, `hold.released`, `hold.imported`, `compaction.policy-set`, `compaction.policy-revoked`,
 `request.imported`, `request.closed`, `store.retired`, `session.started`, `handoff.opened`,
-`handoff.ready`, `handoff.state` and `handoff.active`. A kind with no projection is still stored and chained, so a
+`handoff.ready`, `handoff.state` and `handoff.active`. Coordination Kit no longer writes
+`wake.rearmed`, `bus.event`, `bus.complete` or `review.brief`; historical events of these kinds
+still replay and validate. A kind with no projection is still stored and chained, so a
 later projection can read it on its next rebuild. A journal may also hold `reminder.claimed`,
 `reminder.settled`, `notice.consumed` and `notice.released` from the retired reminder ledger and
 native notice proofs, and generated coordinator attention as ordinary messages. They replay
@@ -931,9 +929,8 @@ caller `caller-unbound`.
 
 Coordination Kit assumes operators with access to the workspace and its state are authorized.
 Operator commands can run outside a registered conversation. Examples include store export
-and maintenance, message status and history with bodies, runner review delivery and event
-ingest, policy holds, harness selection, and opening or advancing a handoff. The workspace
-registry still resolves target roles, routes and bindings.
+and maintenance, message status and history with bodies, policy holds, harness selection, and
+opening or advancing a handoff. The workspace registry still resolves target roles and bindings.
 
 Filesystem access and locking, registry revisions, journal writer coordination, lifecycle
 approval references, holds and wake guards still apply. Configure filesystem access to the
@@ -951,7 +948,7 @@ The role is the only substitution. A wake grants no additional authority.
 The store keeps the unread count and exact IDs as internal evidence. One adapter per harness
 delivers the notice to the role's current binding:
 
-- Claude: the store writes the role's [wake file](review.md#wake-files) through `writeWakeFile`,
+- Claude: the store writes the role's [wake file](messages.md#wake-files) through `writeWakeFile`,
   which advances `seq` by one. The file is keyed by role, so the channel serving the role
   announces it whichever conversation the role is bound to, including after a
   [rebind after /clear](#rebind-after-clear). Historical selected Claude
@@ -1009,44 +1006,37 @@ reference. A rebind leaves the earlier binding's outstanding wake unmatched, so 
 wakes the new binding once.
 
 Replay applies the same rule to failed completions recorded by earlier releases, which kept them
-outstanding until a pull or a review rearm. See [upgrading](../guides/upgrading.md#recover-failed-wakes).
+outstanding until a pull or a rearm. See [upgrading](../guides/upgrading.md#recover-failed-wakes).
 
 ### Wake failure reports
 
 Each guarded or failed wake counts toward its recipient's streak since its last `inbox.read`:
 `wake.guarded` events and `wake.completed` with outcome `guarded` or `failed`. When the streak
-reaches 3, the store sends one message to the workspace coordinator. It names the role, the
+reaches 3, the store sends one message to the configured coordinator. It names the role, the
 wake IDs and the role's unread message IDs, and links them as `wake` and `message` with
 `event-kind=wake-failure-report`. The sender is the reserved `coordination-store` system sender,
 which no registry role can claim; the report shows `senderVerification: "verified"`. The message ID derives from the role and the `read_seq` of its streak, so later failures
 in the same streak store nothing. The role's next inbox read starts a new streak. The store
 then attempts one guarded wake to the coordinator.
 
-The coordinator is the recipient of the [review route](review.md#review-route) in the state
-directory, resolved through the registry, for workspaces and standalone projects alike. A layout
-without a valid route stores no report. The coordinator's own failed wakes are never reported.
+The coordinator is the [`coordinator`](configuration.md#coordinator) role in
+`coordination-kit.json`, resolved through the registry, for workspaces and standalone projects
+alike. Without a configured coordinator, or when the registry does not bind it, the store keeps
+no report. A role's own failed wakes are never reported to itself.
 
-The scheduled review is the rearm backstop where a workspace still configures `wakeMinutes`.
-After storing its brief, it can rearm the wake of each recipient with actionable unread
-originals and send one wake through its adapter.
-Generic inbox copies of earlier scheduled briefs remain readable and are passive.
-Pending questions withhold send-time wakes and the review's wakes to peer roles, including
-`--intent unblock` messages. The scheduled brief recipient retains its review backstop.
-Role holds, policy holds and native input guards still apply. A wake never answers or clears
-a prompt or hold. When the owner answers or cancels its question or releases its hold, the
+Pending questions withhold send-time wakes to their owner, including `--intent unblock`
+messages. Role holds, policy holds and native input guards still apply. A wake never answers or
+clears a prompt or hold. When the owner answers or cancels its question or releases its hold, the
 command attempts one guarded wake. If that wake is deferred and originals are still unread,
 the result reports their count under `wake.inboxPending` and names the inbox command to run
 at a safe boundary. The hint leaves the messages unread. An answer without a work ID closes
-the question too. A refused `question answer` leaves the question pending and adds a `Hint:` line naming the
-question and the role whose send-time wakes it still withholds. The scheduled brief reports a
-role whose own pending question withheld send-time wakes for originals still unread as
-[`wake-question-guarded`](review.md#stored-brief).
+the question too. A refused `question answer` leaves the question pending and adds a `Hint:`
+line naming the question and the role whose send-time wakes it still withholds.
 
 Wake claims and refusals record the exact unread original IDs. `message_wakes` is an additive
 projection rebuilt from those events. Older events without original IDs yield unknown evidence,
-even when the recipient has other wake records. `msg status`, `msg peek` and the scheduled
-brief expose reason codes and safe references without native payloads. Peek and review leave
-delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
+even when the recipient has other wake records. `msg status` and `msg peek` expose reason codes and
+safe references without native payloads. Peek leaves delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
 `decision-marker-absent`, stay readable.
 
 ## Workspace wake pause
@@ -1145,7 +1135,7 @@ The journal records the opening conversation and harness.
   native request identity. Replay retains a historical Codex identity in `codex.native` and
   `codex.attempt` and on the pending-question wake blocker.
 
-`question list`, session startup and reviews expose the recorded question independently of
+`question list` and session startup expose the recorded question independently of
 native prompt visibility. Session startup includes the owning role's unread count. Messages
 remain eligible for an explicit recipient inbox pull. Existing guarded native wakes still apply.
 Only exact listed work dependencies are fenced at start, ready and finish under the store
@@ -1309,158 +1299,6 @@ its own readiness and activation.
 - `handoff show [ID]` prints the handoff, else the latest, with per-role ready and active
   times and its holds.
 
-## Runner events
-
-`events ingest` reads the selected app's runner log into the store. From the primary
-workspace checkout, use the installed CLI as follows.
-
-```sh
-node node_modules/@andornaut/coordination-kit/dist/cli.js review deliver \
-  --app dashboard --slot "${scheduled_slot:?Set the scheduled ISO 8601 slot}"
-node node_modules/@andornaut/coordination-kit/dist/cli.js review show --app dashboard
-node node_modules/@andornaut/coordination-kit/dist/cli.js events ingest --app dashboard
-```
-
-The schema-1 response identifies the app as `appId`. Omit the selector on `review show`
-to look across apps.
-
-The runner alone writes `apps/<id>/bus/events.jsonl`, or
-`games/<id>/bus/events.jsonl` with the `games` state directory name, under the
-[app state root](configuration.md#workspace-configuration). An
-[event source](configuration.md#event-source) replaces that directory with its `path` and
-supplies the recipient
-(one JSON object per line, `\n`-terminated, one
-`O_APPEND` write under 4096 bytes) and rotates it to `events.<epochSeconds>.jsonl` when the cursor
-offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
-
-```json
-{
-  "schema": 1,
-  "id": "sha256(appId\ntype\nkey)",
-  "appId": "dashboard",
-  "kind": "deploy",
-  "type": "deploy_success",
-  "key": "K",
-  "at": "ISO",
-  "sha": "40 hex or null",
-  "status": "ok",
-  "detail": "TEXT or null",
-  "work": ["ck-0017"]
-}
-```
-
-- Schema 1 accepts `appId` or the legacy `game` member. Both can appear when both equal
-  the selected app ID. The event ID remains the SHA-256 of the app ID, event type and key
-  separated by newlines. Ingest normalizes both input forms to the existing stored payload.
-  Existing event identities, cursor format and path identities remain compatible.
-- `kind` is `attempt`, `gate`, `push`, `ci`, `deploy` or `runner`; `status` is `ok`, `failed`,
-  `blocked`, `skipped`, `timeout` or `null` for a type with no outcome (such as `attempt` or
-  `runner.started`); `type` is the exact legacy kind string, such as
-  `ci_success` or `blocked-full-gate`. A line with the wrong event ID, an absent or different
-  app identity, or invalid JSON in this
-  shape is malformed.
-- Each complete malformed line is appended to `bus/events.quarantine.jsonl` and skipped. An
-  unterminated last line of `events.jsonl` is never consumed; the runner terminates a torn tail at
-  start and after a failed append. A rotated file has no writer left, so its unterminated tail is
-  quarantined.
-- Each valid line is committed once as a `bus.event` event with the unique key
-  `bus.event:<id>`, unique per (game, type, key). Blocked events stay apart per type.
-  Runner startup keeps its event identity and omits machine-local detail from the
-  coordination event and its inbox notice.
-- The initial `attempt` and its `attempt-captured` event share the attempt key. The capture
-  carries the exact full `sha` for the verified gate snapshot or docs-only pinned push.
-- Routine slot status, attempts, progress and passing stage outcomes stay in the
-  event history. Failed, blocked and timed-out outcomes, runner startup and pin
-  mismatch notices go to `events.recipient`, or `reports.recipient` without an event source,
-  with IDs derived from the event IDs.
-- The events, actionable notices and completion records commit in one transaction.
-  A new notice can wake the recipient. Ingest then appends quarantined lines,
-  writes the cursor atomically and deletes rotated files the cursor has passed.
-
-### COMPLETE
-
-The store records delivery completion once per app and commit as a
-`bus.complete` event keyed by `bus.complete:<game>:<sha>`. The gate must pass or
-be explicitly skipped, push and CI must succeed, and deployment must report
-success or a skip. Progress events do not count.
-
-- Successful deliveries and expected skips stay in structured status. The
-  runner's docs-only and configured skip-pattern reasons qualify as expected.
-  Failures, blocked outcomes and unrecognized skip reasons create an event
-  notice for the reports recipient.
-- The deploy event supplies the work IDs. An empty list means none and
-  `null` means unknown. The first completion that lists a work ID records it
-  for the app. Use [work delivery evidence](commands.md#delivery-evidence) to
-  verify which revision shipped an item.
-- Imported completion events and existing completion messages retain their
-  original records. A matching imported message stays linked to the
-  structured completion.
-
-### Cursor
-
-`bus/events.cursor` is written atomically after every commit:
-
-```json
-{
-  "schema": 1,
-  "file": "events.jsonl",
-  "offset": 0,
-  "lines": 0,
-  "lastId": null,
-  "firstId": null,
-  "inode": 0,
-  "dev": 0,
-  "at": "ISO"
-}
-```
-
-`offset` and `lines` are what ingest has committed of the live file; `lastId` is the last consumed
-line's id (null when it was malformed); `firstId` is the id of the live file's first line, and
-`inode` and `dev` its identity. The runner computes `drained` (offset equals size, no rotated
-files, no torn line) from it without reading the store.
-
-Ingest opens the live file before listing rotated files, so a rotation in between is read once,
-through the open descriptor. It then resumes:
-
-1. In the live file at `offset` when its first line's id equals `firstId`. A file whose first line
-   is absent, torn or malformed has no first id: a cursor whose `firstId` is null matches only a
-   live file that also has none and the same inode and dev.
-2. Otherwise in the rotated file whose first line id equals `firstId`, finished from `offset`,
-   then the newer rotated files and the live file from 0.
-3. Otherwise every rotated file and the live file from 0, which the unique key makes safe.
-
-### Result
-
-`events ingest` prints one line with the seam keys and the ingest counts, and the same exit
-codes (0 for every typed result, 2 for a usage error, 1 for an internal failure):
-
-```json
-{
-  "schema": 1,
-  "kind": "events-ingest",
-  "appId": "dashboard",
-  "status": "delivered",
-  "reason": null,
-  "detail": "TEXT",
-  "delivered": 3,
-  "held": 0,
-  "ingested": 4,
-  "quarantined": 1,
-  "completed": 1,
-  "cli": { "version": "2.0.0", "distSha256": "HEX" }
-}
-```
-
-- `delivered`: valid lines this call committed; lines already stored are not counted.
-- `held`: 1 when an unterminated last line awaits its terminator, else 0.
-- `ingested`: complete lines the cursor moved past, whether committed, already stored or
-  quarantined. `quarantined` counts malformed lines. `completed` counts new structured completions.
-- `status` is `delivered` when `delivered` is above 0; else `deferred` with `in-flight` while a
-  torn last line is held; else `skipped` with `no-events`. Lock contention is `deferred` with
-  `recipient-busy`; an unreadable cursor is `deferred` with `outbox-unreadable`; a
-  `reports.recipient` that does not resolve is `deferred` with `recipient-unavailable`. None of
-  these consumes anything.
-
 ## Work records
 
 Approval, owner, scope, criteria and decisions stay in `docs/work/<id>.md` on the repository's
@@ -1515,7 +1353,7 @@ work file on the repository's `main` names it in `supersedes` (one ID or a list)
 `{repository, id, owner}` for `done`, adds `status` for `cancelled`, and adds `status` and
 `successors` (the superseding IDs in ID order) for `superseded`. A payload without `status` reads
 as `done`. Compaction never reduces work events, so the extra fields replay and rebuild like the
-rest of the payload. A finished record leaves the review's ready handoffs and the open items of
+rest of the payload. A finished record leaves the open items of
 [`status`](commands.md#status), whatever its status.
 
 A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded` (a
@@ -1619,7 +1457,7 @@ and repeats as a no-op.
 | Entry                                                      | The work item in the repository of its `owner` (a role name, or an object with a `role`) whose ID is the entry's `work` (or `workId`), its ID or its leading work ID (`mapped-id`), else whose title equals its `title` or `behavior`, ignoring case and a trailing full stop (`mapped-title`). |
 | `implementationSha`, `mainSha`, `deployedSha`              | `work evidence` at `implemented`, `merged` and `deployed`, with the reference `approval-ledger:<entry>`.                                                                                                                                                                                        |
 | `stage` `verified`, `published`, `deployed` with `mainSha` | `verified` (and, for `published`, `published`) at `mainSha`, once per `interactionProof` item: the item as one line, or `approval-ledger:<entry>/interactionProof/<n>` when longer than 512 characters or secret-shaped.                                                                        |
-| `unresolved` item                                          | A `work.retained` item: its text (or `gap`, `description`, ...), its owner (`owner` or `requiredOwner` when registered, else the entry owner) and next boundary (`nextBoundary`, `next` or `nextAction`, else `next scheduled review`).                                                         |
+| `unresolved` item                                          | A `work.retained` item: its text (or `gap`, `description`, ...), its owner (`owner` or `requiredOwner` when registered, else the entry owner) and next boundary (`nextBoundary`, `next` or `nextAction`, else `next safe boundary`).                                                            |
 | `independentHolds`                                         | One [`hold.imported`](#hold-seam) per hold, top level or inline in an entry, owned by its recorded owner, with its ledger `state` and its `behavior` or `reason` as the reason, covering the work items of the entries that name it. Never released by import.                                  |
 
 Outcomes per entry: `mapped-id`, `mapped-title`, `no-work-file`, `ambiguous` (several titles),
@@ -1638,8 +1476,7 @@ inserted and unchanged events per type (`events`), SHA fields that are not objec
   `Store.forLayout({clock, env}, layout)`, `Store.readLayout({env},
 layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events a store appends;
   `env` is the environment for the Git checks of the file authority. A `readLayout` store refuses
-  to time an event (`store-read-only`). The service contexts, such as `StoreServiceContext` and
-  `IngestContext`, carry the same `clock` and `env`;
+  to time an event (`store-read-only`). The service contexts, such as `StoreServiceContext`, carry the same `clock` and `env`;
   `store.append({key, kind, actor, payload, at?})` returns `{event, duplicate}` and applies the
   projections; `store.transaction(body)` joins nested calls; `store.events({afterSeq, kinds})`,
   `store.head()`, `store.eventByKey(key)`, `store.verify()` and `store.rebuild()`.
@@ -1647,9 +1484,8 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `messageWithBody`,
   `recipientMessages(store, role, states)`, `messageHistory` and `exportSince`. They trust their
   `Actor`; a caller that is not the CLI resolves it with `resolveCaller(registry, env, options)`
-  or passes a role it owns, such as delivery-kit for a stored brief.
-- Wakes: `wakeRecipient(context, role)` after a committed send, `wakeState`, `pendingWakeRoles`
-  and `rearmWake(store, actor, role, reason)` for the review. `reportWakeFailures`,
+  or passes a role it owns.
+- Wakes: `wakeRecipient(context, role)` after a committed send and `wakeState`. `reportWakeFailures`,
   `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
   `WAKE_FAILURE_REPORT` implement [wake failure reports](#wake-failure-reports).
 - Projections: `PROJECTIONS` and `MESSAGES_PROJECTION`. A new projection is a `Projection` with
@@ -1657,10 +1493,9 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `rebuild` replays existing events into fresh maps.
 - Requests and retirement: `importRequest`, `closeRequest`, `readRequests`, `REQUESTS_PROJECTION`,
   `storeRetire`, `readLedgerRequests`, `RETIRED_PATHS`, `READ_WITH` and `COORDINATOR_ROLE`.
-- Runner events: `ingestEvents(context, game)`, `parseBusLine`, `busEventId`, `readCursor`,
-  `LOG_FILE`, `CURSOR_FILE`, `QUARANTINE_FILE`, `EVENT_KINDS` and `EVENT_STATUSES`.
-- Notices from the runner's role: `DELIVERY_KIT_ROLE`, `DELIVERY_KIT_ACTOR`, `derivedId`,
-  `reportsRecipient` and `storeNotice`.
+- Notices: `storeNotice(store, sender, notice)` stores a notice once from the required
+  `sender`, with `derivedId` for stable IDs. `DELIVERY_KIT_ROLE` and `DELIVERY_KIT_ACTOR` name
+  the runner's reserved role.
 - Projections: `DELIVERY_PROJECTION`, `QUESTIONS_PROJECTION` and `WORK_PROJECTION` beside
   `MESSAGES_PROJECTION`.
 - Questions, holds and decisions: `openQuestion`, `answerQuestion`, `cancelQuestion`,
@@ -1684,9 +1519,6 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `storeHistory`, `storeExport`, `storeRebuild`, `storeQuestionOpen`,
   `storeQuestionAnswer`, `storeQuestionCancel`, `storeQuestionList`, `storeHoldSet`,
   `storeHoldRelease`, `storeHoldList` and `storeDecisionList`, and `StoreError` with its `code`.
-
-The stored review brief (`storeReview`, `showBrief`, `composeBrief`) and the coordination event
-port (`coordinationEmit`) are in `@andornaut/coordination-kit/build/review`.
 
 ## Requests
 

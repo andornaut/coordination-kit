@@ -164,18 +164,6 @@ export function checkArray(
   return true;
 }
 
-export function checkTimezone(issues: Issues, at: string, value: unknown): value is string {
-  if (!checkString(issues, at, null, value)) {
-    return false;
-  }
-  try {
-    new Intl.DateTimeFormat("en-CA", { timeZone: value });
-    return true;
-  } catch {
-    return issues.add(at, "must be an IANA time zone");
-  }
-}
-
 export function checkEnum<T extends string>(
   issues: Issues,
   at: string,

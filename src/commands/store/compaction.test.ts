@@ -20,7 +20,6 @@ import { gameLayout, loadLayout } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { showBrief, storeReview } from "../../review/storeBrief.ts";
 import { legacyStorePath, Store } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
@@ -1032,23 +1031,13 @@ it("reserves writers only during activation and resumes an interrupted activatio
   });
 });
 
-it("rotates three real generations and preserves expired bodies, exact keys and review continuity", async () => {
+it("rotates three real generations and preserves expired bodies and exact keys", async () => {
   const { base, common, layout, receipt, restore, run, selectors, target, writeEvidence } =
     fixture();
   const game = gameLayout(layout, GAME);
   mkdirSync(game.busDir, { recursive: true });
   const cursor = join(game.busDir, "events.cursor");
   writeFileSync(cursor, "cursor fixture");
-  writeFileSync(
-    layout.routeFile,
-    JSON.stringify({
-      host: GAME,
-      recipient: "game-coordinator",
-      schema: 3,
-      state: "active",
-      targets: [OWNER.role],
-    }),
-  );
   const first = await run(["compaction", "prepare", ...common]);
   expect(first.code, first.err).toBe(EXIT_OK);
   const firstId = (JSON.parse(first.out) as { id: string }).id;
@@ -1153,24 +1142,6 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
         expect(() => Store.readLayout(TEST_CONTEXT, layout)).toThrow(
           "checkpoint-selection-pending",
         );
-        expect(await activate()).toMatchObject({ code: EXIT_OK });
-      } else {
-        // Controlled overlap: review reads the current store, activates inside its native
-        // survey, then records the exact slot in the newly selected store.
-        const slot = Date.parse("2026-11-18T15:30:00Z") / 1000;
-        const context = {
-          async collect() {
-            expect(await activate()).toMatchObject({ code: EXIT_OK });
-            return { collection_budget: {}, history: {}, question_state: {}, worker_health: {} };
-          },
-          env: {},
-          layout,
-          clock: TEST_CLOCK,
-        };
-        const reviewed = await storeReview(context, game, slot);
-        expect(reviewed.status).toBe("delivered");
-        expect(showBrief(TEST_CONTEXT, layout, { slot }).result).toEqual(reviewed);
-        expect(await storeReview(context, game, slot)).toEqual(reviewed);
       }
       expect(await activate()).toMatchObject({ code: EXIT_OK });
       expect(() => old.transaction(() => {})).toThrow("journal-corrupt");

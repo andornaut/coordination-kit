@@ -3,17 +3,17 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { listingOrNull, recipientAvailability } from "../adapters/claude/agents.ts";
-import { channelResolution } from "../adapters/claude/channelStatus.ts";
-import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
-import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
-import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import type { Layout } from "../core/configuration/layout.ts";
-import { isRecord } from "../core/encoding/pyjson.ts";
-import { readJsonIfExists } from "../core/files/durable.ts";
-import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
-import type { Harness, Registry } from "../registry/schema.ts";
-import { resolveSelectedRoles, type RoleSelection } from "../registry/selection.ts";
+import { listingOrNull, recipientAvailability } from "../../adapters/claude/agents.ts";
+import { channelResolution } from "../../adapters/claude/channelStatus.ts";
+import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { connectControl, type RpcClient } from "../../adapters/codex/rpc.ts";
+import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
+import { isRecord } from "../../core/encoding/pyjson.ts";
+import { readJsonIfExists } from "../../core/files/durable.ts";
+import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import type { Harness, Registry } from "../../registry/schema.ts";
+import { resolveSelectedRoles, type RoleSelection } from "../../registry/selection.ts";
 
 type DiagnosticStatus = "available" | "unavailable" | "unknown" | "held";
 type DiagnosticLayer = "adapter" | "service" | "frontend" | "bridge" | "channel";

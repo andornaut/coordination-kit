@@ -1,12 +1,12 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { NativeTimeout } from "../../adapters/codex/rpc.ts";
-import type { Layout } from "../../core/configuration/layout.ts";
-import { TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { openQuestion } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
@@ -23,18 +23,13 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-function writeRoute(layout: Layout, recipient = "game-coordinator"): void {
-  mkdirSync(dirname(layout.routeFile), { recursive: true });
-  writeFileSync(
-    layout.routeFile,
-    JSON.stringify({
-      host: "archies-dog-walks",
-      recipient,
-      schema: 3,
-      state: "active",
-      targets: [],
-    }),
-  );
+/** Configure `game-coordinator` as the coordinator and reload the layout. */
+function configureCoordinator(root: string): Layout {
+  writeFixtureJson(join(root, "coordination-kit.json"), {
+    ...coordinatorConfig(),
+    coordinator: "game-coordinator",
+  });
+  return loadLayout(root);
 }
 
 /** Make the role's Claude wake file unwritable, so each Claude wake fails. */
@@ -42,12 +37,10 @@ function breakWakeFile(layout: Layout, role: string): void {
   mkdirSync(wakeFilePath(layout, role), { recursive: true });
 }
 
-function setup(options: { route?: boolean; ports?: WakePorts } = {}) {
+function setup(options: { coordinator?: boolean; ports?: WakePorts } = {}) {
   const fixture = storeFixture();
-  if (options.route !== false) {
-    writeRoute(fixture.layout);
-  }
-  const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+  let layout = options.coordinator === false ? fixture.layout : configureCoordinator(fixture.root);
+  const store = Store.forLayout(TEST_CONTEXT, layout);
   let n = 0;
   const send = async (to: string) => {
     n++;
@@ -55,7 +48,7 @@ function setup(options: { route?: boolean; ports?: WakePorts } = {}) {
     return wakeRecipient(
       {
         env: {},
-        layout: fixture.layout,
+        layout,
         store,
         ...(options.ports ? { ports: options.ports } : {}),
       },
@@ -64,7 +57,8 @@ function setup(options: { route?: boolean; ports?: WakePorts } = {}) {
   };
   const reports = () =>
     messageRows(store, "game-coordinator").filter((row) => row.from_role === "coordination-store");
-  return { ...fixture, reports, send, store };
+  const setCoordinator = () => (layout = configureCoordinator(fixture.root));
+  return { ...fixture, layout, reports, send, setCoordinator, store };
 }
 
 describe("wake recovery", () => {
@@ -154,8 +148,8 @@ describe("wake recovery", () => {
     expect(store.index.get("wake_failures", ["game-coordinator"])).toMatchObject({ count: 4 });
   });
 
-  it("stores no report without a review route that names a coordinator", async () => {
-    const { layout, reports, send, store } = setup({ route: false });
+  it("stores no report without a configured coordinator", async () => {
+    const { layout, reports, send, setCoordinator, store } = setup({ coordinator: false });
     expect(workspaceCoordinator(layout)).toBeNull();
     breakWakeFile(layout, TECH_ROLE);
     for (let n = 0; n < 3; n++) {
@@ -163,8 +157,7 @@ describe("wake recovery", () => {
       await send(TECH_ROLE);
     }
     expect(reports()).toEqual([]);
-    writeRoute(layout);
-    expect(workspaceCoordinator(layout)).toBe("game-coordinator");
+    expect(workspaceCoordinator(setCoordinator())).toBe("game-coordinator");
     await send(TECH_ROLE);
     expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_ROLE, 0)]);
     store.close();

@@ -8,7 +8,6 @@ import {
   ID_PATTERN,
   Issues,
 } from "../validate.ts";
-import { checkEventSource, type EventSource } from "./events.ts";
 import { checkReviewStages, type ReviewStage } from "./review.ts";
 
 export const STANDALONE_CONFIG_FILE = "coordination-kit.json";
@@ -31,9 +30,17 @@ export function checkCompactionConfig(issues: Issues, value: unknown): void {
   }
 }
 
+/** The optional `coordinator`: a configured role key that receives the store's reports. */
+export function checkCoordinator(issues: Issues, roles: readonly unknown[], value: unknown): void {
+  if (checkString(issues, "/coordinator", null, value) && !roles.includes(value)) {
+    issues.add("/coordinator", "must be a configured role");
+  }
+}
+
 export interface StandaloneConfig {
   readonly schema: 1;
-  readonly events?: EventSource;
+  /** The role key that receives the store's reports, such as repeated wake failures. */
+  readonly coordinator?: string;
   readonly project: { readonly id: string; readonly roles: readonly string[] };
   readonly review?: readonly ReviewStage[];
   readonly compaction?: CompactionConfig;
@@ -119,24 +126,28 @@ function checkIntegration(issues: Issues, value: unknown): void {
 export function validateStandaloneConfig(value: unknown): StandaloneConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["compaction", "defaultBranch", "events", "integration", "remote", "review"],
+    optional: ["compaction", "coordinator", "defaultBranch", "integration", "remote", "review"],
     required: ["schema", "project"],
   };
   if (checkObject(issues, "", shape, value)) {
     if (value.schema !== 1) {
       issues.add("/schema", "must be 1");
     }
+    let roles: readonly unknown[] = [];
     if (checkObject(issues, "/project", { required: ["id", "roles"] }, value.project)) {
       checkName(issues, "/project/id", ID_PATTERN, value.project.id);
       if (
         checkArray(issues, "/project/roles", { nonEmpty: true, unique: true }, value.project.roles)
       ) {
+        roles = value.project.roles;
         value.project.roles.forEach((role, index) =>
           checkName(issues, `/project/roles/${index}`, ID_PATTERN, role),
         );
       }
     }
-    checkEventSource(issues, "/events", value.events);
+    if (value.coordinator !== undefined) {
+      checkCoordinator(issues, roles, value.coordinator);
+    }
     checkReviewStages(issues, value.review, true);
     checkCompactionConfig(issues, value.compaction);
     if (

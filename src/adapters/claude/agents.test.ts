@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { RECIPIENT } from "../../review/fixtures.ts";
 import { recipientAvailability } from "./agents.ts";
+import { RECIPIENT } from "./testFixture.ts";
 
 const interactive = (status: unknown) => ({ kind: "interactive", sessionId: RECIPIENT, status });
 

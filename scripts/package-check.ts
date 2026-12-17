@@ -137,7 +137,7 @@ function checkPackage(
       throw new Error("packaged skill install must preserve local changes: " + skill);
     }
   }
-  const modules = ["registry", "review", "shared", "store"];
+  const modules = ["registry", "shared", "store"];
   const expectedExports = ["./package.json", ...modules.map((name) => `./build/${name}`)].sort();
   if (JSON.stringify(Object.keys(manifest.exports).sort()) !== JSON.stringify(expectedExports))
     throw new Error("package must export only explicit build APIs and metadata");
@@ -166,10 +166,9 @@ function checkPackage(
       "if (shared.LockBusy !== LockBusy) throw new Error('API subpaths must share module instances'); " +
       "if (['withClosedAdmission','closeRoleAdmissionV1','roleAdmissionLockIdV1','withRoleAdmissionV1']" +
       ".some(name => name in shared)) throw new Error('retired admission API');" +
-      "if (!['addressedRoles', 'gameRecipients', 'loadReportsConfig', 'validateReportsConfig']" +
-      ".every(name => typeof shared[name] === 'function')) throw new Error('reports API is missing'); " +
-      "if (['loadProjectConfig', 'validateProjectConfig'].some(name => name in shared))" +
-      " throw new Error('full delivery validation is exported from shared');",
+      "if (['addressedRoles', 'gameRecipients', 'loadReportsConfig', 'validateReportsConfig'," +
+      "'loadProjectConfig', 'validateProjectConfig'].some(name => name in shared))" +
+      " throw new Error('delivery configuration is exported from shared');",
   ]);
   node(pkg, "--input-type=module", [
     "-e",
@@ -179,9 +178,8 @@ function checkPackage(
       " throw new Error('retired or internal selected API'); " +
       "if (!['runRoleCutoverV1','recoverRoleIdentity','runCheckoutRebindV1','exportSince','storeExport']" +
       ".every(name => typeof api[name] === 'function')) throw new Error('missing recovery or export API'); " +
-      "import { deliverReview, readRoleRoute, routeRecipient, storeReview } from '@andornaut/coordination-kit/build/review'; " +
       "import { Store, storeRetire, closeRequest, readRequests } from '@andornaut/coordination-kit/build/store'; " +
-      "if (![deliverReview, readRoleRoute, routeRecipient, storeReview, Store, storeRetire, closeRequest, readRequests]" +
+      "if (![Store, storeRetire, closeRequest, readRequests]" +
       ".every(value => typeof value === 'function')) process.exit(1);",
   ]);
   const consumer = join(scratch, "consumer");
@@ -190,14 +188,10 @@ function checkPackage(
   symlinkSync(pkg, join(scope, "coordination-kit"), "dir");
   const source = join(consumer, "consumer.mts");
   const consumerSource = `import {
-  readRegistry, updateRegistry, RevisionConflict, type Registry, type Layout,
+  readRegistry, updateRegistry, RevisionConflict, type Registry,
 } from "@andornaut/coordination-kit/build/registry";
 import {
-  deliverReview, readRoleRoute, type ReviewResult, type RoleRoute,
-} from "@andornaut/coordination-kit/build/review";
-import {
-  addressedRoles, gameRecipients, holdLock, loadReportsConfig, validateReportsConfig,
-  writeJsonDurable, type Clock, type GameLayout, type LockHandle, type ReportsConfig,
+  holdLock, writeJsonDurable, type Clock, type LockHandle,
 } from "@andornaut/coordination-kit/build/shared";
 // @ts-expect-error Delivery Kit owns the full project configuration type.
 import type { ProjectConfig } from "@andornaut/coordination-kit/build/shared";
@@ -236,23 +230,13 @@ const revision: (registry: Registry) => number = registry => registry.revision;
 // @ts-expect-error Registry declarations must preserve the numeric revision type.
 const wrongRevision: (registry: Registry) => string = registry => registry.revision;
 const clock: Clock = () => new Date(0);
-const review = (layout: Layout, game: GameLayout): Promise<ReviewResult | undefined> =>
-  deliverReview({ clock, env: {} }, layout, game, 0);
-// @ts-expect-error A review slot is an epoch-seconds number.
-deliverReview({ clock, env: {} }, {} as Layout, {} as GameLayout, "0");
-const route = (layout: Layout): RoleRoute | null => readRoleRoute(layout);
 const lock: (path: string) => LockHandle = (path) => holdLock(path);
-const reports = (path: string): ReportsConfig => loadReportsConfig(path);
-const validate = (value: unknown): ReportsConfig => validateReportsConfig(value);
-const roles = (reports: ReportsConfig["reports"]): string[] => addressedRoles({ reports });
-const recipients = (layout: Layout, games: readonly string[]): string[] =>
-  gameRecipients(layout, games);
 const durable = (path: string) => writeJsonDurable(path, {});
 const retired = (output: RetireOutput): boolean => output.applied;
 const retire = storeRetire;
 const open = (path: string): Store => Store.open(clock, path);
 export { verifyCutover, revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
-  review, route, lock, reports, validate, roles, recipients, durable, retired, retire, open };
+  lock, durable, retired, retire, open };
 `;
   writeFileSync(source, consumerSource);
 

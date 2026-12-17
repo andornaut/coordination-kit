@@ -153,8 +153,8 @@ For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgr
 Keep the existing standalone configuration, registry and coordination state. The same
 project ID identifies the Delivery Kit app. Follow the
 [Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#add-delivery-to-an-existing-standalone-coordination-kit-project)
-to configure the adapter and runner. Name the runner's bus and event recipient in a top-level
-[`events`](../reference/configuration.md#event-source) object in `coordination-kit.json`. Continue to run `task` from the same
+to configure the adapter and runner. Delivery Kit sends its notices with `msg send`, so
+`coordination-kit.json` needs no delivery settings. Continue to run `task` from the same
 Coordination Kit root.
 
 ## Start or resume a registered session

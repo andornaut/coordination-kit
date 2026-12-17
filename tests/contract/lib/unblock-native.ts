@@ -1,5 +1,5 @@
-// Scripted Codex native state for review and event delivery cases: per-thread status, latest
-// turn, item history, queue pages, child inventories and ordered steer/start outcomes.
+// Scripted Codex native state for delivery cases: per-thread status, latest turn, item history,
+// queue pages, child inventories and ordered steer/start outcomes.
 import type { CodexSocket, Reply, RpcCall } from "./codex-socket.ts";
 
 export const TECH = "00000000-0000-0000-0000-000000000001";

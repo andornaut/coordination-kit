@@ -30,7 +30,7 @@ import { type Coordinator, openCoordinator } from "./live.ts";
 
 const APPROVAL_LEDGER_SOURCE = "approval-ledger";
 /** The next boundary of an imported retained item whose ledger entry names none. */
-const DEFAULT_NEXT_BOUNDARY = "next scheduled review";
+const DEFAULT_NEXT_BOUNDARY = "next safe boundary";
 
 const IMPORT_OUTCOMES = [
   "mapped-id",

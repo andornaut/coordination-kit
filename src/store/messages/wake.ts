@@ -40,9 +40,9 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import type { StoreGeneration } from "../context.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
-import type { DeliveryAdmission } from "../deliveryAuthority.ts";
 import {
   blockerPayload,
   safeWakeBlocker,
@@ -87,7 +87,7 @@ export interface WakePorts {
 }
 
 export interface WakeContext {
-  readonly generation?: DeliveryAdmission;
+  readonly generation?: StoreGeneration;
   readonly layout: Layout;
   readonly env: NodeJS.ProcessEnv;
   readonly store: Store;
@@ -220,55 +220,6 @@ export function wakeState(
 ): { readonly pending: boolean; readonly outstanding: string | null } {
   const row = store.index.get("wake_state", [role]);
   return { outstanding: (row?.outstanding as string | null) ?? null, pending: row?.pending === 1 };
-}
-
-/** Recipients with unread originals since their last pull. A review seam read. */
-export function pendingWakeRoles(store: Store): string[] {
-  const recipients = new Set(actionableUnread(store, null).map(({ to_role }) => to_role));
-  return store.index
-    .rows("wake_state")
-    .filter(({ pending, role }) => pending === 1 && recipients.has(role))
-    .map(({ role }) => role as string)
-    .sort();
-}
-
-/**
- * Clear a recipient's outstanding wake so the next `wakeRecipient` may send one again. Only the
- * scheduled review calls this; guarded and failed wakes leave nothing outstanding. A planned
- * attempt is reserved before native I/O, even if there is nothing to clear. It never rearms a
- * newer outstanding wake or reserves the same key twice.
- */
-export function rearmWake(
-  store: Store,
-  actor: Actor,
-  role: string,
-  reason: string,
-  attempt?: {
-    readonly key: string;
-    readonly outstanding: string | null;
-    readonly throughSeq?: number;
-  },
-): boolean {
-  return store.transaction(() => {
-    const { outstanding } = wakeState(store, role);
-    if (
-      attempt === undefined
-        ? outstanding === null
-        : (outstanding !== null && outstanding !== attempt.outstanding) ||
-          !actionableUnread(store, role).some(
-            ({ sent_seq }) => Number(sent_seq) <= (attempt.throughSeq ?? Infinity),
-          )
-    ) {
-      return false;
-    }
-    const { duplicate } = store.append({
-      actor,
-      key: attempt?.key ?? `wake.rearmed:${role}:${store.head().seq}`,
-      kind: "wake.rearmed",
-      payload: { reason, role },
-    });
-    return !duplicate;
-  });
 }
 
 function outstandingWake(store: Store, role: string, target: Target | null) {

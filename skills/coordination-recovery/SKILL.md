@@ -25,4 +25,4 @@ and current phase from the registry.
    and continue approved work only when its own gates allow it.
 
 Report each exact role recovered, already live, or blocked. Cite session-start proof and name
-unverified state. Other services and scheduled coverage need their own evidence.
+unverified state. Other services need their own evidence.

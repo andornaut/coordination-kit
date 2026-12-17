@@ -105,11 +105,9 @@ the scope of the user's answer when acting.
 - A recipient whose wake was guarded or failed keeps its originals in its inbox. The failed
   wake leaves nothing outstanding, so the next stored original attempts one new wake. After
   three guarded or failed wakes without an inbox read, the store sends one
-  [wake failure report](store.md#wake-failure-reports) to the workspace coordinator from the
-  reserved `coordination-store` sender.
-  A configured scheduled review also wakes it once per review while they stay unread
-  ([store wakes](store.md#wakes)). `--intent unblock` marks urgency for the recipient; it
-  creates no coordinator notice.
+  [wake failure report](store.md#wake-failure-reports) to the configured
+  [coordinator](configuration.md#coordinator) from the reserved `coordination-store` sender.
+  `--intent unblock` marks urgency for the recipient; it creates no coordinator notice.
 - For a standalone Codex role with an archived conversation, the next wake can
   rebind the role to a single live conversation with the exact same title in its
   registered checkout. If the archive or replacement cannot be verified, the
@@ -133,12 +131,95 @@ the scope of the user's answer when acting.
   `native-notice-queue-unverified` for both a match and a read failure. Both outcomes keep
   the original unread and withhold another native wake. Use the next safe inbox pull.
 - `msg peek` shows the current role's open originals without recording delivery, clearing a
-  guard or sending native input. `msg status ID` shows each one's wake metadata. The scheduled
-  review preserves the unread wake metadata for its review slot. Use the store surfaces while a
-  question or unknown state is guarded.
+  guard or sending native input. `msg status ID` shows each one's wake metadata. Use the store
+  surfaces while a question or unknown state is guarded.
 
 Schema, wakes and the writer fence are in [the coordination store](store.md).
 
 When the workspace checkout binding fails, message commands report the
 specific rebind refusal, such as `rebind-binding`. Resolve the checkout
 binding before retrying the original operation.
+
+## Wake files
+
+A wake tells a Claude session that messages wait, without carrying them. Each role has one file,
+`<stateRoot>/wake/roles/<role>.json`. The [state root](configuration.md#state) defaults to the
+selected workspace state directory. A game role's file is `<game>/<role>.json` under `wake/roles/`.
+
+```json
+{ "schema": 1, "seq": 3, "role": "game-coordinator", "count": 2 }
+```
+
+`seq` increases by one per write. The file keeps the unread `count`, while the channel
+notification gives the inbox command without a count. `writeWakeFile` replaces the file
+atomically under a per-role lock and refuses a torn file, whose seq is unknown. `msg send` writes
+it for a Claude recipient, at most once per outstanding wake ([store wakes](store.md#wakes)).
+Because the file is keyed by role, a rebind changes nothing for the channel. A Codex recipient's
+wake is one guarded control-socket queue add.
+
+## Claude channel
+
+`coordination-kit claude channel` is the stdio MCP server the recipient session launches.
+See the [channel configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json).
+A session reads that configuration only at launch, and `/mcp` reconnect restarts the launch-time
+command. A command that runs `node
+<root>/node_modules/@andornaut/coordination-kit/dist/cli.js --root <root> claude channel` stays
+the same across kit releases, so an upgrade needs `npm ci` at the root and a reconnect, not a
+relaunch.
+
+Without `--conversation`, the channel serves the configured
+[`coordinator`](configuration.md#coordinator), whose effective harness must be `claude`. A
+missing coordinator or registry stops it with exit 1. Other Claude roles pass `--conversation`.
+
+After `notifications/initialized` the server polls its role's wake file. With
+`--conversation UUID` the role is the one whose effective Claude conversation is that ID. Claude
+keeps a channel's launch arguments for the life of the session, so a `/mcp` reconnect after a
+`/clear` still names the old ID. When no role is bound to it, the channel follows the `/clear`
+lineage forward: across every project directory under `$CLAUDE_CONFIG_DIR/projects` (else
+`$HOME/.claude/projects`), the one `*.jsonl` transcript whose header proves a `derived-from`
+record via `clear` from that ID, by the same rules as the
+[rebind after /clear](store.md#rebind-after-clear). A successor can sit in another project
+directory than its predecessor when the session reached the same working directory through
+another path, such as a symlink. Only transcripts modified at or after the ID's own transcript
+are read. If that descendant is bound to exactly one Claude role, the channel serves it;
+otherwise it follows that descendant's own successor, for at most 16 steps. No descendant,
+several, or a fork or resume lineage leaves it unresolved; it never guesses. While unresolved it
+checks the binding on every poll and scans the lineage at most once a minute. Once resolved, the
+role stays fixed when `session start` later rebinds it, so the running channel keeps announcing
+the role's wakes. Each seq increase emits one channel notification with the
+[fixed inbox notice](store.md#wakes) and `meta` `{"kind":"wake","seq":"N"}`.
+Increases between two polls coalesce into one notification, a seq is never announced twice and a
+lower seq is never announced. A wake present when the channel starts is announced once, because it
+may have been written while no channel was watching, and an absent file counts as seq 0. A
+missing, torn or malformed file is skipped until a later poll. The server carries no message
+payload. The recipient collects the originals with `coordination-kit msg inbox --role ROLE`.
+
+`CLAUDE_BIN` overrides the `claude` executable that `harness ready --harness claude` and
+`harness doctor` list.
+
+## Channel status file
+
+`claude channel` writes `<stateRoot>/channel/roles/<role>.json` when it resolves its binding.
+The channel uses the same [state root](configuration.md#state) as wake files. It checks for a
+replacement at most once a minute. A running channel updates the file only after verifying
+`/clear` lineage from its previously proven conversation to the new binding. An unrelated
+replacement leaves the earlier conversation reported until a channel connects for the new
+binding. On an update, `pid`, `startedAt` and `argv` stay those of the running server. A game
+role's file is `<game>/<role>.json` there. The role is the lookup key for `harness doctor`:
+
+```json
+{
+  "schema": 2,
+  "role": "game-coordinator",
+  "conversation": "UUID",
+  "version": "6.0.0",
+  "distSha256": "HEX",
+  "pid": 4242,
+  "startedAt": "ISO",
+  "argv": ["/usr/bin/node", "/root/node_modules/@andornaut/coordination-kit/dist/cli.js", "..."]
+}
+```
+
+A failed write never stops the channel. `harness doctor` reads it to report the loaded CLI; see
+[the scoped doctor](registry.md#scoped-harness-doctor). A file shows that a channel resolved its
+role, never that it is still connected.

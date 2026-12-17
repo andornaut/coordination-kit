@@ -43,33 +43,6 @@ export function coordinatorConfig(): Record<string, unknown> {
     kits: { "art-kit": { path: "../art-kit" }, "delivery-kit": { path: "../delivery-kit" } },
     schema: 1,
     sharedRoles: ["game-coordinator", "art-kit", "delivery-kit", "game-kit"],
-    timezone: "America/Toronto",
-    wakeMinutes: [20, 50],
-  };
-}
-
-export function projectConfig(project: string): Record<string, unknown> {
-  return {
-    ci: { pollSeconds: 60, requiredNames: ["Lint", "Test"], timeoutSeconds: 1800 },
-    deploy: { mode: "cloudflare", skipPattern: "\\.md$" },
-    gate: {
-      image: "node:24.21.0",
-      install: "npm ci",
-      steps: [
-        { name: "lint", run: "npm run lint" },
-        { name: "test", run: "npm test -- --maxWorkers=4" },
-      ],
-    },
-    git: { github: "owner/game", main: "main", remote: "origin" },
-    reports: {
-      project,
-      recipient: "game-coordinator",
-      scheduledTicks: true,
-      workerParents: ["game-coordinator"],
-    },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
-    schedule: { departures: ["00"], timezone: "America/Toronto" },
-    schema: 1,
   };
 }
 
@@ -110,7 +83,7 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-/** A scratch tree: base/game-coordinator with coordination-kit.json and base/<game>/delivery-kit.json per game. */
+/** A scratch tree: base/game-coordinator with coordination-kit.json and base/<game> per game. */
 export function makeFixture(): Fixture {
   const base = mkdtempSync(join(tmpdir(), "coordination-kit-"));
   const root = join(base, "game-coordinator");
@@ -118,12 +91,8 @@ export function makeFixture(): Fixture {
   execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: root });
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   writeJson(join(root, "coordination-kit.json"), coordinatorConfig());
-  for (const [game, project] of [
-    ["archies-dog-walks", "Archie"],
-    ["chibis-way-home", "Chibi"],
-  ] as const) {
+  for (const game of ["archies-dog-walks", "chibis-way-home"]) {
     mkdirSync(join(base, game));
-    writeJson(join(base, game, "delivery-kit.json"), projectConfig(project));
   }
   return { base, root };
 }

@@ -7,12 +7,8 @@ import { pyJsonDumps } from "../../core/encoding/pyjson.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
-import {
-  effectiveReadiness,
-  harnessReadiness,
-  type ReadinessScope,
-} from "../../review/readiness.ts";
 import { errorMessage, parseOptions, Usage } from "../args.ts";
+import { effectiveReadiness, harnessReadiness, type ReadinessScope } from "./readiness.ts";
 
 async function readiness(
   io: Io,

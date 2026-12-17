@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { packagedDocs } from "./docs-check.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-const LIBRARIES = ["registry", "review", "shared", "store"];
+const LIBRARIES = ["registry", "shared", "store"];
 const BUNDLES = ["dist/cli.js", ...LIBRARIES.map((name) => `dist/${name}.js`)];
 const SKILLS = [
   "skills/agent-cleanup/SKILL.md",
@@ -66,9 +66,6 @@ describe("dist/cli.js", () => {
   });
 
   it("exports from each API bundle exactly the names its source entry exports", async () => {
-    const review = (await import(join(root, "dist/review.js"))) as Record<string, unknown>;
-    expect(review.deliverReview).toBeTypeOf("function");
-    expect(review).not.toHaveProperty("deliverScheduledReview");
     const apis = await Promise.all(
       LIBRARIES.map(
         async (name) => (await import(join(root, `dist/${name}.js`))) as Record<string, unknown>,

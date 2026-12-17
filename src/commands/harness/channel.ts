@@ -1,9 +1,9 @@
 // `coordination-kit claude channel`: the stdio MCP server that the recipient Claude session launches
 // from game-coordinator's node_modules. It watches its role's wake file and emits one notification
 // per seq increase. The role is the one whose Claude conversation is `--conversation UUID`, else
-// the one events or reports recipient that every game (or each `--app`) names. The wake file and
-// the channel status file are keyed by role, so the channel keeps serving the role, and the doctor
-// and the review keep finding its status, after `session start` rebinds it after /clear.
+// the configured `coordinator`. The wake file and the channel status file are keyed by role, so
+// the channel keeps serving the role, and the doctor keeps finding its status, after
+// `session start` rebinds it after /clear.
 import { writeSync } from "node:fs";
 
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
@@ -11,8 +11,7 @@ import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { cliIdentity } from "../../core/cli/version.ts";
-import { gameRecipients } from "../../core/configuration/delivery.ts";
-import { appLayout, type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { claudeProjectsDir, clearSuccessor } from "../../registry/claudeLineage.ts";
@@ -26,20 +25,13 @@ const DEFAULT_POLL_SECONDS = 5;
 
 class ChannelUsage extends Error {}
 
-/** The selected games' Claude recipient and its binding at launch. */
-function recipientBinding(
-  root: string,
-  games: string[] | undefined,
-): { conversation: string | null; role: string } {
+/** The configured coordinator and its Claude binding at launch. */
+function coordinatorBinding(root: string): { conversation: string | null; role: string } {
   const layout = loadLayout(root);
-  const recipients = gameRecipients(layout, games ?? Object.keys(layout.config.apps));
-  if (recipients.length !== 1) {
-    throw new Error(
-      `the selected games name ${recipients.length === 0 ? "no" : "different"} ` +
-        "reports.recipient roles; select games with one recipient, or pass --conversation UUID",
-    );
+  const role = layout.config.coordinator;
+  if (role === undefined) {
+    throw new Error("no coordinator is configured; configure one, or pass --conversation UUID");
   }
-  const role = recipients[0] as string;
   let registry;
   try {
     registry = readRegistry(layout);
@@ -53,7 +45,7 @@ function recipientBinding(
     throw error;
   }
   if (resolveHarness(registry, role) !== "claude") {
-    throw new Error(`channel requires the claude harness for the recipient ${role}`);
+    throw new Error(`channel requires the claude harness for the coordinator ${role}`);
   }
   return { conversation: resolveConversation(registry, role), role };
 }
@@ -163,19 +155,11 @@ export async function channel(
     if (values.conversation !== undefined && !isCanonicalUuid(values.conversation)) {
       throw new ChannelUsage("--conversation must be a canonical session UUID");
     }
-    const apps = values.app;
-    if (apps !== undefined) {
-      if (apps.length !== new Set(apps).size) {
-        throw new ChannelUsage("each --app may appear once");
-      }
-      const layout = loadLayout(root);
-      apps.forEach((app) => appLayout(layout, app));
-    }
     conversation = values.conversation;
     if (conversation === undefined) {
-      const recipient = recipientBinding(root, apps);
-      role = recipient.role;
-      proven = recipient.conversation;
+      const coordinator = coordinatorBinding(root);
+      role = coordinator.role;
+      proven = coordinator.conversation;
     }
   } catch (error) {
     const message = errorMessage(error);

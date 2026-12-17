@@ -950,8 +950,7 @@ type GuardResult = WakeGuard & {
 /**
  * The store wake guard for send-time wakes: a recipient with a pending question, an active `role`
  * hold or a policy hold for its exact role or app gets no wake. A wake never answers or clears
- * either. The scheduled review wakes with `holdGuard` instead, so a pending question delays a
- * wake by at most one review slot.
+ * either.
  */
 export function questionHoldGuard(
   store: Store,

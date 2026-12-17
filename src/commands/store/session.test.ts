@@ -344,8 +344,6 @@ describe("handoff", () => {
       kits: {},
       schema: 1,
       sharedRoles: ["game-coordinator"],
-      timezone: "UTC",
-      wakeMinutes: [],
     });
     const layout = loadLayout(root);
     createRegistry(TEST_CLOCK, layout, {

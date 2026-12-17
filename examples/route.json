@@ -1,7 +1,0 @@
-{
-  "schema": 3,
-  "state": "active",
-  "host": "archies-dog-walks",
-  "recipient": "archies-dog-walks/tech",
-  "targets": ["chibis-way-home/tech", "art-kit"]
-}

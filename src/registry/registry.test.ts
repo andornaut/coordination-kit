@@ -92,8 +92,6 @@ describe("app operations", () => {
     kits: {},
     schema: 1,
     sharedRoles: [],
-    timezone: "UTC",
-    wakeMinutes: [],
   });
   const operator = {
     conversations: { codex: CODEX_TECH },

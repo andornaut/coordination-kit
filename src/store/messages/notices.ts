@@ -1,15 +1,10 @@
-// Messages this kit stores on the runner's behalf: runner events, review briefs and
-// review health. The sender is `delivery-kit`, the runner's registry role; IDs derive from what
-// the message is about, so a repeated call stores nothing new.
-import { appReportRoles } from "../../core/configuration/delivery.ts";
-import type { GameLayout, Layout } from "../../core/configuration/layout.ts";
+// Messages the store sends from a system sender. IDs derive from what the message is about, so a
+// repeated call stores nothing new. Historical runner-event notices keep their derived IDs and
+// routine types for compaction.
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
-import { resolveRole } from "../../registry/resolve.ts";
-import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
-import { DELIVERY_KIT_ACTOR } from "../sessions/identity.ts";
 import type { Actor, MessageLink } from "../types.ts";
 import { messageRow, sendMessage } from "./messages.ts";
 
@@ -21,70 +16,14 @@ export const INTERMEDIATE_TYPES: ReadonlySet<string> = new Set([
   "deploy_retry",
 ]);
 
-const ROUTINE_TYPES: ReadonlySet<string> = new Set([
-  ...INTERMEDIATE_TYPES,
-  "attempt",
-  "attempt-captured",
-  "attempt_started",
-  "ci_success",
-  "deploy_disabled",
-  "deploy_success",
-  "gate_passed",
-  "gate_skipped",
-  "push",
-  "pushed",
-  "scheduled-status",
-]);
-
-/** Store routine progress and success in the event history and notify faults immediately. */
-export function shouldNotifyRunnerEvent(event: {
-  readonly type: string;
-  readonly status: string | null;
-  readonly sha: string | null;
-  readonly detail: string | null;
-}): boolean {
-  const { detail, sha, status, type } = event;
-  if (type === "deploy_skipped" && status === "skipped" && sha !== null) {
-    const prefix = `Deployment skipped for pushed ${sha}: `;
-    const suffix = "; CI pending until verified.";
-    return (
-      detail !== `${prefix}every changed path is under docs/${suffix}` &&
-      detail !== `${prefix}every changed path matches deploy.skipPattern${suffix}`
-    );
-  }
-  return (
-    status === "blocked" || status === "failed" || status === "timeout" || !ROUTINE_TYPES.has(type)
-  );
-}
-
-const CLEAN_LIMIT = 1800;
-
-/** Control characters as spaces, cut to 1800 characters. */
-export function clean(value: string): string {
-  // eslint-disable-next-line no-control-regex
-  return Array.from(value.replace(/[\x00-\x1f\x7f]/g, " "))
-    .slice(0, CLEAN_LIMIT)
-    .join("");
-}
-
 /** A UUID derived from its parts, stable across processes and releases. */
 export function derivedId(...parts: readonly (string | number)[]): string {
   return uuid5(NAMESPACE_URL, `coordination-store:${parts.join(":")}`);
 }
 
-/** The runner event identity is shared by ingest and archive qualification. */
+/** A historical runner event's identity, which archive qualification recomputes. */
 export function busEventId(game: string, type: string, key: string): string {
   return sha256(`${game}\n${type}\n${key}`);
-}
-
-/** The app's events or reports recipient, resolved through the registry when it can. */
-export function reportsRecipient(layout: Layout, game: GameLayout): string {
-  const role = appReportRoles(game).recipient;
-  try {
-    return resolveRole(readRegistry(layout), role);
-  } catch {
-    return role;
-  }
 }
 
 export interface Notice {
@@ -97,14 +36,10 @@ export interface Notice {
 }
 
 /**
- * Store one notice from a system sender, delivery-kit by default, unless its ID is already
- * stored. Returns true when this call stored it. Runs in the caller's transaction.
+ * Store one notice from a system sender unless its ID is already stored. Returns true when this
+ * call stored it. Runs in the caller's transaction.
  */
-export function storeNotice(
-  store: Store,
-  notice: Notice,
-  sender: Actor = DELIVERY_KIT_ACTOR,
-): boolean {
+export function storeNotice(store: Store, sender: Actor, notice: Notice): boolean {
   if (messageRow(store, notice.id) !== undefined) {
     return false;
   }

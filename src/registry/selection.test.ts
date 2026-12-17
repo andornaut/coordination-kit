@@ -85,8 +85,6 @@ describe("resolveSelectedRoles", () => {
       kits: {},
       schema: 1,
       sharedRoles: [],
-      timezone: "UTC",
-      wakeMinutes: [],
     });
     const layout = loadLayout(root);
     const registry = createRegistry(TEST_CLOCK, layout, {

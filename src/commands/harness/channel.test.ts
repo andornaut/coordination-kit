@@ -7,19 +7,19 @@ import { setImmediate } from "node:timers/promises";
 import { describe, expect, it, vi } from "vitest";
 
 import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
+import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import {
-  projectConfig,
+  coordinatorConfig,
   stateRootFixture,
   TEST_CLOCK,
   writeFixtureJson,
 } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import { diagnoseHarness } from "../../review/diagnostics.ts";
-import { claudeFixture, RECIPIENT } from "../../review/fixtures.ts";
 import { channel } from "./channel.ts";
+import { diagnoseHarness } from "./diagnostics.ts";
 
 function io(): Io & { errors: string[] } {
   const errors: string[] = [];
@@ -60,17 +60,17 @@ describe("claude channel options", () => {
         write: () => undefined,
       }),
     ).toBe(EXIT_INVALID);
-    expect(errors.errors.join("")).toContain("claude harness for the recipient game-coordinator");
+    expect(errors.errors.join("")).toContain("claude harness for the coordinator game-coordinator");
   });
 
-  it("rejects a noncanonical conversation, a repeated game and the retired --state-dir", async () => {
+  it("rejects a noncanonical conversation and the retired --app, --game and --state-dir", async () => {
     const fixture = claudeFixture();
     const streams = { input: new PassThrough(), write: () => undefined };
     for (const args of [
       ["--conversation", RECIPIENT.toUpperCase().replace("0", "A")],
-      ["--app", "archies-dog-walks", "--app", "archies-dog-walks"],
+      ["--app", "archies-dog-walks"],
       ["--game", "archies-dog-walks"],
-      ["--state-dir", join(fixture.game.busDir, "unblock")],
+      ["--state-dir", join(fixture.base, "unblock")],
       ["--poll-seconds", "0"],
       ["--unknown"],
     ]) {
@@ -81,24 +81,15 @@ describe("claude channel options", () => {
     }
   });
 
-  it("requires one reports.recipient across the selected games without --conversation", async () => {
+  it("requires a configured coordinator without --conversation", async () => {
     const fixture = claudeFixture();
-    const config = projectConfig("Chibi");
-    (config.reports as Record<string, unknown>).recipient = "archies-dog-walks/tech";
-    writeFixtureJson(join(fixture.base, "chibis-way-home/delivery-kit.json"), config);
+    writeFixtureJson(join(fixture.layout.root, "coordination-kit.json"), coordinatorConfig());
     const errors = io();
     const streams = { input: new PassThrough(), write: () => undefined };
     expect(await channel(errors, fixture.layout.root, [], streams)).toBe(EXIT_INVALID);
     expect(errors.errors.join("")).toContain(
-      "the selected games name different reports.recipient roles",
+      "no coordinator is configured; configure one, or pass --conversation UUID",
     );
-    const input = new PassThrough();
-    const done = channel(io(), fixture.layout.root, ["--app", "archies-dog-walks"], {
-      input,
-      write: () => undefined,
-    });
-    input.end();
-    expect(await done).toBe(EXIT_OK);
   });
 
   it("keeps a queued wake through a paused channel restart and announces it once after clear", async () => {

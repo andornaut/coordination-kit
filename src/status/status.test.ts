@@ -173,8 +173,6 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
       kits: { [KIT]: { path: `../${KIT}` } },
       schema: 1,
       sharedRoles: ["game-coordinator", KIT],
-      timezone: "America/Toronto",
-      wakeMinutes: [],
     })}\n`,
   );
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
@@ -949,8 +947,6 @@ describe("status", () => {
         kits: {},
         schema: 1,
         sharedRoles: [workspaceRole],
-        timezone: "UTC",
-        wakeMinutes: [],
       }),
       [path]: work("sc-0001", "Workspace change", "approved"),
     });

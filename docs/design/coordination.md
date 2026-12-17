@@ -1,19 +1,15 @@
 # Coordination
 
-Coordination Kit owns role identity, messaging, work records, harness adapters and reviews.
-A standalone repository can log work against its own Git checks, use its existing deployment
-process and run reviews through a direct Coordination Kit route. The caller supplies the review
-slot. The kit records the brief, guarded wakes and receipt.
+Coordination Kit owns role identity, messaging, work records, candidate review and harness
+adapters. A standalone repository can log work against its own Git checks and use its existing
+deployment process. The configured [coordinator](../reference/configuration.md#coordinator)
+receives the store's reports.
 
-Delivery Kit owns delivery configuration, checks, deployment, runner state and its event
-stream. It owns the optional adapter for one-app projects that use both kits. App Coordinator
-owns the adapter for shared workspaces and supplies app mappings, routing and schedules.
-Project maintainers own configuration and pins.
-
-Coordination Kit owns the public contracts those callers use, including review delivery
-and event ingest through the workspace-installed CLI. The
-[runner event seam](../reference/store.md#runner-events) defines accepted events and the read
-cursor. Each kit supports standalone installation.
+Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its
+runner sends notices through the workspace-installed CLI with `msg send`, as any other sender
+does. Coordination Kit reads no Delivery Kit configuration; `status` reads the runner's
+deployment state. Project maintainers own configuration and pins. Each kit supports standalone
+installation.
 
 `work check` and `work report` apply the work-file convention to any repository's docs and join
 its milestones with live protocol state. `status` reads every registered repository through local
@@ -21,7 +17,7 @@ Git refs only and derives one status per item from front matter, protocol and le
 landing commit on `main`, and shipment evidence when available. Shipment evidence can be
 a runner completion, a deployed revision or a release tag.
 
-Reference: [review](../reference/review.md#scheduled-review-seam), [libraries](../reference/libraries.md),
+Reference: [libraries](../reference/libraries.md),
 [work files](../reference/work-files.md), [status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
 
 ## Forward-only message generation

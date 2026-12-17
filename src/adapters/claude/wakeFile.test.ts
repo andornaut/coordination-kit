@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { claudeFixture } from "../../review/fixtures.ts";
+import { claudeFixture } from "./testFixture.ts";
 import { wakeFilePath, wakeText, WakeWatcher, writeWakeFile } from "./wakeFile.ts";
 
 const WAKE = { count: 2, role: "game-coordinator" };

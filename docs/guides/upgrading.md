@@ -41,7 +41,7 @@ a `guarded` one, so the next stored original attempts one new wake. Stores repla
 failed wakes the same way.
 
 A role with three guarded or failed wakes since its last inbox read is reported once to the
-[review route](../reference/review.md#review-route) recipient. Keep `route.json` with the
+review route (removed in Coordination Kit 20) recipient. Keep `route.json` with the
 coordinator as its recipient to receive these reports. The reserved `coordination-store` sender
 sends them and shows as verified; update filters that matched `delivery-kit` for these reports.
 See [wake failure reports](../reference/store.md#wake-failure-reports).
@@ -70,7 +70,7 @@ keep their existing format.
 
 Delivery Kit 14 keeps only `scheduledTicks` in the `reports` section of `delivery-kit.json`.
 Before adopting it, move each app's routing roles into an
-[event source](../reference/configuration.md#event-source) in `coordination-kit.json`.
+event source in `coordination-kit.json`.
 
 1. For each app, add `events` to `apps.<id>`, or at the top level of a standalone project.
    Copy `reports.recipient` to `recipient` and `reports.workerParents` to `workerParents`.

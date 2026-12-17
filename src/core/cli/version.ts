@@ -2,7 +2,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
-import type { CliIdentity } from "./outcome.ts";
+/** The running CLI's identity: its package version and the sha256 of its dist/cli.js bytes. */
+export interface CliIdentity {
+  readonly version: string;
+  readonly distSha256: string;
+}
 
 declare const __CK_VERSION__: string;
 declare const __CK_DIST_SHA256__: string;

@@ -19,7 +19,6 @@ const READS = new Set<string>([
   "decision list",
   "hold list",
   "question list",
-  "review show",
   "msg status",
   "msg peek",
   "status",

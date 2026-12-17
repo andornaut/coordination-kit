@@ -3,7 +3,6 @@ import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { type GitRunner, systemGit } from "../git.ts";
-import { checkEventSource, type EventSource, ROLE_KEY_PATTERN } from "./events.ts";
 import { externalPaths } from "./externalPaths.ts";
 
 export { defaultExternalRoot, discoverExternalRoot } from "./externalPaths.ts";
@@ -12,12 +11,10 @@ import { readJson } from "../files/durable.ts";
 import {
   checkArray,
   checkEnum,
-  checkInteger,
   checkMap,
   checkName,
   checkObject,
   checkRelativePath,
-  checkTimezone,
   ID_PATTERN,
   isObject,
   Issues,
@@ -26,6 +23,7 @@ import {
 import { checkReviewStages, type ReviewStage } from "./review.ts";
 import {
   checkCompactionConfig,
+  checkCoordinator,
   type CompactionConfig,
   STANDALONE_CONFIG_FILE,
   STANDALONE_STATE_DIR,
@@ -33,10 +31,11 @@ import {
   validateStandaloneConfig,
 } from "./standalone.ts";
 
+/** A role key: `<app>/<role>` or a shared role name. */
+export const ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
+
 export interface AppEntry {
-  /** Runner event source and routing roles. Without it, delivery-kit.json reports apply. */
-  readonly events?: EventSource;
-  /** Display name used in reports. */
+  /** Display name. */
   readonly name: string;
   /** Repository path relative to the workspace. */
   readonly path: string;
@@ -51,8 +50,8 @@ export interface KitEntry {
 
 export interface GameCoordinatorConfig {
   readonly schema: 1;
-  readonly timezone: string;
-  readonly wakeMinutes: readonly number[];
+  /** The role key that receives the store's reports, such as repeated wake failures. */
+  readonly coordinator?: string;
   readonly compaction?: CompactionConfig;
   readonly review?: readonly ReviewStage[];
   readonly apps: Readonly<Record<string, AppEntry>>;
@@ -74,25 +73,18 @@ export interface Layout {
   readonly varDir: string;
   readonly registryFile: string;
   readonly registryLock: string;
-  readonly routeFile: string;
   readonly handoffsDir: string;
-  /** Review and inbox state: snapshots, health history, acknowledgements and retentions. */
-  readonly reviewDir: string;
   readonly project?: StandaloneConfig;
 }
 
 export interface GameLayout {
-  /** The configured event source, when routing roles come from coordination-kit.json. */
-  readonly events?: EventSource;
   readonly id: string;
   readonly name: string;
   /** Absolute app repository. */
   readonly repo: string;
-  /** The app's committed delivery-kit.json. */
-  readonly configFile: string;
   /** The app's runtime state. */
   readonly stateDir: string;
-  /** The bus state directory: `events.path` when configured. The runner names its files there. */
+  /** Delivery Kit's runner state directory. The runner names its files there. */
   readonly busDir: string;
 }
 
@@ -101,20 +93,16 @@ export interface AppLayout extends GameLayout {
 }
 
 export const CONFIG_FILE = "config.json";
-export const PROJECT_CONFIG_FILE = "delivery-kit.json";
-const DELIVERY_ADAPTER_FILE = "delivery-adapter.json";
 export const LEGACY_STATE_DIR = "var";
 
 const WORKSPACE_STATE_FILES = [
   "coordination",
   "coordination-authority.json",
   "registry.json",
-  "route.json",
   "work-protocol.json",
 ] as const;
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-export { type EventSource, ROLE_KEY_PATTERN };
 
 function checkApps(issues: Issues, value: unknown): void {
   if (!checkMap(issues, "/apps", value)) {
@@ -125,9 +113,7 @@ function checkApps(issues: Issues, value: unknown): void {
     if (!ID_PATTERN.test(id)) {
       issues.add(at, `app ID must match ${String(ID_PATTERN)}`);
     }
-    const shape = { optional: ["events"], required: ["name", "path", "roles"] };
-    if (checkObject(issues, at, shape, entry)) {
-      checkEventSource(issues, `${at}/events`, entry.events);
+    if (checkObject(issues, at, { required: ["name", "path", "roles"] }, entry)) {
       checkName(issues, `${at}/name`, NAME_PATTERN, entry.name);
       checkRelativePath(issues, `${at}/path`, entry.path);
       if (checkArray(issues, `${at}/roles`, { nonEmpty: true, unique: true }, entry.roles)) {
@@ -160,8 +146,8 @@ export function validateWorkspaceConfig(
 ): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["appStateRoot", "compaction", "review"],
-    required: ["schema", "timezone", "wakeMinutes", "apps", "kits", "sharedRoles"],
+    optional: ["appStateRoot", "compaction", "coordinator", "review"],
+    required: ["schema", "apps", "kits", "sharedRoles"],
   };
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
@@ -169,13 +155,6 @@ export function validateWorkspaceConfig(
     checkCompactionConfig(issues, config.compaction);
     if (config.schema !== 1) {
       issues.add("/schema", "must be 1");
-    }
-    checkTimezone(issues, "/timezone", config.timezone);
-    // An empty list schedules no review.
-    if (checkArray(issues, "/wakeMinutes", { unique: true }, config.wakeMinutes)) {
-      config.wakeMinutes.forEach((minute, index) =>
-        checkInteger(issues, `/wakeMinutes/${index}`, { max: 59, min: 0 }, minute),
-      );
     }
     if (config.appStateRoot !== undefined) {
       checkEnum(issues, "/appStateRoot", [LEGACY_STATE_DIR], config.appStateRoot);
@@ -186,6 +165,9 @@ export function validateWorkspaceConfig(
       config.sharedRoles.forEach((role, index) =>
         checkName(issues, `/sharedRoles/${index}`, ID_PATTERN, role),
       );
+    }
+    if (config.coordinator !== undefined && issues.list.length === 0) {
+      checkCoordinator(issues, roleKeys(value as unknown as WorkspaceConfig), config.coordinator);
     }
   }
   issues.throwIfAny(configFile);
@@ -240,24 +222,11 @@ function readLayout(
     project === undefined
       ? validateWorkspaceConfig(source, configFile)
       : {
-          apps:
-            project.events !== undefined ||
-            (externalRoot === undefined &&
-              lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false }))
-              ? {
-                  [project.project.id]: {
-                    ...(project.events === undefined ? {} : { events: project.events }),
-                    name: project.project.id,
-                    path: ".",
-                    roles: project.project.roles,
-                  },
-                }
-              : {},
+          apps: {},
+          ...(project.coordinator === undefined ? {} : { coordinator: project.coordinator }),
           kits: {},
           schema: 1,
           sharedRoles: project.project.roles,
-          timezone: "UTC",
-          wakeMinutes: [],
         };
   const mode = project === undefined ? "app" : "standalone";
   if (project === undefined) {
@@ -272,9 +241,7 @@ function readLayout(
     ...(project === undefined ? {} : { project }),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
-    reviewDir: resolve(varDir, "reviews"),
     root,
-    routeFile: resolve(varDir, "route.json"),
     varDir,
   };
 }
@@ -306,11 +273,8 @@ function appStateRoot(root: string, varDir: string, config: WorkspaceConfig): st
 function layoutForEntry(layout: Layout, appId: string, entry: AppEntry): GameLayout {
   const repo = resolve(layout.root, entry.path);
   const stateDir = resolve(appStateRoot(layout.root, layout.varDir, layout.config), "apps", appId);
-  const busDir = resolve(stateDir, "bus");
   return {
-    busDir: entry.events === undefined ? busDir : resolve(layout.root, entry.events.path),
-    ...(entry.events === undefined ? {} : { events: entry.events }),
-    configFile: resolve(repo, PROJECT_CONFIG_FILE),
+    busDir: resolve(stateDir, "bus"),
     id: appId,
     name: entry.name,
     repo,
@@ -323,23 +287,6 @@ export function appLayout(layout: Layout, appId: string): AppLayout {
     throw new UnknownApp(appId);
   }
   return { ...layoutForEntry(layout, appId, layout.config.apps[appId]!), appId };
-}
-
-/** Resolve the exact review scope without adding a runner app to a standalone project. */
-export function reviewScope(layout: Layout, id: string): GameLayout {
-  if (layout.project?.project.id !== id) {
-    return appLayout(layout, id);
-  }
-  const stateDir = resolve(layout.varDir, "reviews", id);
-  return {
-    busDir: stateDir,
-    ...(layout.project.events === undefined ? {} : { events: layout.project.events }),
-    configFile: layout.configFile,
-    id,
-    name: id,
-    repo: layout.root,
-    stateDir,
-  };
 }
 
 export function gameLayout(layout: Layout, game: string): GameLayout {

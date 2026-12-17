@@ -28,7 +28,6 @@ import {
 } from "./commands/project/tasks.ts";
 import { toolsInstall } from "./commands/project/toolInstall.ts";
 import { roleRename } from "./commands/roleRename.ts";
-import { eventsIngest, reviewDeliver, reviewShow } from "./commands/runner.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
@@ -192,10 +191,9 @@ const USAGE = [
   "Topics:",
   "  Project setup       init, project, skills, tools",
   "  Tasks and work      task, work, docs, status, graph",
-  "  Coordination        msg, question, hold, decision, request, review",
+  "  Coordination        msg, question, hold, decision, request",
   "  Sessions            session, handoff, role, harness, claude",
   "  Maintenance         store, artifact",
-  "  Delivery            events",
   "",
   "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
   "Try coordination-kit help work or coordination-kit help work find.",
@@ -210,7 +208,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "decision list": decisionList,
   "docs audit": docsAudit,
   "docs compact": docsCompact,
-  "events ingest": eventsIngest,
   graph,
   "graph why": graphWhy,
   "handoff active": handoffActive,
@@ -241,8 +238,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question open": questionOpen,
   "question project": questionProject,
   "request close": requestClose,
-  "review deliver": reviewDeliver,
-  "review show": reviewShow,
   "role rename": roleRename,
   "session start": sessionStart,
   "skills install": skillsInstall,

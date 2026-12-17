@@ -5,12 +5,11 @@
 All library APIs are Node build and operations tools, not APIs for a running game. Import their
 explicit subpaths:
 
-| Subpath                                      | Purpose                                                                                      | Main symbols                                                                                                                                                                                                 |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `@andornaut/coordination-kit/build/registry` | Registry configuration, routing and guarded updates.                                         | `loadLayout`, `appLayout`, `gameLayout`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness`, `selectHarness`, `RegistrySchema`           |
-| `@andornaut/coordination-kit/build/review`   | The scheduled review seam and the review route ([guide](review.md#scheduled-review-seam)).   | `deliverReview`, `storeReview`, `composeBrief`, `showBrief`, `coordinationEmit`, `REASON_TOKENS`, `readRoleRoute`, `routeRecipient`, `validateRoleRoute`, `RouteError`                                       |
-| `@andornaut/coordination-kit/build/store`    | The filesystem coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `sendMessage`, `readInbox`, `closeMessage`, `retainMessage`, `wakeRecipient`, `rearmWake`, `resolveCaller`, `storeRetire`, `closeRequest`, `readRequests`, `PROJECTIONS`, `StoreError` |
-| `@andornaut/coordination-kit/build/shared`   | The utilities both kits run on.                                                              | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, app reporting configuration, exit codes, help synopses, identifiers and the persisted JSON form                                     |
+| Subpath                                      | Purpose                                                                                      | Main symbols                                                                                                                                                                                       |
+| -------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@andornaut/coordination-kit/build/registry` | Registry configuration, routing and guarded updates.                                         | `loadLayout`, `appLayout`, `gameLayout`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness`, `selectHarness`, `RegistrySchema` |
+| `@andornaut/coordination-kit/build/store`    | The filesystem coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `sendMessage`, `readInbox`, `closeMessage`, `wakeRecipient`, `resolveCaller`, `storeRetire`, `closeRequest`, `readRequests`, `PROJECTIONS`, `StoreError`                     |
+| `@andornaut/coordination-kit/build/shared`   | The utilities both kits run on.                                                              | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, exit codes, help synopses, identifiers and the persisted JSON form                                                        |
 
 There is no root barrel, wildcard export, public runtime API or public test API. Fixtures,
 harnesses and private modules are not exported. The `./package.json` export is package metadata.
@@ -32,14 +31,10 @@ Selected exports from `@andornaut/coordination-kit/build/shared` include the fol
   `readJsonIfExists`, `JsonFileError`;
 - locks: `holdLock`, `holdLockAsync`, `withLock`, `lockIsFree`, `LockBusy`, `LockError`,
   `LockMissing`;
-- layout: `loadLayout`, `gameLayout`, `roleKeys`, `UnknownGame`, `CONFIG_FILE`,
-  `PROJECT_CONFIG_FILE`, `Layout`, `GameLayout`;
+- layout: `loadLayout`, `gameLayout`, `roleKeys`, `UnknownGame`, `CONFIG_FILE`, `Layout`,
+  `GameLayout`;
 - validation: `Issues`, `ValidationError`, the `check*` helpers and the ID, UUID and secret-key
   patterns;
-- app reporting configuration: `loadReportsConfig`, `validateReportsConfig`, `addressedRoles`,
-  `gameRecipients` and `ReportsConfig`. `appReportRoles` returns an app's `ReportRoles` from its
-  [event source](configuration.md#event-source) or, without one, its `delivery-kit.json` reports.
-  `checkEventSource` validates an event source and `EventSource` is its type;
 - the command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io`, `Handler`,
   `coordinatorRoot`, and the help synopsis helpers `formSynopsis`, `usageText`, `CommandSpec`;
 - identifiers: `isCanonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`, `slotRequestId`,

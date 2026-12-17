@@ -141,8 +141,6 @@ function fixture(
   configure?.(layout, next);
   const head = next.head();
   next.close();
-  const route = { host: GAME, recipient: source, schema: 3, state: "active", targets: [] };
-  writeFixtureJson(layout.routeFile, route);
   const evidence = join(base, "approved.json");
   const approved = {
     authorityDigest: digest(durable.readJson(join(layout.varDir, "coordination-authority.json"))),
@@ -152,7 +150,6 @@ function fixture(
     publicRole: target,
     registryDigest: digest(durable.readJson(layout.registryFile)),
     registryRevision: readRegistry(layout).revision,
-    routeDigest: digest(route),
     schema: 1,
     selection,
     storedRole: source,
@@ -309,7 +306,6 @@ describe("restored role evidence", () => {
       { authorityDigest: zero },
       { targetAbsent: false },
       { publicRole: "other" },
-      { routeDigest: zero },
       { schema: 2 },
     ]) {
       // eslint-disable-next-line no-await-in-loop
@@ -530,7 +526,6 @@ describe("persisted role mapping", () => {
         "app-consumers-unqualified",
       ]),
       obligations: { pendingQuestions: 1, role: target, wakeGuard: "blocked", openMessages: 0 },
-      review: { recipient: target, state: "active" },
       projectionDigest: expect.stringMatching(/^[a-f0-9]{64}$/),
     };
     expect(JSON.parse(bytes.toString())).toMatchObject({
@@ -588,34 +583,6 @@ describe("persisted role mapping", () => {
     expect((await run(check())).code).toBe(0);
   });
 
-  it("rejects external recipients and changed route evidence even with a new evidence pin", async () => {
-    const { approved, args, check, directory, path, prepare, restored } = mappingFixture();
-    const route = { host: GAME, schema: 2, state: "held", targets: [] };
-    writeFixtureJson(restored.routeFile, route);
-    const legacy = args({ ...approved, routeDigest: digest(route) });
-    expect((await run([...legacy, "--prepare-mapping", directory])).report).toMatchObject({
-      blocker: "mapping-external-review-recipient",
-    });
-    expect(readdirSync(directory)).toEqual([]);
-    const direct = { ...route, schema: 3, recipient: source, state: "active" };
-    writeFixtureJson(restored.routeFile, direct);
-    args();
-    expect((await run(prepare)).code).toBe(0);
-    const bytes = readFileSync(path);
-    const changed = { ...direct, state: "held" };
-    writeFixtureJson(restored.routeFile, changed);
-    expect((await run(check())).report).toMatchObject({ blocker: "restore-evidence-mismatch" });
-    const updated = args({ ...approved, routeDigest: digest(changed) });
-    expect(
-      (await run([...updated, "--check-mapping", directory, "--expect-mapping", sha256(bytes)]))
-        .report,
-    ).toMatchObject({ blocker: "mapping-pin-mismatch" });
-    expect((await run([...updated, "--prepare-mapping", directory])).report).toMatchObject({
-      blocker: "mapping-conflict",
-    });
-    expect(readFileSync(path)).toEqual(bytes);
-  });
-
   it("rejects conflicting plans, altered consumers and unpinned activation", async () => {
     const { argv, check, copy, directory, path, prepare } = mappingFixture();
     const invalid = [
@@ -671,12 +638,6 @@ describe("restored audit consumer", () => {
       recoverRoleIdentity({ ...input, consumer: "runtime" as "restored-audit" }),
     ).toThrow("mapping-consumer");
     expect(() => recoverRoleIdentity({ ...input, schema: 2 as 1 })).toThrow("mapping-consumer");
-    expect(() =>
-      recoverRoleIdentity({
-        ...input,
-        reports: { file: evidence, expected: input.evidenceSha256 },
-      }),
-    ).toThrow("reports-route-mismatch");
     const identity = recoverRoleIdentity(input);
     expect(identity).toMatchObject({
       schema: 1,
@@ -708,92 +669,6 @@ describe("restored audit consumer", () => {
     const batches = join(journal, "batches");
     renameSync(join(batches, readdirSync(batches)[0]!), join(copy, "detached"));
     expect(() => recoverRoleIdentity(input)).toThrow("restore-head-mismatch");
-  });
-
-  it("binds legacy reports to the same host and evidence and preserves the worker parent guard", async () => {
-    const { approved, args, copy, directory, evidence, path, restored } = mappingFixture();
-    const route = { schema: 2, host: GAME, state: "active", targets: [`${GAME}/tech`] };
-    writeFixtureJson(restored.routeFile, route);
-    const argv = args({ ...approved, routeDigest: digest(route) });
-    const file = join(copy, "..", "reports.json");
-    const reports = {
-      scheduledTicks: true,
-      recipient: source,
-      workerParents: [source, `${GAME}/tech`],
-    };
-    const value = {
-      schema: 1,
-      kind: "role-rename-reports",
-      host: GAME,
-      evidenceSha256: sha256(readFileSync(evidence)),
-      reports,
-    };
-    const flags = (data: unknown) => {
-      writeFixtureJson(file, data);
-      return ["--reports-evidence", file, "--expect-reports", sha256(readFileSync(file))];
-    };
-    const prepare = [...argv, "--prepare-mapping", directory];
-    expect((await run([...prepare, "--reports-evidence", file])).code).toBe(2);
-    for (const wrong of [
-      { host: "other" },
-      { evidenceSha256: "0".repeat(64) },
-      { schema: 2 },
-      { reports: { ...reports, recipient: `${GAME}/art` } },
-      { reports: { ...reports, workerParents: ["missing"] } },
-      { reports: { ...reports, workerParents: [source, source] } },
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect((await run([...prepare, ...flags({ ...value, ...wrong })])).code).toBe(1);
-    }
-    expect(readdirSync(directory)).toEqual([]);
-    const pins = flags(value);
-    const link = join(copy, "..", "reports-link");
-    symlinkSync(file, link);
-    expect(
-      (await run([...prepare, "--reports-evidence", link, "--expect-reports", pins[3]!])).report,
-    ).toMatchObject({ blocker: "reports-location" });
-    const result = await run([...prepare, ...pins]);
-    expect(result.report).toMatchObject({
-      verified: true,
-      canApply: false,
-      mapping: {
-        audit: {
-          review: {
-            host: GAME,
-            recipient: target,
-            workerParents: [target, `${GAME}/tech`],
-            reportsSha256: pins[3],
-          },
-        },
-      },
-    });
-    const mappingSha256 = sha256(readFileSync(path));
-    const check = [...argv, "--check-mapping", directory, "--expect-mapping", mappingSha256];
-    expect((await run(check)).code).toBe(1);
-    expect((await run([...check, ...pins])).code).toBe(0);
-    const input = {
-      schema: 1 as const,
-      consumer: "restored-audit" as const,
-      directory: copy,
-      planDirectory: directory,
-      evidence,
-      evidenceSha256: value.evidenceSha256,
-      mappingSha256,
-      storedRole: source,
-      publicRole: target,
-      reports: { file, expected: pins[3]! },
-    };
-    expect(recoverRoleIdentity(input).storedRole(target)).toBe(source);
-    const restarted = spawnSync(process.execPath, ["src/bin.ts", ...check, ...pins], {
-      encoding: "utf8",
-      env: {},
-    });
-    expect(restarted.status, restarted.stderr + restarted.stdout).toBe(0);
-    const changed = flags({ ...value, reports: { ...reports, scheduledTicks: false } });
-    expect(() => recoverRoleIdentity(input)).toThrow("reports-digest");
-    expect((await run([...check, ...changed])).report).toMatchObject({
-      blocker: "mapping-pin-mismatch",
-    });
   });
 });
 
@@ -867,7 +742,6 @@ function transferFixture(change?: (registry: RegistryDraft, store: Store) => voi
     journalHandoffAbsent: true,
     prior,
     registryRevision: registry.revision,
-    reportsSha256: null,
     restoreSha256: sha256(readFileSync(data.evidence)),
     unknowns: [],
   };
@@ -982,34 +856,9 @@ describe("detached accepted transfer supersession", () => {
     expect(sha256(readFileSync(path))).toBe(mappingSha256);
   });
 
-  it("binds the reports extract and rejects changed approval during publication", async () => {
-    const { approved, args, copy, directory, evidence, file, pin, restored } = transferFixture();
-    const route = { schema: 2, host: GAME, state: "active", targets: [`${GAME}/tech`] };
-    writeFixtureJson(restored.routeFile, route);
-    const base = args({ ...approved, routeDigest: digest(route) });
-    const restoreSha256 = sha256(readFileSync(evidence));
-    const reportsFile = join(copy, "..", "reports.json");
-    writeFixtureJson(reportsFile, {
-      schema: 1,
-      kind: "role-rename-reports",
-      host: GAME,
-      evidenceSha256: restoreSha256,
-      reports: { recipient: source, scheduledTicks: true, workerParents: [source] },
-    });
-    const reportsSha256 = sha256(readFileSync(reportsFile));
-    const prepare = [
-      ...base,
-      "--prepare-mapping",
-      directory,
-      "--reports-evidence",
-      reportsFile,
-      "--expect-reports",
-      reportsSha256,
-    ];
-    expect((await run([...prepare, ...pin({ restoreSha256 })])).report).toMatchObject({
-      blocker: "supersession-evidence",
-    });
-    const flags = pin({ restoreSha256, reportsSha256 });
+  it("rejects changed approval during publication", async () => {
+    const { directory, file, pin, prepare } = transferFixture();
+    const flags = pin();
     const write = durable.writeDurable;
     const spy = vi.spyOn(durable, "writeDurable").mockImplementationOnce((path, data, options) => {
       write(path, data, {
@@ -1030,9 +879,10 @@ describe("detached accepted transfer supersession", () => {
     } finally {
       spy.mockRestore();
     }
-    expect(
-      (await run([...prepare, ...pin({ restoreSha256, reportsSha256 })])).report,
-    ).toMatchObject({ verified: true, canApply: false });
+    expect((await run([...prepare, ...pin()])).report).toMatchObject({
+      verified: true,
+      canApply: false,
+    });
   });
 
   it("requires exact approval, prior entry, revision, authorities and empty external clearance", async () => {
@@ -1147,7 +997,7 @@ describe("detached accepted transfer supersession", () => {
 
 function unresolvedFixture(change?: (registry: RegistryDraft, store: Store) => void, move = false) {
   const data = transferFixture(change, move);
-  const { authorities, prior, registryRevision, reportsSha256, restoreSha256 } = data.proof;
+  const { authorities, prior, registryRevision, restoreSha256 } = data.proof;
   const carry = (
     changes: Record<string, unknown> = {},
     action = "approve-unresolved-transfer-carry-forward",
@@ -1162,7 +1012,6 @@ function unresolvedFixture(change?: (registry: RegistryDraft, store: Store) => v
       prior,
       registryRevision,
       restoreSha256,
-      reportsSha256,
       checkpointAbsent: true,
       journalHandoffAbsent: true,
       ...changes,
@@ -2392,15 +2241,8 @@ async function moveFixture() {
   const { admissionSha256, consumers, epoch } = record;
   const held = { admissionSha256, consumers, epoch };
   const file = join(directory, "checkout-approval.json");
-  const {
-    authorityDigest,
-    configDigest,
-    head,
-    registryDigest,
-    registryRevision,
-    routeDigest,
-    selection,
-  } = approved;
+  const { authorityDigest, configDigest, head, registryDigest, registryRevision, selection } =
+    approved;
   const approval = {
     ...held,
     action: "approve-checkout-rebind",
@@ -2416,7 +2258,6 @@ async function moveFixture() {
     head,
     registryDigest,
     registryRevision,
-    routeDigest,
     schema: 1,
     selection,
     stateRoot,
@@ -3114,7 +2955,6 @@ describe("checkout rebind", () => {
     for (const file of [
       layout.registryFile,
       layout.configFile,
-      layout.routeFile,
       join(layout.varDir, "work-protocol.json"),
       join(layout.varDir, "coordination-authority.json"),
       join(storePath(layout), "source-fence.json"),

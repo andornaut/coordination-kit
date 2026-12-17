@@ -31,7 +31,8 @@ printf 'Coordinator: %s\nDashboard: %s\n' "$workspace" "$app"
 
 ### Operator: install the kit and configure the roles
 
-This workspace has one app and two exact role keys. Each role uses its registered binding to read its own inbox. Scheduled reviews are disabled for the demo.
+This workspace has one app and two exact role keys. Each role uses its registered binding to read its own inbox. The planner is the
+[coordinator](../reference/configuration.md#coordinator).
 
 ```sh
 cd "$workspace"
@@ -41,8 +42,7 @@ printf '/node_modules/\n/.coordination-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
   "schema": 1,
-  "timezone": "UTC",
-  "wakeMinutes": [],
+  "coordinator": "planner",
   "apps": {
     "dashboard": {
       "name": "Dashboard",

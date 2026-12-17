@@ -21,7 +21,6 @@ import {
   setHold,
 } from "../store/decisions/questions.ts";
 import { readInbox } from "../store/messages/messages.ts";
-import { pendingWakeRoles } from "../store/messages/wake.ts";
 import { fakeCodex } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import {
@@ -159,7 +158,6 @@ describe("work verbs", () => {
       workUnblock(kit, {}, input);
       const clear = Store.forLayout(TEST_CONTEXT, layout);
       cancelQuestion(clear, recipient, question.id, "No decision needed");
-      expect(pendingWakeRoles(clear)).not.toContain(ROLES.tech);
       clear.close();
       await wakeWorkNotice(kit, later);
       expect(wakeCount()).toBe(2);

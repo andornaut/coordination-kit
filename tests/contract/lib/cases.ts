@@ -1,5 +1,4 @@
-// Shared helpers for every contract file. Each case drives the built CLI (dist/cli.js) or the
-// built public seam.
+// Shared helpers for every contract file. Each case drives the built CLI (dist/cli.js).
 import { afterEach, describe, it } from "vitest";
 
 import { impl } from "./adapter.ts";
@@ -19,14 +18,6 @@ export const contract = it;
  * same. Condition waits are bounded separately (WAIT_CEILING_MS), so this only ends a hung case.
  */
 export const CASE_TIMEOUT_MS = 600_000;
-
-/** The deferral for an unusable review route. */
-export const ROUTE_INVALID_MESSAGE =
-  "review route is unavailable or invalid; its owner must verify identities and ownership";
-
-/** The deferral for worker parents outside the active review route. */
-export const WORKER_PARENTS_ROUTE_MESSAGE =
-  "workerParents requires parents in the active review route";
 
 /** A fresh workspace per case, removed afterwards. */
 export function workspaces(): (options?: GameOptions) => Workspace {

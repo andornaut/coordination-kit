@@ -146,8 +146,6 @@ export function liveFixture(
       kits: { [KIT]: { path: `../${KIT}` } },
       schema: 1,
       sharedRoles: ["game-coordinator", KIT],
-      timezone: "America/Toronto",
-      wakeMinutes: [],
     })}\n`,
     ...prefixed(files.coordinator),
   });

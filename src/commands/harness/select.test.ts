@@ -9,10 +9,8 @@ import { loadLayout } from "../../core/configuration/layout.ts";
 import {
   coordinatorConfig,
   makeFixture,
-  projectConfig,
   registryInput,
   TEST_CLOCK,
-  writeFixtureJson,
 } from "../../core/testFixtures.ts";
 import {
   createRegistry,
@@ -41,7 +39,6 @@ function setup() {
   };
   writeFileSync(join(root, "coordination-kit.json"), JSON.stringify(config));
   mkdirSync(join(base, ADA));
-  writeFixtureJson(join(base, ADA, "delivery-kit.json"), projectConfig("Ada the Navigator"));
   const layout = loadLayout(root);
   const input = registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">;
   const roles: Record<string, RoleRecord> = {
@@ -99,18 +96,8 @@ function select(...scope: string[]): string[] {
 describe("harness select", () => {
   it("selects a configured app role without a native operator binding", async () => {
     const test = setup();
-    const { apps, kits, schema, sharedRoles, timezone, wakeMinutes } = test.layout.config;
-    writeFileSync(
-      test.layout.configFile,
-      JSON.stringify({
-        apps,
-        kits,
-        schema,
-        sharedRoles,
-        timezone,
-        wakeMinutes,
-      }),
-    );
+    const { apps, kits, schema, sharedRoles } = test.layout.config;
+    writeFileSync(test.layout.configFile, JSON.stringify({ apps, kits, schema, sharedRoles }));
     const role = `${ARCHIE}/tech`;
     const result = await run(test, ...select("--role", role));
     expect(result).toMatchObject({ code: 0, err: "" });

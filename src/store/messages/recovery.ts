@@ -1,7 +1,6 @@
-// Event-driven wake recovery: a report to the workspace coordinator when a role's wakes keep
+// Event-driven wake recovery: a report to the configured coordinator when a role's wakes keep
 // failing. The report ID derives from the role and pull epoch, so a repeat stores nothing new.
 // The sender is the reserved `coordination-store` system sender.
-import { readRoleRoute, routeRecipient } from "../../adapters/shared/route.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -16,13 +15,16 @@ export const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
 
 /**
- * The workspace or standalone project coordinator: the recipient of the review route in the
- * state directory, resolved through the registry. Null without a valid route.
+ * The configured `coordinator`, resolved through the registry. Null when none is configured or
+ * the registry does not bind it.
  */
 export function workspaceCoordinator(layout: Layout): string | null {
+  const { coordinator } = layout.config;
+  if (coordinator === undefined) {
+    return null;
+  }
   try {
-    const route = readRoleRoute(layout);
-    return route === null ? null : resolveRole(readRegistry(layout), routeRecipient(layout, route));
+    return resolveRole(readRegistry(layout), coordinator);
   } catch {
     return null;
   }
@@ -79,6 +81,6 @@ export function reportWakeFailures(store: Store, layout: Layout, role: string): 
     ],
     to: coordinator,
   };
-  const stored = storeNotice(store, notice, COORDINATION_STORE_ACTOR);
+  const stored = storeNotice(store, COORDINATION_STORE_ACTOR, notice);
   return stored ? coordinator : null;
 }

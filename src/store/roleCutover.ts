@@ -219,8 +219,7 @@ function qualify(
     guard();
     ensure(
       equal(layout, loadLayout(root)) &&
-        digest(readRegular(layout.configFile)) === proof.configDigest &&
-        digest(readRegular(layout.routeFile) ?? null) === proof.routeDigest,
+        digest(readRegular(layout.configFile)) === proof.configDigest,
       "cutover-routing",
     );
     ensure(equal(activeSelection(path), selection), "cutover-generation");

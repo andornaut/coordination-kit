@@ -3,8 +3,8 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../
 import { loadLayout, roleKeys } from "../../core/configuration/layout.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { diagnoseHarness } from "../../review/diagnostics.ts";
 import { parseOptions, usageHint } from "../args.ts";
+import { diagnoseHarness } from "./diagnostics.ts";
 
 export const DOCTOR_OPTIONS = {
   app: { multiple: true, type: "string" },

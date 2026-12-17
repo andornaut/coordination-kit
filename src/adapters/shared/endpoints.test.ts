@@ -2,10 +2,10 @@ import { statSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { effectiveReadiness, harnessReadiness } from "../../commands/harness/readiness.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { coordinatorConfig, registryInput } from "../../core/testFixtures.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { effectiveReadiness, harnessReadiness } from "../../review/readiness.ts";
 import { connectControl } from "../codex/rpc.ts";
 import { resolveCodexControlSocket } from "./endpoints.ts";
 

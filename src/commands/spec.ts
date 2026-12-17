@@ -24,7 +24,6 @@ import {
 } from "./project/tasks.ts";
 import { TOOLS_INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { RENAME_OPTIONS } from "./roleRename.ts";
-import { EVENTS_INGEST_OPTIONS, REVIEW_DELIVER_OPTIONS, REVIEW_SHOW_OPTIONS } from "./runner.ts";
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
 import {
@@ -123,7 +122,6 @@ const VALUES: Readonly<Record<string, string>> = {
   reason: "TEXT",
   role: "ROLE",
   since: "ISO_TIMESTAMP",
-  slot: "ISO_TIMESTAMP",
   "superseded-by": "ID",
   supersedes: "D<N>",
   text: "TEXT",
@@ -141,7 +139,6 @@ interface GroupedSpec extends CommandSpec {
     | "request"
     | "harness"
     | "project"
-    | "review"
     | "status"
     | "work"
     | "docs"
@@ -731,11 +728,8 @@ export const SPECS = {
       ...[["prepare-mapping"], ["check-mapping", "expect-mapping"]].flatMap((mode) =>
         [
           [],
-          ["reports-evidence", "expect-reports"],
           ["supersession", "expect-supersession"],
           ["carry-forward", "expect-carry-forward"],
-          ["reports-evidence", "expect-reports", "carry-forward", "expect-carry-forward"],
-          ["reports-evidence", "expect-reports", "supersession", "expect-supersession"],
         ].map((extra) => [
           "FROM",
           "TO",
@@ -757,8 +751,6 @@ export const SPECS = {
       evidence: "FILE",
       "expect-evidence": "SHA256",
       "expect-mapping": "SHA256",
-      "reports-evidence": "FILE",
-      "expect-reports": "SHA256",
       "expect-supersession": "SHA256",
       "inspect-transfer": "MARKER",
       supersession: "APPROVAL_FILE",
@@ -833,33 +825,14 @@ export const SPECS = {
     summary: "atomically select harness overrides for an explicit scope without activating roles",
   },
   "claude channel": {
-    forms: [["app?", "conversation?", "poll-seconds?"]],
+    forms: [["conversation?", "poll-seconds?"]],
     group: "harness",
     options: {
-      app: SCOPE.app,
       conversation: { type: "string" },
       "poll-seconds": { type: "string" },
     },
     summary:
       "the stdio server the Claude recipient session starts; emits one notification per wake",
-  },
-  "review deliver": {
-    forms: [["app?", "slot"]],
-    group: "review",
-    options: REVIEW_DELIVER_OPTIONS,
-    summary: "deliver one slot for the selected app, sole app or standalone project",
-  },
-  "review show": {
-    forms: [["app?", "slot?"]],
-    group: "review",
-    options: REVIEW_SHOW_OPTIONS,
-    summary: "print a stored review brief's full record: the slot's, else the latest",
-  },
-  "events ingest": {
-    forms: [["app?"]],
-    group: "review",
-    options: EVENTS_INGEST_OPTIONS,
-    summary: "ingest the selected or sole app's runner event log from its cursor",
   },
   status: STATUS_SPEC,
   "work check": {

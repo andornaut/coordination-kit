@@ -14,8 +14,8 @@ It lives in the [workspace state directory](configuration.md#state), normally
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                                                       |
 
 - Every role key must be a configured role, and every `operations` key a configured app or legacy game ID.
-- Role references (`busOwner`, `reports.recipient`, `reports.workerParents`, `--requester`,
-  `--role`, `--recipient`, `--parent`) use registered role keys; explicit inbox conversation UUID
+- Role references (`busOwner`, `coordinator`, `--requester`, `--role`, `--recipient`,
+  `--parent`) use registered role keys; explicit inbox conversation UUID
   selectors follow the [inbox validation rules](commands.md#command-semantics). There are no role aliases.
 - Every writer holds the sibling `registry.lock`, rejects a changed `revision`, validates the result,
   writes durably and increments `revision`.
@@ -94,8 +94,6 @@ const identity = recoverRoleIdentity({
   mappingSha256,
   storedRole: "game-coordinator",
   publicRole: "app-coordinator",
-  // Only for schema 2 review routes
-  reports: { file: reportsFile, expected: reportsSha256 },
 });
 
 identity.storedRole("app-coordinator"); // game-coordinator
@@ -140,7 +138,7 @@ clients cannot open the successor. Keep all unqualified paths stopped.
 1. Obtain independent authority for the migration and any historical transfer
    disposition. Retain the original accepted record and unresolved history.
 2. Establish durable exclusion of new work across all affected processes.
-   Drain in-flight CK writers, sessions, review, outbox, runner and native queue
+   Drain in-flight CK writers, sessions, outbox, runner and native queue
    effects. The admission hold must survive process death and prevent stale
    clients from restarting. Require the native custodian to account for every
    queued or in-flight effect. Unknown ownership or a lost hold blocks the call.
@@ -208,8 +206,7 @@ approval file must remain outside both roots.
    canonical JSON digests and journal evidence as the restored mapping.
    `authoritySha256` and `sourceFenceSha256` additionally hash the original
    file bytes, including whitespace. `gitHead` is the checked-out Git commit.
-   `selection` is the active checkpoint selection or null, and an absent
-   route uses the canonical digest of null. `evidenceSha256` pins the
+   `selection` is the active checkpoint selection or null. `evidenceSha256` pins the
    independent drain and inventory proof.
 
 ```ts
@@ -231,7 +228,6 @@ const approved = {
   registryRevision,
   registryDigest,
   configDigest,
-  routeDigest,
 };
 ```
 
@@ -429,7 +425,7 @@ See [cutover and recovery](../design/registry.md#cutover-and-recovery-boundary).
 
 ## Send-time resolution
 
-Route, configuration, briefs and events name roles, never conversation IDs. Each send, wake and
+Configuration and events name roles, never conversation IDs. Each send, wake and
 readiness probe reads the current registry. The role's optional `harness` override selects
 the adapter, with the registry default as the fallback.
 `roles.<role>.conversations.<effective harness>` gives the ID.
@@ -446,17 +442,6 @@ The store's [handoff record](store.md#sessions-and-handoffs) orders it: each rol
 `handoff active`, and game-coordinator sets `completed`. The fence admits a target session only
 after select, and select fences out the source sessions.
 
-### Decision markers
-
-A Codex role's decision record (`unblock/decisions/<conversation>.json` on its game bus, or the
-review host's bus for a shared role) stays keyed by its exact Codex conversation. No wake depends
-on it: the [store question guard](store.md#wakes) gates wakes. The scheduled review reads it
-read-only to report its structure in `review show` and to pass its resolutions to the native
-question collectors. Each resolution has
-`question_turn_id`, `question_item_id`, `answer_turn_id` and `answer_item_id`, and each question
-turn and item pair appears once. [Stored review diagnostics](review.md#stored-brief) list invalid
-field names without exposing their values. The kit does not write it.
-
 ## Readiness probe
 
 `harness ready --harness claude|codex` probes the requested adapter and its conversation bindings without sending:
@@ -464,8 +449,7 @@ field names without exposing their values. The kit does not write it.
 - Claude: `claude agents --json` returns a listing.
 - Codex: the endpoint selected by the [shared resolver](#scoped-harness-doctor) accepts a
   connection. An explicit `CODEX_CONTROL_SOCKET` must be a valid absolute socket path.
-- The route's recipient and every target, or every game's `reports.recipient` when there is no
-  route, have a conversation ID for that harness. An invalid route is never ready.
+- Every configured role that the registry binds has a conversation ID for that harness.
 
 Output is one JSON line:
 
@@ -478,13 +462,13 @@ Output is one JSON line:
 }
 ```
 
-A forced probe without `--app` or `--role` uses this output and probes every route role against
-the requested target harness. With `--app` or `--role`, they probe only the selected roles and
+A forced probe without `--app` or `--role` uses this output and probes every bound configured
+role against the requested target harness. With `--app` or `--role`, they probe only the selected roles and
 add `current_harness` and `probed_harness` to each role row. Unselected games and kits need no
 conversation ID for that target. Scopes never create or modify a registry entry.
 
 `harness ready` probes the current effective harness for each selected role. Without a scope it
-uses the route recipient and targets, or every game's recipient without a route. Its output contains
+probes every configured role that the registry binds. Its output contains
 `harness: "mixed"`, an `adapters` object keyed by each required harness, the role rows with
 `current_harness` and `probed_harness`, and `ready`. Each distinct adapter is probed once. Missing
 IDs or unavailable adapter capabilities make the result not ready; an invalid selection fails
@@ -540,14 +524,12 @@ Each Claude row also carries two read-only channel checks; Codex rows carry `nul
   and the expected one. A session keeps the command it launched with, so a stable config does not
   prove a running session uses it.
 - `channel_server` reports the conversation, version, dist digest, start time, pid and argv from
-  the role's [channel status file](review.md#channel-status-file), which a `/clear` rebind does
+  the role's [channel status file](messages.md#channel-status-file), which a `/clear` rebind does
   not move. `status` is `reported` with `status_file_read` when its `conversation` is the role's
   current binding and `status_file_stale` when it names another, or `unknown` with
   `status_file_missing` when the channel wrote none and `status_file_unreadable` when the file or
-  its directory cannot be read or is malformed. The scheduled review reports the same cases as
-  `channel-unresolved` and `channel-unknown` [brief exceptions](review.md#stored-brief). Neither
-  check is clearance or proof of a connected channel, and neither changes `failed_layer` or the
-  exit status.
+  its directory cannot be read or is malformed. Neither check is clearance or proof of a
+  connected channel, and neither changes `failed_layer` or the exit status.
 
 Claude diagnosis uses only `claude agents --json` and an exact session ID match. Session
 reported state does not provide native history, queue or authoritative question state. Channel
@@ -555,11 +537,6 @@ connection remains unknown: a configured spool or receipt alone does not prove a
 channel, acceptance or handling. Reports contain normalized codes and nonsecret references,
 never message bodies, raw errors, environments or authentication material.
 
-`messageChannelStateDir(layout, conversationId)` returns
-`<reviewDir>/messages/recipients/<conversationId>/unblock` on the legacy path, or
-`<stateRoot>/transport/messages/recipients/<conversationId>/unblock` with an active work protocol,
-without creating state. An already
-active Claude session's existing channel process includes its exact conversation's generic bus
-alongside game bus directories by default.
-Doctor reports the generic reference even if absent; neither the reference nor directory
-presence proves a connected channel. No inactive frontend or additional channel is started.
+For a Claude row, `channel_reference` is the role's [wake file](messages.md#wake-files) path,
+reported even when absent; Codex rows carry `null`. Neither the reference nor the file proves a
+connected channel. Doctor starts no inactive frontend or additional channel.

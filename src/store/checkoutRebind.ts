@@ -3,7 +3,6 @@ import { lstatSync, readdirSync, readlinkSync, realpathSync, renameSync } from "
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { isDeepStrictEqual as equal } from "node:util";
 
-import { validateRoleRoute } from "../adapters/shared/route.ts";
 import {
   activeBytes,
   bindingFiles,
@@ -374,10 +373,6 @@ export async function runCheckoutRebindV1(
           );
           store.close();
           const registry = readRegistry(layout);
-          const route = readRegular(layout.routeFile);
-          if (route !== undefined) {
-            validateRoleRoute(layout.config, route, layout.mode);
-          }
           ensure(
             isRecord(approved) &&
               typeof approved.decision === "string" &&
@@ -398,7 +393,6 @@ export async function runCheckoutRebindV1(
                 head,
                 registryDigest: digest(registry),
                 registryRevision: registry.revision,
-                routeDigest: digest(route ?? null),
                 schema: 1,
                 selection: selection ?? null,
                 sourceFenceSha256: fileDigest(join(origin.path, "source-fence.json")),
@@ -415,7 +409,6 @@ export async function runCheckoutRebindV1(
                 equal(layout, loadLayout(root)) &&
                 equal(registry, readRegistry(layout)) &&
                 equal(selection, activeSelection(origin.path)) &&
-                equal(route, readRegular(layout.routeFile)) &&
                 fileDigest(layout.registryLock) === lock &&
                 stateRoot(layout) === external &&
                 singleCheckout(root) === gitHead,
@@ -435,7 +428,6 @@ export async function runCheckoutRebindV1(
               identity,
               phase: "prepared",
               registrySha256: fileDigest(layout.registryFile),
-              routeSha256: route === undefined ? null : fileDigest(layout.routeFile),
               schema: 1,
               stateRoot: external,
               to,

@@ -1,6 +1,6 @@
-// The stdio MCP channel server, driven as a Claude Code client drives it: it emits one wake
-// notification per increase of its role's wake file seq, follows the role across a rebind and
-// never carries a payload.
+// The stdio MCP channel server, driven as a Claude Code client drives it: it serves the configured
+// coordinator, emits one wake notification per increase of its role's wake file seq, follows the
+// role across a rebind and never carries a payload.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "vitest";

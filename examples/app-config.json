@@ -1,7 +1,6 @@
 {
   "schema": 1,
-  "timezone": "UTC",
-  "wakeMinutes": [],
+  "coordinator": "planner",
   "apps": {
     "dashboard": {
       "name": "Dashboard",

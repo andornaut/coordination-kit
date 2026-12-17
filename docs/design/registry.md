@@ -20,29 +20,28 @@ Reference: [registry](../reference/registry.md).
 The [restored mapping plan](../reference/commands.md#prepare-and-check-a-role-mapping-plan)
 pairs one public name with one immutable stored shared role. The audit resolves the
 public name to the existing key before evaluating obligations and projects typed
-route endpoints back to the public name. The projection digest covers each table's
+endpoints back to the public name. The projection digest covers each table's
 ordered lookup keys and rows after replay. Journal bytes, historical actors, reminder
 dispositions, handoff hold IDs and active conversation bindings remain intact.
 
 Activation requires a versioned registry contract enforced by all readers and
-writers. Session identity, work ownership, review, message and wake paths must
+writers. Session identity, work ownership, message and wake paths must
 resolve public input consistently and keep stored keys on append and replay.
 An old client must refuse the new format. Delivery Kit and coordinator consumers
-must attest to the same mapping digest and registry revision for app routes,
-report recipients, worker parents, native queues and bus ownership. CLI version
+must attest to the same mapping digest and registry revision for app roles,
+the coordinator, native queues and bus ownership. CLI version
 and executable digest alone cannot establish that adoption.
 
 The [recovery API](../reference/registry.md#recover-a-restored-identity) lets
 consumers test name conversion on the same pinned evidence. Both the single-app
 Delivery Kit adapter and the multi-app coordinator adapter must preserve native
 operator matching, stored bus ownership and permission checks. Translate external
-report recipients and worker parents before registry lookup. Keep conversation
-uniqueness checks and stored receipt identity. The coordinator must also scope
-session contacts, role catalogues and checkpoint paths by stored identity.
-A verified reports extract covers one host and cannot attest to running readers.
+role references before registry lookup. Keep conversation uniqueness checks and
+stored receipt identity. The coordinator must also scope session contacts, role
+catalogues and checkpoint paths by stored identity.
 
-Before publication a writer must exclude concurrent selection, append, registry
-and route changes, drain outstanding handoffs and deliveries, and recheck the
+Before publication a writer must exclude concurrent selection, append and registry
+changes, drain outstanding handoffs and deliveries, and recheck the
 approval, selector, head, config, registry, target absence and consumer evidence.
 Recovery must select one durable identity version across those paths. A detached
 plan lock protects only plan publication. No runtime reader loads this file.
@@ -82,7 +81,7 @@ continuous exclusion across external effects and legacy paths.
 1. Drain old writers and readers, including in-flight external effects. Hold
    exclusive control across selection and recovery. Establish current role
    authority from active registry bindings and direct session events. Recheck
-   holds, handoffs, route reports and consumer adoption. Pin the independent
+   holds, handoffs and consumer adoption. Pin the independent
    restored plan against this exact state. Any intervening append or revision
    requires fresh evidence before starting.
 2. Obtain separate cutover approval for that plan and the three qualified
@@ -133,13 +132,12 @@ reconcile external effects before resuming. No such loss is authorised here.
 Operational publication still requires qualified owners.
 
 - CK must qualify the remaining commands, including session and worker
-  verification, review, wake, ingest and remaining mutating paths. This
+  verification, wake and remaining mutating paths. This
   contract freezes registry changes, binding rotation and maintenance. Existing
   clients reject schema 2. The returned store is a trusted storage interface
   and does not authorize command callers.
 - App Coordinator must authenticate approvals, keep stale writers stopped,
-  qualify catalog, session and review routing, pin schema 2 reports separately
-  when applicable, and adopt stored IDs in multi-app grant and receipt checks.
+  qualify catalog and session routing, and adopt stored IDs in multi-app grant and receipt checks.
 - Delivery Kit must drain runner and queue effects and qualify single-app
   grant, native operator, bus owner, addressing and receipt readers. A storage
   lock cannot retract an external delivery.

@@ -2,7 +2,6 @@
 import { lstatSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 
-import { type RoleRoute, routeRecipient } from "../adapters/shared/route.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { fsyncDirectory, writeDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
@@ -12,7 +11,6 @@ import { listHolds, questionHoldGuard } from "./decisions/questions.ts";
 import { canonicalJson, sha256 } from "./eventCodec.ts";
 import { type PinnedEvidence, readback } from "./roleEvidence.ts";
 import { identityLookup } from "./roleIdentity.ts";
-import { externalReview } from "./roleReports.ts";
 import { openHandoffsFor } from "./sessions/handoffs.ts";
 import { qualifyTransferDisposition } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
@@ -33,11 +31,9 @@ export function mappingAudit(
   layout: Layout,
   registry: Registry,
   store: Store,
-  route: RoleRoute | null,
   origin: string,
   request: MappingRequest,
   evidenceSha256: string,
-  reports: PinnedEvidence | undefined,
   disposition: { supersession?: PinnedEvidence; carryForward?: PinnedEvidence },
   storedRole: string,
   publicRole: string,
@@ -51,7 +47,6 @@ export function mappingAudit(
   if (Object.keys(layout.config.apps).length) {
     activationBlockers.push("app-consumers-unqualified");
   }
-  ensure(route?.schema === 2 || reports === undefined, "reports-route-mismatch");
   ensure(!(disposition.supersession && disposition.carryForward), "transfer-disposition-conflict");
   const approval = disposition.supersession ?? disposition.carryForward;
   const qualified =
@@ -64,7 +59,6 @@ export function mappingAudit(
       evidenceSha256,
       disposition.carryForward ? "carry-forward" : "supersession",
       approval,
-      reports?.expected ?? null,
       role,
     );
   const handoffs = openHandoffsFor(store, role);
@@ -79,30 +73,6 @@ export function mappingAudit(
   ) {
     activationBlockers.push("handoff-open");
   }
-  function reviewRoute() {
-    if (!route) {
-      return null;
-    }
-    if (route.schema === 2) {
-      ensure(reports, "mapping-external-review-recipient");
-      return externalReview(
-        layout,
-        registry,
-        origin,
-        route,
-        evidenceSha256,
-        reports,
-        role,
-        display,
-      );
-    }
-    return {
-      recipient: display(routeRecipient(layout, route)),
-      state: route.state,
-      targets: route.targets.map(display),
-    };
-  }
-  const review = reviewRoute();
   return {
     ...(qualified
       ? disposition.carryForward
@@ -133,7 +103,6 @@ export function mappingAudit(
       wakeGuard: questionHoldGuard(store, role, null, layout).status,
     },
     projectionDigest: store.index.replayDigest(),
-    review,
   };
 }
 

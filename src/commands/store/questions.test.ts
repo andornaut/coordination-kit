@@ -914,8 +914,6 @@ describe("hold commands", () => {
         kits: {},
         schema: 1,
         sharedRoles: [operatorRole],
-        timezone: "UTC",
-        wakeMinutes: [],
       }),
     );
     const layout = loadLayout(root);

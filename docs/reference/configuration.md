@@ -1,7 +1,6 @@
 # Configuration
 
-The workspace root, its `coordination-kit.json`, the fields of an app's `delivery-kit.json`
-that coordination reads, and where the kit keeps mutable state.
+The workspace root, its `coordination-kit.json` and where the kit keeps mutable state.
 
 Configuration never holds secret values. Use the operator's existing authentication and credential
 references.
@@ -18,8 +17,6 @@ appear once. When both are present, AI must come first.
 - [PR](../guides/standalone.md#review-and-merge) uses `{"type": "pr"}` for
   standalone projects with a forge integration. Shared workspaces keep forge
   review outside Coordination Kit. External installs support AI only.
-
-[Scheduled reviews](review.md#review-route) use separate routing settings.
 
 ## Closed message retention
 
@@ -58,94 +55,39 @@ Commit schema 1 as `coordination-kit.json` in the primary checkout. A config wit
 field selects [standalone mode](../guides/standalone.md#install-and-initialize). A shared config
 requires an `apps` map. All checkout paths are relative to the workspace root. Convert older
 workspace configuration and state before starting this reader. The shared loader refuses
-coordination state in `var/`, including a journal, registry, route or state-root pointer.
+coordination state in `var/`, including a journal, registry or state-root pointer.
 
-- `timezone` and `wakeMinutes` (integers 0 to 59): the scheduled review minutes. An empty
-  `wakeMinutes` schedules no review.
 - `apps.<id>`: report `name`, repository `path` and explicit registry `roles`, such as
   `operator` or `dashboard/tech`. The app ID need not be part of a role key.
-- `apps.<id>.events`: the optional [event source](#event-source) for the app's runner.
 - `kits.<id>.path` and `sharedRoles`. Put the workspace coordinator's role key in
   `sharedRoles` and bind that exact key in the registry.
-- By default, per-app runtime state is in `.coordination-kit/apps/` and shared review
-  state is in `.coordination-kit/reviews/`. Set `appStateRoot: "var"` to use
-  `var/apps/`. The review state, journal and registry stay in `.coordination-kit/`.
+- `coordinator`: the optional [coordinator](#coordinator) role.
+- By default, per-app runtime state is in `.coordination-kit/apps/`, including the Delivery Kit
+  runner state in `apps/<id>/bus/` that [`status`](commands.md#status) reads. Set
+  `appStateRoot: "var"` to use `var/apps/`. The journal and registry stay in `.coordination-kit/`.
 
-Registry entries, review routes and recipient references use the exact configured role keys.
+Registry entries and role references use the exact configured role keys.
 Keep GitHub workflows, issue forms and pull request templates in their native `.github/` paths.
 
-## Event source
+## Coordinator
 
-The optional `events` object names a runner's bus directory and the roles that receive its
-events. A shared workspace sets it on `apps.<id>`. A standalone project sets it at the top level,
-which also configures the project as an app for `events ingest`. All three fields are required.
-
-- `path`: the bus directory, relative to the checkout root. It must stay inside the checkout.
-  The runner writes its event logs there, and `events ingest` keeps its cursor, quarantine and
-  lock there.
-- `recipient`: a registered role key. It receives the app's events and, when the app hosts the
-  route, its scheduled reviews. `claude channel` defaults to it.
-- `workerParents`: a list of unique role keys, possibly empty.
-
-```json
-{
-  "apps": {
-    "dashboard": {
-      "name": "Dashboard",
-      "path": "../dashboard",
-      "roles": ["operator", "dashboard/tech"],
-      "events": {
-        "path": "var/apps/dashboard/bus",
-        "recipient": "operator",
-        "workerParents": ["dashboard/tech"]
-      }
-    }
-  }
-}
-```
-
-A standalone project uses the same object at the top level:
+The optional top-level `coordinator` names the role that receives coordination reports. In a
+shared workspace it is any configured app role key, such as `dashboard/tech`, or a `sharedRoles`
+entry. In a standalone project it is one of `project.roles`. Any other value is refused with
+`must be a configured role`.
 
 ```json
 {
   "schema": 1,
   "project": { "id": "dashboard", "roles": ["maintainer", "builder"] },
-  "events": { "path": "runner/bus", "recipient": "maintainer", "workerParents": [] }
+  "coordinator": "maintainer"
 }
 ```
 
-With `events` present, Coordination Kit takes routing roles only from it and never reads the
-app's `delivery-kit.json`. Without it, routing roles come from `delivery-kit.json` `reports` and
-the bus stays at `apps/<id>/bus/` under the app state root. `events ingest` remains an explicit
-one-shot command with no schedule. See [move routing roles into events](../guides/upgrading.md#move-routing-roles-into-events).
-
-## App `delivery-kit.json`
-
-Delivery Kit owns and validates the full `delivery-kit.json` file. For an app without an
-[event source](#event-source), Coordination Kit reads `schema` and `reports` for runner events
-and shared schema 2 review routes. For a project
-or app that only coordinates agents, use a [direct review route](review.md#review-route).
-That route carries its recipient in Coordination Kit configuration.
-
-Coordination Kit's compatibility reader also accepts an app file with only the reporting
-fields:
-
-```json
-{
-  "schema": 1,
-  "reports": { "scheduledTicks": false, "recipient": "operator", "workerParents": [] }
-}
-```
-
-This kit uses only `reports`:
-
-- `project`: an optional legacy display name. Both readers still validate a supplied value.
-  Coordination reports take the display name from the workspace entry's `name`.
-- `scheduledTicks`: whether the app's runner reports scheduled departure slots.
-- `recipient`: a registered role key. It receives the app's events and, when the app hosts the
-  route, its scheduled reviews. `claude channel` defaults to it.
-- `workerParents`: required list of role references retained for configuration compatibility. The
-  current scheduled review derives native coverage from the registry.
+- It receives [wake failure reports](store.md#wake-failure-reports). Without a coordinator, or
+  when the registry does not bind it, the store keeps no report.
+- [`claude channel`](messages.md#claude-channel) without `--conversation` serves it. Its
+  effective harness must then be `claude`.
 
 ## Start an app workspace
 
@@ -154,12 +96,9 @@ published CLI, create a registry and collect your first message. The example wor
 with a single app and no delivery runner. See the
 [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json).
 
-For Delivery Kit-managed scheduling and delivery, commit a `delivery-kit.json` in each participating
-app and give the app an [event source](#event-source) in `apps.<id>.events` whose `recipient` is
-the exact configured role key. Set `wakeMinutes` in workspace configuration and add the
-[local review route](review.md#review-route). The runner calls the Coordination Kit CLI installed
-in the coordinator checkout for review delivery and event ingest. Keep the existing route,
-recipient bindings and runner controls. See [runner compatibility](../guides/upgrading.md#upgrade-a-shared-workspace).
+Delivery Kit runs its own runner and sends notices with `msg send`. Coordination Kit reads no
+Delivery Kit configuration. [`status`](commands.md#status) reads the runner's deployment state
+from `apps/<id>/bus/` under the app state root.
 
 ## Start a fresh coordinator
 
@@ -185,8 +124,7 @@ For a coordinator-only workspace, commit this `coordination-kit.json` in the pri
 ```json
 {
   "schema": 1,
-  "timezone": "America/Toronto",
-  "wakeMinutes": [],
+  "coordinator": "coordinator",
   "apps": {},
   "kits": {},
   "sharedRoles": ["coordinator"]
@@ -222,10 +160,9 @@ JS
 ## Add a game
 
 1. Add the game ID, display name, repository path and roles to the coordinator's committed
-   `coordination-kit.json`. The game repository supplies its own committed `delivery-kit.json`.
+   `coordination-kit.json`.
 2. Register the exact role sessions and worktrees with the coordinator's revision-checked
-   registry writer. Set `apps.<id>.events.recipient` to a registered role. Any optional review membership
-   uses the same role keys in the coordinator's local [route](review.md#review-route).
+   registry writer.
 3. Follow the [coordinator workspace setup guide](https://github.com/andornaut/game-coordinator/blob/main/docs/guides/setup.md#add-a-game)
    for readiness, acceptance and activation. The kit validates references and records coordination state. The coordinator
    provisions native sessions, adopts routing and controls, and authorizes scheduled delivery.
@@ -238,16 +175,15 @@ The [work journal](../guides/standalone.md#share-work-through-git) uses the ordi
 remote independently of review settings. Keep the ignored `work-sync-*.json` cursors with
 their local coordination state. The previous `taskStore` option requires offline migration.
 
-| Location                                                                                             | Git                  | Content                                                                                                 |
-| ---------------------------------------------------------------------------------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json`                                         | Tracked              | Project or workspace definitions, role definitions and the kit pin for npm installs.                    |
-| `delivery-kit.json` and app work files                                                               | Tracked              | Delivery and reporting configuration, work definitions and decision lines.                              |
-| `registry.json`, `registry.lock`, `route.json`, `handoffs/` in the state directory                   | Ignored              | Native bindings, review routing and role checkpoints.                                                   |
-| `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock.   |
-| `apps/<id>/bus/` under the app state root, or `events.path`                                          | Ignored              | Runner state and event logs, ingest cursor and quarantine, review result receipts and decision markers. |
-| `reviews/` under the app state root for shared workspaces                                            | Ignored              | Local review and inbox diagnostics, acknowledgements and retentions.                                    |
-| `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                  |
-| External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts, retirement archives and retained backups.                                   |
+| Location                                                                                             | Git                  | Content                                                                                               |
+| ---------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `coordination-kit.json`, `package.json`, `package-lock.json`                                         | Tracked              | Project or workspace definitions, role definitions and the kit pin for npm installs.                  |
+| App work files                                                                                       | Tracked              | Work definitions and decision lines.                                                                  |
+| `registry.json`, `registry.lock`, `handoffs/` in the state directory                                 | Ignored              | Native bindings and role checkpoints.                                                                 |
+| `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock. |
+| `apps/<id>/bus/` under the app state root                                                            | Ignored              | Delivery Kit runner state.                                                                            |
+| `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                |
+| External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts, retirement archives and retained backups.                                 |
 
 The state pointer is `{"schema":2,"stateRoot":"/abs"}`. The 2.1 shape (`schema` 1 with
 `workspaceId` and `generation`) is still read. The configured root must be absolute and outside
@@ -264,21 +200,13 @@ workspace/
   .gitignore, coordination-kit.json, package.json, package-lock.json  tracked
   node_modules/                                  ignored dependency install
   .coordination-kit/                             ignored
-    registry.json, registry.lock, route.json, handoffs/
+    registry.json, registry.lock, handoffs/
     coordination-authority.json, coordination/
-    reviews/, review-deliver/dashboard/
-    apps/dashboard/bus/
-      events.jsonl, events.cursor
+    apps/dashboard/bus/                          Delivery Kit runner state
     work-protocol.json                           optional external state pointer
 dashboard/
-  delivery-kit.json, docs/work/                   tracked
+  docs/work/                                     tracked
 ```
-
-Only the runner writes `events.jsonl` and its rotated `events.<epochSeconds>.jsonl` logs.
-`events ingest` owns `events.cursor`, `events.quarantine.jsonl` and `events.ingest.lock`. See
-[runner events](store.md#runner-events). The bus `unblock/` keeps the compatible review lock,
-legacy review receipts and recipient decision records. New [review receipts](review.md#cli-seam)
-use the configured Coordination Kit state root.
 
 Registry and authority metadata use durable file replacement. The journal uses
 [batch publication](store.md#filesystem-layout). State locks use `flock(1)`.

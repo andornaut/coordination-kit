@@ -9,5 +9,5 @@
     "outDir": "dist/types"
   },
   "include": [],
-  "files": ["src/registry/index.ts", "src/review.ts", "src/shared.ts", "src/store.ts"]
+  "files": ["src/registry/index.ts", "src/shared.ts", "src/store.ts"]
 }

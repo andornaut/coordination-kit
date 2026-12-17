@@ -37,7 +37,7 @@ const LAYERS = [
   ["workfiles"],
   ["adapters"],
   ["store"],
-  ["review", "status", "work"],
+  ["status", "work"],
   ["commands"],
   [""],
 ];

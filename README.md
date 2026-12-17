@@ -4,8 +4,8 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit tracks agent work and records messages, approvals, session bindings and
-shared reviews. Use it in one Git repository or across the repositories in a shared workspace.
+Coordination Kit tracks and reviews agent work and records messages, approvals and session
+bindings. Use it in one Git repository or across the repositories in a shared workspace.
 
 ## Get started
 

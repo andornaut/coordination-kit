@@ -35,7 +35,7 @@ suite("wake recovery", () => {
   const workspace = workspaces();
 
   contract(
-    "reports a role whose wakes keep failing to the route recipient once per pull",
+    "reports a role whose wakes keep failing to the configured coordinator once per pull",
     async () => {
       const ws = workspace();
       const tech = `${ws.game}/tech`;
@@ -48,13 +48,7 @@ suite("wake recovery", () => {
         },
         schema: 1,
       });
-      ws.writeRoute({
-        host: ws.game,
-        recipient: "game-coordinator",
-        schema: 3,
-        state: "active",
-        targets: [],
-      });
+      ws.updateCoordinatorConfig({ coordinator: "game-coordinator" });
       // A directory where the role's wake file belongs makes each Claude wake fail.
       const wakes = join(ws.coordinator, ".coordination-kit", "wake", "roles");
       mkdirSync(join(wakes, ws.game, "tech.json"), { recursive: true });

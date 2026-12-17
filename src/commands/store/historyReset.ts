@@ -12,10 +12,10 @@ import {
 import { dirname, join } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
-import { gameLayout, type Layout, reviewScope } from "../../core/configuration/layout.ts";
+import { gameLayout, type Layout } from "../../core/configuration/layout.ts";
+import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { reviewResultsDir } from "../../review/resultReceipt.ts";
 import type { StoreServiceContext } from "../../store/context.ts";
 import { canonicalJson, REF, sha256 } from "../../store/eventCodec.ts";
 import type {
@@ -31,7 +31,6 @@ import {
 } from "../../store/files/compaction/generation.ts";
 import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
 import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
-import { CURSOR_FILE, LOG_FILE } from "../../store/ingest.ts";
 import { ensure } from "../../store/types.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import {
@@ -133,24 +132,28 @@ function receiptDigests(directory: string) {
     });
 }
 
-/** Bind live bus cursors, outboxes and the canonical review receipts by their exact bytes. */
+/** Earlier releases' per-app review receipt directory under the state root. */
+function reviewReceiptsDir(layout: Layout, id: string): string {
+  return join(stateRoot(layout), "review-deliver", id);
+}
+
+/** Bind earlier releases' bus cursors, outboxes and review receipts by their exact bytes. */
 export function cursorDigest(layout: Layout): string {
   const id = layout.project?.project.id;
   if (id !== undefined) {
-    const scope = reviewScope(layout, id);
-    const reviewReceipts = receiptDigests(reviewResultsDir(layout, scope));
+    const reviewReceipts = receiptDigests(reviewReceiptsDir(layout, id));
     return hash(reviewReceipts.length === 0 ? [] : [{ id, reviewReceipts }]);
   }
   return hash(
     Object.keys(layout.config.apps)
       .sort()
       .map((id) => {
-        const game = gameLayout(layout, id);
+        const { busDir } = gameLayout(layout, id);
         return {
-          cursor: digestFile(join(game.busDir, CURSOR_FILE)),
+          cursor: digestFile(join(busDir, "events.cursor")),
           id,
-          outbox: digestFile(join(game.busDir, LOG_FILE)),
-          reviewReceipts: receiptDigests(reviewResultsDir(layout, game)),
+          outbox: digestFile(join(busDir, "events.jsonl")),
+          reviewReceipts: receiptDigests(reviewReceiptsDir(layout, id)),
         };
       }),
   );

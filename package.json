@@ -1,7 +1,7 @@
 {
   "name": "@andornaut/coordination-kit",
   "version": "19.0.0",
-  "description": "App and role coordination, durable messaging, agent task tracking and the delivery runner seam.",
+  "description": "App and role coordination, durable messaging and agent task tracking.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -15,10 +15,6 @@
     "./build/registry": {
       "types": "./dist/registry.d.ts",
       "import": "./dist/registry.js"
-    },
-    "./build/review": {
-      "types": "./dist/review.d.ts",
-      "import": "./dist/review.js"
     },
     "./build/shared": {
       "types": "./dist/shared.d.ts",
@@ -44,7 +40,6 @@
     "docs/reference/libraries.md",
     "docs/reference/messages.md",
     "docs/reference/registry.md",
-    "docs/reference/review.md",
     "docs/guides/shared-workspace-demo.md",
     "docs/guides/standalone.md",
     "docs/reference/store.md",
@@ -55,7 +50,6 @@
     "docs/design/messages.md",
     "docs/design/packaging.md",
     "docs/design/registry.md",
-    "docs/design/review.md",
     "!docs/design/simplification.md",
     "docs/design/work-protocol.md",
     "skills/agent-cleanup/SKILL.md",

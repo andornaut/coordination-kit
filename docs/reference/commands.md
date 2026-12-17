@@ -32,17 +32,8 @@ coordination-kit work report --repository-root /path/to/repo --coordinator-root 
 coordination-kit work find "Report latency" --coordinator-root /path/to/workspace
 ```
 
-For `review deliver` and `events ingest`, omit `--app ID` only with one configured app.
-Standalone `review deliver` defaults to the configured project ID. A standalone project has an
-event bus when its configuration names a top-level `events` source. If an inherited workspace root differs from the working directory,
-supply `--app` or select the workspace explicitly with `--coordinator-root` or `--root`.
-Keep explicit selectors in runner calls. An unscoped `review show`
-still reads across scopes.
-See [runner examples](store.md#runner-events).
-
 Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
-read or work-check findings, and 2 for a usage error or an unexpected failure. `review deliver`
-and `events ingest` exit 0 for every typed result, 2 for a usage error and 1 for any other failure.
+read or work-check findings, and 2 for a usage error or an unexpected failure.
 Errors go to stderr prefixed `coordination-kit:`. Commands with a JSON result keep it on stdout.
 
 ## Session defaults
@@ -60,22 +51,6 @@ Bare `harness doctor` diagnoses the sole configured role. For multiple roles, su
 `--role` or `--app`. Invalid scope exits 2. Unavailable workspace configuration exits 1
 with `doctor_configuration_unavailable`. Harness selection always needs explicit scope and revision.
 
-## App selector defaults
-
-Use `--app ID` to target delivery events or scheduled briefs. Use `--role ROLE`
-for a registered agent role.
-
-When `--app` is omitted:
-
-- `review deliver` uses the standalone project ID or the sole configured app.
-- `events ingest` uses the sole configured app.
-- `review show` looks across apps for the latest stored brief, or for a brief at
-  the supplied slot.
-
-For `review deliver` and `events ingest`, supply `--app` if no unique target
-exists. If an inherited coordinator root differs from the working directory,
-pass `--app` or select the coordinator root explicitly.
-
 ## Role rename preflight
 
 Run `coordination-kit role rename FROM TO --dry-run` with the coordinator root.
@@ -84,12 +59,12 @@ are exact registry keys. Change a persisted role key through an offline migratio
 the registry, configuration and durable references before restarting writers.
 
 The schema 1 JSON report records the registry revision, verified journal head,
-source and destination role references, app operations, handoff directory presence,
-review route, report recipients and worker parents. Journal counts cover event actors
+source and destination role references, app operations and handoff directory presence.
+Journal counts cover event actors
 and selected structured projection fields, including message endpoints, wakes, work
 owners, questions, holds and handoffs. Counts include closed records. The
 `events.roleReferences` count includes each matching event once, including nested
-review wake plans, `claudeRoles` arrays, unread endpoints, retention owners and
+`claudeRoles` arrays, unread endpoints, retention owners and
 policy scopes. The command does not search free text or print message bodies or
 native conversation IDs. Both inventory and restore verification reserve the
 destination names `game-coordinator` and `delivery-kit` even when history has
@@ -130,17 +105,16 @@ approval or infer the expected values from the copy under inspection.
 
 The evidence object has exactly these fields.
 
-| Field                                | Approved value                                                          |
-| ------------------------------------ | ----------------------------------------------------------------------- |
-| `schema`, `kind`                     | Number `1` and string `role-rename-restore`                             |
-| `storedRole`, `publicRole`           | Exact positional names, in order                                        |
-| `targetAbsent`                       | Boolean `true` for the local checks below                               |
-| `authorityDigest`                    | Canonical digest of `coordination-authority.json`                       |
-| `configDigest`                       | Canonical digest of the workspace configuration as stored               |
-| `registryDigest`, `registryRevision` | Canonical digest of `registry.json` and its numeric revision            |
-| `routeDigest`                        | Canonical digest of `route.json`, or of JSON `null` for an absent route |
-| `selection`                          | The approved active selector's `id`, `digest` and `head` only           |
-| `head`                               | Final journal head including the surviving tail                         |
+| Field                                | Approved value                                                |
+| ------------------------------------ | ------------------------------------------------------------- |
+| `schema`, `kind`                     | Number `1` and string `role-rename-restore`                   |
+| `storedRole`, `publicRole`           | Exact positional names, in order                              |
+| `targetAbsent`                       | Boolean `true` for the local checks below                     |
+| `authorityDigest`                    | Canonical digest of `coordination-authority.json`             |
+| `configDigest`                       | Canonical digest of the workspace configuration as stored     |
+| `registryDigest`, `registryRevision` | Canonical digest of `registry.json` and its numeric revision  |
+| `selection`                          | The approved active selector's `id`, `digest` and `head` only |
+| `head`                               | Final journal head including the surviving tail               |
 
 Both heads contain exactly numeric `seq` and lowercase hexadecimal `hash`. Canonical
 digests use SHA-256 of the kit's UTF-8 canonical JSON with recursively sorted object
@@ -152,15 +126,14 @@ old-writer fence and surviving tail with its committed companions. Verification
 checks the original authority binding, active source conversation, exact approved
 inputs and two independent replays. It refuses prepared batches and reservations
 without recovery or directory sync. It checks the proposed name against configured
-and registered roles, local handoff and role directories, explicit review routing
-and structured references in surviving events and projections.
+and registered roles, local handoff and role directories and structured references in surviving events and projections.
 
 Exit 0 means these scoped checks matched twice. The report includes the surviving
 head, reduction count, reset boundary, structured source counts and reconstructed
 coordinator versus quarantined reminder counts. Exit 1 reports a blocker. Both
 results set `incomplete: true`, `apply: false` and `canApply: false`. Exit 2 indicates
-invalid usage. Retired content, historical companion files, external reports and
-routes, work files, transport and activation remain outside this check. The original
+invalid usage. Retired content, historical companion files, external reports,
+work files, transport and activation remain outside this check. The original
 dry run retains `full-history-unverified`. Plain verification creates no files.
 
 ### Prepare and check a role mapping plan
@@ -194,31 +167,10 @@ repairs the directory. Keep the restore immutable throughout both commands.
 If newly recognised role references change the audit, review the findings and
 prepare a new plan with a new pin. Schema 1 binds the approved evidence,
 surviving checkpoint and head, registry revision, projection digest and stored
-and public role names. Review `mapping.audit` for bus owners, review routing,
-pending questions, holds, handoffs, open work, open messages and the question
-and hold guard under the public name. Plain verification remains available
-without any reports input.
+and public role names. Review `mapping.audit` for bus owners, pending questions,
+holds, handoffs, open work, open messages and the question and hold guard under
+the public name.
 
-For a schema 2 review route, append both flags below to **each** mapping command.
-An absent route or a schema 3 route rejects these flags.
-
-```sh
---reports-evidence REPORTS_FILE --expect-reports REPORTS_SHA256
-```
-
-Provide a separately approved JSON extract outside both workspaces and the plan
-directory. Pin its exact bytes, including any newline. Use only these five fields.
-
-- `schema` is 1 and `kind` is `role-rename-reports`.
-- `host` is the exact route host. `evidenceSha256` equals the approved restore pin,
-  which covers the route digest, registry and journal evidence.
-- `reports` is the host's schema 1 Delivery Kit reports object, including
-  `scheduledTicks`, `recipient` and `workerParents`, with optional `project`.
-
-This migration requires the stored role as recipient. Active targets must exclude
-it. Each worker parent must resolve to a distinct canonical conversation ID.
-The plan records the reports pin and public endpoints. A changed extract requires
-a new plan. The verifier never follows app paths or proves consumer adoption.
 See [identity recovery](registry.md#recover-a-restored-identity) for programmatic use.
 
 Exit 0 confirms the restored audit only. The plan names `restored-audit` as its
@@ -250,8 +202,7 @@ directory. Pin its exact bytes through the approval channel. Its only fields are
 `q-` ID), `evidence` and `evidenceSha256` (the canonical JSON digest of
 `evidence`, without a newline). The complete evidence object has these fields.
 
-- `restoreSha256` is the exact restore evidence pin. `reportsSha256` is the
-  schema 2 reports pin, otherwise JSON `null`.
+- `restoreSha256` is the exact restore evidence pin.
 - `registryRevision` is the exact numeric revision. `prior` is the original
   transfer object with `marker`, `from`, `to`, `phase` (`accepted`), `roles` in
   original order and `checkpoint`. Do not add the index or prior digest.
@@ -279,9 +230,7 @@ coordination-kit role rename game-coordinator app-coordinator \
   --supersession APPROVAL_FILE --expect-supersession APPROVAL_SHA256
 ```
 
-For schema 2 routes also append `--reports-evidence REPORTS_FILE --expect-reports REPORTS_SHA256`
-to both mapping commands. Preserve the independently supplied approvals for
-restart. The versioned record at `mapping.audit.supersession` binds the original
+Preserve the independently supplied approvals for restart. The versioned record at `mapping.audit.supersession` binds the original
 entry and approval to this plan. Only this entry is excluded from the migration
 handoff blocker. Missing or different pins cannot verify the plan. A fresh
 audit without supersession still sees the accepted transfer. Exit codes and
@@ -300,8 +249,7 @@ reused. The only top-level fields are `schema` (1), `action`
 (`approve-unresolved-transfer-carry-forward`), the authorising `decision` ID,
 `evidence` and its canonical digest `evidenceSha256`. Supply these evidence fields.
 
-- `prior`, `registryRevision`, `restoreSha256`, `reportsSha256`, `authorities`,
-  `checkpointAbsent` and `journalHandoffAbsent` use the same exact values and
+- `prior`, `registryRevision`, `restoreSha256`, `authorities`, `checkpointAbsent` and `journalHandoffAbsent` use the same exact values and
   checks as supersession.
 - `acceptedAt` must be JSON `null`. `historicalClearance` must be `"unknown"`.
 - `currentHolds`, `currentConsumers` and `currentUnknowns` must each be empty
@@ -321,8 +269,7 @@ coordination-kit role rename game-coordinator app-coordinator \
   --carry-forward APPROVAL_FILE --expect-carry-forward APPROVAL_SHA256
 ```
 
-Schema 2 routes still require the separately pinned reports extract on both
-commands. The audit records `mapping.audit.unresolvedTransfer`, excludes only
+The audit records `mapping.audit.unresolvedTransfer`, excludes only
 that entry from the open-handoff count for migration qualification and lists
 both historical unknowns in `unchecked`. All current handoff, hold, consumer,
 registry and writer checks still apply. For programmatic recovery pass
@@ -372,10 +319,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `harness ready [--harness claude\|codex] [--app ID]... [--role ROLE]...`                                                                                                                                                                                                                                  | Read-only readiness for the requested harness or each selected role's effective harness.                                           |
 | `harness select --harness claude\|codex\|default --expected-revision N [--app ID]... [--role ROLE]...`                                                                                                                                                                                                    | Atomic selection for at least one explicit app or role, without activation.                                                        |
 | `harness doctor --app ID ... [--role ROLE ...]`, `harness doctor --role ROLE ...`                                                                                                                                                                                                                         | Diagnose explicitly selected roles without sending or activating.                                                                  |
-| `claude channel [--app ID]... [--conversation UUID] [--poll-seconds N]`                                                                                                                                                                                                                                   | The stdio MCP server the Claude recipient session starts.                                                                          |
-| `review deliver --app ID --slot ISO_TIMESTAMP`                                                                                                                                                                                                                                                            | Deliver one slot's scheduled review once; see [review](review.md#cli-seam).                                                        |
-| `review show [--app ID] [--slot ISO_TIMESTAMP]`                                                                                                                                                                                                                                                           | Print a stored brief's full record; see [stored brief](review.md#stored-brief).                                                    |
-| `events ingest --app ID`                                                                                                                                                                                                                                                                                  | Ingest the runner's event log into the store; see [runner events](store.md#runner-events).                                         |
+| `claude channel [--conversation UUID] [--poll-seconds N]`                                                                                                                                                                                                                                                 | The stdio MCP server the Claude recipient session starts.                                                                          |
 | `status [--app ID\|--kit ID\|--role ROLE\|--workspace] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                     | Read-only status of every registered repository's work items; see [status](#status).                                               |
 | `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
 | `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
@@ -608,17 +552,15 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   and unrelated items could sync. Other refusals exit 1 and usage errors exit 2. See
   [Share work through Git](../guides/standalone.md#share-work-through-git).
 
-- `claude channel`: by default it serves the events recipient that every app (or each
-  `--app`) names: `events.recipient` when configured, else `reports.recipient` in
-  `delivery-kit.json`. That role's effective harness must be `claude`. Apps that name different
-  recipients stop it with exit 1. Select apps with one recipient or pass
-  `--conversation`. With `--conversation UUID` it serves the one role whose effective Claude
-  conversation is that ID, or is reached from it by `/clear` lineage
-  ([Claude channel](review.md#claude-channel)). `--poll-seconds` defaults to 5. Without
-  `--conversation`, an absent registry stops it with exit 1. It watches its role's
-  [wake file](review.md#wake-files) and emits one notification per seq increase, so it keeps
-  serving the role after `session start` rebinds it after `/clear`. The server identifies itself
-  to the session as `delivery-kit-channel`, the name existing channel configurations use.
+- `claude channel`: by default it serves the configured [`coordinator`](configuration.md#coordinator),
+  whose effective harness must be `claude`. Without a configured coordinator or an existing
+  registry it stops with exit 1; pass `--conversation` instead. With `--conversation UUID` it
+  serves the one role whose effective Claude conversation is that ID, or is reached from it by
+  `/clear` lineage ([Claude channel](messages.md#claude-channel)). The poll interval
+  `--poll-seconds` defaults to 5. It watches its role's [wake file](messages.md#wake-files) and
+  emits one notification per seq increase, so it keeps serving the role after `session start`
+  rebinds it after `/clear`. The server identifies itself to the session as
+  `delivery-kit-channel`, the name existing channel configurations use.
 - `msg send`, `msg inbox`, `msg peek`, `msg done`, `msg transfer`, `request close` identify
   the caller through the [registry fence](store.md#writer-fence): `--native-id ID`, else
   `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` for the role's effective harness. `--worker NAME`
@@ -659,14 +601,6 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   `rotation: {"from": OLD_ID, "revision": N}`. A registry changed since the read refuses
   `rotation-conflict`. See [rebind after /clear](store.md#rebind-after-clear).
   `handoff show` takes no caller and prints the latest handoff when you omit the ID.
-- `review deliver` and `events ingest`: the runner seam. Each prints exactly one
-  typed JSON line and exits 0 for every typed result, 2 for a usage error and 1 for an internal
-  failure, with nothing on stdout. `--slot` is an ISO 8601 minute start with an offset. A repeated
-  `review deliver` for a slot prints the recorded result. SIGTERM observed before review
-  processing starts exits 1 without writing a brief or printing a result to stdout. See
-  [same-slot recovery](review.md#stored-brief) and [runner events](store.md#runner-events).
-- `review show`: prints the recorded brief for `--slot` (default: the latest) of `--app`
-  (default: any app) as one JSON line. It exits 1 with `brief-missing` when there is none.
 - `store retire` defaults to a dry run, which takes no caller and writes nothing. The optional
   `--dry-run` flag uses the same preview. Use `--apply` to perform the retirement. See
   [retirement](store.md#retirement).
@@ -759,9 +693,9 @@ commands.
 - **On origin:** whether `origin/main` contains the landing commit; null without a landing or
   without a local `origin/main`.
 - **Deployment:** the earliest deployment point that contains the landing commit.
-  - A game's successful runner deploy event is read from the store using its exact SHA and event
-    time. A skipped deployment remains a distinct runner outcome. Historical COMPLETE events are
-    read from the store or legacy outbox. The runner's last deployed SHA
+  - A game's historical runner deploy events are read from the store using their exact SHA and
+    event time. A skipped deployment remains a distinct runner outcome. Historical COMPLETE events
+    are read from the store or the runner's outbox. The runner's last deployed SHA
     (`last-deploy.sha` in the [app's bus directory](configuration.md#state)) is timed by the epoch seconds in `last-deploy`, or has a
     null time when that file is missing.
   - For work without a `shipment` field or recorded merge, a successful deploy or legacy COMPLETE
@@ -771,8 +705,6 @@ commands.
     `delivery.heuristicDeployment`. An ID or title citation does not establish that the item shipped.
   - A kit's points are its release tags (`vMAJOR.MINOR.PATCH`), each timed by its commit's
     committer date.
-  - Ingest checks that a successful deployment or COMPLETE receipt names the
-    same exact commit in its key and revision. Malformed receipts go to quarantine.
   - Git-only matching uses the history of `main` and `origin/main`. For recorded
     merge and shipment evidence on the same item, retained exact commit objects
     can also prove ancestry.

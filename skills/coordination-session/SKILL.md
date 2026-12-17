@@ -27,7 +27,7 @@ verified. A harness change requires the handoff procedure below.
    Resume only approved work whose gates allow it.
 
 Report each role as already live, recovered or blocked. Cite session-start evidence and
-identify unknowns. Verify other services and scheduled coverage separately.
+identify unknowns. Verify other services separately.
 
 ## Transfer across harnesses
 

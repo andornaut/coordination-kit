@@ -1,7 +1,6 @@
 // The spawn parent of one Codex thread, read from the local Codex control socket.
 import { digest, isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import { lineage } from "./collectors/childHealth.ts";
 import type { RpcClient } from "./rpc.ts";
 
 export interface CodexSpawn {
@@ -14,9 +13,31 @@ export interface CodexSpawn {
 }
 
 /**
- * Read `threadId` with `thread/read` and return its exact spawn parent, under the same lineage
- * rule the review's worker collector applies. A root thread, a mismatched row or a malformed
- * response returns null. Transport failures propagate to the caller.
+ * A native thread row is a child of `parent` when its `parentThreadId` names the parent and any
+ * sub-agent spawn source names the same parent.
+ */
+function lineage(parent: string, row: unknown): row is Record<string, unknown> {
+  if (!isRecord(row) || row.parentThreadId !== parent) {
+    return false;
+  }
+  const { source } = row;
+  if (isRecord(source) && Object.hasOwn(source, "subAgent")) {
+    const subagent = source.subAgent;
+    if (!isRecord(subagent) || !Object.hasOwn(subagent, "thread_spawn")) {
+      return false;
+    }
+    const spawn = subagent.thread_spawn;
+    if (!isRecord(spawn) || spawn.parent_thread_id !== parent) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Read `threadId` with `thread/read` and return its exact spawn parent under the lineage rule. A
+ * root thread, a mismatched row or a malformed response returns null. Transport failures propagate
+ * to the caller.
  */
 export async function readCodexSpawn(
   client: RpcClient,

@@ -1,14 +1,19 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { type FakeControl, startFakeControl } from "../adapters/codex/testControlSocket.ts";
-import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
-import { CODEX_TECH, makeFixture, registryInput, TEST_CLOCK } from "../core/testFixtures.ts";
-import { createRegistry, readRegistry, type Registry, updateRegistry } from "../registry/index.ts";
+import { type FakeControl, startFakeControl } from "../../adapters/codex/testControlSocket.ts";
+import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { CODEX_TECH, makeFixture, registryInput, TEST_CLOCK } from "../../core/testFixtures.ts";
+import {
+  createRegistry,
+  readRegistry,
+  type Registry,
+  updateRegistry,
+} from "../../registry/index.ts";
 import { harnessReadiness } from "./readiness.ts";
 
 const CODEX_COORDINATOR = "00000000-0000-4000-8000-000000000004";
@@ -25,21 +30,11 @@ function setup(): Layout {
     layout,
     registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">,
   );
-  writeFileSync(
-    layout.routeFile,
-    JSON.stringify({
-      host: "archies-dog-walks",
-      recipient: "game-coordinator",
-      schema: 3,
-      state: "active",
-      targets: ["archies-dog-walks/tech"],
-    }),
-  );
   return layout;
 }
 
 describe("harnessReadiness", () => {
-  it("a scoped target probe ignores unselected route members and reports current and probed harnesses", async () => {
+  it("a scoped target probe ignores unselected roles and reports current and probed harnesses", async () => {
     const layout = setup();
     const control = await startFakeControl(mkdtempSync(join(tmpdir(), "ready-")), () => ({
       result: {},
@@ -67,7 +62,7 @@ describe("harnessReadiness", () => {
     expect(control.methods()).toEqual([]);
   });
 
-  it("is ready only when the adapter connects and every route role resolves", async () => {
+  it("is ready only when the adapter connects and every registered configured role resolves", async () => {
     const layout = setup();
     const control = await startFakeControl(mkdtempSync(join(tmpdir(), "ready-")), () => ({
       result: {},
@@ -84,8 +79,8 @@ describe("harnessReadiness", () => {
       harness: "codex",
       ready: false,
       roles: [
-        { conversation: null, role: "game-coordinator", status: "unavailable" },
         { conversation: CODEX_TECH, role: "archies-dog-walks/tech", status: "resolved" },
+        { conversation: null, role: "game-coordinator", status: "unavailable" },
       ],
     });
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {

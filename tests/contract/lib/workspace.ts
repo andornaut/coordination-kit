@@ -20,23 +20,6 @@ export const KIT_ROOT = join(HERE, "..", "..", "..");
 const FAKE_TOOLS = ["claude", "docker", "gh", "git"] as const;
 export type FakeTool = (typeof FAKE_TOOLS)[number];
 
-/** The committed game `delivery-kit.json` (plan schema 1). Values are passed through as given. */
-export interface GameConfig {
-  schema?: unknown;
-  git?: { main?: unknown; remote?: unknown; github?: unknown };
-  schedule?: { departures?: unknown; timezone?: unknown };
-  gate?: { image?: unknown; install?: unknown; steps?: unknown };
-  resources?: { cpus?: unknown; loadLimit?: unknown; memoryMiB?: unknown };
-  ci?: { requiredNames?: unknown; pollSeconds?: unknown; timeoutSeconds?: unknown };
-  deploy?: { mode?: unknown; skipPattern?: unknown };
-  reports?: {
-    project?: unknown;
-    scheduledTicks?: unknown;
-    recipient?: unknown;
-    workerParents?: unknown;
-  };
-}
-
 export interface RoleRecord {
   ownership?: string;
   conversations: { claude?: string | null; codex?: string | null };
@@ -54,29 +37,6 @@ export interface Registry {
 export interface GameOptions {
   /** Key in game-coordinator `coordination-kit.json`; the checkout is created beside game-coordinator. */
   game?: string;
-  config?: GameConfig;
-}
-
-function defaultConfig(): GameConfig {
-  return {
-    schema: 1,
-    git: { main: "main", remote: "origin", github: "" },
-    schedule: { departures: ["00", "20", "40"], timezone: "America/Toronto" },
-    gate: {
-      image: "unused",
-      install: "npm ci",
-      steps: [
-        { name: "check", run: "check" },
-        { name: "lint", run: "lint" },
-        { name: "test", run: "test" },
-        { name: "build", run: "build" },
-      ],
-    },
-    resources: { cpus: 4, loadLimit: 24, memoryMiB: 4096 },
-    ci: { requiredNames: ["Test"] },
-    deploy: { mode: "cloudflare", skipPattern: "(\\.md$|^art/|^gameplay/)" },
-    reports: {},
-  };
 }
 
 /** The fake tools' behaviour; only `claude agents --json` is modelled. */
@@ -100,7 +60,6 @@ export class Workspace {
   readonly game: string;
   readonly repo: string;
   readonly state: string;
-  config: GameConfig;
   /** Extra environment for every CLI invocation (adapter overrides such as CODEX_CONTROL_SOCKET). */
   env: Record<string, string> = {};
 
@@ -115,7 +74,6 @@ export class Workspace {
     this.game = options.game ?? "fixture-game";
     this.repo = join(this.root, this.game);
     this.state = join(this.coordinator, ".coordination-kit", "apps", this.game, "bus");
-    this.config = options.config ?? defaultConfig();
     for (const path of [this.xdgState, this.fakeBin, this.repo, this.state])
       mkdirSync(path, { recursive: true });
     this.installFakes();
@@ -140,8 +98,6 @@ export class Workspace {
     writeFileSync(join(this.coordinator, ".gitignore"), "/.coordination-kit/\n");
     writeJson(join(this.coordinator, "coordination-kit.json"), {
       schema: 1,
-      timezone: "America/Toronto",
-      wakeMinutes: [20, 50],
       apps: {
         [this.game]: {
           name: "Fixture",
@@ -155,7 +111,7 @@ export class Workspace {
     this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
   }
 
-  /** Update game-coordinator `coordination-kit.json` fields (for example `wakeMinutes`). */
+  /** Update game-coordinator `coordination-kit.json` fields (for example `coordinator`). */
   updateCoordinatorConfig(change: Record<string, unknown>): void {
     const path = join(this.coordinator, "coordination-kit.json");
     writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });
@@ -198,19 +154,6 @@ export class Workspace {
     return JSON.parse(
       readFileSync(join(this.coordinator, ".coordination-kit", "registry.json"), "utf8"),
     );
-  }
-
-  get routeFile(): string {
-    return join(this.coordinator, ".coordination-kit", "route.json");
-  }
-
-  /** Write .coordination-kit/route.json: an explicit role-name route, or raw text for a malformed one. */
-  writeRoute(route: unknown): void {
-    writeFileSync(this.routeFile, typeof route === "string" ? route : JSON.stringify(route));
-  }
-
-  get configFile(): string {
-    return join(this.repo, "delivery-kit.json");
   }
 
   /** delivery-kit's control record, which coordination commands must leave unchanged. */
@@ -296,14 +239,6 @@ export class Workspace {
   list(...parts: string[]): string[] {
     const path = this.path(...parts);
     return existsSync(path) ? readdirSync(path).sort() : [];
-  }
-
-  /** Outbox events, oldest first. */
-  events(): Array<Record<string, unknown>> {
-    return this.list("events")
-      .filter((name) => name.endsWith(".json"))
-      .map((name) => this.readJson(join("events", name)))
-      .sort((a, b) => Number(a.created) - Number(b.created));
   }
 
   cleanup(): void {

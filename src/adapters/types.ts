@@ -1,6 +1,3 @@
-import type { WorkerProgress } from "./codex/collectors/childHealth.ts";
-import type { ParentQueueInventory } from "./codex/collectors/nativeQueues.ts";
-
 // Safe delivery diagnostics are finite metadata, never native messages or context.
 const DIAGNOSTIC_METHODS = [
   "initialize",
@@ -95,31 +92,4 @@ export function safeDeliveryDiagnostic(value: unknown): DeliveryDiagnostic | und
     ...(question === undefined ? {} : { question }),
     ...(rpcCode === undefined ? {} : { rpcCode }),
   };
-}
-
-// What the review asks the native collectors for and what they return.
-type CollectorRecord = Readonly<Record<string, unknown>>;
-
-/** What a snapshot asks the harness collectors for. */
-export interface CollectRequest {
-  /** Validated local decision markers keyed by the exact native recipient. */
-  readonly decisionRecords: Readonly<Record<string, CollectorRecord | null>>;
-  readonly recipients: readonly string[];
-  readonly parents: readonly string[];
-  readonly slot: number | null;
-  /** Bounded read-only queue inventory alongside the scheduled review. */
-  readonly nativeQueues?: true;
-  /** Resume ordering after this child ID, keyed by the same current native parent. */
-  readonly workerCursors?: Readonly<Record<string, string>>;
-  /** Exact same-parent continuation and previously verified observations. */
-  readonly workerProgress?: Readonly<Record<string, WorkerProgress>>;
-}
-
-/** Snapshot capabilities, keyed by the snapshot record field names. */
-export interface Collected {
-  readonly history: CollectorRecord;
-  readonly question_state: CollectorRecord;
-  readonly worker_health: CollectorRecord;
-  readonly collection_budget: CollectorRecord;
-  readonly native_queues?: Readonly<Record<string, ParentQueueInventory>>;
 }

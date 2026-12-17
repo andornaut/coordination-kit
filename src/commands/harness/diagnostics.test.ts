@@ -3,18 +3,18 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { writeChannelStatus } from "../adapters/claude/channelStatus.ts";
-import { type FakeControl, startFakeControl } from "../adapters/codex/testControlSocket.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
-import { stateRoot } from "../core/configuration/stateRoot.ts";
+import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
+import { type FakeControl, startFakeControl } from "../../adapters/codex/testControlSocket.ts";
+import { loadLayout } from "../../core/configuration/layout.ts";
+import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import {
   CLAUDE_TECH,
   CODEX_TECH,
   makeFixture,
   registryInput,
   TEST_CLOCK,
-} from "../core/testFixtures.ts";
-import { createRegistry, readRegistry, type Registry } from "../registry/index.ts";
+} from "../../core/testFixtures.ts";
+import { createRegistry, readRegistry, type Registry } from "../../registry/index.ts";
 import { diagnoseHarness } from "./diagnostics.ts";
 
 const ROLE = "archies-dog-walks/tech";

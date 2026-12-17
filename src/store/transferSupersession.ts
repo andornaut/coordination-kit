@@ -152,7 +152,6 @@ export function qualifyTransferDisposition(
   restoreSha256: string,
   mode: "supersession" | "carry-forward",
   input: PinnedEvidence,
-  reportsSha256: string | null,
   source: string,
 ) {
   const value = pinnedEvidence(layout.root, origin, mode, input);
@@ -216,7 +215,6 @@ export function qualifyTransferDisposition(
     journalHandoffAbsent: true,
     prior,
     registryRevision: registry.revision,
-    reportsSha256,
     restoreSha256,
   };
   const evidenceSha256 = digest(expected);

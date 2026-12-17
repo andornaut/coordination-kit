@@ -2,19 +2,13 @@
 import { statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
-import { listingOrNull } from "../adapters/claude/agents.ts";
-import { connectControl } from "../adapters/codex/rpc.ts";
-import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import {
-  configuredReviewRecipient,
-  readRoleRoute,
-  routeRecipient,
-} from "../adapters/shared/route.ts";
-import { gameRecipients } from "../core/configuration/delivery.ts";
-import type { Layout } from "../core/configuration/layout.ts";
-import { resolveHarness } from "../registry/resolve.ts";
-import type { Harness, Registry } from "../registry/schema.ts";
-import { resolveSelectedRoles, type RoleSelection } from "../registry/selection.ts";
+import { listingOrNull } from "../../adapters/claude/agents.ts";
+import { connectControl } from "../../adapters/codex/rpc.ts";
+import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
+import { type Layout, roleKeys } from "../../core/configuration/layout.ts";
+import { resolveHarness } from "../../registry/resolve.ts";
+import type { Harness, Registry } from "../../registry/schema.ts";
+import { resolveSelectedRoles, type RoleSelection } from "../../registry/selection.ts";
 
 interface RoleReadiness {
   readonly role: string;
@@ -87,30 +81,9 @@ function adapterStatus(env: NodeJS.ProcessEnv, harness: Harness): Promise<string
   );
 }
 
-/**
- * The route recipient first, then each route target; without a route, every app's recipient.
- * Null for an invalid route or an unreadable recipient, which is never ready.
- */
-function routeRoles(layout: Layout, registry: Registry): string[] | null {
-  try {
-    const route = readRoleRoute(layout);
-    let roles: string[];
-    if (route !== null) {
-      roles = [routeRecipient(layout, route), ...route.targets];
-    } else if (layout.mode === "app") {
-      const recipients = Object.keys(layout.config.apps).map((app) =>
-        configuredReviewRecipient(layout, app),
-      );
-      roles = [...new Set(recipients)];
-    } else {
-      roles = gameRecipients(layout, Object.keys(layout.config.apps));
-    }
-    return layout.mode !== "app" || roles.every((role) => Object.hasOwn(registry.roles, role))
-      ? roles
-      : null;
-  } catch {
-    return null;
-  }
+/** Every configured role the registry binds, the unscoped probe's roles. */
+function registeredRoles(layout: Layout, registry: Registry): string[] {
+  return roleKeys(layout.config).filter((role) => Object.hasOwn(registry.roles, role));
 }
 
 export async function harnessReadiness(
@@ -122,10 +95,10 @@ export async function harnessReadiness(
 ): Promise<Readiness> {
   const names =
     scope === undefined
-      ? routeRoles(layout, registry)
+      ? registeredRoles(layout, registry)
       : resolveSelectedRoles(layout, registry, scope);
   const reason = await adapterStatus(env, harness);
-  const roles = (names ?? []).map((role): RoleReadiness => {
+  const roles = names.map((role): RoleReadiness => {
     const conversation = registry.roles[role]?.conversations[harness] ?? null;
     return {
       conversation,
@@ -139,7 +112,7 @@ export async function harnessReadiness(
   return {
     adapter: { reason, status: reason === null ? "available" : "unavailable" },
     harness,
-    ready: reason === null && names !== null && roles.every((role) => role.status === "resolved"),
+    ready: reason === null && roles.every((role) => role.status === "resolved"),
     roles,
   };
 }
@@ -153,9 +126,9 @@ export async function effectiveReadiness(
 ): Promise<EffectiveReadiness> {
   const names =
     scope === undefined
-      ? routeRoles(layout, registry)
+      ? registeredRoles(layout, registry)
       : resolveSelectedRoles(layout, registry, scope);
-  const roles = (names ?? []).map((role): SelectedRoleReadiness => {
+  const roles = names.map((role): SelectedRoleReadiness => {
     const harness = resolveHarness(registry, role);
     const conversation = registry.roles[role]?.conversations[harness] ?? null;
     return {
@@ -178,7 +151,6 @@ export async function effectiveReadiness(
     adapters,
     harness: "mixed",
     ready:
-      names !== null &&
       roles.every((role) => role.status === "resolved") &&
       entries.every(([, adapter]) => adapter.status === "available"),
     roles,

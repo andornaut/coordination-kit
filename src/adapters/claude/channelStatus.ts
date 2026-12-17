@@ -1,7 +1,7 @@
 // The channel server's status file: `<stateRoot>/channel/roles/<role>.json` (or
 // `var/channel/roles/` without a configured state root), written when `claude channel` resolves
 // its binding and rewritten after it verifies /clear lineage to a replacement. It is keyed by role, so
-// `harness doctor` and the scheduled review find it after a /clear rebind. It names the binding
+// `harness doctor` finds it after a /clear rebind. It names the binding
 // the server serves, the CLI version and dist digest it loaded and its launch command, so both
 // can report what a session is running and whether its channel follows the current binding
 // without contacting it.

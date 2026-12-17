@@ -3,11 +3,8 @@ import { lstatSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { readRoleRoute, routeRecipient } from "../adapters/shared/route.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
-import { appReportRoles } from "../core/configuration/delivery.ts";
 import {
-  appLayout,
   appRoleKeys,
   type Layout,
   loadLayout,
@@ -30,28 +27,12 @@ export const RENAME_OPTIONS = {
   "expect-carry-forward": { type: "string" },
   "expect-evidence": { type: "string" },
   "expect-mapping": { type: "string" },
-  "expect-reports": { type: "string" },
   "expect-supersession": { type: "string" },
   "inspect-transfer": { type: "string" },
   "prepare-mapping": { type: "string" },
-  "reports-evidence": { type: "string" },
   supersession: { type: "string" },
   "verify-restored": { type: "string" },
 } as const;
-
-function routing(layout: Layout) {
-  const route = readRoleRoute(layout);
-  const review = route === null ? null : { ...route, recipient: routeRecipient(layout, route) };
-  const reports = Object.keys(layout.config.apps).map((app) => {
-    try {
-      const { recipient, workerParents } = appReportRoles(appLayout(layout, app));
-      return { app, recipient, workerParents };
-    } catch {
-      return { app, recipient: null, workerParents: [] as string[] };
-    }
-  });
-  return { reports, review };
-}
 
 function witness(store: Store) {
   return {
@@ -80,7 +61,6 @@ function inspectJournal(env: NodeJS.ProcessEnv, layout: Layout, source: string, 
 function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target: string) {
   const layout = loadLayout(root);
   const registry = readRegistry(layout);
-  const routes = routing(layout);
   const blockers: string[] = [];
   const configured = roleKeys(layout.config);
   if (!Object.hasOwn(registry.roles, source)) {
@@ -103,27 +83,13 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
     handoffDirectory:
       lstatSync(join(layout.handoffsDir, role), { throwIfNoEntry: false }) !== undefined,
     registered: Object.hasOwn(registry.roles, role),
-    reportRecipient: routes.reports
-      .filter((entry) => entry.recipient === role)
-      .map(({ app }) => app),
-    reviewRecipient: routes.review?.recipient === role,
-    reviewTarget: routes.review?.targets.includes(role) ?? false,
     role,
     transfers: registry.transfers.filter((transfer) => transfer.roles.includes(role)).length,
-    workerParent: routes.reports
-      .filter((entry) => entry.workerParents.includes(role))
-      .map(({ app }) => app),
   });
   const from = roleInfo(source);
   const to = roleInfo(target);
-  if (to.handoffDirectory || to.reportRecipient.length || to.workerParent.length) {
+  if (to.handoffDirectory) {
     blockers.push("target-referenced");
-  }
-  const unavailableReports = routes.reports
-    .filter(({ recipient }) => recipient === null)
-    .map(({ app }) => app);
-  if (unavailableReports.length) {
-    blockers.push("reports-unavailable");
   }
   let journal = null;
   try {
@@ -142,7 +108,6 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
     if (
       !isDeepStrictEqual(layout, current) ||
       !isDeepStrictEqual(registry, readRegistry(current)) ||
-      !isDeepStrictEqual(routes, routing(current)) ||
       !isDeepStrictEqual(from, roleInfo(source)) ||
       !isDeepStrictEqual(to, roleInfo(target))
     ) {
@@ -175,10 +140,8 @@ function inventory(env: NodeJS.ProcessEnv, root: string, source: string, target:
     from,
     journal,
     registryRevision: registry.revision,
-    review: routes.review,
     schema: 1,
     to,
-    unavailableReports,
     unchecked: ["external-consumers", "work-files", "transport", "archives"],
   };
 }
@@ -218,11 +181,9 @@ export const roleRename: Handler = (io, root, args) => {
         "check-mapping": check,
         "expect-carry-forward": carryPin,
         "expect-mapping": pin,
-        "expect-reports": reportsPin,
         "expect-supersession": supersessionPin,
         "inspect-transfer": inspectTransfer,
         "prepare-mapping": prepare,
-        "reports-evidence": reports,
         supersession,
       } = parsed.values;
       function pinned(file: string | undefined, pin: string | undefined) {
@@ -234,7 +195,6 @@ export const roleRename: Handler = (io, root, args) => {
         }
         return { expected: pin, file: resolve(io.cwd, file) };
       }
-      const external = pinned(reports, reportsPin);
       const approval = pinned(supersession, supersessionPin);
       const carryForward = pinned(carry, carryPin);
       if (
@@ -249,7 +209,6 @@ export const roleRename: Handler = (io, root, args) => {
       }
       restore = {
         ...(inspectTransfer ? { inspectTransfer } : {}),
-        ...(external ? { reports: external } : {}),
         ...(approval ? { supersession: approval } : {}),
         ...(carryForward ? { carryForward } : {}),
         ...(prepare
@@ -285,7 +244,7 @@ export const roleRename: Handler = (io, root, args) => {
     return result.blockers.length ? EXIT_INVALID : EXIT_OK;
   } catch {
     io.err(
-      "coordination-kit: role rename preflight unavailable. Check layout, registry, route and journal.\n",
+      "coordination-kit: role rename preflight unavailable. Check layout, registry and journal.\n",
     );
     return EXIT_INVALID;
   }

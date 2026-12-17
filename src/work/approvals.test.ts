@@ -163,7 +163,7 @@ describe("approval-ledger import", () => {
     const tech = workShow(live(made), { id: "sg-0001", worktree: made.game }).record;
     expect(tech?.retained).toMatchObject([
       {
-        nextBoundary: "next scheduled review",
+        nextBoundary: "next safe boundary",
         owner: ROLES.tech,
         reason: "Interaction proof missing",
       },

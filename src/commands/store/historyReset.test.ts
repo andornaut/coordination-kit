@@ -4,7 +4,6 @@ import fs, {
   mkdirSync,
   readdirSync,
   readFileSync,
-  rmSync,
   writeFileSync,
 } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -16,8 +15,6 @@ import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
 import { gameLayout } from "../../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
-import { deliverReview } from "../../review/deliver.ts";
-import { reviewResultsDir } from "../../review/resultReceipt.ts";
 import { Store } from "../../store/db.ts";
 import {
   listHolds,
@@ -29,8 +26,8 @@ import {
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import type { CheckpointHead } from "../../store/files/compaction/checkpoint.ts";
 import { readFileJournalFence, readFileJournalReservation } from "../../store/files/journal.ts";
-import { busEventId, CURSOR_FILE, ingestEvents, LOG_FILE } from "../../store/ingest.ts";
 import { closeMessage, messageWithBody, sendMessage } from "../../store/messages/messages.ts";
+import { busEventId } from "../../store/messages/notices.ts";
 import { recordSession } from "../../store/sessions/handoffs.ts";
 import {
   ART,
@@ -64,7 +61,20 @@ const BLOCK = { owner: ARTIST.role, reason: "Waiting for the capture", ref: WORK
 const AT = "2026-11-18T15:00:00.000Z";
 const START = Date.parse("2026-11-18T15:30:00Z") / 1000;
 const BUS_ID = busEventId(GAME, "runner.started", "reset-rehearsal");
-const REVIEW_LINK = "review-retention-overdue";
+/** A runner event an earlier release ingested. */
+const BUS_LINE = {
+  appId: GAME,
+  at: AT,
+  detail: null,
+  id: BUS_ID,
+  key: "reset-rehearsal",
+  kind: "runner",
+  schema: 1,
+  sha: null,
+  status: null,
+  type: "runner.started",
+  work: null,
+};
 const APPROVAL = ["--approval", "decision-1"];
 
 function activeState(store: Store) {
@@ -83,24 +93,11 @@ function session(store: Store, key: string) {
   return recordSession(store, OWNER, { cwd: "/fixture", harness: "claude", key, version: "3.4.4" });
 }
 
-function overdueRoutes(store: Store) {
-  return store.index
-    .rows("messages")
-    .filter((row) => row.to_role === ARTIST.role && String(row.links).includes(REVIEW_LINK));
-}
-
 async function fixture({ copyRestore = true } = {}) {
   const { base, layout, root } = storeFixture();
   writeFixtureJson(join(layout.varDir, "work-protocol.json"), {
     schema: 2,
     stateRoot: join(base, "external-state"),
-  });
-  writeFixtureJson(layout.routeFile, {
-    host: GAME,
-    recipient: "game-coordinator",
-    schema: 3,
-    state: "active",
-    targets: [OWNER.role],
   });
   const game = gameLayout(layout, GAME);
   const context = { ...TEST_CONTEXT, clock: clockAt(AT), env: {}, layout };
@@ -160,30 +157,25 @@ async function fixture({ copyRestore = true } = {}) {
     });
   });
 
-  mkdirSync(game.busDir, { recursive: true });
-  const log = join(game.busDir, LOG_FILE);
-  writeFileSync(
-    log,
-    `${JSON.stringify({
-      at: AT,
-      detail: null,
-      appId: GAME,
-      id: BUS_ID,
-      key: "reset-rehearsal",
-      kind: "runner",
-      schema: 1,
-      sha: null,
-      status: null,
-      type: "runner.started",
-      work: null,
-    })}\n`,
+  // Earlier releases' runner state: an ingested event, its log and cursor, and review receipts.
+  use((store) =>
+    store.append({
+      actor: { nativeId: null, role: "delivery-kit" },
+      key: `bus.event:${BUS_ID}`,
+      kind: "bus.event",
+      payload: BUS_LINE,
+    }),
   );
-  expect(await ingestEvents(context, game)).toMatchObject({ delivered: 1, ingested: 1 });
-  const review = (slot: number) => deliverReview(context, layout, game, slot);
-  await review(START);
-  await review(START + 3600);
-  // CK 20 reviews route no overdue retention, so the historical retention stays open.
-  use((store) => expect(overdueRoutes(store)).toEqual([]));
+  mkdirSync(game.busDir, { recursive: true });
+  const log = join(game.busDir, "events.jsonl");
+  writeFileSync(log, `${JSON.stringify(BUS_LINE)}\n`);
+  const cursor = join(game.busDir, "events.cursor");
+  writeFileSync(cursor, "cursor fixture\n");
+  const receipts = join(base, "external-state", "review-deliver", GAME);
+  mkdirSync(receipts, { recursive: true });
+  for (const slot of [START, START + 3600]) {
+    writeFixtureJson(join(receipts, `${slot}.json`), { appId: GAME, kind: "review-deliver", slot });
+  }
 
   const target = join(layout.varDir, "coordination");
   const restore = join(base, "independent-restore");
@@ -245,14 +237,13 @@ async function fixture({ copyRestore = true } = {}) {
     ],
     base,
     context,
-    cursor: join(game.busDir, CURSOR_FILE),
-    game,
+    cursor,
     json,
     log,
     plan,
     prepare,
+    receipts,
     restore,
-    review,
     run,
     selection,
     target,
@@ -295,10 +286,8 @@ it("resumes a selected reset and verifies live state after physical retirement",
     expect(messageWithBody(original, RETIRED).body).toBe(RETIRED_BODY);
     const cursorBefore = readFileSync(test.cursor);
     const logBefore = readFileSync(test.log);
-    const reviewPath = join(test.base, "external-state", "review-deliver", GAME, `${START}.json`);
+    const reviewPath = join(test.receipts, `${START}.json`);
     const reviewBefore = readFileSync(reviewPath);
-    expect(JSON.parse(reviewBefore.toString("utf8"))).toMatchObject({ schema: 2 });
-    const previousReview = await test.review(START);
     const plan = await test.plan();
     expect(plan.proof).toMatchObject({ head: original.head(), stateEquivalent: true });
     expect(plan.retirement.files.some(({ path }) => path.includes("journal/batches/"))).toBe(true);
@@ -365,7 +354,6 @@ it("resumes a selected reset and verifies live state after physical retirement",
     }
     expect(readFileSync(test.cursor)).toEqual(cursorBefore);
     expect(readFileSync(test.log)).toEqual(logBefore);
-    expect(await test.review(START)).toEqual(previousReview);
     expect(readFileSync(reviewPath)).toEqual(reviewBefore);
 
     test.use((store) => {
@@ -379,34 +367,20 @@ it("resumes a selected reset and verifies live state after physical retirement",
       expect(blockWork(store, OWNER, BLOCK).duplicate).toBe(true);
       expect(store.head()).toEqual(head);
     });
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      delivered: 0,
-      ingested: 0,
-    });
-    rmSync(test.cursor);
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      delivered: 0,
-      ingested: 1,
-    });
-    await test.review(START + 7200);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(overdueRoutes(store)).toEqual([]);
       expect(store.events({ kinds: ["bus.event"] })).toHaveLength(1);
       expect(store.events({ kinds: ["work.blocked"] })).toHaveLength(1);
-      expect(
-        store.eventByKey(`review.brief:${GAME}:${START + 7200}`)?.payload.exceptions,
-      ).not.toContainEqual(expect.objectContaining({ kind: "retention-overdue" }));
     });
   } finally {
     original.close();
   }
 });
 
-it("binds the canonical review receipt bytes", async () => {
+it("binds earlier releases' review receipt bytes", async () => {
   const test = await fixture();
   const { layout } = test.context;
-  const current = reviewResultsDir(layout, test.game);
+  const current = test.receipts;
   const names = [`${START}.json`, `${START + 3600}.json`];
   const rows = Object.keys(layout.config.apps)
     .sort()
@@ -431,7 +405,6 @@ it("binds the canonical review receipt bytes", async () => {
   writeFileSync(path, bytes);
   const selected = await test.json(...activate);
   expect(await test.json(...activate)).toEqual(selected);
-  expect(await test.review(START)).toMatchObject({ status: "delivered" });
 });
 
 it("refuses changed cursor custody or a journal append after an exact reset receipt", async () => {
@@ -447,7 +420,7 @@ it("refuses changed cursor custody or a journal append after an exact reset rece
     out: "",
   });
   writeFileSync(test.cursor, cursor);
-  const receipt = join(reviewResultsDir(test.context.layout, test.game), `${START}.json`);
+  const receipt = join(test.receipts, `${START}.json`);
   const bytes = readFileSync(receipt);
   writeFileSync(receipt, Buffer.concat([bytes, Buffer.from("\n")]));
   expect(await test.run(...activate)).toMatchObject({
@@ -651,15 +624,8 @@ it("prunes without a restore copy and resumes the same approval after partial re
       ),
     ).toEqual([]);
 
-    rmSync(test.cursor);
-    expect(await ingestEvents(test.context, test.game)).toMatchObject({
-      delivered: 0,
-      ingested: 1,
-    });
-    await test.review(START + 7200);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(overdueRoutes(store)).toEqual([]);
       expect(store.events({ kinds: ["bus.event"] })).toHaveLength(1);
       expect(store.events({ kinds: ["work.blocked"] })).toHaveLength(1);
     });

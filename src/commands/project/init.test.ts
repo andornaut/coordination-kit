@@ -381,8 +381,6 @@ describe("standalone init", () => {
       kits: {},
       schema: 1,
       sharedRoles: [],
-      timezone: "UTC",
-      wakeMinutes: [],
     };
     const configPath = join(root, "coordination-kit.json");
     writeFileSync(configPath, JSON.stringify(config));
@@ -487,7 +485,7 @@ describe("standalone init", () => {
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
-      config: { apps: {}, kits: {}, sharedRoles: ["maintainer", "reviewer"], wakeMinutes: [] },
+      config: { apps: {}, kits: {}, sharedRoles: ["maintainer", "reviewer"] },
       configFile: join(root, "coordination-kit.json"),
       project: {
         project: { id: "sample-project", roles: ["maintainer", "reviewer"] },

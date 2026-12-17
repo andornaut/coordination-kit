@@ -3,10 +3,8 @@ import { lstatSync, readFileSync, realpathSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 
-import { type RoleRoute, validateRoleRoute } from "../adapters/shared/route.ts";
 import {
   CONFIG_FILE,
-  type Layout,
   LEGACY_STATE_DIR,
   loadLayout,
   roleKeys,
@@ -38,23 +36,8 @@ import { roleReferences } from "./roleReferences.ts";
 import { inspectTransfer } from "./transferSupersession.ts";
 import { ensure, StoreError } from "./types.ts";
 
-/** Schema 2 exists only in a pinned, detached restore proof. */
-function detachedLegacyRoute(
-  layout: Layout,
-  raw: Record<string, unknown>,
-  source: string,
-): RoleRoute {
-  const { host, state, targets } = validateRoleRoute(
-    layout.config,
-    { ...raw, recipient: source, schema: 3 },
-    layout.mode,
-  );
-  return { host, schema: 2, state, targets };
-}
-
 export interface RestoreInput {
   readonly inspectTransfer?: string;
-  readonly reports?: PinnedEvidence;
   readonly supersession?: PinnedEvidence;
   readonly carryForward?: PinnedEvidence;
   readonly mapping?: MappingRequest;
@@ -134,23 +117,10 @@ function restoreInputs(
   );
 
   directory(layout.handoffsDir);
-  const raw = readRegular(layout.routeFile);
-  const legacy =
-    isRecord(raw) &&
-    raw.schema === 2 &&
-    Object.keys(raw).sort().join(",") === "host,schema,state,targets";
-  const route =
-    raw === undefined
-      ? null
-      : legacy
-        ? detachedLegacyRoute(layout, raw, source)
-        : validateRoleRoute(layout.config, raw, layout.mode);
   ensure(
     !roleKeys(layout.config).includes(target) &&
       !Object.hasOwn(registry.roles, target) &&
-      !lstatSync(join(layout.handoffsDir, target), { throwIfNoEntry: false }) &&
-      !(route?.schema === 3 && route.recipient === target) &&
-      !route?.targets.includes(target),
+      !lstatSync(join(layout.handoffsDir, target), { throwIfNoEntry: false }),
     "restore-target-occupied",
   );
   const selection = activeSelection(authority.path);
@@ -163,7 +133,6 @@ function restoreInputs(
     publicRole: target,
     registryDigest: digest(registry),
     registryRevision: registry.revision,
-    routeDigest: digest(raw ?? null),
     schema: 1,
     selection,
     storedRole: source,
@@ -180,13 +149,13 @@ function restoreInputs(
     directory(roles);
     ensure(!lstatSync(join(roles, target), { throwIfNoEntry: false }), "restore-target-occupied");
   }
-  return { authority, harness, head, layout, metadata, registry, route, selection };
+  return { authority, harness, head, layout, metadata, registry, selection };
 }
 
 function inspect(input: RestoreInput, source: string, target: string, final: boolean) {
   const { mapping } = input;
   const inputs = restoreInputs(input, source, target, evidence(input));
-  const { authority, harness, head, layout, metadata, registry, route, selection } = inputs;
+  const { authority, harness, head, layout, metadata, registry, selection } = inputs;
   const previous = generation(authority.path, selection);
   ensure(previous !== undefined && previous.checkpoint.schema === 4, "restore-reset-required");
   const { baseline, path } = journalFor(authority.path, previous);
@@ -240,11 +209,9 @@ function inspect(input: RestoreInput, source: string, target: string, final: boo
         layout,
         registry,
         store,
-        route,
         authority.receipt.root,
         mapping,
         input.expected,
-        input.reports,
         input,
         source,
         target,
@@ -289,7 +256,6 @@ export interface RoleIdentityRecovery {
   readonly directory: string;
   readonly evidence: string;
   readonly evidenceSha256: string;
-  readonly reports?: PinnedEvidence;
   readonly supersession?: PinnedEvidence;
   readonly carryForward?: PinnedEvidence;
   readonly planDirectory: string;
@@ -305,7 +271,7 @@ export function checkedRolePlan(input: RoleIdentityRecovery) {
     issues,
     "",
     {
-      optional: ["reports", "supersession", "carryForward"],
+      optional: ["supersession", "carryForward"],
       required: [
         "schema",
         "consumer",
@@ -320,9 +286,6 @@ export function checkedRolePlan(input: RoleIdentityRecovery) {
     },
     input,
   );
-  if (input.reports !== undefined) {
-    checkObject(issues, "/reports", { required: ["file", "expected"] }, input.reports);
-  }
   if (input.supersession !== undefined) {
     checkObject(issues, "/supersession", { required: ["file", "expected"] }, input.supersession);
   }
@@ -382,7 +345,6 @@ export function verifyRestoredRole(input: RestoreInput, source: string, target: 
       "archives",
       "historical-companions",
       "opaque-references",
-      "external-routes",
       "work-files",
       "transport",
       "activation",

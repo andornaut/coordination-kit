@@ -24,7 +24,6 @@ export function pinnedEvidence(
   origin: string,
   kind:
     | "checkout-rebind"
-    | "reports"
     | "supersession"
     | "carry-forward"
     | "cutover"

@@ -268,10 +268,6 @@ transfers it; see the [message lifecycle](../reference/store.md#message-lifecycl
 a review or report results. Use `task approve` for a separate build decision. Record PR
 approvals in the forge.
 
-To schedule team check-ins, [configure a direct review route](../reference/review.md#review-route)
-with the project ID as its host. [Run one review](../reference/review.md#run-one-review) or
-pass an occurrence from [an existing scheduler](../reference/review.md#use-an-external-scheduler).
-
 ## Share work through Git
 
 Use Coordination Kit 17.0.0 or later.
