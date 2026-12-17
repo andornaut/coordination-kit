@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -188,5 +189,54 @@ suite("mixed harness CLI", () => {
     expect(refused.stderr).toContain('"error":"config-invalid"');
     expect(refused.stderr).toContain(".delivery-kit/");
     expect(existsSync(join(root, "var"))).toBe(false);
+  });
+  contract("join records a new role's linked worktree, and later joins keep it", async () => {
+    const ws = workspace({ game: ARCHIE });
+    configure(ws);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, {
+        cwd: ws.repo,
+        env: {
+          GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+          GIT_AUTHOR_NAME: "Fixture",
+          GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+          GIT_COMMITTER_NAME: "Fixture",
+          HOME: ws.home,
+          PATH: process.env.PATH,
+        },
+      });
+    git("init", "--quiet", "--initial-branch=main");
+    git("commit", "--quiet", "--allow-empty", "-m", "Start");
+    for (const role of ["sound", "other"]) {
+      git("worktree", "add", "--quiet", "-b", role, join(".worktrees", role));
+    }
+    const config = ws.coordinatorConfig() as { apps: Record<string, { roles: string[] }> };
+    config.apps[ARCHIE]!.roles.push("sound");
+    ws.updateCoordinatorConfig({ apps: config.apps });
+    const joinFrom = (cwd: string, conversation: string, ...flags: string[]) => {
+      const command = impl.bare(ws, [
+        "--root",
+        ws.coordinator,
+        "join",
+        `${ARCHIE}/sound`,
+        ...flags,
+      ]);
+      return execute({
+        ...command,
+        cwd: join(ws.repo, ".worktrees", cwd),
+        env: { ...command.env, CLAUDE_CODE_SESSION_ID: conversation },
+      });
+    };
+    const worktree = async () => {
+      const listed = await run(ws, ["role", "list", `${ARCHIE}/sound`]);
+      return (JSON.parse(listed.stdout) as { roles: { worktree: string }[] }).roles[0]!.worktree;
+    };
+    const first = await joinFrom("sound", uuid(80));
+    expect(first.code, first.stderr).toBe(0);
+    const linked = realpathSync(join(ws.repo, ".worktrees", "sound"));
+    expect(await worktree()).toBe(linked);
+    const replaced = await joinFrom("other", uuid(81), "--replace");
+    expect(replaced.code, replaced.stderr).toBe(0);
+    expect(await worktree()).toBe(linked);
   });
 });

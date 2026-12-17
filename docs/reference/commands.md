@@ -154,6 +154,11 @@ without an address is a usage error.
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
   harness becomes the role's harness. The first bind creates the registry.
+- A role with no registry record gets one whose `worktree` is the session's checkout when the
+  working directory is in a linked worktree of the app's repository, else the app's path. The
+  app's path below its own checkout root carries over: an app at `ada` in its repository, joined
+  from the linked worktree `.worktrees/tech`, records `.worktrees/tech/ada`. A role that already
+  has a record keeps its `worktree` on every later `join`, `--replace` and handoff.
 - A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
   transcript proves the session was cleared from that binding with `/clear` (the output adds
   `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds

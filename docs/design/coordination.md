@@ -125,3 +125,4 @@ Reference: [libraries](../reference/libraries.md),
 | ck-0180 | Recover an archived standalone Codex binding                            | [ck-0180.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0180.md) |
 | ck-0181 | Adopt canonical app and role metadata                                   | [ck-0181.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0181.md) |
 | ck-0184 | Address apps and roles, identify sessions and simplify the command tree | [ck-0184.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0184.md) |
+| ck-0185 | Record a new role's linked worktree on its first join                   | [ck-0185.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0185.md) |

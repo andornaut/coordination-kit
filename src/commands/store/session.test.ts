@@ -1,4 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -772,6 +774,95 @@ describe("join --replace", () => {
     const [error, reason] = input.err.split(": ");
     expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
     expect(readRegistry(fixture.layout)).toEqual(before);
+  });
+});
+
+function git(cwd: string, ...args: string[]): void {
+  execFileSync("git", args, {
+    cwd,
+    env: {
+      GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+      GIT_AUTHOR_NAME: "Fixture",
+      GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+      GIT_COMMITTER_NAME: "Fixture",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_NOSYSTEM: "1",
+      HOME: tmpdir(),
+      PATH: process.env.PATH,
+    },
+  });
+}
+
+/** A repository at `repo` with `app/` committed and linked worktrees `.worktrees/<name>`. */
+function checkout(repo: string, app: string, ...worktrees: string[]): void {
+  mkdirSync(join(repo, app), { recursive: true });
+  writeFileSync(join(repo, app, "README.md"), "app\n");
+  git(repo, "init", "-q", "--initial-branch=main");
+  git(repo, "add", join(app, "README.md"));
+  git(repo, "commit", "-q", "-m", "Start");
+  for (const name of worktrees) {
+    git(repo, "worktree", "add", "-q", "-b", name, join(".worktrees", name));
+  }
+}
+
+describe("join worktree", () => {
+  const APP = "chibis-way-home";
+  const ROLE = `${APP}/tech`;
+  const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
+
+  it.each([
+    { cwd: ".worktrees/tech", name: "a linked worktree", worktree: `../${APP}/.worktrees/tech` },
+    {
+      cwd: ".worktrees/tech/src",
+      name: "below a linked worktree",
+      worktree: `../${APP}/.worktrees/tech`,
+    },
+    { cwd: ".", name: "the app's main checkout", worktree: `../${APP}` },
+  ])("records the session's checkout on a first bind from $name", async (input) => {
+    const { base, layout, root } = setup();
+    const repo = join(base, APP);
+    checkout(repo, ".", "tech");
+    mkdirSync(join(repo, ".worktrees/tech/src"));
+    const joined = await cli(root, join(repo, input.cwd), env(STRANGER))("join", ROLE);
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(input.worktree);
+  });
+
+  it("records the app path from an unrelated checkout", async () => {
+    const { base, layout, root } = setup();
+    checkout(join(base, APP), ".", "tech");
+    const joined = await cli(root, root, env(STRANGER))("join", ROLE);
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}`);
+  });
+
+  it("keeps an existing record's worktree on later joins from other worktrees", async () => {
+    const { base, layout, root } = setup();
+    const repo = join(base, APP);
+    checkout(repo, ".", "tech", "other");
+    const other = join(repo, ".worktrees/other");
+    const first = await cli(root, join(repo, ".worktrees/tech"), env(STRANGER))("join", ROLE);
+    expect(first.code, first.err).toBe(EXIT_OK);
+    const replaced = await cli(root, other, env(CLEARED))("join", ROLE, "--replace");
+    expect(replaced.json).toMatchObject({ bound: true, replaced: { from: STRANGER } });
+    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}/.worktrees/tech`);
+    // A record left with no conversation keeps its worktree on the next bind.
+    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+      draft.roles[ROLE]!.conversations = {};
+    });
+    const unbound = "00000000-0000-4000-8000-0000000000ed";
+    const rebound = await cli(root, other, env(unbound))("join", ROLE);
+    expect(rebound.json).toMatchObject({ bound: true });
+    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}/.worktrees/tech`);
+  });
+
+  it("carries a monorepo app's subdirectory into the session's linked worktree", async () => {
+    const { base, layout, root } = setup();
+    // base holds the app at chibis-way-home/ and its linked worktree at .worktrees/tech.
+    checkout(base, APP, "tech");
+    const joined = await cli(root, join(base, ".worktrees/tech"), env(STRANGER))("join", ROLE);
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../.worktrees/tech/${APP}`);
   });
 });
 

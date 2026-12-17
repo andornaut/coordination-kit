@@ -30,8 +30,10 @@ Configuration and events name roles, never conversation IDs. Only these commands
 
 - [`join ADDRESS`](commands.md#join) binds a role with no conversation on its effective harness to
   the calling session and makes the session's harness the role's harness. A new role entry gets
-  `ownership: "active"` and its app's path as `worktree`. With no registry yet, it writes the
-  first one, with the session's harness as the default.
+  `ownership: "active"` and, as `worktree`, the session's linked worktree of the app's repository
+  (with the app's subdirectory, for an app below its checkout root), else the app's path. Later
+  binds keep the entry's `worktree`. With no registry yet, it writes the first one, with the
+  session's harness as the default.
 - `join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
   transcript proves the lineage. See [rebind after /clear](store.md#rebind-after-clear).
 - `join ADDRESS --replace` replaces the role's conversation on its effective harness with the

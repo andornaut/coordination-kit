@@ -3,7 +3,8 @@
 // without an address need a session, while `handoff open|send|complete|cancel` and
 // `handoff ready ADDRESS` attribute a plain shell to the operator. `handoff show` takes no caller.
 import { randomUUID } from "node:crypto";
-import { join, relative } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { join, relative, resolve } from "node:path";
 
 import {
   AddressError,
@@ -11,6 +12,7 @@ import {
   resolveRecipient,
   resolveTargetList,
 } from "../../core/address.ts";
+import { type GitRunner, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -221,20 +223,68 @@ async function rebind(
   return { from, next };
 }
 
+/** A checkout's root and common Git directory, real paths; null outside a Git checkout. */
+function checkoutOf(git: GitRunner, directory: string) {
+  try {
+    const [top, common] = git(directory, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--show-toplevel",
+      "--git-common-dir",
+    ])
+      .trimEnd()
+      .split("\n");
+    return { common: realpathSync(common!), top: realpathSync(top!) };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The worktree a new role record gets: the app's directory in the session's checkout when `cwd` is
+ * in a linked worktree of the app's repository, else the app path. The app's path below its own
+ * checkout root carries over, so a monorepo app at `ada` joined from `.worktrees/tech` records
+ * `.worktrees/tech/ada`. Relative to the root, like every registry worktree.
+ */
+function sessionWorktree(git: GitRunner, root: string, appPath: string, cwd: string): string {
+  const appDirectory = resolve(root, appPath);
+  if (!existsSync(appDirectory) || !existsSync(cwd)) {
+    return appPath;
+  }
+  const app = checkoutOf(git, appDirectory);
+  const session = checkoutOf(git, cwd);
+  if (
+    app === null ||
+    session === null ||
+    app.common !== session.common ||
+    app.top === session.top
+  ) {
+    return appPath;
+  }
+  const directory = join(session.top, relative(app.top, realpathSync(appDirectory)));
+  return existsSync(directory) ? relative(realpathSync(root), directory) || "." : appPath;
+}
+
 /**
  * Bind a role with no conversation on its effective harness to the session, making the session's
- * harness the role's harness. A new role record works in its app's directory. Without a registry,
- * this writes the first one, with the session's harness as the default.
+ * harness the role's harness. A new role record works in the session's linked worktree of its app
+ * (see `sessionWorktree`), else in its app's directory; an existing record keeps its worktree.
+ * Without a registry, this writes the first one, with the session's harness as the default.
  */
 function firstBind(
   context: StoreServiceContext,
   roles: Registry | undefined,
   session: Session,
   role: string,
+  cwd: string,
 ): Registry {
   const app = context.layout.config.apps[role.split("/")[0]!]!;
+  const worktree =
+    roles?.roles[role] === undefined
+      ? sessionWorktree(systemGit(context.env), context.layout.root, app.path, cwd)
+      : app.path;
   const bind = (draft: RegistryDraft) => {
-    draft.roles[role] ??= { conversations: {}, ownership: "active", worktree: app.path };
+    draft.roles[role] ??= { conversations: {}, ownership: "active", worktree };
     draft.roles[role].conversations[session.harness] = session.nativeId;
     applyHarness(draft, [role], session.harness);
   };
@@ -328,7 +378,7 @@ export async function storeJoin(
   const record = roles?.roles[target];
   if (record === undefined || resolveConversation(roles!, target) === null) {
     held(record);
-    const next = firstBind(context, roles, session, target);
+    const next = firstBind(context, roles, session, target, request.cwd);
     return startSession(context, next, target, request, { bound: true });
   }
   const sameHarness = resolveHarness(roles!, target) === session.harness;
