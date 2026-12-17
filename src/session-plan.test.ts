@@ -164,23 +164,18 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
   const briefs = { protocol: ["Preserve fixture work."] };
-  assert.deepEqual(
-    settings({ schema: 2, delivery: { managed: true, sshAgent: "checkout", notify }, briefs }),
-    {
-      sessions: {
-        namespace: "workspace",
-        claudeRemoteControl: true,
-        claudeRemoteControlTitlePrefix: undefined,
-      },
-      deliveryManaged: true,
-      deliverySshAgent: "checkout",
-      deliveryNotify: notify,
-      briefs,
+  assert.deepEqual(settings({ schema: 2, delivery: { managed: true, notify }, briefs }), {
+    sessions: {
+      namespace: "workspace",
+      claudeRemoteControl: true,
+      claudeRemoteControlTitlePrefix: undefined,
     },
-  );
+    deliveryManaged: true,
+    deliveryNotify: notify,
+    briefs,
+  });
   const defaults = settings({ schema: 2 });
   assert.equal(defaults.deliveryManaged, false);
-  assert.equal(defaults.deliverySshAgent, "inherit");
   assert.deepEqual(defaults.deliveryNotify, []);
   assert.deepEqual(defaults.briefs, {});
   assert.deepEqual(settings({ schema: 2, delivery: {}, sessions: {} }), defaults);
@@ -210,8 +205,8 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     /delivery\.managed must be true or false/,
   );
   assert.throws(
-    () => settings({ schema: 2, delivery: { sshAgent: null } }),
-    /delivery\.sshAgent must be/,
+    () => settings({ schema: 2, delivery: { sshAgent: "checkout" } }),
+    /delivery\.sshAgent is no longer supported; delete it\. .* without SSH_AUTH_SOCK/,
   );
   assert.throws(
     () => settings({ schema: 2, delivery: { notify: ["a", "a"] } }),

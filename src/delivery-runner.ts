@@ -2,16 +2,14 @@ import { errorMessage, isObject, operatorEnv, runKit } from "./coordination-cli.
 import { deliveryCli, installedCli } from "./role-tools.ts";
 import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
 
-// Delivery Kit takes the workspace root as an argument, so the environment carries
-// no kit root and only the SSH agent choice, and never the caller's native session identity.
-export function runnerEnv(base: Env, socket: string | undefined): Env {
+// Delivery Kit takes the workspace root as an argument, so the environment carries no kit root,
+// no SSH agent and never the caller's native session identity. Pushes use the repository's SSH
+// configuration.
+export function runnerEnv(base: Env): Env {
   const env = operatorEnv(base);
   delete env.DELIVERY_KIT_ROOT;
   delete env.COORDINATION_KIT_ROOT;
   delete env.SSH_AUTH_SOCK;
-  if (socket !== undefined) {
-    env.SSH_AUTH_SOCK = socket;
-  }
   return env;
 }
 
@@ -51,7 +49,7 @@ export const dkCommand = {
  */
 export function deliveryCheck(ports: Ports, root: string): Json {
   const dk = ports.dk ?? workspaceDk(root, 30000);
-  const env = runnerEnv(ports.env ?? process.env, undefined);
+  const env = runnerEnv(ports.env ?? process.env);
   let result: ProcessResult;
   try {
     result = dk(dkCommand.check(root), env);
@@ -226,7 +224,7 @@ export function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): Run
 export const stopCommandTimeout = 1_080_000;
 
 export function stopManagedRunner(ports: { dk: DkPort; env: Env }, root: string): RunnerResult {
-  const env = runnerEnv(ports.env, undefined);
+  const env = runnerEnv(ports.env);
   let cause = "it returned no stop receipt with the locks free";
   try {
     const result = stopReceiptResult(dkJson(ports, dkCommand.stop(root), env));
@@ -317,8 +315,7 @@ function observeRunner(runner: RunnerStatus) {
  * {status: "unavailable", reason} when the call or its output fails.
  */
 export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json; apps: Json[] } {
-  const base = ports.env ?? process.env;
-  const env = runnerEnv(base, base.SSH_AUTH_SOCK);
+  const env = runnerEnv(ports.env ?? process.env);
   try {
     const status = dkJson({ dk: ports.dk ?? workspaceDk(root, 3000) }, dkCommand.status(root), env);
     const runner = observeRunner(rootRunner(status));

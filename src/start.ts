@@ -46,10 +46,6 @@ import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const OPTION = "1. I am using this for local development";
 
-export function sshAuthSock(uid = process.getuid?.()): string {
-  return `/run/user/${uid}/gcr/ssh`;
-}
-
 export interface StartRequest extends Request {
   roles: string[];
 }
@@ -336,12 +332,11 @@ export async function launchRole(
 interface RunnerPorts {
   dk: DkPort;
   env: Env;
-  socket: string | undefined;
 }
 
 /** Keep a verified running runner, or start the workspace's runner and verify it. */
 export function reconcileRunner(ports: RunnerPorts, root: string, notify: string[]): RunnerResult {
-  const env = runnerEnv(ports.env, ports.socket);
+  const env = runnerEnv(ports.env);
   try {
     const status = runnerStatus(ports, root, env);
     if (runnerRunning(status)) {
@@ -417,7 +412,6 @@ function defaultPorts(): StartPorts {
     sleep: (ms) => delay(ms),
     now: () => Date.now(),
     env: process.env,
-    socket: sshAuthSock(),
     output: console.log,
   };
 }
@@ -451,12 +445,7 @@ async function startWorkspace(
   roleList: RoleList,
   workspaceSettings: WorkspaceSettings,
 ): Promise<number> {
-  const {
-    deliveryManaged,
-    deliveryNotify,
-    deliverySshAgent,
-    sessions: settings,
-  } = workspaceSettings;
+  const { deliveryManaged, deliveryNotify, sessions: settings } = workspaceSettings;
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
   assertNotifyAddresses(roleList, deliveryNotify);
@@ -486,12 +475,6 @@ async function startWorkspace(
   const runnerPorts: RunnerPorts = {
     dk: ports.dk ?? workspaceDk(root),
     env: ports.env,
-    socket:
-      deliverySshAgent === "desktop"
-        ? ports.socket
-        : deliverySshAgent === "inherit"
-          ? ports.env.SSH_AUTH_SOCK
-          : undefined,
   };
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   const report = mergePrompts(roleResults, prompts);
@@ -522,7 +505,7 @@ async function startWorkspace(
           throw new Error("Could not verify every registered session is live");
         }
         if (runner) {
-          const env = runnerEnv(runnerPorts.env, runnerPorts.socket);
+          const env = runnerEnv(runnerPorts.env);
           const status = runnerStatus(runnerPorts, root, env);
           if (verifyStarted(status, runner.pid).length) {
             throw new Error("Could not verify the Delivery Kit runner");

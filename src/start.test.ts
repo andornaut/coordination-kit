@@ -70,7 +70,6 @@ function runnerPorts(replies: unknown[]) {
   const calls: { args: string[]; env: Env | undefined }[] = [];
   return {
     calls,
-    socket: "/desktop/socket",
     env: { ...nativeEnv, SSH_AUTH_SOCK: "/caller/socket", PATH: "/bin" },
     dk: (args: string[], env?: Env) => {
       calls.push({ args, env });
@@ -112,8 +111,8 @@ test("startup refuses ambiguous lock state before spawning", () => {
 });
 
 test(
-  "a missing runner starts once through Delivery Kit with notify, configured SSH " +
-    "and without native identity",
+  "a missing runner starts once through Delivery Kit with notify, " +
+    "without SSH_AUTH_SOCK or native identity",
   () => {
     const ports = runnerPorts([stopped, receipt, running]);
     assert.deepEqual(reconcileRunner(ports, root, notify), {
@@ -129,7 +128,7 @@ test(
       ],
     );
     for (const { env } of ports.calls) {
-      assert.deepEqual(env, { PATH: "/bin", SSH_AUTH_SOCK: "/desktop/socket" });
+      assert.deepEqual(env, { PATH: "/bin" });
     }
     assert.deepEqual(ports.env, {
       ...nativeEnv,
@@ -157,7 +156,7 @@ test("startup requires an exact receipt and the same running PID with both locks
 });
 
 test(
-  "an unscoped start manages the one runner with the configured SSH agent, " +
+  "an unscoped start manages the one runner without SSH_AUTH_SOCK, " +
     "and start ADDRESS leaves it alone",
   async (t) => {
     const state = {
@@ -173,12 +172,7 @@ test(
         }),
       ],
     };
-    for (const [mode, socket, selectedRole] of [
-      ["checkout", undefined],
-      ["inherit", "/caller/socket"],
-      ["desktop", "/desktop/socket"],
-      ["checkout", undefined, "maintainer"],
-    ]) {
+    for (const selectedRole of [undefined, "maintainer"]) {
       const ports = runnerPorts([stopped, receipt, running]);
       const output: string[] = [];
       const workspace = workspacePorts(t, state);
@@ -190,7 +184,7 @@ test(
           readFile: () =>
             JSON.stringify({
               schema: 2,
-              delivery: { managed: true, notify: ["sample"], sshAgent: mode },
+              delivery: { managed: true, notify: ["sample"] },
             }),
           launchSessions: async (_ports, request) => {
             const [role] = request.addresses;
@@ -226,10 +220,7 @@ test(
         ],
       );
       for (const { env } of ports.calls) {
-        assert.deepEqual(env, {
-          PATH: "/bin",
-          ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
-        });
+        assert.deepEqual(env, { PATH: "/bin" });
       }
       assert.deepEqual(JSON.parse(output[0]!).runner, {
         pid: 5151,

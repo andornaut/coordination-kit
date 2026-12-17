@@ -35,6 +35,12 @@ downtime. See
 2. Delete `sessions.claudeModel`. `start` no longer passes `--model` to Claude;
    choose the model in Claude's own settings or with `/model`. The key is now a
    settings error that tells you to delete it.
+3. Delete `delivery.sshAgent`. The Delivery Kit runner always starts without
+   `SSH_AUTH_SOCK`, as `checkout` did, so its pushes use the repository's SSH
+   configuration, such as a key or an `IdentityAgent` in the SSH config. Before
+   you restart a runner that used `inherit` or `desktop`, make sure each app's
+   remote pushes without an agent socket. The key is now a settings error that
+   tells you to delete it.
 
 A workspace that upgrades from 0.13 straight to 0.15.0 also applies
 [Upgrade to 0.14.0](#upgrade-to-0140), including deleting `sessions.windows`.

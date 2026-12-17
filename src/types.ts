@@ -61,7 +61,6 @@ export interface WorkspaceSettings {
   sessions: SessionSettings;
   /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
   deliveryManaged: boolean;
-  deliverySshAgent: "inherit" | "checkout" | "desktop";
   deliveryNotify: string[];
   /** The role catalog for startup briefs, validated with the rest of the file. */
   briefs: unknown;
@@ -242,7 +241,6 @@ export interface Ports {
   startupWait?: Sleep;
   sleep?: Sleep;
   now?: () => number;
-  socket?: string | undefined;
   /** Create missing role worktrees in `start`; see ensureWorktree. */
   worktrees?: WorktreePort;
   /** Name the Codex threads `start` launches or keeps; see nameCodexThread. */

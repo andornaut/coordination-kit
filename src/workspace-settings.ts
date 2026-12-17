@@ -60,10 +60,16 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
   const { briefs = {}, delivery = {}, sessions = {} } = metadata;
-  if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify", "sshAgent"]).length) {
-    throw new Error(`${file}: delivery must contain only managed, notify and sshAgent`);
+  if (isObject(delivery) && Object.hasOwn(delivery, "sshAgent")) {
+    throw new Error(
+      `${file}: delivery.sshAgent is no longer supported; delete it. The runner always starts ` +
+        "without SSH_AUTH_SOCK, so pushes use the repository's SSH configuration",
+    );
   }
-  const { managed = false, notify = [], sshAgent = "inherit" } = delivery;
+  if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify"]).length) {
+    throw new Error(`${file}: delivery must contain only managed and notify`);
+  }
+  const { managed = false, notify = [] } = delivery;
   if (typeof managed !== "boolean") {
     throw new Error(`${file}: delivery.managed must be true or false`);
   }
@@ -73,9 +79,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     new Set(notify).size !== notify.length
   ) {
     throw new Error(`${file}: delivery.notify must be a list of distinct addresses`);
-  }
-  if (sshAgent !== "inherit" && sshAgent !== "checkout" && sshAgent !== "desktop") {
-    throw new Error(`${file}: delivery.sshAgent must be "inherit", "checkout" or "desktop"`);
   }
   if (!isObject(sessions)) {
     throw new Error(`${file}: sessions must be an object`);
@@ -143,7 +146,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
       claudeRemoteControlTitlePrefix: titlePrefix,
     },
     deliveryManaged: managed,
-    deliverySshAgent: sshAgent,
     deliveryNotify: notify as string[],
     briefs,
   };

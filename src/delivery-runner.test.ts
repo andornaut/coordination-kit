@@ -76,7 +76,6 @@ test("start starts a stopped runner, keeps a running one and reports the exit 3 
   const ports = {
     ...replay("dk-status-stopped", "dk-start", "dk-status-running"),
     env,
-    socket: undefined,
   };
   assert.deepEqual(reconcileRunner(ports, root, ["ws"]), { pid: 143, action: "started" });
   assert.deepEqual(ports.calls, [
@@ -84,17 +83,13 @@ test("start starts a stopped runner, keeps a running one and reports the exit 3 
     ["start", "--root", root, "--notify", "ws"],
     ["status", "--root", root],
   ]);
-  assert.deepEqual(
-    reconcileRunner({ ...replay("dk-status-running"), env, socket: undefined }, root, ["ws"]),
-    { pid: 143, action: "kept" },
-  );
+  assert.deepEqual(reconcileRunner({ ...replay("dk-status-running"), env }, root, ["ws"]), {
+    pid: 143,
+    action: "kept",
+  });
   // A runner that starts between status and start makes Delivery Kit refuse.
   assert.deepEqual(
-    reconcileRunner(
-      { ...replay("dk-status-stopped", "dk-start-again"), env, socket: undefined },
-      root,
-      ["ws"],
-    ),
+    reconcileRunner({ ...replay("dk-status-stopped", "dk-start-again"), env }, root, ["ws"]),
     {
       action: "blocked",
       reason:
@@ -110,7 +105,6 @@ test("start starts a stopped runner, keeps a running one and reports the exit 3 
           ? { status: 1, stdout: "", stderr: "delivery-kit: start: deploy receipt invalid" }
           : failing.dk(args, dkEnv),
       env,
-      socket: undefined,
     },
     root,
     ["ws"],

@@ -17,8 +17,7 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
   "sessions": { "namespace": "example" },
   "delivery": {
     "managed": true,
-    "notify": ["example/maintainer"],
-    "sshAgent": "checkout"
+    "notify": ["example/maintainer"]
   },
   "briefs": {
     "roles": { "maintainer": { "purpose": "Maintain the example app." } }
@@ -29,15 +28,14 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 `schema` must be 2. Every other key is optional. An unknown key at the top
 level, in `sessions`, in `delivery` or in `briefs` is refused.
 
-| Key                                       | Default                   | Meaning                                                                                                                                             |
-| ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                                                                                  |
-| `sessions.claudeRemoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                                                                         |
-| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                                                                              |
-| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.                                                                     |
-| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                                                                                |
-| `delivery.sshAgent`                       | `inherit`                 | The runner's `SSH_AUTH_SOCK` when `start` starts it: `inherit` keeps the caller's, `checkout` unsets it and `desktop` sets `/run/user/UID/gcr/ssh`. |
-| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                                                                                |
+| Key                                       | Default                   | Meaning                                                                         |
+| ----------------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
+| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.              |
+| `sessions.claudeRemoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                     |
+| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                          |
+| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
+| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.            |
+| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                            |
 
 `sessions.namespace` must be a valid tmux name: a letter or digit followed by
 letters, digits, hyphens or underscores. Any other character, including `.`,
@@ -56,6 +54,10 @@ Codex Remote Control is a property of the Codex app-server daemon, which serves
 every Codex role. Workspace Kit does not enable or disable it; manage it on the
 daemon, for example with `codex app-server daemon enable-remote-control`. A `sessions.remoteControl` key is
 a settings error that asks you to rename it to `sessions.claudeRemoteControl`.
+
+The Delivery Kit runner always starts without `SSH_AUTH_SOCK`; see
+[Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent` key is a settings error
+that asks you to delete it.
 
 Workspace Kit does not choose the Claude model. Set it in Claude's own settings
 or with `/model`. A `sessions.claudeModel` key is a settings error that asks
@@ -167,10 +169,11 @@ elsewhere.
 Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
 Kit. Install the exact Delivery Kit archive at the workspace root, beside
 Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
-with `--root ROOT` and removes `DELIVERY_KIT_ROOT`, `COORDINATION_KIT_ROOT` and
-the caller's native session IDs from its environment. `SSH_AUTH_SOCK` follows
-`delivery.sshAgent` when `start` starts the runner. A missing install fails
-each call, and `check` reports it as a problem.
+with `--root ROOT` and removes `DELIVERY_KIT_ROOT`, `COORDINATION_KIT_ROOT`,
+`SSH_AUTH_SOCK` and the caller's native session IDs from its environment, so
+the runner's pushes use the repository's SSH configuration, such as a key or an
+`IdentityAgent` in the SSH config. A missing install fails each call, and
+`check` reports it as a problem.
 
 | Command                                             | Delivery Kit call                                        |
 | --------------------------------------------------- | -------------------------------------------------------- |
