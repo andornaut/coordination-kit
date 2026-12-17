@@ -3,24 +3,33 @@
     "apps": [
       {
         "app": "ada",
+        "brief": "/workspace/docs/roles/ada.md",
         "name": "Ada the Navigator",
         "path": "/workspace/ada",
         "short": "ada"
       },
       {
+        "app": "kit",
+        "brief": null,
+        "name": "kit",
+        "path": "/workspace/kit",
+        "short": "kit"
+      },
+      {
         "app": "workspace",
+        "brief": "/workspace/docs/roles/workspace.md",
         "name": "workspace",
         "path": "/workspace",
         "short": "workspace"
       }
     ],
     "codexControlSocket": "/tmp/.codex/app-server-control/app-server-control.sock",
-    "revision": 2,
+    "revision": 1,
     "roles": [
       {
         "address": "ada/art",
         "app": "ada",
-        "brief": null,
+        "brief": "/workspace/docs/roles/art.md",
         "conversations": {
           "claude": null,
           "codex": null
@@ -48,9 +57,24 @@
         "worktree": "/workspace/ada/.worktrees/tech"
       },
       {
+        "address": "kit",
+        "app": "kit",
+        "brief": null,
+        "conversations": {
+          "claude": null,
+          "codex": null
+        },
+        "cwd": "/workspace/kit/.worktrees/default/kit",
+        "default": true,
+        "harness": "codex",
+        "role": null,
+        "short": "kit",
+        "worktree": "/workspace/kit/.worktrees/default"
+      },
+      {
         "address": "workspace",
         "app": "workspace",
-        "brief": "/workspace/docs/roles/workspace.md",
+        "brief": null,
         "conversations": {
           "claude": null,
           "codex": null

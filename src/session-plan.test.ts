@@ -28,8 +28,8 @@ const roleList = normaliseRoleList({
   stateDir: "/fixture/.coordination-kit",
   codexControlSocket: socket,
   apps: [
-    ...Object.entries(paths).map(([app, path]) => ({ app, path, short: shorts[app] })),
-    { app: "ops", path: root, short: "ops" },
+    ...Object.entries(paths).map(([app, path]) => ({ app, path, short: shorts[app], brief: null })),
+    { app: "ops", path: root, short: "ops", brief: null },
   ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
@@ -107,13 +107,26 @@ test("a single-role app's session is its short name and a named role's is short-
   });
   const games = readRoleList({ ck }, "/games");
   assert.deepEqual(JSON.parse(String(ck("/games", ["role", "list"]).stdout)).apps, [
-    { app: "delivery-kit", name: "delivery-kit", path: "/games", short: "delivery-kit" },
-    { app: "games-workspace", name: "games-workspace", path: "/games", short: "games-workspace" },
+    {
+      app: "delivery-kit",
+      name: "delivery-kit",
+      path: "/games",
+      short: "delivery-kit",
+      brief: null,
+    },
+    {
+      app: "games-workspace",
+      name: "games-workspace",
+      path: "/games",
+      short: "games-workspace",
+      brief: null,
+    },
     {
       app: "archies-dog-walks",
       name: "archies-dog-walks",
       path: "/archies-dog-walks",
       short: "archie",
+      brief: null,
     },
   ]);
   assert.deepEqual(Object.values(games.roles).map(sessionName), [
@@ -239,7 +252,7 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   );
   assert.throws(
     () => settings({ schema: 2, briefs: {} }),
-    /briefs is no longer supported; delete it\. .* <briefRoot>\/docs\/roles\/<role>\.md/,
+    /briefs is no longer supported; delete it\. .* <brief root>\/<app id>\.md, .* <brief root>\/<role>\.md/,
   );
 });
 

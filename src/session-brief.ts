@@ -16,8 +16,8 @@ function fromRoot(root: string, path: string): string {
   return relativePath && !relativePath.startsWith("..") ? relativePath : path;
 }
 
-/** A role's brief document, verbatim under a heading that names it, or nothing. */
-function roleBriefSection(root: string, path: string | null): string {
+/** A brief document, verbatim under a heading that names its kind and path, or nothing. */
+function briefSection(root: string, kind: "App" | "Role", path: string | null): string {
   if (path === null) {
     return "";
   }
@@ -25,16 +25,16 @@ function roleBriefSection(root: string, path: string | null): string {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
-    throw new Error(`Role brief unreadable: ${path}: ${errorMessage(error)}`, { cause: error });
+    throw new Error(`${kind} brief unreadable: ${path}: ${errorMessage(error)}`, { cause: error });
   }
-  return `\n## Role brief: ${fromRoot(root, path)}\n\n${text}`;
+  return `\n## ${kind} brief: ${fromRoot(root, path)}\n\n${text}`;
 }
 
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
- * directory and the hold or join instruction. The role's brief document, when the file exists,
- * follows verbatim.
+ * directory and the hold or join instruction. The app brief and then the role's own brief follow
+ * verbatim, each when Coordination Kit reports it.
  */
 export function startupBrief(
   layout: Layout,
@@ -49,7 +49,8 @@ export function startupBrief(
     throw new Error(reason);
   }
   const command = cliCommand(cli, root);
-  const { roleBrief } = roleEntry(roleList, session.role);
+  const { app, roleBrief } = roleEntry(roleList, session.role);
+  const appBrief = roleList.apps[app]?.brief ?? null;
   const facts = [
     "Orientation only. Preserve native questions, WIP and independent holds.",
     // A fresh handoff target joins its role before anything else.
@@ -68,7 +69,7 @@ export function startupBrief(
     "Follow the registered scope and preserve active holds and pending decisions.",
     "",
   ].join("\n");
-  const text = facts + roleBriefSection(root, roleBrief);
+  const text = facts + briefSection(root, "App", appBrief) + briefSection(root, "Role", roleBrief);
   const hash = createHash("sha256").update(text).digest("hex");
   const briefsDir = resolve(stateDir, "session-briefs");
   const path = resolve(briefsDir, `${session.id}-${hash}.md`);

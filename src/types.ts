@@ -22,6 +22,8 @@ export interface AppEntry {
   path: string | null;
   /** The app's short name, which names its sessions. */
   short: string;
+  /** The absolute path of the app brief, `null` when the file is missing or no brief root applies. */
+  brief: string | null;
 }
 
 export interface RoleEntry {
@@ -34,7 +36,10 @@ export interface RoleEntry {
   conversations: Record<Harness, string | null>;
   worktree: string;
   cwd: string;
-  /** The absolute path of the role's brief document, `null` when the file is missing. */
+  /**
+   * The absolute path of the declared role's own brief, `null` when the file is missing or the
+   * app declares no roles.
+   */
   roleBrief: string | null;
 }
 

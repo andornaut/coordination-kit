@@ -130,18 +130,27 @@ carries only live facts:
 A brief lists no other roles; a session reads them from
 `coordination-kit role list`.
 
-After these facts, the brief adds the role's brief document verbatim, under
-the heading `## Role brief: PATH`, with `PATH` relative to the workspace root
-when it lies below it. Coordination Kit resolves the document as
-`<briefRoot>/docs/roles/<role>.md` for a role of an app with named roles and
-`<briefRoot>/docs/roles/<app>.md` for a single-role app, where `<app>` is the
-app ID, and reports it as the role's `brief` in `role list`. `briefRoot` is an
-optional top-level key of `coordination-kit.json`, relative to that file;
-without it, each app's own directory is the root. A workspace can set it to keep
-every role's brief in one checkout. When the file is missing, `role list`
-reports `null`, the brief carries the facts alone, and `check` fails with
-Coordination Kit's `brief-missing` finding for the role. A reported document
-that cannot be read fails the brief.
+After these facts, the brief adds the app brief verbatim under the heading
+`## App brief: PATH`, then the role's own brief verbatim under
+`## Role brief: PATH`, with `PATH` relative to the workspace root when it lies
+below it. Each section appears only when `role list` reports its file.
+
+Coordination Kit resolves both from the app's brief root, the directory that
+`briefRoot` in `coordination-kit.json` names, relative to the root. An app's
+own `briefRoot` overrides the top-level one. In the brief root:
+
+- `<app id>.md` is the optional app brief, which applies to every role of the
+  app. `role list` reports it as the app's `brief`.
+- `<role>.md` is the brief of each role that the app declares in `roles`.
+  `role list` reports it as the role's `brief`, which is `null` for the role of
+  an app without declared roles.
+
+`role list` reports `null` for a missing file, and the brief then omits that
+section. `check` fails with Coordination Kit's `brief-root-missing`,
+`brief-missing` or `brief-name-conflict` finding for a declared role without
+its brief. An app without declared roles needs no brief. A reported file that
+cannot be read fails the brief. See Coordination Kit's
+[role briefs](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/reference/configuration.md#role-briefs).
 
 The text of a brief identifies it: a changed fact produces a new brief and a
 new orientation message.
@@ -246,7 +255,7 @@ imports no Coordination Kit modules and reads none of its files.
 
 | Command                                    | Workspace Kit uses                                                                                                                                                                                              |
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path and short name, and each role's app, short name, role, harness, conversations, worktree and `cwd`                              |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path, short name and brief, and each role's app, short name, role, harness, conversations, worktree, `cwd` and brief                |
 | `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                                        |
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, the Codex socket answers and the worktree exists |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                                    |
@@ -263,7 +272,7 @@ reported state directory, and Workspace Kit locks and briefs under
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.3.0 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=20.3.2 <21.0.0` and Delivery Kit
 `>=16.0.0 <17.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or

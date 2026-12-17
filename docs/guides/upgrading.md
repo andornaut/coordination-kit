@@ -50,12 +50,11 @@ and these changes during step 4 of the planned downtime. See
    tells you to delete it. A startup brief now carries only live facts, followed
    by the role's brief document; see
    [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
-   Move role responsibilities, boundaries and shared protocol into each role's
-   Markdown brief document, `<briefRoot>/docs/roles/<role>.md` or, for a
-   single-role app, `<briefRoot>/docs/roles/<app>.md`, where `briefRoot`
-   defaults to the app's directory, or into the workspace's own documentation.
-   Until a role's document exists, `check` fails with Coordination Kit's
-   `brief-missing` finding for it.
+   Move role responsibilities, boundaries and shared protocol into the
+   Markdown briefs that Coordination Kit reports, or into the workspace's own
+   documentation. Use the
+   [Coordination Kit 20.3.2 brief layout](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/guides/upgrading.md#upgrade-to-coordination-kit-2032),
+   which replaces 20.3.0's `<briefRoot>/docs/roles/` paths.
    A brief no longer lists registered contacts; sessions read the other roles
    from `coordination-kit role list`. The brief text changes, so each role's brief
    and orientation message ID change once, and the next `start` or

@@ -263,8 +263,8 @@ const roleState = {
 const roleList = normaliseRoleList({
   ...roleState,
   apps: [
-    { app: "coordinator", path: "/", short: "coordinator" },
-    { app: "reporting", path: "/reporting", short: "reporting" },
+    { app: "coordinator", path: "/", short: "coordinator", brief: null },
+    { app: "reporting", path: "/reporting", short: "reporting", brief: null },
   ],
   root: "/",
   stateDir: "/.coordination-kit",

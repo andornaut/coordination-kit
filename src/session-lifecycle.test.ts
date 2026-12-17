@@ -21,6 +21,8 @@ import {
 import {
   coordinationKit,
   failingRoleCheck,
+  type FixtureRole,
+  type FixtureState,
   roleEntry,
   sendingKit,
 } from "./testing/coordination-kit.ts";
@@ -35,7 +37,9 @@ const launch = async (ports: Ports, args: string[]) => {
 const id = "12345678-1234-1234-1234-123456789abc";
 const target = "abcdefab-1234-1234-1234-123456789abc";
 // The coordinator checkout is DIR/repo and the reporting app is DIR/reporting.
-const roleState = (dir = "/fixture") => ({
+const roleState = (
+  dir = "/fixture",
+): FixtureState & { revision: number; roles: FixtureRole[] } => ({
   revision: 14,
   codexControlSocket: "/run/codex/control.sock",
   roles: [
@@ -573,10 +577,13 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
   const { ck, root, state } = startupFixture(t);
-  // The reviewer's brief document follows its facts verbatim.
+  // The reviewer's app brief and then its role brief follow its facts verbatim.
+  const appDocument = "# Reporting\n\nShare each fixture report.\n";
   const document = "# Reviewer\n\nReview each fixture release.\n";
   mkdirSync(join(root, "docs/roles"), { recursive: true });
+  writeFileSync(join(root, "docs/roles/reporting.md"), appDocument);
   writeFileSync(join(root, "docs/roles/reviewer.md"), document);
+  state.appBriefs = { reporting: join(root, "docs/roles/reporting.md") };
   state.roles[1]!.brief = join(root, "docs/roles/reviewer.md");
   let output: any;
   await main(
@@ -609,11 +616,15 @@ test("brief CLI writes orientation only and never launches or messages", async (
     "Preserve the handoff hold.",
     "Follow the registered scope and preserve active holds and pending decisions.",
     "",
+    "## App brief: docs/roles/reporting.md",
+    "",
+    appDocument,
     "## Role brief: docs/roles/reviewer.md",
     "",
     document,
   ].join("\n");
   assert.equal(reviewer, expected);
+  assert.doesNotMatch(coordinator, /brief:/);
 });
 
 for (const mode of [

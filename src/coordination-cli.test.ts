@@ -25,8 +25,20 @@ const output = (fields = {}) => ({
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
   apps: [
-    { app: "ada", name: "Ada the Navigator", path: "/ada", short: "ada" },
-    { app: "games-workspace", name: "games-workspace", path: "/games", short: "games-workspace" },
+    {
+      app: "ada",
+      name: "Ada the Navigator",
+      path: "/ada",
+      short: "ada",
+      brief: "/ada/docs/roles/ada.md",
+    },
+    {
+      app: "games-workspace",
+      name: "games-workspace",
+      path: "/games",
+      short: "games-workspace",
+      brief: null,
+    },
   ],
   roles: [
     roleEntry("games-workspace", {
@@ -63,30 +75,44 @@ test("role list output is keyed by address and supplies the layout", () => {
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {
-    ada: { app: "ada", path: "/ada", short: "ada" },
-    "games-workspace": { app: "games-workspace", path: "/games", short: "games-workspace" },
+    ada: { app: "ada", path: "/ada", short: "ada", brief: "/ada/docs/roles/ada.md" },
+    "games-workspace": {
+      app: "games-workspace",
+      path: "/games",
+      short: "games-workspace",
+      brief: null,
+    },
   });
   assert.equal(list.roles["ada/tech"]?.short, "ada");
   assert.equal(list.roles["games-workspace"]?.roleBrief, null);
   assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
 });
 
-test("real Coordination Kit 20.3 role list output is accepted with each role's brief", () => {
-  // Captured from a throwaway root with briefRoot ".", docs/roles/tech.md and the placeholder
-  // docs/roles/workspace.md, with the root path replaced by /workspace.
+test("real Coordination Kit 20.3.2 role list output is accepted with app and role briefs", () => {
+  // Captured from a throwaway root with briefRoot "docs/roles" holding the app briefs ada.md and
+  // workspace.md and the role briefs art.md and tech.md, with the root path replaced by /workspace.
+  // kit and workspace declare no roles.
   const captured = JSON.parse(
-    readFileSync(new URL("testing/coordination-kit-20.3.json", import.meta.url), "utf8"),
+    readFileSync(new URL("testing/coordination-kit-20.3.2.json", import.meta.url), "utf8"),
   ) as { "role-list": unknown };
   const list = normaliseRoleList(captured["role-list"]);
   assert.deepEqual(
-    Object.values(list.roles).map(({ address, roleBrief }) => [address, roleBrief]),
+    Object.values(list.apps).map(({ app, brief }) => [app, brief]),
     [
-      ["ada/art", null],
-      ["ada/tech", "/workspace/docs/roles/tech.md"],
+      ["ada", "/workspace/docs/roles/ada.md"],
+      ["kit", null],
       ["workspace", "/workspace/docs/roles/workspace.md"],
     ],
   );
-  assert.deepEqual(list.apps.ada, { app: "ada", path: "/workspace/ada", short: "ada" });
+  assert.deepEqual(
+    Object.values(list.roles).map(({ address, roleBrief }) => [address, roleBrief]),
+    [
+      ["ada/art", "/workspace/docs/roles/art.md"],
+      ["ada/tech", "/workspace/docs/roles/tech.md"],
+      ["kit", null],
+      ["workspace", null],
+    ],
+  );
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -101,11 +127,16 @@ test("role list output that breaks the contract is refused", () => {
     [output({ apps: [{ app: "ada", path: "ada", short: "ada" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada" }] }), /app ada/],
     [output({ apps: [{ app: "ada", path: "/ada", short: "Ada" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "/ada", short: "ada" }] }), /app ada: invalid brief/],
+    [
+      output({ apps: [{ app: "ada", path: "/ada", short: "ada", brief: "docs/roles/ada.md" }] }),
+      /app ada: invalid brief/,
+    ],
     [
       output({
         apps: [
-          { app: "ada", path: "/ada", short: "games" },
-          { app: "games-workspace", path: "/games", short: "games" },
+          { app: "ada", path: "/ada", short: "games", brief: null },
+          { app: "games-workspace", path: "/games", short: "games", brief: null },
         ],
       }),
       /app games-workspace/,

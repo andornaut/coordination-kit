@@ -90,10 +90,10 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
 }
 
 /**
- * A role's brief document from its `role list` entry: an absolute path, or `null` when the file is
- * missing. Throws on any other value, including a missing `brief`.
+ * A brief from an app or role entry of `role list`: an absolute path, or `null` when the file is
+ * missing or none applies. Throws on any other value, including a missing `brief`.
  */
-export function roleBriefPath(entry: Record<string, unknown>): string | null {
+export function briefPath(entry: Record<string, unknown>): string | null {
   const value = entry.brief;
   if (value === null || absolute(value)) {
     return value;
@@ -102,17 +102,18 @@ export function roleBriefPath(entry: Record<string, unknown>): string | null {
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20.3):
+ * Normalise `role list` output (Coordination Kit 20.3.2):
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
- *    "apps": [{"app", "name", "path": ABS|null, "short"}],
+ *    "apps": [{"app", "name", "path": ABS|null, "short", "brief": ABS|null}],
  *    "roles": [{"address", "app", "short", "role", "default", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS, "brief": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role
- * reports its app's. `worktree` and `cwd` are derived and may not exist yet. `brief` is the role's
- * brief document; see roleBriefPath. Workspace Kit ignores `name` and `default`.
- * Delivery apps resolve their checkout through `apps`. Returns the fields with
+ * reports its app's. `worktree` and `cwd` are derived and may not exist yet. An app's `brief` is
+ * its app brief, for every role of the app, and a role's `brief` is the declared role's own brief,
+ * null for the role of an app without declared roles; see briefPath. Workspace Kit ignores `name`
+ * and `default`. Delivery apps resolve their checkout through `apps`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
@@ -152,8 +153,14 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
+    let brief: string | null;
+    try {
+      brief = briefPath(entry);
+    } catch (error) {
+      throw invalid(`app ${entry.app}: ${errorMessage(error)}`);
+    }
     shortNames.add(entry.short);
-    apps[entry.app] = { app: entry.app, path: entry.path, short: entry.short };
+    apps[entry.app] = { app: entry.app, path: entry.path, short: entry.short, brief };
   }
   if (!Array.isArray(raw.roles)) {
     throw invalid("roles");
@@ -184,7 +191,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     }
     let roleBrief: string | null;
     try {
-      roleBrief = roleBriefPath(entry);
+      roleBrief = briefPath(entry);
     } catch (error) {
       throw invalid(`${address}: ${errorMessage(error)}`);
     }

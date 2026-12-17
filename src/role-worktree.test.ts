@@ -19,8 +19,8 @@ const roleList = (path = app) =>
     stateDir: "/games/.coordination-kit",
     codexControlSocket: null,
     apps: [
-      { app: "ada", path, short: "ada" },
-      { app: "games-workspace", path: "/games", short: "games-workspace" },
+      { app: "ada", path, short: "ada", brief: null },
+      { app: "games-workspace", path: "/games", short: "games-workspace", brief: null },
     ],
     roles: [
       ...["art", "tech"].map((role) =>
