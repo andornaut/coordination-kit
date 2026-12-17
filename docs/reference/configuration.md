@@ -38,9 +38,10 @@ schema 2.
 | `remote`        | No       | The Git remote for the work journal and the forge, default `origin`.            |
 | `appStateRoot`  | No       | `"var"` keeps per-app runtime state under `var/apps/`; see [state](#state).     |
 | `renamed`       | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
+| `timezone`      | No       | An IANA time zone name for other kits' schedules; see [time zone](#time-zone).  |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
-(`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, and the `provider`,
+(`project`, `kits`, `sharedRoles`, `compaction`, `wakeMinutes`, and the `provider`,
 `repository` and `hostname` of `integration`) are refused with the change that replaces them; see
 the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
 
@@ -77,12 +78,26 @@ declare, bind or send as them. A plain shell writes as the
 [operator](commands.md#identity), and the watchdog sends the store's own reports. An app with the
 ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
+### One root per app
+
+An app belongs to exactly one root. An app whose directory is not the root itself must not have
+its own `coordination-kit.json`, either in its directory or at the top of its checkout: that would
+make it a second root with its own journal and registry. [check](commands.md#check) reports such an
+app with an `app-root-conflict` finding naming it and refuses with `check-failed`. Remove the
+app's own file, or remove the app from one of the two configurations.
+
 ## Coordinator
 
 The optional `coordinator` names the role that receives the store's reports: `APP/ROLE`, or `APP`
 of a single-role app. It receives
 [wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
 the registry does not bind it, no report is sent.
+
+## Time zone
+
+The optional `timezone` is an IANA time zone name, such as `America/Toronto`, that the runtime
+knows; a UTC offset such as `+05:00` is refused. Coordination Kit does not use it. It reports it in
+[role list](registry.md#role-list) for other kits, such as Delivery Kit's departure schedules.
 
 ## Renamed
 

@@ -70,6 +70,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "revision": 3,
   "root": "/srv/workspace",
   "stateDir": "/srv/workspace/.coordination-kit",
+  "timezone": "America/Toronto",
   "codexControlSocket": null,
   "apps": [
     {
@@ -109,6 +110,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
 ```
 
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths.
+- `timezone` is the configured [time zone](configuration.md#time-zone), an IANA name, else null.
+  Other kits read it for their schedules, such as Delivery Kit's departures.
 - `apps` lists every configured app with its absolute `path` and its absolute per-app state
   folder `stateDir`: `<root>/<appStateRoot>/apps/<id>` when
   [`appStateRoot`](configuration.md#state) is set (`var` gives `var/apps/<id>`), else

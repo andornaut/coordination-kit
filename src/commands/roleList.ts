@@ -39,6 +39,8 @@ export interface RoleList {
   readonly revision: number;
   readonly root: string;
   readonly stateDir: string;
+  /** The configured IANA time zone, or null. */
+  readonly timezone: string | null;
   readonly codexControlSocket: string | null;
   readonly apps: readonly {
     readonly app: string;
@@ -109,6 +111,7 @@ export function roleList(
     roles,
     root,
     stateDir: resolve(layout.varDir),
+    timezone: layout.config.timezone ?? null,
   };
 }
 

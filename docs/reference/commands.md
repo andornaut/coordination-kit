@@ -183,7 +183,9 @@ matter and design index tables in the working tree, and local links in the app's
 top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
-findings, rules, candidates}]}` and refuses with `check-failed` when any app has a finding. See
+findings, rules, candidates}]}` and refuses with `check-failed` when any app has a finding. An app
+other than the root that has its own `coordination-kit.json` is an `app-root-conflict` finding; see
+[one root per app](configuration.md#one-root-per-app). See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
 
 ### rename
@@ -317,14 +319,15 @@ facts. Needs no session and works while roles are held. An unknown app or role i
 state folder; see [role list](registry.md#role-list).
 
 ```text
-{revision, root, stateDir, codexControlSocket,
+{revision, root, stateDir, timezone, codexControlSocket,
  apps:  [{app, path, stateDir}],
  roles: [{address, app, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
 ```
 
 `role` is null for a single-role app. `cwd` is the app's directory for an app with several roles,
-else the registry host root. `codexControlSocket` is the control socket path when any role uses
-Codex, else null. All paths are absolute.
+else the registry host root. `timezone` is the configured
+[time zone](configuration.md#time-zone), else null. `codexControlSocket` is the control socket path
+when any role uses Codex, else null. All paths are absolute.
 
 ### role check
 

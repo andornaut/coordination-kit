@@ -2,10 +2,14 @@
 // work-file front matter and design index tables in the working tree, and local links in its
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. It lists marked rules to verify against code and the documentation that
-// could be shortened (finished items and superseded sections). Prints one JSON object; exits 0
-// when no app has a finding, else refuses with `check-failed` after printing it.
+// could be shortened (finished items and superseded sections). An app other than the root with its
+// own coordination-kit.json is a finding: an app belongs to exactly one root. Prints one JSON
+// object; exits 0 when no app has a finding, else refuses with `check-failed` after printing it.
+import { existsSync, realpathSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+
 import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
 import { checkWork } from "../workfiles/check.ts";
@@ -42,7 +46,30 @@ function documentation(path: string): boolean {
   return path.startsWith("docs/") || !path.includes("/");
 }
 
-function checkApp(git: ReturnType<typeof systemGit>, app: App): AppCheck {
+/**
+ * An app other than the root that is a root of its own: a coordination-kit.json in its directory or
+ * at the top of its checkout, other than the root's own.
+ */
+function rootConflicts(layout: Layout, app: App): Finding[] {
+  const root = realpathSync(layout.root);
+  if (app.path === root) {
+    return [];
+  }
+  const own = realpathSync(layout.configFile);
+  const top =
+    app.within === "" ? app.path : resolve(app.path, ...app.within.split("/").map(() => ".."));
+  return [...new Set([app.path, top])]
+    .map((directory) => join(directory, CONFIG_FILE_NAME))
+    .filter((file) => existsSync(file) && realpathSync(file) !== own)
+    .map((file) => ({
+      code: "app-root-conflict",
+      message: `app ${app.id} has its own ${CONFIG_FILE_NAME}; an app belongs to exactly one root`,
+      path: relative(app.path, file).split(sep).join("/"),
+    }));
+}
+
+function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): AppCheck {
+  const conflicts = rootConflicts(layout, app);
   const empty = {
     candidates: [],
     designAreas: 0,
@@ -52,11 +79,14 @@ function checkApp(git: ReturnType<typeof systemGit>, app: App): AppCheck {
     workItems: 0,
   };
   if (app.reason !== null || app.checkout === null) {
-    const findings = [{ code: "app-unavailable", message: app.reason ?? "no checkout", path: "." }];
+    const findings = [
+      { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
+      ...conflicts,
+    ];
     return { ...empty, app: app.id, findings, ok: false, path: app.path };
   }
   const work = checkWork(app.path, app);
-  const findings: Finding[] = [...work.findings];
+  const findings: Finding[] = [...conflicts, ...work.findings];
   let audit: DocsAudit | null = null;
   let plan: DocsCompactionPlan | null = null;
   try {
@@ -102,13 +132,15 @@ export const check: Handler = (io, root, args) => {
   }
   const git = systemGit(io.env);
   let apps: App[];
+  let layout: Layout;
   try {
-    const all = listApps(git, loadLayout(root));
+    layout = loadLayout(root);
+    const all = listApps(git, layout);
     apps = name === null ? all : [appNamed(all, name)];
   } catch (error) {
     return fail(io, error, usage);
   }
-  const checked = apps.map((app) => checkApp(git, app));
+  const checked = apps.map((app) => checkApp(git, layout, app));
   const ok = checked.every((app) => app.ok);
   io.out(`${JSON.stringify({ apps: checked, ok, schema: 1 })}\n`);
   return ok ? EXIT_OK : refuse(io, "check-failed");

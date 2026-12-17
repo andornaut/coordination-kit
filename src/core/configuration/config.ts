@@ -59,6 +59,8 @@ export interface WorkspaceConfig {
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: Integration;
+  /** The IANA time zone other kits use for schedules; Coordination Kit only reports it. */
+  readonly timezone?: string;
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
@@ -71,7 +73,6 @@ const REPLACED: Readonly<Record<string, string>> = {
   kits: "list each kit as an app with its path",
   project: "list the project as an app with path . (and its roles, if several)",
   sharedRoles: "list each shared role as a single-role app",
-  timezone: "remove it; scheduled reviews were removed",
   wakeMinutes: "remove it; scheduled reviews were removed",
 };
 
@@ -82,6 +83,19 @@ function safeSegment(segment: string, pattern: RegExp): boolean {
     !segment.endsWith(".") &&
     !segment.endsWith(".lock")
   );
+}
+
+/** Whether `value` names an IANA time zone the runtime knows; a UTC offset is not a zone name. */
+function isTimeZone(value: string): boolean {
+  if (/^[+-]/.test(value)) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function checkSlug(issues: Issues, at: string, what: string, value: unknown): value is string {
@@ -261,6 +275,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       "remote",
       "renamed",
       "review",
+      "timezone",
       ...Object.keys(REPLACED),
     ],
     required: ["schema", "apps"],
@@ -306,6 +321,13 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       checkIntegration(issues, config.integration);
     }
     if (
+      config.timezone !== undefined &&
+      checkString(issues, "/timezone", null, config.timezone) &&
+      !isTimeZone(config.timezone)
+    ) {
+      issues.add("/timezone", "must be an IANA time zone name, such as America/Toronto");
+    }
+    if (
       config.coordinator !== undefined &&
       checkString(issues, "/coordinator", null, config.coordinator)
     ) {
@@ -342,6 +364,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       ? {}
       : { review: config.review as unknown as readonly ReviewStage[] }),
     schema: 2,
+    ...(config.timezone === undefined ? {} : { timezone: config.timezone as string }),
   };
 }
 

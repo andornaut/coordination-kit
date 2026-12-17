@@ -32,9 +32,14 @@ and the workspace itself is an entry of `apps`.
 - Make each `sharedRoles` entry a single-role app with its `path`. The workspace coordinator is
   the app at `"."`.
 - Name the report recipient in `coordinator`. It replaces `route.json`, which is no longer read.
-- Remove `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes` and `events`, and remove
+- Remove `kits`, `sharedRoles`, `compaction`, `wakeMinutes` and `events`, and remove
   `provider`, `repository` and `hostname` from `integration`: the remote URL now names the forge
-  and project.
+  and project. Keep `timezone` if other kits read it for their schedules; it must be an IANA
+  [time zone](../reference/configuration.md#time-zone) name.
+- Remove the `coordination-kit.json` of every app other than the root itself, or remove that app
+  from one of the configurations: an app belongs to
+  [one root](../reference/configuration.md#one-root-per-app), and `check` reports
+  `app-root-conflict` otherwise.
 - A standalone `project` becomes one app at `"."`. Remove `"review": "off"`; an absent `review`
   disables review.
 - App IDs and role names must be [slugs](../reference/configuration.md#apps-and-roles).
@@ -52,6 +57,7 @@ Games Workspace's registry keys are unchanged. Replace its `coordination-kit.jso
   "schema": 2,
   "coordinator": "games-workspace",
   "appStateRoot": "var",
+  "timezone": "America/Toronto",
   "apps": {
     "ada-the-navigator": {
       "name": "Ada the Navigator",
@@ -82,9 +88,10 @@ Games Workspace's registry keys are unchanged. Replace its `coordination-kit.jso
 }
 ```
 
-The changes: `schema` 2; `timezone`, `wakeMinutes`, `kits` and `sharedRoles` removed; each kit and
-`games-workspace` listed as an app; game roles as names with `tech` as each game's default;
-`coordinator` set to `games-workspace`; and `renamed` recording the workspace's former app ID.
+The changes: `schema` 2; `wakeMinutes`, `kits` and `sharedRoles` removed; `timezone` kept for
+Delivery Kit's departure schedules; each kit and `games-workspace` listed as an app; game roles as
+names with `tech` as each game's default; `coordinator` set to `games-workspace`; and `renamed`
+recording the workspace's former app ID.
 Coordination Kit 19 read that name from the checkout rebind; Coordination Kit 20 reads it only
 from `renamed`. History recorded as `game-coordinator`, including work records and open messages,
 then reads as `games-workspace`: check `msg peek` after the upgrade.

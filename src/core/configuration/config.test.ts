@@ -36,6 +36,13 @@ describe("validateConfig", () => {
     expect(validateConfig({ ...GAMES, coordinator: "dogs/tech" }).coordinator).toBe("dogs/tech");
   });
 
+  it("keeps an optional IANA time zone", () => {
+    expect(validateConfig(GAMES).timezone).toBeUndefined();
+    expect(validateConfig({ ...GAMES, timezone: "America/Toronto" }).timezone).toBe(
+      "America/Toronto",
+    );
+  });
+
   it.each([
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
     [{ apps: { "Bad App": { path: "." } }, schema: 2 }, 'app ID "Bad App" contains whitespace'],
@@ -68,6 +75,9 @@ describe("validateConfig", () => {
       "/project: was removed in Coordination Kit 20",
     ],
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
+    [{ ...GAMES, timezone: "Mars/Olympus" }, "/timezone: must be an IANA time zone name"],
+    [{ ...GAMES, timezone: "+05:00" }, "/timezone: must be an IANA time zone name"],
+    [{ ...GAMES, timezone: 5 }, "/timezone: must be a non-empty string"],
     [{ ...GAMES, renamed: { dogs: "cats" } }, "/renamed/dogs: is configured"],
     [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
     [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],

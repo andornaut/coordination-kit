@@ -140,3 +140,38 @@ it("refuses an unknown app and every removed option", async () => {
   const results = await Promise.all(removed.map((args) => check(root, ...args)));
   expect(results.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
 });
+
+it("reports an app other than the root that has its own coordination-kit.json", async () => {
+  const own = `${JSON.stringify({ apps: { other: { path: "." } }, schema: 2 })}\n`;
+  const root = fixture({
+    "apps/beta/coordination-kit.json": own,
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" }, gamma: { path: "nested/sub" } },
+      schema: 2,
+    })}\n`,
+  });
+  // gamma lives in a separate checkout whose top holds another root's configuration.
+  const nested = join(root, "nested");
+  mkdirSync(join(nested, "sub"), { recursive: true });
+  writeFileSync(join(nested, "coordination-kit.json"), own);
+  writeFileSync(join(nested, "sub", "README.md"), "# Sub\n");
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: nested, stdio: "ignore" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Fixture");
+
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
+  const conflict = (app: string, path: string) => ({
+    code: "app-root-conflict",
+    message: `app ${app} has its own coordination-kit.json; an app belongs to exactly one root`,
+    path,
+  });
+  const found = (app: string) =>
+    result.json.apps
+      .find((entry: { app: string }) => entry.app === app)
+      .findings.filter(({ code }: { code: string }) => code === "app-root-conflict");
+  expect(found("alpha")).toEqual([]);
+  expect(found("beta")).toEqual([conflict("beta", "coordination-kit.json")]);
+  expect(found("gamma")).toEqual([conflict("gamma", "../coordination-kit.json")]);
+});
