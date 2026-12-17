@@ -2,13 +2,10 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import {
-  catalogHash,
-  loadCatalog,
-  renderBrief,
-  roleContract,
-} from "../scripts/role-catalog.mjs";
+
+import { test, type TestContext } from "vitest";
+
+import { catalogHash, loadCatalog, renderBrief, roleContract } from "./role-catalog.ts";
 
 const roleContext = {
   root: "/workspace",
@@ -17,15 +14,14 @@ const roleContext = {
   id: "fixture-conversation",
   cwd: "/workspace/reports",
   worktree: "/workspace/reports/.worktrees/publisher",
-  checkpoint:
-    "/workspace/.coordination-kit/handoffs/reports/publisher/current.md",
+  checkpoint: "/workspace/.coordination-kit/handoffs/reports/publisher/current.md",
   registryRevision: 41,
   held: true,
 };
 
-function workspace(t) {
+function workspace(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-catalog-"));
-  t.after(() => rmSync(root, { recursive: true }));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
   return root;
 }
 
@@ -42,10 +38,7 @@ test("an absent catalog supplies a minimal brief for a single registered role", 
   assert.match(brief, /reports\/\.worktrees\/publisher/);
   assert.match(brief, /^Checkpoint \.coordination-kit\/handoffs\//m);
   assert.doesNotMatch(brief, /registry\.json/);
-  assert.doesNotMatch(
-    brief,
-    /undefined|game policies|delivery operator|Workspace Kit opens/,
-  );
+  assert.doesNotMatch(brief, /undefined|game policies|delivery operator|Workspace Kit opens/);
 });
 
 test("an instance defines exact roles, mappings, tools and relative references", (t) => {
@@ -62,26 +55,15 @@ test("an instance defines exact roles, mappings, tools and relative references",
     },
     roleTypes: { "reports/publisher": "reporting" },
     tools: { "local-report": { description: "Check the local report." } },
-    references: [
-      { label: "Publishing guide", path: "team/publishing.md#review" },
-    ],
+    references: [{ label: "Publishing guide", path: "team/publishing.md#review" }],
   };
   writeFileSync(join(root, "roles.json"), JSON.stringify(profile));
   const catalog = loadCatalog(root);
   assert.equal(roleContract(catalog, "reports/publisher").type, "reporting");
-  assert.equal(
-    roleContract(catalog, "other/publisher").type,
-    "other/publisher",
-  );
-  assert.equal(
-    roleContract(catalog, "reports/reviewer").purpose,
-    "Review final copy.",
-  );
+  assert.equal(roleContract(catalog, "other/publisher").type, "other/publisher");
+  assert.equal(roleContract(catalog, "reports/reviewer").purpose, "Review final copy.");
   assert.equal(catalogHash(catalog), catalogHash({ ...profile, workflow: [] }));
-  assert.notEqual(
-    catalogHash(catalog),
-    catalogHash({ ...profile, roleTypes: {} }),
-  );
+  assert.notEqual(catalogHash(catalog), catalogHash({ ...profile, roleTypes: {} }));
 
   const brief = renderBrief(catalog, {
     ...roleContext,
@@ -95,7 +77,7 @@ test("an instance defines exact roles, mappings, tools and relative references",
 });
 
 test("explicit invalid role or reference metadata fails before a brief is rendered", () => {
-  const badProfiles = [
+  const badProfiles: [unknown, RegExp][] = [
     [{ schema: 1, roleTypes: { reviewer: "missing" } }, /Unknown role type/],
     [
       { schema: 1, roles: { reviewer: { tools: { required: ["missing"] } } } },
@@ -106,8 +88,9 @@ test("explicit invalid role or reference metadata fails before a brief is render
       /relative workspace paths/,
     ],
   ];
-  for (const [profile, expected] of badProfiles)
+  for (const [profile, expected] of badProfiles) {
     assert.throws(() => renderBrief(profile, roleContext), expected);
+  }
   assert.throws(
     () => renderBrief({ schema: 1 }, { ...roleContext, held: undefined }),
     /Complete explicit startup context/,

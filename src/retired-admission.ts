@@ -7,12 +7,13 @@ const admissionPins = [
   "delivery-kit-admission.json",
 ];
 
-export function assertOrdinaryWorkspace(root) {
+export function assertOrdinaryWorkspace(root: string): void {
   const directory = join(root, ".coordination-kit");
   for (const pin of admissionPins) {
-    if (lstatSync(join(directory, pin), { throwIfNoEntry: false }))
+    if (lstatSync(join(directory, pin), { throwIfNoEntry: false })) {
       throw new Error(
         `Retired admission pin .coordination-kit/${pin} requires a qualified offline migration`,
       );
+    }
   }
 }

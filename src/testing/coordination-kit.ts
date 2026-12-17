@@ -1,8 +1,26 @@
+// A Coordination Kit 20 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
-// A Coordination Kit 20 CLI port that serves its JSON output from a mutable state.
+import type { CkPort, ProcessResult } from "../types.ts";
 
-export function roleEntry(address, fields = {}) {
+/** A role list entry. Tests may set any field, including invalid values. */
+export interface FixtureRole {
+  address: string;
+  app: string;
+  role: string | null;
+  harness: string;
+  worktree: string;
+  cwd: string;
+  conversations: Record<string, string | null>;
+  [field: string]: unknown;
+}
+
+export function roleEntry(
+  address: string,
+  fields: Partial<Omit<FixtureRole, "conversations">> & {
+    conversations?: Record<string, string | null>;
+  } = {},
+): FixtureRole {
   return {
     address,
     app: address,
@@ -15,6 +33,23 @@ export function roleEntry(address, fields = {}) {
   };
 }
 
+export interface FixtureState {
+  revision?: number;
+  roles?: FixtureRole[];
+  root?: string;
+  stateDir?: string;
+  codexControlSocket?: string | null;
+  apps?: unknown[];
+  questions?: unknown[];
+  paused?: boolean;
+  [field: string]: unknown;
+}
+
+export type FixturePort = CkPort & {
+  calls: { root: string; args: string[] }[];
+  state: FixtureState;
+};
+
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?,
  * questions?: [], paused?: boolean}. Like Coordination Kit, the port reports the
@@ -22,13 +57,14 @@ export function roleEntry(address, fields = {}) {
  * roles, with a path only for apps with named roles. Tests mutate state between
  * calls to simulate concurrent writes.
  */
-export function coordinationKit(state) {
-  const calls = [];
-  const port = (root, args) => {
+export function coordinationKit(state: FixtureState): FixturePort {
+  const calls: { root: string; args: string[] }[] = [];
+  const port = (root: string, args: string[]): ProcessResult => {
     calls.push({ root, args });
     const command = args.slice(0, 2).join(" ");
+    const listed = state.roles ?? [];
     let reply;
-    if (command === "role list")
+    if (command === "role list") {
       reply = {
         revision: state.revision,
         root: state.root ?? root,
@@ -36,21 +72,17 @@ export function coordinationKit(state) {
         codexControlSocket: state.codexControlSocket ?? null,
         apps:
           state.apps ??
-          [...new Set(state.roles.map((entry) => entry.app))].map((app) => {
-            const named = state.roles.find(
-              (entry) => entry.app === app && entry.role !== null,
-            );
+          [...new Set(listed.map((entry) => entry.app))].map((app) => {
+            const named = listed.find((entry) => entry.app === app && entry.role !== null);
             return { app, path: named ? named.cwd : null };
           }),
         roles: state.roles,
       };
-    else if (command === "role check") {
+    } else if (command === "role check") {
       // The real output shape is unconfirmed; Workspace Kit passes it through.
       const addresses = args.slice(2);
-      const roles = state.roles
-        .filter(
-          (entry) => !addresses.length || addresses.includes(entry.address),
-        )
+      const roles = listed
+        .filter((entry) => !addresses.length || addresses.includes(entry.address))
         .map((entry) => ({
           address: entry.address,
           passed: entry.conversations[entry.harness] !== null,
@@ -60,28 +92,30 @@ export function coordinationKit(state) {
         stdout: JSON.stringify({ roles }),
         stderr: "",
       };
-    } else if (command === "question list")
+    } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
-    else if (command === "wake status") reply = { paused: !!state.paused };
-    else if (command === "wake pause" || command === "wake resume") {
+    } else if (command === "wake status") {
+      reply = { paused: Boolean(state.paused) };
+    } else if (command === "wake pause" || command === "wake resume") {
       state.paused = command === "wake pause";
       reply = { paused: state.paused };
-    } else
+    } else {
       return { status: 2, stdout: "", stderr: `unknown command ${command}` };
+    }
     return { status: 0, stdout: JSON.stringify(reply), stderr: "" };
   };
   return Object.assign(port, { calls, state });
 }
 
 /** Wrap a Coordination Kit port so that `role check` fails for the given addresses. */
-export function failingRoleCheck(ck, addresses) {
-  const checks = [];
-  const port = (root, args, env) => {
-    if (args[0] !== "role" || args[1] !== "check") return ck(root, args, env);
+export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { checks: string[][] } {
+  const checks: string[][] = [];
+  const port: CkPort = (root, args, env) => {
+    if (args[0] !== "role" || args[1] !== "check") {
+      return ck(root, args, env);
+    }
     checks.push(args.slice(2));
-    const failing = args
-      .slice(2)
-      .filter((address) => addresses.includes(address));
+    const failing = args.slice(2).filter((address) => addresses.includes(address));
     return failing.length
       ? {
           status: 1,

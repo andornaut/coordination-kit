@@ -1,0 +1,14 @@
+#!/bin/sh
+# Run one Makefile target in the node image: check, lint, test or build.
+set -eu
+if [ "$#" -ne 1 ]; then exit 2; fi
+npm ci --ignore-scripts --no-audit --no-fund --maxsockets=1 >&2
+lint() { npm run check && npm run lint:node && npm run lint:markdown; }
+build() { npm run build && npm run package:check; }
+case $1 in
+    check) lint && npm test && build ;;
+    lint) lint ;;
+    test) npm test ;;
+    build) build ;;
+    *) exit 2 ;;
+esac

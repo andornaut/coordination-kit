@@ -1,24 +1,41 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { controlSocket } from "./coordination-cli.mjs";
-import { identity, plan } from "./session-plan.mjs";
 
-export const runTmux = (args) =>
+import { controlSocket } from "./coordination-cli.ts";
+import { identity, plan } from "./session-plan.ts";
+import type {
+  Pane,
+  Ports,
+  ProcessInfo,
+  RoleList,
+  Session,
+  SessionSettings,
+  Tmux,
+} from "./types.ts";
+
+export const runTmux: Tmux = (args) =>
   execFileSync("tmux", args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
-function processField(path, read) {
+const errorCode = (error: unknown): string | undefined =>
+  (error as NodeJS.ErrnoException | null)?.code;
+
+function processField<T>(path: string, read: () => T): T | null | undefined {
   try {
     return read();
   } catch (error) {
-    if (error.code === "ESRCH") return null;
-    if (error.code === "ENOENT") {
+    if (errorCode(error) === "ESRCH") {
+      return null;
+    }
+    if (errorCode(error) === "ENOENT") {
       try {
         lstatSync(path);
       } catch (parentError) {
-        if (["ENOENT", "ESRCH"].includes(parentError.code)) return null;
+        if (["ENOENT", "ESRCH"].includes(errorCode(parentError) ?? "")) {
+          return null;
+        }
       }
     }
     return undefined;
@@ -26,31 +43,35 @@ function processField(path, read) {
 }
 
 // A null socket marks every Codex frontend as lacking the managed remote endpoint.
-export function processes(proc, socket) {
-  const all = [];
+export function processes(proc: string, socket: string | null): ProcessInfo[] {
+  const all: ProcessInfo[] = [];
   for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
     const path = `${proc}/${pid}`;
     const stat = processField(path, () => readFileSync(`${path}/stat`, "utf8"));
-    if (stat == null) continue;
-    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
-    const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
-    const process = { pid: Number(pid), ppid };
-    if (!["codex", "claude"].includes(comm)) {
-      all.push(process);
+    if (stat == null) {
       continue;
     }
-    const cmdline = processField(path, () =>
-      readFileSync(`${path}/cmdline`, "utf8"),
-    );
-    if (cmdline === null) continue;
+    const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
+    const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
+    const entry = { pid: Number(pid), ppid };
+    if (!["codex", "claude"].includes(comm)) {
+      all.push(entry);
+      continue;
+    }
+    const cmdline = processField(path, () => readFileSync(`${path}/cmdline`, "utf8"));
+    if (cmdline === null) {
+      continue;
+    }
     const cwd = processField(path, () => readlinkSync(`${path}/cwd`));
-    if (cwd === null) continue;
+    if (cwd === null) {
+      continue;
+    }
     const frontend =
       cmdline === undefined
         ? { harness: comm, unreadable: "command line" }
         : identity(socket, cmdline.split("\0").filter(Boolean));
     all.push({
-      ...process,
+      ...entry,
       ...frontend,
       ...(cwd === undefined ? { unreadable: "working directory" } : { cwd }),
     });
@@ -72,13 +93,13 @@ const PANE_FIELDS = [
 ];
 const PANE_SEPARATOR = " | ";
 
-export function missingTmuxServer(error) {
+export function missingTmuxServer(error: unknown): boolean {
   return /^(?:no server running|no sessions|error connecting to .* \(No such file or directory\))/m.test(
-    String(error.stderr),
+    String((error as { stderr?: unknown } | null)?.stderr),
   );
 }
 
-export function inspectPanes(all, tmux = runTmux) {
+export function inspectPanes(all: ProcessInfo[], tmux: Tmux = runTmux): Pane[] {
   let output;
   try {
     output = tmux([
@@ -89,8 +110,10 @@ export function inspectPanes(all, tmux = runTmux) {
       PANE_FIELDS.map((field) => `#{q:${field}}`).join(PANE_SEPARATOR),
     ]);
   } catch (error) {
-    if (missingTmuxServer(error)) return [];
-    throw new Error("tmux inspection unavailable");
+    if (missingTmuxServer(error)) {
+      return [];
+    }
+    throw new Error("tmux inspection unavailable", { cause: error });
   }
   return output
     .split("\n")
@@ -98,19 +121,16 @@ export function inspectPanes(all, tmux = runTmux) {
     .map((line) => {
       const fields = line.includes("\t")
         ? line.split("\t")
-        : line
-            .split(PANE_SEPARATOR)
-            .map((field) => field.replace(/\\(.)/gu, "$1"));
-      const [pane, session, name, dead, pid, role, harness, id, command] =
+        : line.split(PANE_SEPARATOR).map((field) => field.replace(/\\(.)/gu, "$1"));
+      const [pane = "", session = "", name = "", dead, pid, role, harness, id, command = ""] =
         fields;
-      if (fields.length !== PANE_FIELDS.length || !/^%\d+$/.test(pane))
+      if (fields.length !== PANE_FIELDS.length || !/^%\d+$/.test(pane)) {
         throw new Error("tmux returned an invalid pane inventory");
-      const descendants = new Set([Number(pid)]);
+      }
+      const descendants = new Set<number | undefined>([Number(pid)]);
       for (let size = -1; size !== descendants.size;) {
         size = descendants.size;
-        all
-          .filter((p) => descendants.has(p.ppid))
-          .forEach((p) => descendants.add(p.pid));
+        all.filter((p) => descendants.has(p.ppid)).forEach((p) => descendants.add(p.pid));
       }
       return {
         pane,
@@ -127,16 +147,16 @@ export function inspectPanes(all, tmux = runTmux) {
 }
 
 export function observeRegisteredSessions(
-  roleList,
-  settings,
-  ports = {},
-  previousSession,
-) {
+  roleList: RoleList,
+  settings: SessionSettings,
+  ports: Ports = {},
+  previousSession?: Session,
+): Session[] {
   const roles = Object.keys(roleList.roles);
-  if (!roles.length) return [];
-  const all = (
-    ports.processes ?? (() => processes("/proc", controlSocket(roleList)))
-  )();
+  if (!roles.length) {
+    return [];
+  }
+  const all = (ports.processes ?? (() => processes("/proc", controlSocket(roleList))))();
   const panes = (ports.panes ?? inspectPanes)(all);
   return plan(
     roleList,

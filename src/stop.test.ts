@@ -2,19 +2,27 @@ import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { inspectPanes } from "../scripts/session-observation.mjs";
-import { main as start } from "../scripts/start.mjs";
-import { main as stop } from "../scripts/stop.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+
+import { test, type TestContext } from "vitest";
+
+import { inspectPanes } from "./session-observation.ts";
+import { main as start } from "./start.ts";
+import { main as stop } from "./stop.ts";
+import {
+  coordinationKit,
+  type FixtureRole,
+  type FixtureState,
+  roleEntry,
+} from "./testing/coordination-kit.ts";
+import type { Env, Pane, Ports, ProcessInfo, Tmux } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
-function workspace(t) {
+function workspace(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-stop-"));
   const varDir = join(root, "var");
   mkdirSync(varDir);
-  t.after(() => rmSync(root, { recursive: true }));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
@@ -22,7 +30,7 @@ function workspace(t) {
       deliveryStartup: "coordinator",
     }),
   );
-  const state = {
+  const state: FixtureState & { roles: FixtureRole[]; revision: number } = {
     revision: 4,
     stateDir: varDir,
     roles: [
@@ -35,18 +43,19 @@ function workspace(t) {
     ],
     questions: [],
   };
-  const calls = [];
-  const output = [];
+  const calls: unknown[][] = [];
+  const output: string[] = [];
+  const ck = coordinationKit(state);
   const ports = {
-    ck: coordinationKit(state),
+    ck,
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
     panes: () => [],
     sleep: async () => {},
-    setWakePaused: async (_, paused) => {
+    setWakePaused: async (_: unknown, paused: boolean) => {
       calls.push(["wakes", paused]);
     },
-    dk: (args, env) => {
+    dk: (args: string[], env: Env = {}) => {
       assert.deepEqual(args, ["stop", "--root", root]);
       assert.equal(env.DELIVERY_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
@@ -63,16 +72,16 @@ function workspace(t) {
         }),
       };
     },
-    output: (line) => output.push(line),
-  };
-  const frontend = {
+    output: (line: string) => output.push(line),
+  } satisfies Ports;
+  const frontend: ProcessInfo = {
     pid: 42,
     cwd: root,
     id,
     harness: "codex",
     remoteRequested: true,
   };
-  const pane = {
+  const pane: Pane = {
     pane: "%1",
     session: "codex-fixture",
     name: "app_example_operator",
@@ -85,17 +94,12 @@ function workspace(t) {
 }
 
 test("stop fences wakes before draining exact managed apps and retries without clearing", async (t) => {
-  const { root, ports, calls, output } = workspace(t);
+  const { calls, output, ports, root } = workspace(t);
   const args = ["--root", root];
   assert.equal(await stop(ports, args), 0);
   assert.equal(await stop(ports, args), 0);
-  assert.deepEqual(calls, [
-    ["wakes", true],
-    ["stop"],
-    ["wakes", true],
-    ["stop"],
-  ]);
-  assert.deepEqual(JSON.parse(output.at(-1)), {
+  assert.deepEqual(calls, [["wakes", true], ["stop"], ["wakes", true], ["stop"]]);
+  assert.deepEqual(JSON.parse(String(output.at(-1))), {
     sessions: [
       {
         role: "operator",
@@ -107,17 +111,14 @@ test("stop fences wakes before draining exact managed apps and retries without c
     runner: { action: "already-stopped" },
     wakes: { paused: true },
   });
-  await assert.rejects(
-    stop(ports, [...args, "operator"]),
-    /stop takes no ADDRESS/,
-  );
+  await assert.rejects(stop(ports, [...args, "operator"]), /stop takes no ADDRESS/);
 });
 
 test("stop verifies a normal exit when draft and question visibility is unavailable", async (t) => {
   for (const harness of ["codex", "claude"]) {
-    const { root, state, ports, calls, output, frontend, pane } = workspace(t);
-    state.roles[0].harness = harness;
-    state.roles[0].conversations = { claude: null, codex: null, [harness]: id };
+    const { calls, frontend, output, pane, ports, root, state } = workspace(t);
+    state.roles[0]!.harness = harness;
+    state.roles[0]!.conversations = { claude: null, codex: null, [harness]: id };
     frontend.harness = harness;
     let live = true;
     const unmarked = {
@@ -128,18 +129,19 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
       id: "",
     };
     assert.equal(
+      // eslint-disable-next-line no-await-in-loop
       await stop(
         {
           ...ports,
           processes: () => (live ? [frontend] : []),
-          panes: () => [
-            { ...unmarked, frontends: live ? [frontend] : [], shell: !live },
-          ],
-          tmux: (args) => {
-            if (args[0] === "capture-pane") throw new Error("unavailable");
+          panes: () => [{ ...unmarked, frontends: live ? [frontend] : [], shell: !live }],
+          tmux: ((args: string[]) => {
+            if (args[0] === "capture-pane") {
+              throw new Error("unavailable");
+            }
             calls.push(args);
             live = false;
-          },
+          }) as Tmux,
         },
         ["--root", root],
       ),
@@ -147,14 +149,13 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
     );
     assert.deepEqual(calls.slice(0, 2), [["wakes", true], ["stop"]]);
     assert.equal(calls.length, 3);
-    assert.equal(calls[2][3], pane.pane);
-    assert.match(calls[2][4], new RegExp(harness));
-    assert.equal(calls[2][5], "send-keys -t %1 C-d");
+    assert.equal(calls[2]![3], pane.pane);
+    assert.match(String(calls[2]![4]), new RegExp(harness));
+    assert.equal(calls[2]![5], "send-keys -t %1 C-d");
     assert.deepEqual(
-      JSON.parse(output.at(-1)).sessions.map(({ role, state }) => [
-        role,
-        state,
-      ]),
+      JSON.parse(String(output.at(-1))).sessions.map(
+        ({ role, state }: { role: string; state: string }) => [role, state],
+      ),
       [["operator", "stopped"]],
     );
     assert.doesNotMatch(output.join("\n"), /blocked|unavailable/);
@@ -162,29 +163,25 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
 });
 
 test("stop preserves known prompts and reports a genuine exit failure", async (t) => {
-  const { root, state, ports, calls, output, frontend, pane } = workspace(t);
+  const { calls, frontend, output, pane, ports, root, state } = workspace(t);
   const resident = {
     ...ports,
     processes: () => [frontend],
     panes: () => [pane],
-    tmux: (args) => {
-      if (args[0] === "capture-pane") return "";
+    tmux: ((args: string[]) => {
+      if (args[0] === "capture-pane") {
+        return "";
+      }
       calls.push(args);
-    },
+      return undefined;
+    }) as Tmux,
   };
   const args = ["--root", root];
-  state.questions = [
-    { id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" },
-  ];
+  state.questions = [{ id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" }];
   assert.equal(await stop(resident, args), 1);
   assert.equal(calls.length, 2);
-  assert.match(JSON.parse(output.at(-1)).sessions[0].reason, /pending prompt/);
-  assert.deepEqual(ports.ck.calls.at(-1).args, [
-    "question",
-    "list",
-    "--state",
-    "pending",
-  ]);
+  assert.match(JSON.parse(String(output.at(-1))).sessions[0].reason, /pending prompt/);
+  assert.deepEqual(ports.ck.calls.at(-1)?.args, ["question", "list", "--state", "pending"]);
   state.questions = [];
   assert.equal(await stop(resident, args), 1);
   assert.deepEqual(
@@ -192,13 +189,13 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
     ["send-keys -t %1 C-d", "send-keys -t %1 C-d"],
   );
   assert.match(
-    JSON.parse(output.at(-1)).sessions[0].reason,
+    JSON.parse(String(output.at(-1))).sessions[0].reason,
     /Pane %1, conversation .*Graceful exit did not complete/,
   );
 });
 
 test("stop preserves all apps when the fence fails and reports an unverified stop receipt", async (t) => {
-  const { root, ports, calls, output } = workspace(t);
+  const { calls, output, ports, root } = workspace(t);
   await assert.rejects(
     stop(
       {
@@ -231,24 +228,22 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
     ),
     1,
   );
-  const { runner } = JSON.parse(output.at(-1));
+  const { runner } = JSON.parse(String(output.at(-1)));
   assert.equal(runner.action, "blocked");
   assert.match(runner.reason, /drained stop/);
 });
 
 test("start clears the fence only after full exact restart", async (t) => {
-  const { root, ports, calls, output, frontend, pane } = workspace(t);
+  const { calls, frontend, output, pane, ports, root } = workspace(t);
   const starting = {
     ...ports,
     wakePaused: () => true,
     processes: () => [frontend],
     panes: () => [pane],
-    sessions: ({ output }) => {
-      output(
-        JSON.stringify({ sessions: [{ harness: "codex", state: "live" }] }),
-      );
+    sessions: async ({ output }: Ports) => {
+      output!(JSON.stringify({ sessions: [{ harness: "codex", state: "live" }] }));
     },
-    dk: (args) => {
+    dk: (args: string[]) => {
       calls.push([args[0]]);
       return {
         status: 0,
@@ -265,12 +260,9 @@ test("start clears the fence only after full exact restart", async (t) => {
     },
   };
   assert.equal(await start(starting, ["--root", root, "operator"]), 0);
-  assert.equal(
-    await start({ ...starting, panes: () => [] }, ["--root", root]),
-    1,
-  );
+  assert.equal(await start({ ...starting, panes: () => [] }, ["--root", root]), 1);
   assert.deepEqual(calls, [["status"]]);
-  assert.deepEqual(JSON.parse(output.at(-1)).wakes, {
+  assert.deepEqual(JSON.parse(String(output.at(-1))).wakes, {
     paused: true,
     resumed: false,
     reason: "Could not verify every registered session is live",
@@ -280,13 +272,13 @@ test("start clears the fence only after full exact restart", async (t) => {
 });
 
 test("start cannot reconcile runners concurrently with stop", async (t) => {
-  const { root, ports } = workspace(t);
-  let allowStop;
-  let entered;
-  const gate = new Promise((resolve) => {
+  const { ports, root } = workspace(t);
+  let allowStop = () => {};
+  let entered = () => {};
+  const gate = new Promise<void>((resolve) => {
     allowStop = resolve;
   });
-  const paused = new Promise((resolve) => {
+  const paused = new Promise<void>((resolve) => {
     entered = resolve;
   });
   const stopping = stop(
@@ -320,20 +312,22 @@ test("start cannot reconcile runners concurrently with stop", async (t) => {
 
 test("pane observation decodes printable tmux fields and keeps exact frontend ownership", (t) => {
   const { frontend } = workspace(t);
-  const [pane] = inspectPanes([frontend], (argv) => {
-    assert.match(argv.at(-1), /#\{q:pane_id\} \| #\{q:session_name\}/);
+  const pane = inspectPanes([frontend], (argv) => {
+    assert.match(String(argv.at(-1)), /#\{q:pane_id\} \| #\{q:session_name\}/);
     return String.raw`%1 | fixture | other\ \|\ window | 0 | 42 |  |  |  | codex`;
-  });
+  })[0]!;
   assert.equal(pane.pane, "%1");
   assert.equal(pane.name, "other | window");
   assert.deepEqual(pane.frontends, [frontend]);
 });
 
 test("stop refuses before pausing wakes when the role list revision changes", async (t) => {
-  const { root, state, ports, calls } = workspace(t);
-  const ck = (...args) => {
+  const { calls, ports, root, state } = workspace(t);
+  const ck = (...args: Parameters<typeof ports.ck>) => {
     const result = ports.ck(...args);
-    if (args[1][0] === "role") state.revision++;
+    if (args[1][0] === "role") {
+      state.revision++;
+    }
     return result;
   };
   await assert.rejects(

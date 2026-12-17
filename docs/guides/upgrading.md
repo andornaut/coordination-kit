@@ -57,11 +57,9 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    again under `.workspace-kit/`. Ignore `/.*-kit/` (or `.delivery-kit/` and
    `.workspace-kit/`) in Git. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
-4. Host integrations that call `startupBrief` or `sortWindows` from the
-   `sessions` export pass the result of `readRoleList` instead of a registry,
-   and `sortWindows` no longer takes a configuration argument. `controlSocket`
-   takes that role list instead of an environment, and `workspaceLayout`
-   derives the layout from it.
+4. Workspace Kit is a CLI only. The `@andornaut/workspace-kit/sessions` and
+   `@andornaut/workspace-kit/start` exports are removed; host integrations
+   run `workspace-kit` commands and read their JSON reports.
 5. Update scripts for the new command line. Removed forms are usage errors
    with no aliases:
 
@@ -75,17 +73,13 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
 
    An `APP` address selects all of the app's roles and `APP/ROLE` selects
    one role. `start ADDRESS...` and `start --no-brief` leave the runner alone,
-   and `start --no-brief` leaves wakes paused. Host
-   integrations replace `resumeRole` from the `start` export with
-   `launchRole(ports, root, options, revision, role)`, and the `sessions`
-   export's `resumeSlot` with `launchSession`.
+   and `start --no-brief` leaves wakes paused.
 
 6. `check` runs `coordination-kit role check` and `delivery-kit check` and
    reports them as `roleCheck` and `delivery.check`, with the runner as
    `delivery.runner`. Workspace Kit no longer
    probes the Codex control socket: the report's `socket` object is now the
-   path `codexControlSocket`, and the `sessions` export no longer provides
-   `socketAvailable`. Socket and binding failures still block `start` and
+   path `codexControlSocket`. Socket and binding failures still block `start` and
    `brief --send`, now through `coordination-kit role check ADDRESS`, run once
    per selected role before each launch or send. A failing role is reported as
    blocked with the check's JSON as `roleCheck`. `start --no-brief` skips the

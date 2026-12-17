@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+
+import { test } from "vitest";
+
 import {
   ckJson,
   controlSocket,
@@ -10,8 +12,9 @@ import {
   roleCheck,
   wakeControl,
   workspaceLayout,
-} from "../scripts/coordination-cli.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+} from "./coordination-cli.ts";
+import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import type { Env } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const output = (fields = {}) => ({
@@ -44,16 +47,13 @@ test("role list output is keyed by address and supplies the layout", () => {
   const list = normaliseRoleList(output());
   assert.equal(list.revision, 7);
   assert.deepEqual(Object.keys(list.roles), ["games-workspace", "ada/tech"]);
-  assert.deepEqual(list.roles["games-workspace"].conversations, {
+  assert.deepEqual(list.roles["games-workspace"]?.conversations, {
     claude: id,
     codex: null,
   });
-  assert.equal(list.roles["games-workspace"].app, "games-workspace");
+  assert.equal(list.roles["games-workspace"]?.app, "games-workspace");
   assert.equal(controlSocket(list), "/run/codex.sock");
-  assert.equal(
-    controlSocket(normaliseRoleList(output({ codexControlSocket: null }))),
-    null,
-  );
+  assert.equal(controlSocket(normaliseRoleList(output({ codexControlSocket: null }))), null);
   assert.deepEqual(workspaceLayout(list), {
     root: "/games",
     stateDir: "/games/.workspace-kit",
@@ -67,7 +67,7 @@ test("role list output is keyed by address and supplies the layout", () => {
 
 test("role list output that breaks the contract is refused", () => {
   const [kit] = output().roles;
-  const roles = (...entries) => output({ roles: entries });
+  const roles = (...entries: unknown[]) => output({ roles: entries });
   for (const [raw, detail] of [
     [output({ revision: -1 }), /revision/],
     [output({ root: "games" }), /root/],
@@ -81,53 +81,44 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, worktree: "edits" }), /games-workspace/],
-  ])
+  ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),
-      (error) =>
+      (error: Error) =>
         /Unexpected coordination-kit role list output/.test(error.message) &&
         detail.test(error.message),
     );
+  }
 });
 
 test("the CLI port runs as the workspace operator and reports failures", () => {
-  const seen = [];
+  const seen: unknown[] = [];
   const ports = {
     env: { PATH: "/bin", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b" },
-    ck: (root, args, env) => {
+    ck: (root: string, args: string[], env?: Env) => {
       seen.push({ root, args, env });
       return { status: 0, stdout: JSON.stringify(output()) };
     },
   };
   assert.equal(readRoleList(ports, "/games").revision, 7);
-  assert.deepEqual(seen, [
-    { root: "/games", args: ["role", "list"], env: { PATH: "/bin" } },
-  ]);
-  assert.throws(
-    () => readRoleList(ports, "/elsewhere"),
-    /reported root \/games for \/elsewhere/,
-  );
+  assert.deepEqual(seen, [{ root: "/games", args: ["role", "list"], env: { PATH: "/bin" } }]);
+  assert.throws(() => readRoleList(ports, "/elsewhere"), /reported root \/games for \/elsewhere/);
   assert.throws(
     () =>
-      ckJson(
-        { ck: () => ({ status: 1, stderr: "coordination-kit: busy\n" }) },
-        "/",
-        ["role", "list"],
-      ),
-    /coordination-kit role list failed: coordination-kit: busy$/,
-  );
-  assert.throws(
-    () =>
-      ckJson({ ck: () => ({ status: 0, stdout: "text" }) }, "/", [
+      ckJson({ ck: () => ({ status: 1, stderr: "coordination-kit: busy\n" }) }, "/", [
         "role",
         "list",
       ]),
+    /coordination-kit role list failed: coordination-kit: busy$/,
+  );
+  assert.throws(
+    () => ckJson({ ck: () => ({ status: 0, stdout: "text" }) }, "/", ["role", "list"]),
     /printed invalid JSON/,
   );
 });
 
 test("pending question roles come from the question list", () => {
-  const question = (role, state) => ({
+  const question = (role: string, state: string) => ({
     id: `q-${role}`,
     role,
     state,
@@ -137,21 +128,17 @@ test("pending question roles come from the question list", () => {
     questions: [question("ada/tech", "pending"), question("kit", "answered")],
   });
   assert.deepEqual([...pendingQuestionRoles({ ck }, "/")], ["ada/tech"]);
-  assert.deepEqual(ck.calls[0].args, [
-    "question",
-    "list",
-    "--state",
-    "pending",
-  ]);
+  assert.deepEqual(ck.calls[0]?.args, ["question", "list", "--state", "pending"]);
   assert.deepEqual(normaliseQuestionList({ schema: 1, questions: [] }), []);
   for (const raw of [
     { questions: [] },
     { schema: 1, questions: [{ id: "q", state: "pending" }] },
-  ])
+  ]) {
     assert.throws(
       () => normaliseQuestionList(raw),
       /Unexpected coordination-kit question list output/,
     );
+  }
 });
 
 test("wake control requires Coordination Kit to confirm each transition", () => {
@@ -165,16 +152,13 @@ test("wake control requires Coordination Kit to confirm each transition", () => 
     ck.calls.map(({ args }) => args.join(" ")),
     ["wake status", "wake pause", "wake status", "wake resume"],
   );
-  const stuck = wakeControl(
-    { ck: () => ({ status: 0, stdout: '{"paused":true}' }) },
-    "/",
-  );
+  const stuck = wakeControl({ ck: () => ({ status: 0, stdout: '{"paused":true}' }) }, "/");
   assert.throws(() => stuck.set(undefined, false), /was not confirmed/);
 });
 
 test("role check passes or fails by exit status and refuses other exits", () => {
-  const reply = (status, stdout, stderr = "") => ({
-    ck: (root, args) => {
+  const reply = (status: number, stdout: string, stderr = "") => ({
+    ck: (_root: string, args: string[]) => {
       assert.deepEqual(args, ["role", "check", "ada/tech"]);
       return { status, stdout, stderr };
     },

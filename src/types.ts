@@ -1,0 +1,235 @@
+// Shapes shared across Workspace Kit modules.
+
+export type Harness = "claude" | "codex";
+export type Env = Record<string, string | undefined>;
+export type Json = Record<string, unknown>;
+
+/** What a child process run returns: spawnSync's result, or a test double of it. */
+export interface ProcessResult {
+  readonly status: number | null;
+  readonly stdout?: string;
+  readonly stderr?: string;
+  readonly error?: Error | undefined;
+}
+
+/** Run the workspace's Coordination Kit CLI with `--root ROOT ARGS`. */
+export type CkPort = (root: string, args: string[], env?: Env) => ProcessResult;
+/** Run the workspace's Delivery Kit CLI with ARGS. */
+export type DkPort = (args: string[], env?: Env) => ProcessResult;
+
+export interface AppEntry {
+  app: string;
+  path: string | null;
+}
+
+export interface RoleEntry {
+  address: string;
+  app: string;
+  role: string | null;
+  harness: Harness;
+  conversations: Record<Harness, string | null>;
+  worktree: string;
+  cwd: string;
+}
+
+export interface RoleList {
+  revision: number;
+  root: string;
+  stateDir: string;
+  codexControlSocket: string | null;
+  apps: Record<string, AppEntry>;
+  roles: Record<string, RoleEntry>;
+}
+
+export interface Layout {
+  root: string;
+  stateDir: string;
+  handoffsDir: string;
+}
+
+export interface SessionSettings {
+  namespace?: string;
+  windows?: Record<string, string>;
+  remoteControl?: boolean;
+  claudeRemoteControlTitlePrefix?: string | undefined;
+  claudeModel?: string | undefined;
+  claudeChannel?: string | undefined;
+}
+
+export interface WorkspaceSettings {
+  sessions: SessionSettings;
+  deliveryStartup: "coordinator" | "external";
+  deliverySshAgent: "inherit" | "checkout" | "desktop";
+  deliveryNotify: string[];
+}
+
+/** A frontend or other process from /proc. Identity fields are absent for other processes. */
+export interface ProcessInfo {
+  pid?: number;
+  ppid?: number;
+  harness?: string;
+  id?: string | null | undefined;
+  remoteRequested?: boolean;
+  unreadable?: string;
+  cwd?: string;
+}
+
+export interface Pane {
+  pane: string;
+  session: string;
+  name: string;
+  dead?: boolean;
+  shell?: boolean;
+  role?: string | null | undefined;
+  harness?: string | null | undefined;
+  id?: string | null | undefined;
+  frontends: ProcessInfo[];
+}
+
+export type SessionState = "live" | "dead" | "missing" | "blocked" | "unbound";
+
+export interface ToolResult {
+  status: string;
+  reason?: string;
+  executable?: string;
+  version?: string;
+  cli?: string;
+}
+
+export interface ToolCapability extends ToolResult {
+  id: string;
+  required: boolean;
+}
+
+export interface ToolReport {
+  launch: Record<string, ToolResult & { peerRange?: string | undefined }>;
+  launchIssues: string[];
+  capabilities: ToolCapability[];
+  gaps: ToolCapability[];
+  nativeCapabilities: string;
+}
+
+/** The parts of a tool report every command reads. */
+export type ToolSummary = Pick<ToolReport, "capabilities" | "launchIssues"> & Partial<ToolReport>;
+
+export interface Brief {
+  path: string;
+  hash: string;
+}
+
+export interface Orientation {
+  id: string;
+  state: string;
+  senderVerification?: string;
+  wake?: string;
+  handling?: string;
+  reason?: string;
+  nextAction?: string;
+}
+
+/** One planned or observed session of a registered role. */
+export interface Session {
+  role: string;
+  appId?: string | null;
+  effectiveHarness?: Harness;
+  harness: Harness;
+  id: string | null;
+  cwd: string;
+  worktree: string;
+  tmuxSession?: string;
+  name?: string;
+  claudeModel?: string;
+  remoteControl?: boolean;
+  remoteControlTitle?: string;
+  state?: SessionState;
+  reason?: string;
+  remoteRequested?: boolean;
+  missingMarkers?: boolean;
+  pane?: string;
+  shell?: boolean;
+  marker?: string;
+  create?: boolean;
+  channelConfig?: string;
+  channelServer?: string;
+  action?: string;
+  tools?: ToolSummary | undefined;
+  brief?: Brief | null;
+  orientation?: Orientation;
+  observedState?: string;
+  roleCheck?: unknown;
+}
+
+/** A parsed command line. */
+export interface Request {
+  command: string;
+  help: boolean;
+  addresses: string[];
+  root: string | undefined;
+  harness: string | undefined;
+  noBrief: boolean;
+  send: boolean;
+  newConversation: boolean;
+  handoffMarker: string | undefined;
+}
+
+/** The outcome of `coordination-kit role check`: whether it passed and its printed JSON. */
+export interface RoleCheckResult {
+  passed: boolean;
+  report: unknown;
+}
+
+export interface WakeControl {
+  paused: ((layout: Layout) => boolean) | undefined;
+  set: ((layout: Layout, paused: boolean) => void | Promise<void>) | undefined;
+}
+
+export type Tmux = (args: string[]) => string;
+export type Sleep = (ms: number) => Promise<unknown>;
+
+/**
+ * Injected collaborators. Every member is optional: each command falls back to the
+ * real process, file system, tmux and kit CLIs.
+ */
+export interface Ports {
+  ck?: CkPort;
+  dk?: DkPort;
+  env?: Env;
+  output?: (text: string) => void;
+  readFile?: (path: string, encoding: "utf8") => string;
+  readWorkspaceSettings?: (root: string) => WorkspaceSettings;
+  processes?: () => ProcessInfo[];
+  panes?: (all: ProcessInfo[]) => Pane[];
+  tmux?: Tmux;
+  tools?: (
+    root: string,
+    session: Session,
+    contract: RoleContract,
+    ports: { probe: (command: string, args: string[]) => ToolResult },
+  ) => ToolSummary;
+  message?: (args: string[]) => unknown;
+  wakePaused?: (layout: Layout) => boolean;
+  setWakePaused?: (layout: Layout, paused: boolean) => void | Promise<void>;
+  pendingRoles?: (ports: Ports, root: string) => Set<string>;
+  startupWait?: Sleep;
+  sleep?: Sleep;
+  now?: () => number;
+  socket?: string | undefined;
+  sessions?: (ports: Ports, request: Request, expectedRevision?: number) => unknown;
+}
+
+export interface ToolSelection {
+  required: string[];
+  whenNeeded: string[];
+}
+
+export interface RoleContract {
+  role: string;
+  type: string;
+  name: string;
+  purpose?: string;
+  scope?: string;
+  owns: string[];
+  boundaries: string[];
+  handoffs: string[];
+  tools: ToolSelection;
+}

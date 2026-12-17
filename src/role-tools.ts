@@ -1,24 +1,48 @@
 import { execFileSync } from "node:child_process";
 import { accessSync, constants, readFileSync, statSync } from "node:fs";
 import { delimiter, isAbsolute, resolve, sep } from "node:path";
+
 import workspacePackage from "../package.json" with { type: "json" };
+import type {
+  Env,
+  RoleContract,
+  Session,
+  ToolCapability,
+  ToolReport,
+  ToolResult,
+} from "./types.ts";
 
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
 const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
-const [, coordinationMajorFloor, coordinationMajorLimit] =
+const [, coordinationMajorFloor = NaN, coordinationMajorLimit = NaN] =
   /^>=(\d+)\.0\.0 <(\d+)\.0\.0$/.exec(coordinationPeer)?.map(Number) ?? [];
 
-function installedPackage(root, name) {
-  const pkg = JSON.parse(
-    readFileSync(resolve(root, "node_modules", name, "package.json"), "utf8"),
-  );
-  if (pkg.name !== name || typeof pkg.version !== "string" || !pkg.version)
-    throw new Error("Invalid installed package metadata");
-  return pkg;
+interface InstalledPackage {
+  name: string;
+  version: string;
+  bin?: Record<string, unknown>;
 }
 
-export function installedVersion(root, name) {
+function installedPackage(root: string, name: string): InstalledPackage {
+  const pkg: unknown = JSON.parse(
+    readFileSync(resolve(root, "node_modules", name, "package.json"), "utf8"),
+  );
+  if (
+    pkg === null ||
+    typeof pkg !== "object" ||
+    !("name" in pkg) ||
+    pkg.name !== name ||
+    !("version" in pkg) ||
+    typeof pkg.version !== "string" ||
+    !pkg.version
+  ) {
+    throw new Error("Invalid installed package metadata");
+  }
+  return pkg as InstalledPackage;
+}
+
+export function installedVersion(root: string, name: string): string | null {
   try {
     return installedPackage(root, name).version;
   } catch {
@@ -26,7 +50,17 @@ export function installedVersion(root, name) {
   }
 }
 
-export function kitVersions(root) {
+export interface KitVersions {
+  launcherVersion: string;
+  installed: {
+    coordinationKit: string | null;
+    deliveryKit: string | null;
+    workspaceKit: string | null;
+  };
+  peerRanges: { coordinationKit: string; deliveryKit: string };
+}
+
+export function kitVersions(root: string): KitVersions {
   return {
     launcherVersion: workspacePackage.version,
     installed: {
@@ -41,7 +75,7 @@ export function kitVersions(root) {
   };
 }
 
-export function probeBinary(command, args, env = process.env) {
+export function probeBinary(command: string, args: string[], env: Env = process.env): ToolResult {
   let executable;
   for (const directory of (env.PATH ?? "").split(delimiter).filter(Boolean)) {
     const candidate = resolve(directory, command);
@@ -55,29 +89,31 @@ export function probeBinary(command, args, env = process.env) {
       // An absent or inaccessible PATH entry supplies no capability.
     }
   }
-  if (!executable)
-    return {
-      status: "missing",
-      reason: `${command} is not executable on PATH`,
-    };
+  if (!executable) {
+    return { status: "missing", reason: `${command} is not executable on PATH` };
+  }
   try {
     const output = execFileSync(executable, args, {
       encoding: "utf8",
-      timeout: 1500,
       maxBuffer: 4096,
       stdio: ["ignore", "pipe", "ignore"],
+      timeout: 1500,
     });
     const version = output.match(/\b\d+\.\d+(?:\.\d+)?(?:[-+][\w.-]+)?\b/)?.[0];
     return { status: "available", executable, ...(version ? { version } : {}) };
   } catch {
-    return {
-      status: "unavailable",
-      reason: `${command} version probe failed or timed out`,
-    };
+    return { status: "unavailable", reason: `${command} version probe failed or timed out` };
   }
 }
 
-export function installedMessaging(root) {
+export interface Messaging {
+  status: "available" | "missing";
+  cli?: string;
+  version?: string;
+  reason?: string;
+}
+
+export function installedMessaging(root: string): Messaging {
   const directory = resolve(root, "node_modules", coordinationKit);
   try {
     const pkg = installedPackage(root, coordinationKit);
@@ -88,11 +124,13 @@ export function installedMessaging(root) {
       typeof bin !== "string" ||
       !bin ||
       isAbsolute(bin)
-    )
+    ) {
       throw new Error("Unsupported installed CLI metadata");
+    }
     const cli = resolve(directory, bin);
-    if (!cli.startsWith(`${directory}${sep}`) || !statSync(cli).isFile())
+    if (!cli.startsWith(`${directory}${sep}`) || !statSync(cli).isFile()) {
       throw new Error("Invalid installed CLI path");
+    }
     return { status: "available", cli, version: pkg.version };
   } catch {
     return {
@@ -102,7 +140,17 @@ export function installedMessaging(root) {
   }
 }
 
-export function roleTools(root, session, contract, ports = {}) {
+export interface RoleToolPorts {
+  probe?: (command: string, args: string[]) => ToolResult;
+  messaging?: (root: string) => Messaging;
+}
+
+export function roleTools(
+  root: string,
+  session: Pick<Session, "cwd" | "harness" | "role" | "worktree">,
+  contract: Pick<RoleContract, "tools">,
+  ports: RoleToolPorts = {},
+): ToolReport {
   const probe = ports.probe ?? probeBinary;
   const messaging = (ports.messaging ?? installedMessaging)(root);
   const launch = {
@@ -116,30 +164,20 @@ export function roleTools(root, session, contract, ports = {}) {
     .map(([name, result]) => `${session.role}: ${name}: ${result.reason}`);
   const required = contract.tools.required;
   const desired = [...new Set([...required, ...contract.tools.whenNeeded])];
-  const capabilities = desired.map((id) => {
-    let result;
+  const capabilities = desired.map((id): ToolCapability => {
+    let result: ToolResult;
     if (id === "repository") {
       try {
-        if (
-          !statSync(session.cwd).isDirectory() ||
-          !statSync(session.worktree).isDirectory()
-        )
+        if (!statSync(session.cwd).isDirectory() || !statSync(session.worktree).isDirectory()) {
           throw new Error("Missing path");
-        result = {
-          status: "available",
-          reason: "Registered root and edit worktree exist",
-        };
+        }
+        result = { status: "available", reason: "Registered root and edit worktree exist" };
       } catch {
-        result = {
-          status: "missing",
-          reason: "Registered root or edit worktree missing",
-        };
+        result = { status: "missing", reason: "Registered root or edit worktree missing" };
       }
     } else if (id === "git") {
       result = probe("git", ["--version"]);
-    } else if (
-      ["role-messaging", "registry", "delivery-observation"].includes(id)
-    ) {
+    } else if (["role-messaging", "registry", "delivery-observation"].includes(id)) {
       result = {
         ...messaging,
         reason:
@@ -149,8 +187,7 @@ export function roleTools(root, session, contract, ports = {}) {
     } else if (id === "isolated-checks") {
       result = {
         ...probe("docker", ["--version"]),
-        reason:
-          "Docker CLI probe only; engine, isolation and task admission remain unverified",
+        reason: "Docker CLI probe only; engine, isolation and task admission remain unverified",
       };
     } else {
       result = {

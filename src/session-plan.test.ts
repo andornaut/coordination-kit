@@ -1,25 +1,19 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
-import {
-  normaliseRoleList,
-  readRoleList,
-} from "../scripts/coordination-cli.mjs";
-import {
-  appForRole,
-  launchArgs,
-  marker,
-  plan,
-  windowName,
-} from "../scripts/session-plan.mjs";
-import { markPane, launchSession } from "../scripts/sessions.mjs";
-import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+
+import { test } from "vitest";
+
+import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
+import { appForRole, launchArgs, marker, plan, windowName } from "./session-plan.ts";
+import { launchSession, markPane } from "./sessions.ts";
+import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import type { Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
+import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const roles = ["maintainer", "other/editor", "ops"];
-const apps = { maintainer: "first", "other/editor": "second" };
-const paths = { first: "/fixture/project-a", second: "/fixture/project-b" };
+const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
+const paths: Record<string, string> = { first: "/fixture/project-a", second: "/fixture/project-b" };
 const roleList = normaliseRoleList({
   revision: 3,
   root,
@@ -33,7 +27,7 @@ const roleList = normaliseRoleList({
     roleEntry(role, {
       ...(apps[role] ? { app: apps[role], role: role.split("/").at(-1) } : {}),
       worktree: `/fixture/edits/${index}`,
-      cwd: paths[apps[role]] ?? root,
+      cwd: paths[apps[role] ?? ""] ?? root,
       conversations: {
         codex: `10000000-0000-4000-8000-00000000000${index}`,
       },
@@ -48,7 +42,7 @@ test("uses exact app membership and independent workspace presentation", () => {
   };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
-    sessions.map(({ role, appId, cwd, worktree, tmuxSession, name }) => ({
+    sessions.map(({ appId, cwd, name, role, tmuxSession, worktree }) => ({
       role,
       appId,
       cwd,
@@ -83,10 +77,10 @@ test("uses exact app membership and independent workspace presentation", () => {
       },
     ],
   );
-  const editor = roleList.roles["other/editor"];
+  const editor = roleList.roles["other/editor"]!;
   assert.equal(windowName(editor), "app_second_other_editor");
   assert.equal(appForRole(editor), "second");
-  assert.equal(appForRole(roleList.roles.ops), null);
+  assert.equal(appForRole(roleList.roles.ops!), null);
 });
 
 test("kits, the workspace role and game roles keep their window names", () => {
@@ -104,12 +98,12 @@ test("kits, the workspace role and game roles keep their window names", () => {
     ],
   });
   const games = readRoleList({ ck }, "/games");
-  assert.deepEqual(JSON.parse(ck("/games", ["role", "list"]).stdout).apps, [
+  assert.deepEqual(JSON.parse(String(ck("/games", ["role", "list"]).stdout)).apps, [
     { app: "delivery-kit", path: null },
     { app: "games-workspace", path: null },
     { app: "archies-dog-walks", path: "/archies-dog-walks" },
   ]);
-  const names = (settings) =>
+  const names = (settings?: SessionSettings) =>
     Object.values(games.roles).map((entry) => windowName(entry, settings));
   assert.deepEqual(names(), [
     "role_delivery-kit",
@@ -121,11 +115,7 @@ test("kits, the workspace role and game roles keep their window names", () => {
     "games-workspace": "games-workspace",
     "archies-dog-walks/tech": "archie-tech",
   };
-  assert.deepEqual(names({ windows }), [
-    "delivery-kit",
-    "games-workspace",
-    "archie-tech",
-  ]);
+  assert.deepEqual(names({ windows }), ["delivery-kit", "games-workspace", "archie-tech"]);
 });
 
 test("workspace settings require registered role keys", () => {
@@ -145,7 +135,7 @@ test("requires an exact registered role while preserving the existing pane bindi
     /Unknown ADDRESS former-operator/,
   );
 
-  const id = roleList.roles.ops.conversations.codex;
+  const id = roleList.roles.ops!.conversations.codex;
   const frontend = { harness: "codex", id, cwd: root, remoteRequested: true };
   const pane = {
     pane: "%8",
@@ -166,25 +156,21 @@ test("requires an exact registered role while preserving the existing pane bindi
     [pane],
     [frontend],
   );
-  const [session] = sessions;
+  const session = sessions[0]!;
   assert.equal(session.state, "live");
   assert.equal(session.pane, "%8");
-  assert.equal(session.marker, marker(roleList.revision, "ops", "codex", id));
+  assert.equal(session.marker, marker(roleList.revision, "ops", "codex", String(id)));
   assert.equal(session.role, "ops");
-  const calls = [];
-  markPane(session, undefined, (args) => calls.push(args));
-  assert.deepEqual(calls[0], [
-    "set-option",
-    "-p",
-    "-t",
-    "%8",
-    "@session-role",
-    "ops",
-  ]);
+  const calls: string[][] = [];
+  markPane(session, undefined, (args) => {
+    calls.push(args);
+    return "";
+  });
+  assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
 });
 
 test("reads schema 1 delivery settings with the same defaults and values as flat settings", () => {
-  const settings = (metadata) =>
+  const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const startup = "coordinator";
   const notify = ["games-workspace"];
@@ -202,36 +188,22 @@ test("reads schema 1 delivery settings with the same defaults and values as flat
   assert.equal(settings({}).deliveryStartup, "external");
   assert.deepEqual(settings({ schema: 1, delivery: {} }), settings({}));
   assert.deepEqual(settings({ schema: 1 }), settings({}));
-  assert.equal(
-    settings({ schema: 1, delivery: { startup } }).deliverySshAgent,
-    "inherit",
-  );
+  assert.equal(settings({ schema: 1, delivery: { startup } }).deliverySshAgent, "inherit");
 });
 
 test("rejects invalid and mixed delivery settings before normalizing them", () => {
-  const settings = (metadata) =>
+  const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const flat of [
-    { deliveryStartup: "external" },
-    { deliverySshAgent: "inherit" },
-  ])
+  for (const flat of [{ deliveryStartup: "external" }, { deliverySshAgent: "inherit" }]) {
     assert.throws(
       () => settings({ schema: 1, delivery: {}, ...flat }),
       /mixed flat and nested delivery settings/,
     );
+  }
   assert.throws(() => settings({ delivery: {} }), /delivery requires schema 1/);
-  assert.throws(
-    () => settings({ schema: 2, delivery: {} }),
-    /unsupported schema/,
-  );
-  assert.throws(
-    () => settings({ schema: 1, delivery: null }),
-    /delivery must contain/,
-  );
-  assert.throws(
-    () => settings({ schema: 1, delivery: { startup: [] } }),
-    /delivery\.startup/,
-  );
+  assert.throws(() => settings({ schema: 2, delivery: {} }), /unsupported schema/);
+  assert.throws(() => settings({ schema: 1, delivery: null }), /delivery must contain/);
+  assert.throws(() => settings({ schema: 1, delivery: { startup: [] } }), /delivery\.startup/);
   assert.throws(
     () => settings({ deliveryStartup: { example: "coordinator" } }),
     /deliveryStartup is one value .* not a map of apps/,
@@ -264,18 +236,18 @@ test("rejects duplicate launch targets", () => {
 
 test("ignores role names in other namespaces but preserves exact or ambiguous frontends", () => {
   const options = { roles: ["maintainer"] };
-  const nativeId = roleList.roles.maintainer.conversations.codex;
+  const nativeId = roleList.roles.maintainer!.conversations.codex;
   const other = {
     pane: "%1",
     role: "maintainer",
     harness: "codex",
-    id: roleList.roles.ops.conversations.codex,
+    id: roleList.roles.ops!.conversations.codex,
     session: "codex-other",
     name: "app_first_maintainer",
     dead: false,
     frontends: [],
   };
-  assert.equal(plan(roleList, options, [other], [])[0].state, "missing");
+  assert.equal(plan(roleList, options, [other], [])[0]?.state, "missing");
   const owner = {
     harness: "codex",
     id: nativeId,
@@ -283,26 +255,23 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
     remoteRequested: true,
   };
   assert.match(
-    plan(roleList, options, [other], [owner])[0].reason,
+    String(plan(roleList, options, [other], [owner])[0]?.reason),
     /outside a verified live pane/,
   );
   const pane = { ...other, id: nativeId, frontends: [owner] };
-  assert.equal(plan(roleList, options, [pane], [owner])[0].state, "live");
+  assert.equal(plan(roleList, options, [pane], [owner])[0]?.state, "live");
   assert.match(
-    plan(roleList, options, [pane], [owner, owner])[0].reason,
+    String(plan(roleList, options, [pane], [owner, owner])[0]?.reason),
     /Multiple candidate panes or frontend processes/,
   );
-  assert.equal(
-    plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0].state,
-    "blocked",
-  );
+  assert.equal(plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0]?.state, "blocked");
 });
 
 test("uses normal harness permission modes and explicit Claude features", () => {
   const session = {
     role: "maintainer",
     name: "maintainer-window",
-    id: roleList.roles.maintainer.conversations.codex,
+    id: roleList.roles.maintainer!.conversations.codex,
     cwd: "/fixture/project-a",
   };
   assert.deepEqual(launchArgs({ ...session, harness: "codex" }, socket), [
@@ -315,10 +284,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
     session.id,
   ]);
   const defaults = ["claude", "--resume", session.id, "--name", session.name];
-  assert.deepEqual(
-    launchArgs({ ...session, harness: "claude" }, socket),
-    defaults,
-  );
+  assert.deepEqual(launchArgs({ ...session, harness: "claude" }, socket), defaults);
   assert.deepEqual(
     launchArgs(
       {
@@ -348,8 +314,8 @@ test("uses normal harness permission modes and explicit Claude features", () => 
 test("a workspace prefix changes only the explicit Claude Remote Control title", () => {
   const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
-  bindings.roles.maintainer.harness = "claude";
-  bindings.roles.maintainer.conversations.claude = id;
+  bindings.roles.maintainer!.harness = "claude";
+  bindings.roles.maintainer!.conversations.claude = id;
   const readSettings = (overrides = {}) =>
     readWorkspaceSettings(root, () =>
       JSON.stringify({
@@ -361,15 +327,10 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
         },
       }),
     ).sessions;
-  const select = (settings, panes = [], processes = []) =>
-    plan(
-      bindings,
-      { roles: ["maintainer", "ops"], settings },
-      panes,
-      processes,
-    );
+  const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
+    plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
   const settings = readSettings();
-  const [claude, codex] = select(settings);
+  const [claude, codex] = select(settings) as [Session, Session];
   const localArgs = ["claude", "--resume", id, "--name", "ada-tech"];
   assert.equal(claude.tmuxSession, "claude-games");
   assert.equal(claude.name, "ada-tech");
@@ -381,16 +342,12 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   ]);
   const [plainClaude, plainCodex] = select(
     readSettings({ claudeRemoteControlTitlePrefix: undefined }),
-  );
-  assert.deepEqual(launchArgs(plainClaude, socket), [
-    ...localArgs,
-    "--remote-control",
-    "ada-tech",
-  ]);
+  ) as [Session, Session];
+  assert.deepEqual(launchArgs(plainClaude, socket), [...localArgs, "--remote-control", "ada-tech"]);
   assert.equal(claude.marker, plainClaude.marker);
   assert.deepEqual(codex, plainCodex);
   assert.deepEqual(
-    launchArgs(select(readSettings({ remoteControl: false }))[0], socket),
+    launchArgs(select(readSettings({ remoteControl: false }))[0]!, socket),
     localArgs,
   );
   assert.throws(
@@ -409,11 +366,10 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
     dead: false,
     frontends: [frontend],
   };
-  const [live] = select(settings, [pane], [frontend]);
+  const live = select(settings, [pane], [frontend])[0]!;
   assert.equal(live.state, "live");
   assert.equal(
-    launchSession(live, socket, undefined, () => assert.fail("tmux was called"))
-      .action,
+    launchSession(live, socket, undefined, () => assert.fail("tmux was called")).action,
     "preserved",
   );
   const [inactive] = select(settings, [{ ...pane, dead: true, frontends: [] }]);

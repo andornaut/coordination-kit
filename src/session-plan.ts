@@ -1,31 +1,43 @@
 import { createHash } from "node:crypto";
-import { resolveAddresses } from "./coordination-cli.mjs";
+
+import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import type {
+  Harness,
+  Pane,
+  ProcessInfo,
+  RoleEntry,
+  RoleList,
+  Session,
+  SessionSettings,
+  SessionState,
+} from "./types.ts";
 
 export const verification =
-  "Native project, pending questions, quota, HOLD and Remote Control connection require supported native verification by the caller.";
+  "Native project, pending questions, quota, HOLD and Remote Control connection " +
+  "require supported native verification by the caller.";
 
-function tmuxName(value, label) {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value))
-    throw new Error(
-      `Invalid ${label}: use letters, digits, hyphens or underscores`,
-    );
+function tmuxName(value: unknown, label: string): string {
+  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value)) {
+    throw new Error(`Invalid ${label}: use letters, digits, hyphens or underscores`);
+  }
   return value;
 }
 
-export function sessionNamespace(settings) {
+export function sessionNamespace(settings: SessionSettings | undefined): string {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
 /** The app of a named role, or null for a single-role app (kits, the workspace role). */
-export function appForRole(entry) {
+export function appForRole(entry: RoleEntry): string | null {
   return entry.role === null ? null : entry.app;
 }
 
-export function windowName(entry, settings) {
+export function windowName(entry: RoleEntry, settings?: SessionSettings): string {
   const role = entry.address;
   const windows = settings?.windows ?? {};
-  if (Object.hasOwn(windows, role))
+  if (Object.hasOwn(windows, role)) {
     return tmuxName(windows[role], `window name for ${role}`);
+  }
   const app = appForRole(entry);
   const roleToken = role.replaceAll("/", "_");
   return tmuxName(
@@ -34,53 +46,53 @@ export function windowName(entry, settings) {
   );
 }
 
-export function marker(revision, role, harness, id) {
+export function marker(revision: number, role: string, harness: string, id: string): string {
   return `sessions-r${revision}-${createHash("sha256")
     .update(JSON.stringify([role, harness, id]))
     .digest("hex")
     .slice(0, 20)}`;
 }
 
-export function quote(value) {
+export function quote(value: unknown): string {
   return `'${String(value).replaceAll("'", "'\\''")}'`;
 }
 
 // Both harnesses start in the native root without --add-dir: a role worktree in another repository
 // raises a Claude directory-trust prompt, and Codex resume rejects the flag.
-export function launchArgs(session, socket) {
-  if (session.harness === "codex")
-    return [
-      "codex",
-      "resume",
-      "--remote",
-      `unix://${socket}`,
-      "-C",
-      session.cwd,
-      session.id,
-    ];
-  if (session.harness !== "claude") throw new Error("Invalid harness");
+export type LaunchTarget = Pick<Session, "cwd" | "harness" | "id" | "role"> & Partial<Session>;
+
+export function launchArgs(session: LaunchTarget, socket: string | null): string[] {
+  if (session.harness === "codex") {
+    return ["codex", "resume", "--remote", `unix://${socket}`, "-C", session.cwd, session.id ?? ""];
+  }
+  if (session.harness !== "claude") {
+    throw new Error("Invalid harness");
+  }
 
   const name = session.name ?? session.role;
   const args = [
     "claude",
     session.create ? "--session-id" : "--resume",
-    session.id,
+    session.id ?? "",
     "--name",
     name,
   ];
-  if (session.remoteControl)
+  if (session.remoteControl) {
     args.push("--remote-control", session.remoteControlTitle ?? name);
+  }
   if (session.claudeModel !== undefined) {
     if (
       typeof session.claudeModel !== "string" ||
       !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/.test(session.claudeModel)
-    )
+    ) {
       throw new Error("Invalid Claude model");
+    }
     args.push("--model", session.claudeModel);
   }
   if (session.channelConfig || session.channelServer) {
-    if (!session.channelConfig || !session.channelServer)
+    if (!session.channelConfig || !session.channelServer) {
       throw new Error("Claude channel needs a configuration and server name");
+    }
     args.push(
       "--mcp-config",
       session.channelConfig,
@@ -91,14 +103,18 @@ export function launchArgs(session, socket) {
   return args;
 }
 
+export interface FrontendIdentity {
+  harness: Harness;
+  id: string | undefined;
+  remoteRequested: boolean;
+}
+
 // Only exact resume arguments establish frontend identity; names and markers are hints.
-export function identity(socket, argv) {
+export function identity(socket: string | null, argv: string[]): FrontendIdentity | null {
   const binary = argv[0]?.split("/").at(-1);
   if (binary === "claude") {
     const index =
-      argv.indexOf("--resume") >= 0
-        ? argv.indexOf("--resume")
-        : argv.indexOf("--session-id");
+      argv.indexOf("--resume") >= 0 ? argv.indexOf("--resume") : argv.indexOf("--session-id");
     return index >= 0
       ? {
           harness: "claude",
@@ -109,18 +125,18 @@ export function identity(socket, argv) {
   }
   if (binary === "codex") {
     let command = 1;
-    while (["-c", "--config"].includes(argv[command])) command += 2;
-    if (argv[command] !== "resume") return null;
+    while (["-c", "--config"].includes(argv[command] ?? "")) {
+      command += 2;
+    }
+    if (argv[command] !== "resume") {
+      return null;
+    }
     const ids = argv
       .slice(command + 1)
-      .filter((value) =>
-        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value),
-      );
+      .filter((value) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value));
     const index = argv.indexOf("--remote");
     const endpoint =
-      index >= 0
-        ? argv[index + 1]
-        : argv.find((value) => value.startsWith("--remote="))?.slice(9);
+      index >= 0 ? argv[index + 1] : argv.find((value) => value.startsWith("--remote="))?.slice(9);
     return ids.length === 1
       ? {
           harness: "codex",
@@ -132,33 +148,50 @@ export function identity(socket, argv) {
   return null;
 }
 
-export function plan(roleList, options, panes, processes) {
-  if (!options.roles?.length) throw new Error("Select at least one ADDRESS");
-  if (options.harness && !["codex", "claude"].includes(options.harness))
+export interface PlanOptions {
+  roles?: string[];
+  harness?: string | undefined;
+  held?: boolean;
+  includeUnbound?: boolean;
+  settings?: SessionSettings | undefined;
+  previousSession?: Session | undefined;
+}
+
+export function plan(
+  roleList: RoleList,
+  options: PlanOptions,
+  panes: Pane[],
+  processes: ProcessInfo[],
+): Session[] {
+  if (!options.roles?.length) {
+    throw new Error("Select at least one ADDRESS");
+  }
+  if (options.harness && !["codex", "claude"].includes(options.harness)) {
     throw new Error("Invalid harness");
+  }
   const { settings } = options;
   const namespace = sessionNamespace(settings);
   const roles = resolveAddresses(roleList, options.roles);
-  const targets = new Set();
-  return roles.map((role) => {
-    const record = roleList.roles[role];
+  const targets = new Set<string>();
+  return roles.map((role): Session => {
+    const record = roleEntry(roleList, role);
     const effective = record.harness;
-    const harness = options.harness ?? effective;
-    if (harness !== effective && !options.held)
-      throw new Error(
-        `${role}: --no-brief required for a different target harness`,
-      );
+    const harness = (options.harness ?? effective) as Harness;
+    if (harness !== effective && !options.held) {
+      throw new Error(`${role}: --no-brief required for a different target harness`);
+    }
     const id = record.conversations[harness];
-    const { worktree, cwd } = record;
+    const { cwd, worktree } = record;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = windowName(record, settings);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${tmuxSession}:${name}`;
-    if (targets.has(target))
+    if (targets.has(target)) {
       throw new Error(`Duplicate launch target ${target}`);
+    }
     targets.add(target);
-    const session = {
+    const session: Session = {
       role,
       appId,
       effectiveHarness: effective,
@@ -168,26 +201,24 @@ export function plan(roleList, options, panes, processes) {
       worktree,
       tmuxSession,
       name,
-      ...(settings?.claudeModel !== undefined
-        ? { claudeModel: settings.claudeModel }
-        : {}),
+      ...(settings?.claudeModel !== undefined ? { claudeModel: settings.claudeModel } : {}),
       ...(settings?.remoteControl === true ? { remoteControl: true } : {}),
-      ...(harness === "claude" &&
-      settings?.remoteControl === true &&
-      titlePrefix
+      ...(harness === "claude" && settings?.remoteControl === true && titlePrefix
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
         : {}),
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
       const reason = `no registered ${harness} conversation`;
-      if (!options.includeUnbound) throw new Error(`${role}: ${reason}`);
+      if (!options.includeUnbound) {
+        throw new Error(`${role}: ${reason}`);
+      }
       return { ...session, state: "unbound", reason };
     }
-    const sameConversation = (frontend) =>
+    const sameConversation = (frontend: ProcessInfo) =>
       frontend.harness === harness && frontend.id === id;
     const previous = options.previousSession;
-    const isPreviousPane = (pane) =>
+    const isPreviousPane = (pane: Pane) =>
       previous?.state === "live" &&
       previous.role === role &&
       previous.harness === harness &&
@@ -202,15 +233,16 @@ export function plan(roleList, options, panes, processes) {
         p.frontends.some(sameConversation),
     );
     const owners = processes.filter(sameConversation);
-    const verifiedShell = (pane) =>
+    const verifiedShell = (pane: Pane) =>
       (pane.role === role && pane.harness === harness && pane.id === id) ||
       (isPreviousPane(pane) &&
         (!pane.role || pane.role === role) &&
         (!pane.harness || pane.harness === harness) &&
         (!pane.id || pane.id === id));
-    let state = "missing";
+    let state: SessionState = "missing";
     let reason;
     const live = relevant.filter((p) => !p.dead);
+    const [first] = live;
     const unreadableOwner = processes.find(
       (p) =>
         p.unreadable &&
@@ -218,9 +250,7 @@ export function plan(roleList, options, panes, processes) {
         (p.id === id ||
           (!p.id &&
             (p.cwd === cwd ||
-              live.some((pane) =>
-                pane.frontends.some((frontend) => frontend.pid === p.pid),
-              )))),
+              live.some((pane) => pane.frontends.some((frontend) => frontend.pid === p.pid))))),
     );
     if (unreadableOwner) {
       state = "blocked";
@@ -229,51 +259,50 @@ export function plan(roleList, options, panes, processes) {
       state = "blocked";
       reason = "Multiple candidate panes or frontend processes";
     } else if (
-      live.length &&
-      live[0].shell &&
-      !live[0].frontends.length &&
+      first &&
+      first.shell &&
+      !first.frontends.length &&
       owners.length === 0 &&
-      verifiedShell(live[0])
+      verifiedShell(first)
     ) {
       // An exact session whose frontend exited back to its shell is relaunchable.
       state = "dead";
-    } else if (live.length) {
-      const p = live[0];
-      const matchesRoot = (frontend) =>
+    } else if (first) {
+      const matchesRoot = (frontend: ProcessInfo) =>
         sameConversation(frontend) && frontend.cwd === cwd;
       state =
-        p.frontends.filter(matchesRoot).length === 1 &&
-        p.frontends.every(matchesRoot) &&
-        (!p.id || p.id === id) &&
-        (!p.role || p.role === role) &&
-        (!p.harness || p.harness === harness)
+        first.frontends.filter(matchesRoot).length === 1 &&
+        first.frontends.every(matchesRoot) &&
+        (!first.id || first.id === id) &&
+        (!first.role || first.role === role) &&
+        (!first.harness || first.harness === harness)
           ? "live"
           : "blocked";
-      if (state === "blocked")
+      if (state === "blocked") {
         reason = "Live pane identity is ambiguous; preserve it";
+      }
     } else if (owners.length) {
       state = "blocked";
       reason = "Frontend exists outside a verified live pane";
-    } else if (relevant.length) {
-      const p = relevant[0];
-      state = verifiedShell(p) ? "dead" : "blocked";
-      if (state === "blocked")
-        reason =
-          "Dead session lacks exact role, harness and conversation markers";
+    } else if (relevant[0]) {
+      state = verifiedShell(relevant[0]) ? "dead" : "blocked";
+      if (state === "blocked") {
+        reason = "Dead session lacks exact role, harness and conversation markers";
+      }
     }
+    const pane = relevant[0];
     return {
       ...session,
       state,
       ...(reason ? { reason } : {}),
-      ...(state === "live"
+      ...(state === "live" && first
         ? {
-            remoteRequested: live[0].frontends[0].remoteRequested === true,
-            missingMarkers:
-              live[0].role !== role || !live[0].harness || !live[0].id,
+            remoteRequested: first.frontends[0]?.remoteRequested === true,
+            missingMarkers: first.role !== role || !first.harness || !first.id,
           }
         : {}),
-      ...(relevant[0] ? { pane: relevant[0].pane } : {}),
-      ...(state === "dead" && !relevant[0].dead ? { shell: true } : {}),
+      ...(pane ? { pane: pane.pane } : {}),
+      ...(state === "dead" && pane && !pane.dead ? { shell: true } : {}),
       marker: marker(roleList.revision, role, harness, id),
     };
   });

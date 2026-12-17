@@ -1,15 +1,12 @@
 import assert from "node:assert/strict";
-import {
-  mkdirSync,
-  mkdtempSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
-import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
+
+import { test, type TestContext } from "vitest";
+
+import { normaliseRoleList } from "./coordination-cli.ts";
+import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
 import {
   assertHarness,
   classifyPane,
@@ -19,16 +16,14 @@ import {
   reconcileRunner,
   selectRoles,
   usage,
-} from "../scripts/start.mjs";
-import {
-  assertNotifyAddresses,
-  workspaceDk,
-} from "../scripts/delivery-runner.mjs";
+} from "./start.ts";
 import {
   coordinationKit,
   failingRoleCheck,
+  type FixtureState,
   roleEntry,
-} from "./fixtures/coordination-kit.mjs";
+} from "./testing/coordination-kit.ts";
+import type { Env, Ports, Request, Tmux } from "./types.ts";
 
 const root = "/workspace";
 const notify = ["games-workspace"];
@@ -56,23 +51,21 @@ const running = { runner };
 const receipt = { schema: 1, started: true, method: "spawn", pid: 5151 };
 
 // A workspace at a scratch root, which also holds the Coordination Kit state.
-function workspacePorts(t, state) {
-  const root = realpathSync(
-    mkdtempSync(join(tmpdir(), "workspace-kit-start-")),
-  );
-  t.after(() => rmSync(root, { recursive: true }));
+function workspacePorts(t: TestContext, state: FixtureState) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "workspace-kit-start-")));
+  t.onTestFinished(() => rmSync(root, { recursive: true }));
   return { root, ck: coordinationKit({ ...state, stateDir: root }) };
 }
 
-function runnerPorts(replies) {
-  const calls = [];
+function runnerPorts(replies: unknown[]) {
+  const calls: { args: string[]; env: Env | undefined }[] = [];
   return {
     calls,
     socket: "/desktop/socket",
     env: { ...nativeEnv, SSH_AUTH_SOCK: "/caller/socket", PATH: "/bin" },
-    dk: (args, env) => {
+    dk: (args: string[], env?: Env) => {
       calls.push({ args, env });
-      assert.ok(replies.length, `unexpected Delivery Kit call: ${args}`);
+      assert.ok(replies.length, `unexpected Delivery Kit call: ${args.join(" ")}`);
       return { status: 0, stdout: JSON.stringify(replies.shift()) };
     },
   };
@@ -107,147 +100,150 @@ test("startup refuses ambiguous lock state before spawning", () => {
   }
 });
 
-test("a missing runner starts once through Delivery Kit with notify, configured SSH and without native identity", () => {
-  const ports = runnerPorts([stopped, receipt, running]);
-  assert.deepEqual(reconcileRunner(ports, root, notify), {
-    pid: 5151,
-    action: "started",
-  });
-  assert.deepEqual(
-    ports.calls.map(({ args }) => args),
-    [
-      ["status", ...atRoot],
-      ["start", ...atRoot, "--notify", "games-workspace"],
-      ["status", ...atRoot],
-    ],
-  );
-  for (const { env } of ports.calls)
-    assert.deepEqual(env, { PATH: "/bin", SSH_AUTH_SOCK: "/desktop/socket" });
-  assert.deepEqual(ports.env, {
-    ...nativeEnv,
-    SSH_AUTH_SOCK: "/caller/socket",
-    PATH: "/bin",
-  });
-});
+test(
+  "a missing runner starts once through Delivery Kit with notify, configured SSH " +
+    "and without native identity",
+  () => {
+    const ports = runnerPorts([stopped, receipt, running]);
+    assert.deepEqual(reconcileRunner(ports, root, notify), {
+      pid: 5151,
+      action: "started",
+    });
+    assert.deepEqual(
+      ports.calls.map(({ args }) => args),
+      [
+        ["status", ...atRoot],
+        ["start", ...atRoot, "--notify", "games-workspace"],
+        ["status", ...atRoot],
+      ],
+    );
+    for (const { env } of ports.calls) {
+      assert.deepEqual(env, { PATH: "/bin", SSH_AUTH_SOCK: "/desktop/socket" });
+    }
+    assert.deepEqual(ports.env, {
+      ...nativeEnv,
+      SSH_AUTH_SOCK: "/caller/socket",
+      PATH: "/bin",
+    });
+  },
+);
 
 test("startup requires an exact receipt and the same running PID with both locks", () => {
-  const scenarios = [
+  const scenarios: [unknown, unknown, RegExp][] = [
     [{ ...receipt, started: false }, running, /exact startup receipt/],
     [receipt, { apps: [] }, /did not describe the runner/],
-    [
-      receipt,
-      { runner: { ...runner, identity: { pid: 5152 } } },
-      /PID differs/,
-    ],
+    [receipt, { runner: { ...runner, identity: { pid: 5152 } } }, /PID differs/],
     [receipt, { runner: { ...runner, loop_lock_held: false } }, /loop lock/],
-    [
-      receipt,
-      { runner: { ...runner, identity_status: "unattested" } },
-      /identity is not current/,
-    ],
+    [receipt, { runner: { ...runner, identity_status: "unattested" } }, /identity is not current/],
   ];
   for (const [startReceipt, status, reason] of scenarios) {
     const ports = runnerPorts([stopped, startReceipt, status]);
     const result = reconcileRunner(ports, root, notify);
     assert.equal(result.action, "blocked");
-    assert.match(result.reason, reason);
+    assert.match(String(result.reason), reason);
     assert.ok(ports.calls.length <= 3, "startup must never retry on ambiguity");
   }
 });
 
-test("an unscoped start manages the one runner with the configured SSH agent, and start ADDRESS leaves it alone", async (t) => {
-  const state = {
-    revision: 4,
-    roles: [
-      roleEntry("maintainer", {
-        app: "sample",
-        conversations: { codex: codexId },
-      }),
-      roleEntry("external", {
-        app: "other",
-        conversations: { codex: codexId },
-      }),
-    ],
-  };
-  for (const [mode, socket, selectedRole] of [
-    ["checkout", undefined],
-    ["inherit", "/caller/socket"],
-    ["desktop", "/desktop/socket"],
-    ["checkout", undefined, "maintainer"],
-  ]) {
-    const ports = runnerPorts([stopped, receipt, running]);
-    const output = [];
-    const workspace = workspacePorts(t, state);
-    const code = await main(
-      {
-        ...ports,
-        ...workspace,
-        readFile: () =>
-          JSON.stringify({
-            deliverySshAgent: mode,
-            deliveryStartup: "coordinator",
-            deliveryNotify: ["sample"],
-          }),
-        sessions: ({ output }, request) => {
-          const [role] = request.addresses;
-          if (selectedRole) assert.equal(role, selectedRole);
-          assert.equal(request.command, "launch");
-          assert.equal(request.root, workspace.root);
-          assert.equal(request.noBrief, false);
-          output(
-            JSON.stringify({
-              sessions: [
-                {
-                  role,
-                  state: role === "maintainer" ? "blocked" : "live",
-                },
-              ],
-            }),
-          );
-        },
-        output: (text) => output.push(text),
-      },
-      ["--root", workspace.root, ...(selectedRole ? [selectedRole] : [])],
-    );
-    assert.equal(code, 1, "blocked session remains visible");
-    if (selectedRole) {
-      assert.deepEqual(ports.calls, []);
-      assert.equal(JSON.parse(output[0]).runner, null);
-      continue;
-    }
-    assert.deepEqual(
-      ports.calls.map(({ args }) => args),
-      [
-        ["status", "--root", workspace.root],
-        ["start", "--root", workspace.root, "--notify", "sample"],
-        ["status", "--root", workspace.root],
+test(
+  "an unscoped start manages the one runner with the configured SSH agent, " +
+    "and start ADDRESS leaves it alone",
+  async (t) => {
+    const state = {
+      revision: 4,
+      roles: [
+        roleEntry("maintainer", {
+          app: "sample",
+          conversations: { codex: codexId },
+        }),
+        roleEntry("external", {
+          app: "other",
+          conversations: { codex: codexId },
+        }),
       ],
-    );
-    for (const { env } of ports.calls)
-      assert.deepEqual(env, {
-        PATH: "/bin",
-        ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
+    };
+    for (const [mode, socket, selectedRole] of [
+      ["checkout", undefined],
+      ["inherit", "/caller/socket"],
+      ["desktop", "/desktop/socket"],
+      ["checkout", undefined, "maintainer"],
+    ]) {
+      const ports = runnerPorts([stopped, receipt, running]);
+      const output: string[] = [];
+      const workspace = workspacePorts(t, state);
+      // eslint-disable-next-line no-await-in-loop
+      const code = await main(
+        {
+          ...ports,
+          ...workspace,
+          readFile: () =>
+            JSON.stringify({
+              deliverySshAgent: mode,
+              deliveryStartup: "coordinator",
+              deliveryNotify: ["sample"],
+            }),
+          sessions: ({ output }, request) => {
+            const [role] = request.addresses;
+            if (selectedRole) {
+              assert.equal(role, selectedRole);
+            }
+            assert.equal(request.command, "launch");
+            assert.equal(request.root, workspace.root);
+            assert.equal(request.noBrief, false);
+            output!(
+              JSON.stringify({
+                sessions: [
+                  {
+                    role,
+                    state: role === "maintainer" ? "blocked" : "live",
+                  },
+                ],
+              }),
+            );
+          },
+          output: (text) => output.push(text),
+        },
+        ["--root", workspace.root, ...(selectedRole ? [selectedRole] : [])],
+      );
+      assert.equal(code, 1, "blocked session remains visible");
+      if (selectedRole) {
+        assert.deepEqual(ports.calls, []);
+        assert.equal(JSON.parse(output[0]!).runner, null);
+        continue;
+      }
+      assert.deepEqual(
+        ports.calls.map(({ args }) => args),
+        [
+          ["status", "--root", workspace.root],
+          ["start", "--root", workspace.root, "--notify", "sample"],
+          ["status", "--root", workspace.root],
+        ],
+      );
+      for (const { env } of ports.calls) {
+        assert.deepEqual(env, {
+          PATH: "/bin",
+          ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
+        });
+      }
+      assert.deepEqual(JSON.parse(output[0]!).runner, {
+        pid: 5151,
+        action: "started",
       });
-    assert.deepEqual(JSON.parse(output[0]).runner, {
-      pid: 5151,
-      action: "started",
-    });
-  }
-});
+    }
+  },
+);
 
 test("start takes positional addresses and rejects removed forms", () => {
-  assert.deepEqual(parseStartArgs(["a", "b", "a", "--no-brief"]).roles, [
-    "a",
-    "b",
-  ]);
-  for (const flag of ["--force-rebind", "--role", "--held"])
+  assert.deepEqual(parseStartArgs(["a", "b", "a", "--no-brief"]).roles, ["a", "b"]);
+  for (const flag of ["--force-rebind", "--role", "--held"]) {
     assert.throws(() => parseStartArgs([flag]), /Unknown option/);
+  }
   assert.doesNotMatch(usage, /--force-rebind|--role|--held/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
 const codexId = "abcdefab-1234-1234-1234-123456789abc";
-const reportingRole = (role, harness) =>
+const reportingRole = (role: string, harness: string) =>
   roleEntry(`reporting/${role}`, {
     app: "reporting",
     role,
@@ -297,10 +293,9 @@ test("addresses select roles, an app selects all of its roles, unknown ones fail
     "reporting/operator",
     "reporting/reviewer",
   ]);
-  assert.deepEqual(
-    selectRoles(roleList, ["reporting/operator", "reporting/operator"]),
-    ["reporting/operator"],
-  );
+  assert.deepEqual(selectRoles(roleList, ["reporting/operator", "reporting/operator"]), [
+    "reporting/operator",
+  ]);
   assert.deepEqual(selectRoles(roleList, ["coordinator"]), ["coordinator"]);
   assert.deepEqual(selectRoles(roleList, ["reporting", "reporting/operator"]), [
     "reporting/operator",
@@ -311,21 +306,14 @@ test("addresses select roles, an app selects all of its roles, unknown ones fail
 
 test("a harness assertion reports only roles bound to a different harness", () => {
   assert.doesNotThrow(() =>
-    assertHarness(roleList, undefined, [
-      "reporting/reviewer",
-      "reporting/operator",
-    ]),
+    assertHarness(roleList, undefined, ["reporting/reviewer", "reporting/operator"]),
   );
   assert.doesNotThrow(() =>
     assertHarness(roleList, "claude", ["coordinator", "reporting/operator"]),
   );
   assert.throws(
-    () =>
-      assertHarness(roleList, "claude", [
-        "reporting/reviewer",
-        "reporting/operator",
-      ]),
-    (error) =>
+    () => assertHarness(roleList, "claude", ["reporting/reviewer", "reporting/operator"]),
+    (error: Error) =>
       /reporting\/reviewer \(codex\)/.test(error.message) &&
       !/reporting\/operator/.test(error.message) &&
       /complete a handoff/i.test(error.message),
@@ -333,28 +321,21 @@ test("a harness assertion reports only roles bound to a different harness", () =
 });
 
 const channel = "fixture-monitor";
-const classifyDeliveryChannel = (text) => classifyPane(text, channel);
+const classifyDeliveryChannel = (text: string) => classifyPane(text, channel);
 
 test("only the exact highlighted channel dialog is confirmable", () => {
   assert.equal(classifyDeliveryChannel(dialog()), "channels");
   assert.equal(
-    classifyDeliveryChannel(
-      dialog("  1. I am using this for local development"),
-    ),
+    classifyDeliveryChannel(dialog("  1. I am using this for local development")),
     "other-prompt",
   );
   assert.equal(
     classifyDeliveryChannel(dialog().replace("fixture-monitor", "other")),
     "other-prompt",
   );
+  assert.equal(classifyDeliveryChannel(`${dialog()}\n> draft text`), "other-prompt");
   assert.equal(
-    classifyDeliveryChannel(`${dialog()}\n> draft text`),
-    "other-prompt",
-  );
-  assert.equal(
-    classifyDeliveryChannel(
-      "Do you trust the files in this folder?\n❯ 1. Yes\n  2. No",
-    ),
+    classifyDeliveryChannel("Do you trust the files in this folder?\n❯ 1. Yes\n  2. No"),
     "trust",
   );
   assert.equal(
@@ -368,21 +349,23 @@ test("only the exact highlighted channel dialog is confirmable", () => {
 
 function fakeClock() {
   let now = 0;
-  return { now: () => now, sleep: async (ms) => void (now += ms) };
+  return { now: () => now, sleep: async (ms: number) => void (now += ms) };
 }
 
 test("channel confirmation sends one Enter and never answers other prompts", async () => {
-  const sent = [];
-  const screens = {
+  const sent: string[][] = [];
+  const screens: Record<string, string[]> = {
     "%1": [dialog(), dialog(), "Welcome back"],
     "%2": ["Do you trust the files in this folder?\n❯ 1. Yes"],
     "%3": ["loading"],
   };
-  const tmux = (args) => {
-    if (args[0] === "send-keys") return void sent.push(args);
-    const queue = screens[args.at(-1)];
+  const tmux = ((args: string[]) => {
+    if (args[0] === "send-keys") {
+      return void sent.push(args);
+    }
+    const queue = screens[String(args.at(-1))]!;
     return queue.length > 1 ? queue.shift() : queue[0];
-  };
+  }) as Tmux;
   const results = await confirmChannelPrompts({ tmux, ...fakeClock() }, 5000, [
     { role: "a", pane: "%1", channel },
     { role: "b", pane: "%2", channel },
@@ -390,18 +373,21 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
   ]);
   assert.deepEqual(sent, [["send-keys", "-t", "%1", "Enter"]]);
   const byRole = Object.fromEntries(results.map((r) => [r.role, r]));
-  assert.equal(byRole.a.result, "channel prompt confirmed");
-  assert.match(byRole.b.blocked, /Directory-trust/);
-  assert.match(byRole.c.blocked, /not observed/);
+  assert.equal(byRole.a?.result, "channel prompt confirmed");
+  assert.match(String(byRole.b?.blocked), /Directory-trust/);
+  assert.match(String(byRole.c?.blocked), /not observed/);
 });
 
 test("start refuses a harness mismatch before touching sessions or runners", async (t) => {
-  const touched = [];
+  const touched: string[] = [];
   const ports = {
     ...workspacePorts(t, roleState),
     readFile: () => "{}",
     sessions: () => touched.push("sessions"),
-    dk: () => touched.push("dk"),
+    dk: () => {
+      touched.push("dk");
+      return { status: 1 };
+    },
   };
   await assert.rejects(
     main(ports, ["--root", ports.root, "--harness", "claude"]),
@@ -411,7 +397,7 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
 });
 
 test("held preparation launches another harness without runners or wakes", async (t) => {
-  const requests = [];
+  const requests: Request[] = [];
   const ports = workspacePorts(t, roleState);
   const result = await main(
     {
@@ -420,7 +406,7 @@ test("held preparation launches another harness without runners or wakes", async
       dk: () => assert.fail("held preparation contacted a runner"),
       sessions: ({ output }, request) => {
         requests.push(request);
-        output(
+        output!(
           JSON.stringify({
             sessions: [{ role: request.addresses[0], state: "live" }],
           }),
@@ -451,8 +437,8 @@ test("held preparation launches another harness without runners or wakes", async
 test("start launches only roles whose role check passes, one check per role", async (t) => {
   const ports = workspacePorts(t, roleState);
   const ck = failingRoleCheck(ports.ck, ["reporting/operator"]);
-  const launched = [];
-  const output = [];
+  const launched: (string | undefined)[] = [];
+  const output: string[] = [];
   const code = await main(
     {
       ...ports,
@@ -460,7 +446,7 @@ test("start launches only roles whose role check passes, one check per role", as
       readFile: () => "{}",
       sessions: ({ output }, request) => {
         launched.push(request.addresses[0]);
-        output(
+        output!(
           JSON.stringify({
             sessions: [{ role: request.addresses[0], state: "live" }],
           }),
@@ -473,7 +459,7 @@ test("start launches only roles whose role check passes, one check per role", as
   assert.equal(code, 1);
   assert.deepEqual(ck.checks, [["coordinator"], ["reporting/operator"]]);
   assert.deepEqual(launched, ["coordinator"]);
-  assert.deepEqual(JSON.parse(output[0]).sessions, [
+  assert.deepEqual(JSON.parse(output[0]!).sessions, [
     { role: "coordinator", state: "live" },
     {
       role: "reporting/operator",
@@ -490,36 +476,34 @@ test("start launches only roles whose role check passes, one check per role", as
 test("an unscoped start skips unbound roles and a selected one is blocked", async (t) => {
   const state = {
     ...roleState,
-    roles: [
-      ...roleState.roles,
-      roleEntry("unbound", { harness: "codex", conversations: {} }),
-    ],
+    roles: [...roleState.roles, roleEntry("unbound", { harness: "codex", conversations: {} })],
   };
-  const launched = [];
-  const output = [];
+  const launched: (string | undefined)[] = [];
+  const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => "{}",
-    sessions: ({ output }, request) => {
+    sessions: ({ output }: Ports, request: Request) => {
       launched.push(request.addresses[0]);
-      if (request.addresses[0] === "unbound")
+      if (request.addresses[0] === "unbound") {
         throw new Error("unbound: no registered codex conversation");
-      output(
+      }
+      output!(
         JSON.stringify({
           sessions: [{ role: request.addresses[0], state: "live" }],
         }),
       );
     },
-    output: (text) => output.push(text),
+    output: (text: string) => output.push(text),
   };
   assert.equal(await main(ports, ["--root", ports.root]), 0);
   assert.equal(launched.includes("unbound"), false);
   assert.deepEqual(
-    JSON.parse(output[0]).sessions.find(({ role }) => role === "unbound"),
+    JSON.parse(output[0]!).sessions.find(({ role }: { role: string }) => role === "unbound"),
     { role: "unbound", harness: "codex", state: "unbound", action: "none" },
   );
   assert.equal(await main(ports, ["--root", ports.root, "unbound"]), 1);
-  assert.equal(JSON.parse(output[1]).sessions[0].state, "blocked");
+  assert.equal(JSON.parse(output[1]!).sessions[0].state, "blocked");
 });
 
 test("start rejects the old per-app deliveryStartup map before reconciling sessions or runners", async (t) => {
@@ -528,10 +512,8 @@ test("start rejects the old per-app deliveryStartup map before reconciling sessi
     main(
       {
         ...workspace,
-        dk: () =>
-          assert.fail("start contacted Delivery Kit with invalid metadata"),
-        readFile: () =>
-          JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
+        dk: () => assert.fail("start contacted Delivery Kit with invalid metadata"),
+        readFile: () => JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
         sessions: () => assert.fail("start used invalid metadata"),
       },
       ["--root", workspace.root],
@@ -542,17 +524,14 @@ test("start rejects the old per-app deliveryStartup map before reconciling sessi
 
 test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
-  t.after(() => rmSync(dir, { recursive: true }));
+  t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const dk = workspaceDk(dir, 30000);
   assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
   const dist = join(dir, "node_modules/@andornaut/delivery-kit/dist");
   mkdirSync(dist, { recursive: true });
-  writeFileSync(
-    join(dist, "cli.js"),
-    "console.log(JSON.stringify(process.argv.slice(2)));",
-  );
+  writeFileSync(join(dist, "cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
   const result = dk(["status", "--root", dir], {});
-  assert.deepEqual(JSON.parse(result.stdout), ["status", "--root", dir]);
+  assert.deepEqual(JSON.parse(String(result.stdout)), ["status", "--root", dir]);
 });
 
 test("deliveryNotify entries must be role addresses or apps", () => {
@@ -565,16 +544,16 @@ test("deliveryNotify entries must be role addresses or apps", () => {
 
 test("start passes the role list revision on and a scoped start leaves the runner alone", async (t) => {
   const ports = workspacePorts(t, roleState);
-  const revisions = [];
+  const revisions: (number | undefined)[] = [];
   const result = await main(
     {
       ...ports,
       readFile: () => JSON.stringify({ deliveryStartup: "coordinator" }),
       dk: () => assert.fail("a scoped start contacted the runner"),
-      sessions: ({ output, ck }, request, revision) => {
+      sessions: ({ ck, output }, request, revision) => {
         assert.equal(ck, ports.ck);
         revisions.push(revision);
-        output(
+        output!(
           JSON.stringify({
             sessions: [{ role: request.addresses[0], state: "live" }],
           }),
@@ -587,7 +566,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
   assert.equal(result, 0);
   assert.deepEqual(revisions, [3]);
   assert.deepEqual(
-    ports.ck.calls.map(({ root, args }) => [root, ...args]),
+    ports.ck.calls.map(({ args, root }) => [root, ...args]),
     [
       [ports.root, "role", "list"],
       [ports.root, "wake", "status"],

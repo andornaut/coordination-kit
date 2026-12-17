@@ -1,33 +1,24 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  main as sessions,
-  orientationId,
-  queueOrientation,
-  roleChannel,
-} from "../scripts/sessions.mjs";
-import { installedMessaging, roleTools } from "../scripts/role-tools.mjs";
-import { main as start } from "../scripts/start.mjs";
-import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+import { test, type TestContext } from "vitest";
 
-function workspace(test) {
+import { installedMessaging, roleTools } from "./role-tools.ts";
+import { orientationId, queueOrientation } from "./session-brief.ts";
+import { main as sessions, roleChannel } from "./sessions.ts";
+import { main as start } from "./start.ts";
+import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
+import type { Harness, Layout, Ports, Request } from "./types.ts";
+import { readWorkspaceSettings } from "./workspace-settings.ts";
+
+function workspace(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
-  test.after(() => rmSync(root, { recursive: true }));
+  test.onTestFinished(() => rmSync(root, { recursive: true }));
   const varDir = join(root, ".coordination-kit");
   return { root, varDir, stateDir: join(root, ".workspace-kit") };
 }
@@ -35,18 +26,12 @@ function workspace(test) {
 test("the launcher requires migration of old workspace settings", (t) => {
   const { root } = workspace(t);
   writeFileSync(join(root, "app-coordinator.json"), "{}");
-  assert.throws(
-    () => readWorkspaceSettings(root),
-    /rename to workspace-kit\.json/,
-  );
+  assert.throws(() => readWorkspaceSettings(root), /rename to workspace-kit\.json/);
 });
 
 test("entry points refuse leftover admission pins before loading a workspace", async (t) => {
-  const pins = [
-    [
-      "app-coordinator-admission.json",
-      (path) => writeFileSync(path, "malformed"),
-    ],
+  const pins: [string, (path: string) => void][] = [
+    ["app-coordinator-admission.json", (path) => writeFileSync(path, "malformed")],
     ["workspace-kit-admission.json", (path) => symlinkSync("absent", path)],
     ["delivery-kit-admission.json", (path) => mkdirSync(path)],
   ];
@@ -56,8 +41,10 @@ test("entry points refuse leftover admission pins before loading a workspace", a
     mkdirSync(varDir);
     create(join(varDir, pin));
     const message = `Retired admission pin .coordination-kit/${pin}`;
-    const match = (error) => error.message.includes(message);
+    const match = (error: Error) => error.message.includes(message);
+    // eslint-disable-next-line no-await-in-loop
     await assert.rejects(sessions(ports, ["check", "--root", root]), match);
+    // eslint-disable-next-line no-await-in-loop
     await assert.rejects(start(ports, ["--root", root]), match);
   }
 });
@@ -65,20 +52,12 @@ test("entry points refuse leftover admission pins before loading a workspace", a
 test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
   const ports = { ck: () => assert.fail("workspace was loaded") };
   const owner = {};
-  await assert.rejects(
-    sessions(ports, ["check"], owner),
-    /owner interface has been retired/,
-  );
-  await assert.rejects(
-    start(ports, [], owner),
-    /owner interface has been retired/,
-  );
+  await assert.rejects(sessions(ports, ["check"], owner), /owner interface has been retired/);
+  await assert.rejects(start(ports, [], owner), /owner interface has been retired/);
 });
 
 test("the CLI rejects retired commands and runner process inspection", () => {
-  const cli = fileURLToPath(
-    new URL("../bin/workspace-kit.mjs", import.meta.url),
-  );
+  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
   for (const [args, error] of [
     [["plan"], /Unknown command: plan/],
     [["migrate-session-markers"], /Unknown command: migrate-session-markers/],
@@ -86,7 +65,7 @@ test("the CLI rejects retired commands and runner process inspection", () => {
     [["resume", "example"], /Unknown command: resume/],
     [["start", "--role", "example"], /Unknown option --role for start/],
     [["start", "example", "--held"], /Unknown option --held for start/],
-  ]) {
+  ] as [string[], RegExp][]) {
     const result = spawnSync(process.execPath, [cli, ...args], {
       encoding: "utf8",
     });
@@ -97,9 +76,9 @@ test("the CLI rejects retired commands and runner process inspection", () => {
 
 test("session launch without a configured channel does not consult the MCP launcher", (t) => {
   const layout = workspace(t);
-  const session = { harness: "claude", id: "registered-conversation" };
+  const session = { harness: "claude" as Harness, id: "registered-conversation" };
   assert.equal(roleChannel(layout, true, session), session);
-  const codex = { ...session, harness: "codex" };
+  const codex = { ...session, harness: "codex" as Harness };
   assert.equal(roleChannel(layout, true, codex, "workspace-monitor"), codex);
   assert.throws(
     () => roleChannel(layout, true, session, "workspace-monitor"),
@@ -107,11 +86,8 @@ test("session launch without a configured channel does not consult the MCP launc
   );
 });
 
-function installMessagingFixture(layout, version = "19.0.0") {
-  const dependency = join(
-    layout.root,
-    "node_modules/@andornaut/coordination-kit",
-  );
+function installMessagingFixture(layout: Pick<Layout, "root">, version = "19.0.0") {
+  const dependency = join(layout.root, "node_modules/@andornaut/coordination-kit");
   const cli = join(dependency, "lib/entry.mjs");
   mkdirSync(join(dependency, "lib"), { recursive: true });
   writeFileSync(cli, "");
@@ -140,7 +116,7 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(messaging.reason, /stable peer range >=19\.0\.0 <20\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=19\.0\.0 <20\.0\.0/);
   }
 });
 
@@ -148,7 +124,7 @@ test("check reports installed kits and the workspace's delivery without blocking
   const layout = workspace(t);
   const { root, varDir } = layout;
   mkdirSync(varDir);
-  const write = (file, value) =>
+  const write = (file: string, value: unknown) =>
     writeFileSync(join(root, file), JSON.stringify(value));
   installMessagingFixture(layout, "19.0.0");
   mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
@@ -156,14 +132,14 @@ test("check reports installed kits and the workspace's delivery without blocking
     name: "@andornaut/workspace-kit",
     version: "0.5.1",
   });
-  let output;
+  let output: any;
   let includeLegacyIdentity = false;
   let runnerFields = true;
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
-  const calls = [];
-  let checkProblems = [];
-  const ports = {
+  const calls: string[][] = [];
+  let checkProblems: string[] = [];
+  const ports: Ports = {
     ck: coordinationKit({
       revision: 1,
       codexControlSocket: "/run/codex.sock",
@@ -234,7 +210,7 @@ test("check reports installed kits and the workspace's delivery without blocking
     },
   };
   const exitCode = process.exitCode;
-  t.after(() => {
+  t.onTestFinished(() => {
     process.exitCode = exitCode;
   });
   await sessions(ports, ["check", "--root", root]);
@@ -320,23 +296,15 @@ test("check reports installed kits and the workspace's delivery without blocking
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
-  const session = { harness: "claude", id: "registered-conversation" };
+  const session = { harness: "claude" as Harness, id: "registered-conversation" };
   const server = "workspace-monitor";
   const ready = roleChannel(layout, true, session, server);
   assert.equal(ready.channelServer, server);
-  assert.deepEqual(JSON.parse(readFileSync(ready.channelConfig, "utf8")), {
+  assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
       [server]: {
         command: process.execPath,
-        args: [
-          cli,
-          "--root",
-          layout.root,
-          "wake",
-          "channel",
-          "--conversation",
-          session.id,
-        ],
+        args: [cli, "--root", layout.root, "wake", "channel", "--conversation", session.id],
       },
     },
   });
@@ -350,7 +318,7 @@ test("configured channel binds the exact installed CLI and registered conversati
 test("orientation reports sender verification independently of its wake outcome", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
-  const session = { role: "recipient", harness: "claude", id: "recipient-id" };
+  const session = { role: "recipient", harness: "claude" as Harness, id: "recipient-id" };
   const body = "Orientation fixture";
   const brief = {
     path: join(layout.root, "brief.md"),
@@ -358,11 +326,11 @@ test("orientation reports sender verification independently of its wake outcome"
   };
   writeFileSync(brief.path, body);
   const id = orientationId(session, brief);
-  const receipt = (senderVerification) => ({
+  const receipt = (senderVerification: string) => ({
     message: { state: "sent", senderVerification },
     wake: { status: "guarded" },
   });
-  const result = queueOrientation(layout.root, session, brief, (args) => {
+  const result = queueOrientation(layout.root, session, brief, (args: string[]) => {
     assert.deepEqual(args, [
       cli,
       "--root",
@@ -397,16 +365,16 @@ test("start passes the registered role key to the nested session command", async
       }),
     ],
   };
-  const calls = [];
-  const messages = [];
+  const calls: unknown[][] = [];
+  const messages: string[] = [];
   const exit = await start(
     {
       ck: coordinationKit(roles),
       readFile: () => "{}",
-      sessions: ({ output }, request, revision) => {
+      sessions: ({ output }: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);
-        output(
+        output!(
           JSON.stringify({
             sessions: [{ role: request.addresses[0], state: "live" }],
           }),
@@ -418,7 +386,7 @@ test("start passes the registered role key to the nested session command", async
   );
   assert.equal(exit, 0);
   assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
-  assert.deepEqual(JSON.parse(messages[0]), {
+  assert.deepEqual(JSON.parse(messages[0]!), {
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },

@@ -18,9 +18,18 @@ in [Coordination Kit interface](reference/workspace-configuration.md#coordinatio
 
 ## Check the package
 
-Run both commands from the Workspace Kit source checkout.
+Run the checks from the Workspace Kit source checkout. `make check` runs the
+type check, lint, tests and build in containers; `make lint`, `make test` and
+`make build` run one stage.
 
 ```sh
 make check
-npm pack --ignore-scripts
+```
+
+Build the release asset from an exact commit. The pack runs in a node
+container and writes `workspace-kit-VERSION.tgz`, which ships the built
+`dist/cli.js`, to a new directory.
+
+```sh
+npm run pack -- COMMIT_SHA /absolute/new/directory
 ```

@@ -40,8 +40,7 @@ the adoption window. Keep the flat fields on Workspace Kit 0.9.0. After
 upgrading the reader, move them into `delivery` in one change. Removing the flat reader is a separate
 release step after consumers migrate.
 
-Host integrations use the `@andornaut/workspace-kit/sessions` and
-`@andornaut/workspace-kit/start` exports.
+Workspace Kit is a CLI only: the package exports no modules.
 
 ## Delegated runner startup
 

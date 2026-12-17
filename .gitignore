@@ -1,6 +1,7 @@
 .agents/
 .claude/
 .worktrees/
+dist/
 node_modules/
 var/
 /.coordination-kit/
