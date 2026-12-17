@@ -2,8 +2,8 @@
 
 ## Organize project documentation
 
-Link the repository README to `docs/README.md`. Use the latter as a short map of the
-current requirements, technical design, and task history.
+Link the project README to `docs/README.md`. Use the latter as a short map of the
+current requirements, technical design and work history.
 
 ```text
 README.md                    project overview and entry points
@@ -24,10 +24,12 @@ docs/
     index/<area>.md           optional topic work table
 ```
 
+When one checkout holds several apps, each app keeps this layout under its configured `path`.
+
 - Put current requirements and rationale under `docs/design/` or in one clearly linked
   authoritative document. Choose topic names that suit the project. Games can keep a
   full rulebook under `docs/design/gameplay/`. A small topic can be one file.
-- Keep historical tasks at their existing `docs/work/<id>.md` paths. Move long tables to
+- Keep historical work items at their existing `docs/work/<id>.md` paths. Move long tables to
   `docs/work/index/<area>.md` and link to the table from the design area. Existing inline
   tables remain valid.
 - Give each rule or procedure one authoritative page. Link to it from navigation, setup
@@ -52,17 +54,19 @@ The game accepts a buffered jump on the first grounded frame.
 Evidence: [Jump input tests](../../tests/input.test.ts), `game-0010/D1`.
 ```
 
-Run the command from the repository to inspect, or pass its path with `--root`.
+Run [`check`](../reference/commands.md#check) for every configured app, or name one.
 
 ```sh
-coordination-kit docs audit --area gameplay
-coordination-kit docs audit --root /path/to/repository --format json
+coordination-kit check
+coordination-kit check gameplay-app
 ```
 
-The audit reads committed documentation at the reported revision. It checks local
-links and marked rules, then lists each marked rule as unverified. Inspect the
-implementation and run a focused check or observe the actual interaction. Record the
-same Git revision, rule ID, evidence, and one result for each rule.
+`check` reads the app's committed documentation at `HEAD` (`docs/` and its top-level Markdown
+files) and reports its revision and whether tracked files differ from it (`dirty`). It reports
+broken local links, anchors and work references and duplicate rules as findings, and lists each
+marked rule as unverified in `rules`. Links in finished work files are records and are not
+checked. Inspect the implementation and run a focused check or observe the actual interaction.
+Record the same Git revision, rule ID, evidence and one result for each rule.
 
 | Result     | Meaning                                                                         |
 | ---------- | ------------------------------------------------------------------------------- |
@@ -72,18 +76,13 @@ same Git revision, rule ID, evidence, and one result for each rule.
 
 ## Plan compaction
 
-```sh
-coordination-kit docs compact --area gameplay
-coordination-kit docs compact --format json
-```
+`check` also lists shortening candidates in each app's `candidates`: finished work items for
+owner review, design index tables that could move to `docs/work/index/<area>.md`, and passages
+marked as retired. It changes nothing. To mark a retired passage, put
+`<!-- compact: superseded by game-0010 -->` immediately before its heading and cite the approved
+replacement item. Check live work, acceptance, retained evidence and inbound links before
+shortening a finished record.
 
-Compaction defaults to planning. Explicit `--plan` runs the same read-only command.
-Review the proposed changes against the reported revision. To mark a retired passage,
-put `<!-- compact: superseded by game-0010 -->` immediately before its heading and cite
-the approved replacement task. Terminal task records are candidates for owner review.
-Check live work, acceptance, retained evidence and inbound links before shortening them.
-
-Summarize eligible scope, criteria and outcomes in place. Preserve front matter,
-decision lines, referenced headings, and a link to the full original record at its
-Git revision. Apply the approved edits through the repository's normal review path
-and run the audit again. The compaction plan is read-only.
+Summarize eligible scope, criteria and outcomes in place. Preserve front matter, decision lines,
+referenced headings and a link to the full original record at its Git revision. Apply the
+approved edits through the project's normal review path and run `check` again.

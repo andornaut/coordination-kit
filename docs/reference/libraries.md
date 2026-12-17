@@ -2,70 +2,76 @@
 
 ## Public build APIs
 
-All library APIs are Node build and operations tools, not APIs for a running game. Import their
+The library APIs are Node build and operations tools, not APIs for a running game. Import their
 explicit subpaths:
 
-| Subpath                                      | Purpose                                                                                      | Main symbols                                                                                                                                                                                       |
-| -------------------------------------------- | -------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@andornaut/coordination-kit/build/registry` | Registry configuration, routing and guarded updates.                                         | `loadLayout`, `appLayout`, `gameLayout`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness`, `selectHarness`, `RegistrySchema` |
-| `@andornaut/coordination-kit/build/store`    | The filesystem coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `sendMessage`, `readInbox`, `closeMessage`, `wakeRecipient`, `resolveCaller`, `readRequests`, `PROJECTIONS`, `StoreError`                                                    |
-| `@andornaut/coordination-kit/build/shared`   | The utilities both kits run on.                                                              | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, exit codes, help synopses, identifiers and the persisted JSON form                                                        |
+| Subpath                                      | Purpose                                                                           | Main symbols                                                                                                                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@andornaut/coordination-kit/build/registry` | Configuration, addresses and the registry with its guarded writes.                | `loadLayout`, `appLayout`, `resolveAddress`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness` |
+| `@andornaut/coordination-kit/build/store`    | The coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `storeSend`, `storeInbox`, `wakeRecipient`, `identifyCaller`, `identifySession`, `OPERATOR_ACTOR`, `PROJECTIONS`, `StoreError`                |
+| `@andornaut/coordination-kit/build/shared`   | The utilities the kits share.                                                     | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, exit codes, help synopses, identifiers and the persisted JSON form                         |
 
 There is no root barrel, wildcard export, public runtime API or public test API. Fixtures,
 harnesses and private modules are not exported. The `./package.json` export is package metadata.
 The CLI remains the operator entry point.
 
-The API bundles share their common modules through `dist/chunks/`, so a consumer that imports
-several subpaths gets one instance of each module: an error class thrown by one subpath is the
-same class another subpath exports. Each bundle imports only `node:` builtins and those chunks.
+The bundles share their common modules through `dist/chunks/`, so a consumer that imports several
+subpaths gets one instance of each module: an error class thrown by one subpath is the same class
+another subpath exports. Each bundle imports only `node:` builtins and those chunks.
 
 ## Shared utilities
 
-Selected exports from `@andornaut/coordination-kit/build/shared` include the following.
+Selected exports of `@andornaut/coordination-kit/build/shared`:
 
-- `Clock` is the injected time source, a function returning a `Date`.
-- Codex control endpoint: `resolveCodexControlSocket`, `CodexControlSocketEndpoint` and
-  `CodexControlSocketOptions`. Startup tools can use this path selector without probing the
-  socket. See [Codex endpoint selection](registry.md#scoped-harness-doctor).
-- durable files: `writeDurable`, `writeJsonDurable`, `fsyncDirectory`, `readJson`,
-  `readJsonIfExists`, `JsonFileError`;
-- locks: `holdLock`, `holdLockAsync`, `withLock`, `lockIsFree`, `LockBusy`, `LockError`,
-  `LockMissing`;
-- layout: `loadLayout`, `gameLayout`, `roleKeys`, `UnknownGame`, `CONFIG_FILE`, `Layout`,
-  `GameLayout`;
-- validation: `Issues`, `ValidationError`, the `check*` helpers and the ID, UUID and secret-key
-  patterns;
-- the command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io`, `Handler`,
-  `coordinatorRoot`, and the help synopsis helpers `formSynopsis`, `usageText`, `CommandSpec`;
-- identifiers: `isCanonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`, `slotRequestId`,
-  `eventRequestId`;
-- the Python-compatible JSON form of persisted state: `dumpsJson`, `pyJsonDumps`, `isRecord`,
-  `digest`, `PyJson`.
+- `Clock`, the injected time source: a function returning a `Date`.
+- The Codex control endpoint: `resolveCodexControlSocket`, `CodexControlSocketEndpoint` and
+  `CodexControlSocketOptions`. Startup tools can select the path without probing the socket. See
+  [Codex control socket](registry.md#codex-control-socket).
+- Durable files: `writeDurable`, `writeJsonDurable`, `fsyncDirectory`, `readJson`,
+  `readJsonIfExists` and `JsonFileError`.
+- Locks: `holdLock`, `holdLockAsync`, `withLock`, `lockIsFree`, `LockBusy`, `LockError` and
+  `LockMissing`.
+- The layout: `loadLayout`, `appLayout`, `projectApp`, `validateConfig`, `roleKeys`,
+  `appRoleKeys`, `appOfRole`, `UnknownApp`, `CONFIG_FILE_NAME`, `STATE_DIR_NAME`, `Layout`,
+  `AppLayout` and `WorkspaceConfig`.
+- Validation: `Issues`, `ValidationError`, the `check*` helpers and the UUID, conversation ID and
+  secret-key patterns.
+- The command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io` and
+  `Handler`, and the help synopsis helpers `formSynopsis`, `usageText` and `CommandSpec`.
+- Identifiers: `isCanonicalUuid`, `canonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`,
+  `NAMESPACE_URL` and `NAMESPACE_DNS`.
+- The Python-compatible JSON form of persisted state: `dumpsJson`, `pyJsonDumps`, `isRecord`,
+  `digest`, `sameJson` and `PyJson`.
 
 ## Workspace wake control
 
-`@andornaut/coordination-kit/build/shared` exports
-`workspaceWakePaused(layout)` and `setWorkspaceWakePaused(layout, paused)`.
-Pass a layout from `loadLayout(root)`. The read returns a boolean and treats
-an unreadable marker as paused. The asynchronous setter serializes both
-transitions with the automatic wake lease. Repeating the same transition
-preserves the existing state. Workspace Kit owns when to call it.
+`@andornaut/coordination-kit/build/shared` exports `workspaceWakePaused(layout)` and
+`setWorkspaceWakePaused(layout, paused)`, the functions behind `wake status`, `wake pause` and
+`wake resume`. Pass a layout from `loadLayout(root)`. The read returns a boolean and treats an
+unreadable marker as paused. The asynchronous setter serializes both transitions with in-flight
+automatic wakes. Repeating a transition keeps the existing state. Workspace Kit decides when to
+pause. See [workspace wake pause](store.md#workspace-wake-pause).
 
 ## Registry library
 
-`@andornaut/coordination-kit/build/registry` is the typed registry module the skills use. It uses
-only `node:` builtins and `flock(1)`; `dist/cli.js` embeds the same source. Context parameters
-come first and the subject last.
+`@andornaut/coordination-kit/build/registry` is the typed configuration and registry module. It
+uses only `node:` builtins and `flock(1)`; `dist/cli.js` embeds the same source. Context
+parameters come first and the subject last.
 
-- `loadLayout(workspaceRoot)` and `appLayout(layout, appId)` resolve configuration, checkout
-  and state paths. `appRoleKeys(config, appId)` returns the app's exact configured role keys.
-  `validateWorkspaceConfig(value)` reads either workspace shape. `gameLayout(layout, game)`,
-  `roleKeys(config)` and `validateGameCoordinatorConfig(value)` remain compatible with
-  `GameCoordinatorConfig`. `GameDevConfig` and `validateGameDevConfig` remain identical aliases
-  for readers that still use those names.
-- `readRegistry(layout)`: a validated snapshot carrying its `revision`; `RegistryMissing` when
-  absent.
-- `RegistrySchema`, `validateRegistry`, `HARNESSES` and `TRANSFER_PHASES`, with the record types.
+- `loadLayout(root)` validates `coordination-kit.json` and resolves the state paths.
+  `appLayout(layout, appId)` gives an app's directory and runtime state paths, throwing
+  `UnknownApp` for an unconfigured app. `projectApp(layout)` returns the app of a root with one
+  app at `.`, else null. `validateConfig(value)` validates a configuration with each app's roles
+  as role keys.
+- Configured roles: `roleKeys(config)`, `appRoleKeys(config, appId)` and
+  `appOfRole(config, role)`.
+- Addresses: `parseAddress(value, {all?})`, `resolveAddress(apps, value, {all?})` and
+  `resolveAddresses(apps, values, {all?})` resolve `APP`, `APP/ROLE` and, with `all`, `APP/*` to
+  role keys, throwing `AddressError` with the bad value. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
+  and `RESERVED_ROLES` name the slug rule and the reserved identities.
+- `readRegistry(layout)` returns a validated snapshot carrying its `revision`, throwing
+  `RegistryMissing` when absent. `RegistrySchema`, `validateRegistry`, `HARNESSES` and
+  `TRANSFER_PHASES` come with the record types.
 
 ### Resolve a role
 
@@ -75,7 +81,7 @@ All three lookups throw `UnknownRole` for an unregistered key.
 | ------------------------------------- | ------------------------------------------------------------ |
 | `resolveRole(registry, role)`         | The registered role key.                                     |
 | `resolveHarness(registry, role)`      | The role's override or the registry default.                 |
-| `resolveConversation(registry, role)` | The selected harness's conversation ID or `null` if unbound. |
+| `resolveConversation(registry, role)` | The effective harness's conversation ID, or null if unbound. |
 
 ### Write the registry
 
@@ -84,9 +90,11 @@ Writes acquire `layout.registryLock` with a 30-second default timeout. Pass the 
 result before writing durably. A `ValidationError` leaves the file unchanged.
 
 - `createRegistry(clock, layout, initial, options?)` starts at revision 1 and throws
-  `RegistryExists` if the file already exists.
-- `updateRegistry(clock, layout, expectedRevision, mutate, options?)` throws `RevisionConflict`
-  on a revision mismatch. Otherwise it applies `mutate` to a private copy and increments the revision.
-- `selectHarness(clock, layout, expectedRevision, {harness, apps?, roles?}, options?)` uses
-  `updateRegistry`. Select at least one app or role. Every selected role must have a conversation
-  on the target harness before any override changes. Use `"default"` to remove the selected overrides.
+  `RegistryExists` if the file exists.
+- `updateRegistry(clock, layout, expectedRevision, mutate, options?)` throws `RevisionConflict` on
+  a revision mismatch. Otherwise it applies `mutate` to a private copy and increments the
+  revision.
+- `switchHarness(clock, layout, registry, roles, harness)` makes `harness` effective for the
+  listed roles under the snapshot's revision, writing nothing when every role is already on it.
+  `applyHarness(draft, roles, harness)` is the same change inside an `updateRegistry` mutation.
+  Neither changes conversation IDs or any other field.

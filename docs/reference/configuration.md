@@ -1,181 +1,130 @@
 # Configuration
 
-The workspace root, its `coordination-kit.json` and where the kit keeps mutable state.
+The root's committed `coordination-kit.json` and where the kit keeps mutable state.
 
 Configuration never holds secret values. Use the operator's existing authentication and credential
 references.
 
-## Candidate review
+## The configuration file
 
-The optional top-level `review` array in `coordination-kit.json` lists stages
-in execution order. An absent field or `[]` disables review. Each stage can
-appear once. When both are present, AI must come first.
+`coordination-kit.json` sits at the [root](commands.md#root): the primary checkout of a project, or
+a workspace checkout that coordinates several apps. A project and a workspace use the same file,
+schema 2.
 
-- [AI](../guides/ai-review.md#configure-a-review) runs before ready. Set
-  `type` to `ai` and supply `maxRounds`, `reviewers`, `runByDefault` and `blockOnFail`.
-  Per-item overrides affect only this stage.
-- [PR](../guides/standalone.md#review-and-merge) uses `{"type": "pr"}` for
-  standalone projects with a forge integration. Shared workspaces keep forge
-  review outside Coordination Kit. External installs support AI only.
+```json
+{
+  "schema": 2,
+  "coordinator": "workspace",
+  "apps": {
+    "dashboard": {
+      "name": "Dashboard",
+      "path": "../dashboard",
+      "roles": ["planner", "builder"],
+      "defaultRole": "planner"
+    },
+    "workspace": { "path": "." }
+  }
+}
+```
 
-## Coordinator root
+| Key             | Required | Value                                                                           |
+| --------------- | -------- | ------------------------------------------------------------------------------- |
+| `schema`        | Yes      | `2`.                                                                            |
+| `apps`          | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
+| `coordinator`   | No       | The address that receives the store's reports; see [coordinator](#coordinator). |
+| `review`        | No       | Review stages for work items; see [review](#review).                            |
+| `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
+| `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
+| `remote`        | No       | The Git remote for the work journal and the forge, default `origin`.            |
+| `appStateRoot`  | No       | `"var"` keeps per-app runtime state under `var/apps/`; see [state](#state).     |
 
-Coordinator commands, including `work find`, resolve the workspace in this order.
+Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
+(`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, and the `provider`,
+`repository` and `hostname` of `integration`) are refused with the change that replaces them; see
+the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
 
-1. `--coordinator-root DIR` or its alias `--root DIR`.
-2. `COORDINATION_KIT_ROOT`, unless empty;
-3. `DELIVERY_KIT_ROOT`, the variable delivery-kit's runners and existing sessions already set;
-4. the working directory.
+## Apps and roles
 
-Other `work` commands use `--repository-root DIR` or `--root DIR` for the repository,
-defaulting to the working directory. Their coordinator comes from `--coordinator-root DIR`
-or the two environment variables above. See [command usage](commands.md#usage).
+An app is a unit of identity with its own work files: a product, a kit, or the workspace itself.
+Its key in `apps` is the app ID.
 
-## Workspace configuration
+- `path` (required): the app's directory relative to the root, inside some Git checkout. Several
+  apps may share a checkout. A project is one app at `"."`.
+- `name`: display name, default the app ID.
+- `roles`: two or more role names. Omit it for a single-role app.
+- `defaultRole`: one of `roles`, the role `APP` alone addresses. Only an app with `roles` takes
+  it.
 
-Commit schema 1 as `coordination-kit.json` in the primary checkout. A config with a `project`
-field selects [standalone mode](../guides/standalone.md#install-and-initialize). A shared config
-requires an `apps` map. All checkout paths are relative to the workspace root. Convert older
-workspace configuration and state before starting this reader. The shared loader refuses
-coordination state in `var/`, including a journal, registry or state-root pointer.
+A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
+one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the
+[addresses](commands.md#addresses) every command takes and the keys of the
+[registry](registry.md).
 
-- `apps.<id>`: report `name`, repository `path` and explicit registry `roles`, such as
-  `operator` or `dashboard/tech`. The app ID need not be part of a role key.
-- `kits.<id>.path` and `sharedRoles`. Put the workspace coordinator's role key in
-  `sharedRoles` and bind that exact key in the registry.
-- `coordinator`: the optional [coordinator](#coordinator) role.
-- By default, per-app runtime state is in `.coordination-kit/apps/`, including the Delivery Kit
-  runner state in `apps/<id>/bus/` that [`status`](commands.md#status) reads. Set
-  `appStateRoot: "var"` to use `var/apps/`. The journal and registry stay in `.coordination-kit/`.
+App IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
+with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
+an uppercase letter or a leading dash or underscore is refused with an error naming the value.
 
-Registry entries and role references use the exact configured role keys.
-Keep GitHub workflows, issue forms and pull request templates in their native `.github/` paths.
+The roles `coordination-kit/operator` and `coordination-kit/watchdog` are reserved: no app may
+declare, bind or send as them. A plain shell writes as the
+[operator](commands.md#identity), and the watchdog sends the store's own reports. An app with the
+ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
 ## Coordinator
 
-The optional top-level `coordinator` names the role that receives coordination reports. In a
-shared workspace it is any configured app role key, such as `dashboard/tech`, or a `sharedRoles`
-entry. In a standalone project it is one of `project.roles`. Any other value is refused with
-`must be a configured role`.
+The optional `coordinator` names the role that receives the store's reports, as an address that
+resolves to one configured role. It receives
+[wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
+the registry does not bind it, no report is sent.
 
-```json
-{
-  "schema": 1,
-  "project": { "id": "dashboard", "roles": ["maintainer", "builder"] },
-  "coordinator": "maintainer"
-}
-```
+## Review
 
-- It receives [wake failure reports](store.md#wake-failure-reports). Without a coordinator, or
-  when the registry does not bind it, the store keeps no report.
-- [`claude channel`](messages.md#claude-channel) without `--conversation` serves it. Its
-  effective harness must then be `claude`.
+The optional `review` array lists work item review stages in execution order. An absent field or
+`[]` disables review. Each stage appears at most once, and AI comes before PR.
 
-## Start an app workspace
+- `{"type": "ai", "runByDefault", "blockOnFail", "maxRounds", "reviewers"}` runs before an item is
+  ready. `maxRounds` is 1 to 5 and `reviewers` lists one to eight `{name, model, skill}` entries,
+  where `model` is one name or `{"codex", "claude"}`. [work propose](commands.md#work-propose)
+  `--ai-review required|off` overrides it per item. See
+  [AI review](../guides/ai-review.md#configure-a-review).
+- `{"type": "pr"}` lands proposed items through a pull or merge request; see
+  [review and merge](../guides/standalone.md#review-and-merge). External installs support AI
+  review only.
 
-Follow [Getting started](../guides/getting-started.md#set-up-an-app-workspace) to install the
-published CLI, create a registry and collect your first message. The example works
-with a single app and no delivery runner. See the
-[app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json).
+## Integration
 
-Delivery Kit runs its own runner and sends notices with `msg send`. Coordination Kit reads no
-Delivery Kit configuration. [`status`](commands.md#status) reads the runner's deployment state
-from `apps/<id>/bus/` under the app state root.
+The optional `integration` object applies to every app's checkout.
 
-## Start a fresh coordinator
+- `requiredChecks`: unique CI check names that [work verify](commands.md#work-verify) requires to
+  pass on the merge commit.
+- `mergeMethod`: `merge`, `squash` or `rebase`, for GitHub.
 
-1. Prepare the primary Git checkout with a valid `coordination-kit.json`, a pinned Coordination Kit
-   dependency and its lockfile, and an ignore rule for `/.coordination-kit/`. Install the dependency with
-   `npm ci`. The [minimal example](#registry-seed-example) starts with the coordinator role.
-2. Establish the actual role sessions and [seed the registry](#registry-seed-example) with the
-   public [registry library](libraries.md#registry-library). It initializes revision 1 from
-   the supplied bindings.
-3. From an active registered session, set `coordinator_root` to the absolute primary checkout
-   path and run `session start`.
-   A successful first write initializes the filesystem journal at `.coordination-kit/coordination/`.
-
-```sh
-node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-  --root "$coordinator_root" session start
-```
-
-### Registry seed example
-
-For a coordinator-only workspace, commit this `coordination-kit.json` in the primary checkout.
-
-```json
-{
-  "schema": 1,
-  "coordinator": "coordinator",
-  "apps": {},
-  "kits": {},
-  "sharedRoles": ["coordinator"]
-}
-```
-
-Run the following from that checkout after installing the pinned kit. Set `native_project_id`
-and `conversation_id` to the verified project and Codex conversation IDs for this workspace.
-
-```sh
-node --input-type=module - "${native_project_id:?}" "${conversation_id:?}" <<'JS'
-import { createRegistry, loadLayout } from "@andornaut/coordination-kit/build/registry";
-
-const [, , nativeProjectId, conversationId] = process.argv;
-const registry = createRegistry(() => new Date(), loadLayout(process.cwd()), {
-  schema: 1,
-  harness: "codex",
-  host: { nativeProjectId, root: "." },
-  roles: {
-    "coordinator": {
-      ownership: "active",
-      worktree: ".",
-      conversations: { codex: conversationId },
-    },
-  },
-  operations: {},
-  transfers: [],
-});
-console.log(JSON.stringify({ revision: registry.revision }));
-JS
-```
-
-## Add a game
-
-1. Add the game ID, display name, repository path and roles to the coordinator's committed
-   `coordination-kit.json`.
-2. Register the exact role sessions and worktrees with the coordinator's revision-checked
-   registry writer.
-3. Follow the [coordinator workspace setup guide](https://github.com/andornaut/game-coordinator/blob/main/docs/guides/setup.md#add-a-game)
-   for readiness, acceptance and activation. The kit validates references and records coordination state. The coordinator
-   provisions native sessions, adopts routing and controls, and authorizes scheduled delivery.
+The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
+including self-managed hosts and subgroups. A remote that names no forge project refuses forge steps
+with `project-forge-unconfigured`. `gh` or `glab` must be authenticated by the operator.
 
 ## State
 
-The state directory is `.coordination-kit/` for standalone projects and canonical shared workspaces.
-Shared workspaces have one journal in the primary checkout.
-The [work journal](../guides/standalone.md#share-work-through-git) uses the ordinary source
-remote independently of review settings. Keep the ignored `work-sync-*.json` cursors with
-their local coordination state. The previous `taskStore` option requires offline migration.
+The state directory is `.coordination-kit/` at the root, ignored by Git. One root has one journal.
 
-| Location                                                                                             | Git                  | Content                                                                                               |
-| ---------------------------------------------------------------------------------------------------- | -------------------- | ----------------------------------------------------------------------------------------------------- |
-| `coordination-kit.json`, `package.json`, `package-lock.json`                                         | Tracked              | Project or workspace definitions, role definitions and the kit pin for npm installs.                  |
-| App work files                                                                                       | Tracked              | Work definitions and decision lines.                                                                  |
-| `registry.json`, `registry.lock`, `handoffs/` in the state directory                                 | Ignored              | Native bindings and role checkpoints.                                                                 |
-| `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock. |
-| `apps/<id>/bus/` under the app state root                                                            | Ignored              | Delivery Kit runner state.                                                                            |
-| `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                |
-| External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts and retained backups.                                                      |
+| Location                                                                      | Git     | Content                                                                   |
+| ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |
+| `coordination-kit.json`, `package.json`, `package-lock.json`                  | Tracked | Apps and roles, and the kit pin for npm installs.                         |
+| `<app path>/docs/work/`                                                       | Tracked | Work files and decision lines.                                            |
+| `registry.json`, `registry.lock`, `handoffs/`                                 | Ignored | Session bindings and role checkpoints.                                    |
+| `coordination/`, `coordination-authority.json`, `coordination-authority.lock` | Ignored | The [journal and role records](store.md), authority receipt and lock.     |
+| `apps/<id>/` under the app state root                                         | Ignored | Per-app runtime state for other tools, such as Delivery Kit's runner.     |
+| `work-protocol.json`                                                          | Ignored | Optional pointer to an external state root.                               |
+| `wake/`, `channel/`, `artifacts/` under the state root                        | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 
-The state pointer is `{"schema":2,"stateRoot":"/abs"}`, with exactly those two fields. The
-configured root must be absolute and outside
-every configured repository, registered worktree and Git checkout (`state-root-excluded`).
-A malformed pointer is `invalid-state-root-config`. Without a pointer, `wake/`,
-`channel/` and `artifacts/` are under the selected state directory.
-The journal stays in the primary checkout.
+The app state root is the state directory, or `var/` with `"appStateRoot": "var"`. A `var/`
+directory holding a journal, registry or state pointer is refused as an unfinished layout
+migration.
 
-Example app workspace and sibling repository. See the
-[filesystem layout](store.md#filesystem-layout) for journal and role records.
+The state pointer `work-protocol.json` is `{"schema":2,"stateRoot":"/abs"}`, with exactly those
+fields. The state root must be absolute and outside every configured app, registered worktree and
+Git checkout (`state-root-excluded`). A malformed pointer is `invalid-state-root-config`. Without
+a pointer, `wake/`, `channel/` and `artifacts/` are under the state directory. The journal always
+stays at the root.
 
 ```text
 workspace/
@@ -184,11 +133,12 @@ workspace/
   .coordination-kit/                             ignored
     registry.json, registry.lock, handoffs/
     coordination-authority.json, coordination/
-    apps/dashboard/bus/                          Delivery Kit runner state
     work-protocol.json                           optional external state pointer
 dashboard/
   docs/work/                                     tracked
 ```
 
-Registry and authority metadata use durable file replacement. The journal uses
-[batch publication](store.md#filesystem-layout). State locks use `flock(1)`.
+Registry and authority files use durable file replacement, and locks use `flock(1)`.
+
+See the [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json)
+and the [workspace example](https://github.com/andornaut/coordination-kit/blob/main/examples/config.json).

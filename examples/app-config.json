@@ -1,13 +1,12 @@
 {
-  "schema": 1,
-  "coordinator": "planner",
+  "schema": 2,
+  "coordinator": "dashboard/planner",
   "apps": {
     "dashboard": {
       "name": "Dashboard",
       "path": "../dashboard",
-      "roles": ["planner", "builder"]
+      "roles": ["planner", "builder"],
+      "defaultRole": "planner"
     }
-  },
-  "kits": {},
-  "sharedRoles": []
+  }
 }

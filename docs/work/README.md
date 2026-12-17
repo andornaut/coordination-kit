@@ -19,7 +19,7 @@ including the [Verification plan](../reference/work-files.md#verification).
   is never rewritten.
 - Work files are public: no session IDs, hostnames, local home-directory paths or quoted
   conversation, only short approval references.
-- `coordination-kit work check` validates the indexed file structure in `make lint` and CI
+- `coordination-kit check` validates the indexed file structure in `make lint` and CI
   ([work files](../reference/work-files.md)).
 - Docs-only changes run only the attribution and lint checks.
 - Work files are not part of the npm package.

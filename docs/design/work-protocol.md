@@ -1,17 +1,19 @@
 # Work protocol
 
-Shared work uses [tracked work files](../reference/work-files.md) and
-[store records](../reference/store.md#work-records) for scope, ownership and evidence.
+Work uses [tracked work files](../reference/work-files.md) and
+[store records](../reference/store.md) for scope, ownership and evidence. A work item belongs to
+an app and is named `APP:WORK_ID`. An item is either proposed in the store and later written to a
+work file, or described by its work file on the app's `main`; one `work` family of verbs covers
+both. Starting a proposed item approves it. `work verify` closes an item after observing its merge
+on `main` and any required checks.
 
-The [review stages](../reference/configuration.md#candidate-review) in
-`coordination-kit.json` put AI review before ready and optional standalone
-PR review after ready. The forge controls PR approvals. An item's AI
-override affects only the AI stage.
+The [review stages](../reference/configuration.md#review) in `coordination-kit.json` put AI review
+before ready and optional PR review after ready. The forge comes from the checkout's remote URL
+and controls PR approvals. An item's AI override affects only the AI stage.
 
-AI review applies to one Git revision. A fix creates a new revision and the
-implementer submits it for the next round. The reviewer skill defines the
-blocking standard. Advisory findings and provider failures have distinct
-outcomes, and the round limit bounds the review and repair cycle.
+AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
+for the next round. The reviewer skill defines the blocking standard. Advisory findings and
+provider failures have distinct outcomes, and the round limit bounds the review and repair cycle.
 
 ## Work items
 

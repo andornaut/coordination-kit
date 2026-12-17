@@ -95,11 +95,11 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | Layer | Directory          | Holds                                                                                                                          |
 | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
 | 1     | `core/`            | Identifiers, the persisted JSON form, validation, durable files, locks, the layout, Git reads, the clock, the command contract |
-| 2     | `registry/`        | Registry schema, guarded updates, resolution and harness selection                                                             |
-| 3     | `workfiles/`       | The work-file convention: front matter, decision lines, `work check` and `work report`                                         |
+| 2     | `registry/`        | Registry schema, guarded updates, resolution and the harness switch a handoff applies                                          |
+| 3     | `workfiles/`       | The work-file convention: front matter, decision lines, and the work-file and documentation checks behind `check`              |
 | 4     | `adapters/`        | Claude, Codex and forge transports and endpoint selection                                                                      |
 | 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
-| 6     | `status/`, `work/` | `status`, the work verbs and the decision graph                                                                                |
+| 6     | `status/`, `work/` | `status`, apps and work references, the work verbs, Git work sync and the decision graph                                       |
 | 7     | `commands/`        | Each command's options, parsing and output                                                                                     |
 | 8     | `src/*.ts`         | `bin.ts`, `cli.ts` and the public build barrels `store.ts` and `shared.ts`                                                     |
 
@@ -112,15 +112,17 @@ The store opens through `context.ts`. Its record families live under `messages/`
 `sessions/`, `projects/`, and `work-records/`. `files/` owns file-backed authority, including
 `files/compaction/`, and `maintenance/` holds store rebuild.
 
-`core/configuration/` owns the workspace layout and config schemas, `core/files/` owns durable
+`core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
+`coordination-kit.json` schema, `core/files/` owns durable
 I/O and locks, `core/encoding/` owns compatibility formats, and `core/cli/` owns the command
-contract. Within `commands/`, `harness/`, `project/`, and `store/` group related handlers.
+contract. Within `commands/`, `harness/` holds the wake channel, `project/` holds `init` and
+`install`, and `store/` groups the message, question, hold, session and store handlers.
 `args.ts` and `spec.ts` provide the shared parser and command forms.
 
 ## Compatibility and releases
 
 `VERSION` and `package.json` carry the version, and `pack` refuses a mismatch. The CLI, the build
-API subpaths, workspace configuration, the registry schema and on-disk formats follow
+API subpaths, `coordination-kit.json`, the registry schema and on-disk formats follow
 semver. An incompatible change needs a major version.
 
 A release is three files from `pack`:

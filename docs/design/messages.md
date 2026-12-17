@@ -2,25 +2,27 @@
 
 Messages live in the coordination store: `msg send` commits the original before anything native
 happens, and the recipient pulls it with `msg inbox`. The payload-free notice asks the recipient
-to act now within existing authority and prompt only for a required user decision. One
-adapter per harness delivers it to the role's current binding: a per-role wake file that the
-Claude channel announces, so it follows a `/clear` rebind, or one guarded Codex control-socket
-queue add. Registry state and role holds guard every wake. A guarded or failed
-wake leaves nothing outstanding, so the next stored original retries one wake. Three guarded
-or failed wakes without an inbox read send one report to the configured coordinator from the
-reserved `coordination-store` sender.
+to act now within existing authority and prompt only for a required user decision. One adapter
+per harness delivers it to the role's current binding: a per-role wake file that the wake channel
+announces, so it follows a `/clear` rebind, or one guarded Codex control-socket queue add.
+Registry state, holds and pending questions guard every wake. A guarded or failed wake leaves
+nothing outstanding, so the next stored original retries one wake. Three guarded or failed wakes
+without an inbox read send one report to the configured coordinator from the reserved
+`coordination-kit/watchdog` sender.
+
+The sender is the session's binding, the operator, or a registered role named with `--from`, and
+each message records whether its sender was `verified` by a session or `declared`. A send key
+derives the message ID from the sender and key, so an unattended sender retries safely: the first
+write wins and a retry returns it as a duplicate. `msg send` alone has a refusal exit status, 3,
+distinct from a transient failure, 1, so a runner knows when to retry.
 
 Native or channel acceptance records a wake result. The recipient's inbox pull records message
 delivery and prints every open message with its body, so the output depends only on the open
-set. A message stays open until the recipient records handling, supersession or a transfer;
-there is no deferral state. `msg peek` reads the same listing, or one message by ID, without
-recording anything. Exact status shows the first associated wake and the latest one. Message
-reads have no access control.
-Sender attribution and [recorded decisions](../reference/store.md#unverified-originals) remain
-available as evidence. The shared store accepts originals independently of sender attribution.
+set. A message stays open until the recipient closes it as handled or superseded, or transfers
+it; there is no deferral state. `msg peek` reads the same listing, or one message by ID with its
+wake diagnostics, without recording anything. Message reads have no access control.
 
-Reference: [messages](../reference/messages.md), [store wakes](../reference/store.md#wakes),
-[commands](../reference/commands.md#command-semantics).
+Reference: [messages](../reference/messages.md), [commands](../reference/commands.md#msg-send).
 
 ## Work items
 
@@ -50,4 +52,3 @@ Reference: [messages](../reference/messages.md), [store wakes](../reference/stor
 | ck-0159 | Trust journaled messages and select routine role addresses             | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |
 | ck-0160 | Act on authorized handoffs and reconcile exact message batches         | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
 | ck-0164 | Prioritize actionable scheduled review items                           | [ck-0164.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0164.md) |
-| ck-0184 | Simplify the message lifecycle and recover failed wakes                | [ck-0184.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0184.md) |

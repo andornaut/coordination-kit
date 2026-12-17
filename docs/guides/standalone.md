@@ -1,174 +1,169 @@
 # Standalone projects
 
-Use Coordination Kit in one Git repository to record what a person approved, what changed
-and which revision passed the project's checks. For an Ansible Control repository, the work
-file can travel with the playbook or role change in Git. The task journal records the start,
-candidate evidence and landing evidence. The project's own checks, CI and rollout procedures
-remain in charge. Delivery Kit is optional.
-
-Set `--role ROLE` on task writes when you need explicit attribution. Without a
-role or a registered conversation available for attribution, commands use the
-configured maintainer or the recorded task owner. A configured hold still
-applies to the relevant role.
+Use Coordination Kit in one Git repository to record what a person approved, what changed and
+which revision passed the project's checks. A standalone project is one app at `.`. For an
+Ansible control repository, the work file travels with the playbook or role change in Git, and
+the store records the start, candidate evidence and landing evidence. The project's own checks,
+CI and rollout procedures remain in charge. Delivery Kit is optional.
 
 ## Install and initialize
 
 Follow the [standalone quickstart](getting-started.md#set-up-a-standalone-project) to install
-the CLI and run bare `ck init`. It infers the project ID,
-configures the `maintainer` role and leaves review disabled. Set review stages in
-`coordination-kit.json` after initialization. Use the
-[CLI helper](getting-started.md#define-the-cli-helper) with the primary checkout as its root
-even in a task worktree. Native registration is optional for task commands.
+the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cli-helper) with
+the primary checkout as its root, including from an item's worktree. The linked worktrees share
+the primary checkout's runtime state.
 
-Commit `coordination-kit.json` and the ignore rule. Back up the ignored `.coordination-kit/`
-directory separately. Share one primary checkout and its runtime state across the repository's
-linked worktrees. The landing example uses an existing Git remote with its default branch
-already published, normally `origin/main`. A local-only checkout can start a task and
-generate the work file. The candidate and landing workflow needs the configured Git target.
+Commit `coordination-kit.json` and the ignore rule. The landing example uses an existing Git
+remote with its default branch published, normally `origin/main`. A local-only checkout can
+start an item and write its work file. The candidate and landing workflow needs the remote.
+
+Bind each agent session with `ck join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
+A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
+recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `ready`,
+`pr`, `merge`, `verify`) refuse a session bound to another role with `not-owner`.
 
 ## Set up an external install
 
-Use an external install when you share a source repository with people who do not
-use Coordination Kit. Keep the verified archive and bootstrap CLI from
-[Get the CLI](getting-started.md#get-the-cli) outside the checkout. Set `cli` to
-that CLI and confirm that `init --help` lists `--external`. Run these commands
-from the primary checkout.
+Use an external install when you share a source repository with people who do not use
+Coordination Kit. Keep the verified archive and CLI from [Get the CLI](getting-started.md#get-the-cli)
+outside the checkout and set `cli` to that CLI. From the primary checkout, run:
 
 ```sh
 node "$cli" init --external
 ```
 
-Use the printed directory for the [archive pin](getting-started.md#install-pinned-archives-in-a-checkout).
-Write `tool-pins.json` there. Set `external_dir` to the printed `externalRoot`
-and `kit_dir` to the directory holding the verified archive. From the source
-checkout, install the pinned package and start from the target conversation.
+`init --external` keeps the configuration, registry, instructions and work files under
+`${XDG_DATA_HOME:-$HOME/.local/share}/coordination-kit/projects/`, in a directory per checkout,
+and prints it as `externalRoot` with the app ID as `project`. Set `external_dir` and `app_id`
+to those values and `kit_dir` to the directory holding the verified archive. Write the [archive pin](getting-started.md#install-pinned-archives-in-a-checkout)
+to `$external_dir/tool-pins.json`, then install it and join from the agent session.
 
 ```sh
-node "$cli" --external-root "$external_dir" tools install --archives "$kit_dir"
+node "$cli" --external-root "$external_dir" install --archives "$kit_dir"
 ck_external() {
   node "$external_dir/node_modules/@andornaut/coordination-kit/dist/cli.js" \
     --external-root "$external_dir" "$@"
 }
-ck_external project register
-ck_external session start
+ck_external join "${app_id:?}"
 ```
 
-Run registration from the target conversation so Coordination Kit can infer the
-harness and native ID. Include the external `AGENTS.md` in the agent's startup
-instructions.
+Include the external `AGENTS.md` in the agent's startup instructions.
+An explicit `--external-root DIR` selects a custom directory. Otherwise discovery checks the
+project's own configuration, then the default external location, then
+`COORDINATION_KIT_EXTERNAL_ROOT`. For a nonstandard Git target, pass
+`--remote REMOTE --default-branch BRANCH` to `init`. The default is `origin` and its locally
+recorded default branch, or `main` if that ref is unavailable.
 
-The default install lives under
-`${XDG_DATA_HOME:-$HOME/.local/share}/coordination-kit/projects/`.
-Linked worktrees share it. An explicit `--external-root DIR` selects a custom
-directory. Otherwise discovery checks the project's own configuration, then
-the default external location, then `COORDINATION_KIT_EXTERNAL_ROOT`.
-For a nonstandard Git target, pass `--remote REMOTE --default-branch BRANCH`
-to init. The default is `origin` and its locally recorded default branch,
-or `main` if that ref is unavailable.
-If the shell already selects a workspace with `COORDINATION_KIT_ROOT`, pass
-`--external-root DIR` to target the external install for `session start`.
+`work file --write` writes the private work file in the external directory. `work ready` and
+`work verify` use the same exact Git evidence as an in-repository install. Coordination records
+stay local and `work sync` is unavailable. Land source using the team's usual process, or run
+`work merge` for a source-only fast-forward push. External installs support only the AI review
+stage, and do not create or link pull requests. Run your usual `git fetch` when you want ready
+or verify to use updated remote-tracking refs.
 
-Use `task work-file --write` for the private work file. Use `task ready` and
-`task verify` with the same exact Git evidence as a repository-managed
-install. Coordination records stay local, and `work sync` is unavailable.
-Land source using the team's usual process, or explicitly use `task merge`
-for a source-only fast-forward push. External installs do not create or link
-review PRs. Run your usual `git fetch` when you want ready or verify to use
-updated remote-tracking refs.
+## Find an existing item
 
-## Find an existing task
-
-Use `ck task list` for task status and `ck task show ID` for the exact owner, decisions, candidate
-and evidence. The workspace-wide `ck status` reports tracked work files. If you only know the title or scope, use `ck task find "Validate input"`. Resolve
-multiple matches to an exact ID before acting. See [task discovery](../reference/commands.md#task-and-work-discovery).
-For registered teams, `ck msg status ID` reports message disposition.
+Use `ck work list` for every item with its milestone, and `ck work show ID` for the exact owner,
+state, candidate and evidence. If you only know the title or scope, use
+`ck work list "Validate input"`: it matches an exact ID first, then a normalized title, then
+every query word in the ID or title. Resolve several matches to an exact ID before acting. The
+workspace-wide `ck status` reports tracked work files. See
+[`work list`](../reference/commands.md#work-list).
 
 ## Start and build
 
-Propose a small Ansible change. In a single-role project the owner defaults to `maintainer`.
-In a multi-role project pass `--owner ROLE`. To override the AI stage for one task,
-pass `--ai-review required` or `--ai-review off` to `task propose`. The PR stage still applies.
+Propose a small Ansible change. The owner defaults to the app's default or only role. In an app
+with several roles and no default, pass `--owner ROLE`. To override the AI stage for one item,
+pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
 
 ```sh
-ck task propose task-0001 --title "Validate service settings" \
+ck work propose ops-0001 --title "Validate service settings" \
   --description "Reject a blank service name in the role and cover it with a local fixture."
 ```
 
+Once the user agrees to the work, start it and write its work file.
+
 ```sh
-ck task start task-0001
-ck task work-file task-0001 --write
+ck work start ops-0001
+ck work file ops-0001 --write
 ```
 
-Starting a proposed task is its approval. Merge review follows the project's configured
-policy.
+Starting a proposed item is its approval. `work file --write` creates the worktree
+`.worktrees/ops-ops-0001` at the checkout root, on a new branch `ops-ops-0001` from the default
+branch, and writes `docs/work/ops-0001.md` there. It returns the path as JSON and refuses an
+existing file. Without `--write`, `work file` prints the work file.
 
-Run `task work-file --write` from the task checkout. It creates `docs/work/task-0001.md`
-there. Keep the generated scope and dependency references. Fill in Verification
-before editing the role. For example, plan the project's playbook syntax check and a fixture
-that exercises both blank and valid names. In Outcome, summarize the checks you ran and their
-results. Commit the work file and implementation together, then check the committed candidate
-using the project's normal check commands.
+Work in that worktree. Keep the generated scope and dependency references. Fill in Verification
+before editing the role: for example, plan the playbook syntax check and a fixture that exercises
+both blank and valid names. In Outcome, summarize the checks you ran and their results. Commit
+the work file and implementation together, then check the committed candidate with the
+project's normal check commands.
 
-From the candidate branch, capture its exact head and branch. Set `candidate_checks` to a
-durable check report or CI run for that SHA. Preserve the referenced report where reviewers
-can read it.
+From the worktree, capture the candidate's exact head and branch. Set `candidate_checks` to a
+durable check report or CI run for that SHA, preserved where reviewers can read it.
 
 ```sh
+cd "$root/.worktrees/ops-ops-0001"
 git fetch origin
 branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)
 ```
 
-If AI review is required, run `ck task review task-0001 --head "$head"` now.
-Use the same base and head for review and ready.
+If AI review is required, run `ck work ai-review ops-0001 --head "$head"` now
+([AI review](ai-review.md#run-and-resolve-a-review)). Use the same base and head for review and
+ready.
 
 ```sh
-ck task ready task-0001 --branch "$branch" --head "$head" \
+ck work ready ops-0001 --branch "$branch" --head "$head" \
   --summary "Rejects blank service names and covers valid names with a fixture." \
   --evidence "${candidate_checks:?}"
-ck task show task-0001
+ck work show ops-0001
 ```
 
-`task ready` records the checked head, base, changed paths and evidence reference. It reads
-the configured remote-tracking branch for the comparison. See the
-[work-file format](../reference/work-files.md#verification) for more detail.
+`work ready` records the checked head, base, changed paths and evidence reference. It compares
+against the configured remote-tracking branch and requires the committed work file to match the
+item.
 
-Use repeatable `--depends-on TASK_ID` at proposal time for existing prerequisites. Dependent
-tasks can start after those prerequisites land. Record explicit decisions when closing or
-replacing a prerequisite with `task close` and `task replace-dependency`.
+Use repeatable `--depends-on APP:WORK_ID` at proposal time for existing prerequisites, such as
+`--depends-on ops:ops-0001`. A dependent item can start once its prerequisites land. Use
+`work cancel ID --reason TEXT` to decline or cancel an item, and
+`work replace-dependency ID --dependency APP:WORK_ID --replacement APP:WORK_ID` to replace a
+prerequisite.
 
 ## Review and merge
 
-Set the optional `review` array in `coordination-kit.json`. Omit it or use
-`[]` to disable review. Include each stage at most once. When using both,
-put [AI review](ai-review.md#configure-a-review) first, then `{"type": "pr"}`.
-AI runs before ready. The PR stage controls how the ready candidate merges.
+Set the optional `review` array in `coordination-kit.json`. Omit it or use `[]` to disable
+review. Include each stage at most once. When using both, put
+[AI review](ai-review.md#configure-a-review) first, then `{"type": "pr"}`. AI runs before ready.
+The PR stage controls how the ready candidate merges.
 
-- **Without PR review**, run `ck task merge ID` after checks and authorization
-  to push. It fast-forwards the configured remote branch to the exact candidate.
-- **With PR review**, push the candidate branch when authorized. Run
-  `ck task open-review ID` or link an existing PR or MR for that branch and
-  head with `ck task link-review ID --number N`. Complete review in the forge.
-  A human can merge there, or an authorized owner can run `ck task merge ID`.
-  The forge enforces its approvals, checks and branch protections.
+- **Without PR review**, run `ck work merge ID` after checks and authorization to push. It
+  fast-forwards the configured remote branch to the exact candidate.
+- **With PR review**, push the candidate branch when authorized. Run `ck work pr ID` to open a
+  pull or merge request for that branch and head, or link an existing one with
+  `ck work pr ID --number N`. Complete review in the forge. A person can merge there, or the
+  owner can run `ck work merge ID`. The forge enforces its approvals, checks and branch
+  protections.
 
-If the head changes, repeat the required checks and AI review and record a new
-ready candidate. Confirm the forge is reviewing the current head. After an
-ambiguous submission, check the forge or target branch before retrying.
-If the merge policy changes before merge and the target stays the same, run
-`task ready` again with the same head and `--refresh-policy`.
+If the head changes, repeat the required checks and AI review and record a new ready candidate.
+Confirm the forge is reviewing the current head. After an ambiguous submission, check the forge
+or target branch before retrying. If the merge policy changes before merge and the target stays
+the same, run `work ready` again with the same head and `--refresh-policy`.
 
-The example requires AI review followed by a GitHub PR. For PR alone,
-use `"review": [{"type": "pr"}]` with the same integration. GitHub uses the locally
-authenticated `gh` CLI. GitLab uses `glab`. Optionally configure `hostname` for a self-managed
-GitLab instance. `defaultBranch` and `remote` default to `main` and `origin`.
-Set GitHub's optional `mergeMethod` to `merge`, `squash` or `rebase` when the project
-uses a specific method.
+The forge and project come from the remote's URL: GitHub on `github.com` through the locally
+authenticated `gh` CLI, otherwise GitLab, including a self-managed host, through `glab`.
+`defaultBranch` and `remote` default to `main` and `origin`. In
+[`integration`](../reference/configuration.md#integration), `requiredChecks` names the checks
+that must pass and GitHub's optional `mergeMethod` is `merge`, `squash` or `rebase`. This example
+requires AI review followed by a pull request. For PR review alone, use
+`"review": [{"type": "pr"}]`.
 
 ```json
 {
-  "schema": 1,
-  "project": { "id": "examples", "roles": ["maintainer", "implementation"] },
+  "schema": 2,
+  "apps": {
+    "ops": { "path": "." }
+  },
   "review": [
     {
       "type": "ai",
@@ -187,40 +182,33 @@ uses a specific method.
   ],
   "defaultBranch": "main",
   "remote": "origin",
-  "integration": {
-    "provider": "github",
-    "repository": "example/examples",
-    "requiredChecks": ["test"]
-  }
+  "integration": { "requiredChecks": ["test"] }
 }
 ```
 
 ## Follow the merge to landing
 
-Run `task verify ID` as the owner after merge, whether the merge was submitted by the agent or
-performed in the forge. The command refreshes the target and checks the actual integrated SHA.
-For a squash merge, it uses the provider's exact head and merge evidence plus the Git target.
-When required forge checks are configured, it reads their results for the **merged SHA**.
-Verification uses the current check list after proving the merge against its original target.
-For older candidates, the committed policy at the recorded base can supply that proof.
-Use distinct check names if a workflow must run after a fast-forward to the default branch.
-A pending, failed or unavailable check leaves the task in `merged`. At a safe boundary,
-rerun verification or prepare a fix-forward candidate under the same review policy.
+Run `work verify ID` as the owner after the merge, whether the agent submitted it or a person
+merged in the forge. The command refreshes the target and checks the actual integrated SHA. For
+a squash merge, it uses the provider's exact head and merge evidence plus the Git target. With
+required checks configured, it reads their results for the **merged SHA**. Use distinct check
+names if a workflow must run after a fast-forward to the default branch. A pending, failed or
+unavailable check leaves the item `merged`. At a safe boundary, rerun verification or prepare a
+fix-forward candidate under the same review policy.
 
-When the project uses its own CI or local checks, the owner runs the required checks and records
-their exact-commit evidence with `task verify ID --evidence REF`. A task only reaches `landed`
-after the target and required evidence are present. A GitHub or GitLab release, host rollout or
-game departure remains a separate action under that project's policy.
+Without required checks, the owner runs the project's checks on the integrated SHA and passes
+their evidence with `--evidence REF`; without it, `work verify` records the merge commit. An item
+reaches `landed` only once the target and evidence are present. A release, host rollout or game
+departure remains a separate action under the project's policy.
 
-For a task without a PR stage, once the project authorizes the push, run the following.
-After merge, run the project's landing checks for the integrated SHA and set `landing_checks`
-to their evidence reference.
+For an item without a PR stage, once the project authorizes the push, run the following. Set
+`landing_checks` to the evidence reference of the landing checks for the integrated SHA.
 
 ```sh
-ck task merge task-0001
+ck work merge ops-0001
 # Run the project's landing checks for the integrated SHA.
-ck task verify task-0001 --evidence "${landing_checks:?}"
-ck task show task-0001
+ck work verify ops-0001 --evidence "${landing_checks:?}"
+ck work show ops-0001
 ```
 
 Look for `landed` and retain the evidence with the project. Run any deployment or Ansible
@@ -228,104 +216,89 @@ rollout through the project's separately authorized process.
 
 ## Add a second agent
 
-In the primary checkout, add `implementation` alongside `maintainer` in
-`coordination-kit.json` under `project.roles`. Both agents use the same primary root and
-installed CLI. Register each with its real conversation ID. For a Claude role, use
-`--harness claude` and its Claude session ID. Add `--worktree PATH` to bind an existing
-linked worktree by its path relative to the primary checkout.
+Choose the roles when you initialize the project: each role becomes `APP/ROLE`, and adding roles
+later changes the role keys the registry holds. For two agents in a checkout named `ops`, run:
 
 ```sh
-ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
-ck project register --role implementation --harness codex --native-id "${implementation_thread:?}"
+ck init --role maintainer --role implementation
 ```
 
-Registration syncs the managed skills for each harness. See
-[project skill sync](getting-started.md#sync-project-skills) for upgrades and conflicts. Each
-agent runs `ck session start` in its own registered conversation. The CLI uses the native
-session ID from the harness environment. If the harness lacks that variable, pass your own
-registered ID with `--native-id ID` on each caller-bound command.
-
-After reviewing the candidate evidence, the maintainer can send a follow-up to implementation.
+To let `ops` alone address one of them, add `"defaultRole": "maintainer"` to the app in
+`coordination-kit.json`. Both agents use the same primary root and installed CLI. Each runs
+`join` once in its own session, which also syncs the managed skills for its harness:
 
 ```sh
-ck msg send --to implementation --body "Please include the valid-name fixture result in the check report."
+ck join ops/maintainer
 ```
 
-Implementation pulls its inbox, acts on the request and records handling using the exact
-message ID returned by the inbox.
+```sh
+ck join ops/implementation
+```
+
+With several roles and no default, `work propose` needs `--owner ROLE`. After reviewing the
+candidate evidence, the maintainer can send a follow-up to implementation.
+
+```sh
+ck msg send --to ops/implementation \
+  --body "Please include the valid-name fixture result in the check report."
+```
+
+Implementation pulls its inbox, acts on the request and records handling with the exact message
+ID the inbox returned.
 
 ```sh
 ck msg inbox
-ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
+ck msg close "${message_id:?}" --evidence "${updated_check_report:?}"
 ```
 
-The maintainer can check handling with `ck msg status "$message_id"`. The durable inbox works
-when a wake is unavailable. An unresolved message stays open until the recipient closes or
-transfers it; see the [message lifecycle](../reference/store.md#message-lifecycle). A message can request
-a review or report results. Record PR approvals in the forge.
+Anyone can read the message, its state and its wake diagnostics with `ck msg peek "$message_id"`.
+The durable inbox works when a wake is unavailable. A message stays open until the recipient
+closes or transfers it ([messages](../reference/messages.md)). Record pull request approvals in
+the forge.
 
 ## Share work through Git
 
-Use Coordination Kit 17.0.0 or later.
-
-Run `ck init` in each standalone clone to create its private registry. Use the same
-committed project ID everywhere. From the primary checkout run the following command.
+Run `ck init` in each clone to create its private registry. The committed
+`coordination-kit.json` keeps the same app ID everywhere. From the primary checkout run:
 
 ```sh
 ck work sync
 ```
 
-The first sync validates existing local items and creates an ignored cursor. Continue using the
-task and work commands between synchronizations. Source work files stay on source branches.
+The first sync validates existing local items and creates an ignored cursor. Keep using the work
+commands between synchronizations. Work files stay on source branches. In a shared workspace,
+pass the app: `ck work sync dashboard`.
 
-In a shared workspace, invoke the installed CLI directly for each registered repository.
+`work sync` fetches and fast-forwards the app's journal branch on its remote, `origin` unless
+`remote` is configured: `coordination-kit-work` for an app at its checkout root, or
+`coordination-kit-work-APP` for an app in a subdirectory, so apps sharing a checkout keep separate
+journals. The first sync creates an independent branch. Every reader of the repository can read
+the shared items, so trust its writers with work decisions and restrict branch writes
+accordingly. Review titles, scopes, candidate descriptions, evidence and links for publication
+before sharing. Session bindings, messages, dispatch paths, holds, block reasons and
+unrestricted evidence references stay local. Candidate and landing evidence that points to a
+machine-local file appears as `local-only` in the shared record. The CLI never copies the private
+journal to Git.
 
-```sh
-node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-  work sync --repository-root "$repository_root" --coordinator-root "$coordinator_root"
-```
+Once sharing is active, synchronize the candidate before opening a pull request or merging.
+Those operations check the current shared item immediately before submission. A later concurrent
+change can still race the external operation. Holds and review policy continue to apply.
 
-Use absolute paths for both roots. Cross-repository parent IDs refer to the other repository
-by name. They do not publish its contents or grant access to it.
-
-For standalone prerequisites use `task propose ID --depends-on PROJECT:TASK_ID` with
-the usual title and scope. Synchronize the dependency checkout separately and supply
-`--dependency-root DIR` to `task start` or `task replace-dependency` for each external
-project involved. The CLI checks the local landing record. Missing evidence blocks
-the dependent start. Checkout paths stay local. Use bare IDs within the same project.
-
-`work sync` exchanges journal data. It fetches and fast-forwards
-`coordination-kit-work` on the ordinary source remote, defaulting to `origin`. The first
-sync creates an independent branch. Every reader of the repository can read the shared
-items. Trust its writers with work decisions. Restrict branch writes accordingly.
-Review titles, scopes, candidate descriptions, evidence and links for
-publication before sharing. Keep private material out of these fields. Session bindings,
-messages, dispatch paths, runner data, operational holds, block reasons and unrestricted
-workspace evidence references stay local. Standalone candidate and landing evidence that
-points to a machine-local file is shown as `local-only` in the shared record. The CLI never
-copies the private journal to Git.
-
-Once sharing is active, synchronize the candidate before an external
-review creation or merge. Those operations check the current shared item immediately
-before submission. A later concurrent change can still race the external operation.
-Private holds and review policy continue to apply. A workspace item with missing or
-incompatible source remains isolated until the source checkout catches up.
-
-Run `ck work compact` offline to select terminal receipts for the next sync. The local
-journal and Git history retain earlier details. Receipts preserve outcomes, dependency
+Run `ck work compact` offline to reduce settled items to terminal receipts for the next sync. The
+local journal and Git history retain earlier details. Receipts preserve outcomes, dependency
 identity and landing proof. Repeating compaction does not reopen or discard active items.
 
 ### Resolve divergent work
 
-Read the JSON `conflicts` array even on exit 1. Sync leaves each conflicting item and
-its dependents unchanged on both sides while exchanging unrelated items. A rejected
-push leaves the local journal intact. Retry `ck work sync` to fetch the winning commit.
+Read the JSON `conflicts` array even on exit 1. Sync leaves each conflicting item and its
+dependents unchanged on both sides while exchanging unrelated items. A rejected push leaves the
+local journal intact. Retry `ck work sync` to fetch the winning commit.
 
-For duplicate offline claims, keep the losing clone intact. Use `task show ID` or
-`work show ID` there to review its scope and evidence. Initialize and synchronize a clean
-clone to see the accepted claim. Recreate distinct work there under a fresh ID, carrying
-the source changes and dependent references forward explicitly. Verify the task state and
-candidate identity before resuming. Keep the old checkout until all local work and private
-holds have been accounted for. Do not replace journal files, reset the base ref or force
-push. If the journal branch disappeared or diverged, restore the accepted history before
-retrying. The local `refs/coordination-kit/work-base` ref retains the last observed commit.
+For duplicate offline claims, keep the losing clone intact. Use `work show ID` there to review
+its scope and evidence. Initialize and synchronize a clean clone to see the accepted claim.
+Recreate distinct work there under a fresh ID, carrying the source changes and dependent
+references forward explicitly. Verify the item's state and candidate before resuming. Keep the
+old checkout until all local work and holds are accounted for. Do not replace journal files,
+reset the base ref or force push. If the journal branch disappeared or diverged, restore the
+accepted history before retrying. The local `refs/coordination-kit/work-base` ref keeps the last
+observed commit.

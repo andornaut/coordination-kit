@@ -1,472 +1,712 @@
 # Commands
 
-`coordination-kit --help` shows examples and a topic index. Use `coordination-kit help work`
-to see preferred forms and `coordination-kit help work find` for exact syntax and root defaults.
-The suffixes `-h` and `--help` work at both levels.
-A bare noun that requires a verb prints its verbs to stderr and exits 2.
-
-Use `msg inbox` to collect messages and record delivery.
-Use `msg peek` to read the same messages without recording anything.
-
-For `status`, `graph`, `docs audit` and `docs compact`, use `--json` as shorthand for
-`--format json`. Supply only one selector. Status and graph default to JSON.
-Both documentation commands default to Markdown.
+`coordination-kit --help` shows examples and the topics. `coordination-kit help work` lists a
+topic's verbs, and `coordination-kit help work list` or `coordination-kit work list --help` prints
+one command's syntax. A bare topic that needs a verb prints its verbs to stderr and exits 2.
 
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, `claude agents --json` for Claude readiness and `gh` or `glab` for optional forge
-workflows.
+`flock`, and `gh` or `glab` for the optional forge steps of [work pr](#work-pr) and
+[work merge](#work-merge).
 
-Use `--repository-root DIR` for `init`, `project`, `skills`, `task`, `docs` and all `work` commands
-except `work find`. The default is the working directory. Standalone project operations use the primary checkout.
-All other commands, including `work find`, use `--coordinator-root DIR`, then `COORDINATION_KIT_ROOT`,
-then `DELIVERY_KIT_ROOT`, then the working directory. Repository work commands also accept
-`--coordinator-root` for live data, with the same environment precedence and no working directory fallback.
+### Root
 
-`--root` still selects the command's primary root. Give each root once, before `--`, as
-`--flag DIR` or `--flag=DIR`. Duplicate and inapplicable roots are usage errors.
+Every command reads one root: the directory holding `coordination-kit.json`. It is `--root DIR`,
+else a nonempty `COORDINATION_KIT_ROOT`, else the working directory. Give `--root` once, anywhere
+before `--`, as `--root DIR` or `--root=DIR`. App files come from each app's configured
+[path](configuration.md#apps-and-roles) under the root.
 
-```sh
-coordination-kit work report --repository-root /path/to/repo --coordinator-root /path/to/workspace
-coordination-kit work find "Report latency" --coordinator-root /path/to/workspace
-```
+`--external-root DIR` selects an [external install](../guides/standalone.md#set-up-an-external-install)
+for `init`, `install`, `join` and the work verbs whose `--help` mentions it.
 
-Exit status is 0 on success, 1 for invalid configuration, a failed precondition, an unavailable
-read or work-check findings, and 2 for a usage error or an unexpected failure.
-Errors go to stderr prefixed `coordination-kit:`. Commands with a JSON result keep it on stdout.
+### Identity
 
-## Session defaults
+The caller is the calling session's [registry binding](registry.md): the role whose conversation on
+its effective harness equals `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. A plain shell, with
+neither variable set, is the operator, recorded as the reserved role `coordination-kit/operator`.
+No command takes an identity flag.
 
-In a standalone checkout, `project register` uses the sole declared role and the unique
-native session from `CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID`. With both present,
-supply `--harness` or a matching `--native-id` to disambiguate. To register another
-session, specify both flags. Multiple configured roles require `--role`.
-Registration uses the Git checkout containing the caller's working directory, including
-linked worktrees of the same repository. From outside the repository, or to select another
-checkout, pass `--worktree PATH` relative to the primary checkout. Use `--worktree .` for the
-primary checkout. The registration checks for conflicting bindings still apply.
+- Writes are attributed to the actual caller. A session caller must own what it changes
+  (`not-owner`, `not-recipient`); the operator may act on any record.
+- `join`, `msg inbox`, `msg peek` without an ID, `question open`, `handoff ready` and
+  `wake channel` need a session and refuse a plain shell with `session-required`.
+- A session that matches no registered role is `caller-unbound`. With both session variables set,
+  or a conversation bound to several roles, the caller is `caller-ambiguous`.
 
-Bare `harness doctor` diagnoses the sole configured role. For multiple roles, supply
-`--role` or `--app`. Invalid scope exits 2. Unavailable workspace configuration exits 1
-with `doctor_configuration_unavailable`. Harness selection always needs explicit scope and revision.
+`msg send --from ADDRESS` is the one command that names its sender; see [msg send](#msg-send).
 
-## IDs and store paths
+### Addresses
 
-Place the ID directly after the verb. Optional IDs retain their defaults. For example,
-use `question answer q-1 --text Yes`, `hold release h-1` and `handoff state h-1 prepared`.
-Use named options such as `--work` for references to other records.
+A role is addressed as `APP` or `APP/ROLE`. `APP` is the app's default role: the only role of a
+single-role app, or the configured `defaultRole` of an app with several roles. An app with several
+roles and no default refuses `APP` alone. Selectors that accept several roles also take `APP/*` for
+every role of an app. App IDs and role names are slugs; see
+[apps and roles](configuration.md#apps-and-roles).
 
-Use `help store` to explore the maintenance commands, `store rebuild` and
-[`store history prune`](#history-pruning).
+A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
+only app.
 
-## Command forms
+### Output and exit status
 
-Use `docs audit [--area TOPIC] [--format markdown|json]` to check committed local links and list
-marked rules. Use `docs compact [--plan] [--area TOPIC] [--format markdown|json]` to prepare
-reviewable changes. Both accept the repository as `--root`. See the [documentation guide](../guides/project-documentation.md).
+Commands print one JSON object on stdout. `status --format markdown` is the one human form.
 
-| Command                                                                                                                                                                                                                                                                                                   | Purpose                                                                                                                            |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `msg send [UUID] --to ROLE (--body-file FILE \| --body TEXT) [--intent queue\|unblock] [--link KIND=REF]...`                                                                                                                                                                                              | Store a message, then attempt one guarded wake; see [store](store.md#message-lifecycle).                                           |
-| `msg inbox [--all]`                                                                                                                                                                                                                                                                                       | Collect your open store messages with their bodies and record delivery.                                                            |
-| `msg peek`, `msg peek ID`                                                                                                                                                                                                                                                                                 | Read your open messages, or one message by ID for any caller, without recording anything.                                          |
-| `msg done ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF]...`                                                                                                                                                                                                              | Record your own message disposition with optional evidence.                                                                        |
-| `msg transfer ID --to work:REPO:ID\|question:ID\|message:ID --evidence REF [--acceptance MESSAGE_ID]`                                                                                                                                                                                                     | Close a collected original and record its still-live destination and owner in one write.                                           |
-| `msg status ID`, `msg history [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                                          | Read a message's metadata and wake evidence, or message events in order, without bodies.                                           |
-| `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
-| `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
-| `hold set SAFE_ID (--work WORK_ID\|--role ROLE\|--app ID) --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                    | Holds owned by your role; see [holds](store.md#holds).                                                                             |
-| `session start`                                                                                                                                                                                                                                                                                           | Record your session start, rebind after Claude `/clear`, print binding and counts; see [sessions](store.md#sessions-and-handoffs). |
-| `handoff open [ID] --role ROLE\|all... --to claude\|codex`, `handoff state ID prepared\|sent\|completed\|cancelled`, `handoff ready [SAFE_ID]`, `handoff active [SAFE_ID]`, `handoff show [ID]`                                                                                                           | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
-| `decision list [--work WORK_ID] [--role ROLE]`                                                                                                                                                                                                                                                            | Read decision records in recording order.                                                                                          |
-| `store rebuild`                                                                                                                                                                                                                                                                                           | Verify the chain and rebuild projections; see [store](store.md).                                                                   |
-| `harness ready [--harness claude\|codex] [--app ID]... [--role ROLE]...`                                                                                                                                                                                                                                  | Read-only readiness for the requested harness or each selected role's effective harness.                                           |
-| `harness select --harness claude\|codex\|default --expected-revision N [--app ID]... [--role ROLE]...`                                                                                                                                                                                                    | Atomic selection for at least one explicit app or role, without activation.                                                        |
-| `harness doctor --app ID ... [--role ROLE ...]`, `harness doctor --role ROLE ...`                                                                                                                                                                                                                         | Diagnose explicitly selected roles without sending or activating.                                                                  |
-| `claude channel [--conversation UUID] [--poll-seconds N]`                                                                                                                                                                                                                                                 | The stdio MCP server the Claude recipient session starts.                                                                          |
-| `status [--app ID\|--kit ID\|--role ROLE\|--workspace] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                     | Read-only status of every registered repository's work items; see [status](#status).                                               |
-| `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
-| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your open item, or record a stage commit; see [work records](store.md#work-records).                                         |
-| `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.                                   |
-| `work show ID`, `work history ID`                                                                                                                                                                                                                                                                         | Read an item's owner, store record and covering holds, or its work events.                                                         |
-| `graph [--work [REPOSITORY:]ID] [--depth N]`, `graph why --decision ID`                                                                                                                                                                                                                                   | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
-| `help`, `--help`, `--version`, `--version --json`                                                                                                                                                                                                                                                         | Usage, the version, and the version with the `dist/cli.js` sha256 as one JSON line.                                                |
+| Exit | Meaning                                                                                         |
+| ---- | ----------------------------------------------------------------------------------------------- |
+| 0    | Success.                                                                                        |
+| 1    | A refusal, failed precondition, unavailable read or check finding, as `coordination-kit: CODE`. |
+| 2    | A usage error, as `coordination-kit: invalid_FAMILY_options (COMMAND)` with a `Hint:` line.     |
+| 3    | `msg send` only: a permanent refusal, as one `{"error":CODE}` line; see [msg send](#msg-send).  |
 
-## Standalone setup and work files
+Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
+or a single-value option given twice is a usage error. Only options shown with `...` repeat. A
+refusal with a short reason prints it after the code, such as `session-held: phase held`.
 
-- `init [--project ID] [--role ROLE]` sets up a primary standalone checkout.
-  It infers the project ID, defaults to the `maintainer` role and leaves review
-  disabled. It establishes the project config, local registry, `docs/work/`,
-  and the managed section in local project instructions. It reports the separate
-  registration and startup commands.
-- Configure [review stages](configuration.md#candidate-review) in `coordination-kit.json`.
-  Override AI on `task propose` with `--ai-review required` or `--ai-review off`.
-  Run `task review ID --head SHA [--base SHA]` before `task ready` when required.
-  For a PR stage, use `task open-review ID` or `task link-review ID --number N`
-  after ready. The forge handles approvals. Run `task verify ID` after merge.
-- Standalone `task` commands can run without native session registration. Register roles for
-  role routing and actions attributed to a native session. Recorded ownership and review
-  evidence remain part of the lifecycle. `task start` on a proposed task is its approval.
-- `task work-file ID [--write [--worktree PATH]]` prints the task's work file by
-  default. Write mode creates a new file in the current checkout or explicitly selected
-  worktree, refuses an existing destination and returns its path as JSON.
-  The selected worktree must belong to the primary repository.
+`--version` prints the version. `--version --json` prints
+`{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of the running `dist/cli.js`,
+or 64 zeros from source.
 
-## Task and work discovery
+## Setup
 
-Quote the description so it is one argument. Use a standalone primary checkout as the root
-for `task find DESCRIPTION [--owner ROLE]`. Use the shared coordinator as the root for
-`work find DESCRIPTION [--app ID | --kit ID | --role ROLE | --workspace] [--owner ROLE]`.
-
-```sh
-coordination-kit --root /path/to/project task find "Validate input" --owner implementation
-coordination-kit --root /path/to/coordinator work find "Report latency" --app dashboard
-```
-
-Work discovery uses the same [selectors as status](#status) and searches every repository by
-default. Use `--owner ROLE` to narrow either command to an exact owner.
-
-The JSON result has `schema: 1`. Its `status` is `match`, `ambiguous`, `no-match` or
-`unavailable`. The `match` field gives the best tier. An exact ID (`id`) takes precedence,
-then a title normalized for Unicode, case and spaces (`title`), then all query tokens in the title
-or ID (`tokens`). With no match type, `match` is `null`. The `matches` list contains the
-best tier only, sorted by canonical ID, with recorded evidence. Standalone results include the task
-records and scoped holds and questions. Shared results include status records with `workOwner`,
-plus top-level `pendingQuestions`, `activeHolds` and `availability`.
-
-Both commands read local records only, with no fetch. A complete lookup exits 0 for `match`,
-`ambiguous` or `no-match`. An incomplete source returns `unavailable` and exits 1. Any matches
-in that result are partial. Invalid usage exits 2. Resolve ambiguous matches to an exact ID, and
-confirm status and ownership before acting.
-
-## Skills sync
-
-`skills sync --harness codex|claude [--adopt SKILL=SHA256]...` installs or
-updates lifecycle and status from the running CLI release.
-Choose a harness with `--harness`. Scope defaults to `project`, the only supported value.
-Use the project's primary checkout as `--root`.
-Standalone `project register` syncs the same set for the registered harness. Install session
-and agent-cleanup individually when needed.
-
-Existing manifests keep managing handoff and recovery, including interrupted updates.
-Fresh syncs skip these legacy entries unless explicitly adopted. Installing session leaves
-both legacy files and their manifest entries intact.
-
-The manifest records the managed files. Track `.agents/skills/.coordination-kit.json` for Codex
-or `.claude/skills/.coordination-kit.json` for Claude with the installed skills.
-A differing unmanaged file or a change to a managed file conflicts. Inspect the file and its
-reported SHA256 before authorizing a replacement. Pass one `--adopt SKILL=SHA256` per approved
-conflict, using the skill alias and the exact digest of the reviewed file.
-
-Sync returns `status: "synced"` with each skill's `skill`, `path`, `sha256` and `action`.
-A conflict exits 1 and returns `status: "conflict"`, the harness, manifest and conflict entries.
-Each conflict includes its path and reason, and may also include its skill alias and SHA256.
-Registration reports sync in `skillSync`. A conflict or unavailable sync produces a warning
-while preserving the registered binding. Resolve it with explicit sync.
-
-## Skills install
-
-`skills install SKILL --harness codex|claude` installs one skill bundled with
-the current CLI release. Choose a harness with `--harness`. Scope defaults to `project`.
-Use `--root DIR` to select the project explicitly.
-
-| Skill           | Folder name              | What it covers                                         |
-| --------------- | ------------------------ | ------------------------------------------------------ |
-| `lifecycle`     | `coordination-lifecycle` | Standalone tasks from start through verified landing.  |
-| `status`        | `coordination-status`    | Read-only status in standalone and shared workspaces.  |
-| `session`       | `coordination-session`   | Recovery and separately authorized harness transfers.  |
-| `handoff`       | `coordination-handoff`   | Legacy entry for cross-harness transfers.              |
-| `recovery`      | `coordination-recovery`  | Legacy entry for exact-session recovery.               |
-| `agent-cleanup` | `agent-cleanup`          | Explicitly requested cleanup of agent-owned resources. |
-
-Use `skills install session --harness claude` or substitute `codex`. Recovery reuses the
-exact registered conversation. A replacement needs separate approval. Cross-harness handoff
-requires a shared workspace, explicit scope, target acceptance, revision-checked selection
-and activation. Workspace launch procedures stay with the consuming project.
-
-Codex skills go under `.agents/skills/` and Claude skills go under `.claude/skills/`, relative
-to the Git root. Each skill folder holds its `SKILL.md`.
-
-An identical file makes the command a no-op. If the target has different contents, the installer
-stops and preserves it for review. Install separately from `init` or copy the release's bundled
-skill to the corresponding path yourself. See [standalone setup](../guides/getting-started.md#set-up-a-standalone-project).
-
-## Options and refusals
-
-Every command parses its options strictly. An unknown option, an option without its value or a
-single-value option given more than once is a usage error, exit 2. Only the options that `--help`
-shows with `...` repeat, such as `--link`, `--option`, `--depends-on` and `msg done --evidence`.
-
-The store, `task`, `work` and `graph` verbs share one wrapper.
-The family is `store` for the `msg`, `store`, `question`, `hold`, `decision`, `session` and
-`handoff` verbs, `work` for `work start|evidence|block|unblock|ready|finish|show|history`
-and `graph` for `graph` and `graph why`. The `task` family covers the standalone task verbs.
-
-- **Positionals:** exactly the ones the form names (`ID`), else none.
-- **Usage errors:** a blank option value or positional is also a usage error. The first stderr line
-  is `coordination-kit: invalid_FAMILY_options (COMMAND)`. Safe guidance follows and the command
-  exits 2.
-- **Refusals:** exit 1 with `coordination-kit: CODE` on stderr, where `CODE` is the store refusal
-  code, else `FAMILY_operation_failed`. A refusal that carries a short reason prints it after the
-  code, such as `coordination-kit: session-held: phase held`.
-- **Output:** one JSON object on stdout.
-
-## History pruning
-
-`store history prune` is the only command that shrinks the store. Without `--apply` it previews
-exact no-copy pruning and its peak storage use. `--retire-projections` adds verified obsolete
-projections. `--target-bytes BYTES` reports one-time cleanup progress. `--account-path
-ABSOLUTE_PATH` adds a bookkeeping location to the storage check. `--retire-wake-receipt UUID`
-handles one checkpointed Codex receipt as a separate exact plan.
-
-`--apply --plan-sha256 SHA256` applies the reviewed preview with the same options. The plan
-digest, custody digest, registry lock, storage budget and intent and receipt files guard the
-apply. A malformed digest is a usage error. A digest that no longer matches the current plan,
-or a recorded intent for a different plan, refuses with `history-prune-plan-changed`. See the
-[pruning procedure](store.md#prune-closed-message-history-without-a-copy) for apply and recovery.
-
-## Command semantics
-
-- `work compact` selects terminal receipts offline. `work sync` exchanges work with the source
-  repository branch `coordination-kit-work`. Both create the local journal cursor on first use
-  and return schema 1 JSON with repository, items, receipts and tip. Sync adds a conflicts
-  array. Exit 1 with conflicts means those IDs were isolated and unrelated items could sync.
-  Other refusals exit 1 and usage errors exit 2. See
-  [Share work through Git](../guides/standalone.md#share-work-through-git).
-
-- `claude channel`: by default it serves the configured [`coordinator`](configuration.md#coordinator),
-  whose effective harness must be `claude`. Without a configured coordinator or an existing
-  registry it stops with exit 1; pass `--conversation` instead. With `--conversation UUID` it
-  serves the one role whose effective Claude conversation is that ID, or is reached from it by
-  `/clear` lineage ([Claude channel](messages.md#claude-channel)). The poll interval
-  `--poll-seconds` defaults to 5. It watches its role's [wake file](messages.md#wake-files) and
-  emits one notification per seq increase, so it keeps serving the role after `session start`
-  rebinds it after `/clear`. The server identifies itself to the session as
-  `delivery-kit-channel`, the name existing channel configurations use.
-- `msg send`, `msg inbox`, `msg peek`, `msg done` and `msg transfer` identify
-  the caller through the [registry fence](store.md#writer-fence): `--native-id ID`, else
-  `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` for the role's effective harness. `--worker NAME`
-  is an unverified attribution. Each prints one JSON object; a refusal prints
-  `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. `msg send` takes the
-  body from exactly one of `--body-file` (relative to the working directory, valid UTF-8) and
-  `--body`, and `--link` values as `KIND=REF`, such as `work=ck-0017`. `msg history` lists at
-  most `--limit` events (default 1000). `--since` takes an ISO 8601 instant.
-  `msg send` also accepts [unbound senders](messages.md) for ordinary queued messages.
-  `msg peek ID`, `msg status ID` and `msg history` take no caller options; `msg peek ID` prints
-  the body, while `msg status` and `msg history` print metadata only.
-- `question open|answer|project|cancel`, `hold set|release` identify the caller
-  through the same registry fence. Only the owning role answers, projects, cancels or releases its
-  own records (`not-owner`), from whichever binding the registry currently holds for it, on either
-  harness. `question answer` records the answer and closes the question before Markdown writeback,
-  and reports its projection status. Without a work ID it records the answer with no work item;
-  `question project SAFE_ID --work WORK_ID` later supplies one and writes the decision. Use
-  `question project SAFE_ID` to recover a failed or missing
-  writeback. Before using `--store-only`, [upgrade every writer offline](store.md#store-only-upgrade).
-  A refused `question answer` on a pending question adds a `Hint:` line saying the
-  question stays pending and withholds wakes to its role. A changed work file is left unstaged for the role's next commit. `question cancel`,
-  `question answer` and `hold release` attempt one guarded wake for the
-  caller, since the write may clear its last wake guard. `--option LABEL` is repeatable, 1 to 8
-  labels. Repeated `--depends-on REPOSITORY:WORK_ID` fences those work items until the question
-  closes, on either harness. The list verbs take no caller and read an absent store as empty.
-- In either harness, use `question open` before presenting the form and record the user's explicit
-  answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
-- `session start`, `handoff ready` and `handoff active` identify the caller through the registry
-  fence. Operators use `handoff open` and `handoff state` to manage the transfer.
-  `session start` refuses a held role with `session-held: phase held` (or `source-held`).
-  An unbound Claude caller without `--native-id` is rebound when its transcript proves a `/clear`
-  of exactly one role's current Claude binding; the output then adds
-  `rotation: {"from": OLD_ID, "revision": N}`. A registry changed since the read refuses
-  `rotation-conflict`. See [rebind after /clear](store.md#rebind-after-clear).
-  `handoff show` takes no caller and prints the latest handoff when you omit the ID.
-- `--version --json` prints `{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of
-  the running `dist/cli.js` bytes, or 64 zeros from source. Plain `--version` prints `V` alone.
-- `work check` and `work report`: `--root` names the repository, not the coordinator.
-  See [work files](work-files.md).
-- The `work` store verbs also read `--root` as the repository and take the coordinator from
-  `--coordinator-root`, `COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`. Writes identify the caller through the
-  [registry fence](store.md#writer-fence) and accept only the item's owner. Each prints one JSON
-  object with `duplicate` and the `record`; a refusal prints `coordination-kit: CODE` on stderr and
-  exits 1, and a usage error exits 2.
-- The owner runs `work finish ID` once to close open (proposed or approved) work using
-  [the existing evidence for the exact work ID and merged SHA](work-files.md#close-on-shipment).
-  The recorded finish supplies the done status. For app or kit work, or
-  any declared `shipment` boundary, it verifies shipment before recording done
-  (`work-shipment-unverified` when evidence is missing).
-  Existing `done`, `superseded` and `cancelled` files are also accepted.
-  A `superseded` item needs a successor on `main` that names it in `supersedes`
-  (`successor-missing` otherwise). See [finish](store.md#finish).
-- `graph`: `--root` names the coordinator.
-
-## status
-
-`status` reads every distinct Git repository behind the registry's roles and reports current work,
-recorded pending questions, active holds, unmatched legacy requests and recent work activity.
-It writes nothing and uses no network: repositories are read through local
-refs only (`main` and, when present, `origin/main`), with no fetch or checkout, and the
-coordinator state is read once. `--root` names the coordinator, as for the other non-work
-commands.
-
-- **Repositories:** each role's registered worktree resolves with `git rev-parse` to its common Git
-  directory, whose parent is the repository; when the worktree is missing, the role's app or
-  kit path in the [workspace configuration](configuration.md#workspace-configuration) is tried.
-  Roles sharing a repository are listed together. The repository kind is `game` for a configured
-  app, `kit` for a configured kit, `coordinator` for the coordinator root, else `other`.
-- **Reads:** per repository, one `git log` over `main` and `origin/main` (parents, committer dates,
-  messages, changes against the first parent with rename detection, and release tags) and one
-  first-parent `git log -p` over `docs/work/` on `main` with unbounded context, whose diffs show
-  each change of front-matter status and whose newest diff of each file holds its
-  current text. The store is read once and each game's bus outbox directory once. The number of Git calls does not depend on the number of items.
-- **Items:** each `docs/work/<id>.md` on `main` (front matter `id`, `title`, `status`, `approved`,
-  `supersedes`), joined with the [imported requests](store.md#requests) whose ID is the item's ID
-  or whose `work` (or recorded close) names it. An open imported request that no work file names
-  appears as a `requested` item of its owner's repository (else the coordinator's).
-  `unmatchedRequests` also identifies those imports explicitly, including recent closed entries
-  without a matching work file. Their repository is null when the owner has no registered repository.
-  Store work records with missing work files are shown with `workFile: null`.
-- **Store:** a read-only snapshot of [work records](store.md#work-records), pending questions,
-  unread originals, active holds and imported requests from the configured authority. An absent
-  store reports `absent`. Each item carries its record as `store` (null without one).
-  `pendingQuestions` reports stored wording, ordered options and the opening thread of a question
-  with a Codex record when available. `unread` lists exact original IDs and wake evidence within
-  the selection. Reading status leaves delivery and native prompts untouched.
-- **Selectors.** Use at most one of `--app ID`, `--kit ID`, `--role ROLE` or `--workspace`.
-  Omit selectors to include every repository. The role selector shows work and records owned
-  by that role.
-  A configured app or kit without a registered role reports `repository-role-unregistered`.
-  The work commands and status both use the explicit `owner` if
-  given, then the repository's only role, then the game's registered `design` role with Tech
-  as the fallback.
-- **Filters:** `--state` is repeatable and keeps items with any named status; `--state unverified`
-  keeps done items whose delivery is unverified. The default Markdown digest
-  counts closed evidence gaps separately. Use `--state unverified` for their
-  details. JSON includes the items under the selected filters. `--since` time-filters `recentActivity`,
-  `recentCompletions` and closed items. Open items, pending questions and active holds remain
-  visible regardless of age. Activity uses the work-file update (or completion time for a closed
-  item), verified landing and deployment, and linked store activity. A `last-deploy` time counts
-  only for the commit it names, since it also covers every older commit. Completion records the
-  transition to a closed state, including the replacement of superseded work or a store finish.
-  `--audit` keeps user-originated items: a work file whose `approved` reference starts
-  with `user`, or a linked request whose source reference starts with `user` or whose origin is
-  `native-user`.
-
-### Delivery evidence
-
-- **Landing:** the latest `merged` work evidence supplies the exact integration revision when it
-  resolves uniquely in the history of `main` or `origin/main` (`recorded-merge`). Work files
-  without a [shipment path](work-files.md#close-on-shipment) or a recorded merge may use the first
-  status change to `done` on the first parent of `main` (`done-flip`). An ID or exact title in a source commit
-  supplies heuristic lineage (`id` or `title`). This ignores commits that only change `docs/work/`
-  and `docs/design/` or add the item. An ID or title citation alone does not establish a landing.
-- **On origin:** whether `origin/main` contains the landing commit; null without a landing or
-  without a local `origin/main`.
-- **Deployment:** the earliest deployment point that contains the landing commit.
-  - A game's historical runner deploy events are read from the store using their exact SHA and
-    event time. A skipped deployment remains a distinct runner outcome. Historical COMPLETE events
-    are read from the store or the runner's outbox. The runner's last deployed SHA
-    (`last-deploy.sha` in the [app's bus directory](configuration.md#state)) is timed by the epoch seconds in `last-deploy`, or has a
-    null time when that file is missing.
-  - For work without a `shipment` field or recorded merge, a successful deploy or legacy COMPLETE
-    work list can supply historical evidence (`deployed.matched` is `work-list`). When a merge is
-    recorded, delivery must contain its resolved revision.
-  - A deployment containing an ID or title citation is shown in
-    `delivery.heuristicDeployment`. An ID or title citation does not establish that the item shipped.
-  - A kit's points are its release tags (`vMAJOR.MINOR.PATCH`), each timed by its commit's
-    committer date.
-  - Git-only matching uses the history of `main` and `origin/main`. For recorded
-    merge and shipment evidence on the same item, retained exact commit objects
-    can also prove ancestry.
-- **Shipment path:** `source` requires the exact merged revision on `origin/main` and `verified`
-  evidence for that same revision (`deliveryEvidence: "source"`). `release` uses a release tag or
-  `published` evidence. `deployment` uses a runner deployment or `deployed` evidence. Both require
-  that evidence to cover the recorded merge. A done item with an explicit shipment path remains
-  unverified until its exact evidence is available.
-- **Store evidence:** store stage evidence is preferred to Git. When a work file omits `shipment`,
-  `deployed` counts as deployment, as does `published` for a kit. Missing or
-  divergent commit objects leave the recorded shipment unverified. `deliverySource.landing` and
-  `deliverySource.deployment` name the source (`store`, `git` or null).
-- **Verification:** an item with release or deployment evidence has `deliveryVerified: true` and
-  `deliveryEvidence: "deployed"`. A historical `done` item without a shipment path or evidence is
-  checked against its done commit (the `done-flip` commit, else the work file's latest commit) and the cutoff, which
-  `--verify-since ISO_TIMESTAMP` sets and which defaults to `2026-11-19T02:00:00Z`. Before the
-  cutoff it reads
-  `deliveryVerified: null` and `deliveryEvidence: "assumed"`; at or after it, it reads
-  `deliveryVerified: false` and `deliveryEvidence: null`. Other items, and `done` items in a
-  repository with no deployment channel, read null for both.
-
-### Status precedence
-
-A work-file item takes the first that applies:
-
-1. `superseded`: front matter `superseded`, or another work file that is not `proposed`,
-   `declined` or `cancelled` names it in `supersedes`; `replacement` is that file's ID, else null.
-2. `cancelled`, `declined`: the front-matter status.
-3. `done`: a recorded finish, or a work file marked `done`.
-4. `deployed`: deployment evidence for an item whose front matter is not `done`.
-5. `landed`: a landing commit for an item whose front matter is not `done`.
-6. `in-progress`: front matter `approved` and started: a store record with a start, or a linked request in `started`, `blocked`, `waiting`, `ready`, `checked`,
-   `integrated` or `delivered`.
-7. `approved`: front matter `approved`.
-8. `proposed`: front matter `proposed` or any other value.
-
-A store record whose repository or work file cannot be read keeps its own item: a finished record
-reads as its `finishedStatus` (`replacement` is its first successor), else `deployed`, `landed`,
-`in-progress` or `requested` from its evidence and start.
-
-A request item is `requested`. An open item is `blocked` when a linked request is `blocked` or
-`waiting` (`blocker` is its reason, `owner` its required owner); an open store block takes precedence (its reason and the role
-that can clear it). Otherwise `blocker` and `owner` are null. `waitingOnUser` is
-true for `proposed` items and for items with a linked recorded question or imported request whose
-question is `pending`.
-
-### Output
-
-Stdout is one JSON object, schema 2; field order is not significant. Schema 2 drops
-`coordinator.protocol`, `coordinator.ledger` and each item's `protocol`; `requests` now come from
-the store's imported requests, a closed one with state `closed`.
+### init
 
 ```text
-schema        2
-coordinator   {root, store: {status: available | absent | unavailable, reason?}}
-filters       {scope, since, states, audit, verifySince}
-repositories  [{name, kind, path, roles, status, reason, main, originMain,
-                deployment: {channel: bus | release-tag | none,
-                             status: available | absent | unavailable | not-applicable,
-                             unreadable}}]
-pendingQuestions  [{id, role, title, work, options, state, openedAt, closedAt, decision, reason, codex?}]
-unread            [{id, from, to, wake}]
-activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
-unmatchedRequests [{id, repository, owner, state, summary, work, closedAt, ...request fields}]
-recentActivity    [{repository, id, at}]
-recentCompletions [{repository, id, at}]
-items         [{repository, id, title, status, replacement, blocked, blocker, owner,
-                waitingOnUser, userOriginated, deliveryVerified: true | false | null,
-                deliveryEvidence: deployed | source | assumed | null, latestEvidenceAt, completedAt,
-                workFile: {path, status, approved, design, shipment: source | release | deployment | null,
-                           supersedes: [ID], addedIn, commit,
-                           committedAt} | null,
-                requests: [{id, kind, state, owner, question, requiredOwner, reason,
-                            updatedAt, userSource}],
-                store: {repository, id, owner, state, parent, children, startedAt, readyAt,
-                        finishedAt, finishedStatus, successors, block, evidence,
-                        retained, updatedAt} | null,
-                deliverySource: {landing: store | git | null, deployment: store | git | null},
-                delivery: {landing: {sha, at, rule: recorded-merge | done-flip | id | title} | null,
-                           onOrigin, deployed and heuristicDeployment:
-                                               {sha, at, via: complete | deploy-event | last-deploy | release,
-                                                tag, matched: landing | work-list} | null}}]
+coordination-kit init [--project ID] [--role ROLE ...]
+coordination-kit init --external [--project ID] [--remote REMOTE] [--default-branch BRANCH]
 ```
 
-Items are ordered by repository name, then ID.
+Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
+`.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, else a
+single-role app), creates the registry, `docs/work/` and the ignore rule for `.coordination-kit/`,
+and prints the `join` command for each role. Rerunning it with the same settings is a no-op.
+`--external` keeps the configuration and state outside the checkout. See
+[standalone projects](../guides/standalone.md).
 
-`--format markdown` prints pending questions, active holds and unmatched imports. With `--since`
-it prints the recent activity and completions. Per repository, the headings are Done (`done`, `deployed`,
-`declined`, `cancelled`, `superseded`), In progress (`in-progress`, `landed`), New (`requested`),
-Outstanding (`approved`) and Waiting on the user (proposed items and pending questions, which take
-precedence), each item once. An unverified done item carries the marker `(unverified)` after its
-title.
+### install
 
-The command exits 0, or 1 when the store is unavailable, a selected
-repository lacks a registered role, a selected repository or a game's bus cannot be read,
-or a bus event file is unreadable; the output is still
-printed. A usage error, including an invalid selector or unknown `--state`, exits 2.
+```text
+coordination-kit install --archives DIR
+```
+
+Installs the tool archives the checkout's `tool-pins.json` pins from a local directory of release
+archives, verifying each digest, and selects them under the ignored `node_modules/@andornaut/`. See
+[install pinned archives](../guides/getting-started.md#install-pinned-archives-in-a-checkout).
+
+### join
+
+```text
+coordination-kit join [ADDRESS]
+```
+
+Binds the calling session to the addressed role, or resumes the session's existing binding without
+an address, then records the session start and prints the binding, registry phase, checkpoint path,
+counts of pending questions, active holds and open messages, and open handoffs.
+
+- A role with no conversation on its effective harness is bound to the session, and the session's
+  harness becomes the role's harness. The first bind creates the registry.
+- A role bound to another conversation is `role-bound`, unless a Claude transcript proves the
+  session was cleared from that binding with `/clear` (the output adds
+  `rotation: {"from": OLD_ID, "revision": N}`), or an open handoff moves the role to the session's
+  harness: then the session is recorded as the handoff target and the role stays on its source
+  until [handoff complete](#handoff-complete).
+- A session bound to another role is `caller-bound`. An address for a role the configuration does
+  not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
+  read is `registry-conflict`; run the command again.
+- On a new binding, and whenever the installed CLI version differs from the last sync, `join`
+  installs or updates the managed `lifecycle`, `status` and `session` skills for the session's
+  harness and reports them in `skillSync`.
+
+### check
+
+```text
+coordination-kit check [APP]
+```
+
+Read-only validation of every configured app, or one. For each app it checks work-file front
+matter and design index tables in the working tree, and local links in the app's `docs/` and
+top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
+marked rules to verify against code and shortening candidates: finished items and superseded
+sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
+findings, rules, candidates}]}` and exits 1 when any app has a finding. See
+[work files](work-files.md) and [project documentation](../guides/project-documentation.md).
+
+## Status
+
+### status
+
+```text
+coordination-kit status [ADDRESS] [--since ISO_TIMESTAMP] [--state STATE ...] [--audit] [--format json|markdown]
+```
+
+Read-only status of every configured app's work items, or of one app (`APP` or `APP/*`) or role
+(`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local `main`
+and, when present, `origin/main`, with no fetch, and the store is read once.
+
+- **Apps:** every configured app with its checkout, roles, availability and the `main` and
+  `origin/main` commits. Several apps may share a checkout.
+- **Items:** each `<app path>/docs/work/<id>.md` on `main`, joined with its
+  [store work record](store.md) and any imported requests that name it. A store record without a
+  work file keeps its item with `workFile: null`.
+- **Store:** pending questions, unread originals with their wake evidence, active holds and
+  imported requests. An absent store reports `absent`.
+- **Filters:** `--state` keeps items with any named status, and `unverified` keeps done items
+  whose declared shipment lacks evidence. `--since` limits recent activity, completions and closed
+  items; open items, pending questions and active holds always show. `--audit` keeps
+  user-originated items: an `approved` reference that starts with `user`, or a linked request from
+  the user.
+
+#### Delivery evidence
+
+- **Landing:** the latest `merged` stage evidence when it resolves in the history of `main` or
+  `origin/main`, else the first commit on `main` that sets the work file to `done`, else the oldest
+  non-bookkeeping commit whose message names the ID or whose subject is the title. Bookkeeping
+  commits change only the app's `docs/work/` and `docs/design/` or add the item.
+- **Deployment:** `deployed` or `published` stage evidence recorded with
+  [work commit](#work-commit), or, for `shipment: release`, the first release tag
+  (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git, and
+  `deliverySource` names which one applied.
+- **Verification:** `deliveryVerified` is true with deployment or verified source evidence, false
+  for a `done` item whose declared [shipment](work-files.md#close-on-shipment) lacks it, else null.
+
+#### Status precedence
+
+A work-file item takes the first status that applies:
+
+1. `superseded`: front matter `superseded`, or an active work file on `main` names it in
+   `supersedes`.
+2. `cancelled`, `declined` or `done`: the front-matter status.
+3. `deployed`, then `landed`: deployment or landing evidence.
+4. `in-progress`: front matter `approved` and started in the store.
+5. `approved`, then `proposed` for `proposed` or any other value.
+
+An item is `blocked` when its store record has an open block, with its reason and the role that can
+clear it. `waitingOnUser` is true for proposed items and for items with a pending linked question.
+
+#### Output
+
+Stdout is one JSON object, schema 3; field order is not significant.
+
+```text
+schema            3
+root, store       {status: available | absent | unavailable, reason?}
+filters           {address, since, states, audit}
+apps              [{app, name, path, checkout, roles, status, reason, main, originMain}]
+pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
+unread            [{id, from, to, wake}]
+activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
+unmatchedRequests [{id, app, owner, state, summary, work, closedAt, ...}]
+recentActivity    [{app, id, at}]
+recentCompletions [{app, id, at}]
+items             [{app, id, title, status, replacement, blocked, blocker, owner, waitingOnUser,
+                    userOriginated, deliveryVerified, deliveryEvidence, latestEvidenceAt,
+                    completedAt, workFile, requests, store, deliverySource, delivery}]
+```
+
+Items are ordered by app, then ID. `--format markdown` prints, per app, Done, In progress, New,
+Outstanding and Waiting on the user, each item once, with pending questions and active holds.
+
+The command exits 1 when the store or a selected app is unavailable, after printing its output. A
+usage error, including an unknown address or `--state`, exits 2.
+
+## Roles and wakes
+
+### role list
+
+```text
+coordination-kit role list [ADDRESS...]
+```
+
+Prints the registered roles, or those the addresses select (`APP/*` allowed), with their launch
+facts. Needs no session and works while roles are held.
+
+```text
+{revision, root, stateDir, codexControlSocket,
+ apps:  [{app, path}],
+ roles: [{address, app, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
+```
+
+`role` is null for a single-role app. `cwd` is the app's directory for an app with several roles,
+else the registry host root. `codexControlSocket` is the control socket path when any role uses
+Codex, else null. All paths are absolute.
+
+### role check
+
+```text
+coordination-kit role check [ADDRESS...]
+```
+
+Checks each registered role, or each addressed role: is it bound, does its harness have that
+conversation (a Claude transcript, or a Codex thread read through the control socket), and does the
+Codex control socket answer. Sends nothing and needs no session. Prints
+`{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
+where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
+`socket-unavailable` or null. Exits 0 when every role passes, 1 otherwise and 2 for a malformed or
+unknown address. Process and terminal facts belong to Workspace Kit.
+
+### wake status
+
+```text
+coordination-kit wake status
+```
+
+Prints `{"paused": BOOL}`: whether workspace wakes are paused.
+
+### wake pause
+
+```text
+coordination-kit wake pause
+```
+
+Waits for every wake in progress to finish, then pauses workspace wakes and prints
+`{"paused": true}`. Messages are still stored while wakes are paused.
+
+### wake resume
+
+```text
+coordination-kit wake resume
+```
+
+Resumes workspace wakes and prints `{"paused": false}`.
+
+### wake channel
+
+```text
+coordination-kit wake channel [--poll-seconds SECONDS]
+```
+
+The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
+to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
+notification per wake of that role. A process without a Claude session exits 1 with
+`session-required`. `--poll-seconds` defaults to 5. See [wake channel](messages.md#wake-channel).
+
+## Messages
+
+### msg send
+
+```text
+coordination-kit msg send --to ADDRESS [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND=REF ...]
+coordination-kit msg send --to ADDRESS [--from ADDRESS] [--key KEY] --body TEXT [--link KIND=REF ...]
+```
+
+Stores a message for the registered role `--to` addresses, then attempts one guarded wake. The
+sender is the session's binding, the operator at a plain shell, or the registered role `--from`
+names. `--key` makes a retry the same message. `--body-file` is read relative to the working
+directory and must be UTF-8. `--link` values are `KIND=REF`, such as `work=ck-0017`. Prints
+`{schema, message, duplicate, wake}`. Exit status: 0 stored or duplicate, 2 usage, 3 a permanent
+refusal printed as `{"error":CODE}` on stderr, 1 a transient failure a retry may clear. See
+[send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
+
+### msg inbox
+
+```text
+coordination-kit msg inbox [--all]
+```
+
+Collects the session role's open messages with their bodies and records delivery: it marks `sent`
+messages `delivered`, clears the role's wake state and starts a new wake failure streak. The output
+depends only on the open set. `--all` adds closed messages. Prints
+`{schema, role, count, messages}`.
+
+### msg peek
+
+```text
+coordination-kit msg peek [ID]
+```
+
+Without an ID, prints the session role's open messages as `msg inbox` lists them and records
+nothing, so it works while the role is held. With an ID, prints that message with its body, its
+first wake and its latest wake diagnostics (`outcome`, `reason`, `blocker`, `nextAction`) for any
+caller, a plain shell included.
+
+### msg close
+
+```text
+coordination-kit msg close ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
+coordination-kit msg close ID --superseded-by ID --also ID ... [--work WORK_ID] [--evidence REF ...]
+```
+
+Closes a message as handled, or as superseded with `--superseded-by`. Only the recipient or the
+operator closes a message (`not-recipient`). `--question` cites the recipient's answered question
+linked to this message as `question:ID` evidence. `--also` closes further originals with the same
+successor and evidence in one transaction that writes nothing if any of them fails; it prints
+`{schema, results}` in input order. Repeating the same close is a no-op.
+
+### msg transfer
+
+```text
+coordination-kit msg transfer ID --to work:APP:WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
+```
+
+Closes a collected message and records where it continues, in one write: an open work item on
+`main`, whose owner becomes the new owner, a pending question or a successor message. A work target
+that is not open is `message-transfer-target-not-live`.
+
+### msg history
+
+```text
+coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
+```
+
+Prints message event metadata in order, without bodies, optionally only events touching the
+addressed roles (`APP/*` allowed). `--limit` defaults to 1000.
+
+## Questions and holds
+
+### question open
+
+```text
+coordination-kit question open [SAFE_ID] --title TEXT [--work WORK_ID] --option LABEL ... [--message UUID] [--depends-on APP:WORK_ID ...]
+coordination-kit question open [SAFE_ID] --title TEXT [--work WORK_ID] --option-json JSON ... [--message UUID] [--depends-on APP:WORK_ID ...]
+```
+
+Records the session role's prompt and its 1 to 8 choices before the prompt is shown. `--message`
+links a collected original for a later `msg close --question`. `--depends-on` fences those work
+items until the question closes. Needs a session.
+
+### question answer
+
+```text
+coordination-kit question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>]
+```
+
+Records the answer, closes the question and writes the decision line into the recorded work item,
+if any, leaving the changed work file unstaged. A refused answer adds a `Hint:` line naming the
+still pending question. On success it attempts one guarded wake of the question's role.
+
+### question link
+
+```text
+coordination-kit question link SAFE_ID [--work WORK_ID] [--store-only]
+```
+
+Writes an answered question's decision into a work item: it retries a failed or missing writeback,
+or supplies the work item an answer lacked. `--store-only` permanently keeps a linked unnumbered
+answer in the store only.
+
+### question cancel
+
+```text
+coordination-kit question cancel SAFE_ID --reason TEXT
+```
+
+Cancels a pending question and attempts one guarded wake of its role.
+
+### question list
+
+```text
+coordination-kit question list [ADDRESS] [--state pending|answered|cancelled]
+```
+
+Lists questions in opening order, optionally only those of the addressed roles, each answered one
+with its decision. Prints `{schema: 1, questions: [{id, role, state, ...}]}`; `role` is the
+question's address.
+
+### hold set
+
+```text
+coordination-kit hold set [HOLD_ID] TARGET --reason TEXT
+```
+
+Sets a hold owned by the caller on a role (`TARGET` as an address) or a work item (`APP:WORK_ID`).
+Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes as
+dashes. A held role's session start and wakes are withheld until the hold is released.
+
+### hold release
+
+```text
+coordination-kit hold release HOLD_ID
+```
+
+Releases a hold. Only its owner or the operator releases it (`not-owner`). Attempts one guarded wake
+of the role it held.
+
+### hold list
+
+```text
+coordination-kit hold list [ADDRESS] [--state active|released]
+```
+
+Lists holds in setting order, optionally only those owned by or holding the addressed roles.
+
+## Handoffs
+
+A handoff moves roles from one harness to the other. See [the registry](registry.md) for the
+records and holds.
+
+### handoff open
+
+```text
+coordination-kit handoff open claude|codex ADDRESS...
+coordination-kit handoff open claude|codex all
+```
+
+Opens a handoff with a generated ID `h-<n>` to the named harness for the addressed roles (`APP/*`
+allowed), or for every registered role not yet on that harness with `all`.
+
+### handoff ready
+
+```text
+coordination-kit handoff ready [ID]
+```
+
+From the role's source session: records the role ready and sets its handoff hold. Needs a session.
+
+### handoff send
+
+```text
+coordination-kit handoff send ID
+```
+
+Marks the handoff sent once every role is ready (`invalid-transition` otherwise). Each target
+session then runs [join](#join) with the role's address on the target harness.
+
+### handoff complete
+
+```text
+coordination-kit handoff complete ID
+```
+
+Makes the target harness effective for every role, releases the handoff holds and wakes each role
+once. Every role needs a target conversation (`handoff-target-unbound`).
+
+### handoff cancel
+
+```text
+coordination-kit handoff cancel ID
+```
+
+Keeps each role on its source harness, releases the handoff holds and wakes each role once.
+
+### handoff show
+
+```text
+coordination-kit handoff show [ID]
+```
+
+Prints the handoff, else the latest one, with per-role ready times and its holds.
+
+## Work
+
+A work item is either proposed in the store with [work propose](#work-propose), or described by
+its work file on the app's `main` (see [work files](work-files.md)). A verb that applies to one kind
+refuses the other with `work-verb-unsupported`. Writes accept the item's owner or the operator
+(`not-owner`). Each write prints one JSON object with `duplicate` and the `record`.
+
+| Proposed item                                            | Work-file item                                     |
+| -------------------------------------------------------- | -------------------------------------------------- |
+| `propose`, `start`, `ai-review`, `ready`, `pr`, `merge`  | `start`, `commit`, `block`, `unblock`, `ai-review` |
+| `verify`, `cancel`, `replace-dependency`, `file --write` | `ready`, `verify`, `cancel`, `file`, `history`     |
+
+### work list
+
+```text
+coordination-kit work list [TEXT]
+```
+
+Lists every item with its app, kind, owner, milestone and block, or the items whose ID or title
+matches `TEXT`: an exact ID first, then a normalized title, then all query tokens. Prints
+`{schema, status, match, query, items, apps, store, complete}`, where `status` is `listed`, `match`,
+`ambiguous`, `no-match` or `unavailable`. Reads local records only and exits 1 when a source is
+unavailable.
+
+### work show
+
+```text
+coordination-kit work show WORK
+```
+
+Prints the item: its owner, state, store record and covering holds.
+
+### work history
+
+```text
+coordination-kit work history WORK
+```
+
+Prints a work-file item's store events in order.
+
+### work propose
+
+```text
+coordination-kit work propose WORK [--owner ROLE] --title TEXT --description TEXT [--depends-on APP:WORK_ID ...] [--ai-review required|off]
+```
+
+Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes a role of the app, as its
+role key or its name within the app; without it the owner is the app's default or only role.
+`--ai-review` overrides the configured [AI review](configuration.md#review) for this item.
+
+### work start
+
+```text
+coordination-kit work start WORK [--parent APP:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
+```
+
+Starts an open, unheld item. Starting a proposed item approves it. For a work-file item, `--parent`
+links the parent item and `--dispatch` records where the work runs.
+
+### work file
+
+```text
+coordination-kit work file WORK [--write]
+```
+
+Prints the item's work file. With `--write`, creates a proposed item's file in its worktree
+`.worktrees/<app>-<id>` at the checkout root, on branch `<app>-<id>`, and prints its path.
+
+### work commit
+
+```text
+coordination-kit work commit WORK SHA [--stage implemented|merged|verified|published|deployed] [--ref REF]
+```
+
+Records a stage commit of a work-file item; the stage defaults to `implemented`. Delivery tools
+record deployment with `--stage deployed` or `--stage published`, which [status](#status) reads.
+
+### work block
+
+```text
+coordination-kit work block WORK --reason TEXT [--owner ROLE]
+```
+
+Records the item blocked with a reason and, optionally, the registered role that can clear it,
+which gets a notice.
+
+### work unblock
+
+```text
+coordination-kit work unblock WORK
+```
+
+Clears the item's open block.
+
+### work ai-review
+
+```text
+coordination-kit work ai-review WORK
+coordination-kit work ai-review WORK --head SHA [--base SHA]
+```
+
+Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
+item, or of a proposed item's candidate. Exits 1 unless the review passes.
+
+### work ready
+
+```text
+coordination-kit work ready WORK
+coordination-kit work ready WORK --branch BRANCH --head SHA [--base SHA] --summary TEXT --evidence TEXT [--refresh-policy]
+```
+
+Records a started item ready for integration after its required AI review. A work-file item started
+with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
+commits.
+
+### work pr
+
+```text
+coordination-kit work pr WORK [--number N]
+```
+
+Opens a pull or merge request for a proposed item's pushed candidate, or links request `N`. The
+forge and project come from the checkout's remote URL.
+
+### work merge
+
+```text
+coordination-kit work merge WORK
+```
+
+Merges a proposed item's approved candidate through its request, or by push without a PR stage.
+
+### work verify
+
+```text
+coordination-kit work verify WORK [--evidence REF]
+```
+
+Closes an item after observing its merge on `main` and, when the configuration lists
+[required checks](configuration.md#integration), their success for that commit
+(`work-checks-unverified`). The merge and verification are recorded as stage evidence first. A
+`superseded` item needs a successor on `main` that names it. A declared shipment needs its evidence
+(`work-shipment-unverified`).
+
+### work cancel
+
+```text
+coordination-kit work cancel WORK [--reason TEXT]
+```
+
+Declines or cancels a proposed item (`--reason` required), or closes a work-file item whose file on
+`main` says `cancelled`.
+
+### work replace-dependency
+
+```text
+coordination-kit work replace-dependency WORK --dependency APP:WORK_ID --replacement APP:WORK_ID
+```
+
+Replaces a proposed item's dependency.
+
+### work compact
+
+```text
+coordination-kit work compact [APP]
+```
+
+Reduces an app's settled work to terminal receipts for synchronization, offline.
+
+### work sync
+
+```text
+coordination-kit work sync [APP]
+```
+
+Exchanges an app's work journal through its checkout's remote on the journal branch:
+`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
+with conflicts means those IDs were isolated and the other items synced. See
+[share work through Git](../guides/standalone.md#share-work-through-git).
+
+## Graph
+
+### graph show
+
+```text
+coordination-kit graph show [WORK] [--depth N]
+```
+
+Prints the decision graph over the configured apps' work files and the store, or the nodes within
+`--depth` (default 2) of `WORK`.
+
+### graph why
+
+```text
+coordination-kit graph why DECISION
+```
+
+Prints a decision's supersedes chain with each item's approved line, if any.
+
+## Store
+
+### store rebuild
+
+```text
+coordination-kit store rebuild
+```
+
+Verifies the event hash chain and recreates every projection from the events.
+
+### store prune
+
+```text
+coordination-kit store prune [--account-path ABSOLUTE_PATH ...] [--retire-projections] [--target-bytes BYTES]
+coordination-kit store prune --retire-wake-receipt UUID
+coordination-kit store prune --apply --plan-sha256 SHA256 --retire-wake-receipt UUID
+coordination-kit store prune --apply --plan-sha256 SHA256 [--account-path ABSOLUTE_PATH ...] [--retire-projections] [--target-bytes BYTES]
+```
+
+The one command that shrinks the store. Without `--apply` it previews an exact forward-only prune
+of closed history, without a copy, and its peak storage use. `--retire-projections` adds verified
+obsolete projections, `--target-bytes` reports cleanup progress and `--account-path` adds a
+location to the storage check. `--retire-wake-receipt` handles one checkpointed Codex receipt as a
+separate plan. `--apply --plan-sha256` applies the reviewed preview with the same options; the plan
+digest, custody digest, registry lock, storage budget and intent and receipt files guard it. A plan
+that changed since the preview is `history-prune-plan-changed`. See [the store](store.md).

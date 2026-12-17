@@ -1,42 +1,42 @@
 # Coordination store
 
-The coordination store behind the `msg`, `work`, `graph`, `question`, `hold`, `decision`,
-`session` and `handoff` commands: its schema, the library API, the writer fence, wakes, questions, holds and decisions,
-work records, the decision graph and imported requests.
+The append-only journal behind `join` and the `msg`, `question`, `hold`, `handoff`, `work` and
+`graph` commands: where it lives, who writes to it, its events and projections, wakes, and the
+library API.
 
 ## Everyday operations
 
-- [Read or close a message](#message-lifecycle).
-- [Check wake outcomes and inbox fallback](#wakes).
+- [Send, read and close messages](#message-lifecycle).
+- [Check wake outcomes](#wakes).
 - [Record questions, holds and decisions](#questions-holds-and-decisions).
 - [Track work and record evidence](#work-records).
+- [Move roles between harnesses](#sessions-and-handoffs).
 
-Workspace operators can [prune closed message history](#prune-closed-message-history-without-a-copy)
-when maintaining an established journal. Setup and everyday coordination do not require it.
+[Pruning](#prune-closed-message-history-without-a-copy) shrinks an established journal. Setup and
+everyday coordination do not need it.
 
-## Location and settings
+## Location
 
-The append-only filesystem journal is authoritative. Standalone projects and canonical
-shared workspaces keep one journal at `.coordination-kit/coordination/` in the primary
-checkout. Existing shared installations selected by `config.json` keep using
-`var/coordination/` until the [in-place layout migration](../guides/upgrading.md#migrate-an-existing-workspace).
-Read-only commands leave a fresh checkout untouched. The first successful write records an
-authority receipt and its source-fence witness.
+The journal is authoritative. Each root keeps one journal at `.coordination-kit/coordination/` in
+its primary checkout, whether it configures one app or many. Read-only commands leave a fresh
+checkout untouched. The first write records the authority receipt `coordination-authority.json`
+in the state directory and its witness `coordination/source-fence.json`. A legacy database or
+sidecar without active file authority refuses with `file-authority-legacy-state`. Wake files,
+channel files and Codex receipts use the [state root](configuration.md#state). Projections are
+rebuilt in memory from committed events whenever the store opens.
 
-An already activated filesystem store reuses its journal and existing authority receipt.
-If a legacy database or sidecar exists without active file authority, the store refuses to
-initialize with `file-authority-legacy-state`.
-See the [filesystem authority requirements](../guides/upgrading.md#filesystem-authority).
-Wake endpoints and artifacts use the existing [state root](configuration.md#state).
-The JavaScript query indexes are rebuilt in memory from committed events.
+A checkout moved by an earlier checkout rebind keeps its receipts: `checkout-rebind.json` in the
+state directory and the prepared intent in the external state root. Store access and `status`
+verify them against the authority receipt and refuse a mismatch with `rebind-binding`, or a
+partial pair with `rebind-incomplete`.
 
 ## Filesystem layout
 
-The following example shows filesystem records for Archie. Sequence numbers and
-record IDs are illustrative. Subdirectories appear as records are written.
+Sequence numbers and IDs below are illustrative. Directories appear as records are written.
 
 ```text
 .coordination-kit/coordination/
+├── source-fence.json
 ├── journal/
 │   ├── writer.lock
 │   ├── batches/0000000000000001.json
@@ -46,135 +46,54 @@ record IDs are illustrative. Subdirectories appear as records are written.
 │   │   └── messages/originals/<message-id>.json
 │   └── archies-dog-walks%2Ftech/
 │       ├── messages/dispositions/<message-id>/42.json
-│       ├── questions/<question-id>/43.json
-│       ├── holds/<hold-id>/44.json
-│       └── workers/<verified-worker-id>/work/archies-dog-walks/<work-id>/45.json
+│       ├── inbox/reads/43.json
+│       ├── questions/<question-id>/44.json
+│       ├── holds/<hold-id>/45.json
+│       └── work/archies-dog-walks/<work-id>/46.json
 ├── coordinator/
-│   ├── holds/<policy-hold-id>/46.json
-│   ├── compaction-policies/<policy-id>/51.json
-│   ├── handoffs/<handoff-id>/47.json
-│   ├── delivery/48.json
-│   └── reviews/49.json
-└── legacy/quarantine/50.json
+│   └── handoffs/<handoff-id>/47.json
+└── legacy/quarantine/48.json
 ```
 
-| Path                                   | Meaning                                                                                                                                                                        |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `source-fence.json`                    | The witness for the sibling `coordination-authority.json` authority receipt.                                                                                                   |
-| `journal/batches/<first-seq>.json`     | Immutable commit manifest with the event range, hash chain and exact companion path digests. The filename is the first sequence padded to 16 decimal digits.                   |
-| `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and bounded journal writer lock. A pending transaction may leave prepare or staging files in `journal/` for recovery.                              |
-| `roles/<encoded-role>/messages/`       | Sender-owned originals and separate recipient-owned dispositions by exact message ID and event sequence. `%2F` encodes a slash in a game role key.                             |
-| `roles/<encoded-role>/`                | Per-role inbox reads and wakes, sessions, work, requests, questions, decisions and holds. Verified worker work records can use a child namespace under the actual parent role. |
-| `coordinator/`                         | Handoff records and historical policy holds, compaction policies and runner and review evidence.                                                                               |
-| `legacy/quarantine/`                   | Events or event parts whose ownership or scope could not be verified. They stay available as evidence with their reason.                                                       |
+| Path                                   | Content                                                                                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `journal/batches/<first-seq>.json`     | Immutable commit manifest: the event range, hash chain and exact companion path digests. The name is the first sequence padded to 16 digits.                                          |
+| `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and the journal writer lock. An interrupted transaction may leave preparation files in `journal/` for the next writer to recover.                         |
+| `roles/<encoded-role>/`                | Each role's records: originals it sent, dispositions and inbox reads of its messages, wakes, sessions, questions, decisions, holds, work and proposed items. `%2F` encodes the slash. |
+| `coordinator/`                         | Handoff records, and replayed historical records such as policy holds, runner events and review briefs.                                                                               |
+| `legacy/quarantine/`                   | Events, or parts of events, whose owner or scope could not be verified, kept as evidence with their reason.                                                                           |
 
-Preserve any existing authority receipt, qualification and source-fence records when upgrading.
-A companion path carries authority only when a committed batch names its exact digest. The next
-writer recovers uncommitted preparation. Use the CLI to read and change coordination state.
-Keep the journal, companion records and authority metadata out of Git, and retain independent
-backups outside the checkout. See [configuration and Git boundaries](configuration.md#state).
+A companion path carries authority only when a committed batch names its exact digest. Use the
+CLI to read and change coordination state. Keep the journal, its companion records and the
+authority metadata out of Git, and keep backups outside the checkout. See
+[configuration and Git boundaries](configuration.md#state).
 
-## Temporary artifacts
+## Writer fence
 
-Record a verified reference in the existing work, task, or message when consumers can resolve
-it for as long as needed. Examples include a commit and path, a published asset and checksum,
-or an existing evidence record. Verify the match and consumer access before releasing a copy.
+Every write is attributed to the actual caller, which comes only from the session binding:
 
-Keep a disposable payload only for a current need that a reference cannot serve. Each payload
-has one owner, linked to its existing work, task, or operation, with its consumer, purpose and
-release boundary visible there. When the last consumer releases it, verify that no live work,
-hold, job, handoff, or other dependency still needs it, preserve the small durable evidence
-needed to verify the result, then let the owner remove the exact payload. The owner remains
-responsible until that release, including after the linked work closes.
+- **Session caller.** The native ID is `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. The caller
+  is the registered role whose effective harness conversation equals that ID. An ID that binds no
+  role is `caller-unbound`, and one that matches several roles is `caller-ambiguous`. `join`
+  also refuses both variables set as `caller-ambiguous`.
+- **Operator.** A plain shell, with neither variable set, is the reserved identity
+  `coordination-kit/operator`, recorded with a null native ID.
 
-### After shipment
+Coordination Kit sends its own reports as the reserved `coordination-kit/watchdog`. Both reserved
+identities are roles of the `coordination-kit` app: no configuration or registry may declare or
+bind them, and neither can receive messages.
 
-Record the work ID, repository, exact shipped Git revision, compact outcome, and relevant
-check and delivery IDs in the [work record](work-files.md#verification). Use the shipped
-source to trace the change. Retire generated proof files, logs, screenshots, input snapshots,
-and build outputs once their current use ends. Historical proof bundles need no byte-for-byte
-reconstruction. Keep published distribution assets, required recovery copies, and payloads
-with a current consumer, open decision, or explicit hold. Record the owner, reason, and
-release boundary for each retained payload. Live operational data follows its own controls,
-including the [wake receipt retirement rules](#wakes).
+Commands that ask who the caller is refuse a plain shell with `session-required`: `join`,
+`msg inbox`, `msg peek` without an ID, `question open` and `handoff ready`. Other writes accept
+the operator. Wrong-target guards apply to session callers: `not-recipient` for another role's
+message, `not-owner` for another role's question, hold or work item, and the handoff source and
+target checks. The operator passes them, and its writes are recorded as the operator's. There are
+no identity flags.
 
-## Transferring an unresolved message
-
-The addressed recipient's `msg done` records collection for the exact
-original in the same transaction if closure comes before an inbox pull. Other uncollected originals keep their delivery and
-wake state. Retrying a terminal disposition does not create a new receipt.
-A worker-attributed disposition uses an existing collection from the bound
-role owner.
-Exact disposition collection has its own event. A role address can record
-collection without claiming native provenance.
-
-Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
-and the remaining action has a canonical home. A target is open and
-started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
-(`question:ID`), or an open successor (`message:ID`) that links to
-the original. The transfer records the destination, owner and evidence in
-the same close event. An identical retry remains a no-op after closure.
-
-When the destination belongs to another role, collect that role's
-acceptance addressed from the destination owner to the original recipient. The acceptance
-links the original with `message=ID` and the target with its exact link kind
-and reference, and marks `event-kind=message-transfer-accepted`. Supply its
-ID with `--acceptance`. An unresolved original stays open until the recipient
-closes or transfers it.
-
-## Prune closed message history without a copy
-
-`store history prune` is the only way to shrink the store. Use it for routine pruning in a
-file-backed workspace. Preview reads the selected journal and replays the reduced checkpoint
-in memory. It reports the current head, active-state verification, eligible counts, proposed
-retirement digest and peak storage estimate. It creates no files.
-
-The storage check counts allocated blocks across the coordinator's runtime and
-handoff paths, the external state root, the runner state and the journal. Add
-`--account-path ABSOLUTE_PATH` for each workspace bookkeeping location outside
-those roots, including any existing temporary copies. The check includes the
-checkpoint and transaction metadata that can exist before old files are removed.
-An operation can proceed only if its staging fits below the 10 GB bookkeeping
-ceiling and on the filesystem that holds the journal.
-
-Pass `--target-bytes BYTES` to measure progress toward a one-time target for the
-same accounted roots. For 1 GB, use `1000000000`. Preview subtracts verified
-single-link retirement files and adds the retained checkpoint and metadata allowance.
-It reports whether the plan reduces allocated storage and reaches the target.
-The target is informational. Peak staging and free-space admission still govern
-apply, and an already selected prune can finish under its original plan.
-
-Use `--retire-projections` to include derived files in the retired source generations.
-The plan qualifies only recognized role and coordinator projections that match the
-complete event or a reproducible inbox or message projection from the verified replacement
-checkpoint. Files named by journal evidence,
-files with extra provenance, and unknown or altered files stay in place. Apply retains
-the authority fences and leaves independent restores and runner cursors untouched.
-Before applying, verify that no pinned restore, archive receipt, or direct consumer
-requires those projections or the pre-selection ancestry.
-
-Adopt a checkpoint schema 4 reader on every affected path and drain affected
-writers and delivery observers before applying. Run the preview, review its
-scope and storage figures, then use
-`store history prune --apply --plan-sha256 SHA256` with the same accounting paths and
-measurement options. The pinned plan digest, the custody digest, the registry lock, the
-storage budget and the intent and receipt files guard the apply. A digest that no longer
-matches the current plan, or a recorded intent for a different plan, refuses with
-`history-prune-plan-changed`. Apply verifies the head, registry and delivery cursor
-snapshot before selection. A file-change refusal identifies the failed check and the first 16
-hex digits of the SHA-256 of its journal-relative path. A new batch beyond the captured live
-head makes the preview stale. Capture a fresh preview at a quiet boundary. The command keeps
-the runner cursors in place, fences the old writer and removes verified eligible history files.
-It writes the selected checkpoint, a temporary path-and-digest inventory for recovery and a
-compact result receipt.
-
-If interrupted, rerun apply with the exact plan and accounting paths.
-Once selection is committed, retirement can resume even if the new journal has
-accepted writes. Hold or question state, current deduplication, unresolved
-originals and the exact bodies referenced by live work remain in the
-selected journal. The recorded keys for attempted review wakes survive.
-Unknown files and copies outside the verified allowlist stay
-under their current owners.
+The fence reads `registry.json` on every command, so a harness switch or a rebind after `/clear`
+takes effect at once. Anyone with access to the workspace and its state can act as the operator:
+restrict filesystem access to the store and its backups accordingly. Locks, registry revisions,
+holds and wake guards still apply to the operator.
 
 ## Schema
 
@@ -183,125 +102,78 @@ The committed journal is append-only.
 | Field      | Content                                                                                                   |
 | ---------- | --------------------------------------------------------------------------------------------------------- |
 | `seq`      | 1, 2, 3, ... in commit order.                                                                             |
-| `key`      | Unique idempotency key, one per command (`msg.sent:<id>`, `msg.closed:<id>`, `msg.imported:<id>`, ...).   |
+| `key`      | Unique idempotency key per write, such as `msg.sent:<id>` or `hold.set:<id>`.                             |
 | `kind`     | Dotted lower-case kind, such as `msg.sent`.                                                               |
-| `actor`    | The role address, native conversation ID if recorded, and optional worker attribution.                    |
+| `actor`    | `role` and `nativeId`: the session binding, the operator or the watchdog. Wake events have a null role.   |
 | `at`       | ISO 8601 UTC time of the write.                                                                           |
 | `payload`  | The canonical JSON payload: keys sorted at every depth, no whitespace.                                    |
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                          |
 | `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`. |
 
-In-memory projection maps derived from committed events:
+Coordination Kit writes these kinds:
 
-- `messages`: one row per message with its sender, recipient, intent, body, `body_sha256`, links,
-  state (`sent`, `delivered`, `handled` or `superseded`), `unconfirmed`, delivery and
-  close times, work ID, superseding ID, evidence and legacy provenance. Historical
-  `msg.retained` events and retained imports replay as `delivered`. Look up messages by recipient, sender or ID.
-  A body removed from an earlier reduced checkpoint reads as `bodyExpired: true`.
-- `wake_state`: per recipient, `pending` (a send since its last pull) and the `outstanding` wake.
-- `wake_failures`: per recipient, the sequence of its last `inbox.read` (`read_seq`, 0 before
-  any), the count of guarded and failed wakes since then and the latest 20 of their IDs.
-- `wakes`: the wake log, one row per claimed or guarded wake with its harness, conversation,
-  count, outcome and detail.
+| Family    | Kinds                                                                                                                                              |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Messages  | `msg.sent`, `inbox.read`, `msg.collected`, `msg.closed`                                                                                            |
+| Wakes     | `wake.claimed`, `wake.completed`, `wake.guarded`, `wake.coalesced`                                                                                 |
+| Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled`            |
+| Holds     | `hold.set`, `hold.released`                                                                                                                        |
+| Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                              |
+| Work      | `work.started`, `work.evidence`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
 
-Historical runner events and review briefs replay into these maps. Nothing writes new ones.
+Journals also hold kinds that earlier releases wrote, such as imported messages and requests,
+runner events, review briefs, policy holds, compaction policies, artifact records and per-role
+handoff activation. They still verify and replay; nothing writes new ones. A kind without a
+projection is still stored and chained, so a later projection can read it on its next rebuild.
 
-- `bus_events`: one row per runner event, unique per (game, type, key), indexed by (game, sha).
-- `bus_completes`: one row per (game, sha) COMPLETE with its source, message ID and work IDs.
-- `bus_work`: each work ID once per game, with the commit whose COMPLETE first listed it.
-- `review_briefs`: one row per (game, slot) stored review brief with its recipient and message ID.
+Projections, rebuilt from the events:
 
-- `work`: one row per (repository, work ID) with its owner, state, parent, start, ready and finish
-  times and open block ([work records](#work-records)). A record's finish status and successors
-  are read from its `work.finished` event.
-- `work_evidence`: one row per stage record: stage, commit, reference, source and actor.
-- `work_retained`: one row per retained item of a work item: owner, reason and next boundary.
-- `questions`: one row per question with its owning role, title, work ID, options, state
-  (`pending`, `answered` or `cancelled`), opening and closing times, the answering decision and
-  the cancellation reason.
-- `question_answers`: the exact answer, its recording sequence, its work item (null until
-  supplied) and its Markdown projection status.
-- `decisions`: one row per decision, `{id, work, n, question, by, at, role, supersedes, text}`,
-  unique per `(work, n)`, where `id` is `<work>/D<n>` and `supersedes` is `<work>/D<k>` or null.
-- `requests`: one row per [imported request](#requests) with its owner, kind, summary, ledger
-  state, question status, source, named work IDs, reason, required owner and close.
-- `compaction_policies`: historical rows replayed from journaled policy events.
-- `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
-  covered work items, source, ledger state, reason, state (`active` or `released`) and times.
-  Historical user policy holds replay here as ordinary holds with `source: user-policy`.
-- `sessions`: the latest `session.started` per role: harness, native ID, CLI version and time.
-  Historical rows retain their recorded `cwd`. New rows project it as `null`.
-- `handoffs`: one row per handoff with its scope, from and to harness, state and opening and update
-  times; `handoff_roles` holds each role's source harness and ready and active times.
+- `messages`: one row per message: sender, recipient, body and `body_sha256`, links, state
+  (`sent`, `delivered`, `handled` or `superseded`), delivery and close times, work ID, successor,
+  evidence, transfer and legacy provenance. A body removed by an earlier reduced checkpoint reads
+  as `bodyExpired: true`.
+- `wake_state`, `wake_failures`, `wakes` and `message_wakes`: per recipient, whether a wake is
+  pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
+  the wake log; the wake evidence of each message.
+- `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
+- `work`, `work_evidence` and `work_retained`: [work records](#work-records). `project_tasks`:
+  proposed items.
+- `sessions`, `handoffs` and `handoff_roles`: the latest session start per role and the handoff
+  records.
+- `requests`: [imported requests](#requests). Historical runner events, review briefs and
+  compaction policies replay into their own projections.
 
-Event kinds: `msg.sent`, `msg.imported`, `inbox.read`, `msg.closed`, `msg.retained`,
-`wake.claimed`, `wake.completed`, `wake.guarded`, `wake.rearmed`, `bus.event`, `bus.complete`,
-`review.brief`, `store.cutover`, `work.started`, `work.evidence`, `work.blocked`,
-`work.unblocked`, `work.ready`, `work.finished`, `work.retained`, `question.opened`,
-`question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`,
-`question.cancelled`,
-`hold.set`, `hold.released`, `hold.imported`, `hold.policy-set`, `hold.policy-released`,
-`compaction.policy-set`, `compaction.policy-revoked`, `request.imported`, `request.closed`,
-`store.retired`, `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state` and
-`handoff.active`. Coordination Kit no longer writes `wake.rearmed`, `bus.event`,
-`bus.complete`, `review.brief`, `store.cutover`, `hold.imported`, `hold.policy-set`,
-`hold.policy-released`, `compaction.policy-set`, `compaction.policy-revoked`,
-`request.imported`, `request.closed` or `store.retired`; historical events of these kinds
-still replay and validate. A kind with no projection is still stored and chained, so a
-later projection can read it on its next rebuild. A journal may also hold `reminder.claimed`,
-`reminder.settled`, `notice.consumed` and `notice.released` from the retired reminder ledger and
-native notice proofs, and generated coordinator attention as ordinary messages. They replay
-without error: a notice ends the exact outstanding wake it names, an attention message closed with
-`attention-source-cleared` keeps no delivery time, and the reminder kinds project nothing.
-
-Reconstructing reminder files uses the recorded actor. Both reminder kinds retain
-their coordinator records under `coordinator/reminders/<id>/<seq>.json` for the historical
-`game-coordinator` actor, including a null native ID, even after that role leaves the
-registry. A different or missing role retains the `coordinator-actor-unverified`
-quarantine disposition. A new registry name cannot confer historical authority.
-
-`store rebuild` verifies the selected checkpoint and tail, or the full journal hash chain, and
-replays the committed events into fresh in-memory maps. `Store.verify()` checks the same history.
+`store rebuild` verifies the selected checkpoint and tail, or the whole hash chain, and replays
+the events into fresh projections. It prints `{schema, verified, events, head}`.
 
 ## Message lifecycle
 
-1. `msg send` commits the original (ID, sender, recipient, intent, body, body hash, links) as
-   `msg.sent` and marks the recipient wake-pending. Nothing native happens before that commit.
-2. It then attempts at most one wake (below). The wake outcome never changes message state.
-3. The recipient's own `msg inbox` records every listed `sent` message as `delivered` in one
-   `inbox.read` event, which also clears its pending and outstanding wake. A read with nothing
-   new and no wake state writes nothing. It prints every open message with its body.
-4. The message stays open until the recipient records one disposition with `msg done ID`
-   (`handled`, or `superseded` with `--superseded-by`) or `msg transfer ID`. A close of a message
-   still `sent` also sets its delivery time, since the recipient acted on it.
+1. `msg send` commits the original as `msg.sent` and marks the recipient wake-pending. Nothing
+   native happens before that commit. The sender is the caller, or the registered role that
+   `--from` names. See [send a message](messages.md#send-a-message).
+2. It then attempts at most one [wake](#wakes). The wake outcome never changes the message.
+3. The recipient's `msg inbox` lists every open message with its body and records each `sent`
+   one as `delivered` in one `inbox.read` event, which also clears the recipient's pending and
+   outstanding wake. A read with nothing new writes nothing.
+4. The message stays open until its recipient closes it with `msg close` (`handled`, or
+   `superseded` with `--superseded-by`) or `msg transfer`. Closing a message that is still `sent`
+   also records its collection.
 
-`msg done` accepts repeatable `--evidence REF` links. `msg status ID` exposes the evidence
-alongside the disposition. `msg peek` reads the open messages, or one message by ID, without
-recording anything.
+`msg peek` lists the same messages without recording anything, and `msg peek ID` reads one
+message with its body and wake diagnostics for any caller. `msg history` prints message events in
+sequence order, metadata only.
 
-Only the recipient can deliver or close its own messages (`not-recipient`). Repeating a
-send with the same ID and identical content, or the same close, is a no-op reported with
-`duplicate: true`; any other reuse is `id-conflict` or `already-closed`. A send without an ID
-gets a fresh UUID. Use `msg send UUID` with the same UUID on every retry.
+A send with a [key](messages.md#message-keys) gets a derived ID, so a retry with the same sender
+and key returns the stored original with `duplicate: true`: the first write wins. The same ID to
+another recipient is `id-conflict`. Repeating an identical close is a no-op; any other change to a
+closed message is `already-closed`.
 
-### Unverified originals
+`senderVerification` is `verified` when the sending session's binding is the sender, or for the
+watchdog, and `declared` for an operator send or a `--from` sender without its own session.
 
-Sender verification describes recorded attribution. A recipient may handle a durable original
-without an extra sender decision, including originals stored before this change. Work, delivery
-and other actions linked by the message still use their own approvals and evidence.
-An imported original can carry `unconfirmed: true` as evidence of uncertain historical
-delivery. Transfer still requires an exact collection of the source, a live
-destination and any required owner acceptance. The historical flag remains visible.
-
-Use a [linked question](messages.md#record-an-explicit-user-decision) when an
-action requires a user decision. The question stores the original message ID
-and body digest along with the prompt, choices and answer. Existing
-`msg decide` receipts remain visible in the inbox and `msg status`.
-Historical declines retain their terminal `handled` state and decision receipt.
-
-`msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches
-a secret shape (`secret-shaped-body`). The shapes favour recall over precision; a refused body
-that holds no secret is rephrased:
+`msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
+(`secret-shaped-body`). The shapes favour recall over precision; rephrase a refused body that holds
+no secret.
 
 | Shape             | Matches                                                                                  |
 | ----------------- | ---------------------------------------------------------------------------------------- |
@@ -317,529 +189,316 @@ that holds no secret is rephrased:
 | `bearer-token`    | `Bearer` followed by 24 or more token characters.                                        |
 | `url-credentials` | A URL with a `user:password@` part of 6 or more password characters.                     |
 
-## Writer fence
+### Transferring an unresolved message
 
-Exact native writers resolve their current binding. These include work writes,
-own question and hold writes, `session start`, `handoff ready` and `handoff active`.
-Routine messages accept [role addresses](messages.md#store-messages).
-Sends without a selected role or native match can use `[unbound]`. That address carries
-queue intent and no native ID or worker attribution. The guarded wake and recipient lifecycle apply.
+Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
+(`message-collect-required` otherwise) and the remaining action has a live home:
 
-The caller is the registry role whose effective harness
-conversation ID equals the caller's native ID. The native ID is `--native-id ID`, else, for each
-role, the variable of that role's effective harness: `CLAUDE_CODE_SESSION_ID` for Claude and
-`CODEX_THREAD_ID` for Codex. A Claude ID in `CODEX_THREAD_ID`, or the reverse, binds nothing.
+- `work:APP:WORK_ID`: started, unfinished work;
+- `question:ID`: a pending question;
+- `message:ID`: an open successor that links the original as `message=ID` or `reply=ID`.
 
-| Refusal               | Cause                                                                           |
-| --------------------- | ------------------------------------------------------------------------------- |
-| `caller-unidentified` | No `--native-id` and neither variable set.                                      |
-| `caller-unbound`      | No role's effective binding equals the native ID.                               |
-| `caller-ambiguous`    | More than one role matches, such as both variables set and each binding a role. |
-| `invalid-native-id`   | `--native-id` is not a canonical UUID.                                          |
-
-`harness select` rotates the binding, so the fence follows it with no other step. There are no
-epochs, claims or enrollment. Every send reads `registry.json` in the selected state directory. The one
-exception that writes a binding is `session start`, which may
-[rebind a Claude role after /clear](#rebind-after-clear) before the fence admits the caller.
-
-A worker writes under its parent's binding. `--worker NAME` records an attribution beside the
-role on the event and the message. It is not verified: any caller bound to the role may name any
-worker, so it is a label for reading history, not an identity. A Codex child has its own
-`CODEX_THREAD_ID`, which binds no role; see [Codex workers](#codex-workers).
-
-### Dispatch and worker records
-
-Use the existing work ID and owner when dispatching an item. To record a worker's
-session or checkout, add `--dispatch SESSION_OR_CHECKOUT` when starting the work.
-The note supplies routing context in the work record. Repeating the start with a
-different note returns `dispatch-conflict`.
-Use the owner record or explicit operator confirmation to route a request to
-finish or pause. The owner can start the item, record the worker's result and
-check status with the same work ID even when historical spawn details are
-unavailable. Preserve any pending question or hold when arranging a pause.
-
-Exact session binding still applies when operating on a native queue. Verify
-that affected writers have drained before changing the journal or checkout, and
-confirm current authority before transferring ownership.
-
-### Codex workers
-
-Under file authority, a Codex child of a role's bound Codex conversation can start an open
-item that the role owns, linked to a parent item, then record that item's `implemented`
-evidence and mark it ready. It runs from its own environment, without `--native-id`:
-
-```sh
-coordination-kit work start CHILD_ID --parent REPOSITORY:PARENT_ID --worker NAME --root REPO
-coordination-kit work evidence CHILD_ID --stage implemented --sha SHA --worker NAME --root REPO
-coordination-kit work ready CHILD_ID --worker NAME --root REPO
-```
-
-Before these verbs the CLI reads the caller's own `CODEX_THREAD_ID` with `thread/read` on the
-[Codex control socket](registry.md#scoped-harness-doctor). The fence admits the caller as the
-role when the thread binds no role, the app-server reports it was spawned by exactly one active
-Codex role's bound conversation, and the role is not held. The event records the role, the
-child's native ID and the `--worker` label; `evidence` and `ready` also require that the same
-child started the item. Every other write, including `work finish` and starting an unlinked
-item, needs the role's own binding. An explicit `--native-id`, a worker label, a different
-parent, a spawn source that names another parent or an unreachable control socket leaves the
-caller `caller-unbound`.
-
-## Operator commands
-
-Coordination Kit assumes operators with access to the workspace and its state are authorized.
-Operator commands can run outside a registered conversation. Examples include store
-maintenance, message status and history with bodies, harness selection, and opening or
-advancing a handoff. The workspace registry still resolves target roles and bindings.
-
-Filesystem access and locking, registry revisions, journal writer coordination, holds and
-wake guards still apply. Configure filesystem access to the
-store and its backups for the people and processes trusted to operate the workspace.
+Anything else is `message-transfer-target-not-live`. The close event records the destination, its
+owner and the evidence. When the destination belongs to another role, pass `--acceptance` with a
+message from that owner to the recipient, sent after the original and collected by the recipient,
+whose links include `event-kind=message-transfer-accepted`, `message=<original ID>` and the target
+(`message-transfer-acceptance-required` otherwise). An identical retry after closure is a no-op.
 
 ## Wakes
 
-A wake carries no message payload. Both harnesses use the same wording.
+A wake carries no message payload: it is a fixed [notice](messages.md#wake-notices) telling the
+role to collect its inbox, and it grants no authority. One adapter per harness delivers it to the
+role's current binding:
 
-> Coordination Kit notice. Collect your durable inbox with
-> `coordination-kit msg inbox --role ROLE`. Act now on requests
-> already within your authority. Prompt the user only if an action requires their decision.
-
-The role is the only substitution. A wake grants no additional authority.
-The store keeps the unread count and exact IDs as internal evidence. One adapter per harness
-delivers the notice to the role's current binding:
-
-- Claude: the store writes the role's [wake file](messages.md#wake-files) through `writeWakeFile`,
-  which advances `seq` by one. The file is keyed by role, so the channel serving the role
-  announces it whichever conversation the role is bound to, including after a
-  [rebind after /clear](#rebind-after-clear). Historical selected Claude
-  claims retain `channelId` and `sessionHash`. An accepted completion can record
-  `claudeSeq`. Notification receipts remain separate.
-- Codex: one control-socket `thread/queue/add` through the guarded queue path, with a receipt at
-  `wake/codex/<wake-id>.json` beside the store.
-
-Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
-can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
-Ordinary Codex claims record `textFormat: "action-v2"`, the notice above. Claims from
-releases before 20.0.0 keep `action-v1`, whose notice adds `--include-body` to the inbox
-command, and replay with those exact bytes. Replay preserves the original bytes of `neutral`
-notices and the original count on older claims without a format. An unknown format cannot
-reconstruct a receipt. Every form suppresses another wake for the same role in the native
-queue. Older clients cannot reconstruct `action-v2` proofs. Upgrade queue readers before
-mixing versions.
-
-A historical `action-address-v2` claim (`action-address-v1` before 20.0.0) keeps the stored
-key in `role` and the public notice address in `noticeRole`. Replay reconstructs the action
-notice from that address, and existing claims and receipts keep their original bytes.
-
-To preview retirement of one inactive, checkpointed receipt, use
-`store history prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
-`--apply --plan-sha256 SHA256`, after all affected readers and maintenance writers support
-journal proofs. The command verifies the receipt bytes and the selected proof under the existing
-UUID lock. It keeps the lock, and a repeated apply against the same selection reports
-the file already absent. Journal pruning preserves definitive proofs. Sending, ambiguous
-and legacy receipts without a definitive journal proof remain in place.
+- Claude: the role's [wake file](messages.md#wake-files) advances by one, and the
+  [wake channel](messages.md#wake-channel) serving the role announces it, whichever conversation
+  the role is bound to.
+- Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
+  under the state root. Definitive outcomes also keep a compact proof in the journal.
 
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
-outstanding wake for its current binding. Before claiming it, the store checks the registry: an
-unregistered, unbound or held recipient (`ownership` not `active`, or `phase` `held` or
-`source-held`) gets no wake. Then the store guard (`questionHoldGuard`, the default `storeGuard`
-port of `wakeRecipient`) withholds it while the recipient has a pending question or an active
-hold with scope `role`, logged `guarded` with `recipient-question-pending` or
-`recipient-hold-active`. The wake blocker reports `kind: "hold"` for every hold, including a
-replayed user policy hold. Work-scoped holds and role-owned game holds apply at work start.
-The guard is checked when claiming a wake and again before native delivery.
+outstanding wake for its current binding. The store then checks, in order:
 
-For Codex the queue path also checks, on one control connection, that the thread takes direct
-input, waits on no question or approval (`state-unavailable` otherwise) and has a completed or
-in-progress latest turn, and that no earlier wake for the role is still queued
-(`native-notice-already-queued` on a match). An [unverified queue read](messages.md#store-messages)
-also withholds the wake. A guard refusal is
-logged as `guarded` and leaves nothing outstanding. An identical send returns the original's
-recorded evidence without a native attempt.
+1. The registry: an unregistered, unbound or held recipient (`ownership` not `active`, or
+   `phase` `held` or `source-held`) gets no wake.
+2. The [workspace wake pause](#workspace-wake-pause).
+3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
+   (`recipient-question-pending`) or an active hold on the recipient's role
+   (`recipient-hold-active`) withholds the wake. A handoff hold does not withhold a wake to the
+   handoff's target harness.
 
-Pulling the durable inbox clears the outstanding wake on either harness. A `guarded` or `failed`
-completion also leaves nothing outstanding, so the next stored original attempts one new wake.
-An `accepted` or Codex `ambiguous` wake stays outstanding until the recipient pulls. An original
-arriving behind an outstanding wake records `wake.coalesced` with its own ID and the prior wake
-reference. A rebind leaves the earlier binding's outstanding wake unmatched, so the next send
-wakes the new binding once.
+The guard is checked when claiming a wake and again before native delivery. For Codex the queue
+path also checks that the thread takes direct input, waits on no question or approval
+(`state-unavailable`), and has no earlier notice for the role still queued
+(`native-notice-already-queued`). A refusal is logged as `guarded` and leaves nothing outstanding.
 
-Replay applies the same rule to failed completions recorded by earlier releases, which kept them
-outstanding until a pull or a rearm. See [upgrading](../guides/upgrading.md#recover-failed-wakes).
+An inbox read clears the outstanding wake on either harness. A `guarded` or `failed` wake leaves
+nothing outstanding, so the next stored original attempts one new wake. An `accepted` or Codex
+`ambiguous` wake stays outstanding until the recipient reads its inbox. An original arriving behind
+an outstanding wake records `wake.coalesced`. A rebind leaves the earlier binding's outstanding
+wake unmatched, so the next send wakes the new binding once.
+
+Answering or cancelling a question, releasing a hold, and completing or cancelling a handoff each
+attempt one guarded wake of the affected role, since the write may clear its last guard. When that
+wake is deferred and originals are still unread, the result reports their count as
+`wake.inboxPending` with the command to run. A wake never answers or clears a question or hold.
+
+`msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
+payloads. Reason codes recorded by earlier releases stay readable.
+
+To retire one inactive, checkpointed Codex receipt, preview with
+`store prune --retire-wake-receipt UUID`, then apply the exact plan with
+`--apply --plan-sha256 SHA256` and the same UUID. Receipts without a definitive journal proof stay
+in place.
 
 ### Wake failure reports
 
-Each guarded or failed wake counts toward its recipient's streak since its last `inbox.read`:
-`wake.guarded` events and `wake.completed` with outcome `guarded` or `failed`. When the streak
-reaches 3, the store sends one message to the configured coordinator. It names the role, the
-wake IDs and the role's unread message IDs, and links them as `wake` and `message` with
-`event-kind=wake-failure-report`. The sender is the reserved `coordination-store` system sender,
-which no registry role can claim; the report shows `senderVerification: "verified"`. The message ID derives from the role and the `read_seq` of its streak, so later failures
-in the same streak store nothing. The role's next inbox read starts a new streak. The store
-then attempts one guarded wake to the coordinator.
+Each guarded or failed wake counts toward its recipient's streak since its last inbox read. When
+the streak reaches 3, the watchdog stores one message to the configured
+[`coordinator`](configuration.md#coordinator). It names the role, its latest 20 wake IDs and up
+to 20 of its unread message IDs, and links them as `role`, `wake` and `message` with
+`event-kind=wake-failure-report`. The message ID derives from the role and its last inbox read, so
+later failures in the same streak store nothing; the role's next inbox read starts a new streak.
+The store then attempts one guarded wake of the coordinator.
 
-The coordinator is the [`coordinator`](configuration.md#coordinator) role in
-`coordination-kit.json`, resolved through the registry, for workspaces and standalone projects
-alike. Without a configured coordinator, or when the registry does not bind it, the store keeps
-no report. A role's own failed wakes are never reported to itself.
-
-Pending questions withhold send-time wakes to their owner, including `--intent unblock`
-messages. Role holds and native input guards still apply. A wake never answers or
-clears a prompt or hold. When the owner answers or cancels its question or releases its hold, the
-command attempts one guarded wake. If that wake is deferred and originals are still unread,
-the result reports their count under `wake.inboxPending` and names the inbox command to run
-at a safe boundary. The hint leaves the messages unread. An answer without a work ID closes
-the question too. A refused `question answer` leaves the question pending and adds a `Hint:`
-line naming the question and the role whose send-time wakes it still withholds.
-
-Wake claims and refusals record the exact unread original IDs. `message_wakes` is an additive
-projection rebuilt from those events. Older events without original IDs yield unknown evidence,
-even when the recipient has other wake records. `msg status` and `msg peek` expose reason codes and
-safe references without native payloads. Peek leaves delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
-`decision-marker-absent`, stay readable.
+Without a configured coordinator, or when the registry does not bind it, no report is stored. A
+role's own failed wakes are never reported to itself.
 
 ## Workspace wake pause
 
-Workspace Kit uses `setWorkspaceWakePaused(layout, true)` before stopping
-workspace frontends. The transition waits for in-flight automatic wakes. While
-paused, messages still commit and recipients can read their inbox, but new
-automatic wakes are gated. The pause preserves registry bindings and role holds.
-
-After a verified workspace start, use `setWorkspaceWakePaused(layout, false)`.
-A Claude channel can then announce its saved wake. Codex input already accepted
-before the pause remains in the native queue. Startup inbox collection handles
-pending originals.
-
-## Message history
-
-`msg history` prints message events in seq order, metadata only. Use `msg peek ID` for a body.
+`wake pause` waits for in-flight automatic wakes, then writes the marker
+`workspace-wakes-paused.json` in the state directory. `wake resume` removes it and `wake status`
+reads it. Each prints `{"paused": BOOL}`. While paused, messages still commit and recipients can
+read their inbox, but new wakes are withheld as `workspace-wake-paused`. The pause preserves
+registry bindings and holds. An unreadable marker reads as paused. Codex input accepted before the
+pause stays in the native queue.
 
 ## Questions, holds and decisions
 
-Each record has a registered owner. Ordinary writes accept `--role ROLE`
-or a repository-local `coordination-kit.role` setting. If neither is set, use
-available native attribution, the record's owner for an existing question or
-hold, or the sole registered role. Select the role explicitly when required
-attribution is ambiguous. An explicitly selected role must agree with the
-record's owner for updates that act on its behalf. A question record represents a prompt and
-its durable answer.
-
 ### Questions
 
-- `question open --title TEXT` records a pending question owned by the caller. Without an ID it
-  gets the next role-scoped ID `q-<role>-<n>`, with `/` in a game role written as `-`
-  (`q-archies-dog-walks-tech-3`), one above the highest such ID in the store. A retry that must
-  not open a second question uses `question open Q` with the original ID; repeating it with the same owner, title, work and
-  options is a no-op (`duplicate: true`), and any other reuse is `id-conflict`.
-- `question answer Q [--work W] --text T [--by user] [--supersedes Dk]` closes the caller's
-  pending question and durably records the exact answer in a `question.answer-recorded` event before
-  Markdown projection. The recorded work ID is the default. An explicit ID must agree with the
-  recorded link (`work-mismatch`). `--by` defaults to `user`.
-- With no work ID from `--work`, the question or an earlier answer, the answer is recorded with
-  `work: null`. It still closes the question and attempts the owner's guarded wake, but no decision
-  is numbered: the output has `decision: null` and `workFile.reason` `question-work-required`.
-  `--supersedes` names a decision of one work item, so it needs a work ID (a usage error without
-  one).
-- `question project Q [--work W]` retries the caller's stored answer without re-entering it.
-  For an answer recorded without work, `--work` supplies the item in a `question.answer-work` event,
-  then numbers and writes the decision into it. Without `--work` such an answer is
-  `question-work-required`. Repeating the same work ID is a no-op, and a different one once the
-  answer has a work ID is `work-mismatch`. The answer joins that item's numbering order when its
-  work is recorded.
-- `question project Q --store-only [--work W]` permanently keeps an already answered,
-  linked, unnumbered question in the store. Optional `--work` must match the existing link.
-  The original receipt stays intact. The command returns `decision: null` and
-  `workFile.status: "store-only"`. It never accesses Markdown or consumes a number.
-  Repeating the disposition, projecting again or repeating the exact answer leaves it unchanged.
-- For other answers, repeating the same `question answer` retries the writeback, and a repeat that adds `--work`
-  to an answer recorded without one supplies the work item as `question project --work` does. A
-  different work ID from the recorded one is `work-mismatch`. Both verbs use the active owner
-  binding.
-- `question cancel Q --reason R` cancels the caller's pending question. Answering or
-  cancelling a closed question is a no-op when it repeats the recorded close, else
-  `already-closed`. Neither requires native evidence.
-- `--depends-on REPOSITORY:WORK_ID` on `question open` fences that exact work item at start, ready
-  and finish on either harness. New `question.opened` events record the opener's `harness`.
+- `question open --title TEXT` records a pending question owned by the calling session's role,
+  with its harness and conversation. Without an ID it gets the next `q-<role>-<n>`, with `/` and
+  `_` in the role key written as `-` (`q-archies-dog-walks-tech-3`). Reopening an ID with the same
+  owner, title, work, message and options is a no-op (`duplicate: true`); any other reuse is
+  `id-conflict`.
+- `question answer Q [--work W] --text T [--by user|ROLE] [--supersedes Dk]` records the exact
+  answer in `question.answer-recorded`, closes the question, then projects the
+  [decision line](#decision-lines). The recorded work ID is the default; a different one is
+  `work-mismatch`. `--by` defaults to `user`.
+- Without a work ID from `--work`, the question or an earlier answer, the answer is recorded with
+  `work: null`. It still closes the question, but no decision is numbered: the output has
+  `decision: null` and `workFile.reason` `question-work-required`. `--supersedes` needs a work ID.
+- `question link Q [--work W]` retries the projection of a recorded answer, or supplies the work
+  item of an answer recorded without one (`question.answer-work`). `--store-only` permanently
+  keeps an answered, linked, unnumbered question in the store: the output has `decision: null` and
+  `workFile.status: "store-only"`, and no Markdown is read.
+- `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
+  no-op; anything else on a closed question is `already-closed`.
+- `--depends-on APP:WORK_ID` on `question open` fences that work item at start, ready and verify
+  (`work-question-pending`) until the question closes.
 
-Reasons and options are single lines with no secret shape. Native prompt titles preserve line
-breaks and allow up to 4096 UTF-8 bytes. Decision text also goes into a public work file,
-so it is one line of at most 1000 characters with no secret shape,
-home-directory path, UUID or this machine's host name (`text-not-public`); the host name is read
-at run time and never stored.
+The owning role, from any binding on either harness, or the operator answers, links or cancels a
+question (`not-owner` otherwise).
 
-<a id="codex-question-recovery"></a>
+Titles, reasons and options are single lines with no secret shape; native prompt titles keep their
+line breaks, up to 4096 UTF-8 bytes. Decision text goes into a public work file, so it is one line
+of at most 1000 characters with no secret shape, home-directory path, UUID or this machine's host
+name (`text-not-public`). The host name is read at run time and never stored.
 
 ### Native prompt presentation and recovery
 
-Before presenting a Codex or Claude form in the owning conversation, use `question open` to
-record its exact wording, ordered options and every dependent `--depends-on REPOSITORY:WORK_ID`.
-Keep the returned question ID with the form. Repeated
-`--option LABEL` takes ordered labels. Repeated `--option-json JSON` takes objects with a
-`label` and optional `description`. `--work` separately names the decision Markdown target.
-The journal records the opening conversation and harness.
+Before presenting a Codex or Claude form, record it with `question open`: its exact wording,
+ordered options (`--option LABEL`, or `--option-json` objects with a `label` and optional
+`description`), `--work` for the decision target and every `--depends-on`. Keep the returned ID
+with the form.
 
-- Record an explicit user answer with `question answer ID --text TEXT`. For a native prompt,
-  `--by` must be `user`, its default. An accepted request, a default option, a timeout and an
-  interrupted or undisplayed form provide no answer. The question stays pending. The owner can
-  separately record an explicit cancellation and its reason with `question cancel`.
-- When visibility is unknown, check the exact question in its owning conversation. If the
-  owner needs to present it again, reuse the same record and options. The CLI records no live
-  native request identity. Replay retains a historical Codex identity in `codex.native` and
-  `codex.attempt` and on the pending-question wake blocker.
+- Record only an explicit user answer, with `question answer ID --text TEXT`. An accepted request,
+  a default option, a timeout or an undisplayed form is no answer: the question stays pending.
+  Record an explicit cancellation with `question cancel`.
+- When visibility is unknown, check the question in its owning conversation and present the same
+  record again. The CLI records no live native request identity; replay keeps historical Codex
+  identities.
 
-`question list` and session startup expose the recorded question independently of
-native prompt visibility. Session startup includes the owning role's unread count. Messages
-remain eligible for an explicit recipient inbox pull. Existing guarded native wakes still apply.
-Only exact listed work dependencies are fenced at start, ready and finish under the store
-transaction. Independent work retains its existing path.
-The additional schema-1 question projections rebuild from the same event history.
+`question list` and `join` report recorded questions independently of native prompt visibility.
 
 ### Decision lines
 
-Projection reads `docs/work/<W>.md` in the main checkout of the caller's registered worktree's
-repository. Once the file is readable, a `question.answered` event assigns a decision number one
-above the highest in the store and the work file. An earlier unnumbered answer for the same work
-item must be projected or marked store-only first (`decision-predecessor-pending`). A requested `--supersedes` must name
-an existing number (`invalid-supersedes`).
+The projection reads `docs/work/<W>.md` in the main checkout of the question owner's registered
+worktree, which must be on `main`. Once the file is readable, `question.answered` assigns a number
+one above the highest in the store and the work file. An earlier unnumbered answer for the same
+item must be projected or kept store-only first (`decision-predecessor-pending`). `--supersedes`
+must name an existing number (`invalid-supersedes`).
 
 ```text
 - D<n> (<by>, YYYY-MM-DD; answers <Q>[; supersedes D<k>]): <text>
 ```
 
-The line uses the UTC date of the recorded answer. It is written atomically under `## Decisions`,
-replacing a lone `None yet.` or inserting a missing line before the next higher number. The change
-is left unstaged. Retrying verifies the exact line and restores a missing one, including after a
-previously successful projection. A different line with the same number is preserved and reported
-as `decision-line-conflict`.
+The line uses the UTC date of the answer. It is written atomically under `## Decisions`, replacing
+a lone `None yet.` or inserting before the next higher number, and left unstaged. Retrying verifies
+the exact line and restores a missing one. A different line with the same number is kept and
+reported as `decision-line-conflict`.
 
-The answer stays recorded when the worktree, main checkout, work file or Decisions section is
-unavailable. In that case the command succeeds with `workFile.status: "failed"` and a reason. An
-interruption before the first projection outcome leaves `question.answer.projection.status` at
-`pending`. After a successful write or verification the status is `applied`. The numbered
-`decision` is `null` until numbering succeeds. A legacy numbered decision can be checked or
-repaired using the same command. Existing schema-1 stores acquire the answer projection when
-opened by the updated CLI. Use that CLI for a rebuild after recording an answer receipt.
-
-### Store-only upgrade
-
-Before the first disposition, stop and drain every writer, including runners and embedded
-CLI copies. Upgrade them together offline, verify the journal and rebuilt question and decision
-views, then restart only upgraded writers. No existing receipts need migration. Mixed writers
-and downgrades are unsupported. The schema-1 `question.projection` event reserves the
-`question.answered:Q` key instead of allocating a decision. History pruning retains the event
-and key. Version 13.6.2 can read the event but ignores the disposition when
-numbering. The reserved key blocks its writeback with `store_operation_failed` when it tries
-to allocate a number. It can still block subsequent answers or record a file failure.
+When the worktree, checkout, file or section is unavailable, the answer stays recorded and the
+command succeeds with `workFile.status: "failed"` and a reason. The numbered `decision` is null
+until numbering succeeds.
 
 ### Holds
 
-Use `hold set H --reason R` with exactly one of `--work WORK_ID`, `--app ID`, or
-`--role ROLE`. A role hold is owned by the selected role. App and work holds
-use the caller's role by default and accept `--owner ROLE` for explicit attribution.
-Repeating the same owner, target, and reason while the hold is active is a no-op.
-Reusing the ID in any other case returns `id-conflict`.
-`hold release H` releases the caller's own hold, including an imported
-`approval-ledger:<id>` hold it owns; a repeated release is a no-op. Holds also gate `work start`
-([hold seam](#hold-seam)). Historical `game:G` holds retain their effect and can be released.
+`hold set [HOLD_ID] TARGET --reason TEXT` sets a hold owned by the caller:
 
-Historical user policy holds (`hold.policy-set` events) replay as ordinary holds with
-`source: user-policy`. A `role:<role>` policy hold becomes that role's own `role`-scope hold.
-An `app:` or `work:<repository>:<id>` policy hold is owned by its issuer. They appear in
-`hold list`, and the owner releases one with `hold release ID`.
+- An address (`APP` or `APP/ROLE`) holds that role. A hold on the caller's own role has scope
+  `role`; on another role, `role:<ROLE>`.
+- `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`.
+
+An unknown app or role is `unknown-address`. Without an ID the hold gets the next
+`h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
+ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
+including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
+the operator (`not-owner` otherwise); a repeat is a no-op.
+
+A role hold withholds wakes to the held role and covers that role's work at `work start`
+(`work-held`). A work hold covers its item. Historical `app:` and `work:<id>` scopes, imported
+ledger holds and user policy holds (`source: user-policy`) replay with the same effect and are
+released the same way.
 
 ### Lists
 
-`question list [--role R] [--state pending|answered|cancelled]`, `hold list [--role R]
-[--state active|released]` and `decision list [--work W] [--role R]` take no caller and print
-`{schema, questions}`, `{schema, holds}` and `{schema, decisions}` in recording order. Tracked
-answered questions expose the exact answer and its latest projection outcome. The decision list
-contains numbered decisions. An absent store reads as empty.
+`question list [ADDRESS...]` and `hold list [ADDRESS...]`, with their `--state` filters, take no
+caller and print `{schema, questions}` or `{schema, holds}` in recording order. An address selects
+the questions owned by, or the holds owned by or holding, those roles; `APP/*` selects every role
+of an app. An answered question carries its answer, its latest projection outcome and its
+decision. An absent store reads as empty.
 
 ## Sessions and handoffs
 
-`session start` runs at a role's startup or resume. It resolves the caller through the fence,
-appends `session.started` with the role, harness, native ID and CLI version, and prints the
-role, harness and bound conversation, the registry revision, phase and ownership, the checkpoint
-`handoffs/<role key>/current.md` under the selected state directory (in a legacy `games`
-layout, `handoffs/<scope>/current.md` with scope `games/<game>/<role>`, `kits/<kit>` or
-`game-coordinator`),
-counts of pending questions, active holds and open inbox messages (`sent` and `delivered`),
-and each open handoff that includes the role. A role whose phase is `held` or `source-held` is
-refused `session-held` with the phase; an unbound caller gets the fence refusal unless the
-rebind below applies. Repeating it appends another event.
+`join [ADDRESS]` runs at a session's startup or resume:
 
-The immediate result still includes `session.cwd`. New events omit the working directory.
+- A role with no conversation on its effective harness is bound to the session, which makes the
+  session's harness the role's harness. Without a registry, this writes the first one.
+- A session already bound to the role resumes. A session bound to another role is
+  `caller-bound`; a role bound to another conversation is `role-bound`.
+- A Claude role cleared with `/clear` is rebound (below).
+- A session on the target harness of an open handoff that moves the role is registered as the
+  role's target conversation. No session starts until `handoff complete`.
+
+Without an address, `join` resumes the session's existing binding or applies the `/clear` rebind
+(`caller-unbound` otherwise). A role whose phase is `held` or `source-held` is refused
+`session-held`. A started session appends `session.started` (role, harness, native ID and CLI
+version) and prints the binding, the registry revision, phase and ownership, the checkpoint path
+`handoffs/<role key>/current.md` in the state directory, counts of pending questions, active holds
+and open messages, and the role's open handoffs. `bound` is true when the join wrote the binding.
+`join` also syncs the managed skills into the role's directory on a first bind and whenever the
+last sync recorded another CLI version, and reports it as `skillSync`. A failed sync is reported
+and the session still starts.
 
 ### Rebind after /clear
 
-A Claude `/clear` starts a new conversation ID, which the fence refuses as `caller-unbound`.
-After `/clear`, a Claude role runs `session start` before any other store verb.
-`session start` then rebinds the role, and only when every condition holds:
+A Claude `/clear` starts a new conversation ID, which the fence refuses as `caller-unbound`. Run
+`join` first after `/clear`. It rebinds the role only when every condition holds:
 
-- No `--native-id` was given, and `CLAUDE_CODE_SESSION_ID` is a canonical UUID.
-- Exactly one transcript `<projects>/*/<id>.jsonl` exists, where `<projects>` is
-  `$CLAUDE_CONFIG_DIR/projects`, or `$HOME/.claude/projects` without that variable.
+- `CLAUDE_CODE_SESSION_ID` is a canonical UUID, and exactly one transcript
+  `<projects>/*/<id>.jsonl` exists, where `<projects>` is `$CLAUDE_CONFIG_DIR/projects`, else
+  `$HOME/.claude/projects`.
 - The transcript header (records before the first `user` or `assistant` record, within 64 KiB)
-  holds exactly one `derived-from` record whose `sessionId` is the caller and whose single
-  `sessions` entry has `type` `claude_code_session`, `via` `clear` and a valid `id`. Fork and
-  resume lineage do not count.
-- That `id` is the effective Claude conversation of exactly one role whose effective harness is
-  Claude. The role's phase is not `held` or `source-held` (`session-held`), and no open handoff
-  includes it.
+  holds exactly one `derived-from` record for the caller whose single `sessions` entry has `type`
+  `claude_code_session`, `via` `clear` and a valid `id`. Fork and resume lineage do not count.
+- That `id` is the effective Claude conversation of exactly one role, which is not held
+  (`session-held`) and in no open handoff.
 
-The rebind writes `roles.<role>.conversations.claude` under the registry revision `session start`
-read; a changed revision refuses `rotation-conflict`. The session then starts with the new
-binding, and its output adds `rotation` with the old ID (`from`) and the new registry `revision`.
-Any other failed condition keeps `caller-unbound`. The registry revision and that output are the
-record of the rebind; `session.started` keeps its existing payload. Codex callers and every other
-verb are unchanged.
+The rebind writes `roles.<role>.conversations.claude` under the registry revision `join` read; a
+changed revision is `registry-conflict`. The output adds `rotation` with the old ID (`from`) and
+the new `revision`.
 
-A handoff moves a scope of roles from their current harness to `--to`.
-The operator opens the handoff and records its state transitions. Each participating role records
-its own readiness and activation.
+### Handoffs
 
-| Command                      | Caller                    | From state                      | To state    | Requires                                  |
-| ---------------------------- | ------------------------- | ------------------------------- | ----------- | ----------------------------------------- |
-| `handoff open --role ...`    | Operator                  | none                            | `preparing` | No open handoff covering any role.        |
-| `handoff ready`              | each role, source binding | `preparing`                     | unchanged   | Sets the hold `handoff-<id>-<role>`.      |
-| `handoff state ID prepared`  | Operator                  | `preparing`                     | `prepared`  | Every role ready (`handoff-not-ready`).   |
-| `handoff state ID sent`      | Operator                  | `prepared`                      | `sent`      |                                           |
-| `handoff active`             | each role, target binding | `sent`                          | unchanged   | Releases the role's handoff hold.         |
-| `handoff state ID completed` | Operator                  | `sent`                          | `completed` | Every role active (`handoff-not-active`). |
-| `handoff state ID cancelled` | Operator                  | `preparing`, `prepared`, `sent` | `cancelled` | Releases every handoff hold still active. |
+A handoff moves roles from their current harness to the other one. Any caller opens, sends,
+completes or cancels it; each role records its own readiness.
 
-- Repeat `--role ROLE` for each selected role, or use `--role all` alone for every
-  registered role still on another harness. A named role already on the target
-  returns `already-on-target`. The default ID is `h-<n>`. Repeating `open` with
-  the same ID, scope and target, `ready`, `active` or the current state is a no-op; any other
-  order is `invalid-transition`, `handoff-not-preparing` or `handoff-not-sent`.
-- `handoff ready` and `handoff active` accept an ID or use the caller's open handoff; a role outside it
-  is `not-in-handoff`. `ready` requires the caller's effective harness to be the role's source
-  (`not-source`) and `active` the target (`not-target`).
-- The handoff hold is a `role` hold owned by the role, so the [wake guard](#wakes) withholds wakes
-  while the role sits ready and idle on its source harness. Once `harness select` binds the role on
-  the handoff's target harness, the guard skips that hold, so the target session can be woken to
-  run `handoff active`. The role's `handoff active` or the operator's `cancelled` releases it,
-  then attempts one guarded wake.
-- Order to complete: after `sent`, the operator runs `harness select`
-  for the scope, then each target session runs `session start` and `handoff active`, then the operator sets
-  `completed`. The fence admits a target session only after select, which also fences out the
-  source sessions (`caller-unbound`).
-- `handoff show [ID]` prints the handoff, else the latest, with per-role ready and active
-  times and its holds.
+| Step                              | Caller                    | From state          | To state    | Effect                                                                          |
+| --------------------------------- | ------------------------- | ------------------- | ----------- | ------------------------------------------------------------------------------- |
+| `handoff open HARNESS ADDRESS...` | Any                       | none                | `preparing` | No open handoff may cover any of the roles (`handoff-conflict`).                |
+| `handoff ready [ID]`              | Each role, source session | `preparing`         | unchanged   | Sets the role hold `handoff-<id>-<role>`.                                       |
+| `join ADDRESS`                    | Each role, target session | any open            | unchanged   | Registers the target conversation.                                              |
+| `handoff send ID`                 | Any                       | `preparing`         | `sent`      | Every role ready (`handoff-not-ready`).                                         |
+| `handoff complete ID`             | Any                       | `sent`              | `completed` | Every role has a target conversation (`handoff-target-unbound`); switches them. |
+| `handoff cancel ID`               | Any                       | `preparing`, `sent` | `cancelled` | Keeps every role on its source harness.                                         |
+
+- `handoff open` takes addresses, `APP/*` for every role of an app, or `all` alone for every
+  registered role not on the target. Every role must be registered (`role-unregistered`) and not
+  already on the target (`already-on-target`). IDs are `h-<n>`.
+- `handoff ready` uses the caller's open handoff unless given an ID (`not-in-handoff` for a role
+  outside it). The caller's effective harness must be the role's source (`not-source`). The hold
+  withholds wakes while the role sits idle on its source.
+- `complete` makes the target harness effective for every role and `cancel` restores each
+  source, both under a revision-checked registry write (`registry-conflict`). Both release the
+  handoff holds and wake each released role once on its effective harness.
+- Repeating the current state, or a ready role's `handoff ready`, is a no-op; any other order is
+  `invalid-transition` or `handoff-not-preparing`.
+- `handoff show [ID]` prints the handoff, else the latest, with per-role ready times and its holds.
+
+Journals from earlier releases also hold a `prepared` state and per-role `handoff.active` events;
+both replay.
 
 ## Work records
 
-Owner, scope, criteria and decisions stay in `docs/work/<id>.md` on the repository's
-`main`; the store holds each item's live progress, keyed by (repository, work ID). The repository
-is the registered repository that holds `--repository-root` or `--root` (default: the working directory), named as
-[`status`](commands.md#status) names it: the game or kit ID, `game-coordinator`, or the directory
-name. The coordinator comes from `--coordinator-root`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`
-(`coordinator-unset` otherwise).
+Owner, scope, criteria and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
+checkout's `main`. The store holds each item's live progress, keyed by app ID and work ID.
+Commands take `APP:WORK_ID`, or a bare ID in the app holding the working directory or the only app
+(`work-app-required` otherwise). See [work files](work-files.md).
 
-The owner of an item is its front-matter `owner`, which must be one of the repository's roles;
-else the repository's only role; else, in a game, the role named by the item's `design` area
-(`<game>/<area>`), then the game's Tech role. Ordinary writes use that owner
-for attribution (`owner-unresolved` when no owner applies). An explicit
-native or worker claim must match the owner. The work file is read from the
-local `refs/heads/main` (`work-file-missing` when absent).
+The owner is the front-matter `owner`, which must be one of the app's role keys; else the app's
+only role; else the role named by the item's `design` area (`APP/<area>`); else the app's default
+role (`owner-unresolved` when none applies). The owner or the operator writes (`not-owner`
+otherwise). The work file is read from the checkout's local `refs/heads/main`
+(`work-file-missing` when absent).
 
-| Verb                                                                           | Event            | Rule                                                                                                                                                                    |
-| ------------------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]` | `work.started`   | `status: proposed` or `approved` on `main` (`work-not-open`), no open hold covers the item (`work-held`). A repeat is a duplicate; another parent is `parent-conflict`. |
-| `work evidence ID --stage STAGE --sha SHA [--ref REF]`                         | `work.evidence`  | `proposed`, `approved` or `done` on `main` (`work-not-open`). The same stage, commit and reference record once. Allowed after finish, since acceptance stages continue. |
-| `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                          |
-| `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                                        |
-| `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                               |
-| `work finish ID`                                                               | `work.finished`  | Closes open work as done once shipment is verified when required. See [finish](#finish).                                                                                |
+| Verb                                                    | Event            | Rule                                                                                                                    |
+| ------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `work start WORK [--parent APP:WORK_ID] [--dispatch X]` | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
+| `work commit WORK SHA [--stage STAGE] [--ref REF]`      | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
+| `work block WORK --reason TEXT [--owner ROLE]`          | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it.                                                    |
+| `work unblock WORK`                                     | `work.unblocked` | Clears the open block.                                                                                                  |
+| `work ready WORK`                                       | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
+| `work verify WORK`                                      | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
+| `work cancel WORK`                                      | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
 
-Stages are `implemented`, `merged`, `verified`, `published` and `deployed`; a SHA is 7 to 64
-lower-case hex digits (upper case is folded). Reasons and references are one line of at most
-2000 (references 512) characters and are refused when secret-shaped (`secret-shaped-text`).
+Stages are `implemented` (the default), `merged`, `verified`, `published` and `deployed`. A SHA is
+7 to 64 hex digits, folded to lower case. Reasons and references are single lines and refused when
+secret-shaped (`secret-shaped-text`). `--parent` links a child to an item of a configured app whose
+work file is on its `main` (`parent-missing`). `--dispatch` notes a worker's session or checkout; a
+different note on a repeat is `dispatch-conflict`.
 
-`--parent` links a cross-role child request to its parent item in another repository, which must
-be registered (`repository-unregistered`) and hold the parent's work file on its `main`
-(`parent-missing`). The child stays owned by its own role.
+A new block naming a role sends that role a notice, and a child becoming ready sends its parent's
+owner a notice. The transition and its notice commit together, then one guarded wake follows. A
+repeated transition writes nothing.
 
-A new block with a named role addresses a notice to the role that can clear it. A child becoming
-ready addresses its parent work's registered owner. The transition and its notice commit
-together. Its [guarded wake](#wakes) uses the existing inbox and coalesces with an outstanding
-notice. The message carries a work reference so the recipient can read the current record for
-details. An unchanged transition writes nothing. A notice whose action has ended stays readable
-in the inbox, and wake planning skips it.
+### Verify and close
 
-### Finish
+`work verify WORK` closes an item once:
 
-The owner runs `work finish ID` once to record open (proposed or approved) work as done, using
-the exact work ID and merged SHA in the existing evidence. The file may remain `proposed` or
-`approved`. Existing terminal work files retain their declared outcome. For an app, kit or item
-with a shipment boundary, a fresh `done` finish checks the same shipment evidence
-as `status`. Missing evidence returns `work-shipment-unverified` and records no
-finish. Add the evidence and retry. Follow
-[close on shipment](work-files.md#close-on-shipment) for done work. A `superseded` item finishes only when a
-work file on the repository's `main` names it in `supersedes` (one ID or a list);
-`successor-missing` refuses it otherwise. The `work.finished` payload is
-`{repository, id, owner}` for `done`, adds `status` for `cancelled`, and adds `status` and
-`successors` (the superseding IDs in ID order) for `superseded`. A payload without `status` reads
-as `done`. History pruning never reduces work events, so the extra fields replay and rebuild like
-the rest of the payload. A finished record leaves the open items of
-[`status`](commands.md#status), whatever its status.
+- `done` or open: it finds the merge commit, the last recorded `merged` evidence or else the commit
+  that set `status: done` (`work-merge-unobserved` without either), which must be on `main`
+  (`work-merge-not-on-main`). Configured `integration.requiredChecks` must pass for that commit
+  (`work-checks-unverified`). It records `merged` and `verified` evidence for the commit. An item
+  with a `shipment` field also needs its shipment evidence (`work-shipment-unverified`).
+- `superseded`: a work file on `main` must name it in `supersedes` (`successor-missing`).
 
-A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded` (a
-record made only by evidence or import). A finished record carries `finishedStatus` (`done`,
-`superseded` or `cancelled`; null until finished) and `successors` (empty unless superseded).
-`work show ID` prints the owner, the work file's status and title, the record (with its evidence,
-retained items, parent and children) or null, and the holds covering the item. `work history ID`
-prints the item's work events in order.
+The `work.finished` payload is `{repository, id, owner}` for `done`, where `repository` holds the
+app ID; it adds `status` for `cancelled`, and `status` and `successors` for `superseded`. A
+record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
+`work show` prints the owner, the work file's status and title, the record or null, and the
+covering holds. `work history` prints the item's events in order.
 
-A recorded workspace checkout rebind joins work under the previous and current
-repository names. Find and show report one item, including child links under
-either name. For a parent with no record, the view lists those links as
-top-level `children`. History preserves the original event references. If both names
-already have records, the view reports `repositoryContinuity.conflict` and
-retains both original records. Ordinary mutations return `work-repository-conflict`.
-With one existing record, writes and message transfer checks use its stored
-key. A previous name used by another repository in the workspace inventory is
-ineligible for continuity projection.
-
-Historical paired finishes, two `work.finished` events in one batch with reciprocal
-`pairedRepository` fields, display as one completed pair. Find and show retain both records,
-their evidence and children. Independently finished records remain a conflict.
-
-### Hold seam
-
-`work start` and `work show` ask a `HoldLookup` port for the active holds covering the item. The
-default, `storeHolds`, reads the [hold records](#holds): a `work:` hold that names the item, a
-`role` hold whose owner is the item's owner, and an `app:` hold whose app is the item's
-repository. Historical `game:` holds still cover the same repository, and replayed user policy
-holds cover items through their ordinary scope. Historical approval-ledger imports recorded each
-ledger hold as one `hold.imported` event, which the hold projection applies:
-
-```json
-{
-  "id": "approval-ledger:<ledger hold ID>",
-  "owner": "ROLE or null",
-  "reason": "TEXT",
-  "state": "the ledger's hold state, such as preserved or released, or null",
-  "work": [{ "repository": "R", "id": "W" }],
-  "entries": ["<ledger entry ID>"],
-  "source": "approval-ledger"
-}
-```
-
-The event key is `hold.imported:approval-ledger:<first 32 hex of sha256(ledger hold ID)>`. An owner
-of null means the ledger names no registered owner: no caller can release the hold through the
-fence, so game-coordinator surfaces it to the user.
-
-An imported hold keeps its recorded owner and the work items it names, and its scope reads
-`work:<repository>:<id>[,...]`. A ledger state that is null or open projects as `active`; a closed
-one (`answered`, `cancelled`, `cleared`, `closed`, `released` or `superseded`) projects as
-`released` with no release time, as history. Import never releases a hold; only its owner's
-`hold release` does.
+Proposed items (`work propose`) use the `project-task.*` events with the same owner and operator
+rule. Starting a proposed item approves it.
 
 ## Decision graph
 
-Nodes are work items (`work:<repository>:<id>`), decisions (`decision:<repository>:<id>/D<n>`),
-questions (`question:<id>`), roles (`role:<name>`) and commits (`commit:<sha>`). Edges:
+`graph show` and `graph why` read the work files on each app's `main` and the store on every run,
+and print schema 2 JSON. Nodes are work items (`work:APP:WORK_ID`), decisions
+(`decision:APP:WORK_ID/D<n>`), questions (`question:<id>`), roles (`role:<key>`) and commits
+(`commit:<sha>`).
 
 | Edge         | From and to                        | Source                                                                       |
 | ------------ | ---------------------------------- | ---------------------------------------------------------------------------- |
@@ -848,98 +507,106 @@ questions (`question:<id>`), roles (`role:<name>`) and commits (`commit:<sha>`).
 | `owned-by`   | work, or question, to role         | The item's [owner](#work-records); a store work or question record.          |
 | `supersedes` | decision to decision, work to work | The line's or record's `supersedes`; front matter `supersedes`.              |
 | `related`    | work to work                       | Front matter `related`.                                                      |
-| `implements` | commit to work, with the stage     | `work evidence`.                                                             |
+| `implements` | commit to work, with the stage     | `work commit`.                                                               |
 | `parent`     | child work to parent work          | `work start --parent`.                                                       |
 
-Git is the durable copy: the work files on each registered repository's `main` (one `git log` per
-repository). The store adds work records, the decision records through `listDecisions` and the
-questions through `listQuestions` ([questions, holds and decisions](#questions-holds-and-decisions));
-a work-file line wins over a store record of the same decision. A bare work ID resolves within its own repository first, else to the
-one repository that holds it.
-
-- `graph [--work [REPOSITORY:]ID] [--depth N]` prints every node and edge, or
-  the nodes within `--depth` edges (default 2, either direction) of one item, as JSON. `work-unknown` and `work-ambiguous` refuse an ID.
-- `graph why --decision [REPOSITORY:]WORK_ID/Dn` prints the decision, the older decisions it
-  supersedes and the newer ones that supersede it (nearest first), each with its work item's
-  `approved` line, if any, and `current`, the newest of the chain.
-
-Both commands return schema 2 JSON and read Git and the selected store on every invocation.
-`unavailable` lists repositories whose work files could not be read.
-
-## Library API
-
-`@andornaut/coordination-kit/build/store` exports:
-
-- `Store.open(clock, path)` opens a bare journal directory or a disposable `:memory:` view.
-  `Store.fromEvents(clock, events)` verifies and replays a detached snapshot.
-  `Store.forLayout({clock, env}, layout)`, `Store.readLayout({env},
-layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events a store appends;
-  `env` is the environment for the Git checks of the file authority. A `readLayout` store refuses
-  to time an event (`store-read-only`). The service contexts, such as `StoreServiceContext`, carry the same `clock` and `env`;
-  `store.append({key, kind, actor, payload, at?})` returns `{event, duplicate}` and applies the
-  projections; `store.transaction(body)` joins nested calls; `store.events({afterSeq, kinds})`,
-  `store.head()`, `store.eventByKey(key)`, `store.verify()` and `store.rebuild()`.
-- Messages: `sendMessage`, `readInbox`, `peekInbox`, `closeMessage`, `messageStatus`,
-  `messageWithBody`,
-  `recipientMessages(store, role, states)` and `messageHistory`. They trust their
-  `Actor`; a caller that is not the CLI resolves it with `resolveCaller(registry, env, options)`
-  or passes a role it owns.
-- Wakes: `wakeRecipient(context, role)` after a committed send and `wakeState`. `reportWakeFailures`,
-  `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
-  `WAKE_FAILURE_REPORT` implement [wake failure reports](#wake-failure-reports).
-- Projections: `PROJECTIONS` and `MESSAGES_PROJECTION`. A new projection is a `Projection` with
-  its index names and one applier per event kind. Appliers populate JavaScript maps.
-  `rebuild` replays existing events into fresh maps.
-- Imported requests: `readRequests` and `REQUESTS_PROJECTION`.
-- Notices: `storeNotice(store, sender, notice)` stores a notice once from the required
-  `sender`, with `derivedId` for stable IDs. `DELIVERY_KIT_ROLE` and `DELIVERY_KIT_ACTOR` name
-  the runner's reserved role.
-- Projections: `DELIVERY_PROJECTION`, `QUESTIONS_PROJECTION` and `WORK_PROJECTION` beside
-  `MESSAGES_PROJECTION`.
-- Questions, holds and decisions: `openQuestion`, `answerQuestion`, `cancelQuestion`,
-  `listQuestions`, `setHold`, `releaseHold`, `listHolds`, `listDecisions`
-  (the `DecisionRow` records `graph` and `work check --decisions` read), `storeHolds` (the
-  default `HoldLookup`), `questionHoldGuard`, `publicText(hostname, value)`, `holdScope` and
-  `normalizeOptions`; the work-file half `mainWorkFile`, `fileDecisionNumbers`, `decisionLine` and
-  `appendDecisionLine`. Writers trust their `Actor` and refuse another owner's record.
-- Sessions and handoffs: `HANDOFFS_PROJECTION`, `recordSession`, `openHandoff`, `readyHandoff`,
-  `activeHandoff`, `setHandoffState`, `readHandoff`, `latestHandoff`, `openHandoffsFor`,
-  `handoffHolds`, `handoffHoldId`, `HANDOFF_STATES`, `OPEN_HANDOFF_STATES` and
-  `HANDOFF_TRANSITIONS`; the CLI services `storeSessionStart`, `storeHandoffOpen`,
-  `storeHandoffReady`, `storeHandoffState`, `storeHandoffActive`, `storeHandoffShow` and
-  `checkpointPath`.
-- Work records: `startWork`, `recordEvidence`, `blockWork`, `unblockWork`, `readyWork`,
-  `finishWork`, `readWorkRecord`, `readWorkRecords`, `workHistory`, `WORK_STAGES`,
-  `WORK_KINDS` and the `HoldLookup` seam with `HoldCover`. They trust their `Actor`;
-  the owner check is the CLI's.
-- The CLI services `storeSend`, `storeInbox`, `storeDone`, `storeRetain`, `storeStatus`,
-  `storeHistory`, `storeRebuild`, `storeQuestionOpen`,
-  `storeQuestionAnswer`, `storeQuestionCancel`, `storeQuestionList`, `storeHoldSet`,
-  `storeHoldRelease`, `storeHoldList` and `storeDecisionList`, and `StoreError` with its `code`.
+A work-file line wins over a store record of the same decision. A bare work ID resolves to the one
+app that holds it (`work-unknown`, `work-ambiguous`). `unavailable` lists apps whose work files
+could not be read.
 
 ## Requests
 
-Historical `request.imported` events record requests imported from the retired request ledger,
-one per open request with the key `request.imported:<id>`:
+Historical `request.imported` and `request.closed` events record requests imported from a retired
+ledger. `status` lists an open imported request as a `requested` item of its owner's app until a
+work file names it, and as one of the `requests` of each work item it names.
 
-```json
-{
-  "id": "R",
-  "owner": "ROLE",
-  "kind": "request",
-  "summary": "TEXT",
-  "state": "open",
-  "question": "pending",
-  "source": { "origin": "owner-attested", "reference": "TEXT" },
-  "work": ["ck-0017"],
-  "reason": "TEXT or null",
-  "requiredOwner": "ROLE or null",
-  "updatedAt": "ISO"
-}
-```
+## Temporary artifacts
 
-`owner` is the ledger assignment's role, else the request's creator. `work` lists the request's
-own ID and its target IDs that have the work-ID shape (`<prefix>-<4 digits>`). `status` lists an
-open imported request as a `requested` item of its owner's repository until a work file names it
-or a historical `request.closed` event closes it, and as one of the `requests` of each work item
-it names. A closed request whose close names a work item lists it with state `closed`.
+Record a verified reference in the existing work item or message when consumers can resolve it for
+as long as needed, such as a commit and path, a published asset and checksum, or an evidence
+record. Verify the match and consumer access before releasing a copy.
+
+Keep a disposable payload only for a current need that a reference cannot serve. Each payload has
+one owner, linked to its work or operation, with its consumer, purpose and release boundary visible
+there. When the last consumer releases it, verify that no live work, hold, job or handoff still
+needs it, keep the small durable evidence that verifies the result, then let the owner remove the
+exact payload. The owner stays responsible until that release.
+
+### After shipment
+
+Record the work ID, app, shipped Git revision, compact outcome and relevant check and delivery IDs
+in the [work record](work-files.md#verification). Retire generated proof files, logs, screenshots,
+input snapshots and build outputs once their current use ends. Keep published distribution
+assets, required recovery copies and payloads with a current consumer, open decision or hold, each
+with its owner, reason and release boundary.
+
+## Prune closed message history without a copy
+
+`store prune` is the only command that shrinks the store. Without `--apply` it reads the journal,
+replays the reduced checkpoint in memory and reports the head, active-state verification, eligible
+counts, the proposed retirement digest and the peak storage estimate. It creates no files.
+
+- The storage check counts allocated blocks across the state directory, the external state root,
+  the app runtime state and the journal. Add `--account-path ABSOLUTE_PATH` for each other
+  bookkeeping location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
+  (`history-prune-storage-limit`).
+- `--target-bytes BYTES` reports progress toward a one-time target for the same roots (for 1 GB,
+  `1000000000`). It is informational.
+- `--retire-projections` adds recognized role and coordinator projection files that match the
+  verified replacement checkpoint. Files named by journal evidence and unknown or altered files
+  stay in place.
+
+At a quiet boundary, run the preview, review its scope and storage figures, then run
+`store prune --apply --plan-sha256 SHA256` with the same options. The plan digest, a custody
+digest, the registry lock, the storage budget and intent and receipt files guard the apply. A
+digest that no longer matches the current plan, or a recorded intent for another plan, is
+`history-prune-plan-changed`; a batch written after the preview makes it stale. Apply fences the
+old writer, writes the selected checkpoint and a compact receipt, and removes verified eligible
+history files. If interrupted, rerun the same apply; once selection is committed, retirement can
+resume after new writes. Pending questions and holds, current deduplication keys, open originals
+and the bodies that live work references stay in the selected journal.
+
+## Library API
+
+`@andornaut/coordination-kit/build/store` exports the store, its services and their types. The CLI
+remains the operator entry point; the library serves kits that embed the same lifecycle.
+
+- `Store.open(clock, path)` opens a bare journal directory or a disposable `:memory:` view.
+  `Store.fromEvents(clock, events)` verifies and replays a detached snapshot.
+  `Store.forLayout({clock, env}, layout)` opens a root's journal, creating it on the first write.
+  `Store.readLayout({env}, layout)` opens it read-only: null when absent, and an append refuses
+  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and state root.
+- A store has `append({key, kind, actor, payload, at?})`, which returns `{event, duplicate}`,
+  `transaction(body)`, `events({afterSeq, kinds})`, `head()`, `eventByKey(key)`, `verify()`,
+  `rebuild()` and `index`. `canonicalJson` and `eventHash` reproduce the chain.
+- Identity: `identifyCaller(registry, env)` returns the session's bound role or `OPERATOR_ACTOR`;
+  `identifySession(registry, env)` refuses a plain shell with `session-required`; `isOperator`
+  and `NATIVE_ID_VARIABLES`.
+- CLI services, which identify the caller themselves: `storeSend`, `storeInbox`, `storePeek`,
+  `storePeekMessage`, `storeClose`, `storeHistory`, `keyedMessageId`, `storeQuestionOpen`,
+  `storeQuestionAnswer`, `storeQuestionLink`, `storeQuestionCancel`, `storeQuestionList`,
+  `storeHoldSet`, `storeHoldRelease`, `storeHoldList`, `storeJoin`, `storeHandoffOpen`,
+  `storeHandoffReady`, `storeHandoffMove`, `storeHandoffShow` and `storeRebuild`, with
+  `StoreError` and its `code`.
+- Lower-level writers, which trust the `Actor` they are given: `sendMessage`, `readInbox`,
+  `closeMessage`, `messageStatus`, `messageWithBody`, `messageHistory`, `storeNotice` and
+  `derivedId`; `openQuestion`, `answerQuestion`, `cancelQuestion`, `setHold`, `releaseHold`,
+  `listQuestions`, `listHolds`, `listDecisions`, `holdScope`, `normalizeOptions` and
+  `publicText`; `recordSession`, `openHandoff`, `readyHandoff`, `moveHandoff`, `requireHandoff`,
+  `readHandoff`, `latestHandoff`, `openHandoffsFor`, `handoffHolds` and `handoffHoldId`;
+  `startWork`, `recordEvidence`, `blockWork`, `unblockWork`, `readyWork`, `finishWork`,
+  `readWorkRecord`, `readWorkRecords` and `workHistory`; the decision-line helpers
+  `mainWorkFile`, `fileDecisionNumbers`, `decisionLine` and `appendDecisionLine`.
+- Wakes: `wakeRecipient(context, role)` after a committed send, `wakeState`, `NO_STORE_GUARD`,
+  `questionHoldGuard`, `storeHolds` (the default work `HoldLookup`), and the
+  [wake failure report](#wake-failure-reports) helpers `reportWakeFailures`,
+  `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
+  `WAKE_FAILURE_REPORT`.
+- Projections: `PROJECTIONS`, `MESSAGES_PROJECTION`, `QUESTIONS_PROJECTION`,
+  `HANDOFFS_PROJECTION`, `WORK_PROJECTION`, `REQUESTS_PROJECTION` and `DELIVERY_PROJECTION`. A
+  projection is a `Projection` with its table names and one applier per event kind.
+  `readRequests` reads imported requests.
+- Constants: `MESSAGE_STATES`, `MESSAGE_KINDS`, `MAX_BODY_BYTES`, `QUESTION_STATES`,
+  `HOLD_STATES`, `HANDOFF_STATES`, `OPEN_HANDOFF_STATES`, `HANDOFF_TRANSITIONS`, `WORK_STAGES`,
+  `WORK_KINDS`, `FINISH_STATUSES`, `RECORD_ID`, `SECRET_SHAPES`, `secretShape`, `STORE_SCHEMA` and
+  `GENESIS`.

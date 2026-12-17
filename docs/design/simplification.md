@@ -5,12 +5,13 @@ for the current model.
 
 ## Trust and metadata
 
-Coordination Kit, Delivery Kit and App Coordinator run inside a trusted workspace.
+Coordination Kit, Delivery Kit and Workspace Kit run inside a trusted workspace.
 Access to send a message or write workspace state is sufficient authorization for
 that operation. Routine commands need no separate role grants, agent identity
 proof or confirmation. A role identifies who acted, where a message goes or who
-owns a work item. Select it from an explicit value or a reliable local default.
-Infer it when there is only one possible role.
+owns a work item. The acting role comes from the session binding, and a plain
+shell is the operator. Each thing has one way of doing it: no compatibility
+aliases, deprecated flags or second paths.
 
 Validate metadata at the command boundary and before committing state. Required
 fields must be present, valid and unambiguous. Missing required metadata is a

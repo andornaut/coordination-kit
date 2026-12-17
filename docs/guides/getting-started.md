@@ -1,9 +1,9 @@
 # Getting started
 
-- [Set up a standalone project](#set-up-a-standalone-project) to track and review tasks in one Git repository.
+- [Set up a standalone project](#set-up-a-standalone-project) to track and review work in one Git repository.
 - [Use an external install](standalone.md#set-up-an-external-install) for a shared repository that does not use Coordination Kit.
-- [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across repositories.
-- [Join an existing workspace](#join-an-existing-workspace) from a session the operator has registered.
+- [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across apps.
+- [Join an existing workspace](#join-an-existing-workspace) from a configured role.
 - [Share work through Git](#share-work-through-git) across checkouts.
 
 ## Get the CLI
@@ -34,9 +34,9 @@ Both checksums should report `OK` and the `SOURCE_COMMIT` files should match. St
 
 ### Define the CLI helper
 
-Set `root` to the absolute path of the primary checkout. For standalone use, set `cli` to
-`"$kit_dir/package/dist/cli.js"`. For a shared workspace, set it to the workspace's installed
-`"$root/node_modules/@andornaut/coordination-kit/dist/cli.js"`.
+Set `root` to the absolute path of the primary checkout that holds `coordination-kit.json`. For
+standalone use, set `cli` to `"$kit_dir/package/dist/cli.js"`. For a shared workspace, set it to
+the workspace's installed `"$root/node_modules/@andornaut/coordination-kit/dist/cli.js"`.
 
 ```sh
 ck() {
@@ -46,152 +46,143 @@ ck --version
 ```
 
 Confirm the version matches the verified release or the workspace pin. Keep the helper in the
-shell that runs the commands, including when working in a linked worktree. For commands that need
-the app repository itself, use the [CLI root rules](../reference/commands.md#usage).
+shell that runs the commands, including in a linked worktree. Every command takes its root from
+`--root`, then `COORDINATION_KIT_ROOT`, then the working directory
+([commands](../reference/commands.md#usage)).
 
 ### Install pinned archives in a checkout
 
-With an installer-capable Coordination Kit CLI, commit a `tool-pins.json` like this in
-the primary checkout. This installs portable tools in repositories that use
-Ansible, Go or any other stack, without creating an npm manifest. This example
-shows the format of a verified historical pin. Replace all four values with
-those of your selected release. For the [review array](../reference/configuration.md#candidate-review),
-use a release that supports it and [migrate existing copies](upgrading.md#migrate-review-settings).
+To install the CLI in a repository without an npm manifest, commit a `tool-pins.json` like this
+in the primary checkout. Replace all four values with those of your verified release.
 
 ```json
 {
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "14.1.0",
-      "archive": "coordination-kit-14.1.0.tgz",
-      "sha256": "4a0cdaf563cd313589937fbbe3c6c4dc64b2860dd218a8c910e3029508e1fd56",
-      "sourceCommit": "5e7f7cbe31a66258b3c9fcacab3f2b6f4acde24e"
+      "version": "20.0.0",
+      "archive": "coordination-kit-20.0.0.tgz",
+      "sha256": "SHA256_OF_THE_ARCHIVE",
+      "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }
   }
 }
 ```
 
-For each pin, verify the archive checksum and source commit against the release.
-Use stable versions and the exact release filenames. Add an optional
-`@andornaut/delivery-kit` entry with the same fields to install both in one checkout.
-Ignore `/node_modules/`, place the pinned archives in a local directory and run:
+Use stable versions and the exact release filenames. Add an optional `@andornaut/delivery-kit`
+entry with the same fields to install both in one checkout. Ignore `/node_modules/`, place the
+pinned archives in a local directory and run [`install`](../reference/commands.md#install).
 
 ```sh
-ck tools install --archives "$archive_dir"
+ck install --archives "$kit_dir"
 cli="$root/node_modules/@andornaut/coordination-kit/dist/cli.js"
 ck --version
 ```
 
-Both packages keep their usual `node_modules/@andornaut/` paths. Archive installs
-select verified package directories under the same scope. npm-owned package paths and
-declarations are refused in archive mode. Continue using your existing package manager
-for npm installs. No network or npm is needed for archive installation.
-
-Keep the archive files for repeats. The installer checks every requested archive and
-stages its files before changing selected paths. It checks existing package bytes
-before replacing a selection, and refuses local edits. To upgrade or roll back, change
-the tracked pins explicitly and rerun with the matching archives. Each package selection
-is atomic. Repeat the same command after interruption to finish selecting all requested
-packages. Omitting a package does not uninstall it.
-
-A managed skills manifest in `.claude/skills/.coordination-kit.json` or
-`.agents/skills/.coordination-kit.json` opts that harness into refresh. The newly verified
-Coordination Kit runs its existing project sync. Installation reports per-harness
-results, including the exact conflicting path and reason, and exits nonzero on a
-conflict. Successful package selections remain in place. Locally edited and app-owned
-skills are preserved. Installation does not register sessions or start runners.
+`install` verifies each archive's checksum and source commit against its pin, stages the package
+and selects it at its usual `node_modules/@andornaut/` path. It needs no network or npm. It
+refuses npm-owned package paths and local edits to an installed selection. Each selection is
+atomic: repeat the same command after an interruption. To upgrade or roll back, change the
+tracked pins and rerun with the matching archives. Omitting a package does not uninstall it.
+Installation starts no sessions.
 
 ## Set up a standalone project
 
-From the primary checkout of an existing Git repository, use the helper above with the
-verified archive.
+From the primary checkout of an existing Git repository, use the helper with the verified
+archive and run [`init`](../reference/commands.md#init).
 
 ```sh
 ck init
 ```
 
-Bare `init` infers the project ID and defaults to the `maintainer` role.
-Review starts disabled. Configure [review stages](standalone.md#review-and-merge)
-in `coordination-kit.json`. Start tracking work with
-the [standalone task walkthrough](standalone.md#start-and-build). Commit
-`coordination-kit.json` and the ignore rule. Keep the runtime state in the primary
-checkout and back it up separately.
+`init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
+directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
+per role. `init` ignores `/.coordination-kit/`, creates `docs/work/` and the local registry, and
+adds a managed section to an untracked `AGENTS.md`. Review starts disabled. For a checkout
+named `ops`:
 
-### Register a standalone session
-
-Register a session for routed messages, session tracking or handoffs.
-
-```sh
-ck project register --role maintainer --harness codex --native-id "${maintainer_thread:?}"
+```json
+{
+  "schema": 2,
+  "apps": {
+    "ops": { "path": "." }
+  }
+}
 ```
 
-Run `ck project register` from the sole role’s session when exactly one
-native harness ID is present. See [session defaults](../reference/commands.md#session-defaults).
-For explicit registration, use the real Codex conversation ID. For Claude, pass `--harness claude` and its session ID.
-
-For collaboration, [register two roles](standalone.md#add-a-second-agent) in the
-same repository and use the durable inbox.
+Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
+it and the ignore rule. Back up the ignored `.coordination-kit/` directory separately. Then
+[join](#start-or-resume-a-registered-session) from your agent session and follow the
+[standalone walkthrough](standalone.md#start-and-build).
 
 ## Set up an app workspace
 
 Follow [Demo 1](shared-workspace-demo.md#demo-1-set-up-the-workspace-and-exchange-a-message)
-to pin the verified archive, configure two roles, seed the registry through the library and
-exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the primary
-coordinator checkout for session and inbox commands. The demo uses Coordination Kit
-alone. Add [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace)
-for session planning and startup. Follow its
-[workspace lifecycle guide](https://github.com/andornaut/workspace-kit/blob/main/docs/guides/session-operations.md#stop-and-restart-a-workspace)
-to stop and restart sessions. Coordination Kit and Workspace Kit can run together
-without Delivery Kit. Add [Delivery Kit](https://github.com/andornaut/delivery-kit) for gates
-and coordinated delivery.
+to install the verified archive, configure an app with two roles, join two sessions and
+exchange a first message. Use the [CLI helper](#define-the-cli-helper) with the workspace's
+primary checkout as the root. The demo uses Coordination Kit alone. Add
+[Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace) to plan,
+start and stop sessions, and [Delivery Kit](https://github.com/andornaut/delivery-kit) for
+gates and coordinated delivery.
 
-For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgrade-a-shared-workspace).
+For an existing installation, see [Upgrading](upgrading.md).
 
 ### Add Delivery Kit to an existing standalone project
 
-Keep the existing standalone configuration, registry and coordination state. The same
-project ID identifies the Delivery Kit app. Follow the
+Keep the existing configuration, registry and coordination state. The standalone app ID
+identifies the Delivery Kit app. Follow the
 [Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#add-delivery-to-an-existing-standalone-coordination-kit-project)
-to configure the adapter and runner. Delivery Kit sends its notices with `msg send`, so
-`coordination-kit.json` needs no delivery settings. Continue to run `task` from the same
-Coordination Kit root.
+to configure its runner. Delivery Kit sends its notices with
+[`msg send`](../reference/messages.md#send-a-message), so `coordination-kit.json` needs no
+delivery settings.
 
 ## Start or resume a registered session
 
-### Join an existing workspace
+Commands identify the caller from the session environment: `CLAUDE_CODE_SESSION_ID` for Claude
+and `CODEX_THREAD_ID` for Codex. A plain shell without either is the operator. There are no
+identity flags.
 
-Use the [CLI helper](#define-the-cli-helper) with the coordinator's installed pin and primary
-checkout. Run these commands in your registered conversation. The CLI uses
-`CODEX_THREAD_ID` or `CLAUDE_CODE_SESSION_ID` to identify the caller. If the harness does
-not export the ID, pass the registered ID with `--native-id ID` on caller-bound commands.
+In a new agent session, bind the session to its role once with
+[`join`](../reference/commands.md#join) and the role's address: `APP` for an app's default or
+only role, or `APP/ROLE`.
 
 ```sh
-ck session start
+ck join ops
+```
+
+The first bind registers the session for the role, records the session start and installs the
+managed `lifecycle`, `status` and `session` skills for the session's harness. Later, run `join`
+alone to resume the binding. It prints the role, its counts of open messages, questions and
+holds, and its checkpoint path, and syncs the managed skills again after a Coordination Kit
+upgrade. After Claude `/clear`, `join` rebinds the new conversation when its transcript proves
+the `/clear`.
+
+`join` refuses a plain shell with `session-required`, a role bound to another conversation with
+`role-bound` and a session bound to another role with `caller-bound`.
+
+### Join an existing workspace
+
+Use the [CLI helper](#define-the-cli-helper) with the workspace's installed pin and primary
+checkout. In your agent session, run the following, with your role's address.
+
+```sh
+ck join dashboard/builder
 ck msg inbox
 ```
 
-Expect `session start` to report your role. If the CLI reports `caller-unidentified` or
-`caller-unbound`, check the [caller binding and root](../reference/commands.md#options-and-refusals).
-After acting on a message, run `ck msg done ID` with its exact ID. A message stays open, and
-`msg inbox` keeps printing it, until you close or transfer it. See the
-[message lifecycle](../reference/store.md#message-lifecycle).
+`msg inbox` records collection and prints every open message with its body. After acting on a
+message, run `ck msg close ID` with its exact ID. A message stays open, and `msg inbox` keeps
+printing it, until you close or transfer it. See the [messages reference](../reference/messages.md).
 
 ## Share work through Git
 
-Use Coordination Kit 17.0.0 or later. [Git work sync](standalone.md#share-work-through-git)
-works in standalone and shared repositories. `work sync` creates the local journal cursor on
-first use and publishes work metadata to the source repository's `coordination-kit-work`
-branch. Anyone who can read the source repository can read that branch.
+[Git work sync](standalone.md#share-work-through-git) works in standalone projects and shared
+workspaces. `work sync` creates the local journal cursor on first use and publishes work
+metadata to a journal branch on the app's remote: `coordination-kit-work` for an app at its
+checkout root, or `coordination-kit-work-APP` for an app in a subdirectory. Anyone who can read
+the repository can read that branch.
 
-The shared workspace demos use local checkouts. To inspect sync output before publishing
-real work, run sync in a disposable copy with a local bare Git remote.
-Inspect the resulting branch there before using the real source remote.
-
-## Sync project skills
-
-For an existing checkout, use `ck skills sync --harness codex` or substitute `claude`.
-See [skill sync](../reference/commands.md#skills-sync) for upgrades and conflict adoption, and
-[individual skill installation](../reference/commands.md#skills-install) for optional skills.
+To inspect sync output before publishing real work, run sync in a disposable copy with a local
+bare Git remote and inspect the resulting branch there.
 
 [release]: https://github.com/andornaut/coordination-kit/releases

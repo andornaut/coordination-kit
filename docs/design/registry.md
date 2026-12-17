@@ -1,17 +1,17 @@
 # Registry
 
-The [registry](../reference/registry.md) records each role's ownership, worktree and conversation ID per harness.
-Every writer holds `registry.lock`, rejects a changed revision and writes durably. Each send
-resolves the recipient's effective harness from its role override or the registry default, then
-that harness's conversation ID, and caches nothing. A missing ID is `unavailable`, never
-clearance. Harness selection changes only the explicitly selected roles' overrides; readiness
-probes and the harness doctor send nothing and activate nothing.
+The [registry](../reference/registry.md) records each role's ownership, worktree and conversation
+ID per harness, keyed by the role's address. Every writer holds `registry.lock`, rejects a changed
+revision and writes durably. Each send resolves the recipient's effective harness, then that
+harness's conversation ID, and caches nothing. A missing ID is `unavailable`, never clearance.
 
-A Claude `/clear` gives the session a new conversation ID. `session start` rebinds the role
-when the caller's transcript header proves a `clear` derivation from exactly one role's current
-effective Claude binding, the role is neither held nor in an open handoff, and the registry
-revision is unchanged since the read. It replaces only that role's `conversations.claude`. Every
-other case keeps the existing fence refusals, and Codex is unchanged.
+`join` is the one way a session binds: it binds an unbound role to the calling session, which also
+sets the role's harness, or resumes the session's existing binding. A Claude `/clear` gives the
+session a new conversation ID; `join` rebinds the role when the caller's transcript header proves
+a `clear` derivation from exactly one role's current Claude binding, the role is neither held nor
+in an open handoff, and the revision is unchanged since the read. A handoff moves roles between
+harnesses: the target sessions join while the roles are held, and `handoff complete` switches the
+effective harness. `role list` and `role check` read the registry and send nothing.
 
 Reference: [registry](../reference/registry.md).
 

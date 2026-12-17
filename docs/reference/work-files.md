@@ -1,53 +1,64 @@
 # Work files
 
-`work check` validates a repository's design index tables and work files. `work report` lists each
-work item's milestone, joined with live protocol state when a coordinator root is available.
-These commands read the repository's [indexed work records](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md).
-Each item's live progress is recorded with the `work` store verbs
-([work records](store.md#work-records)).
+A work file records one request, its approved scope, decisions and outcome in Git. Each app keeps
+its work files in `<app path>/docs/work/<id>.md` and its design areas in
+`<app path>/docs/design/<area>.md`, on its checkout's `main`. Live progress (start, blocks, stage
+commits and finish) is recorded in the coordination store with the `work` verbs
+([store](store.md)). [`check`](#check) validates the files and their indexes. See the
+[work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
+this repository follows.
 
-This guide covers the indexed work-file convention used by shared workspaces. The
-[standalone task workflow](../guides/standalone.md#start-and-build) renders its own work file with
-`task work-file` and tracks its start and review with `task` commands.
+An item is either described by its work file on `main`, or proposed in the store with
+[`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
+([standalone walkthrough](../guides/standalone.md#start-and-build)). Each `work` verb accepts the
+kinds it applies to and refuses the other with `work-verb-unsupported`.
 
-`--repository-root DIR` or `--root DIR` names the repository (default: the working directory). The coordinator root comes
-from `--coordinator-root DIR`, else `COORDINATION_KIT_ROOT`, else `DELIVERY_KIT_ROOT`, so a session's coordinator variable
-never redirects which repository is checked.
+## Work references
+
+A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
+item: `work` verbs, `--depends-on`, `--parent`, `--work`, hold targets and message links. A `work`
+verb also accepts a bare ID, which resolves to the app whose directory holds the working
+directory, else to the only configured app. A bare ID outside every app, with several apps, is
+`work-app-required`. A reference to an unconfigured app is `app-unknown`.
+
+A work ID is a lowercase prefix, a dash and a zero-padded sequence of at least four digits, such
+as `ck-0001`. The prefix need not match the app ID.
 
 ## Work-item structure
 
-Indexed work files have Scope, Criteria, Decisions, References, Verification and Outcome sections.
-Criteria describe the required behaviour. Decisions state what was decided and why. Use the
-[decision-line format](#decision-lines). Front matter identifies and indexes the item.
-In References, link to the design page and any related or superseded records using paths
-relative to the work file. Keep their IDs in front matter for tools that read the index.
+Indexed work files have Scope, Criteria, Decisions, References, Verification and Outcome
+sections. Criteria describe the required behaviour. Decisions state what was decided and why, in
+the [decision-line format](#decision-lines). Front matter identifies and indexes the item. In
+References, link to the design page and any related or superseded records using paths relative
+to the work file. Keep their IDs in front matter for tools that read the index.
 
 | Front matter | Content                                                                                                                       |
 | ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The repository's prefix and a zero-padded sequence, such as `ck-0001` in Coordination Kit.                                    |
+| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                                       |
 | `title`      | A short imperative title.                                                                                                     |
 | `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                        |
 | `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                     |
 | `design`     | The design area in `docs/design/`.                                                                                            |
 | `related`    | A list of related work IDs.                                                                                                   |
 | `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                      |
-| `owner`      | The registry role that owns the item, when the repository's roles leave it ambiguous; omitted otherwise.                      |
+| `owner`      | The owning role as its full address, such as `dashboard/builder`, when the app's roles leave it ambiguous; omitted otherwise. |
 | `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                  |
 | `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment. |
 
+Without `owner`, the item belongs to the app's only role, else to the role named like its
+`design` area, else to the app's default role. An item whose owner resolves to no role is
+refused with `owner-unresolved`.
+
 ## Verification
 
-For new implementation work, write the Verification section immediately above Outcome
-before building.
-Name the check or scenario, expected result, and evidence to record. Include failure and retry
-cases where relevant. Match the plan to the change. For a docs-only task, checking the changed
-links or validating the affected command example can be enough.
+For new implementation work, write the Verification section immediately above Outcome before
+building. Name the check or scenario, expected result, and evidence to record. Include failure
+and retry cases where relevant. Match the plan to the change. For a docs-only item, checking the
+changed links or validating the affected command example can be enough.
 
 Record what actually passed on the exact revision and identify any failed, skipped or pending
-checks in Outcome. Link to the relevant check and delivery records. Follow the
-[post-shipment artifact rules](store.md#after-shipment) for generated evidence and logs.
-Standalone tasks also record actual results through [task evidence](../guides/standalone.md#follow-the-merge-to-landing).
-Existing finished items keep their original record.
+checks in Outcome. Link to the relevant check and delivery records. Existing finished items keep
+their original record.
 
 For example, a work item that validates input might record the following.
 
@@ -73,64 +84,90 @@ The blank-name and valid-retry cases passed on commit `0123456789abcdef012345678
 Evidence is recorded at `ci:run-42/input-checks`.
 ```
 
+## Worktrees and branches
+
+`work file --write` creates an item's worktree at `.worktrees/<app>-<id>` in its checkout's root,
+on a new branch `<app>-<id>` from the default branch, and writes the work file at the app's path
+inside it. For example, `ops:ops-0001` gets `.worktrees/ops-ops-0001` on branch `ops-ops-0001`.
+Ignore `/.worktrees/` in the checkout. Work-file items use any branch the project chooses.
+
+## Journal branch
+
+[`work sync`](../guides/standalone.md#share-work-through-git) shares an app's work metadata on a
+journal branch of its checkout's remote: `coordination-kit-work` for an app at the checkout root,
+or `coordination-kit-work-<app>` for an app in a subdirectory. Apps that share a checkout keep
+separate journals. `remote` and `defaultBranch` in [configuration](configuration.md#integration)
+default to `origin` and `main`.
+
+## Forge
+
+`work pr`, `work merge` and required checks reach the forge named by the remote's URL: GitHub on
+`github.com` through `gh`, otherwise GitLab, including a self-managed host, through `glab`. The
+URL also names the project, with GitLab subgroups kept. A remote URL that names no forge project
+refuses with `project-forge-unconfigured`. Configure only the checks and GitHub merge method in
+[`integration`](configuration.md#integration).
+
 ## Close on shipment
 
-The work item owner closes open work with one `work finish ID` after integration and the
+The owner closes an open item with one `work verify APP:WORK_ID` after integration and the
 required checks or shipment. The recorded finish supplies the done status in `status`.
 
-1. Use the exact work ID and integrated commit SHA. If the merge is missing from the
-   existing evidence, record it with `work evidence ID --stage merged --sha SHA`.
-2. For source-only work, record `verified` for that SHA with the check reference
-   and make sure `origin/main` contains the commit. A release tag or a runner
-   receipt covering the merge verifies the corresponding shipment. Use
-   `work evidence` to record an exact published or deployed revision when needed.
-3. Run `work finish ID`. App and kit work,
-   and any item with a declared `shipment` boundary, use the same check as
-   [status](commands.md#delivery-evidence). If it reports
-   `work-shipment-unverified`, add the missing evidence and retry.
+1. The merge is the item's last recorded `merged` commit, else the commit on `main` that set
+   `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when neither
+   exists (`work-merge-unobserved`). It must be on the checkout's local `main`
+   (`work-merge-not-on-main`).
+2. With `requiredChecks` configured, the forge must report them passed for that commit
+   (`work-checks-unverified` otherwise).
+3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
+   that declares `shipment` also needs that shipment: `source` needs the merge on `origin/main`,
+   `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and `deployment`
+   `deployed` evidence, each covering the merge. Record an exact published or deployed revision
+   with `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`. Missing shipment
+   evidence refuses with `work-shipment-unverified`; add it and retry.
 
-Use `shipment: source` when the approved outcome is verified source publication.
-Keep the outcome concise and link the existing checks or delivery record.
-Separate adoption and acceptance work can continue after finish.
+A `superseded` item needs a successor on `main` that names it in `supersedes`
+(`successor-missing`). Close an item whose work file says `cancelled` with `work cancel`.
+Separate adoption and acceptance work can continue after the item closes.
 
-## work check
+## check
 
 ```sh
-coordination-kit work check --root /path/to/repository
-coordination-kit work check --decisions --root /path/to/repository
+coordination-kit check
+coordination-kit check dashboard
 ```
 
-The repository's work items are `docs/work/*.md` other than `docs/work/README.md`. An area's work
-index can live in `docs/design/<area>.md` or `docs/work/index/<area>.md`. Both use the header
-`ID | Title | Link`. In either location, a row links its work file relative to the index file or
-uses the repository's blob URL on `main`,
-`https://github.com/OWNER/REPO/blob/main/docs/work/<id>.md`, where `OWNER/REPO` comes from the
-`repository` field of the repository's `package.json`. A URL of another location does not
-resolve. The check reports:
+`check [APP]` validates every configured app, or one. For each app it checks the work files and
+design index tables in the working tree, and the local links of its documentation at `HEAD`
+([project documentation](../guides/project-documentation.md#audit-a-requirement)). The app's
+work items are `docs/work/*.md` other than `docs/work/README.md`. An area's work index can live
+in `docs/design/<area>.md` or `docs/work/index/<area>.md`. Both use the header `ID | Title | Link`.
+In either location, a row links its work file relative to the index file or uses the blob URL on
+`main`, `https://github.com/OWNER/REPO/blob/main/docs/work/<id>.md`, where `OWNER/REPO` comes from
+the `repository` field of the app's `package.json`. A URL of another location does not resolve.
 
-| Code                                                  | Rule                                                                                                                                                                                                                               |
-| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unindexed`, `index-duplicate`, `index-area-mismatch` | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                                        |
-| `index-link-unresolved`, `index-id-mismatch`          | Every indexed link resolves within the repository, and the row's ID is the linked item's `id`.                                                                                                                                     |
-| `front-matter-missing`, `front-matter-invalid`        | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                                       |
-| `field-missing`, `field-invalid`, `field-unknown`     | `id`, `title`, `status` and `design` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (one registry role name) and `shipment` (one shipment path) are optional. |
-| `decision-invalid`                                    | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                                    |
-| `decision-unrecorded`, `decisions-unavailable`        | With `--decisions`: every store decision of this repository's items is in its work file; the store could not be read.                                                                                                              |
-| `status-invalid`                                      | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                               |
-| `id-invalid`, `id-mismatch`, `id-duplicate`           | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                                       |
-| `design-unknown`                                      | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                                |
-| `supersedes-missing`                                  | Every `supersedes` target is an existing work item.                                                                                                                                                                                |
-| `home-path`, `session-uuid`                           | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                                            |
-| `work-dir-missing`                                    | `docs/work/` exists.                                                                                                                                                                                                               |
+| Code                                                                | Rule                                                                                                                                                                                                                  |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unindexed`, `index-duplicate`, `index-area-mismatch`               | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                           |
+| `index-link-unresolved`, `index-id-mismatch`                        | Every indexed link resolves within the checkout, and the row's ID is the linked item's `id`.                                                                                                                          |
+| `front-matter-missing`, `front-matter-invalid`                      | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                          |
+| `field-missing`, `field-invalid`, `field-unknown`                   | `id`, `title`, `status` and `design` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (one role address), `ai-review` and `shipment` are optional. |
+| `decision-invalid`                                                  | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                       |
+| `status-invalid`                                                    | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                  |
+| `id-invalid`, `id-mismatch`, `id-duplicate`                         | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                          |
+| `design-unknown`                                                    | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                   |
+| `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                   |
+| `home-path`, `session-uuid`                                         | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                               |
+| `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                  |
+| `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                            |
+| `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                  |
 
-Stdout is one JSON object: `ok`, `workItems`, `designAreas` and `findings`, each finding with its
-`path`, optional `line`, `code` and `message`. Each finding is also named on stderr as
-`coordination-kit: PATH[:LINE]: CODE: MESSAGE`. A finding never echoes the matched path or UUID.
-The command exits 0 with no findings and 1 otherwise.
-
-`--decisions` reads the store's decision records through the coordinator from
-`--coordinator-root`, `COORDINATION_KIT_ROOT` or `DELIVERY_KIT_ROOT`, and reports each one that the work file in the
-checked worktree does not record.
+Stdout is one JSON object, `{"schema": 1, "ok", "apps"}`. Each app entry has `app`, `path`, `ok`,
+`revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ from it),
+`workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
+`candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
+has its `path`, optional `line`, `code` and `message`, and is also printed on stderr as
+`coordination-kit: APP: PATH[:LINE]: CODE: MESSAGE`. A finding never echoes the matched path or
+UUID. The command exits 0 with no findings, 1 otherwise and 2 on a usage error.
 
 ## Decision lines
 
@@ -140,20 +177,8 @@ A decision is one bullet in the work file's Decisions section:
 - D2 (user, 2026-11-18; answers q-coordination-kit-14; supersedes D1): Short decision text.
 ```
 
-`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a registry role
-name) and the date, then optionally the question it answers and the decision it supersedes, in
-that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
-prose. The [decision graph](store.md#decision-graph) reads these lines from each repository's
-`main`.
-
-## work report
-
-```sh
-COORDINATION_KIT_ROOT=/path/to/game-coordinator coordination-kit work report --root /path/to/repository
-```
-
-Stdout is one JSON object. `items` lists each work file's `path`, `id`, `title`, `status` (the
-front-matter milestone as written, any of the six) and `design`. The derived, cross-repository
-view with delivery evidence is [`status`](commands.md#status), and an item's live progress is
-`work show`. `coordinator.status` is `absent` when no coordinator root was named, `available`
-when it loads, and `unavailable` with a `reason` otherwise, which exits 1.
+`D<n>` numbers the item's decisions. The parenthesis names who decided (`user` or a role
+address) and the date, then optionally the question it answers and the decision it supersedes,
+in that order: `D1` within the item, or `ck-0006/D1` in another. Other bullets in the section are
+prose. The decision graph ([`graph show`](commands.md#graph-show)) reads these lines from each
+app's `main`.
