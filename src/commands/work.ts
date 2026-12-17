@@ -1,232 +1,489 @@
-// The work group over one repository, which --root names (default: the working directory): `work
-// check` and `work report`, and the store work verbs `work start|evidence|block|unblock|ready|
-// finish|show|history`. The coordinator root for live state defaults to the environment.
-import {
-  coordinatorRoot,
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_USAGE,
-  type Handler,
-  type Io,
-} from "../core/cli/io.ts";
+// The `work` family. An item is either proposed in the store with `work propose`, or described by
+// its work file on the app's `main`; each verb names the item as `APP:ID`, or as `ID` in the app
+// holding the working directory (or the only app). A verb that applies to one kind refuses the
+// other with `work-verb-unsupported`.
+import { EXIT_INVALID, EXIT_OK, type Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
-import { localGit } from "../core/git.ts";
+import { loadExternalLayout, loadLayout } from "../core/configuration/layout.ts";
+import { findNamedWork } from "../core/discovery.ts";
+import { type GitRunner, localGit } from "../core/git.ts";
+import { collectStatus, incomplete, type StatusReport } from "../status/collect.ts";
+import { withStore } from "../store/context.ts";
+import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
+import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
+import type { WorkContext } from "../work/context.ts";
 import {
-  type LiveContext,
-  unrecordedDecisions,
   wakeWorkNotice,
-  withCodexSpawn,
-  workBlock as blockService,
-  workEvidence as evidenceService,
-  workFinish as finishService,
+  workBlock as blockFile,
+  workCancel as cancelFile,
+  workCommit as commitFile,
   workHistoryOf,
-  workReady as readyService,
+  workReady as readyFile,
   workReviewSettings,
-  workShow as showService,
-  workStart as startService,
-  workUnblock as unblockService,
+  workShow as showFile,
+  workStart as startFile,
+  workUnblock as unblockFile,
+  workVerify as verifyFile,
 } from "../work/live.ts";
-import { checkWork, type Finding, type FindingCode } from "../workfiles/check.ts";
-import { reportWork } from "../workfiles/report.ts";
 import {
-  CALLER,
-  callerOf,
-  parseOptions,
-  refusalCode,
-  required,
-  systemClock,
-  text,
-  Usage,
-  type Values,
-  verbFamily,
-} from "./args.ts";
+  findTask,
+  listTasks,
+  readTask,
+  requiredChecksState,
+  taskAiReview,
+  taskCancel,
+  taskMerge,
+  taskPr,
+  taskPropose,
+  taskReady,
+  taskReplaceDependency,
+  taskStart,
+  taskVerify,
+  taskWorkFile,
+} from "../work/tasks.ts";
+import { required, systemClock, text, Usage, type Values, verbFamily } from "./args.ts";
 
-export const WORK_OPTIONS = {} as const;
-export const WORK_CHECK_OPTIONS = { decisions: { type: "boolean" } } as const;
-
+export const WORK_PROPOSE_OPTIONS = {
+  "ai-review": { type: "string" },
+  "depends-on": { multiple: true, type: "string" },
+  description: { type: "string" },
+  owner: { type: "string" },
+  title: { type: "string" },
+} as const;
 export const WORK_START_OPTIONS = {
-  ...CALLER,
   dispatch: { type: "string" },
   parent: { type: "string" },
 } as const;
-export const WORK_EVIDENCE_OPTIONS = {
-  ...CALLER,
+export const WORK_FILE_OPTIONS = { write: { type: "boolean" } } as const;
+export const WORK_COMMIT_OPTIONS = {
   ref: { type: "string" },
-  sha: { type: "string" },
   stage: { type: "string" },
 } as const;
 export const WORK_BLOCK_OPTIONS = {
-  ...CALLER,
   owner: { type: "string" },
   reason: { type: "string" },
 } as const;
-export const WORK_FINISH_OPTIONS = CALLER;
-export const WORK_WRITE_OPTIONS = CALLER;
-export const WORK_READ_OPTIONS = {} as const;
+export const WORK_READY_OPTIONS = {
+  base: { type: "string" },
+  branch: { type: "string" },
+  evidence: { type: "string" },
+  head: { type: "string" },
+  "refresh-policy": { type: "boolean" },
+  summary: { type: "string" },
+} as const;
+export const WORK_AI_REVIEW_OPTIONS = {
+  base: { type: "string" },
+  head: { type: "string" },
+} as const;
+export const WORK_PR_OPTIONS = { number: { type: "string" } } as const;
+export const WORK_VERIFY_OPTIONS = { evidence: { type: "string" } } as const;
+export const WORK_CANCEL_OPTIONS = { reason: { type: "string" } } as const;
+export const WORK_REPLACE_OPTIONS = {
+  dependency: { type: "string" },
+  replacement: { type: "string" },
+} as const;
+export const WORK_ITEM_OPTIONS = {} as const;
 
-export const workCheck: Handler = (io, root, args) => {
-  let decisions: boolean;
+/** A linked worktree as the root would select a separate store: the root is the primary checkout. */
+function primaryRoot(git: GitRunner, root: string): void {
+  let linked: boolean;
   try {
-    decisions = parseOptions(WORK_CHECK_OPTIONS, args).values.decisions === true;
+    const [gitDir, common] = git(root, [
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-dir",
+      "--git-common-dir",
+    ])
+      .trim()
+      .split("\n");
+    linked = gitDir !== common;
   } catch {
-    io.err("coordination-kit: usage: coordination-kit work check [--decisions] [--root DIR]\n");
-    return EXIT_USAGE;
+    return;
   }
-  const checked = checkWork(root);
-  let findings: readonly Finding[] = checked.findings;
-  if (decisions) {
-    const extra: Finding[] = [];
-    try {
-      for (const missing of unrecordedDecisions(liveContext(io), root)) {
-        extra.push({
-          code: "decision-unrecorded" satisfies FindingCode,
-          message: `store decision ${missing.decision} is not in the work file`,
-          path: missing.path,
-        });
-      }
-    } catch (error) {
-      extra.push({
-        code: "decisions-unavailable",
-        message: `store decisions could not be read: ${refusalCode(error, "store_operation_failed")}`,
-        path: "docs/work",
-      });
-    }
-    findings = [...findings, ...extra];
+  if (linked) {
+    throw new ReasonedStoreError(
+      "project-primary-root-required",
+      "use --root with the primary checkout",
+    );
   }
-  const result = { ...checked, findings, ok: findings.length === 0 };
-  io.out(`${JSON.stringify(result)}\n`);
-  for (const finding of result.findings) {
-    const at = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-    io.err(`coordination-kit: ${at}: ${finding.code}: ${finding.message}\n`);
-  }
-  return result.ok ? EXIT_OK : EXIT_INVALID;
-};
+}
 
-export const workReport: Handler = (io, root, args) => {
-  try {
-    parseOptions(WORK_OPTIONS, args);
-  } catch {
-    io.err("coordination-kit: usage: coordination-kit work report [--root DIR]\n");
-    return EXIT_USAGE;
+export function workContext(io: Io, root: string): WorkContext {
+  const git = localGit(io.env);
+  if (io.externalRoot === undefined) {
+    primaryRoot(git, root);
   }
-  const report = reportWork(io.coordinatorRoot ?? coordinatorRoot(io.env), root);
-  io.out(`${JSON.stringify(report)}\n`);
-  return report.coordinator.status === "unavailable" ? EXIT_INVALID : EXIT_OK;
-};
-
-function liveContext(io: Io): LiveContext {
+  const layout =
+    io.externalRoot === undefined
+      ? loadLayout(root)
+      : loadExternalLayout(root, io.externalRoot, git);
   return {
+    apps: listApps(git, layout),
     clock: systemClock,
-    coordinatorRoot: io.coordinatorRoot ?? coordinatorRoot(io.env),
+    cwd: io.cwd,
     env: io.env,
-    git: localGit(io.env),
+    git,
+    layout,
   };
 }
 
-/** What a `work` store verb runs against: the live context and the repository `--root` names. */
-interface WorkCommandContext extends LiveContext {
-  readonly worktree: string;
+const work = verbFamily("work", workContext);
+
+type Kind = "proposed" | "file";
+
+async function kindOf(context: WorkContext, item: ItemRef): Promise<Kind> {
+  const task = await withStore(context, (store) => findTask(context, store, item), {
+    createMissing: false,
+  });
+  return task === null ? "file" : "proposed";
 }
 
-/** The `work` store verbs' wrapper: each takes exactly one positional, the work item `ID`. */
-const workFamily = verbFamily("work", (io, root): WorkCommandContext => ({
-  ...liveContext(io),
-  worktree: root,
-}));
+type Action = (
+  context: WorkContext,
+  values: Values,
+  item: ItemRef,
+  rest: readonly string[],
+) => unknown;
 
+/** A verb over one item; `positionals` counts the item ID and any arguments after it. */
 function verb(
   command: string,
   options: Options,
-  action: (context: WorkCommandContext, values: Values, id: string) => unknown,
-): Handler {
-  return workFamily(command, options, (context, values, [id]) => action(context, values, id!), 1);
+  actions: { readonly proposed?: Action; readonly file?: Action },
+  positionals = 1,
+  exitCode?: (result: unknown) => number,
+) {
+  return work(
+    command,
+    options,
+    async (context, values, [id, ...rest]) => {
+      const item = resolveItem(context.git, context.apps, context.cwd, id!);
+      const action = actions[await kindOf(context, item)];
+      if (action === undefined) {
+        throw new StoreError("work-verb-unsupported");
+      }
+      return action(context, values, item, rest);
+    },
+    positionals,
+    exitCode,
+  );
 }
 
-export const workStart = verb("work start", WORK_START_OPTIONS, async (context, values, id) => {
-  const parent = text(values, "parent");
-  const dispatch = text(values, "dispatch");
-  const caller = callerOf(values);
-  const live = parent === undefined ? context : await withCodexSpawn(context, caller);
-  return startService(live, caller, {
-    id,
-    worktree: context.worktree,
-    ...(dispatch === undefined ? {} : { dispatch }),
-    ...(parent === undefined ? {} : { parent }),
-  });
-});
+/** Work-file items take none of the options a proposed item's verb does. */
+function none(values: Values): void {
+  if (Object.values(values).some((value) => value !== undefined)) {
+    throw new Usage("these options apply to items proposed with work propose");
+  }
+}
 
-export const workEvidence = verb(
-  "work evidence",
-  WORK_EVIDENCE_OPTIONS,
-  async (context, values, id) => {
-    const stage = required(values, "stage");
-    if (!(WORK_STAGES as readonly string[]).includes(stage)) {
-      throw new Usage();
+/**
+ * A role key of the app, given in full or as the role's name within the app; without one, the
+ * app's default role or its only role.
+ */
+function ownerOf(app: App, value: string | undefined): string {
+  if (value === undefined) {
+    const owner = app.defaultRole ?? (app.roles.length === 1 ? app.roles[0] : undefined);
+    if (owner === undefined) {
+      throw new Usage("--owner is required: the app has several roles", {
+        kind: "missing",
+        name: "owner",
+      });
     }
-    const ref = text(values, "ref");
-    const caller = callerOf(values);
-    const live = stage === "implemented" ? await withCodexSpawn(context, caller) : context;
-    return evidenceService(live, caller, {
-      id,
-      sha: required(values, "sha"),
-      stage: stage as WorkStage,
-      worktree: context.worktree,
-      ...(ref === undefined ? {} : { ref }),
+    return owner;
+  }
+  if (app.roles.includes(value)) {
+    return value;
+  }
+  const qualified = `${app.id}/${value}`;
+  ensure(app.roles.includes(qualified), "project-owner-unconfigured");
+  return qualified;
+}
+
+export const workPropose = work(
+  "work propose",
+  WORK_PROPOSE_OPTIONS,
+  (context, values, [id]) => {
+    const item = resolveItem(context.git, context.apps, context.cwd, id!);
+    const aiReview = text(values, "ai-review");
+    return taskPropose(context, item, {
+      ...(aiReview === undefined ? {} : { aiReview }),
+      dependsOn: (values["depends-on"] as string[] | undefined) ?? [],
+      description: required(values, "description"),
+      owner: ownerOf(item.app, text(values, "owner")),
+      title: required(values, "title"),
     });
   },
-);
-
-export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, (context, values, id) => {
-  const owner = text(values, "owner");
-  const written = blockService(context, callerOf(values), {
-    id,
-    reason: required(values, "reason"),
-    worktree: context.worktree,
-    ...(owner === undefined ? {} : { owner }),
-  });
-  return wakeWorkNotice(context, written);
-});
-
-export const workUnblock = verb("work unblock", WORK_WRITE_OPTIONS, (context, values, id) =>
-  unblockService(context, callerOf(values), { id, worktree: context.worktree }),
-);
-
-export const workReview = workFamily(
-  "work review",
-  WORK_WRITE_OPTIONS,
-  (context, values, [id]) =>
-    runAiReview({
-      ...workReviewSettings(context, context.worktree, id!),
-      env: context.env,
-      explicitCaller: values["native-id"] !== undefined,
-      git: context.git,
-      id: id!,
-      root: context.worktree,
-    }),
   1,
-  (result) => (aiReviewSucceeded(result) ? EXIT_OK : EXIT_INVALID),
 );
 
-export const workReady = verb("work ready", WORK_WRITE_OPTIONS, async (context, values, id) => {
-  const caller = callerOf(values);
-  const live = await withCodexSpawn(context, caller);
-  const written = readyService(live, caller, {
-    id,
-    worktree: context.worktree,
-  });
-  return wakeWorkNotice(live, written);
+export const workStart = verb("work start", WORK_START_OPTIONS, {
+  file: (context, values, item) => {
+    const parent = text(values, "parent");
+    const dispatch = text(values, "dispatch");
+    return startFile(context, item, {
+      ...(dispatch === undefined ? {} : { dispatch }),
+      ...(parent === undefined ? {} : { parent }),
+    });
+  },
+  proposed: (context, values, item) => {
+    if (values.parent !== undefined || values.dispatch !== undefined) {
+      throw new Usage("--parent and --dispatch apply to work-file items");
+    }
+    return taskStart(context, item);
+  },
 });
 
-export const workFinish = verb("work finish", WORK_FINISH_OPTIONS, (context, values, id) =>
-  finishService(context, callerOf(values), { id, worktree: context.worktree }),
+export const workFile = verb("work file", WORK_FILE_OPTIONS, {
+  file: (context, values, item) => {
+    if (values.write === true) {
+      throw new StoreError("work-file-exists");
+    }
+    return `${showFile(context, item).workFile.path}\n`;
+  },
+  proposed: async (context, values, item) => {
+    const written = await taskWorkFile(context, item, values.write === true);
+    // The rendered work file prints as is, ending in its own newline.
+    return typeof written === "string" ? written : { schema: 1, ...written };
+  },
+});
+
+export const workCommit = verb(
+  "work commit",
+  WORK_COMMIT_OPTIONS,
+  {
+    file: (context, values, item, [sha]) => {
+      const stage = text(values, "stage") ?? "implemented";
+      if (!(WORK_STAGES as readonly string[]).includes(stage)) {
+        throw new Usage(`--stage must be one of ${WORK_STAGES.join(", ")}`);
+      }
+      const ref = text(values, "ref");
+      return commitFile(context, item, {
+        sha: sha!,
+        stage: stage as WorkStage,
+        ...(ref === undefined ? {} : { ref }),
+      });
+    },
+  },
+  2,
 );
 
-export const workShow = verb("work show", WORK_READ_OPTIONS, (context, _values, id) =>
-  showService(context, { id, worktree: context.worktree }),
+export const workBlock = verb("work block", WORK_BLOCK_OPTIONS, {
+  file: (context, values, item) => {
+    const owner = text(values, "owner");
+    const written = blockFile(context, item, {
+      reason: required(values, "reason"),
+      ...(owner === undefined ? {} : { owner }),
+    });
+    return wakeWorkNotice(context, written);
+  },
+});
+
+export const workUnblock = verb("work unblock", WORK_ITEM_OPTIONS, {
+  file: (context, _values, item) => unblockFile(context, item),
+});
+
+export const workReady = verb("work ready", WORK_READY_OPTIONS, {
+  file: (context, values, item) => {
+    none(values);
+    return wakeWorkNotice(context, readyFile(context, item));
+  },
+  proposed: (context, values, item) => {
+    const base = text(values, "base");
+    return taskReady(context, item, {
+      branch: required(values, "branch"),
+      evidence: required(values, "evidence"),
+      head: required(values, "head"),
+      refreshPolicy: values["refresh-policy"] === true,
+      summary: required(values, "summary"),
+      ...(base === undefined ? {} : { base }),
+    });
+  },
+});
+
+export const workAiReview = verb(
+  "work ai-review",
+  WORK_AI_REVIEW_OPTIONS,
+  {
+    file: (context, values, item) => {
+      none(values);
+      return runAiReview({
+        ...workReviewSettings(context, item),
+        env: context.env,
+        git: context.git,
+        id: item.id,
+      });
+    },
+    proposed: (context, values, item) => {
+      const base = text(values, "base");
+      return taskAiReview(context, item, {
+        head: required(values, "head"),
+        ...(base === undefined ? {} : { base }),
+      });
+    },
+  },
+  1,
+  (result) => (aiReviewSucceeded(result as { status: string }) ? EXIT_OK : EXIT_INVALID),
 );
 
-export const workHistory = verb("work history", WORK_READ_OPTIONS, (context, _values, id) =>
-  workHistoryOf(context, { id, worktree: context.worktree }),
+export const workPr = verb("work pr", WORK_PR_OPTIONS, {
+  proposed: (context, values, item) => {
+    const value = text(values, "number");
+    if (value === undefined) {
+      return taskPr(context, item);
+    }
+    const number = Number(value);
+    if (!/^[1-9]\d*$/.test(value) || !Number.isSafeInteger(number)) {
+      throw new Usage("--number must be a positive integer");
+    }
+    return taskPr(context, item, number);
+  },
+});
+
+export const workMerge = verb("work merge", WORK_ITEM_OPTIONS, {
+  proposed: (context, _values, item) => taskMerge(context, item),
+});
+
+export const workVerify = verb("work verify", WORK_VERIFY_OPTIONS, {
+  file: (context, values, item) => {
+    none(values);
+    return verifyFile(context, item, async (_checkout, sha) =>
+      requiredChecksState(context, item.app, sha),
+    );
+  },
+  proposed: (context, values, item) => taskVerify(context, item, text(values, "evidence")),
+});
+
+export const workCancel = verb("work cancel", WORK_CANCEL_OPTIONS, {
+  file: (context, values, item) => {
+    none(values);
+    return cancelFile(context, item);
+  },
+  proposed: (context, values, item) => taskCancel(context, item, required(values, "reason")),
+});
+
+export const workReplaceDependency = verb("work replace-dependency", WORK_REPLACE_OPTIONS, {
+  proposed: (context, values, item) =>
+    taskReplaceDependency(context, item, {
+      dependency: required(values, "dependency"),
+      replacement: required(values, "replacement"),
+    }),
+});
+
+export const workShow = verb("work show", WORK_ITEM_OPTIONS, {
+  file: (context, _values, item) => ({ kind: "file", ...showFile(context, item) }),
+  proposed: async (context, _values, item) => ({
+    app: item.app.id,
+    id: item.id,
+    kind: "proposed",
+    schema: 1,
+    task: await readTask(context, item),
+  }),
+});
+
+export const workHistory = verb("work history", WORK_ITEM_OPTIONS, {
+  file: (context, _values, item) => workHistoryOf(context, item),
+});
+
+interface Listed {
+  readonly app: string;
+  readonly id: string;
+  readonly kind: Kind;
+  readonly title: string | null;
+  readonly owner: string | null;
+  /** The work file's derived status, or a proposed item's lifecycle state. */
+  readonly milestone: string;
+  readonly blocked: boolean;
+}
+
+async function listed(context: WorkContext): Promise<{
+  readonly items: Listed[];
+  readonly report: StatusReport | null;
+  readonly complete: boolean;
+}> {
+  // An external install keeps its items in the store only: it has no work files to read.
+  const external = context.layout.externalRoot !== undefined;
+  let report: StatusReport | null = null;
+  if (!external) {
+    try {
+      report = collectStatus({ git: context.git, io: context }, context.layout.root, {
+        address: null,
+        audit: false,
+        since: null,
+        states: [],
+      });
+    } catch {
+      report = null;
+    }
+  }
+  const items = new Map<string, Listed>();
+  for (const item of report?.items ?? []) {
+    items.set(`${item.app}:${item.id}`, {
+      app: item.app,
+      blocked: item.blocked,
+      id: item.id,
+      kind: "file",
+      milestone: item.status,
+      owner: item.owner,
+      title: item.title,
+    });
+  }
+  let tasksRead = true;
+  try {
+    await withStore(
+      context,
+      (store) => {
+        for (const task of listTasks(context, store)) {
+          if (task.appId !== null) {
+            items.set(`${task.appId}:${task.id}`, {
+              app: task.appId,
+              blocked: false,
+              id: task.id,
+              kind: "proposed",
+              milestone: task.state,
+              owner: task.owner,
+              title: task.title,
+            });
+          }
+        }
+      },
+      { createMissing: false },
+    );
+  } catch {
+    tasksRead = false;
+  }
+  return {
+    complete: (external || (report !== null && !incomplete(report))) && tasksRead,
+    items: [...items.values()].sort(
+      (a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1),
+    ),
+    report,
+  };
+}
+
+/** `work list [TEXT]`: every item, or those whose ID or title matches TEXT, with its milestone. */
+export const workList = work(
+  "work list",
+  WORK_ITEM_OPTIONS,
+  async (context, _values, positionals) => {
+    const query = positionals[0] ?? null;
+    const { complete, items, report } = await listed(context);
+    const found =
+      query === null
+        ? { match: null, matches: items, status: complete ? "listed" : "unavailable" }
+        : findNamedWork(query, items, complete);
+    return {
+      apps: report?.apps ?? [],
+      complete,
+      items: found.matches,
+      match: found.match,
+      query,
+      schema: 1,
+      status: found.status,
+      store: report?.store ?? { reason: "status-unavailable", status: "unavailable" },
+    };
+  },
+  "optional",
+  (result) => (result.complete ? EXIT_OK : EXIT_INVALID),
 );

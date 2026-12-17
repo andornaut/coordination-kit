@@ -49,7 +49,6 @@ interface ReviewInput {
   env?: NodeJS.ProcessEnv;
   scope?: string;
   effectiveHarness?: () => Harness;
-  explicitCaller?: boolean;
 }
 
 interface Finding {
@@ -96,13 +95,11 @@ function exactInput(input: ReviewInput): ReviewInput {
 }
 
 function reviewHarness(input: ReviewInput): Harness {
-  if (!input.explicitCaller) {
-    const env = input.env ?? process.env;
-    const callers = HARNESSES.filter((name) => env[NATIVE_ID_VARIABLES[name]]);
-    ensure(callers.length <= 1, "caller-ambiguous");
-    if (callers[0]) {
-      return callers[0];
-    }
+  const env = input.env ?? process.env;
+  const callers = HARNESSES.filter((name) => env[NATIVE_ID_VARIABLES[name]]);
+  ensure(callers.length <= 1, "caller-ambiguous");
+  if (callers[0]) {
+    return callers[0];
   }
   ensure(input.effectiveHarness !== undefined, "caller-unidentified");
   return input.effectiveHarness();

@@ -1,4 +1,4 @@
-// `work check` validates one repository's area index tables and docs/work front matter.
+// `check` validates one app's area index tables and docs/work front matter.
 // Findings name the file, line and rule without echoing matched private text.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

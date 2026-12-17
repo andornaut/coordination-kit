@@ -1,22 +1,19 @@
-// `coordination-kit status`: every registered repository's work items joined with their store
-// records, imported requests and delivery evidence, one derived status per item. Read-only:
-// one history pass and one work-file pass per repository, and one read of the coordinator state.
-import { existsSync, realpathSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+// `coordination-kit status`: every configured app's work items joined with their store records,
+// imported requests and delivery evidence, one derived status per item. Read-only: one history
+// pass per checkout, one work-file pass per app and one read of the store.
+import { realpathSync } from "node:fs";
+import { basename } from "node:path";
 
+import { AddressError, resolveAddress, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
-import { verifiedCheckoutOrigin } from "../core/configuration/checkoutBinding.ts";
-import { appLayout, type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   type GitRunner,
   type History,
   type MainFiles,
   readHistory,
   readMainFiles,
-  repositoryRoot,
 } from "../core/git.ts";
-import type { Registry } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
 import type { Store } from "../store/db.ts";
 import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
@@ -26,6 +23,7 @@ import {
   projectRepositoryWork,
   type WorkRecord,
 } from "../store/work-records/work.ts";
+import { type App, appNamed, appOfRoleKey, listApps, workDirectory } from "../work/apps.ts";
 import {
   CONVENTION_FILE,
   fieldIds,
@@ -33,20 +31,11 @@ import {
   type ShipmentPath,
   shipmentPath,
 } from "../workfiles/files.ts";
-import { type RepositoryKind, workOwner } from "../workfiles/owner.ts";
-import {
-  type DeployPoint,
-  findLandings,
-  type Landing,
-  reachable,
-  readBusDeployments,
-  releasePoints,
-} from "./delivery.ts";
+import { workOwner } from "../workfiles/owner.ts";
+import { findLandings, type Landing, reachable } from "./delivery.ts";
 import {
   ACTIVE_LEDGER_STATES,
   CLOSED,
-  DEFAULT_VERIFY_SINCE,
-  type DeploymentChannel,
   type DerivedStatus,
   deriveWorkFile,
   type StateFilter,
@@ -54,10 +43,7 @@ import {
 import { createShipmentMatcher, type GitDeployment } from "./shipment.ts";
 import { readStoreWork, snapshotStoreWork, type StoreWorkSnapshot } from "./sources.ts";
 
-const STATUS_SCHEMA = 2;
-const WORK_DIRECTORY = "docs/work";
-/** Keeps distinct repositories grouped in Markdown without changing the JSON report. */
-export const statusRepositoryPath = Symbol("statusRepositoryPath");
+const STATUS_SCHEMA = 3;
 /** The work owner is distinct from the owner of the current blocker. */
 export const statusWorkOwner = Symbol("statusWorkOwner");
 
@@ -69,31 +55,24 @@ export class StatusUsageError extends Error {
 }
 
 interface StatusOptions {
-  /** `all`, `workspace`, an explicit app, kit or role scope, or an unambiguous bare selector. */
-  readonly scope: string;
+  /** `APP` or `APP/*` for the whole app, `APP/ROLE` for one role; null for every app. */
+  readonly address: string | null;
   readonly since: string | null;
-  /** Derived statuses, or `unverified` for done items without deployment evidence. */
+  /** Derived statuses, or `unverified` for done items without their declared shipment. */
   readonly states: readonly StateFilter[];
   readonly audit: boolean;
-  /** Done items without evidence whose done commit is at or after this instant are unverified. */
-  readonly verifySince: string;
 }
 
-interface RepositoryStatus {
+interface AppStatus {
+  readonly app: string;
   readonly name: string;
-  readonly kind: RepositoryKind;
   readonly path: string;
+  readonly checkout: string | null;
   readonly roles: readonly string[];
   readonly status: "available" | "unavailable";
   readonly reason: string | null;
   readonly main: string | null;
   readonly originMain: string | null;
-  readonly deployment: {
-    readonly channel: DeploymentChannel;
-    /** `absent` for a game whose bus has no events directory yet. */
-    readonly status: "available" | "absent" | "unavailable" | "not-applicable";
-    readonly unreadable: number;
-  };
 }
 
 interface RequestEntry {
@@ -109,18 +88,17 @@ interface RequestEntry {
 }
 
 interface UnmatchedRequest extends RequestEntry {
-  readonly repository: string | null;
+  readonly app: string | null;
   readonly summary: string;
   readonly work: readonly string[];
   readonly closedAt: string | null;
 }
 
-type WorkTime = { readonly repository: string; readonly id: string; readonly at: string };
+type WorkTime = { readonly app: string; readonly id: string; readonly at: string };
 
 export interface StatusItem {
-  readonly [statusRepositoryPath]?: string | null;
   readonly [statusWorkOwner]?: string | null;
-  readonly repository: string;
+  readonly app: string;
   readonly id: string;
   readonly title: string | null;
   readonly status: DerivedStatus;
@@ -159,20 +137,19 @@ export interface StatusItem {
   readonly delivery: {
     readonly landing: Landing | null;
     readonly onOrigin: boolean | null;
+    /** The first release tag containing a `shipment: release` item's landing. */
     readonly deployed: GitDeployment | null;
-    /** A deployment containing only a title/ID match, which is insufficient to verify the work. */
+    /** A release tag containing only a title or ID citation, which does not verify the work. */
     readonly heuristicDeployment: GitDeployment | null;
   };
 }
 
 export interface StatusReport {
   readonly schema: typeof STATUS_SCHEMA;
-  readonly coordinator: {
-    readonly root: string;
-    readonly store: StoreWorkSnapshot["state"];
-  };
+  readonly root: string;
+  readonly store: StoreWorkSnapshot["state"];
   readonly filters: StatusOptions;
-  readonly repositories: readonly RepositoryStatus[];
+  readonly apps: readonly AppStatus[];
   readonly items: readonly StatusItem[];
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
@@ -187,156 +164,36 @@ interface StatusContext {
   readonly git: GitRunner;
 }
 
-export interface Repository {
-  /** The runner app at the coordinator root of a standalone project. */
-  readonly app?: string;
-  readonly name: string;
-  readonly previousName?: string;
-  readonly kind: RepositoryKind;
-  readonly path: string;
-  readonly roles: string[];
-  readonly reason: string | null;
-}
-
-function real(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
-
-/** The configured app or kit repository for the exact role, or the workspace root. */
-function configPath(layout: Layout, role: string): string {
-  const app = Object.values(layout.config.apps).find((entry) => entry.roles.includes(role));
-  return app === undefined ? layout.root : resolve(layout.root, app.path);
-}
-
-/** The distinct repositories behind the registry's roles, resolved through git and deduplicated. */
-export function repositories(
-  context: Pick<StatusContext, "git">,
-  layout: Layout,
-  registry: Registry,
-): Repository[] {
-  const known = new Map<
-    string,
-    { app?: string; name: string; kind: RepositoryKind; previousName?: string }
-  >();
-  const unregistered: Repository[] = [];
-  const addConfigured = (
-    kind: "game" | "kit",
-    name: string,
-    configured: string,
-    roles: readonly string[],
-  ) => {
-    const location = resolve(layout.root, configured);
-    const path = real(location) ?? location;
-    if (roles.some((role) => Object.hasOwn(registry.roles, role))) {
-      known.set(path, { kind, name });
-    } else {
-      unregistered.push({ kind, name, path, reason: "repository-role-unregistered", roles: [] });
-    }
-  };
-  for (const [id, entry] of Object.entries(layout.config.apps)) {
-    if (entry.roles.length > 1) {
-      addConfigured("game", id, entry.path, entry.roles);
-    } else if (entry.path !== ".") {
-      addConfigured("kit", id, entry.path, entry.roles);
+/** Records kept under an app's earlier name read as the app's own. */
+function currentNames(source: StoreWorkSnapshot, apps: readonly App[]): StoreWorkSnapshot {
+  let view = source;
+  for (const app of apps) {
+    if (app.previousName !== undefined) {
+      view = renamedView(view, app.id, app.previousName);
     }
   }
-  const coordinator = real(layout.root);
-  if (coordinator !== null) {
-    // A standalone project's runner app lives at the coordinator root and keeps its bus channel.
-    const rootApp = known.get(coordinator);
-    const origin = existsSync(join(layout.varDir, "checkout-rebind.json"))
-      ? verifiedCheckoutOrigin(layout)
-      : undefined;
-    const name = basename(coordinator);
-    const previousName = origin === undefined ? undefined : basename(origin);
-    known.set(coordinator, {
-      ...(rootApp?.kind === "game" ? { app: rootApp.name } : {}),
-      kind: "coordinator",
-      name,
-      ...(previousName === undefined || previousName === name ? {} : { previousName }),
-    });
-  }
-  const found = new Map<string, Repository>();
-  for (const role of Object.keys(registry.roles).sort()) {
-    const candidates = [
-      resolve(layout.root, registry.roles[role]!.worktree),
-      configPath(layout, role),
-    ];
-    let root: string | null = null;
-    let failure = "repository-unavailable";
-    for (const candidate of candidates) {
-      try {
-        root = real(repositoryRoot(context.git, candidate));
-        if (root !== null) {
-          break;
-        }
-      } catch (error) {
-        failure = error instanceof Error ? error.message : String(error);
-      }
-    }
-    const key = root ?? real(candidates[1]!) ?? candidates[1]!;
-    const existing = found.get(key);
-    if (existing !== undefined) {
-      existing.roles.push(role);
-      continue;
-    }
-    const identity = known.get(key) ?? { kind: "other" as const, name: basename(key) };
-    found.set(key, {
-      ...identity,
-      path: key,
-      reason: root === null ? failure : null,
-      roles: [role],
-    });
-  }
-  const inventory = [...found.values(), ...unregistered];
-  return inventory
-    .map((repository) => {
-      const { previousName, ...exact } = repository;
-      if (
-        previousName !== undefined &&
-        inventory.some((other) => other.path !== repository.path && other.name === previousName)
-      ) {
-        return exact;
-      }
-      return repository;
-    })
-    .sort((left, right) =>
-      left.name === right.name
-        ? left.path.localeCompare(right.path)
-        : left.name < right.name
-          ? -1
-          : 1,
-    );
+  return view;
 }
 
-function workspaceWorkView(
+function renamedView(
   source: StoreWorkSnapshot,
-  repos: readonly Repository[],
+  current: string,
+  previous: string,
 ): StoreWorkSnapshot {
-  const workspace = repos.find((repo) => repo.kind === "coordinator" && repo.previousName);
-  const previous = workspace?.previousName;
-  if (workspace === undefined || previous === undefined) {
-    return source;
-  }
-  const current = workspace.name;
   const records = new Map(source.records);
-  const sameRepository = (name: string) => name === current || name === previous;
+  const sameApp = (name: string) => name === current || name === previous;
   const entries = [...records.values()];
   const incoming = Map.groupBy(
-    entries.filter((row) => row.parent !== null && sameRepository(row.parent.repository)),
+    entries.filter((row) => row.parent !== null && sameApp(row.parent.repository)),
     (row) => row.parent!.id,
   );
   const affected = new Set(
     entries.flatMap((row) => [
       ...(row.repository === previous ? [row.id] : []),
-      ...(row.parent !== null && sameRepository(row.parent.repository) ? [row.parent.id] : []),
+      ...(row.parent !== null && sameApp(row.parent.repository) ? [row.parent.id] : []),
     ]),
   );
-  const unattachedChildren = new Map<string, WorkRecord["children"]>();
+  const unattachedChildren = new Map(source.unattachedChildren ?? []);
   for (const id of affected) {
     const currentKey = `${current}\n${id}`;
     const previousKey = `${previous}\n${id}`;
@@ -406,26 +263,17 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
-interface RepositoryItems {
-  readonly status: RepositoryStatus;
+interface AppItems {
+  readonly status: AppStatus;
   readonly items: StatusItem[];
   readonly linked: Set<string>;
 }
 
-/** What one repository's history, work files and deployment points show. */
-interface RepositoryEvidence {
-  readonly repository: Repository;
-  readonly channel: DeploymentChannel;
-  readonly history: History;
-  readonly mainFiles: MainFiles;
-  readonly points: readonly DeployPoint[];
-}
-
 /** Each work file's front matter, in path order, skipping the convention file and subdirectories. */
-function workFileEntries(files: MainFiles["files"]) {
+function workFileEntries(directory: string, files: MainFiles["files"]) {
   return [...files.values()]
     .filter((file) => {
-      const name = file.path.slice(WORK_DIRECTORY.length + 1);
+      const name = file.path.slice(directory.length + 1);
       return !name.includes("/") && name.endsWith(".md") && name !== CONVENTION_FILE;
     })
     .sort((left, right) => (left.path < right.path ? -1 : 1))
@@ -446,26 +294,22 @@ function workFileEntries(files: MainFiles["files"]) {
 }
 
 /** One status item per work file and the imported requests they name. */
-function repositoryItems(
+function appItems(
   git: GitRunner,
-  evidence: RepositoryEvidence,
+  app: App,
+  history: History,
+  mainFiles: MainFiles,
   storeWork: StoreWorkSnapshot,
-  verifySince: string,
   role: string | null,
-  matchesOwner: ((owner: string) => boolean) | null,
-): Pick<RepositoryItems, "items" | "linked"> {
-  const { channel, history, points, repository } = evidence;
-  const { doneAt, files, statusAt } = evidence.mainFiles;
+): Pick<AppItems, "items" | "linked"> {
+  const { doneAt, files, statusAt } = mainFiles;
   const linked = new Set<string>();
   const onMain = reachable(history, history.main);
-  const workFiles = workFileEntries(files);
+  const workFiles = workFileEntries(workDirectory(app), files);
   const matchShipment = createShipmentMatcher(git, {
-    channel,
     history,
     needsReleaseMarks: workFiles.some(({ shipment }) => shipment === "release"),
-    onMain,
-    path: repository.path,
-    points,
+    path: app.checkout!,
   });
   const { addedIn, landing } = findLandings(
     history,
@@ -477,6 +321,7 @@ function repositoryItems(
       title: work.title,
     })),
     doneAt,
+    app.within,
   );
   const supersededBy = new Map<string, string>();
   const workById = new Map(workFiles.map((work) => [work.id, work]));
@@ -492,9 +337,6 @@ function repositoryItems(
     left.id < right.id ? -1 : 1,
   );
   for (const request of sortedRequests) {
-    if (matchesOwner !== null && !matchesOwner(request.owner)) {
-      continue;
-    }
     for (const id of new Set([request.id, ...requestWork(request)])) {
       if (workById.has(id)) {
         const entries = requestsByWork.get(id) ?? [];
@@ -509,15 +351,10 @@ function repositoryItems(
   for (const work of workFiles) {
     const linkedRequests = requestsByWork.get(work.id) ?? [];
     const requests = linkedRequests.map(requestEntry);
-    const key = `${repository.name}\n${work.id}`;
-    const stored = storeWork.records.get(key);
+    const key = `${app.id}\n${work.id}`;
+    const record = storeWork.records.get(key) ?? null;
     const children = storeWork.unattachedChildren?.get(key);
-    const record =
-      stored !== undefined &&
-      (matchesOwner === null || (stored.owner !== null && matchesOwner(stored.owner)))
-        ? stored
-        : null;
-    const fileOwner = workOwner(repository, work.fields);
+    const fileOwner = workOwner(app, work.fields);
     if (
       role !== null &&
       record?.owner !== role &&
@@ -533,9 +370,7 @@ function repositoryItems(
     });
     const replacement = supersededBy.get(work.id) ?? null;
     const derived = deriveWorkFile({
-      channel,
       deployed: shipment.deployed,
-      doneAt: doneAt.get(work.file.path)?.at ?? work.file.at,
       frontMatter:
         work.status === "approved" && record?.finishedStatus === "done" ? "done" : work.status,
       landed: shipment.landed,
@@ -545,7 +380,6 @@ function repositoryItems(
         record?.startedAt != null ||
         requests.some((request) => ACTIVE_LEDGER_STATES.has(request.state as never)),
       supersededBy: replacement,
-      verifySince,
     });
     const block =
       CLOSED.has(derived.status) && !record?.repositoryContinuity?.conflict
@@ -564,6 +398,7 @@ function repositoryItems(
         ]);
     items.push({
       ...block,
+      app: app.id,
       completedAt,
       delivery: shipment.delivery,
       deliveryEvidence: derived.deliveryEvidence,
@@ -579,10 +414,8 @@ function repositoryItems(
         ...linkedRequests.map((request) => request.closed?.at ?? request.updatedAt),
       ]),
       replacement: derived.replacement,
-      repository: repository.name,
       requests,
       status: derived.status,
-      [statusRepositoryPath]: repository.path,
       [statusWorkOwner]: record?.owner ?? fileOwner,
       ...(children === undefined ? {} : { children }),
       store: record,
@@ -607,44 +440,45 @@ function repositoryItems(
   return { items, linked };
 }
 
-function readRepository(
+/** One history read per checkout, shared by the apps it holds. */
+type Histories = Map<string, History | Error>;
+
+function readApp(
   git: GitRunner,
-  layout: Layout,
-  repository: Repository,
+  app: App,
+  histories: Histories,
   storeWork: StoreWorkSnapshot,
-  verifySince: string,
   role: string | null,
-  matchesOwner: ((owner: string) => boolean) | null,
-): RepositoryItems {
-  const channel: DeploymentChannel =
-    repository.kind === "game" || repository.app !== undefined
-      ? "bus"
-      : repository.kind === "kit"
-        ? "release-tag"
-        : "none";
-  const base: RepositoryStatus = {
-    deployment: {
-      channel,
-      status: channel === "none" ? "not-applicable" : "unavailable",
-      unreadable: 0,
-    },
-    kind: repository.kind,
+): AppItems {
+  const base: AppStatus = {
+    app: app.id,
+    checkout: app.checkout,
     main: null,
-    name: repository.name,
+    name: app.name,
     originMain: null,
-    path: repository.path,
-    reason: repository.reason,
-    roles: repository.roles,
+    path: app.path,
+    reason: app.reason,
+    roles: app.roles,
     status: "unavailable",
   };
-  if (repository.reason !== null) {
+  if (app.reason !== null || app.checkout === null) {
     return { items: [], linked: new Set(), status: base };
   }
-  let history: History;
+  let history = histories.get(app.checkout);
+  if (history === undefined) {
+    try {
+      history = readHistory(git, app.checkout);
+    } catch (error) {
+      history = error instanceof Error ? error : new Error(String(error));
+    }
+    histories.set(app.checkout, history);
+  }
   let mainFiles: MainFiles;
   try {
-    history = readHistory(git, repository.path);
-    mainFiles = readMainFiles(git, repository.path, WORK_DIRECTORY);
+    if (history instanceof Error) {
+      throw history;
+    }
+    mainFiles = readMainFiles(git, app.checkout, workDirectory(app));
   } catch (error) {
     return {
       items: [],
@@ -652,41 +486,12 @@ function readRepository(
       status: { ...base, reason: error instanceof Error ? error.message : String(error) },
     };
   }
-  let points: readonly DeployPoint[] = [];
-  let deployment: RepositoryStatus["deployment"] = base.deployment;
-  if (channel === "bus") {
-    const app = repository.app ?? repository.name;
-    const stored = storeWork.deployments.get(app) ?? [];
-    points = stored;
-    try {
-      const bus = readBusDeployments(appLayout(layout, app).busDir);
-      points = [...stored, ...bus.points];
-      deployment = {
-        channel,
-        status: stored.length > 0 ? "available" : bus.status,
-        unreadable: bus.unreadable,
-      };
-    } catch {
-      deployment = { channel, status: "unavailable", unreadable: 0 };
-    }
-  } else if (channel === "release-tag") {
-    points = releasePoints(history);
-    deployment = { channel, status: "available", unreadable: 0 };
-  }
-  const { items, linked } = repositoryItems(
-    git,
-    { channel, history, mainFiles, points, repository },
-    storeWork,
-    verifySince,
-    role,
-    matchesOwner,
-  );
+  const { items, linked } = appItems(git, app, history, mainFiles, storeWork, role);
   return {
     items,
     linked,
     status: {
       ...base,
-      deployment,
       main: history.main,
       originMain: history.originMain,
       reason: null,
@@ -696,43 +501,30 @@ function readRepository(
 }
 
 /** Use the status matcher against the store snapshot held by a work command. */
-export function workShipmentVerified(
-  git: GitRunner,
-  layout: Layout,
-  repository: Repository,
-  store: Store,
-  id: string,
-): boolean {
-  const snapshot = workspaceWorkView(snapshotStoreWork(store), [repository]);
-  const { items } = readRepository(
-    git,
-    layout,
-    repository,
-    snapshot,
-    DEFAULT_VERIFY_SINCE,
-    null,
-    null,
-  );
+export function workShipmentVerified(git: GitRunner, app: App, store: Store, id: string): boolean {
+  const snapshot = currentNames(snapshotStoreWork(store), [app]);
+  const { items } = readApp(git, app, new Map(), snapshot, null);
   return items.some((item) => item.id === id && item.deliveryVerified === true);
 }
 
-/** Open imported requests that no work file names: `requested` items of their owner's repository. */
+/** Open imported requests that no work file names: `requested` items of their owner's app. */
 function requestedItems(
   requests: readonly RequestRecord[],
-  repositoryOf: (role: string) => Repository | undefined,
+  appOf: (role: string) => App | undefined,
 ): StatusItem[] {
   const items: StatusItem[] = [];
   for (const request of requests) {
     if (request.closed !== null) {
       continue;
     }
-    const repository = repositoryOf(request.owner);
-    if (repository === undefined) {
+    const app = appOf(request.owner);
+    if (app === undefined) {
       continue;
     }
     const entry = requestEntry(request);
     items.push({
       ...blockage([entry]),
+      app: app.id,
       completedAt: null,
       delivery: { deployed: null, heuristicDeployment: null, landing: null, onOrigin: null },
       deliveryEvidence: null,
@@ -741,10 +533,8 @@ function requestedItems(
       id: request.id,
       latestEvidenceAt: latest([request.updatedAt]),
       replacement: null,
-      repository: repository.name,
       requests: [entry],
       status: "requested",
-      [statusRepositoryPath]: repository.path,
       [statusWorkOwner]: request.owner,
       store: null,
       title: request.summary,
@@ -756,12 +546,13 @@ function requestedItems(
   return items;
 }
 
-/** Preserve work records when a repository or its current work file cannot be read. */
-function recordOnlyItem(record: WorkRecord, repository: Repository | undefined): StatusItem {
+/** Preserve work records when an app or its current work file cannot be read. */
+function recordOnlyItem(record: WorkRecord, app: string): StatusItem {
   const block = record.state === "finished" ? null : record.block;
   const merged = record.evidence.some(({ stage }) => stage === "merged");
   const deployed = record.evidence.some(({ stage }) => stage === "deployed");
   return {
+    app,
     blocked: block !== null,
     blocker: block?.reason ?? null,
     completedAt: record.finishedAt,
@@ -773,7 +564,6 @@ function recordOnlyItem(record: WorkRecord, repository: Repository | undefined):
     latestEvidenceAt: latest([record.updatedAt]),
     owner: block?.owner ?? null,
     replacement: record.successors[0] ?? null,
-    repository: record.repository,
     requests: [],
     status:
       record.state === "finished"
@@ -785,7 +575,6 @@ function recordOnlyItem(record: WorkRecord, repository: Repository | undefined):
             : record.startedAt === null
               ? "requested"
               : "in-progress",
-    [statusRepositoryPath]: repository?.path ?? null,
     [statusWorkOwner]: record.owner,
     store: record,
     title: null,
@@ -795,128 +584,69 @@ function recordOnlyItem(record: WorkRecord, repository: Repository | undefined):
   };
 }
 
-/** The selected repositories and, for a role scope, the role whose items are kept. */
+/**
+ * The selected apps and, for a single role of a multi-role app, the role whose items are kept.
+ * `APP` names the app's default role; `APP/*` and a single-role app select the whole app.
+ */
 function selectScope(
   layout: Layout,
-  registry: Registry,
-  repos: readonly Repository[],
-  scope: string,
-): { repositories: ReadonlySet<Repository>; role: string | null } {
-  const select = (matches: (repo: Repository) => boolean, role: string | null = null) => ({
-    repositories: new Set(repos.filter(matches)),
-    role,
-  });
-  if (scope === "all") {
-    return select(() => true);
+  apps: readonly App[],
+  address: string | null,
+): { apps: ReadonlySet<App>; role: string | null } {
+  if (address === null) {
+    return { apps: new Set(apps), role: null };
   }
-  if (scope === "workspace") {
-    return select((repo) => repo.kind === "coordinator");
+  // A bare app ID selects the whole app, whatever its default role.
+  const named = apps.find(({ id }) => id === address);
+  if (named !== undefined) {
+    return { apps: new Set([named]), role: null };
   }
-  const delimiter = scope.indexOf(":");
-  const type = delimiter === -1 ? null : scope.slice(0, delimiter);
-  const id = delimiter === -1 ? scope : scope.slice(delimiter + 1);
-  const entry = Object.hasOwn(layout.config.apps, id) ? layout.config.apps[id]! : undefined;
-  const app = entry !== undefined && entry.roles.length > 1;
-  const kit = entry !== undefined && entry.roles.length === 1 && entry.path !== ".";
-  const storedRole = Object.hasOwn(registry.roles, id) ? id : undefined;
-  const role = storedRole !== undefined;
-  const isApp = (repo: Repository) => repo.kind === "game" && repo.name === id;
-  const isKit = (repo: Repository) => repo.kind === "kit" && repo.name === id;
-  const ownsRole = (repo: Repository) =>
-    storedRole !== undefined && repo.roles.includes(storedRole);
-  if (type === "app" && app) {
-    return select(isApp);
-  }
-  if (type === "kit" && kit) {
-    return select(isKit);
-  }
-  if (type === "role" && role) {
-    return select(ownsRole, storedRole);
-  }
-  if (type === null) {
-    const workspace = repos.find((repo) => repo.kind === "coordinator" && repo.name === id);
-    const roleRepo = repos.find(ownsRole);
-    const kitRoleAlias = kit && roleRepo !== undefined && isKit(roleRepo);
-    const workspaceRoleAlias = workspace === roleRepo && workspace?.roles.length === 1;
-    const choices = [
-      app,
-      kit,
-      role && !kitRoleAlias,
-      workspace !== undefined && !workspaceRoleAlias,
-    ];
-    if (choices.filter(Boolean).length > 1) {
-      const selectors = [
-        ...(app ? [`app:${id}`] : []),
-        ...(kit ? [`kit:${id}`] : []),
-        ...(role ? [`role:${id}`] : []),
-        ...(workspace === undefined ? [] : ["workspace"]),
-      ];
-      throw new StatusUsageError(`Status scope is ambiguous; use ${selectors.join(" or ")}`);
+  let keys: string[];
+  try {
+    keys = resolveAddress(layout.config.apps, address, { all: true });
+  } catch (error) {
+    if (error instanceof AddressError) {
+      throw new StatusUsageError(error.message);
     }
-    if (app) {
-      return select(isApp);
-    }
-    if (kit) {
-      return select(isKit);
-    }
-    if (role) {
-      return select(ownsRole, storedRole);
-    }
-    if (workspace !== undefined) {
-      return select((repo) => repo === workspace);
-    }
+    throw error;
   }
-  throw new StatusUsageError("Select a configured app or kit, a registered role or the workspace.");
+  const app = apps.find(({ id }) => id === splitRoleKey(keys[0]!).app)!;
+  const whole = app.roles.every((role) => keys.includes(role));
+  return { apps: new Set([app]), role: whole ? null : keys[0]! };
 }
 
-/** Collect, derive and filter the status of every selected repository's items. */
+/** Collect, derive and filter the status of every selected app's items. */
 export function collectStatus(
   context: StatusContext,
-  coordinatorRoot: string,
+  root: string,
   options: StatusOptions,
 ): StatusReport {
-  const layout = loadLayout(coordinatorRoot);
-  const registry = readRegistry(layout);
-  const repos = repositories(context, layout, registry);
-  const selected = selectScope(layout, registry, repos, options.scope);
-  const storeWork = workspaceWorkView(readStoreWork(context.io.env, layout), repos);
-  const repositoriesByName = Map.groupBy(repos, (repo) => repo.name);
-  const repositoriesByRole = new Map(
-    repos.flatMap((repo) => repo.roles.map((role) => [role, repo])),
-  );
-  const coordinator = repos.find((repo) => repo.kind === "coordinator");
-  const refRepository = (name: string, owner: string | null) => {
-    const matches =
-      repositoriesByName.get(name) ?? repos.filter((repo) => repo.previousName === name);
-    if (matches?.length === 1) {
-      return matches[0];
+  const layout = loadLayout(root);
+  const apps = listApps(context.git, layout);
+  const selected = selectScope(layout, apps, options.address);
+  const storeWork = currentNames(readStoreWork(context.io.env, layout), apps);
+  const rootPath = (() => {
+    try {
+      return realpathSync(layout.root);
+    } catch {
+      return layout.root;
     }
-    const ownerRepository = owner === null ? undefined : repositoriesByRole.get(owner);
-    return ownerRepository?.name === name ? ownerRepository : undefined;
-  };
-  const reports = repos
-    .filter((repo) => selected.repositories.has(repo))
-    .map((repo) =>
-      readRepository(
-        context.git,
-        layout,
-        repo,
-        storeWork,
-        options.verifySince,
-        selected.role,
-        repositoriesByName.get(repo.name)!.length === 1
-          ? null
-          : (owner) => repositoriesByRole.get(owner) === repo,
-      ),
-    );
+  })();
+  // Requests and records whose owner belongs to no app read as the root app's, if there is one.
+  const rootApp = apps.find((app) => app.path === rootPath);
+  const appOfRole = (role: string) => appOfRoleKey(apps, role) ?? rootApp;
+  const histories: Histories = new Map();
+  const reports = apps
+    .filter((app) => selected.apps.has(app))
+    .map((app) => readApp(context.git, app, histories, storeWork, selected.role));
   const linked = new Set(reports.flatMap((report) => [...report.linked]));
-  const repositoryOf = (role: string) => {
-    const repo = repositoriesByRole.get(role) ?? coordinator;
-    return repo !== undefined && selected.repositories.has(repo) ? repo : undefined;
+  const appInScope = (role: string) => {
+    const app = appOfRole(role);
+    return app !== undefined && selected.apps.has(app) ? app : undefined;
   };
   const inScope = (role: string) =>
-    options.scope === "all" ||
-    (selected.role === null ? repositoryOf(role) !== undefined : selected.role === role);
+    options.address === null ||
+    (selected.role === null ? appInScope(role) !== undefined : selected.role === role);
   const since = options.since === null ? null : Date.parse(options.since);
   const recent = (at: string | null): at is string =>
     at !== null && (since === null || Date.parse(at) >= since);
@@ -931,31 +661,36 @@ export function collectStatus(
     .sort((left, right) => left.id.localeCompare(right.id));
   const unmatchedRequests = unmatched.map((request): UnmatchedRequest => ({
     ...requestEntry(request),
+    app: appOfRole(request.owner)?.id ?? null,
     closedAt: request.closed?.at ?? null,
-    repository: repositoriesByRole.get(request.owner)?.name ?? null,
     summary: request.summary,
     work: requestWork(request),
   }));
   const questions = storeWork.questions.filter((question) => inScope(question.role));
   const pendingQuestions = questions.filter(({ state }) => state === "pending");
   const unread = storeWork.unread.filter(({ to }) => inScope(to));
-  const appInScope = (id: string) =>
-    [...selected.repositories].some((repo) => repo.name === id && repo.kind === "game");
-  const refInScope = (name: string, id: string, owner: string | null) => {
-    const repo = refRepository(name, storeWork.records.get(`${name}\n${id}`)?.owner ?? owner);
-    return repo !== undefined && selected.repositories.has(repo);
+  const named = (name: string) => {
+    try {
+      return appNamed(apps, name);
+    } catch {
+      return undefined;
+    }
+  };
+  const nameInScope = (name: string) => {
+    const app = named(name);
+    return app !== undefined && selected.apps.has(app);
   };
   const activeHolds = storeWork.holds.filter((hold) => {
-    if (options.scope === "all") {
+    if (options.address === null) {
       return true;
     }
     if (hold.source === "user-policy" && hold.scope.startsWith("work:")) {
-      const [, repository, id] = hold.scope.split(":");
-      return repository !== undefined && id !== undefined && refInScope(repository, id, null);
+      const [, app] = hold.scope.split(":");
+      return app !== undefined && nameInScope(app);
     }
     const [kind, id] = hold.scope.split(":");
     if ((kind === "app" || kind === "game") && id !== undefined) {
-      return appInScope(id);
+      return nameInScope(id);
     }
     if (hold.source === "approval-ledger") {
       return (
@@ -963,10 +698,7 @@ export function collectStatus(
         hold.scope
           .slice(5)
           .split(",")
-          .some((ref) => {
-            const [name, workId] = ref.split(":");
-            return workId !== undefined && refInScope(name!, workId, hold.role);
-          })
+          .some((ref) => nameInScope(ref.split(":")[0]!))
       );
     }
     return hold.role !== null && inScope(hold.role);
@@ -974,50 +706,48 @@ export function collectStatus(
   const workItems = reports.flatMap((report) => report.items);
   const attached = new Set(workItems.map((item) => item.store));
   const recordsWithoutFiles = [...storeWork.records.values()].flatMap((record) => {
-    const repo = refRepository(record.repository, record.owner);
+    const app = named(record.repository);
     return !attached.has(record) &&
-      (options.scope === "all" || (repo !== undefined && selected.repositories.has(repo))) &&
+      (options.address === null || (app !== undefined && selected.apps.has(app))) &&
       (selected.role === null || record.owner === selected.role)
-      ? [recordOnlyItem(record, repo)]
+      ? [recordOnlyItem(record, app?.id ?? record.repository)]
       : [];
   });
   const questionsByItem = new Map<string, QuestionView[]>();
   for (const question of storeWork.questions) {
-    const repository = repositoriesByRole.get(question.role);
+    const app = appOfRole(question.role);
     const refs =
       question.dependsOn ??
       question.codex?.dependsOn ??
-      (inScope(question.role) && repository !== undefined && question.work !== null
-        ? [{ id: question.work, repository: repository.name }]
+      (inScope(question.role) && app !== undefined && question.work !== null
+        ? [{ id: question.work, repository: app.id }]
         : []);
     for (const ref of refs) {
-      const repo = refRepository(ref.repository, question.role);
-      if (repo === undefined) {
+      const target = named(ref.repository);
+      if (target === undefined) {
         continue;
       }
-      const key = `${repo.path}\n${ref.id}`;
+      const key = `${target.id}\n${ref.id}`;
       const belonging = questionsByItem.get(key) ?? [];
       belonging.push(question);
       questionsByItem.set(key, belonging);
     }
   }
-  let items = [
-    ...workItems,
-    ...recordsWithoutFiles,
-    ...requestedItems(unmatched, repositoryOf),
-  ].map((item) => {
-    const belonging = questionsByItem.get(`${item[statusRepositoryPath]}\n${item.id}`);
-    return belonging === undefined
-      ? item
-      : {
-          ...item,
-          latestEvidenceAt: latest([
-            item.latestEvidenceAt,
-            ...belonging.map(({ closedAt, openedAt }) => closedAt ?? openedAt),
-          ]),
-          waitingOnUser: item.waitingOnUser || belonging.some(({ state }) => state === "pending"),
-        };
-  });
+  let items = [...workItems, ...recordsWithoutFiles, ...requestedItems(unmatched, appInScope)].map(
+    (item) => {
+      const belonging = questionsByItem.get(`${item.app}\n${item.id}`);
+      return belonging === undefined
+        ? item
+        : {
+            ...item,
+            latestEvidenceAt: latest([
+              item.latestEvidenceAt,
+              ...belonging.map(({ closedAt, openedAt }) => closedAt ?? openedAt),
+            ]),
+            waitingOnUser: item.waitingOnUser || belonging.some(({ state }) => state === "pending"),
+          };
+    },
+  );
   if (options.states.length > 0) {
     items = items.filter(
       (item) =>
@@ -1028,49 +758,39 @@ export function collectStatus(
   if (options.audit) {
     items = items.filter((item) => item.userOriginated);
   }
-  const order = new Map(repos.map((repo, index) => [repo.path, index]));
+  const order = new Map(apps.map((app, index) => [app.id, index]));
   items.sort(
     (left, right) =>
-      (order.get(left[statusRepositoryPath] ?? "") ?? repos.length) -
-        (order.get(right[statusRepositoryPath] ?? "") ?? repos.length) ||
-      left.repository.localeCompare(right.repository) ||
+      (order.get(left.app) ?? apps.length) - (order.get(right.app) ?? apps.length) ||
+      left.app.localeCompare(right.app) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
   const timed = (field: "latestEvidenceAt" | "completedAt") =>
     items
       .flatMap((item) => {
         const at = item[field];
-        return recent(at) ? [{ at, id: item.id, repository: item.repository }] : [];
+        return recent(at) ? [{ app: item.app, at, id: item.id }] : [];
       })
       .sort((left, right) => right.at.localeCompare(left.at));
-  const report: StatusReport = {
+  return {
     activeHolds,
-    coordinator: {
-      root: layout.root,
-      store: storeWork.state,
-    },
+    apps: reports.map((report) => report.status),
     filters: options,
     items: items.filter((item) => !CLOSED.has(item.status) || recent(item.latestEvidenceAt)),
     pendingQuestions,
     recentActivity: timed("latestEvidenceAt"),
     recentCompletions: timed("completedAt"),
-    repositories: reports.map((report) => report.status),
+    root: layout.root,
     schema: STATUS_SCHEMA,
+    store: storeWork.state,
     unmatchedRequests,
     unread,
   };
-  return report;
 }
 
-/** True when any source or selected repository could not be read; the command then exits 1. */
+/** True when the store or any selected app could not be read; the command then exits 1. */
 export function incomplete(report: StatusReport): boolean {
   return (
-    report.coordinator.store.status === "unavailable" ||
-    report.repositories.some(
-      (repo) =>
-        repo.status === "unavailable" ||
-        repo.deployment.status === "unavailable" ||
-        repo.deployment.unreadable > 0,
-    )
+    report.store.status === "unavailable" || report.apps.some((app) => app.status === "unavailable")
   );
 }

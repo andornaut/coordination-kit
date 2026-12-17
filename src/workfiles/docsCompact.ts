@@ -358,9 +358,10 @@ export function planDocsCompaction(
   git: GitRunner,
   root: string,
   area?: string,
+  within = "",
 ): DocsCompactionPlan {
   const select = selection(area);
-  const { entries, head } = snapshot(git, root);
+  const { entries, head } = snapshot(git, root, within);
   const packageFile = entries.get("package.json");
   const blobPrefix =
     packageFile !== undefined && isFile(packageFile)

@@ -9,7 +9,6 @@ const ART = "archies-dog-walks/art";
 const TECH = "chibis-way-home/tech";
 const COORDINATOR = "game-coordinator";
 const PARENT_ID = "00000000-0000-4000-8000-000000000001";
-const CHILD_ID = "00000000-0000-4000-8000-000000000002";
 const ART_PATH = "roles/archies-dog-walks%2Fart";
 const TECH_PATH = "roles/chibis-way-home%2Ftech";
 const CONTEXT: FileRecordContext = {
@@ -75,10 +74,32 @@ describe("filesystem role records", () => {
     );
     const records = recordMap([local], {
       ...CONTEXT,
-      projectRoles: new Set(["maintainer", "reviewer"]),
+      configuredRoles: new Set(["maintainer", "reviewer"]),
     });
     expect(Object.keys(records)).toEqual(["roles/reviewer/project-tasks/local/1.json"]);
     expect(Object.keys(recordMap([local]))).toEqual(["legacy/quarantine/1.json"]);
+  });
+
+  it("files the operator's work and task events under their configured or registered owner", () => {
+    const operator = { nativeId: null, role: "coordination-kit/operator" };
+    const records = recordMap(
+      [
+        event(1, "work.started", null, { id: "cw-0001", owner: TECH, repository: "chibis-way-home" }, operator),
+        event(2, "work.evidence", null, { id: "cw-0001", repository: "chibis-way-home", sha: "a".repeat(40), stage: "merged" }, operator),
+        event(3, "project-task.proposed", null, { id: "cw-0002", owner: "chibis-way-home/art" }, operator),
+        event(4, "work.started", null, { id: "cw-0003", owner: "nobody/role", repository: "nobody" }, operator),
+        event(5, "work.started", null, { id: "cw-0004", owner: TECH, repository: "chibis-way-home" }, { ...operator, nativeId: PARENT_ID }),
+      ],
+      { ...CONTEXT, configuredRoles: new Set([TECH, "chibis-way-home/art"]) },
+    );
+    expect(Object.keys(records)).toEqual([
+      `${TECH_PATH}/work/chibis-way-home/cw-0001/1.json`,
+      `${TECH_PATH}/work/chibis-way-home/cw-0001/2.json`,
+      "roles/chibis-way-home%2Fart/project-tasks/cw-0002/3.json",
+      "legacy/quarantine/4.json",
+      "legacy/quarantine/5.json",
+    ]);
+    expect(records["legacy/quarantine/4.json"]).toMatchObject({ quarantine: "work-owner-unverified" });
   });
 
   it("preserves operator attribution after a role leaves the registry", () => {
@@ -279,36 +300,6 @@ describe("filesystem role records", () => {
       "legacy/quarantine/24.json",
       "legacy/quarantine/25.json",
     ]);
-  });
-
-  it("uses a proved child claim only for worker work and retains historical label attribution", () => {
-    const work = { id: "ck-0042", owner: TECH, repository: "coordination-kit" };
-    const labelled = event(1, "work.started", TECH, work, { worker: CHILD_ID });
-    const verified = event(2, "work.evidence", TECH, work, { nativeId: CHILD_ID });
-    const receipt = event(
-      3,
-      "inbox.read",
-      TECH,
-      { delivered: [], role: TECH },
-      { nativeId: CHILD_ID },
-    );
-    const records = recordMap([labelled, verified, receipt], {
-      ...CONTEXT,
-      verifiedWorker: () => ({
-        parentNativeId: PARENT_ID,
-        parentRole: TECH,
-        workerNativeId: CHILD_ID,
-      }),
-    });
-    expect(records[`${TECH_PATH}/work/coordination-kit/ck-0042/1.json`]).toMatchObject({
-      actor: { nativeId: PARENT_ID, worker: CHILD_ID },
-    });
-    expect(
-      records[`${TECH_PATH}/workers/${CHILD_ID}/work/coordination-kit/ck-0042/2.json`],
-    ).toMatchObject({ verifiedWorker: { parentRole: TECH } });
-    expect(records[`${TECH_PATH}/inbox/reads/3.json`]).toMatchObject({
-      verifiedWorker: { workerNativeId: CHILD_ID },
-    });
   });
 
   it("quarantines unsafe or unregistered owners and encodes long IDs without truncation", () => {

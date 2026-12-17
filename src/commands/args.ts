@@ -154,8 +154,29 @@ export function parseOptions<const O extends Options>(
   return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
 }
 
+/** Parse `args` with at most one positional argument, such as an optional address. */
+export function optionalPositional<const O extends Options>(
+  options: O,
+  args: readonly string[],
+): { readonly values: Parsed<O>; readonly positional: string | null } {
+  let parsed;
+  try {
+    parsed = parseOptions(options, args, 1);
+  } catch (error) {
+    if (!(error instanceof Usage) || error.problem !== "positional-count") {
+      throw error;
+    }
+    parsed = parseOptions(options, args, 0);
+  }
+  const positional = parsed.positionals[0] ?? null;
+  if (positional !== null && positional.trim() === "") {
+    throw new Usage(undefined, "blank-positional");
+  }
+  return { positional, values: parsed.values };
+}
+
 /** A verb family: its usage code is `invalid_FAMILY_options`, its fallback `FAMILY_operation_failed`. */
-export type Family = "store" | "work" | "graph" | "task";
+export type Family = "store" | "work" | "graph";
 
 /** A short reason a refusal prints after its code, such as `session-held: phase held`. */
 function reasonOf(error: unknown): string {
@@ -165,7 +186,7 @@ function reasonOf(error: unknown): string {
     (/^[a-z0-9 -]{1,64}$/.test(error.reason) ||
       (error.code === "ai-review-required" &&
         error.reason.length <= 260 &&
-        /^run coordination-kit (?:work|task) review [a-z0-9 -]+$/u.test(error.reason)))
+        /^run coordination-kit work ai-review [a-z0-9: -]+$/u.test(error.reason)))
     ? `: ${error.reason}`
     : "";
 }
@@ -186,7 +207,7 @@ export function verbFamily<C>(
   command: string,
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
-  positionals?: number,
+  positionals?: number | "optional",
   exitCode?: (result: Awaited<Result>) => number,
 ) => Handler {
   const usage = (io: Io, command: string, options: Options, error: unknown): number => {
@@ -198,7 +219,12 @@ export function verbFamily<C>(
     async (io, root, args) => {
       let parsed;
       try {
-        parsed = parseOptions(options, args, positionals);
+        if (positionals === "optional") {
+          const { positional, values } = optionalPositional(options, args);
+          parsed = { positionals: positional === null ? [] : [positional], values };
+        } else {
+          parsed = parseOptions(options, args, positionals);
+        }
         for (const [name, value] of Object.entries(parsed.values as Values)) {
           const entries = Array.isArray(value) ? value : [value];
           if (entries.some((entry) => typeof entry === "string" && entry.trim() === "")) {

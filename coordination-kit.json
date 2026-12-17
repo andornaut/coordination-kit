@@ -1,4 +1,10 @@
 {
+  "schema": 2,
+  "apps": {
+    "coordination-kit": {
+      "path": "."
+    }
+  },
   "review": [
     {
       "type": "ai",

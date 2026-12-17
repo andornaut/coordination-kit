@@ -9,8 +9,19 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
 import { answerQuestion, openQuestion } from "../store/decisions/questions.ts";
-import { workEvidence, workStart } from "./live.ts";
-import { commit, GAME, IDS, KIT, live, liveFixture, liveIo, ROLES, workFile } from "./testLive.ts";
+import { workCommit, workStart } from "./live.ts";
+import {
+  commit,
+  GAME,
+  IDS,
+  itemOf,
+  KIT,
+  live,
+  liveFixture,
+  liveIo,
+  ROLES,
+  workFile,
+} from "./testLive.ts";
 
 const SHA = "89abcdef0123456789abcdef0123456789abcdef";
 
@@ -35,25 +46,10 @@ function fixture() {
       }),
     },
   });
-  workStart(
-    live(made, IDS.kit),
-    {},
-    {
-      id: "sk-0002",
-      parent: `${GAME}:sg-0001`,
-      worktree: made.kit,
-    },
-  );
-  workEvidence(
-    live(made, IDS.kit),
-    {},
-    {
-      id: "sk-0002",
-      sha: SHA,
-      stage: "implemented",
-      worktree: made.kit,
-    },
-  );
+  const kit = live(made, IDS.kit);
+  const item = itemOf(kit, KIT, "sk-0002");
+  workStart(kit, item, { parent: `${GAME}:sg-0001` });
+  workCommit(kit, item, { sha: SHA, stage: "implemented" });
   // A decision recorded through the question records, beside the work file's own D1.
   const store = Store.forLayout(
     { ...TEST_CONTEXT, clock: clockAt("2026-11-06T12:00:00.000Z") },
@@ -86,7 +82,7 @@ async function run(made: ReturnType<typeof fixture>, ...argv: string[]) {
 describe("graph", () => {
   it("joins work files, decisions, questions, roles and store records by typed edges", async () => {
     const made = fixture();
-    const result = await run(made, "graph");
+    const result = await run(made, "graph", "show");
     expect(result.exit, result.err).toBe(EXIT_OK);
     const edges = (result.json.edges as { kind: string; from: string; to: string }[]).map(
       (edge) => `${edge.kind} ${edge.from} ${edge.to}`,
@@ -115,7 +111,7 @@ describe("graph", () => {
 
   it("answers why with the supersedes chain and each item's approval", async () => {
     const made = fixture();
-    const result = await run(made, "graph", "why", "--decision", "sk-0001/D2");
+    const result = await run(made, "graph", "why", "sk-0001/D2");
     expect(result.exit, result.err).toBe(EXIT_OK);
     expect(result.json.decision).toMatchObject({
       approved: "user, 2026-11-02, first",
@@ -132,7 +128,7 @@ describe("graph", () => {
       { decision: `${KIT}:sk-0002/D2`, text: "Shard it." },
     ]);
     expect(result.json.current).toBe(`${KIT}:sk-0002/D2`);
-    const unknown = await run(made, "graph", "why", "--decision", "sk-0001/D9");
+    const unknown = await run(made, "graph", "why", "sk-0001/D9");
     expect(unknown).toMatchObject({
       err: "coordination-kit: decision-unknown\n",
       exit: EXIT_INVALID,
@@ -141,14 +137,14 @@ describe("graph", () => {
 
   it("limits a work item's neighbourhood by depth and returns JSON", async () => {
     const made = fixture();
-    const near = await run(made, "graph", "--work", "sg-0001", "--depth", "1");
+    const near = await run(made, "graph", "show", "sg-0001", "--depth", "1");
     expect(near.exit, near.err).toBe(EXIT_OK);
     expect(near.json.nodes.map((node: { key: string }) => node.key).sort()).toEqual([
       `role:${ROLES.tech}`,
       `work:${GAME}:sg-0001`,
       `work:${KIT}:sk-0002`,
     ]);
-    const qualified = await run(made, "graph", "--work", `${KIT}:sk-0002`);
+    const qualified = await run(made, "graph", "show", `${KIT}:sk-0002`);
     expect(qualified.exit, qualified.err).toBe(EXIT_OK);
     expect(qualified.json.edges).toContainEqual(
       expect.objectContaining({
@@ -157,11 +153,11 @@ describe("graph", () => {
         to: `work:${GAME}:sg-0001`,
       }),
     );
-    expect(await run(made, "graph", "--format", "dot")).toMatchObject({
+    expect(await run(made, "graph", "show", "--format", "dot")).toMatchObject({
       exit: EXIT_USAGE,
       out: "",
     });
-    expect((await run(made, "graph", "--work", "sk-0404")).err).toBe(
+    expect((await run(made, "graph", "show", "sk-0404")).err).toBe(
       "coordination-kit: work-unknown\n",
     );
   });
@@ -169,7 +165,7 @@ describe("graph", () => {
   it("reads new Git decisions and store evidence while leaving an old cache untouched", async () => {
     const made = fixture();
     const layout = loadLayout(made.root);
-    const previous = await run(made, "graph");
+    const previous = await run(made, "graph", "show");
     expect(previous.exit, previous.err).toBe(EXIT_OK);
     const cache = join(storePath(layout), "graph-index.json");
     const bytes = JSON.stringify({
@@ -189,12 +185,9 @@ describe("graph", () => {
       }),
     });
     const context = live(made, IDS.kit);
-    workStart(context, {}, { id: "sk-0003", worktree: made.kit });
-    workEvidence(
-      context,
-      {},
-      { id: "sk-0003", sha: SHA, stage: "implemented", worktree: made.kit },
-    );
+    const third = itemOf(context, KIT, "sk-0003");
+    workStart(context, third);
+    workCommit(context, third, { sha: SHA, stage: "implemented" });
 
     const head = () => {
       const store = Store.readLayout(TEST_CONTEXT, layout)!;
@@ -205,7 +198,7 @@ describe("graph", () => {
       }
     };
     const written = head();
-    const graph = await run(made, "graph");
+    const graph = await run(made, "graph", "show");
     expect(graph.exit, graph.err).toBe(EXIT_OK);
     expect(graph.json.edges).toEqual(
       expect.arrayContaining([
@@ -218,12 +211,19 @@ describe("graph", () => {
       ]),
     );
 
-    const why = await run(made, "graph", "why", "--decision", "sk-0002/D2");
+    const why = await run(made, "graph", "why", "sk-0002/D2");
     expect(why.exit, why.err).toBe(EXIT_OK);
     expect(why.json.current).toBe(`${KIT}:sk-0003/D1`);
     expect(why.json.schema).toBe(2);
     expect(why.json).not.toHaveProperty("index");
-    expect((await run(made, "graph", "index")).exit).toBe(EXIT_USAGE);
+    const removed = [
+      ["index"],
+      ["why", "--decision", "sk-0002/D2"],
+      ["show", "--work", "sg-0001"],
+      ["show", "--depth", "1"],
+    ];
+    const refused = await Promise.all(removed.map((args) => run(made, "graph", ...args)));
+    expect(refused.map(({ exit }) => exit)).toEqual(removed.map(() => EXIT_USAGE));
 
     expect(head()).toEqual(written);
     expect(readFileSync(cache, "utf8")).toBe(bytes);
@@ -237,7 +237,7 @@ describe("graph", () => {
   it("reports unavailable sources", async () => {
     const made = fixture();
     renameSync(made.game, join(made.base, "unavailable-game"));
-    const graph = await run(made, "graph");
+    const graph = await run(made, "graph", "show");
     expect(graph.exit, graph.err).toBe(EXIT_OK);
     expect(graph.json.unavailable).toEqual([GAME]);
   });

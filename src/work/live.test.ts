@@ -10,33 +10,34 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { Store } from "../store/db.ts";
 import {
-  answerQuestion,
   cancelQuestion,
-  listDecisions,
   openQuestion,
   recordQuestionAnswer,
   releaseHold,
   setHold,
 } from "../store/decisions/questions.ts";
 import { readInbox } from "../store/messages/messages.ts";
+import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
 import {
   wakeWorkNotice,
   workBlock,
-  workEvidence,
-  workFinish,
+  workCancel,
+  workCommit,
   workHistoryOf,
   workReady,
   workShow,
   workStart,
   workUnblock,
+  workVerify,
 } from "./live.ts";
 import {
   commit,
   GAME,
   git,
   IDS,
+  itemOf,
   KIT,
   live,
   liveFixture,
@@ -46,10 +47,20 @@ import {
 } from "./testLive.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
+const PASSED = () => Promise.resolve("passed" as const);
 
 function code(action: () => unknown): string | null {
   try {
     action();
+    return null;
+  } catch (error) {
+    return error instanceof StoreError ? error.code : String(error);
+  }
+}
+
+async function refusal(action: () => Promise<unknown>): Promise<string | null> {
+  try {
+    await action();
     return null;
   } catch (error) {
     return error instanceof StoreError ? error.code : String(error);
@@ -71,7 +82,7 @@ function kitFixture() {
   });
 }
 
-describe("work verbs", () => {
+describe("work verbs on work-file items", () => {
   it.each(["claude", "codex"] as const)(
     "wakes only the %s role that can act on new work",
     async (harness) => {
@@ -86,12 +97,15 @@ describe("work verbs", () => {
         },
       );
       const native = fakeCodex(IDS.tech);
-      const kit = { ...live(fixture, IDS.kit), wakePorts: { connect: async () => native.client } };
+      const kit = {
+        ...live(fixture, IDS.kit, fixture.kit),
+        wakePorts: { connect: async () => native.client },
+      };
       const layout = loadLayout(fixture.root);
       const wakePath = wakeFilePath(layout, ROLES.tech);
-      const input = { id: "sk-0001", worktree: fixture.kit };
+      const item = itemOf(kit, KIT, "sk-0001");
       const recipient = { nativeId: IDS.tech, role: ROLES.tech };
-      const blocked = { ...input, owner: ROLES.tech, reason: "Private blocker details" };
+      const blocked = { owner: ROLES.tech, reason: "Private blocker details" };
       const work = { kind: "work", ref: `${KIT}:sk-0001` };
       const collect = () => {
         const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -108,15 +122,15 @@ describe("work verbs", () => {
             ? JSON.parse(readFileSync(wakePath, "utf8")).seq
             : 0;
 
-      workStart(kit, {}, { ...input, parent: `${GAME}:sg-0001` });
-      await wakeWorkNotice(kit, workBlock(kit, {}, { ...input, reason: "Local check" }));
+      workStart(kit, item, { parent: `${GAME}:sg-0001` });
+      await wakeWorkNotice(kit, workBlock(kit, item, { reason: "Local check" }));
       expect(wakeCount()).toBe(0);
-      const result = await wakeWorkNotice(kit, workBlock(kit, {}, blocked));
+      const result = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
       expect(result.notice).toMatchObject({ recipient: ROLES.tech });
       const beforeRetry = Store.forLayout(TEST_CONTEXT, layout);
       const head = beforeRetry.head();
       beforeRetry.close();
-      const repeated = await wakeWorkNotice(kit, workBlock(kit, {}, blocked));
+      const repeated = await wakeWorkNotice(kit, workBlock(kit, item, blocked));
       expect(repeated.duplicate).toBe(true);
       expect(repeated.notice).toBeUndefined();
       const afterRetry = Store.forLayout(TEST_CONTEXT, layout);
@@ -130,10 +144,10 @@ describe("work verbs", () => {
           links: expect.arrayContaining([work]),
         },
       ]);
-      workUnblock(kit, {}, input);
-      const ready = await wakeWorkNotice(kit, workReady(kit, {}, input));
+      workUnblock(kit, item);
+      const ready = await wakeWorkNotice(kit, workReady(kit, item));
       expect(ready.notice).toMatchObject({ recipient: ROLES.tech });
-      expect((await wakeWorkNotice(kit, workReady(kit, {}, input))).duplicate).toBe(true);
+      expect((await wakeWorkNotice(kit, workReady(kit, item))).duplicate).toBe(true);
       expect(wakeCount()).toBe(2);
       expect(collect()).toEqual(
         expect.arrayContaining([
@@ -149,11 +163,11 @@ describe("work verbs", () => {
       guarded.close();
       const later = await wakeWorkNotice(
         kit,
-        workBlock(kit, {}, { ...blocked, reason: "New cause" }),
+        workBlock(kit, item, { ...blocked, reason: "New cause" }),
       );
       expect(later.notice?.recipient).toBe(ROLES.tech);
       expect(wakeCount()).toBe(2);
-      workUnblock(kit, {}, input);
+      workUnblock(kit, item);
       const clear = Store.forLayout(TEST_CONTEXT, layout);
       cancelQuestion(clear, recipient, question.id, "No decision needed");
       clear.close();
@@ -163,41 +177,32 @@ describe("work verbs", () => {
     },
   );
 
-  it("attributes ordinary writes to the canonical owner regardless of ambient identity", () => {
+  it("attributes each write to its caller: the owner's session or the operator", () => {
     const fixture = kitFixture();
-    const input = { id: "sk-0001", worktree: fixture.kit };
-    expect(code(() => workStart(live(fixture), { nativeId: IDS.tech }, input))).toBe("not-owner");
-    const started = workStart(live(fixture), {}, input);
-    expect(started).toMatchObject({
+    const operator = live(fixture);
+    const sk = itemOf(operator, KIT, "sk-0001");
+    expect(code(() => workStart(live(fixture, IDS.tech), sk))).toBe("not-owner");
+    expect(workStart(operator, sk)).toMatchObject({
+      app: KIT,
       duplicate: false,
       owner: KIT,
       record: { owner: KIT, repository: KIT, state: "started" },
-      repository: KIT,
     });
-    expect(workStart(live(fixture, IDS.kit), {}, input).duplicate).toBe(true);
+    expect(workStart(live(fixture, IDS.kit), sk).duplicate).toBe(true);
     // In a game, the design area names the owner unless the front matter says otherwise.
-    const game = (id: string) => ({ id, worktree: fixture.game });
-    expect(workStart(live(fixture, IDS.art), {}, game("sg-0001")).owner).toBe(ROLES.tech);
-    expect(workStart(live(fixture, IDS.tech), {}, game("sg-0001")).owner).toBe(ROLES.tech);
-    expect(workStart(live(fixture, IDS.tech), {}, game("sg-0002")).owner).toBe(ROLES.art);
-    expect(workStart(live(fixture, IDS.art), {}, game("sg-0002")).owner).toBe(ROLES.art);
-    expect(workStart(live(fixture, IDS.art), {}, game("sg-0003")).owner).toBe(ROLES.art);
-    expect(
-      code(() => workStart(live(fixture, IDS.kit), {}, { ...input, worktree: fixture.base })),
-    ).toBe("repository-unavailable");
-  });
-
-  it("stores the exact registered owner and keeps the original receipt on retry", () => {
-    const id = "sg-0001";
-    const owner = ROLES.art;
-    const fixture = liveFixture({ game: { [id]: workFile(id, "Artwork", "approved", { owner }) } });
-    const input = { id, worktree: fixture.game };
-    expect(workStart(live(fixture), { nativeId: IDS.art }, input).owner).toBe(owner);
-    expect(workStart(live(fixture), {}, input).duplicate).toBe(true);
+    const sg = (id: string) => itemOf(operator, GAME, id);
+    expect(code(() => workStart(live(fixture, IDS.art), sg("sg-0001")))).toBe("not-owner");
+    expect(workStart(live(fixture, IDS.tech), sg("sg-0001")).owner).toBe(ROLES.tech);
+    expect(code(() => workStart(live(fixture, IDS.tech), sg("sg-0002")))).toBe("not-owner");
+    expect(workStart(live(fixture, IDS.art), sg("sg-0002")).owner).toBe(ROLES.art);
+    expect(workStart(live(fixture, IDS.art), sg("sg-0003")).owner).toBe(ROLES.art);
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     try {
-      expect(store.events({ kinds: ["work.started"] })).toMatchObject([
-        { actor: { nativeId: IDS.art, role: ROLES.art }, payload: { owner: ROLES.art } },
+      expect(store.events({ kinds: ["work.started"] }).map(({ actor }) => actor)).toEqual([
+        OPERATOR_ACTOR,
+        { nativeId: IDS.tech, role: ROLES.tech },
+        { nativeId: IDS.art, role: ROLES.art },
+        { nativeId: IDS.art, role: ROLES.art },
       ]);
     } finally {
       store.close();
@@ -212,47 +217,37 @@ describe("work verbs", () => {
         "sk-0003": workFile("sk-0003", "Other", "approved", { owner: ROLES.tech }),
       },
     });
+    const operator = live(fixture);
     for (const id of ["sk-0001", "sk-0002", "sk-0003"]) {
-      expect(code(() => workStart(live(fixture), {}, { id, worktree: fixture.kit }))).toBe(
-        "owner-unresolved",
-      );
+      expect(code(() => workStart(operator, itemOf(operator, KIT, id)))).toBe("owner-unresolved");
     }
   });
 
   it("starts a proposed or approved item on local main, not the working tree", () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
-    expect(code(() => workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }))).toBe(
-      "work-not-open",
-    );
-    expect(code(() => workStart(kit, {}, { id: "sk-0009", worktree: fixture.kit }))).toBe(
-      "work-file-missing",
-    );
+    const sk = (id: string) => itemOf(kit, KIT, id);
+    expect(code(() => workStart(kit, sk("sk-0003")))).toBe("work-not-open");
+    expect(code(() => workStart(kit, sk("sk-0009")))).toBe("work-file-missing");
     // A status change only on a branch does not count.
     commit(fixture.kit, "Branch point", {});
     git(fixture.kit, "checkout", "-q", "-b", "feature");
     commit(fixture.kit, "Reopen on a branch", {
       "docs/work/sk-0003.md": workFile("sk-0003", "Done item", "proposed"),
     });
-    expect(code(() => workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }))).toBe(
-      "work-not-open",
-    );
+    expect(code(() => workStart(kit, sk("sk-0003")))).toBe("work-not-open");
     git(fixture.kit, "checkout", "-q", "main");
     git(fixture.kit, "merge", "-q", "--ff-only", "feature");
-    expect(workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }).record.state).toBe(
-      "started",
-    );
-    expect(workStart(kit, {}, { id: "sk-0002", worktree: fixture.kit }).record.state).toBe(
-      "started",
-    );
+    expect(workStart(kit, sk("sk-0003")).record.state).toBe("started");
+    expect(workStart(kit, sk("sk-0002")).record.state).toBe("started");
   });
 
   it("reads the store's hold records: work, role and app scopes, set and imported", () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const tech = live(fixture, IDS.tech);
-    const sk = { id: "sk-0001", worktree: fixture.kit };
-    const sg = { id: "sg-0001", worktree: fixture.game };
+    const sk = itemOf(kit, KIT, "sk-0001");
+    const sg = itemOf(kit, GAME, "sg-0001");
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     const coordinator = { nativeId: IDS.coordinator, role: ROLES.coordinator };
     const kitActor = { nativeId: IDS.kit, role: KIT };
@@ -276,15 +271,15 @@ describe("work verbs", () => {
       },
     });
     expect(holdIds()).toEqual(["h-work", "h-role", "approval-ledger:hold-1"]);
-    expect(code(() => workStart(kit, {}, sk))).toBe("work-held");
-    expect(code(() => workStart(tech, {}, sg))).toBe("work-held");
+    expect(code(() => workStart(kit, sk))).toBe("work-held");
+    expect(code(() => workStart(tech, sg))).toBe("work-held");
     releaseHold(store, coordinator, "h-app");
-    expect(workStart(tech, {}, sg).record.state).toBe("started");
+    expect(workStart(tech, sg).record.state).toBe("started");
     releaseHold(store, coordinator, "h-work");
     releaseHold(store, kitActor, "h-role");
     // The imported hold has no owner, so no binding can release it and it still covers the item.
     expect(code(() => releaseHold(store, kitActor, "approval-ledger:hold-1"))).toBe("not-owner");
-    expect(code(() => workStart(kit, {}, sk))).toBe("work-held");
+    expect(code(() => workStart(kit, sk))).toBe("work-held");
     store.close();
   });
 
@@ -294,28 +289,28 @@ describe("work verbs", () => {
     const art = live(fixture, IDS.art);
     const host = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     const actor = { nativeId: IDS.art, role: ROLES.art };
-    const blocked = { id: "sg-0001", worktree: fixture.game };
-    const independent = { id: "sg-0002", worktree: fixture.game };
+    const blocked = itemOf(tech, GAME, "sg-0001");
     openQuestion(host, actor, {
       codex: { dependsOn: [{ id: blocked.id, repository: GAME }], thread: IDS.art },
       id: "q-required",
       title: "Which technical option?",
     });
     expect(workShow(tech, blocked).pendingQuestions).toEqual(["q-required"]);
-    expect(code(() => workStart(tech, {}, blocked))).toBe("work-question-pending");
-    expect(workStart(art, {}, independent).record.state).toBe("started");
+    expect(code(() => workStart(tech, blocked))).toBe("work-question-pending");
+    expect(workStart(art, itemOf(art, GAME, "sg-0002")).record.state).toBe("started");
     recordQuestionAnswer(TEST_HOST, host, actor, "q-required", {
       text: "Use the first option.",
       work: "sg-0002",
     });
-    expect(workStart(tech, {}, blocked).record.state).toBe("started");
+    expect(workStart(tech, blocked).record.state).toBe("started");
     host.close();
   });
 
-  it("requires an exact AI review through the shared ready entry point", async () => {
+  it("requires an exact AI review of the caller's checkout before ready", async () => {
     const fixture = kitFixture();
-    const kit = live(fixture);
-    const input = { id: "sk-0001", worktree: join(fixture.kit, "docs") };
+    const cwd = join(fixture.kit, "docs");
+    const kit = live(fixture, undefined, cwd);
+    const item = itemOf(kit, KIT, "sk-0001");
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
       "coordination-kit.json": JSON.stringify({
@@ -348,66 +343,59 @@ describe("work verbs", () => {
       ].join("\n"),
       { mode: 0o700 },
     );
-    workStart(kit, {}, input);
-    expect(code(() => workReady(kit, {}, input))).toBe("ai-review-required");
-    const io = liveIo(fixture, input.worktree);
-    const withProvider = { ...io, env: { ...io.env, PATH: `${bin}:${io.env.PATH}` } };
-    const exit = await main(withProvider, ["work", "review", input.id]);
+    workStart(kit, item);
+    expect(code(() => workReady(kit, item))).toBe("ai-review-required");
+    expect(code(() => workReady(live(fixture), item))).toBe("work-checkout-mismatch");
+    const io = liveIo(fixture, cwd);
+    // A Codex caller's review runs the Codex provider.
+    const withProvider = {
+      ...io,
+      env: { ...io.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${io.env.PATH}` },
+    };
+    const exit = await main(withProvider, ["work", "ai-review", item.id]);
     expect(exit, JSON.stringify(io.output())).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toMatchObject({ sha, status: "passed" });
-    expect(workReady(kit, {}, input).record.state).toBe("ready");
+    expect(workReady(kit, item).record.state).toBe("ready");
     commit(fixture.kit, "Different candidate", { "change.txt": "new change" });
-    expect(code(() => workReady(kit, {}, input))).toBe("ai-review-required");
+    expect(code(() => workReady(kit, item))).toBe("ai-review-required");
   });
 
-  it("blocks, unblocks, readies and records evidence", () => {
+  it("blocks, unblocks, readies and records stage commits", () => {
     const fixture = kitFixture();
-    const kit = live(fixture);
-    const input = { id: "sk-0001", worktree: fixture.kit };
-    expect(code(() => workReady(kit, {}, input))).toBe("work-not-started");
-    workStart(kit, {}, input);
-    const blocked = workBlock(
-      kit,
-      {},
-      { ...input, owner: ROLES.coordinator, reason: "Needs a pin" },
-    );
+    const kit = live(fixture, undefined, fixture.kit);
+    const item = itemOf(kit, KIT, "sk-0001");
+    expect(code(() => workReady(kit, item))).toBe("work-not-started");
+    workStart(kit, item);
+    const blocked = workBlock(kit, item, { owner: ROLES.coordinator, reason: "Needs a pin" });
     expect(blocked.record).toMatchObject({
       block: { owner: ROLES.coordinator, reason: "Needs a pin" },
       state: "blocked",
     });
     expect(
-      workBlock(kit, {}, { ...input, owner: ROLES.coordinator, reason: "Needs a pin" }).duplicate,
+      workBlock(kit, item, { owner: ROLES.coordinator, reason: "Needs a pin" }).duplicate,
     ).toBe(true);
-    expect(code(() => workBlock(kit, {}, { ...input, owner: "nobody", reason: "x" }))).toBe(
+    expect(code(() => workBlock(kit, item, { owner: "nobody", reason: "x" }))).toBe(
       "owner-unregistered",
     );
-    expect(code(() => workReady(kit, {}, input))).toBe("work-blocked");
-    expect(workUnblock(kit, {}, input).record).toMatchObject({ block: null, state: "started" });
-    expect(workUnblock(kit, {}, input).duplicate).toBe(true);
-    expect(workReady(kit, {}, input).record.state).toBe("ready");
-    expect(workReady(kit, {}, input).duplicate).toBe(true);
-    const evidence = workEvidence(
-      kit,
-      {},
-      { ...input, ref: "ci:run-1", sha: SHA, stage: "merged" },
-    );
+    expect(code(() => workReady(kit, item))).toBe("work-blocked");
+    expect(workUnblock(kit, item).record).toMatchObject({ block: null, state: "started" });
+    expect(workUnblock(kit, item).duplicate).toBe(true);
+    expect(workReady(kit, item).record.state).toBe("ready");
+    expect(workReady(kit, item).duplicate).toBe(true);
+    const evidence = workCommit(kit, item, { ref: "ci:run-1", sha: SHA, stage: "merged" });
     expect(evidence.record.evidence).toMatchObject([
-      { actor: KIT, ref: "ci:run-1", sha: SHA, source: null, stage: "merged" },
+      { ref: "ci:run-1", sha: SHA, source: null, stage: "merged" },
     ]);
     expect(
-      workEvidence(kit, {}, { ...input, ref: "ci:run-1", sha: SHA.toUpperCase(), stage: "merged" })
-        .duplicate,
+      workCommit(kit, item, { ref: "ci:run-1", sha: SHA.toUpperCase(), stage: "merged" }).duplicate,
     ).toBe(true);
-    expect(code(() => workEvidence(kit, {}, { ...input, sha: "nothex", stage: "merged" }))).toBe(
+    expect(code(() => workCommit(kit, item, { sha: "nothex", stage: "merged" }))).toBe(
       "invalid-sha",
     );
     expect(
-      code(() =>
-        workEvidence(kit, { nativeId: IDS.tech }, { ...input, sha: SHA, stage: "merged" }),
-      ),
+      code(() => workCommit(live(fixture, IDS.tech), item, { sha: SHA, stage: "merged" })),
     ).toBe("not-owner");
-    const history = workHistoryOf(live(fixture), input).events.map((event) => event.kind);
-    expect(history).toEqual([
+    expect(workHistoryOf(kit, item).events.map((event) => event.kind)).toEqual([
       "work.started",
       "work.blocked",
       "work.unblocked",
@@ -416,50 +404,55 @@ describe("work verbs", () => {
     ]);
   });
 
-  it("finishes approved kit work once its recorded merge ships without editing the file", async () => {
+  it("verifies the recorded merge on main and its checks, then closes the item", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
-    const input = { id: "sk-0001", worktree: fixture.kit };
+    const item = itemOf(kit, KIT, "sk-0001");
     const path = join(fixture.kit, "docs/work/sk-0001.md");
     const approved = readFileSync(path, "utf8");
-    const finish = () => workFinish(kit, {}, input);
-    workStart(kit, {}, input);
-    expect(finish).toThrow(
-      expect.objectContaining({
-        code: "work-shipment-unverified",
-        reason: expect.stringMatching(/\S/),
-      }),
-    );
-    expect(workHistoryOf(kit, input).events.map(({ kind }) => kind)).toEqual(["work.started"]);
+    const verify = () => workVerify(kit, item, PASSED);
+    workStart(kit, item);
+    expect(await refusal(verify)).toBe("work-merge-unobserved");
+    expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual(["work.started"]);
 
     const sha = commit(fixture.kit, "Land sk-0001", {
       "src/change.ts": "export const value = 1;\n",
     });
-    workEvidence(kit, {}, { ...input, sha, stage: "merged" });
-    expect(code(finish)).toBe("work-shipment-unverified");
-    git(fixture.kit, "tag", "v1.0.0", sha);
-    const finished = finish();
+    workCommit(kit, item, { sha, stage: "merged" });
+    expect(
+      await refusal(() => workVerify(kit, item, () => Promise.resolve("pending" as const))),
+    ).toBe("work-checks-unverified");
+    const finished = await verify();
     expect(finished.duplicate).toBe(false);
     expect(finished.record).toMatchObject({ finishedStatus: "done", state: "finished" });
-    expect(finished.record.finishedAt).not.toBeNull();
-    expect(finish().duplicate).toBe(true);
+    expect(finished.record.evidence.map(({ stage }) => stage)).toEqual(["merged", "verified"]);
+    expect((await verify()).duplicate).toBe(true);
     expect(readFileSync(path, "utf8")).toBe(approved);
     expect(git(fixture.kit, "rev-parse", "main")).toBe(sha);
 
     const io = liveIo(fixture, fixture.root);
-    const exit = await main(io, ["status", "--kit", KIT, "--state", "done"]);
+    const exit = await main(io, ["status", KIT, "--state", "done"]);
     expect(exit, io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out).items).toContainEqual(
-      expect.objectContaining({ deliveryVerified: true, id: input.id, status: "done" }),
+      expect.objectContaining({ app: KIT, id: item.id, status: "done" }),
     );
-    expect(code(() => workBlock(kit, {}, { ...input, reason: "Late" }))).toBe("work-finished");
-    // Acceptance stages continue after finish.
-    expect(
-      workEvidence(kit, {}, { ...input, sha, stage: "published" }).record.evidence,
-    ).toHaveLength(2);
-    expect(
-      workFinish(kit, {}, { id: "sk-0003", worktree: fixture.kit }).record.startedAt,
-    ).toBeNull();
+    expect(code(() => workBlock(kit, item, { reason: "Late" }))).toBe("work-finished");
+    // Acceptance stages continue after the item closes.
+    expect(workCommit(kit, item, { sha, stage: "published" }).record.evidence).toHaveLength(3);
+    // A done file closes from the commit that set it done.
+    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
+    expect(done.record).toMatchObject({ startedAt: null, state: "finished" });
+  });
+
+  it("refuses a recorded merge that is not on main", async () => {
+    const fixture = kitFixture();
+    const kit = live(fixture);
+    const item = itemOf(kit, KIT, "sk-0001");
+    git(fixture.kit, "checkout", "-q", "-b", "side");
+    const sha = commit(fixture.kit, "Side change", { "side.txt": "side\n" });
+    git(fixture.kit, "checkout", "-q", "main");
+    workCommit(kit, item, { sha, stage: "merged" });
+    expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("work-merge-not-on-main");
   });
 
   it.each([
@@ -489,59 +482,41 @@ describe("work verbs", () => {
       payload: {},
       status: "done",
     },
-  ])("finishes a ready item whose work file is $name", ({ expected, files, payload, status }) => {
-    const fixture = liveFixture({
-      kit: { "sk-0011": workFile("sk-0011", "Replaced item", "approved"), ...files },
-    });
-    const kit = live(fixture);
-    const input = { id: "sk-0011", worktree: fixture.kit };
-    workStart(kit, {}, input);
-    workReady(kit, {}, input);
-    commit(fixture.kit, "Close sk-0011", {
-      "docs/work/sk-0011.md": workFile("sk-0011", "Replaced item", status),
-    });
-    if (status === "done") {
-      git(fixture.kit, "tag", "v1.0.0");
-    }
-    const finished = workFinish(kit, {}, input);
-    expect(finished.workFile.status).toBe(status);
-    expect(finished.record).toMatchObject({ state: "finished", ...expected });
-    expect(workFinish(kit, {}, input).duplicate).toBe(true);
-    const event = workHistoryOf(live(fixture), input).events.at(-1)!;
-    expect(event.kind).toBe("work.finished");
-    // A done finish keeps the payload written before finish recorded a status.
-    expect(event.payload).toEqual({ id: "sk-0011", owner: KIT, repository: KIT, ...payload });
-    expect(workShow(live(fixture), input).record).toMatchObject(expected);
-  });
+  ])(
+    "closes a ready item whose work file is $name",
+    async ({ expected, files, payload, status }) => {
+      const fixture = liveFixture({
+        kit: { "sk-0011": workFile("sk-0011", "Replaced item", "approved"), ...files },
+      });
+      const kit = live(fixture, undefined, fixture.kit);
+      const item = itemOf(kit, KIT, "sk-0011");
+      workStart(kit, item);
+      workReady(kit, item);
+      commit(fixture.kit, "Close sk-0011", {
+        "docs/work/sk-0011.md": workFile("sk-0011", "Replaced item", status),
+      });
+      const close = () =>
+        status === "cancelled"
+          ? Promise.resolve(workCancel(kit, item))
+          : workVerify(kit, item, PASSED);
+      if (status === "cancelled") {
+        expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("work-not-done");
+      } else {
+        expect(code(() => workCancel(kit, item))).toBe("work-not-cancelled");
+      }
+      const closed = await close();
+      expect(closed.workFile.status).toBe(status);
+      expect(closed.record).toMatchObject({ state: "finished", ...expected });
+      expect((await close()).duplicate).toBe(true);
+      const event = workHistoryOf(kit, item).events.at(-1)!;
+      expect(event.kind).toBe("work.finished");
+      // A done close keeps the payload written before a finish recorded a status.
+      expect(event.payload).toEqual({ id: "sk-0011", owner: KIT, repository: KIT, ...payload });
+      expect(workShow(kit, item).record).toMatchObject(expected);
+    },
+  );
 
-  it("requires a covering deployment for a done game file but never rechecks a finished retry", () => {
-    const fixture = kitFixture();
-    const tech = live(fixture, IDS.tech);
-    const input = { id: "sg-0001", worktree: fixture.game };
-    workStart(tech, {}, input);
-    workReady(tech, {}, input);
-    const earlier = git(fixture.game, "rev-parse", "HEAD");
-    const landed = commit(fixture.game, "Land sg-0001", {
-      "docs/work/sg-0001.md": workFile(input.id, "Tech item", "done"),
-    });
-    const bus = join(fixture.root, ".coordination-kit", "apps", GAME, "bus");
-    mkdirSync(bus, { recursive: true });
-    const deploy = (sha: string) => writeFileSync(join(bus, "last-deploy.sha"), `${sha}\n`);
-    const finish = () => workFinish(tech, {}, input);
-    const history = () => workHistoryOf(tech, input).events;
-    const before = history();
-    deploy(earlier);
-    expect(code(finish)).toBe("work-shipment-unverified");
-    expect(history()).toEqual(before);
-    expect(workShow(tech, input).record).toMatchObject({ finishedAt: null, state: "ready" });
-    deploy(landed);
-    expect(finish()).toMatchObject({ duplicate: false, record: { state: "finished" } });
-    deploy(earlier);
-    expect(finish().duplicate).toBe(true);
-    expect(history().filter(({ kind }) => kind === "work.finished")).toHaveLength(1);
-  });
-
-  it("requires shipment for workspace work only when the file declares a path", () => {
+  it("requires shipment evidence only when the work file declares a path", async () => {
     const fixture = liveFixture({
       coordinator: {
         "gc-0001": workFile("gc-0001", "Local policy", "done"),
@@ -549,20 +524,32 @@ describe("work verbs", () => {
           "status: done",
           "status: done\nshipment: source",
         ),
+        "gc-0003": workFile("gc-0003", "Deployed", "done").replace(
+          "status: done",
+          "status: done\nshipment: deployment",
+        ),
       },
     });
     const context = live(fixture, IDS.coordinator);
-    const input = { id: "gc-0002", worktree: fixture.root };
-    expect(workFinish(context, {}, { ...input, id: "gc-0001" }).duplicate).toBe(false);
+    const item = (id: string) => itemOf(context, ROLES.coordinator, id);
+    expect((await workVerify(context, item("gc-0001"), PASSED)).duplicate).toBe(false);
+    // Source shipment: the merge must be on the remote's main.
+    expect(await refusal(() => workVerify(context, item("gc-0002"), PASSED))).toBe(
+      "work-shipment-unverified",
+    );
+    expect(workShow(context, item("gc-0002")).record).toBeNull();
     const sha = git(fixture.root, "rev-parse", "HEAD");
     git(fixture.root, "update-ref", "refs/remotes/origin/main", sha);
-    workEvidence(context, {}, { ...input, sha, stage: "merged" });
-    expect(code(() => workFinish(context, {}, input))).toBe("work-shipment-unverified");
-    workEvidence(context, {}, { ...input, sha, stage: "verified" });
-    expect(workFinish(context, {}, input).record.state).toBe("finished");
+    expect((await workVerify(context, item("gc-0002"), PASSED)).record.state).toBe("finished");
+    // Deployment shipment: a recorded deployment covering the merge.
+    expect(await refusal(() => workVerify(context, item("gc-0003"), PASSED))).toBe(
+      "work-shipment-unverified",
+    );
+    workCommit(context, item("gc-0003"), { sha, stage: "deployed" });
+    expect((await workVerify(context, item("gc-0003"), PASSED)).record.state).toBe("finished");
   });
 
-  it("refuses a superseded item that no work file on main supersedes", () => {
+  it("refuses a superseded item that no work file on main supersedes", async () => {
     const fixture = liveFixture({
       kit: {
         "sk-0011": workFile("sk-0011", "Replaced item", "superseded"),
@@ -570,102 +557,62 @@ describe("work verbs", () => {
       },
     });
     const kit = live(fixture, IDS.kit);
-    const input = { id: "sk-0011", worktree: fixture.kit };
-    // A successor only in the working tree does not count: finish reads `main`.
+    const item = itemOf(kit, KIT, "sk-0011");
+    // A successor only in the working tree does not count: verify reads `main`.
     writeFileSync(
       join(fixture.kit, "docs/work/sk-0013.md"),
       workFile("sk-0013", "Uncommitted", "approved", { supersedes: "sk-0011" }),
     );
-    expect(code(() => workFinish(kit, {}, input))).toBe("successor-missing");
-    expect(workShow(live(fixture), input).record).toBeNull();
+    expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("successor-missing");
+    expect(workShow(kit, item).record).toBeNull();
   });
 
-  it("refuses to finish a declined item", () => {
+  it("refuses to close a declined item", async () => {
     const fixture = liveFixture({
       kit: { "sk-0011": workFile("sk-0011", "Declined item", "declined") },
     });
-    expect(
-      code(() => workFinish(live(fixture, IDS.kit), {}, { id: "sk-0011", worktree: fixture.kit })),
-    ).toBe("work-not-done");
+    const kit = live(fixture, IDS.kit);
+    expect(await refusal(() => workVerify(kit, itemOf(kit, KIT, "sk-0011"), PASSED))).toBe(
+      "work-not-done",
+    );
   });
 
   it("links a cross-role child to its parent as a parent edge", () => {
     const fixture = kitFixture();
-    const child = workStart(
-      live(fixture, IDS.kit),
-      {},
-      {
-        id: "sk-0001",
-        parent: `${GAME}:sg-0001`,
-        worktree: fixture.kit,
-      },
-    );
+    const kit = live(fixture, IDS.kit);
+    const tech = live(fixture, IDS.tech);
+    const child = workStart(kit, itemOf(kit, KIT, "sk-0001"), { parent: `${GAME}:sg-0001` });
     expect(child.record.parent).toEqual({ id: "sg-0001", repository: GAME });
     expect(child.owner).toBe(KIT);
     expect(
-      code(() =>
-        workStart(
-          live(fixture, IDS.kit),
-          {},
-          {
-            id: "sk-0001",
-            parent: `${GAME}:sg-0002`,
-            worktree: fixture.kit,
-          },
-        ),
-      ),
+      code(() => workStart(kit, itemOf(kit, KIT, "sk-0001"), { parent: `${GAME}:sg-0002` })),
     ).toBe("parent-conflict");
-    expect(
-      code(() =>
-        workStart(
-          live(fixture, IDS.tech),
-          {},
-          {
-            id: "sg-0001",
-            parent: `${KIT}:sk-0009`,
-            worktree: fixture.game,
-          },
-        ),
-      ),
-    ).toBe("parent-missing");
-    expect(
-      code(() =>
-        workStart(
-          live(fixture, IDS.tech),
-          {},
-          {
-            id: "sg-0001",
-            parent: "elsewhere:sk-0001",
-            worktree: fixture.game,
-          },
-        ),
-      ),
-    ).toBe("repository-unregistered");
-    const parent = workShow(live(fixture), { id: "sg-0001", worktree: fixture.game });
-    expect(parent.record).toBeNull();
-    workStart(live(fixture, IDS.tech), {}, { id: "sg-0001", worktree: fixture.game });
-    expect(
-      workShow(live(fixture), { id: "sg-0001", worktree: fixture.game }).record?.children,
-    ).toEqual([{ id: "sk-0001", repository: KIT }]);
+    const sg = itemOf(tech, GAME, "sg-0001");
+    expect(code(() => workStart(tech, sg, { parent: `${KIT}:sk-0009` }))).toBe("parent-missing");
+    expect(code(() => workStart(tech, sg, { parent: "elsewhere:sk-0001" }))).toBe("app-unknown");
+    expect(code(() => workStart(tech, sg, { parent: "sk-0001" }))).toBe("invalid-parent");
+    expect(workShow(tech, sg).record).toBeNull();
+    workStart(tech, sg);
+    expect(workShow(tech, sg).record?.children).toEqual([{ id: "sk-0001", repository: KIT }]);
   });
 
   it("rebuilds the work projection from the events", () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
-    const input = { id: "sk-0001", worktree: fixture.kit };
-    workStart(kit, {}, input);
-    workBlock(kit, {}, { ...input, reason: "Waiting" });
-    workEvidence(kit, {}, { ...input, sha: SHA, stage: "implemented" });
-    const before = workShow(live(fixture), input).record;
+    const item = itemOf(kit, KIT, "sk-0001");
+    workStart(kit, item);
+    workBlock(kit, item, { reason: "Waiting" });
+    workCommit(kit, item, { sha: SHA, stage: "implemented" });
+    const before = workShow(kit, item).record;
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
     store.rebuild();
     store.close();
-    expect(workShow(live(fixture), input).record).toEqual(before);
+    expect(workShow(kit, item).record).toEqual(before);
   });
 });
 
 describe("work commands", () => {
-  it("runs start, evidence, show and history through the CLI with JSON output", async () => {
+  it("runs start, commit, show and history through the CLI with JSON output", async () => {
     const fixture = kitFixture();
     const run = async (nativeId: string | undefined, ...argv: string[]) => {
       const io = liveIo(fixture, fixture.kit, nativeId);
@@ -674,27 +621,31 @@ describe("work commands", () => {
     };
     const started = await run(undefined, "work", "start", "sk-0001");
     expect(started.exit, started.err).toBe(EXIT_OK);
-    expect(JSON.parse(started.out)).toMatchObject({ record: { state: "started" }, schema: 1 });
-    const evidence = await run(
-      undefined,
-      "work",
-      "evidence",
-      "sk-0001",
-      "--stage",
-      "implemented",
-      "--sha",
-      SHA,
-    );
-    expect(evidence.exit, evidence.err).toBe(EXIT_OK);
-    const refused = await run(undefined, "work", "ready", "sk-0001", "--native-id", IDS.tech);
+    expect(JSON.parse(started.out)).toMatchObject({
+      app: KIT,
+      record: { state: "started" },
+      schema: 1,
+    });
+    const committed = await run(undefined, "work", "commit", "sk-0001", SHA);
+    expect(committed.exit, committed.err).toBe(EXIT_OK);
+    const refused = await run(IDS.tech, "work", "ready", "sk-0001");
     expect(refused).toMatchObject({ err: "coordination-kit: not-owner\n", exit: EXIT_INVALID });
-    expect(
-      (await run(IDS.kit, "work", "evidence", "sk-0001", "--stage", "landed", "--sha", SHA)).exit,
-    ).toBe(EXIT_USAGE);
+    expect((await run(IDS.kit, "work", "commit", "sk-0001", SHA, "--stage", "landed")).exit).toBe(
+      EXIT_USAGE,
+    );
     expect((await run(IDS.kit, "work", "start")).exit).toBe(EXIT_USAGE);
-    const show = await run(undefined, "work", "show", "sk-0001");
+    expect((await run(IDS.kit, "work", "finish", "sk-0001")).exit).toBe(EXIT_USAGE);
+    expect((await run(IDS.kit, "work", "start", "sk-0001", "--native-id", IDS.kit)).exit).toBe(
+      EXIT_USAGE,
+    );
+    expect(await run(undefined, "work", "merge", "sk-0001")).toMatchObject({
+      err: "coordination-kit: work-verb-unsupported\n",
+      exit: EXIT_INVALID,
+    });
+    const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
       holds: [],
+      kind: "file",
       owner: KIT,
       record: { evidence: [{ stage: "implemented" }] },
       workFile: { status: "approved", title: "Approved item" },
@@ -703,58 +654,101 @@ describe("work commands", () => {
     expect(
       (JSON.parse(history.out) as { events: { kind: string }[] }).events.map((e) => e.kind),
     ).toEqual(["work.started", "work.evidence"]);
-    const unset = liveIo(fixture, fixture.kit, IDS.kit);
-    const exit = await main({ ...unset, env: { PATH: process.env.PATH } }, [
-      "work",
-      "show",
-      "sk-0001",
+    // A bare ID names the app at the working directory; outside every app, none.
+    const root = liveIo(fixture, fixture.root);
+    expect(await main(root, ["work", "show", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(root.output().err).toBe("coordination-kit: work-file-missing\n");
+    const outside = liveIo(fixture, fixture.base);
+    expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(outside.output().err).toBe("coordination-kit: work-app-required\n");
+  });
+
+  it("lists every item with its milestone, or those matching a description", async () => {
+    const fixture = kitFixture();
+    const run = async (...argv: string[]) => {
+      const io = liveIo(fixture, fixture.root);
+      const exit = await main(io, argv);
+      return { exit, ...io.output() };
+    };
+    const all = await run("work", "list");
+    expect(all.exit, all.err).toBe(EXIT_OK);
+    const listed = JSON.parse(all.out) as {
+      items: { app: string; id: string; kind: string; milestone: string }[];
+      complete: boolean;
+    };
+    expect(listed.complete).toBe(true);
+    expect(listed.items.map(({ app, id }) => `${app}:${id}`)).toEqual([
+      `${GAME}:sg-0001`,
+      `${GAME}:sg-0002`,
+      `${GAME}:sg-0003`,
+      `${KIT}:sk-0001`,
+      `${KIT}:sk-0002`,
+      `${KIT}:sk-0003`,
     ]);
-    expect(exit).toBe(EXIT_INVALID);
-    expect(unset.output().err).toBe("coordination-kit: coordinator-unset\n");
+    expect(listed.items.find(({ id }) => id === "sk-0003")).toMatchObject({
+      kind: "file",
+      milestone: "done",
+    });
+    const found = JSON.parse((await run("work", "list", "Owned item")).out);
+    expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
+    expect(found.items.map(({ id }: { id: string }) => id)).toEqual(["sg-0003"]);
+    expect(JSON.parse((await run("work", "list", "nothing here")).out).status).toBe("no-match");
   });
 });
 
-describe("work check --decisions", () => {
-  it("reports store decisions missing from the work files", async () => {
-    const fixture = liveFixture({
-      kit: {
-        "sk-0001": workFile("sk-0001", "Approved item", "approved", {
-          decisions: ["- D1 (user, 2026-11-18): Recorded."],
-        }),
-      },
+describe("apps sharing one checkout", () => {
+  function monorepo() {
+    const fixture = liveFixture();
+    commit(fixture.root, "Add two apps", {
+      "apps/alpha/docs/work/al-0001.md": workFile("al-0001", "Alpha item", "approved"),
+      "apps/beta/docs/work/be-0001.md": workFile("be-0001", "Beta item", "approved"),
+      "coordination-kit.json": `${JSON.stringify({
+        apps: {
+          alpha: { path: "apps/alpha" },
+          beta: { path: "apps/beta" },
+          "game-coordinator": { path: "." },
+          [GAME]: { name: "Sample", path: `../${GAME}`, roles: ["art", "tech"] },
+          [KIT]: { path: `../${KIT}` },
+        },
+        schema: 2,
+      })}\n`,
     });
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
-    // Store decisions through the question records: D1 is in the file, D2 only in the store, and
-    // zz-0001 belongs to no repository's work files.
-    const actor = { nativeId: IDS.kit, role: KIT };
-    for (const [id, work, text] of [
-      ["q-1", "sk-0001", "Recorded."],
-      ["q-2", "sk-0001", "Only in the store."],
-      ["q-3", "zz-0001", "Another repository."],
-    ] as const) {
-      openQuestion(store, actor, { id, title: "Decide?" });
-      answerQuestion(TEST_HOST, store, actor, id, { text, work });
-    }
-    expect(listDecisions(store).map((decision) => decision.id)).toEqual([
-      "sk-0001/D1",
-      "sk-0001/D2",
-      "zz-0001/D1",
+    return fixture;
+  }
+
+  it("selects the app from the working directory and keeps each app's items apart", async () => {
+    const fixture = monorepo();
+    const alpha = live(fixture, undefined, join(fixture.root, "apps/alpha/docs"));
+    expect(alpha.apps.map(({ id, within }) => [id, within])).toEqual([
+      ["alpha", "apps/alpha"],
+      ["beta", "apps/beta"],
+      ["game-coordinator", ""],
+      [GAME, ""],
+      [KIT, ""],
     ]);
-    store.close();
-    const io = liveIo(fixture, fixture.kit);
-    expect(await main(io, ["work", "check", "--decisions"])).toBe(EXIT_INVALID);
-    const findings = (
-      JSON.parse(io.output().out) as { findings: { code: string; path: string; message: string }[] }
-    ).findings.filter((finding) => finding.code.startsWith("decision"));
-    expect(findings).toEqual([
-      {
-        code: "decision-unrecorded",
-        message: "store decision sk-0001/D2 is not in the work file",
-        path: "docs/work/sk-0001.md",
-      },
+    const io = liveIo(fixture, join(fixture.root, "apps/alpha"));
+    expect(await main(io, ["work", "start", "al-0001"]), io.output().err).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out)).toMatchObject({
+      app: "alpha",
+      owner: "alpha",
+      workFile: { path: "apps/alpha/docs/work/al-0001.md" },
+    });
+    const beta = liveIo(fixture, join(fixture.root, "apps/beta"));
+    expect(await main(beta, ["work", "start", "al-0001"])).toBe(EXIT_INVALID);
+    expect(beta.output().err).toBe("coordination-kit: work-file-missing\n");
+    expect(workStart(alpha, itemOf(alpha, "beta", "be-0001")).app).toBe("beta");
+    const sha = git(fixture.root, "rev-parse", "HEAD");
+    workCommit(alpha, itemOf(alpha, "alpha", "al-0001"), { sha, stage: "merged" });
+    const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), PASSED);
+    expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
+    const status = liveIo(fixture, fixture.root);
+    expect(await main(status, ["status"]), status.output().err).toBe(EXIT_OK);
+    const report = JSON.parse(status.output().out) as {
+      items: { app: string; id: string; status: string }[];
+    };
+    expect(report.items.filter(({ app }) => app !== KIT && app !== GAME)).toEqual([
+      expect.objectContaining({ app: "alpha", id: "al-0001", status: "done" }),
+      expect.objectContaining({ app: "beta", id: "be-0001", status: "in-progress" }),
     ]);
-    const unset = liveIo(fixture, fixture.kit);
-    await main({ ...unset, env: { PATH: process.env.PATH } }, ["work", "check", "--decisions"]);
-    expect(unset.output().out).toContain('"code":"decisions-unavailable"');
   });
 });

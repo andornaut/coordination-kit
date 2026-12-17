@@ -2,26 +2,10 @@
 import { resolve } from "node:path";
 
 import { errorMessage, parseOptions } from "./commands/args.ts";
-import { docsAudit, docsCompact } from "./commands/documentation.ts";
-import { graph, graphWhy } from "./commands/graph.ts";
+import { check } from "./commands/check.ts";
+import { graphShow, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
-import {
-  taskAiReview,
-  taskClose,
-  taskFind,
-  taskLinkReview,
-  taskList,
-  taskMerge,
-  taskOpenReview,
-  taskPropose,
-  taskReady,
-  taskReplaceDependency,
-  taskShow,
-  taskStart,
-  taskVerify,
-  taskWorkFile,
-} from "./commands/project/tasks.ts";
 import { install } from "./commands/project/toolInstall.ts";
 import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./commands/roleList.ts";
@@ -57,28 +41,25 @@ import {
   join,
 } from "./commands/store/session.ts";
 import {
+  workAiReview,
   workBlock,
-  workCheck,
-  workEvidence,
-  workFinish,
+  workCancel,
+  workCommit,
+  workFile,
   workHistory,
+  workList,
+  workMerge,
+  workPr,
+  workPropose,
   workReady,
-  workReport,
-  workReview,
+  workReplaceDependency,
   workShow,
   workStart,
   workUnblock,
+  workVerify,
 } from "./commands/work.ts";
-import { workFind } from "./commands/workFind.ts";
 import { workCompact, workSync } from "./commands/workJournal.ts";
-import {
-  coordinatorRoot,
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_USAGE,
-  type Handler,
-  type Io,
-} from "./core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "./core/cli/io.ts";
 import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
 import { discoverExternalRoot, loadExternalLayout } from "./core/configuration/external.ts";
@@ -96,20 +77,8 @@ function describeCommand(command: Command): string[] {
   return [...synopsis(command).map((line) => `  ${line}`), `      ${SPECS[command].summary}`];
 }
 
-function rootKind(command: Command) {
-  const { group } = SPECS[command];
-  return group === "work" || group === "project" || group === "docs" ? group : "workspace";
-}
-
-const ROOT_HELP = {
-  docs: "Repository, defaulting to the working directory.",
-  project: "Primary Git checkout, defaulting to the working directory.",
-  work:
-    "Repository, defaulting to the working directory.\n--coordinator-root DIR defaults to " +
-    "COORDINATION_KIT_ROOT then DELIVERY_KIT_ROOT.",
-  workspace:
-    "Coordinator workspace, defaulting to COORDINATION_KIT_ROOT, then DELIVERY_KIT_ROOT, then the working directory.",
-};
+const ROOT_HELP =
+  "--root DIR selects the root, defaulting to COORDINATION_KIT_ROOT, then the working directory.";
 
 function topicHelp(words: readonly string[]): string | undefined {
   const found = commandOf(words);
@@ -121,10 +90,7 @@ function topicHelp(words: readonly string[]): string | undefined {
       "",
       SPECS[command].summary,
       "",
-      rootKind(command) === "workspace"
-        ? "--coordinator-root DIR (or --root DIR)"
-        : "--repository-root DIR (or --root DIR)",
-      ROOT_HELP[rootKind(command)],
+      ROOT_HELP,
       ...(command === "init" || externalCommand(command)
         ? ["--external-root DIR selects an external standalone install."]
         : []),
@@ -154,27 +120,26 @@ const USAGE = [
   "usage: coordination-kit COMMAND [options] [--root DIR]",
   "",
   "Examples:",
-  "  coordination-kit task list          List standalone tasks",
-  "  coordination-kit work check         Validate repository work files",
+  "  coordination-kit work list          List work items and their milestones",
+  "  coordination-kit check              Validate work files and documentation",
   "  coordination-kit msg peek           Read open messages without recording delivery",
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
   "  Project setup       init, install",
-  "  Tasks and work      task, work, docs, status, graph",
+  "  Work                work, check, status, graph",
   "  Coordination        msg, question, hold",
   "  Sessions            join, handoff, role, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
-  "Try coordination-kit help work or coordination-kit help work find.",
+  "Try coordination-kit help work or coordination-kit help work list.",
   "Use -h or --help after any command. Use --version or --version --json for version details.",
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
-  "docs audit": docsAudit,
-  "docs compact": docsCompact,
-  graph,
+  check,
+  "graph show": graphShow,
   "graph why": graphWhy,
   "handoff cancel": handoffCancel,
   "handoff complete": handoffComplete,
@@ -204,45 +169,30 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   status,
   "store prune": historyPrune,
   "store rebuild": storeRebuildCommand,
-  "task close": taskClose,
-  "task find": taskFind,
-  "task link-review": taskLinkReview,
-  "task list": taskList,
-  "task merge": taskMerge,
-  "task open-review": taskOpenReview,
-  "task propose": taskPropose,
-  "task ready": taskReady,
-  "task replace-dependency": taskReplaceDependency,
-  "task review": taskAiReview,
-  "task show": taskShow,
-  "task start": taskStart,
-  "task verify": taskVerify,
-  "task work-file": taskWorkFile,
   "wake channel": channel,
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake status": wakeStatus,
+  "work ai-review": workAiReview,
   "work block": workBlock,
-  "work check": workCheck,
+  "work cancel": workCancel,
+  "work commit": workCommit,
   "work compact": workCompact,
-  "work evidence": workEvidence,
-  "work find": workFind,
-  "work finish": workFinish,
+  "work file": workFile,
   "work history": workHistory,
+  "work list": workList,
+  "work merge": workMerge,
+  "work pr": workPr,
+  "work propose": workPropose,
   "work ready": workReady,
-  "work report": workReport,
-  "work review": workReview,
+  "work replace-dependency": workReplaceDependency,
   "work show": workShow,
   "work start": workStart,
   "work sync": workSync,
   "work unblock": workUnblock,
+  "work verify": workVerify,
 };
-const ROOT_FLAGS = [
-  "--root",
-  "--repository-root",
-  "--coordinator-root",
-  "--external-root",
-] as const;
+const ROOT_FLAGS = ["--root", "--external-root"] as const;
 type Roots = Partial<Record<(typeof ROOT_FLAGS)[number], string>>;
 
 /** Remove root options anywhere before the terminator, preserving all other arguments. */
@@ -272,28 +222,11 @@ function extractRoots(args: string[]): Roots {
   return roots;
 }
 
-function resolveRoots(io: Io, roots: Roots, command: Command) {
-  const kind = rootKind(command);
-  const workspace = kind === "workspace";
-  const primary = workspace ? "--coordinator-root" : "--repository-root";
-  if (roots["--root"] !== undefined && roots[primary] !== undefined) {
-    throw new Error(`choose either --root or ${primary}`);
-  }
-  const secondary = workspace ? "--repository-root" : "--coordinator-root";
-  if (kind !== "work" && roots[secondary] !== undefined) {
-    throw new Error(`${command} does not use ${secondary}`);
-  }
-  const explicit = roots[primary] ?? roots["--root"];
-  const inherited = workspace && explicit === undefined ? coordinatorRoot(io.env) : undefined;
-  const root = explicit ?? inherited ?? io.cwd;
-  if (inherited !== undefined) {
-    return { io: { ...io, inheritedWorkspaceRoot: true }, root };
-  }
-  const coordinator = roots["--coordinator-root"];
-  return {
-    io: kind === "work" && coordinator !== undefined ? { ...io, coordinatorRoot: coordinator } : io,
-    root,
-  };
+/** The root: `--root`, then a nonempty COORDINATION_KIT_ROOT, then the working directory. */
+function resolveRoot(io: Io, roots: Roots): { readonly root: string; readonly inherited: boolean } {
+  const explicit = roots["--root"];
+  const inherited = explicit === undefined ? io.env.COORDINATION_KIT_ROOT || undefined : undefined;
+  return { inherited: inherited !== undefined, root: explicit ?? inherited ?? io.cwd };
 }
 
 function commandOf(args: readonly string[]) {
@@ -303,11 +236,24 @@ function commandOf(args: readonly string[]) {
     : { command: match.command, rest: args.slice(match.words.length) };
 }
 
+/** Work verbs over proposed items run in an external install; it has no forge or journal branch. */
+const EXTERNAL_WORK = new Set<Command>([
+  "work propose",
+  "work start",
+  "work file",
+  "work ready",
+  "work ai-review",
+  "work merge",
+  "work verify",
+  "work cancel",
+  "work replace-dependency",
+  "work list",
+  "work show",
+]);
+
 function externalCommand(command: Command): boolean {
   return (
-    (command.startsWith("task ") &&
-      command !== "task open-review" &&
-      command !== "task link-review") ||
+    EXTERNAL_WORK.has(command) ||
     command === "join" ||
     command === "install"
   );
@@ -375,16 +321,17 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
     return EXIT_USAGE;
   }
   try {
-    const resolved = resolveRoots(io, roots, found.command);
+    const resolved = resolveRoot(io, roots);
     const explicitExternal = roots["--external-root"] ?? io.externalRoot;
-    const source = resolve(io.cwd, roots["--repository-root"] ?? roots["--root"] ?? io.cwd);
+    const source = resolve(io.cwd, resolved.root);
     const creatingExternal =
       found.command === "init" && found.rest.some((word) => word === "--external");
+    // A root inherited from COORDINATION_KIT_ROOT is a coordinator: it has no external install
+    // unless one is named.
     const externalRoot =
       found.command === "init" && explicitExternal !== undefined
         ? explicitExternal
-        : roots["--coordinator-root"] === undefined &&
-            (!resolved.io.inheritedWorkspaceRoot || explicitExternal !== undefined)
+        : !resolved.inherited || explicitExternal !== undefined
           ? discoverExternalRoot(
               localGit(io.env),
               source,
@@ -392,16 +339,13 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
               explicitExternal === undefined ? undefined : resolve(io.cwd, explicitExternal),
             )
           : undefined;
-    if (explicitExternal !== undefined && roots["--coordinator-root"] !== undefined) {
-      throw new Error("--external-root cannot be combined with a selected workspace");
-    }
     if (creatingExternal && externalRoot === undefined) {
-      return await init(resolved.io, resolved.root, found.rest);
+      return await init(io, resolved.root, found.rest);
     }
     if (externalRoot !== undefined) {
       if (found.command === "init") {
         return await init(
-          { ...resolved.io, externalRoot: resolve(io.cwd, externalRoot) },
+          { ...io, externalRoot: resolve(io.cwd, externalRoot) },
           resolved.root,
           found.rest,
         );
@@ -417,7 +361,7 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
       const layout = loadExternalLayout(source, externalRoot);
       return await HANDLERS[found.command]({ ...io, externalRoot }, layout.root, found.rest);
     }
-    return await HANDLERS[found.command](resolved.io, resolved.root, found.rest);
+    return await HANDLERS[found.command](io, resolved.root, found.rest);
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;

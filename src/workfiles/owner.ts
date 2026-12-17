@@ -1,30 +1,26 @@
 import type { FrontMatterValue } from "./files.ts";
 
-export type RepositoryKind = "game" | "kit" | "coordinator" | "other";
-
-/** Resolve the work-file owner to a role registered for its repository. */
+/**
+ * Resolve the work-file owner to a role of its app: an explicit `owner` (null unless it names one),
+ * the app's only role, the role named by `design`, then the app's default role.
+ */
 export function workOwner(
-  repository: {
-    readonly name: string;
-    readonly kind: RepositoryKind;
+  app: {
+    readonly id: string;
     readonly roles: readonly string[];
+    readonly defaultRole: string | null;
   },
   fields: Readonly<Record<string, FrontMatterValue>>,
 ): string | null {
-  const owner = fields.owner;
-  if (typeof owner === "string" && owner !== "") {
-    return repository.roles.includes(owner) ? owner : null;
+  // A present owner is explicit: one that names no role of the app resolves to none.
+  if (Object.hasOwn(fields, "owner")) {
+    const owner = fields.owner;
+    return typeof owner === "string" && app.roles.includes(owner) ? owner : null;
   }
-  if (repository.roles.length === 1) {
-    return repository.roles[0]!;
+  if (app.roles.length === 1) {
+    return app.roles[0]!;
   }
-  if (repository.kind === "game") {
-    const design = typeof fields.design === "string" ? fields.design : "";
-    for (const candidate of [`${repository.name}/${design}`, `${repository.name}/tech`]) {
-      if (repository.roles.includes(candidate)) {
-        return candidate;
-      }
-    }
-  }
-  return null;
+  const design = typeof fields.design === "string" ? fields.design : "";
+  const byDesign = `${app.id}/${design}`;
+  return app.roles.includes(byDesign) ? byDesign : app.defaultRole;
 }

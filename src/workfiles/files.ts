@@ -274,7 +274,7 @@ export function fieldIds(value: FrontMatterValue | undefined): string[] {
   return (typeof value === "string" ? [value] : [...value]).filter((id) => id !== "");
 }
 
-/** Statuses of an open item: `work start` on either begins it, and `work finish` closes it as done. */
+/** Statuses of an open item: `work start` on either begins it, and `work verify` closes it as done. */
 export const OPEN_STATUSES = ["proposed", "approved"] as const;
 
 export function field(file: WorkFile, key: string): string | undefined {

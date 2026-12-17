@@ -3,7 +3,6 @@
 // operator and the watchdog are recorded actors outside the registry: their own records sit under
 // their reserved role keys, and the operator's actions on another owner's record under that owner.
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { hasRecordedPolicyIssuer, policyHoldAsHold } from "../projections/policyHolds.ts";
@@ -18,28 +17,16 @@ interface MessageOwnership {
   readonly recipient: string | null;
 }
 
-interface VerifiedWorkerBinding {
-  readonly parentRole: string;
-  readonly parentNativeId: string;
-  readonly workerNativeId: string;
-  readonly registryRevision?: number;
-  readonly evidenceSha256?: string;
-}
-
 interface FileRecordContext {
   readonly registeredRoles: ReadonlySet<string>;
-  readonly projectRoles?: ReadonlySet<string>;
+  /** Every role key the configuration declares, registered or not. */
+  readonly configuredRoles?: ReadonlySet<string>;
   /** Lookups supply ownership from preceding committed events when projecting a batch. */
   readonly messageOwner?: (id: string) => MessageOwnership | null;
   readonly questionOwner?: (id: string) => string | null;
   readonly holdOwner?: (id: string) => string | null;
   readonly requestOwner?: (id: string) => string | null;
   readonly workOwner?: (repository: string, id: string) => string | null;
-  /** Return a binding only for independently verified participation in this exact event. */
-  readonly verifiedWorker?: (
-    event: StoredEvent,
-    parentRole: string,
-  ) => VerifiedWorkerBinding | null;
 }
 
 /** The historical runner role of review briefs, runner events and reminders. */
@@ -99,9 +86,13 @@ function reservedActor(event: StoredEvent): boolean {
   return (role === OPERATOR || role === WATCHDOG) && nativeId === null && worker === undefined;
 }
 
+function configured(context: FileRecordContext | undefined, role: string | null): role is string {
+  return role !== null && ROLE.test(role) && context?.configuredRoles?.has(role) === true;
+}
+
 /**
  * The record's owner when the event's actor may write it: the owner itself, registered or
- * reserved, or the operator acting on a registered owner's record.
+ * reserved, or the operator acting on a registered or configured owner's record.
  */
 function actorOwner(
   context: FileRecordContext | undefined,
@@ -114,41 +105,23 @@ function actorOwner(
   if (event.actor.role === owner) {
     return registered(context, owner) ?? (reservedActor(event) ? owner : null);
   }
-  return event.actor.role === OPERATOR && reservedActor(event) ? registered(context, owner) : null;
+  if (event.actor.role !== OPERATOR || !reservedActor(event)) {
+    return null;
+  }
+  return configured(context, owner) ? owner : registered(context, owner);
 }
 
 function roleRecord(
-  context: FileRecordContext | undefined,
+  _context: FileRecordContext | undefined,
   event: StoredEvent,
   owner: string,
   suffix: string,
   payload: JsonObject = event.payload,
-  workerScoped = false,
 ): FileRecord {
-  const base = `roles/${encodeURIComponent(owner)}`;
-  const worker =
-    event.actor.role === owner && event.actor.nativeId !== null
-      ? context?.verifiedWorker?.(event, owner)
-      : undefined;
-  if (
-    worker != null &&
-    worker.parentRole === owner &&
-    worker.workerNativeId === event.actor.nativeId &&
-    isCanonicalUuid(worker.parentNativeId) &&
-    isCanonicalUuid(worker.workerNativeId) &&
-    worker.workerNativeId !== worker.parentNativeId
-  ) {
-    return {
-      data: {
-        ...eventData(event, payload),
-        verifiedWorker: { ...worker },
-      },
-      path: workerScoped
-        ? `${base}/workers/${worker.workerNativeId}/${suffix}`
-        : `${base}/${suffix}`,
-    };
-  }
-  return { data: eventData(event, payload), path: `${base}/${suffix}` };
+  return {
+    data: eventData(event, payload),
+    path: `roles/${encodeURIComponent(owner)}/${suffix}`,
+  };
 }
 
 function eventData(event: StoredEvent, payload: JsonObject = event.payload): JsonObject {
@@ -347,14 +320,7 @@ function workRecord(
   }
   return owner === null
     ? quarantine(event, "work-owner-unverified")
-    : roleRecord(
-        context,
-        event,
-        owner,
-        `work/${pathRepository}/${pathId}/${event.seq}.json`,
-        event.payload,
-        true,
-      );
+    : roleRecord(context, event, owner, `work/${pathRepository}/${pathId}/${event.seq}.json`);
 }
 
 function questionRecords(
@@ -447,14 +413,12 @@ function eventRecords(
   if (PROJECT_TASK_KINDS.has(kind)) {
     const owner = text(payload, "owner");
     const reporter = event.actor.role;
-    const configured = (role: string | null): role is string =>
-      role !== null && ROLE.test(role) && context?.projectRoles?.has(role) === true;
-    const verifiedOwner = configured(owner) ? owner : registered(context, owner);
+    const verifiedOwner = configured(context, owner) ? owner : registered(context, owner);
     const attributed =
       event.actor.worker === undefined &&
       (event.actor.nativeId === null
-        ? configured(reporter)
-        : configured(reporter) || registered(context, reporter) !== null);
+        ? configured(context, reporter) || (reporter === OPERATOR && reservedActor(event))
+        : configured(context, reporter) || registered(context, reporter) !== null);
     return verifiedOwner === null || !attributed
       ? [quarantine(event, "project-task-owner-or-actor-unverified")]
       : [roleRecord(context, event, verifiedOwner, `project-tasks/${pathId}/${sequence}`)];

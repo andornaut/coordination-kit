@@ -1,0 +1,141 @@
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, expect, it } from "vitest";
+
+import { main } from "../cli.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+
+const scratches: string[] = [];
+
+afterEach(() => {
+  for (const path of scratches.splice(0)) {
+    rmSync(path, { force: true, recursive: true });
+  }
+});
+
+function work(id: string, status: string): string {
+  return [
+    "---",
+    `id: ${id}`,
+    `title: Item ${id}`,
+    `status: ${status}`,
+    "design: core",
+    "---",
+    "",
+    "## Scope",
+    "",
+    "Fixture.",
+    "",
+  ].join("\n");
+}
+
+function design(ids: readonly string[]): string {
+  return [
+    "# Core",
+    "",
+    "See [the guide](../guide.md).",
+    "",
+    "## Work items",
+    "",
+    "| ID | Title | Link |",
+    "| --- | --- | --- |",
+    ...ids.map((id) => `| ${id} | Item ${id} | [${id}.md](../work/${id}.md) |`),
+    "",
+  ].join("\n");
+}
+
+/** Two apps sharing one checkout: alpha at the root and beta in a subdirectory. */
+function fixture(files: Record<string, string> = {}): string {
+  const root = mkdtempSync(join(tmpdir(), "ck-check-"));
+  scratches.push(root);
+  const all: Record<string, string> = {
+    "apps/beta/docs/design/core.md": design(["be-0001"]),
+    "apps/beta/docs/guide.md": "# Guide\n",
+    "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
+      schema: 2,
+    })}\n`,
+    "docs/design/core.md": design(["al-0001", "al-0002"]),
+    "docs/guide.md": "# Guide\n",
+    "docs/work/al-0001.md": work("al-0001", "approved"),
+    "docs/work/al-0002.md": `${work("al-0002", "done")}See [gone](../gone.md).\n`,
+    ...files,
+  };
+  for (const [path, text] of Object.entries(all)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), text);
+  }
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: root, stdio: "ignore" });
+  git("init", "-q", "-b", "main");
+  git("add", "-A");
+  git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Fixture");
+  return root;
+}
+
+async function check(cwd: string, ...args: string[]) {
+  let out = "";
+  let err = "";
+  const code = await main(
+    {
+      cwd,
+      env: { PATH: process.env.PATH },
+      err: (text) => {
+        err += text;
+      },
+      out: (text) => {
+        out += text;
+      },
+    },
+    ["check", ...args],
+  );
+  return { code, err, json: out === "" ? null : JSON.parse(out) };
+}
+
+it("checks every app in a shared checkout and skips links in finished work files", async () => {
+  const root = fixture();
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(result.json).toMatchObject({
+    apps: [
+      { app: "alpha", dirty: false, findings: [], ok: true, path: root, workItems: 2 },
+      { app: "beta", findings: [], ok: true, path: join(root, "apps/beta"), workItems: 1 },
+    ],
+    ok: true,
+    schema: 1,
+  });
+  expect(result.json.apps[0].revision).toMatch(/^[0-9a-f]{40}$/);
+});
+
+it("reports work-file and documentation findings per app, by app ID or for all", async () => {
+  const root = fixture({
+    "apps/beta/docs/guide.md": "# Guide\n\nSee [missing](missing.md).\n",
+    "docs/work/al-0001.md": work("al-0001", "shipped"),
+  });
+  const all = await check(root);
+  expect(all.code).toBe(EXIT_INVALID);
+  expect(all.json.ok).toBe(false);
+  expect(all.err).toContain(
+    "coordination-kit: alpha: docs/work/al-0001.md: status-invalid: status must be one of",
+  );
+  expect(all.err).toMatch(/^coordination-kit: beta: docs\/guide\.md:3: [a-z-]+: /m);
+  const beta = await check(root, "beta");
+  expect(beta.code).toBe(EXIT_INVALID);
+  expect(beta.json.apps.map(({ app }: { app: string }) => app)).toEqual(["beta"]);
+  expect(beta.err).not.toContain("alpha");
+});
+
+it("refuses an unknown app and every removed option", async () => {
+  const root = fixture();
+  expect(await check(root, "gamma")).toEqual({
+    code: EXIT_INVALID,
+    err: "coordination-kit: app-unknown\n",
+    json: null,
+  });
+  const removed = [["--decisions"], ["--area", "core"], ["--game", "alpha"], ["a", "b"]];
+  const results = await Promise.all(removed.map((args) => check(root, ...args)));
+  expect(results.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
+});

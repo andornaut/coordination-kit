@@ -1,7 +1,8 @@
-// Work records over the store: start, stage evidence, block, ready and finish for each approved
-// work item, keyed by (repository, work ID). Approval, owner and scope stay in the work file on the
-// repository's `main`; the store holds only live progress. Every function trusts its `actor`: the
-// CLI applies the registry fence and the repository owner check first (src/work/live.ts).
+// Work records over the store: start, stage evidence, block, ready and finish for each work-file
+// item, keyed by (app, work ID); the key's field is `repository`, as events have always recorded
+// it. Approval, owner and scope stay in the work file on the app's `main`; the store holds only live
+// progress. Every function trusts its `actor`: the CLI identifies the caller and applies the owner
+// check first (src/work/live.ts).
 
 import { isDeepStrictEqual as equal } from "node:util";
 
@@ -15,7 +16,7 @@ import { type Actor, ensure, type JsonObject, type WorkRef } from "../types.ts";
 export const WORK_STAGES = ["implemented", "merged", "verified", "published", "deployed"] as const;
 export type WorkStage = (typeof WORK_STAGES)[number];
 export type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished";
-/** The work file statuses `work finish` accepts; a finish without a recorded status is `done`. */
+/** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
 export type FinishStatus = (typeof FINISH_STATUSES)[number];
 /** `<prefix>-` and a zero-padded sequence, as in the work-file convention. */

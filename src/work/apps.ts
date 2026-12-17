@@ -1,0 +1,194 @@
+// The configured apps as work sees them. An app is a directory inside some Git checkout, and
+// several apps may share one checkout. Each app keeps its work files in `<app path>/docs/work/`
+// on its checkout's default branch, and its store records under the app ID.
+import { existsSync, realpathSync } from "node:fs";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+import { verifiedCheckoutOrigin } from "../core/configuration/checkoutBinding.ts";
+import type { Layout } from "../core/configuration/layout.ts";
+import { type GitRunner, repositoryRoot } from "../core/git.ts";
+import { StoreError } from "../store/types.ts";
+
+/** Work IDs: `<prefix>-` and a zero-padded sequence, such as `ck-0001`. */
+export const WORK_ID = /^[a-z][a-z0-9]*-\d{4,}$/;
+/** The IDs an item may carry, including tasks proposed before Coordination Kit 20. */
+export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
+
+export interface App {
+  readonly id: string;
+  readonly name: string;
+  /** The absolute app directory, resolved through symbolic links when it exists. */
+  readonly path: string;
+  /** The main checkout holding the app, or null when it cannot be read. */
+  readonly checkout: string | null;
+  /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
+  readonly within: string;
+  readonly roles: readonly string[];
+  /** The role key `APP` addresses, or null when an app with several roles declares none. */
+  readonly defaultRole: string | null;
+  /** A store key earlier records used for this app, such as a renamed workspace checkout. */
+  readonly previousName?: string;
+  /** Why the app cannot be read, or null. */
+  readonly reason: string | null;
+}
+
+function real(path: string): string | null {
+  try {
+    return realpathSync(path);
+  } catch {
+    return null;
+  }
+}
+
+/** The work directory of an app, relative to its checkout. */
+export function workDirectory(app: Pick<App, "within">): string {
+  return app.within === "" ? "docs/work" : `${app.within}/docs/work`;
+}
+
+/** The work file of an item, relative to its checkout. */
+export function workFilePath(app: Pick<App, "within">, id: string): string {
+  return `${workDirectory(app)}/${id}.md`;
+}
+
+/** The store keys an app's records may use: its ID and any earlier name. */
+export function storeNames(app: Pick<App, "id" | "previousName">): string[] {
+  return app.previousName === undefined ? [app.id] : [app.id, app.previousName];
+}
+
+/** The app at `path` inside the checkout `checkout`, both real paths. */
+function within(checkout: string, path: string): string | null {
+  const rel = relative(checkout, path);
+  if (rel === "") {
+    return "";
+  }
+  return rel.startsWith("..") || isAbsolute(rel) ? null : rel.split(sep).join("/");
+}
+
+/** Every configured app, in ID order, with its checkout resolved through Git. */
+export function listApps(git: GitRunner, layout: Layout): App[] {
+  const root = real(layout.root);
+  const rebound = existsSync(join(layout.varDir, "checkout-rebind.json"))
+    ? verifiedCheckoutOrigin(layout)
+    : undefined;
+  const previous = rebound === undefined ? undefined : basename(rebound);
+  return Object.entries(layout.config.apps)
+    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+    .map(([id, entry]) => {
+      const location = resolve(layout.root, entry.path);
+      const path = real(location) ?? location;
+      const base = {
+        defaultRole: entry.defaultRole,
+        id,
+        name: entry.name,
+        path,
+        roles: entry.roles,
+        ...(previous !== undefined && previous !== id && root !== null && path === root
+          ? { previousName: previous }
+          : {}),
+      };
+      let checkout: string | null = null;
+      let top: string | null = null;
+      let reason: string | null = null;
+      try {
+        checkout = real(repositoryRoot(git, path));
+        top = real(git(path, ["rev-parse", "--show-toplevel"]).trim());
+      } catch (error) {
+        reason = error instanceof Error ? error.message : String(error);
+      }
+      const inside = checkout === null || top === null ? null : within(top, path);
+      if (reason === null && (checkout === null || inside === null)) {
+        reason = "app-checkout-unavailable";
+      }
+      return {
+        ...base,
+        checkout: reason === null ? checkout : null,
+        reason,
+        within: inside ?? "",
+      };
+    });
+}
+
+/** The app with this ID or earlier store name. */
+export function appNamed(apps: readonly App[], name: string): App {
+  const found =
+    apps.find((app) => app.id === name) ?? apps.find((app) => app.previousName === name);
+  if (found === undefined) {
+    throw new StoreError("app-unknown");
+  }
+  return found;
+}
+
+/** The app owning a role key. */
+export function appOfRoleKey(apps: readonly App[], role: string): App | undefined {
+  return apps.find((app) => app.roles.includes(role));
+}
+
+/**
+ * The app a working directory belongs to: the deepest app whose directory, in the same Git
+ * checkout or one of its linked worktrees, contains `cwd`. Undefined when none does.
+ */
+export function appAt(git: GitRunner, apps: readonly App[], cwd: string): App | undefined {
+  const here = real(cwd);
+  if (here === null) {
+    return undefined;
+  }
+  let checkout: string | null = null;
+  let top: string | null = null;
+  try {
+    checkout = real(repositoryRoot(git, here));
+    top = real(git(here, ["rev-parse", "--show-toplevel"]).trim());
+  } catch {
+    // Outside Git: only plain directory containment applies.
+  }
+  const inside = top === null ? null : within(top, here);
+  const matches = apps.filter((app) => {
+    if (checkout !== null && inside !== null && app.checkout === checkout) {
+      return app.within === "" || inside === app.within || inside.startsWith(`${app.within}/`);
+    }
+    return within(app.path, here) !== null;
+  });
+  return matches.sort((left, right) => right.within.length - left.within.length)[0];
+}
+
+export interface ItemRef {
+  readonly app: App;
+  readonly id: string;
+}
+
+/**
+ * Resolve `APP:WORK_ID`, or a bare ID in the app holding the working directory, else in the
+ * only configured app. A bare ID outside every app, with several apps, is `work-app-required`.
+ */
+export function resolveItem(
+  git: GitRunner,
+  apps: readonly App[],
+  cwd: string,
+  value: string,
+): ItemRef {
+  const at = value.indexOf(":");
+  const id = at < 0 ? value : value.slice(at + 1);
+  if (!ITEM_ID.test(id)) {
+    throw new StoreError("invalid-work-id");
+  }
+  if (at >= 0) {
+    return { app: appNamed(apps, value.slice(0, at)), id };
+  }
+  const app = appAt(git, apps, cwd) ?? (apps.length === 1 ? apps[0] : undefined);
+  if (app === undefined) {
+    throw new StoreError("work-app-required");
+  }
+  return { app, id };
+}
+
+/** Validate `APP:WORK_ID` against the configured apps; returns the store key and ID. */
+export function parseItemRef(
+  apps: readonly App[],
+  value: string,
+  code = "invalid-work-ref",
+): { readonly app: string; readonly id: string } {
+  const at = value.indexOf(":");
+  if (at <= 0 || !ITEM_ID.test(value.slice(at + 1))) {
+    throw new StoreError(code);
+  }
+  return { app: appNamed(apps, value.slice(0, at)).id, id: value.slice(at + 1) };
+}

@@ -39,10 +39,12 @@ describe("dist/cli.js", () => {
       version: string;
     };
     expect(execFileSync(cli, ["--version"], { encoding: "utf8" })).toBe(`${version}\n`);
-    const run = spawnSync(cli, ["work", "check", "--bogus"], { encoding: "utf8" });
+    const run = spawnSync(cli, ["check", "--bogus"], { encoding: "utf8" });
     expect([run.status, run.stderr]).toEqual([
       2,
-      "coordination-kit: usage: coordination-kit work check [--decisions] [--root DIR]\n",
+      "coordination-kit: invalid_check_options (check)\n" +
+        "Hint: Use only the options listed for this command. " +
+        "Run coordination-kit check --help for accepted syntax.\n",
     ]);
   });
 

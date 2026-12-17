@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import { type Layout, projectSettings } from "../core/configuration/layout.ts";
+import type { Layout } from "../core/configuration/layout.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
@@ -17,7 +17,16 @@ import {
   validId,
 } from "./journal.ts";
 
-export const branch = "refs/heads/coordination-kit-work";
+/**
+ * The work journal branch of an app: `coordination-kit-work` for the app at its checkout root,
+ * `coordination-kit-work-<app>` for an app in a subdirectory, so apps sharing a checkout keep
+ * separate journals.
+ */
+export function journalBranch(app: { readonly id: string; readonly within: string }): string {
+  return app.within === ""
+    ? "refs/heads/coordination-kit-work"
+    : `refs/heads/coordination-kit-work-${app.id}`;
+}
 const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 export function prefix(left: Entry[], right: Entry[]) {
@@ -160,7 +169,12 @@ export function reconcile(
   return { conflicts: [...conflicts].sort(), incoming, merged };
 }
 // Use plumbing so neither the source index nor a checked-out branch participates.
-export function transport(root: string, environment: NodeJS.ProcessEnv, remote: string) {
+export function transport(
+  root: string,
+  environment: NodeJS.ProcessEnv,
+  remote: string,
+  branch: string,
+) {
   const env = Object.fromEntries(
     Object.entries(environment).filter(([key]) => !key.startsWith("GIT_")),
   );
@@ -278,25 +292,38 @@ export function transport(root: string, environment: NodeJS.ProcessEnv, remote: 
   }
   function pin(tip: string) {
     ensure(oid.test(tip), "work-journal-tip-invalid");
-    git(["update-ref", "refs/coordination-kit/work-base", tip]);
+    // Keep the reconciled tip reachable locally, one pin per journal branch.
+    git([
+      "update-ref",
+      branch.replace("refs/heads/coordination-kit-work", "refs/coordination-kit/work-base"),
+      tip,
+    ]);
   }
   return { fetch, pin, publish, read };
 }
 
-export function cursorPath(directory: string, repository: string) {
-  return join(directory, `work-sync-${sha256(repository)}.json`);
+export function cursorPath(directory: string, app: string) {
+  return join(directory, `work-sync-${sha256(app)}.json`);
 }
 
 // A shared task may have been cancelled or replaced since this clone observed its
 // candidate. Check just this item immediately before an external side effect.
 export function checkSharedCandidate(
-  context: { layout: Layout; env: NodeJS.ProcessEnv },
+  context: {
+    readonly layout: Layout;
+    readonly env: NodeJS.ProcessEnv;
+    readonly apps: readonly unknown[];
+  },
+  target: {
+    readonly app: { readonly id: string; readonly within: string };
+    readonly checkout: string;
+    readonly remote: string;
+  },
   store: Store,
   id: string,
 ) {
   const { env, layout } = context;
-  const project = projectSettings(layout)!;
-  const repository = project.project.id;
+  const repository = target.app.id;
   const cursor = readJsonIfExists(cursorPath(layout.varDir, repository)) as
     { firstPushPending?: true; tip: string | null } | undefined;
   if (cursor?.firstPushPending) {
@@ -308,9 +335,11 @@ export function checkSharedCandidate(
   if (!cursor?.tip) {
     return;
   }
-  const git = transport(layout.root, env, project.remote ?? "origin");
+  const git = transport(target.checkout, env, target.remote, journalBranch(target.app));
   const remote = git.read(git.fetch(cursor.tip)).get(id);
-  const local = localItems(store, repository, true).get(id);
+  const local = localItems(store, repository, {
+    legacyTaskApp: context.apps.length === 1 ? repository : null,
+  }).get(id);
   if (!local || !remote || !same(local, remote)) {
     throw new ReasonedStoreError(
       "work-candidate-unconfirmed",

@@ -1,23 +1,9 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
-import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
-import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
+import { CHECK_OPTIONS } from "./check.ts";
+import { GRAPH_SHOW_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
-import {
-  TASK_AI_REVIEW_OPTIONS,
-  TASK_CLOSE_OPTIONS,
-  TASK_FIND_OPTIONS,
-  TASK_LINK_OPTIONS,
-  TASK_PROPOSE_OPTIONS,
-  TASK_READ_OPTIONS,
-  TASK_READY_OPTIONS,
-  TASK_REPLACE_OPTIONS,
-  TASK_START_OPTIONS,
-  TASK_VERIFY_OPTIONS,
-  TASK_WORK_FILE_OPTIONS,
-  TASK_WRITE_OPTIONS,
-} from "./project/tasks.ts";
 import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
@@ -44,16 +30,19 @@ import {
 } from "./store/questions.ts";
 import { HANDOFF_ID_OPTIONS, HANDOFF_OPEN_OPTIONS, JOIN_OPTIONS } from "./store/session.ts";
 import {
+  WORK_AI_REVIEW_OPTIONS,
   WORK_BLOCK_OPTIONS,
-  WORK_CHECK_OPTIONS,
-  WORK_EVIDENCE_OPTIONS,
-  WORK_FINISH_OPTIONS,
-  WORK_OPTIONS,
-  WORK_READ_OPTIONS,
+  WORK_CANCEL_OPTIONS,
+  WORK_COMMIT_OPTIONS,
+  WORK_FILE_OPTIONS,
+  WORK_ITEM_OPTIONS,
+  WORK_PR_OPTIONS,
+  WORK_PROPOSE_OPTIONS,
+  WORK_READY_OPTIONS,
+  WORK_REPLACE_OPTIONS,
   WORK_START_OPTIONS,
-  WORK_WRITE_OPTIONS,
+  WORK_VERIFY_OPTIONS,
 } from "./work.ts";
-import { WORK_FIND_OPTIONS } from "./workFind.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
@@ -64,7 +53,7 @@ const VALUES: Readonly<Record<string, string>> = {
   "body-file": "FILE",
   by: "user|ROLE",
   conversation: "UUID",
-  "depends-on": "REPOSITORY:WORK_ID",
+  "depends-on": "APP:WORK_ID",
   evidence: "REF",
   from: "ADDRESS",
   id: "SAFE_ID",
@@ -99,7 +88,7 @@ interface GroupedSpec extends CommandSpec {
     | "project"
     | "status"
     | "work"
-    | "docs"
+    | "check"
     | "graph"
     | "role"
     | "wake";
@@ -113,22 +102,6 @@ const INBOX = {
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
-  "docs audit": {
-    forms: [["area?", "format?"]],
-    group: "docs",
-    options: DOCS_AUDIT_OPTIONS,
-    summary:
-      "audit tracked documentation links and list rules to verify against code (Markdown by default)",
-    values: { area: "TOPIC", format: "markdown|json" },
-  },
-  "docs compact": {
-    forms: [["plan?", "area?", "format?"]],
-    group: "docs",
-    options: DOCS_COMPACT_OPTIONS,
-    summary:
-      "prepare a read-only compaction plan for committed documentation (Markdown by default)",
-    values: { area: "TOPIC", format: "markdown|json" },
-  },
   init: {
     forms: [
       ["project?", "role?"],
@@ -153,116 +126,6 @@ export const SPECS = {
     options: JOIN_OPTIONS,
     summary:
       "bind this session to a role, or resume its binding, then record the session start and sync managed skills",
-  },
-  "task propose": {
-    forms: [
-      ["ID", "owner?", "title", "description", "depends-on?", "ai-review?", "role?", "native-id?"],
-    ],
-    group: "project",
-    options: TASK_PROPOSE_OPTIONS,
-    summary: "record an idea with the sole configured role as the default owner",
-    values: {
-      "ai-review": "required|off",
-      description: "TEXT",
-      "depends-on": "[REPOSITORY:]TASK_ID",
-    },
-  },
-  "task start": {
-    forms: [["ID", "dependency-root?", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_START_OPTIONS,
-    summary: "start a proposed task",
-    values: { "dependency-root": "DIR" },
-  },
-  "task close": {
-    forms: [["ID", "as", "reason", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_CLOSE_OPTIONS,
-    summary: "record a maintainer's decision to decline or cancel a task",
-    values: { as: "declined|cancelled" },
-  },
-  "task replace-dependency": {
-    forms: [["ID", "dependency", "replacement", "dependency-root?", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_REPLACE_OPTIONS,
-    summary: "explicitly replace a closed prerequisite before the dependant starts",
-    values: { "dependency-root": "DIR", dependency: "TASK_ID", replacement: "TASK_ID" },
-  },
-  "task work-file": {
-    forms: [["ID"], ["ID", "write", "worktree?"]],
-    group: "project",
-    options: TASK_WORK_FILE_OPTIONS,
-    summary: "print the task work file or create it in a task worktree",
-    values: { worktree: "PATH" },
-  },
-  "task ready": {
-    forms: [
-      [
-        "ID",
-        "branch",
-        "head",
-        "base?",
-        "summary",
-        "evidence",
-        "refresh-policy?",
-        "role?",
-        "native-id?",
-      ],
-    ],
-    group: "project",
-    options: TASK_READY_OPTIONS,
-    summary: "record an exact candidate and print its review packet",
-    values: { branch: "BRANCH", head: "SHA", base: "SHA", summary: "TEXT" },
-  },
-  "task open-review": {
-    forms: [["ID", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_WRITE_OPTIONS,
-    summary: "open a pull or merge request for the already-pushed candidate",
-  },
-  "task link-review": {
-    forms: [["ID", "number", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_LINK_OPTIONS,
-    summary: "link an existing exact pull or merge request",
-    values: { number: "N" },
-  },
-  "task merge": {
-    forms: [["ID", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_WRITE_OPTIONS,
-    summary: "submit the exact candidate for integration under the configured review policy",
-  },
-  "task verify": {
-    forms: [["ID", "evidence?", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_VERIFY_OPTIONS,
-    summary: "observe the actual merge and verify checks before marking the task landed",
-  },
-  "task list": {
-    forms: [[]],
-    group: "project",
-    options: TASK_READ_OPTIONS,
-    summary: "list the standalone project's tasks",
-  },
-  "task find": {
-    forms: [["DESCRIPTION", "owner?"]],
-    group: "project",
-    options: TASK_FIND_OPTIONS,
-    summary: "find a standalone task by canonical ID or description without writing",
-  },
-  "task review": {
-    forms: [["ID", "head", "base?", "role?", "native-id?", "worker?"]],
-    group: "project",
-    options: TASK_AI_REVIEW_OPTIONS,
-    summary: "review an exact standalone candidate",
-    values: { base: "SHA", head: "SHA" },
-  },
-  "task show": {
-    forms: [["ID"]],
-    group: "project",
-    options: TASK_READ_OPTIONS,
-    summary: "show the task, exact candidate and recorded decisions",
   },
   "msg send": {
     forms: [
@@ -476,115 +339,145 @@ export const SPECS = {
       "the stdio server your Claude session starts; emits one notification per wake of its role",
   },
   status: STATUS_SPEC,
-  "work check": {
-    forms: [["decisions?"]],
-    group: "work",
-    options: WORK_CHECK_OPTIONS,
+  check: {
+    forms: [["[APP]"]],
+    group: "check",
+    options: CHECK_OPTIONS,
     summary:
-      "validate docs/design index tables and docs/work front matter in the --root repository",
+      "validate work files, design indexes and documentation links; list rules and shortening candidates",
   },
-  "work report": {
-    forms: [[]],
+  "work list": {
+    forms: [["[TEXT]"]],
     group: "work",
-    options: WORK_OPTIONS,
-    summary: "print each work item's milestone",
-  },
-  "work start": {
-    forms: [["ID", "parent?", "dispatch?", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_START_OPTIONS,
-    summary: "start open, unheld work as its recorded owner; --parent links a parent item",
-    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "REPOSITORY:WORK_ID" },
-  },
-  "work evidence": {
-    forms: [["ID", "stage", "sha", "ref?", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_EVIDENCE_OPTIONS,
-    summary: "record a stage commit as the work item owner, with an optional reference",
-    values: {
-      ref: "REF",
-      sha: "SHA",
-      stage: "implemented|merged|verified|published|deployed",
-    },
-  },
-  "work block": {
-    forms: [["ID", "reason", "owner?", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_BLOCK_OPTIONS,
-    summary: "record your work item blocked, with a reason and an optional role that can clear it",
-  },
-  "work unblock": {
-    forms: [["ID", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_WRITE_OPTIONS,
-    summary: "clear your work item's open block",
-  },
-  "work ready": {
-    forms: [["ID", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_WRITE_OPTIONS,
-    summary: "record your started work item ready for integration",
-  },
-  "work finish": {
-    forms: [["ID", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_FINISH_OPTIONS,
-    summary: "close open work using evidence or record an existing terminal outcome",
-  },
-  "work find": {
-    forms: ["app?", "kit", "role", "workspace"].map((selector) => [
-      "DESCRIPTION",
-      selector,
-      "owner?",
-    ]),
-    group: "status",
-    options: WORK_FIND_OPTIONS,
-    summary: "find shared work by canonical ID or description without writing",
-    values: { app: "ID", kit: "ID", role: "ROLE" },
-  },
-  "work review": {
-    forms: [["ID", "native-id?", "worker?"]],
-    group: "work",
-    options: WORK_WRITE_OPTIONS,
-    summary: "review the exact checkout HEAD for a work item",
+    options: WORK_ITEM_OPTIONS,
+    summary: "list work items with their milestones, or those whose ID or title matches TEXT",
   },
   "work show": {
-    forms: [["ID"]],
+    forms: [["WORK"]],
     group: "work",
-    options: WORK_READ_OPTIONS,
-    summary: "print a work item's owner, work-file status, store record and covering holds",
-  },
-  "work compact": {
-    forms: [[]],
-    group: "work",
-    options: WORK_OPTIONS,
-    summary: "reduce settled work to terminal receipts for synchronization",
-  },
-  "work sync": {
-    forms: [[]],
-    group: "work",
-    options: WORK_OPTIONS,
-    summary: "synchronize the repository work journal on coordination-kit-work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "print a work item: its owner, state, store record and covering holds",
   },
   "work history": {
-    forms: [["ID"]],
+    forms: [["WORK"]],
     group: "work",
-    options: WORK_READ_OPTIONS,
-    summary: "print a work item's store events in order",
+    options: WORK_ITEM_OPTIONS,
+    summary: "print a work-file item's store events in order",
   },
-  graph: {
-    forms: [[], ["work", "depth?"]],
+  "work propose": {
+    forms: [["WORK", "owner?", "title", "description", "depends-on?", "ai-review?"]],
+    group: "work",
+    options: WORK_PROPOSE_OPTIONS,
+    summary: "propose WORK, as [APP:]PREFIX-NNNN, for a role of its app (its default or only role)",
+    values: { "ai-review": "required|off", description: "TEXT" },
+  },
+  "work start": {
+    forms: [["WORK", "parent?", "dispatch?"]],
+    group: "work",
+    options: WORK_START_OPTIONS,
+    summary: "start open, unheld work; starting a proposed item approves it",
+    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "APP:WORK_ID" },
+  },
+  "work file": {
+    forms: [["WORK", "write?"]],
+    group: "work",
+    options: WORK_FILE_OPTIONS,
+    summary:
+      "print the work file; --write creates a proposed item's file in .worktrees/APP-WORK at the checkout root",
+  },
+  "work commit": {
+    forms: [["WORK", "SHA", "stage?", "ref?"]],
+    group: "work",
+    options: WORK_COMMIT_OPTIONS,
+    summary: "record a stage commit of a work-file item (implemented by default)",
+    values: { ref: "REF", stage: "implemented|merged|verified|published|deployed" },
+  },
+  "work block": {
+    forms: [["WORK", "reason", "owner?"]],
+    group: "work",
+    options: WORK_BLOCK_OPTIONS,
+    summary:
+      "record a work-file item blocked, with a reason and an optional role that can clear it",
+  },
+  "work unblock": {
+    forms: [["WORK"]],
+    group: "work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "clear a work-file item's open block",
+  },
+  "work ai-review": {
+    forms: [["WORK"], ["WORK", "head", "base?"]],
+    group: "work",
+    options: WORK_AI_REVIEW_OPTIONS,
+    summary: "review the checkout HEAD for a work-file item, or a proposed item's candidate",
+    values: { base: "SHA", head: "SHA" },
+  },
+  "work ready": {
+    forms: [
+      ["WORK"],
+      ["WORK", "branch", "head", "base?", "summary", "evidence", "refresh-policy?"],
+    ],
+    group: "work",
+    options: WORK_READY_OPTIONS,
+    summary: "record a started item ready for integration after its AI review",
+    values: { base: "SHA", branch: "BRANCH", evidence: "TEXT", head: "SHA", summary: "TEXT" },
+  },
+  "work pr": {
+    forms: [["WORK", "number?"]],
+    group: "work",
+    options: WORK_PR_OPTIONS,
+    summary: "open a pull or merge request for a proposed item's pushed candidate, or link one",
+    values: { number: "N" },
+  },
+  "work merge": {
+    forms: [["WORK"]],
+    group: "work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "merge a proposed item's approved candidate through its request or by push",
+  },
+  "work verify": {
+    forms: [["WORK", "evidence?"]],
+    group: "work",
+    options: WORK_VERIFY_OPTIONS,
+    summary: "observe the item's merge on main and its required checks, then close it",
+  },
+  "work cancel": {
+    forms: [["WORK", "reason?"]],
+    group: "work",
+    options: WORK_CANCEL_OPTIONS,
+    summary: "decline or cancel a proposed item, or close a work-file item marked cancelled",
+  },
+  "work replace-dependency": {
+    forms: [["WORK", "dependency", "replacement"]],
+    group: "work",
+    options: WORK_REPLACE_OPTIONS,
+    summary: "replace a proposed item's dependency",
+    values: { dependency: "APP:WORK_ID", replacement: "APP:WORK_ID" },
+  },
+  "work compact": {
+    forms: [["[APP]"]],
+    group: "work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "reduce an app's settled work to terminal receipts for synchronization",
+  },
+  "work sync": {
+    forms: [["[APP]"]],
+    group: "work",
+    options: WORK_ITEM_OPTIONS,
+    summary: "synchronize an app's work journal on its checkout's journal branch",
+  },
+  "graph show": {
+    forms: [["[WORK]", "depth?"]],
     group: "graph",
-    options: GRAPH_OPTIONS,
-    summary: "print the decision graph or a work item's neighbourhood as JSON (depth 2 by default)",
-    values: { depth: "N", work: "[REPOSITORY:]WORK_ID" },
+    options: GRAPH_SHOW_OPTIONS,
+    summary: "print the decision graph, or a work item's neighbourhood (depth 2 by default)",
+    values: { depth: "N" },
   },
   "graph why": {
-    forms: [["decision"]],
+    forms: [["DECISION"]],
     group: "graph",
     options: GRAPH_WHY_OPTIONS,
-    summary: "print a decision's supersedes chain with each item's `approved` line, if any",
-    values: { decision: "[REPOSITORY:]WORK_ID/Dn" },
+    summary: "print a decision's supersedes chain with each item's approved line, if any",
   },
 } as const satisfies Readonly<Record<string, GroupedSpec>>;
 /* eslint-enable sort-keys */

@@ -84,6 +84,7 @@ describe("committed documentation audit", () => {
 
     expect(auditDocs(git, root, "gameplay")).toEqual({
       area: "gameplay",
+      dirty: false,
       files: ["docs/design/gameplay.md", "docs/design/gameplay/controls.md", "docs/gameplay.md"],
       findings: [],
       head: run(root, "rev-parse", "HEAD"),
@@ -180,12 +181,13 @@ describe("committed documentation audit", () => {
     ]);
   });
 
-  it("rejects a dirty or wrong checkout root and unknown or escaping topic", () => {
+  it("rejects a wrong checkout root and unknown or escaping topic, and reads HEAD when dirty", () => {
     const root = fixture({ "docs/how-to.md": "# How to\n" });
     expect(() => auditDocs(git, join(root, "docs"))).toThrow(/Git checkout root/);
     expect(() => auditDocs(git, root, "../docs")).toThrow(/area must be/);
     expect(() => auditDocs(git, root, "unknown")).toThrow(/no tracked Markdown/);
-    put(root, "docs/how-to.md", "# Edited\n");
-    expect(() => auditDocs(git, root)).toThrow(/tracked files clean/);
+    const head = auditDocs(git, root);
+    put(root, "docs/how-to.md", "# Edited [gone](gone.md)\n");
+    expect(auditDocs(git, root)).toEqual({ ...head, dirty: true });
   });
 });

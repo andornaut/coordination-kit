@@ -332,12 +332,7 @@ describe("standalone init", () => {
       validateConfig({
         ...minimum,
         defaultBranch: "release/trunk",
-        integration: {
-          hostname: "gitlab.example.invalid",
-          provider: "gitlab",
-          repository: "group/subgroup/repo",
-          requiredChecks: ["CI / unit"],
-        },
+        integration: { mergeMethod: "squash", requiredChecks: ["CI / unit"] },
         remote: "upstream",
       }),
     ).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
@@ -353,29 +348,12 @@ describe("standalone init", () => {
           },
         ],
       },
-      {
-        integration: { provider: "github", repository: "group/repo" },
-        review: [
-          { type: "pr" },
-          {
-            blockOnFail: true,
-            runByDefault: true,
-            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-            maxRounds: 1,
-            type: "ai",
-          },
-        ],
-      },
       { defaultBranch: "release/../trunk" },
       { remote: "-fetch" },
-      { integration: { provider: "github", repository: "group/subgroup/repo" } },
-      {
-        integration: {
-          hostname: "https://gitlab.example.invalid",
-          provider: "gitlab",
-          repository: "a/b",
-        },
-      },
+      // The remote URL names the forge and project.
+      { integration: { provider: "github", repository: "group/repo" } },
+      { integration: { hostname: "gitlab.example.invalid" } },
+      { integration: { mergeMethod: "fast-forward" } },
     ]) {
       expect(() => validateConfig({ ...minimum, ...patch })).toThrow(
         "coordination-kit.json is invalid",

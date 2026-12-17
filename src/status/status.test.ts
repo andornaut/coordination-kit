@@ -35,7 +35,7 @@ import { sendMessage } from "../store/messages/messages.ts";
 import { appendImportedRequest, type ImportedRequest } from "../store/testStore.ts";
 import { recordEvidence } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
-import { collectStatus, type StatusItem, type StatusReport } from "./collect.ts";
+import { collectStatus, type StatusItem, type StatusReport, StatusUsageError } from "./collect.ts";
 
 type StatusOptions = Parameters<typeof collectStatus>[2];
 
@@ -65,13 +65,7 @@ function request(
   };
 }
 
-const ALL: StatusOptions = {
-  audit: false,
-  scope: "all",
-  since: null,
-  states: [],
-  verifySince: "2026-11-19T02:00:00Z",
-};
+const ALL: StatusOptions = { address: null, audit: false, since: null, states: [] };
 
 let clock = Date.parse("2026-11-01T00:00:00Z");
 
@@ -204,8 +198,8 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     "docs/work/sg-0012.md": work("sg-0012", "Blocked on art", "approved", { design: "art" }),
     "docs/work/sg-0013.md": work("sg-0013", "Done before the cutoff", "approved"),
     "docs/work/sg-0014.md": work("sg-0014", "Done after the cutoff", "approved"),
-    "docs/work/sg-0015.md": work("sg-0015", "Deployed by the last deploy", "approved"),
-    "docs/work/sg-0016.md": work("sg-0016", "Listed by a COMPLETE event", "approved"),
+    "docs/work/sg-0015.md": work("sg-0015", "Cited by a later commit", "approved"),
+    "docs/work/sg-0016.md": work("sg-0016", "Deployed by recorded evidence", "approved"),
     "package.json": "{}\n",
   });
   sha.sg8 = commit(game, "Build the delivered thing", {
@@ -281,33 +275,13 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     transfers: [],
   } as unknown as Omit<Registry, "revision" | "updatedAt">);
 
-  const events = join(root, ".coordination-kit", "apps", GAME, "bus", "events");
-  mkdirSync(events, { recursive: true });
-  const event = (kind: string, key: string, created: string, extra = "") =>
-    writeFileSync(
-      join(events, `${createHash("sha256").update(`${kind}:${key}`).digest("hex")}.json`),
-      `{"created": ${created}, "id": "x", "key": "${key}", "kind": "${kind}", "message": "m", "sent": true${extra}}\n`,
-    );
-  const completed = Date.parse(git(game, "show", "-s", "--format=%cI", sha.sg9)) + 1_800_000;
-  event("push", sha.sg10, `${completed + 1}000000`);
-  event("complete", sha.sg9, `${completed}000000`);
-  event("complete", sha.approve, `${completed + 600_000}000000`, ', "work": ["sg-0016", 7]');
-  writeFileSync(join(base, "completed"), new Date(completed).toISOString());
-  const deployedAt =
-    Math.floor(Date.parse(git(game, "show", "-s", "--format=%cI", sha.sg15)) / 1000) + 60;
-  writeFileSync(
-    join(root, ".coordination-kit", "apps", GAME, "bus", "last-deploy.sha"),
-    `${sha.sg15}\n`,
-  );
-  writeFileSync(
-    join(root, ".coordination-kit", "apps", GAME, "bus", "last-deploy"),
-    `${deployedAt}\n`,
-  );
-  writeFileSync(join(events, `${sha.sg9}.state`), "{}\n");
-
   const stateRoot = stateRootFixture(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
   const importer = { nativeId: null, role: "game-coordinator" };
+  const tech = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
+  const sg16 = { id: "sg-0016", repository: GAME };
+  recordEvidence(store, tech, { ref: sg16, sha: sha.sg9, stage: "merged" });
+  recordEvidence(store, tech, { ref: sg16, sha: sha.sg15, stage: "deployed" });
   appendImportedRequest(
     store,
     importer,
@@ -395,10 +369,6 @@ function fingerprint(directory: string): string[] {
   return rows;
 }
 
-function completedAt(fixture: Fixture): string {
-  return readFileSync(join(fixture.base, "completed"), "utf8");
-}
-
 function countingGit(calls: { cwd: string; command: string }[]): GitRunner {
   const real = systemGit({});
   return (cwd, args) => {
@@ -441,80 +411,49 @@ describe("status", () => {
     report = run(fixture);
   });
 
-  it("resolves each registered repository once through its worktree", () => {
-    expect(
-      report.repositories.map(({ kind, name, roles, status }) => ({ kind, name, roles, status })),
-    ).toEqual([
+  it("reports each configured app once with its roles and main revisions", () => {
+    expect(report.apps.map(({ app, roles, status }) => ({ app, roles, status }))).toEqual([
+      { app: "game-coordinator", roles: ["game-coordinator"], status: "available" },
       {
-        kind: "coordinator",
-        name: "game-coordinator",
-        roles: ["game-coordinator"],
+        app: GAME,
+        roles: [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`],
         status: "available",
       },
-      { kind: "game", name: GAME, roles: [`${GAME}/art`, `${GAME}/tech`], status: "available" },
-      { kind: "kit", name: KIT, roles: [KIT], status: "available" },
+      { app: KIT, roles: [KIT], status: "available" },
     ]);
-    const gameRepo = report.repositories.find((repo) => repo.name === GAME)!;
-    expect(gameRepo).toMatchObject({
-      deployment: { channel: "bus", status: "available", unreadable: 0 },
+    expect(report.apps.find(({ app }) => app === GAME)).toMatchObject({
       main: fixture.sha.sg14,
       originMain: fixture.sha.sg7,
+      path: fixture.game,
     });
-    expect(report.coordinator).toEqual({ root: fixture.root, store: { status: "available" } });
+    expect(report).toMatchObject({ root: fixture.root, store: { status: "available" } });
   });
 
-  it("reports an unavailable checkout under its configured ID when scoped", async () => {
+  it("reports an unavailable checkout under its configured ID", async () => {
     const missing = await buildFixture("different-checkout-name");
     renameSync(missing.game, join(missing.base, "moved-checkout"));
 
-    const result = await cli(missing, "--app", GAME);
+    const result = await cli(missing, GAME);
 
     expect(result.code).toBe(EXIT_INVALID);
-    expect(JSON.parse(result.out).repositories).toMatchObject([
-      { kind: "game", name: GAME, path: missing.game, status: "unavailable" },
+    expect(JSON.parse(result.out).apps).toMatchObject([
+      { app: GAME, path: missing.game, status: "unavailable" },
     ]);
   });
 
-  it("reports configured apps and kits unavailable until a role registers", async () => {
+  it("reads configured apps whether or not their roles are registered", async () => {
     const unregistered = await buildFixture();
-    const layout = loadLayout(unregistered.root);
-    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+    updateRegistry(TEST_CLOCK, loadLayout(unregistered.root), 1, (draft) => {
       delete draft.roles[`${GAME}/art`];
       delete draft.roles[TECH_ROLE];
       delete draft.roles[KIT];
     });
-    const scopes = [
-      ["--app", "game", GAME, unregistered.game],
-      ["--kit", "kit", KIT, join(unregistered.base, KIT)],
-    ] as const;
-    const results = await Promise.all(
-      scopes.map(([flag, , name]) => cli(unregistered, flag, name)),
-    );
-    for (const [index, result] of results.entries()) {
-      const [, kind, name, path] = scopes[index]!;
-      expect(result.code).toBe(EXIT_INVALID);
-      expect(JSON.parse(result.out).repositories).toMatchObject([
-        {
-          kind,
-          name,
-          path,
-          reason: "repository-role-unregistered",
-          roles: [],
-          status: "unavailable",
-        },
-      ]);
-      expect(
-        JSON.parse(result.out).items.every((entry: StatusItem) => entry.workFile === null),
-      ).toBe(true);
-    }
-    updateRegistry(TEST_CLOCK, layout, 2, (draft) => {
-      draft.roles[KIT] = { conversations: {}, ownership: "active", worktree: `../${KIT}` };
+    const result = await cli(unregistered, KIT);
+    expect(result.code, result.err).toBe(EXIT_OK);
+    expect(JSON.parse(result.out)).toMatchObject({
+      apps: [{ app: KIT, roles: [KIT], status: "available" }],
+      items: [{ id: "sk-0001" }, { id: "sk-0002" }, { id: "sk-0003" }],
     });
-    const registered = await cli(unregistered, "--kit", KIT);
-    expect(registered.code).toBe(EXIT_OK);
-    expect(JSON.parse(registered.out).repositories).toMatchObject([
-      { name: KIT, roles: [KIT], status: "available" },
-    ]);
   });
 
   it("attributes each shipment path to the exact merged revision, even when closure comes later", async () => {
@@ -582,7 +521,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const result = run(shipped, { scope: `kit:${KIT}`, verifySince: AT });
+    const result = run(shipped, { address: KIT });
     expect(item(result, "sk-0010")).toMatchObject({
       delivery: {
         deployed: { sha: release, tag: "v2.0.0" },
@@ -606,10 +545,14 @@ describe("status", () => {
       { deliveryVerified: false, id: "sk-0013" },
       { deliveryVerified: false, id: "sk-0014" },
     ]);
-    for (const id of ["sk-0015", "sk-0016"]) {
+    // Only a declared shipment makes a done item unverified without its evidence.
+    for (const [id, verified] of [
+      ["sk-0015", null],
+      ["sk-0016", false],
+    ] as const) {
       expect(item(result, id)).toMatchObject({
         delivery: { deployed: null, landing: null },
-        deliveryVerified: false,
+        deliveryVerified: verified,
       });
     }
   });
@@ -647,7 +590,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const status = run(shipped, { scope: `app:${GAME}` });
+    const status = run(shipped, { address: GAME });
     expect(item(status, "sg-0020")).toMatchObject({
       deliveryEvidence: "deployed",
       deliverySource: { deployment: "store" },
@@ -655,66 +598,6 @@ describe("status", () => {
     });
     expect(item(status, "sg-0021").deliveryVerified).toBe(false);
     expect(item(status, "sg-0022").deliveryVerified).toBe(false);
-  });
-
-  it("checks the deployment commit's ancestry instead of adopting an unrelated COMPLETE work list", async () => {
-    const shipped = await buildFixture();
-    const layout = loadLayout(shipped.root);
-    const bus = join(shipped.root, ".coordination-kit", "apps", GAME, "bus");
-    const files = (status: string) =>
-      Object.fromEntries(
-        ["sg-0020", "sg-0021"].map((id) => [
-          `docs/work/${id}.md`,
-          work(id, `Deploy ${id}`, status, { shipment: "deployment" }),
-        ]),
-      );
-    commit(shipped.game, "Approve both deployments", files("approved"));
-    const merged = commit(shipped.game, "Merge the first deployment", {
-      "src/new-first.ts": "first\n",
-    });
-    const deployed = commit(shipped.game, "Prepare the delivery", { VERSION: "2.0.0\n" });
-    const laterMerge = commit(shipped.game, "Merge work after the delivery", {
-      "src/new-second.ts": "second\n",
-    });
-    commit(shipped.game, "Close both work files", files("done"));
-    writeFileSync(join(bus, "last-deploy.sha"), `${deployed}\n`);
-    writeFileSync(
-      join(bus, "events", "misleading-list.json"),
-      `{"created": 1793549400000000000, "key": "${shipped.sha.sg8}", "kind": "complete", ` +
-        '"work": ["sg-0020", "sg-0021"]}\n',
-    );
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    const actor = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
-    try {
-      recordEvidence(store, actor, {
-        ref: { id: "sg-0020", repository: GAME },
-        sha: merged,
-        stage: "merged",
-      });
-      recordEvidence(store, actor, {
-        ref: { id: "sg-0021", repository: GAME },
-        sha: laterMerge,
-        stage: "merged",
-      });
-      recordEvidence(store, actor, {
-        ref: { id: "sg-0021", repository: GAME },
-        sha: deployed,
-        stage: "deployed",
-      });
-    } finally {
-      store.close();
-    }
-    const result = run(shipped, { scope: `app:${GAME}` });
-    expect(item(result, "sg-0020")).toMatchObject({
-      delivery: { deployed: { matched: "landing", sha: deployed }, landing: { sha: merged } },
-      deliverySource: { deployment: "git", landing: "store" },
-      deliveryVerified: true,
-    });
-    expect(item(result, "sg-0021")).toMatchObject({
-      delivery: { deployed: null, landing: { sha: laterMerge } },
-      deliverySource: { deployment: null, landing: "store" },
-      deliveryVerified: false,
-    });
   });
 
   it("derives each status by precedence", () => {
@@ -744,7 +627,7 @@ describe("status", () => {
     });
     expect(item(report, "sg-0005").replacement).toBe("sg-0006");
     expect(item(report, "request-new")).toMatchObject({
-      repository: GAME,
+      app: GAME,
       title: "Fixture request-new",
       workFile: null,
     });
@@ -780,71 +663,38 @@ describe("status", () => {
     expect(item(report, "sg-0011").workFile?.addedIn).toBe(fixture.sha.number);
   });
 
-  it("dates exact deployments and separately exposes deployment of heuristic citations", () => {
-    expect(item(report, "sg-0009").delivery.heuristicDeployment).toEqual({
-      at: completedAt(fixture),
-      matched: "landing",
-      sha: fixture.sha.sg9,
-      tag: null,
-      via: "complete",
-    });
-    expect(item(report, "sg-0015").delivery.heuristicDeployment).toMatchObject({
-      at: expect.any(String),
-      matched: "landing",
-      sha: fixture.sha.sg15,
-      via: "last-deploy",
-    });
-    expect(item(report, "sg-0015")).toMatchObject({
-      delivery: { deployed: null },
-      deliverySource: { deployment: null, landing: null },
-      deliveryVerified: null,
-      status: "approved",
-    });
+  it("takes deployment only from recorded evidence and release tags", () => {
+    for (const id of ["sg-0009", "sg-0015"]) {
+      expect(item(report, id)).toMatchObject({
+        delivery: { deployed: null, heuristicDeployment: null, landing: { rule: "id" } },
+        deliverySource: { deployment: null, landing: null },
+        deliveryVerified: null,
+        status: "approved",
+      });
+    }
     expect(item(report, "sg-0016")).toMatchObject({
-      delivery: {
-        deployed: { matched: "work-list", sha: fixture.sha.approve, via: "complete" },
-        landing: null,
-      },
+      delivery: { deployed: null, landing: { rule: "recorded-merge", sha: fixture.sha.sg9 } },
       deliveryEvidence: "deployed",
+      deliverySource: { deployment: "store", landing: "store" },
       deliveryVerified: true,
+      status: "deployed",
     });
-    expect(item(report, "sg-0007").delivery.deployed).toBeNull();
-    expect(item(report, "sg-0010").delivery.deployed).toBeNull();
-    expect(item(report, "sk-0001").delivery.deployed).toMatchObject({
-      sha: fixture.sha.sk3,
-      tag: "v1.0.0",
-      via: "release",
+    // A release tag counts only for `shipment: release` work.
+    expect(item(report, "sk-0001").delivery).toMatchObject({
+      deployed: null,
+      heuristicDeployment: null,
     });
-    expect(item(report, "sk-0002").delivery.deployed).toBeNull();
   });
 
-  it("verifies done items by evidence and assumes those marked done before the cutoff", () => {
-    expect(item(report, "sg-0008")).toMatchObject({
-      deliveryEvidence: "deployed",
-      deliveryVerified: true,
-    });
-    for (const id of ["sg-0013", "sg-0014"]) {
+  it("verifies done items only against a declared shipment", () => {
+    for (const id of ["sg-0008", "sg-0013", "sg-0014"]) {
       expect(item(report, id)).toMatchObject({
-        deliveryEvidence: "assumed",
+        deliveryEvidence: null,
         deliveryVerified: null,
         status: "done",
       });
     }
-    const verifySince = item(report, "sg-0014").delivery.landing!.at;
-    const strict = run(fixture, { verifySince });
-    expect(item(strict, "sg-0013")).toMatchObject({ deliveryEvidence: "assumed" });
-    expect(item(strict, "sg-0014")).toMatchObject({
-      deliveryEvidence: null,
-      deliveryVerified: false,
-      status: "done",
-    });
-    expect(run(fixture, { states: ["unverified"], verifySince }).items.map((e) => e.id)).toEqual([
-      "sg-0014",
-    ]);
-    expect(item(report, "sg-0001")).toMatchObject({
-      deliveryEvidence: null,
-      deliveryVerified: null,
-    });
+    expect(run(fixture, { states: ["unverified"] }).items).toEqual([]);
   });
 
   it("joins imported requests, blockers and pending questions", () => {
@@ -876,7 +726,8 @@ describe("status", () => {
     expect(report.unmatchedRequests).toContainEqual(
       expect.objectContaining({
         id: "legacy-unmatched",
-        repository: null,
+        // An owner of no app reads as the root app's.
+        app: "game-coordinator",
         work: ["missing-0001"],
       }),
     );
@@ -887,7 +738,7 @@ describe("status", () => {
     expect(audit.items.map((entry) => entry.id)).toEqual(["request-new", "sg-0002", "sg-0008"]);
     expect(item(audit, "sg-0008")).toMatchObject({
       delivery: {
-        deployed: { at: completedAt(fixture), matched: "landing", sha: fixture.sha.sg9 },
+        deployed: null,
         landing: { sha: fixture.sha.sg8 },
         onOrigin: true,
       },
@@ -899,26 +750,26 @@ describe("status", () => {
     });
   });
 
-  it("filters by scope, repeated state and since", () => {
-    expect(run(fixture, { scope: KIT }).items.map((entry) => entry.id)).toEqual([
+  it("filters by address, repeated state and since", () => {
+    expect(run(fixture, { address: KIT }).items.map((entry) => entry.id)).toEqual([
       "sk-0001",
       "sk-0002",
       "sk-0003",
     ]);
-    expect(run(fixture, { scope: KIT }).repositories.map((repo) => repo.name)).toEqual([KIT]);
-    expect(run(fixture, { scope: `${GAME}/art` }).items.map((entry) => entry.id)).toEqual([
+    expect(run(fixture, { address: KIT }).apps.map(({ app }) => app)).toEqual([KIT]);
+    expect(run(fixture, { address: `${GAME}/art` }).items.map((entry) => entry.id)).toEqual([
       "sg-0012",
     ]);
     expect(run(fixture, { states: ["landed", "deployed"] }).items.map((entry) => entry.id)).toEqual(
       ["sg-0016"],
     );
     const since = item(report, "sg-0014").delivery.landing!.at;
-    const recent = run(fixture, { since, scope: GAME });
+    const recent = run(fixture, { address: GAME, since });
     expect(recent.items.map((entry) => entry.id)).toContain("sg-0015");
     expect(recent.items.map((entry) => entry.id)).not.toContain("sg-0013");
     expect(recent.recentCompletions.map((entry) => entry.id)).toEqual(["sg-0014"]);
     expect(recent.recentActivity.map((entry) => entry.id)).not.toContain("sg-0015");
-    const future = run(fixture, { scope: TECH_ROLE, since: "2100-01-01" });
+    const future = run(fixture, { address: TECH_ROLE, since: "2100-01-01" });
     expect(future.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
     expect(future.unread).toMatchObject([
       { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
@@ -926,46 +777,43 @@ describe("status", () => {
     expect(future.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
     expect(future.recentActivity).toEqual([]);
     expect(future.recentCompletions).toEqual([]);
-    expect(run(fixture, { scope: KIT }).pendingQuestions).toEqual([]);
-    expect(run(fixture, { scope: KIT }).unread).toEqual([]);
-    expect(run(fixture, { scope: KIT }).activeHolds).toEqual([]);
-    expect(() => run(fixture, { scope: "nowhere" })).toThrow("Select a configured app or kit");
+    const kit = run(fixture, { address: KIT });
+    expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
+    expect(() => run(fixture, { address: "nowhere" })).toThrow(StatusUsageError);
   });
 
-  it("accepts explicit scopes only when the ID belongs to the named kind", async () => {
-    expect(run(fixture, { scope: `app:${GAME}` }).repositories).toMatchObject([{ name: GAME }]);
-    expect(run(fixture, { scope: `kit:${KIT}` }).items).toEqual(run(fixture, { scope: KIT }).items);
-    expect(run(fixture, { scope: `role:${TECH_ROLE}` }).items).toEqual(
-      run(fixture, { scope: TECH_ROLE }).items,
+  it("takes one optional address and none of the removed scope options", async () => {
+    expect(run(fixture, { address: `${GAME}/*` }).items).toEqual(
+      run(fixture, { address: GAME }).items,
     );
-    const badSelectors = [
-      ["--kit", GAME],
-      ["--role", GAME],
-      ["--app", KIT],
-      ["--app", "missing"],
+    const removed = [
+      ["--app", GAME],
+      ["--kit", KIT],
+      ["--role", TECH_ROLE],
       ["--workspace", "other"],
-      ["--role", ""],
       ["--scope", "all"],
+      ["--verify-since", AT],
+      ["--json"],
+      ["missing"],
+      [GAME, KIT],
     ];
-    const invalid = await Promise.all(badSelectors.map((args) => cli(fixture, ...args)));
-    expect(invalid.map(({ code }) => code)).toEqual(badSelectors.map(() => EXIT_USAGE));
+    const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
+    expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
   });
 
-  it("scopes approved work using explicit owners and the Tech fallback before work starts", async () => {
+  it("scopes approved work by its owner, then by its design area", async () => {
     const scoped = await buildFixture();
     const art = `${GAME}/art`;
     commit(scoped.game, "Assign approved work", {
       "docs/work/sg-0017.md": work("sg-0017", "Assigned to Art", "approved", { owner: art }),
-      "docs/work/sg-0018.md": work("sg-0018", "Falls back to Tech", "approved", {
-        design: "integration",
-      }),
-      "docs/work/sg-0019.md": work("sg-0019", "Names an unregistered owner", "approved", {
+      "docs/work/sg-0018.md": work("sg-0018", "Owned by its design area", "approved"),
+      "docs/work/sg-0019.md": work("sg-0019", "Assigned to Gameplay", "approved", {
         owner: `${GAME}/gameplay`,
       }),
     });
 
-    const artItems = run(scoped, { scope: art, states: ["approved"] });
-    const techItems = run(scoped, { scope: TECH_ROLE, states: ["approved"] });
+    const artItems = run(scoped, { address: art, states: ["approved"] });
+    const techItems = run(scoped, { address: TECH_ROLE, states: ["approved"] });
 
     expect(item(artItems, "sg-0017")).toMatchObject({ status: "approved", store: null });
     expect(item(techItems, "sg-0018")).toMatchObject({ status: "approved", store: null });
@@ -974,10 +822,10 @@ describe("status", () => {
     expect(techItems.items.map(({ id }) => id)).not.toContain("sg-0019");
   });
 
-  it("prints JSON by default and a digest per repository with --format markdown", async () => {
+  it("prints JSON by default and a digest per app with --format markdown", async () => {
     const json = await cli(fixture);
     expect(json.code).toBe(EXIT_OK);
-    expect(JSON.parse(json.out)).toMatchObject({ schema: 2 });
+    expect(JSON.parse(json.out)).toMatchObject({ schema: 3 });
     const digest = await cli(fixture, "--format", "markdown");
     expect(digest.code).toBe(EXIT_OK);
     expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
@@ -1016,33 +864,21 @@ describe("status", () => {
       "- sg-0015:",
     ]);
     expect(digest.out).not.toContain("(unverified)");
-    const verifySince = item(report, "sg-0014").delivery.landing!.at;
-    const strict = await cli(fixture, "--format", "markdown", "--verify-since", verifySince);
-    expect(strict.code, strict.err).toBe(EXIT_OK);
-    const selected = (state: string) =>
-      cli(fixture, "--format", "markdown", "--verify-since", verifySince, "--state", state);
-    for (const details of [strict, await selected("unverified"), await selected("done")]) {
-      expect(details.code, details.err).toBe(EXIT_OK);
-      expect(details.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
-        expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; landed /),
-      ]);
-    }
     const compactFixture = await buildFixture();
     const gapPath = "docs/work/sg-0014.md";
     const gapFile = readFileSync(join(compactFixture.game, gapPath), "utf8");
     commit(compactFixture.game, "Declare the historical delivery boundary", {
       [gapPath]: gapFile.replace("status: done", "status: done\nshipment: deployment"),
     });
-    const compact = await cli(compactFixture, "--format", "markdown", "--app", GAME);
+    const compact = await cli(compactFixture, GAME, "--format", "markdown");
     expect(compact.code, compact.err).toBe(EXIT_OK);
     expect(compact.out).not.toContain("sg-0014:");
-    expect(compact.out).toContain("Closed evidence gaps (2). Use `--state unverified`");
+    expect(compact.out).toContain("Closed evidence gaps (1). Use `--state unverified`");
     expect(compact.out).toContain("sg-0012:");
-    expect(await cli(fixture, "--verify-since", "soon")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--verify-since needs an ISO date"),
-      out: "",
-    });
+    const gaps = await cli(compactFixture, GAME, "--format", "markdown", "--state", "unverified");
+    expect(gaps.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
+      expect.stringMatching(/^- sg-0014: Done after the cutoff \(unverified\) \(done; /),
+    ]);
     expect(under("Waiting on the user")).toEqual(["- sg-0001:", "- sg-0002:", "- sg-0006:"]);
     expect(digest.out).toContain("## Recorded pending questions");
     expect(digest.out).toContain("## Active holds");
@@ -1053,7 +889,7 @@ describe("status", () => {
       out: "",
     });
     expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
-    expect((await cli(fixture, "--app", "nowhere")).code).toBe(EXIT_USAGE);
+    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_USAGE);
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
@@ -1072,7 +908,8 @@ describe("status", () => {
     const first = measure();
     const logs = first.calls.filter((call) => call.command === "log");
     expect(logs).toHaveLength(6);
-    expect(first.calls.filter((call) => call.command === "rev-parse")).toHaveLength(4);
+    // Two per app, to resolve its checkout.
+    expect(first.calls.filter((call) => call.command === "rev-parse")).toHaveLength(6);
 
     const files: Record<string, string> = {};
     for (let index = 100; index < 130; index += 1) {
@@ -1086,27 +923,9 @@ describe("status", () => {
     expect(second.calls.map((call) => call.command)).toEqual(
       first.calls.map((call) => call.command),
     );
-    const bulk = run(fixture, { scope: GAME }).items.filter(
+    const bulk = run(fixture, { address: GAME }).items.filter(
       (entry) => entry.id.startsWith("sg-01") && entry.delivery.landing?.rule === "id",
     );
     expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
-  });
-
-  // Runs last: it adds a commit to the fixture game and moves its last deployment.
-  it("counts a last-deploy time only for the commit it names when filtering by since", () => {
-    const bus = join(fixture.root, ".coordination-kit", "apps", GAME, "bus");
-    const later = commit(fixture.game, "A later change", { "src/later.ts": "1\n" });
-    const deployedAt = Math.floor(Date.now() / 1000) + 3600;
-    writeFileSync(join(bus, "last-deploy.sha"), `${later}\n`);
-    writeFileSync(join(bus, "last-deploy"), `${deployedAt}\n`);
-    const moved = run(fixture, { scope: GAME });
-    expect(item(moved, "sg-0014").delivery.deployed).toMatchObject({
-      sha: later,
-      via: "last-deploy",
-    });
-    const since = new Date(deployedAt * 1000).toISOString();
-    expect(
-      run(fixture, { scope: GAME, since }).recentActivity.map((entry) => entry.id),
-    ).not.toContain("sg-0014");
   });
 });

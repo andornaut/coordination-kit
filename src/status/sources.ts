@@ -9,11 +9,9 @@ import {
   type QuestionView,
 } from "../store/decisions/questions.ts";
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
-import type { ProjectionIndex } from "../store/projectionIndex.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import { readRequests, type RequestRecord } from "../store/work-records/requests.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
-import { type DeployPoint, storedDeployPoint } from "./delivery.ts";
 
 type StoreSourceState =
   | { readonly status: "available" }
@@ -22,7 +20,7 @@ type StoreSourceState =
 
 export interface StoreWorkSnapshot {
   readonly state: StoreSourceState;
-  /** Work records keyed `repository\nid`. */
+  /** Work records keyed by their stored app name and ID: `app\nid`. */
   readonly records: ReadonlyMap<string, WorkRecord>;
   readonly unattachedChildren?: ReadonlyMap<string, WorkRecord["children"]>;
   /** Requests imported from the retired request ledger, by ID. */
@@ -30,12 +28,10 @@ export interface StoreWorkSnapshot {
   readonly questions: readonly QuestionView[];
   readonly holds: readonly HoldView[];
   readonly unread: readonly UnreadMessage[];
-  readonly deployments: ReadonlyMap<string, readonly DeployPoint[]>;
 }
 
 function empty(state: StoreSourceState): StoreWorkSnapshot {
   return {
-    deployments: new Map(),
     holds: [],
     questions: [],
     records: new Map(),
@@ -45,35 +41,9 @@ function empty(state: StoreSourceState): StoreWorkSnapshot {
   };
 }
 
-/** Successful runner deployments and historical COMPLETE events, grouped by game. */
-function readDeployments(index: ProjectionIndex): ReadonlyMap<string, readonly DeployPoint[]> {
-  const rows = [...index.rows("bus_events")].sort(
-    (left, right) => Number(left.seq) - Number(right.seq),
-  );
-  const byGame = new Map<string, DeployPoint[]>();
-  for (const { at, game, kind, sha, status, type, work } of rows) {
-    if (
-      status !== "ok" ||
-      !(
-        (kind === "deploy" && type === "deploy_success") ||
-        (kind === "runner" && type === "complete")
-      ) ||
-      typeof sha !== "string"
-    ) {
-      continue;
-    }
-    const gameId = game as string;
-    const points = byGame.get(gameId) ?? [];
-    points.push(storedDeployPoint({ at: at as string, sha, type, work: work as string | null }));
-    byGame.set(gameId, points);
-  }
-  return byGame;
-}
-
 export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
   const { index } = store;
   return {
-    deployments: readDeployments(index),
     holds: listHolds(store, { states: ["active"] }),
     questions: listQuestions(store),
     records: readWorkRecords(store),

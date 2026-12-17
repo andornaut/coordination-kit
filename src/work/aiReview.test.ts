@@ -273,7 +273,7 @@ describe("exact review inputs", () => {
 
 describe("review harness", () => {
   const model = { codex: "gpt-6.3-astra", claude: "opus" };
-  it("binds READY to the selected model and honours an explicit role over native hints", () => {
+  it("binds READY to the model of the caller's harness, else of the owner's effective harness", () => {
     const { config, input } = setup(undefined, ["first"], undefined, model);
     const caller = {
       ...input,
@@ -283,10 +283,10 @@ describe("review harness", () => {
     const review = vi.fn(() => ({ findings: [] }));
     runAiReview(caller, review);
     expect(review).toHaveBeenCalledExactlyOnceWith(model.codex, expect.any(String), caller.env);
-    const explicit = { ...caller, explicitCaller: true };
-    expect(() => requireAiReview(explicit)).toThrow("ai-review-required");
-    runAiReview(explicit, review);
-    expect(review).toHaveBeenLastCalledWith(model.claude, expect.any(String), caller.env);
+    const operator = { ...caller, env: {} };
+    expect(() => requireAiReview(operator)).toThrow("ai-review-required");
+    runAiReview(operator, review);
+    expect(review).toHaveBeenLastCalledWith(model.claude, expect.any(String), operator.env);
     git(input.root, "checkout", "main");
     writeFileSync(
       config,
@@ -307,7 +307,7 @@ describe("review harness", () => {
     git(input.root, "commit", "-am", "Update Codex model");
     git(input.root, "checkout", "candidate");
     expect(() => requireAiReview(caller)).toThrow("ai-review-required");
-    expect(() => requireAiReview(explicit)).not.toThrow();
+    expect(() => requireAiReview(operator)).not.toThrow();
   });
 
   it("requires both valid models and an unambiguous caller or effective harness", () => {

@@ -31,6 +31,8 @@ interface Rule {
 
 export interface DocsAudit {
   readonly area: string | null;
+  /** Tracked files differ from HEAD, which the audit reads. */
+  readonly dirty: boolean;
   readonly files: readonly string[];
   readonly findings: readonly AuditFinding[];
   readonly head: string;
@@ -86,27 +88,32 @@ export function isMarkdownFile(entry: Entry, path: string): boolean {
   return MARKDOWN.test(path) && isFile(entry) && !sensitivePath(path);
 }
 
-/** Enumerate the commit tree; symlinks and submodules are never opened. */
+/**
+ * Enumerate the commit tree of the checkout `root`, or of its subdirectory `within` with paths
+ * relative to it; symlinks and submodules are never opened. `dirty` reports tracked files that
+ * differ from HEAD.
+ */
 export function snapshot(
   git: GitRunner,
   root: string,
-): { entries: Map<string, Entry>; head: string } {
+  within = "",
+): { entries: Map<string, Entry>; head: string; dirty: boolean } {
   const run = (...args: string[]) => git(root, ["--no-replace-objects", ...args]);
   if (run("rev-parse", "--show-toplevel").replace(/\r?\n$/, "") !== realpathSync(root)) {
-    throw new Error("docs audit requires the Git checkout root");
+    throw new Error("the documentation check requires the Git checkout root");
   }
   if (
     run("config", "--null", "--name-only", "--list")
       .split("\0")
       .some((key) => /^(?:extensions\.partialclone|remote\..+\.promisor)$/i.test(key))
   ) {
-    throw new Error("docs audit requires a full local Git checkout");
+    throw new Error("the documentation check requires a full local Git checkout");
   }
   const head = run("rev-parse", "--verify", "HEAD^{commit}").trim();
   if (!OID.test(head)) {
-    throw new Error("docs audit could not resolve a local HEAD commit");
+    throw new Error("the documentation check could not resolve a local HEAD commit");
   }
-  if (
+  const dirty =
     run(
       "-c",
       "core.fsmonitor=false",
@@ -115,10 +122,8 @@ export function snapshot(
       "-z",
       "--untracked-files=no",
       "--ignore-submodules=all",
-    ) !== ""
-  ) {
-    throw new Error("docs audit requires tracked files clean at HEAD");
-  }
+    ) !== "";
+  const prefix = within === "" ? "" : `${within}/`;
   const entries = new Map<string, Entry>();
   for (const row of run("ls-tree", "-rtz", "--full-tree", head).split("\0")) {
     if (row === "") {
@@ -127,11 +132,13 @@ export function snapshot(
     const [, mode = "", oid = "", path = ""] =
       /^(\d{6}) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(row) ?? [];
     if (!OID.test(oid)) {
-      throw new Error("invalid docs audit Git tree");
+      throw new Error("invalid Git tree for the documentation check");
     }
-    entries.set(path, { mode, oid });
+    if (path.startsWith(prefix)) {
+      entries.set(path.slice(prefix.length), { mode, oid });
+    }
   }
-  return { entries, head };
+  return { dirty, entries, head };
 }
 
 export function selection(area: string | undefined): (path: string) => boolean {
@@ -139,7 +146,7 @@ export function selection(area: string | undefined): (path: string) => boolean {
     return () => true;
   }
   if (!/^(?:docs\/(?:[A-Za-z0-9_-]+\/)*|)[A-Za-z0-9_-]+$/.test(area)) {
-    throw new Error("docs audit area must be a name or a path under docs without .md");
+    throw new Error("the documentation check area must be a name or a path under docs without .md");
   }
   const prefixes = area.includes("/") ? [area] : [`docs/${area}`, `docs/design/${area}`];
   return (path) =>
@@ -367,15 +374,15 @@ function linkFindings(
 
 export function readBlob(git: GitRunner, root: string, entry: Entry): string {
   if (!isFile(entry)) {
-    throw new Error("docs audit cannot read a non-file Git tree entry");
+    throw new Error("the documentation check cannot read a non-file Git tree entry");
   }
   return git(root, ["--no-replace-objects", "cat-file", "blob", entry.oid]);
 }
 
 /** Assess checked-in Markdown structure at one HEAD. Evidence links are human verification leads. */
-export function auditDocs(git: GitRunner, root: string, area?: string): DocsAudit {
+export function auditDocs(git: GitRunner, root: string, area?: string, within = ""): DocsAudit {
   const selected = selection(area);
-  const { entries, head } = snapshot(git, root);
+  const { dirty, entries, head } = snapshot(git, root, within);
   const documents = new Map<string, Document>();
   const decisions = new Map<string, ReadonlySet<string>>();
   const counts = new Map<string, number>();
@@ -407,7 +414,7 @@ export function auditDocs(git: GitRunner, root: string, area?: string): DocsAudi
   }
   const files = [...documents.keys()].filter(selected).sort();
   if (area !== undefined && files.length === 0) {
-    throw new Error("docs audit area has no tracked Markdown at HEAD");
+    throw new Error("the documentation check area has no tracked Markdown at HEAD");
   }
   const findings: AuditFinding[] = [];
   const rules: Rule[] = [];
@@ -445,5 +452,5 @@ export function auditDocs(git: GitRunner, root: string, area?: string): DocsAudi
       left.line - right.line ||
       left.code.localeCompare(right.code),
   );
-  return { area: area ?? null, files, findings, head, ok: findings.length === 0, rules };
+  return { area: area ?? null, dirty, files, findings, head, ok: findings.length === 0, rules };
 }

@@ -1,4 +1,4 @@
-// Match tracked work against recorded stages, Git history and delivery receipts.
+// Match tracked work against recorded stages, Git history and release tags.
 import type { GitRunner, History } from "../core/git.ts";
 import type { WorkEvidence } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
@@ -8,62 +8,36 @@ import {
   type Landing,
   reachable,
   releasePoints,
-  workListings,
 } from "./delivery.ts";
-import type { DeploymentChannel } from "./derive.ts";
 
 export interface GitDeployment {
   readonly sha: string;
-  readonly at: string | null;
-  readonly via: DeployPoint["via"];
-  readonly tag: string | null;
-  readonly matched: "landing" | "work-list";
+  readonly at: string;
+  readonly tag: string;
 }
 
-function gitDeployment(point: DeployPoint, matched: GitDeployment["matched"]): GitDeployment {
-  return { at: point.at, matched, sha: point.sha, tag: point.tag, via: point.via };
+function gitDeployment(point: DeployPoint): GitDeployment {
+  return { at: point.at, sha: point.sha, tag: point.tag };
 }
 
-/** A last-deploy point contributes activity only for the revision it names. */
-function coveringTime(deployed: GitDeployment | null, citation: Landing | null): string | null {
-  return deployed?.via === "last-deploy" &&
-    deployed.matched === "landing" &&
-    deployed.sha !== citation?.sha
-    ? null
-    : (deployed?.at ?? null);
-}
-
-/** Build the history indexes once for all work in one repository. */
+/** Build the history indexes once for all work in one app. */
 export function createShipmentMatcher(
   git: GitRunner,
   {
-    channel,
     history,
     needsReleaseMarks,
-    onMain,
     path,
-    points,
   }: {
-    readonly channel: DeploymentChannel;
     readonly history: History;
     readonly needsReleaseMarks: boolean;
-    readonly onMain: ReadonlySet<string>;
+    /** The checkout to run Git in. */
     readonly path: string;
-    readonly points: readonly DeployPoint[];
   },
 ) {
   const onOrigin = history.originMain === null ? null : reachable(history, history.originMain);
-  const reachablePoints = points.filter(
-    ({ sha }) => onMain.has(sha) || onOrigin?.has(sha) === true,
-  );
-  const marks = deploymentMarks(history, reachablePoints);
-  const listed = workListings(reachablePoints);
-  const releaseMarks =
-    channel === "release-tag"
-      ? marks
-      : needsReleaseMarks
-        ? deploymentMarks(history, releasePoints(history))
-        : new Map<string, DeployPoint>();
+  const releaseMarks = needsReleaseMarks
+    ? deploymentMarks(history, releasePoints(history))
+    : new Map<string, DeployPoint>();
   const revisions = new Map(history.commits.map((commit) => [commit.sha, commit]));
   const exactRevision = (sha: string) => {
     const full = revisions.get(sha);
@@ -131,16 +105,15 @@ export function createShipmentMatcher(
       // can remain in Git after main's history changes.
       return retainedCommitCovers(mergedCommit?.sha ?? merged.sha, deliveryCommit?.sha ?? sha);
     };
-    const explicit = work.shipment !== null;
-    const noDeclaredLanding = !explicit && merged === undefined;
+    const noDeclaredLanding = work.shipment === null && merged === undefined;
     const storeDeployed =
       work.shipment !== "source" &&
       evidence.some(({ sha, stage }) => {
+        // Undeclared work accepts either delivery stage.
         const expected =
           work.shipment === "release"
             ? stage === "published"
-            : stage === "deployed" ||
-              (!explicit && channel === "release-tag" && stage === "published");
+            : stage === "deployed" || (work.shipment === null && stage === "published");
         return expected && ((work.status === "done" && noDeclaredLanding) || coversLanding(sha));
       });
     const publishedSource =
@@ -150,24 +123,11 @@ export function createShipmentMatcher(
       evidence.some(
         ({ sha, stage }) => stage === "verified" && exactRevision(sha)?.sha === mergedCommit.sha,
       );
-    const effectiveMarks = work.shipment === "release" ? releaseMarks : marks;
     const covering =
-      land === null ||
-      work.shipment === "source" ||
-      (work.shipment === "deployment" && channel !== "bus")
-        ? undefined
-        : effectiveMarks.get(land.sha);
-    const confirmedCoverage = confirmedLanding ? covering : undefined;
-    const listing = noDeclaredLanding ? listed.get(work.id) : undefined;
-    const deployed =
-      listing !== undefined &&
-      (confirmedCoverage === undefined || listing.order < confirmedCoverage.order)
-        ? gitDeployment(listing, "work-list")
-        : confirmedCoverage === undefined
-          ? null
-          : gitDeployment(confirmedCoverage, "landing");
+      land === null || work.shipment !== "release" ? undefined : releaseMarks.get(land.sha);
+    const deployed = confirmedLanding && covering !== undefined ? gitDeployment(covering) : null;
     const heuristicDeployment =
-      confirmedLanding || covering === undefined ? null : gitDeployment(covering, "landing");
+      confirmedLanding || covering === undefined ? null : gitDeployment(covering);
     return {
       delivery: {
         deployed,
@@ -176,7 +136,7 @@ export function createShipmentMatcher(
         onOrigin: land === null || onOrigin === null ? null : onOrigin.has(land.sha),
       },
       deployed: storeDeployed || deployed !== null,
-      deployedAt: coveringTime(deployed, land),
+      deployedAt: deployed?.at ?? null,
       landed: merged !== undefined || confirmedLanding,
       landedAt: confirmedLanding ? land.at : null,
       publishedSource,

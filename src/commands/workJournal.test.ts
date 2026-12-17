@@ -1,22 +1,15 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
 import { MEMORY, Store } from "../store/db.ts";
-import {
-  landProjectTask,
-  mergeProjectTask,
-  readyProjectTask,
-  startProjectTask,
-} from "../store/projects/tasks.ts";
 import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
-import { commit, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
+import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
 async function fixture() {
   const scratch = mkdtempSync(join(tmpdir(), "ck-journal-"));
@@ -35,7 +28,8 @@ async function fixture() {
       const code = await main(
         {
           cwd,
-          env: { ...process.env, CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001" },
+          // The operator: a plain shell with no session binding.
+          env: { ...process.env, CLAUDE_CODE_SESSION_ID: undefined, CODEX_THREAD_ID: undefined },
           err: (s) => {
             err += s;
           },
@@ -55,7 +49,7 @@ async function fixture() {
     }
     const propose = (id: string, title = id) =>
       ok(
-        "task",
+        "work",
         "propose",
         id,
         "--owner",
@@ -80,47 +74,50 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
   const { a, b, cleanup } = await fixture();
   try {
     a.git("remote", "rename", "origin", "unavailable");
-    await a.propose("old-id");
+    await a.propose("sample-0001");
     expect((await a.invoke("work", "sync")).code).toBe(1);
     a.git("remote", "rename", "unavailable", "origin");
     await a.ok("work", "sync");
     await b.ok("work", "sync");
-    expect((await b.ok("task", "show", "old-id")).task.state).toBe("proposed");
-    await a.ok("task", "start", "old-id");
-    await a.ok("task", "close", "old-id", "--as", "cancelled", "--reason", "No longer needed");
+    expect((await b.ok("work", "show", "sample-0001")).task.state).toBe("proposed");
+    await a.ok("work", "start", "sample-0001");
+    await a.ok("work", "cancel", "sample-0001", "--reason", "No longer needed");
     expect((await a.ok("work", "compact")).receipts).toBe(1);
     const tip = (await a.ok("work", "sync")).tip;
-    expect(a.git("show", `${tip}:old-id.json`)).not.toContain("nativeId");
-    expect(a.git("show", `${tip}:old-id.json`)).not.toContain("project-task.started");
+    expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("nativeId");
+    expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("project-task.started");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    expect((await b.ok("task", "show", "old-id")).task.state).toBe("cancelled");
+    expect((await b.ok("work", "show", "sample-0001")).task.state).toBe("cancelled");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    await a.propose("claim", "Left");
-    await b.propose("claim", "Right");
+    await a.propose("sample-0002", "Left");
+    await b.propose("sample-0002", "Right");
     await a.ok("work", "sync");
-    await b.propose("unrelated");
+    await b.propose("sample-0003");
     await b.ok(
-      "task",
+      "work",
       "propose",
-      "child",
+      "sample-0004",
       "--title",
       "Child",
       "--description",
       "Depends on losing claim",
       "--depends-on",
-      "claim",
+      "sample:sample-0002",
     );
     const result = await b.invoke("work", "sync");
     expect(result.code).toBe(1);
-    expect(JSON.parse(result.out).conflicts).toEqual(["child", "claim"]);
+    expect(JSON.parse(result.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
     await a.ok("work", "sync");
-    expect((await a.ok("task", "show", "unrelated")).task.title).toBe("unrelated");
-    expect((await a.ok("task", "show", "claim")).task.title).toBe("Left");
+    expect((await a.ok("work", "show", "sample-0003")).task.title).toBe("sample-0003");
+    expect((await a.ok("work", "show", "sample-0002")).task.title).toBe("Left");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
-    expect(JSON.parse((await b.invoke("work", "sync")).out).conflicts).toEqual(["child", "claim"]);
-    expect((await b.ok("task", "show", "claim")).task.title).toBe("Right");
+    expect(JSON.parse((await b.invoke("work", "sync")).out).conflicts).toEqual([
+      "sample-0002",
+      "sample-0004",
+    ]);
+    expect((await b.ok("work", "show", "sample-0002")).task.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
     a.git(
       "--git-dir",
@@ -155,17 +152,7 @@ it("shares work evidence without dispatch, private references or unrelated coord
       return JSON.parse(io.output().out);
     }
     await run(a, "start", id, "--dispatch", "private-checkout");
-    await run(
-      a,
-      "evidence",
-      id,
-      "--stage",
-      "implemented",
-      "--sha",
-      "aaaaaaa",
-      "--ref",
-      "private-evidence",
-    );
+    await run(a, "commit", id, "aaaaaaa", "--ref", "private-evidence");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
@@ -176,17 +163,15 @@ it("shares work evidence without dispatch, private references or unrelated coord
     await run(b, "sync");
     expect((await run(b, "show", id)).record.evidence).toMatchObject([{ sha: "aaaaaaa" }]);
     expect((await run(b, "sync")).tip).toBe(tip);
-    expect(
-      (await run(b, "evidence", id, "--stage", "implemented", "--sha", "aaaaaaa")).duplicate,
-    ).toBe(true);
-    await run(a, "evidence", id, "--stage", "verified", "--sha", "bbbbbbb");
-    await run(b, "evidence", id, "--stage", "published", "--sha", "ccccccc");
+    expect((await run(b, "commit", id, "aaaaaaa")).duplicate).toBe(true);
+    await run(a, "commit", id, "bbbbbbb", "--stage", "verified");
+    await run(b, "commit", id, "ccccccc", "--stage", "published");
     await run(a, "sync");
     const union = await run(b, "sync");
     expect((await run(a, "sync")).tip).toBe(union.tip);
     expect((await run(b, "sync")).tip).toBe(union.tip);
     const recordMerge = (sha: string, ref: string) =>
-      run(a, "evidence", id, "--stage", "merged", "--sha", sha, "--ref", ref);
+      run(a, "commit", id, sha, "--stage", "merged", "--ref", ref);
     await recordMerge("ddddddd", "ci:first");
     await recordMerge("eeeeeee", "ci:second");
     await recordMerge("ddddddd", "ci:corrected");
@@ -204,62 +189,7 @@ it("shares work evidence without dispatch, private references or unrelated coord
   }
 });
 
-it("resolves qualified prerequisites from the selected local clone and never shares paths", async () => {
-  const { a, b, cleanup } = await fixture();
-  try {
-    const file = join(b.cwd, "coordination-kit.json");
-    const config = JSON.parse(readFileSync(file, "utf8"));
-    config.apps = { consumer: config.apps.sample };
-    writeFileSync(file, JSON.stringify(config));
-    const registryFile = join(b.cwd, ".coordination-kit", "registry.json");
-    const registry = JSON.parse(readFileSync(registryFile, "utf8"));
-    registry.roles = { consumer: registry.roles.sample };
-    writeFileSync(registryFile, JSON.stringify(registry));
-    await b.ok(
-      "task",
-      "propose",
-      "child",
-      "--title",
-      "Consumer",
-      "--description",
-      "Requires release",
-      "--depends-on",
-      "sample:prerequisite",
-    );
-    await a.propose("prerequisite");
-    const start = ["task", "start", "child"];
-    expect((await b.invoke(...start)).err).toContain("project-task-dependency-root-required");
-    expect((await b.invoke(...start, "--dependency-root", a.cwd)).err).toContain(
-      "project-task-dependency-unlanded",
-    );
-    const store = Store.forLayout({ clock: () => new Date(), env: process.env }, loadLayout(a.cwd));
-    try {
-      const actor = { nativeId: null, role: "sample" };
-      const id = "prerequisite";
-      const headSha = "b".repeat(40);
-      startProjectTask(store, actor, id);
-      readyProjectTask(store, actor, id, {
-        baseSha: "a".repeat(40),
-        branch: "topic",
-        evidence: "checks",
-        headSha,
-        policySha: "c".repeat(64),
-        review: "off",
-        summary: "tested",
-      });
-      mergeProjectTask(store, actor, id, headSha, headSha);
-      landProjectTask(store, actor, id, headSha, headSha, "ci:passed");
-    } finally {
-      store.close();
-    }
-    await a.ok("work", "compact");
-    expect((await b.ok(...start, "--dependency-root", a.cwd)).task.state).toBe("in-progress");
-  } finally {
-    cleanup();
-  }
-});
-
-it("exports one lifecycle for historical paired work across a repository rename", () => {
+it("exports one lifecycle for historical paired work across an app rename", () => {
   const store = Store.open(() => new Date(), MEMORY);
   try {
     const actor = { nativeId: IDS.kit, role: KIT };
@@ -269,9 +199,8 @@ it("exports one lifecycle for historical paired work across a repository rename"
     recordEvidence(store, actor, { ref: prior, sha: "aaaaaaa", stage: "merged" });
     startWork(store, actor, { owner: KIT, parent: null, ref: current });
     recordEvidence(store, actor, { ref: current, sha: "bbbbbbb", stage: "verified" });
-    expect(() => validate(localItems(store, KIT, false, prior.repository), KIT)).toThrow(
-      "work-journal-invalid",
-    );
+    const local = () => localItems(store, KIT, { legacyTaskApp: null, previous: prior.repository });
+    expect(() => validate(local(), KIT, [KIT])).toThrow("work-journal-invalid");
     // Historical paired finish events; nothing writes them any more.
     for (const [ref, paired] of [
       [current, prior],
@@ -285,8 +214,8 @@ it("exports one lifecycle for historical paired work across a repository rename"
       });
     }
 
-    const items = localItems(store, KIT, false, prior.repository);
-    validate(items, KIT);
+    const items = local();
+    validate(items, KIT, [KIT]);
     expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([
       ["work.started", undefined],
       ["work.evidence", "aaaaaaa"],
@@ -295,5 +224,54 @@ it("exports one lifecycle for historical paired work across a repository rename"
     ]);
   } finally {
     store.close();
+  }
+});
+
+it("keeps a journal branch per app for apps sharing a checkout", async () => {
+  const fixture = liveFixture();
+  try {
+    commit(fixture.root, "Add two apps", {
+      "apps/alpha/docs/work/al-0001.md": workFile("al-0001", "Alpha item", "approved"),
+      "apps/beta/docs/work/be-0001.md": workFile("be-0001", "Beta item", "approved"),
+      "coordination-kit.json": `${JSON.stringify({
+        apps: {
+          alpha: { path: "apps/alpha" },
+          beta: { path: "apps/beta" },
+          "game-coordinator": { path: "." },
+          [GAME]: { name: "Sample", path: `../${GAME}`, roles: ["art", "tech"] },
+          [KIT]: { path: `../${KIT}` },
+        },
+        schema: 2,
+      })}\n`,
+    });
+    const bare = join(fixture.base, "origin");
+    git(fixture.base, "init", "--bare", "-b", "main", bare);
+    git(fixture.root, "remote", "add", "origin", bare);
+    git(fixture.root, "config", "user.name", "Test");
+    git(fixture.root, "config", "user.email", "test@example.test");
+    async function run(cwd: string, ...args: string[]) {
+      const io = liveIo(fixture, cwd);
+      const code = await main(io, ["work", ...args]);
+      expect(io.output().err).toBe("");
+      expect(code).toBe(0);
+      return JSON.parse(io.output().out);
+    }
+    const alpha = join(fixture.root, "apps", "alpha");
+    await run(alpha, "start", "al-0001");
+    await run(fixture.root, "start", "beta:be-0001");
+    const first = await run(alpha, "sync");
+    expect(first).toMatchObject({ items: 1, repository: "alpha" });
+    const second = await run(fixture.root, "sync", "beta");
+    expect(second).toMatchObject({ items: 1, repository: "beta" });
+    expect(
+      git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/coordination-kit-work*"),
+    ).toBe("refs/heads/coordination-kit-work-alpha\nrefs/heads/coordination-kit-work-beta");
+    expect(git(bare, "ls-tree", "--name-only", "coordination-kit-work-alpha")).toBe("al-0001.json");
+    expect(git(bare, "show", "coordination-kit-work-beta:be-0001.json")).toContain(
+      '"role":"coordination-kit/operator"',
+    );
+    expect((await run(alpha, "sync")).tip).toBe(first.tip);
+  } finally {
+    rmSync(fixture.base, { force: true, recursive: true });
   }
 });

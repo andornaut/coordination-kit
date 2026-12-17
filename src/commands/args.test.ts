@@ -23,7 +23,7 @@ describe("the verb wrapper", () => {
     // A repeated single-value option is refused before the verb runs; once, the verb runs.
     ["store", ["hold", "list", "--state", "active"], EXIT_OK, "hold list"],
     ["work", ["work", "start", "ck-0001", "--parent", "a"], EXIT_INVALID, "work start"],
-    ["graph", ["graph", "--depth", "1"], EXIT_INVALID, "graph"],
+    ["graph", ["graph", "show", "ck-0001", "--depth", "1"], EXIT_INVALID, "graph show"],
   ] as const)(
     "refuses a repeated option for the %s family",
     async (family, argv, once, command) => {

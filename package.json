@@ -72,7 +72,7 @@
     "lint:markdown": "markdownlint-cli2",
     "lint:node": "prettier --check . && eslint --max-warnings 0 .",
     "lint:shell": "shellcheck -x -P SCRIPTDIR scripts/*.sh tests/contract/run.sh",
-    "lint:work": "node src/bin.ts work check",
+    "lint:work": "node src/bin.ts check",
     "pack": "node scripts/pack.ts",
     "prepare": "husky",
     "test": "vitest run --maxWorkers=4",

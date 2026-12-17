@@ -1,15 +1,29 @@
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { main } from "../../cli.ts";
+import { main } from "../cli.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import { TEST_CONTEXT } from "../core/testFixtures.ts";
+import { Store } from "../store/db.ts";
+import { setHold } from "../store/decisions/questions.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-000000000002";
 const TASK = "task-0001";
+const PREREQUISITE = "task-0002";
+const DEPENDENT = "task-0003";
 const forge = vi.hoisted(() => ({
   create: vi.fn(),
   merge: vi.fn(),
@@ -17,8 +31,8 @@ const forge = vi.hoisted(() => ({
   verifyCi: vi.fn(),
 }));
 const forgeTarget = vi.hoisted(() => vi.fn());
-vi.mock("../../adapters/forge/index.ts", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../adapters/forge/index.ts")>()),
+vi.mock("../adapters/forge/index.ts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../adapters/forge/index.ts")>()),
   createForge: (target: unknown) => {
     forgeTarget(target);
     return forge;
@@ -33,7 +47,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     const repo = join(scratch, "product");
     const reviewerBin = join(scratch, "reviewer-bin");
     mkdirSync(repo);
-    let callerVariable = "CODEX_THREAD_ID";
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
     const invoke = async (caller: string, ...args: string[]) => {
@@ -44,7 +57,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           cwd: repo,
           env: {
             ...process.env,
-            [callerVariable]: caller,
+            CODEX_THREAD_ID: caller,
             PATH: `${reviewerBin}:${process.env.PATH ?? ""}`,
           },
           err: (text) => {
@@ -70,18 +83,19 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     git("init", "--bare", join(scratch, "remote"));
     git("config", "user.name", "Test Maintainer");
     git("config", "user.email", "maintainer@example.test");
-    git("remote", "add", "origin", join(scratch, "remote"));
+    // The forge comes from the remote URL; fetches and pushes go to the local bare remote.
+    const url = mode === "ai" ? join(scratch, "remote") : "https://github.com/example/product.git";
+    git("remote", "add", "origin", url);
+    if (mode !== "ai") {
+      git("config", `url.${join(scratch, "remote")}.insteadOf`, url);
+    }
 
     await setup("init", "--project", "product", "--role", "maintainer", "--role", "implementation");
     if (mode !== "ai") {
       const configFile = join(repo, "coordination-kit.json");
       const config = JSON.parse(readFileSync(configFile, "utf8"));
       config.review = [{ type: "pr" }];
-      config.integration = {
-        provider: "github",
-        repository: "example/product",
-        requiredChecks: ["tests"],
-      };
+      config.integration = { requiredChecks: ["tests"] };
       writeFileSync(configFile, JSON.stringify(config));
     }
     await setup("join", "product/maintainer");
@@ -139,43 +153,40 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     git("commit", "-m", "Set up product workflow");
     git("push", "-u", "origin", "main");
     await setup(
-      "task",
+      "work",
       "propose",
       TASK,
       "--owner",
-      "product/implementation",
+      "implementation",
       "--title",
       "Fix input",
       "--description",
       "Reject blank input.",
     );
-    const started = await ok(OWNER, "task", "start", TASK);
+    expect(await invoke(MAINTAINER, "work", "start", TASK)).toMatchObject({
+      code: 1,
+      err: "coordination-kit: not-owner\n",
+    });
+    const started = await ok(OWNER, "work", "start", TASK);
     expect(JSON.parse(started)).toMatchObject({
       task: { start: { actor: { nativeId: OWNER, role: "product/implementation" } } },
     });
     git("checkout", "-b", "task/input");
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
     const workFile = join(repo, "docs", "work", `${TASK}.md`);
-    const rendered = await setup("task", "work-file", TASK);
+    const rendered = await setup("work", "file", TASK);
     if (mode === "ai") {
-      const linked = join(scratch, "linked");
-      git("worktree", "add", "--detach", linked);
-      const result = await ok(
-        OWNER,
-        "task",
-        "work-file",
-        TASK,
-        "--write",
-        "--worktree",
-        "../linked",
-      );
+      // The item's worktree is created at the checkout root on its own branch.
+      const result = await ok(OWNER, "work", "file", TASK, "--write");
+      const linked = join(repo, ".worktrees", `product-${TASK}`);
       const written = join(linked, "docs", "work", `${TASK}.md`);
-      expect(JSON.parse(result)).toMatchObject({ id: TASK, path: written });
+      expect(JSON.parse(result)).toMatchObject({ app: "product", id: TASK, path: written });
       expect(readFileSync(written, "utf8")).toBe(rendered);
-      writeFileSync(written, `${rendered}Keep this note.\n`);
       expect(
-        await invoke(OWNER, "task", "work-file", TASK, "--write", "--worktree", "../linked"),
-      ).toMatchObject({ code: 1 });
+        execFileSync("git", ["branch", "--show-current"], { cwd: linked, encoding: "utf8" }),
+      ).toBe(`product-${TASK}\n`);
+      writeFileSync(written, `${rendered}Keep this note.\n`);
+      expect(await invoke(OWNER, "work", "file", TASK, "--write")).toMatchObject({ code: 1 });
       expect(readFileSync(written, "utf8")).toBe(`${rendered}Keep this note.\n`);
     }
     const verification = "\n\n## Verification\n\n";
@@ -190,7 +201,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     const requestReady = (sha: string, task = TASK, branch = "task/input") =>
       invoke(
         OWNER,
-        "task",
+        "work",
         "ready",
         task,
         "--branch",
@@ -208,19 +219,12 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         expect(await requestReady(sha)).toMatchObject({
           code: 1,
           err: expect.stringContaining(
-            `ai-review-required: run coordination-kit task review ${TASK} --base `,
+            `ai-review-required: run coordination-kit work ai-review product:${TASK} --base `,
           ),
         });
-        callerVariable = "CLAUDE_CODE_SESSION_ID";
-        try {
-          expect(
-            JSON.parse(
-              await ok(OWNER, "task", "review", TASK, "--head", sha, "--native-id", OWNER),
-            ),
-          ).toMatchObject({ sha, status: "passed" });
-        } finally {
-          callerVariable = "CODEX_THREAD_ID";
-        }
+        expect(JSON.parse(await ok(OWNER, "work", "ai-review", TASK, "--head", sha))).toMatchObject(
+          { sha, status: "passed" },
+        );
       }
       const result = await requestReady(sha);
       expect(result).toMatchObject({ code: 0, err: "" });
@@ -273,18 +277,13 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       git("remote", "set-url", "--push", "origin", join(scratch, "missing-remote"));
       expect((await invoke(OWNER, "work", "sync")).err).toContain("work-push-unconfirmed");
       git("config", "--unset", "remote.origin.pushurl");
-      expect((await invoke(OWNER, "task", "merge", TASK)).err).toContain(
+      expect((await invoke(OWNER, "work", "merge", TASK)).err).toContain(
         "run work sync to reconcile the first publication",
       );
       await setup("work", "sync");
-      expect(JSON.parse(await ok(OWNER, "task", "merge", TASK))).toMatchObject({ submitted: true });
-      expect(JSON.parse(await ok(OWNER, "task", "verify", TASK))).toMatchObject({
-        task: { mergedSha: head, state: "merged" },
-      });
-      expect(
-        JSON.parse(await ok(OWNER, "task", "verify", TASK, "--evidence", "checks:landed")),
-      ).toMatchObject({
-        task: { mergedSha: head, state: "landed" },
+      expect(JSON.parse(await ok(OWNER, "work", "merge", TASK))).toMatchObject({ submitted: true });
+      expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
+        task: { landingEvidence: `commit:${head}`, mergedSha: head, state: "landed" },
       });
     } else {
       git("push", "-u", "origin", "task/input");
@@ -294,10 +293,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       changed.integration.requiredChecks = ["different-check"];
       writeFileSync(policyFile, JSON.stringify(changed));
       const refusal = { code: 1, err: "coordination-kit: project-review-policy-changed\n" };
-      expect(await invoke(OWNER, "task", "open-review", TASK)).toMatchObject(refusal);
-      expect(await invoke(OWNER, "task", "link-review", TASK, "--number", "4")).toMatchObject(
-        refusal,
-      );
+      expect(await invoke(OWNER, "work", "pr", TASK)).toMatchObject(refusal);
+      expect(await invoke(OWNER, "work", "pr", TASK, "--number", "4")).toMatchObject(refusal);
       expect(forge.create).not.toHaveBeenCalled();
       expect(forge.read).not.toHaveBeenCalled();
       writeFileSync(policyFile, policy);
@@ -312,8 +309,11 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         url: "https://github.com/example/product/pull/4",
       };
       forge.create.mockResolvedValue(open);
-      await ok(OWNER, "task", "open-review", TASK);
+      await ok(OWNER, "work", "pr", TASK);
       expect(forge.create).toHaveBeenCalledWith(expect.objectContaining({ headSha: head }));
+      expect(forgeTarget).toHaveBeenLastCalledWith(
+        expect.objectContaining({ provider: "github", repository: "example/product" }),
+      );
 
       // An unchanged head can return to review under a changed policy.
       forge.read.mockResolvedValue(open);
@@ -321,7 +321,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       const refreshed = JSON.parse(
         await ok(
           OWNER,
-          "task",
+          "work",
           "ready",
           TASK,
           "--branch",
@@ -339,15 +339,15 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         candidateRevision: expect.any(String),
         reviewRequest: null,
       });
-      await ok(OWNER, "task", "link-review", TASK, "--number", "4");
+      await ok(OWNER, "work", "pr", TASK, "--number", "4");
 
       forge.read.mockResolvedValueOnce({ ...open, headSha: git("rev-parse", "origin/main") });
-      expect(await invoke(OWNER, "task", "merge", TASK)).toMatchObject({
+      expect(await invoke(OWNER, "work", "merge", TASK)).toMatchObject({
         code: 1,
         err: "coordination-kit: project-review-head-mismatch\n",
       });
       expect(forge.merge).not.toHaveBeenCalled();
-      expect(JSON.parse(await ok(OWNER, "task", "merge", TASK))).toMatchObject({ submitted: true });
+      expect(JSON.parse(await ok(OWNER, "work", "merge", TASK))).toMatchObject({ submitted: true });
       expect(forge.merge).toHaveBeenCalledExactlyOnceWith({
         base: "main",
         headSha: head,
@@ -371,14 +371,14 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       forge.verifyCi.mockImplementation((sha: string) =>
         Promise.resolve({ sha, state: sha === merge ? state : "passed" }),
       );
-      expect(JSON.parse(await ok(OWNER, "task", "verify", TASK))).toMatchObject({
+      expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
         ci: { sha: merge, state: "pending" },
         task: { mergedSha: merge, state: "merged" },
       });
       changed.integration.requiredChecks = ["landing-check"];
       writeFileSync(policyFile, JSON.stringify(changed));
       state = "passed";
-      expect(JSON.parse(await ok(OWNER, "task", "verify", TASK))).toMatchObject({
+      expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
         task: { mergedSha: merge, state: "landed" },
       });
       expect(forge.verifyCi).toHaveBeenLastCalledWith(merge, "main");
@@ -386,71 +386,68 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         expect.objectContaining({ requiredChecks: ["landing-check"] }),
       );
     }
-    expect(JSON.parse(await setup("task", "list"))).toMatchObject({
-      tasks: [{ id: TASK, owner: "product/implementation", state: "landed" }],
+    expect(JSON.parse(await setup("work", "list"))).toMatchObject({
+      items: [
+        {
+          app: "product",
+          id: TASK,
+          kind: "proposed",
+          milestone: "landed",
+          owner: "product/implementation",
+        },
+      ],
     });
     if (mode === "ai") {
       await setup("work", "compact");
       await setup("work", "sync");
-      const propose = ["task", "propose"] as const;
-      const scope = [
-        "--owner",
-        "product/implementation",
-        "--description",
-        "Declared scope",
-      ] as const;
-      await setup(...propose, "old-prerequisite", ...scope, "--title", "Old prerequisite");
+      const propose = ["work", "propose"] as const;
+      const scope = ["--owner", "implementation", "--description", "Declared scope"] as const;
+      await setup(...propose, PREREQUISITE, ...scope, "--title", "Old prerequisite");
+      expect(
+        await invoke(MAINTAINER, ...propose, "other", ...scope, "--title", "Unnumbered"),
+      ).toMatchObject({ code: 1, err: "coordination-kit: invalid-work-id\n" });
+      expect(
+        await invoke(
+          MAINTAINER,
+          ...propose,
+          DEPENDENT,
+          ...scope,
+          "--title",
+          "Dependent work",
+          "--depends-on",
+          PREREQUISITE,
+        ),
+      ).toMatchObject({ code: 1, err: "coordination-kit: invalid-project-task-dependency\n" });
       await setup(
         ...propose,
-        "dependent",
+        DEPENDENT,
         ...scope,
         "--title",
         "Dependent work",
         "--depends-on",
-        "old-prerequisite",
+        `product:${PREREQUISITE}`,
       );
       expect(
-        await invoke(
-          MAINTAINER,
-          "task",
-          "close",
-          "old-prerequisite",
-          "--as",
-          "cancelled",
-          "--reason",
-          "Superseded scope",
-        ),
-      ).toMatchObject({
-        code: 1,
-        err: expect.stringContaining("project-task-not-cancellable: use --as declined"),
-      });
-      await setup(
-        "task",
-        "close",
-        "old-prerequisite",
-        "--as",
-        "declined",
-        "--reason",
-        "Superseded scope",
-      );
-      expect(await invoke(OWNER, "task", "start", "dependent")).toMatchObject({ code: 1 });
+        JSON.parse(await setup("work", "cancel", PREREQUISITE, "--reason", "Superseded scope")),
+      ).toMatchObject({ task: { state: "declined" } });
+      expect(await invoke(OWNER, "work", "start", DEPENDENT)).toMatchObject({ code: 1 });
       const replace = [
-        "task",
+        "work",
         "replace-dependency",
-        "dependent",
+        DEPENDENT,
         "--dependency",
-        "old-prerequisite",
+        `product:${PREREQUISITE}`,
         "--replacement",
-        TASK,
+        `product:${TASK}`,
       ];
       expect(JSON.parse(await ok(OWNER, ...replace))).toMatchObject({ duplicate: false });
       expect(JSON.parse(await setup(...replace))).toMatchObject({ duplicate: true });
-      expect(JSON.parse(await ok(OWNER, "task", "start", "dependent"))).toMatchObject({
+      expect(JSON.parse(await ok(OWNER, "work", "start", DEPENDENT))).toMatchObject({
         task: { dependsOn: [TASK], state: "in-progress" },
       });
       git("checkout", "-b", "task/dependent", "refs/remotes/origin/main");
-      const dependentFile = join(repo, "docs", "work", "dependent.md");
-      const dependent = await setup("task", "work-file", "dependent");
+      const dependentFile = join(repo, "docs", "work", `${DEPENDENT}.md`);
+      const dependent = await setup("work", "file", DEPENDENT);
       const references = `\n\n## References\n\nDepends on: [${TASK}](${TASK}.md)`;
       expect(dependent).toContain(references + verification);
       const legacy = dependent
@@ -461,8 +458,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       git("commit", "-m", "Preserve legacy dependency references");
       const prepareDependent = async () => {
         const sha = git("rev-parse", "HEAD");
-        await ok(OWNER, "task", "review", "dependent", "--head", sha);
-        return requestReady(sha, "dependent", "task/dependent");
+        await ok(OWNER, "work", "ai-review", DEPENDENT, "--head", sha);
+        return requestReady(sha, DEPENDENT, "task/dependent");
       };
       expect(await prepareDependent()).toMatchObject({ code: 0, err: "" });
       const next = dependent
@@ -535,7 +532,7 @@ it("keeps external task files private through readiness and a source-only merge"
     await ok("init", "--project", "product");
     await ok("join", "product");
     await ok(
-      "task",
+      "work",
       "propose",
       TASK,
       "--owner",
@@ -547,14 +544,14 @@ it("keeps external task files private through readiness and a source-only merge"
       "--ai-review",
       "required",
     );
-    await ok("task", "start", TASK);
+    await ok("work", "start", TASK);
     git("checkout", "-b", "task/input");
     writeFileSync(join(repo, "input.txt"), "fixed\n");
     git("add", "input.txt");
     git("commit", "-m", "Fix input");
     const head = git("rev-parse", "HEAD");
     const ready = [
-      "task",
+      "work",
       "ready",
       TASK,
       "--branch",
@@ -569,7 +566,7 @@ it("keeps external task files private through readiness and a source-only merge"
     expect(await invoke(...ready)).toMatchObject({
       err: "coordination-kit: project-work-file-required\n",
     });
-    const { path } = await ok("task", "work-file", TASK, "--write");
+    const { path } = await ok("work", "file", TASK, "--write");
     expect(path).toBe(join(external, "docs", "work", `${TASK}.md`));
     expect(lstatSync(path).mode & 0o777).toBe(0o600);
     mkdirSync(reviewerBin);
@@ -606,13 +603,13 @@ it("keeps external task files private through readiness and a source-only merge"
         ],
       }),
     );
-    const review = () => ok("task", "review", TASK, "--head", head);
+    const review = () => ok("work", "ai-review", TASK, "--head", head);
     expect(await review()).toMatchObject({ status: "passed" });
     writeFileSync(skill, "Check correctness and regressions.\n");
     const base = git("rev-parse", "origin/main");
     expect(await invoke(...ready)).toMatchObject({
       err: expect.stringContaining(
-        `ai-review-required: run coordination-kit task review ${TASK} --base ${base} --head ${head}`,
+        `ai-review-required: run coordination-kit work ai-review product:${TASK} --base ${base} --head ${head}`,
       ),
     });
     expect(await review()).toMatchObject({ status: "passed" });
@@ -621,8 +618,8 @@ it("keeps external task files private through readiness and a source-only merge"
       task: { state: "ready" },
     });
     const refused = await Promise.all([
-      invoke("task", "open-review", TASK),
-      invoke("task", "link-review", TASK, "--number", "1"),
+      invoke("work", "pr", TASK),
+      invoke("work", "pr", TASK, "--number", "1"),
     ]);
     for (const result of refused) {
       expect(result).toMatchObject({ code: 1, err: expect.stringMatching(/external/u) });
@@ -631,21 +628,118 @@ it("keeps external task files private through readiness and a source-only merge"
     git("tag", "-a", "local-only", "-m", "Local tag", head);
     writeFileSync(skill, "Check correctness, regressions and evidence.\n");
     git("update-ref", "-d", "refs/remotes/origin/main");
-    expect(await invoke("task", "merge", TASK)).toMatchObject({
+    expect(await invoke("work", "merge", TASK)).toMatchObject({
       code: 1,
       err: expect.stringContaining(
-        `ai-review-required: run coordination-kit task review ${TASK} --base `,
+        `ai-review-required: run coordination-kit work ai-review product:${TASK} --base `,
       ),
     });
     expect(await review()).toMatchObject({ status: "passed" });
-    expect(await ok("task", "merge", TASK)).toMatchObject({ submitted: true });
+    expect(await ok("work", "merge", TASK)).toMatchObject({ submitted: true });
     expect(git("rev-parse", "origin/main")).toBe(head);
     expect(git("ls-remote", "origin", "refs/tags/*")).toBe("");
-    expect(await ok("task", "verify", TASK, "--evidence", "checks:landed")).toMatchObject({
+    expect(await ok("work", "verify", TASK, "--evidence", "checks:landed")).toMatchObject({
       task: { mergedSha: head, state: "landed" },
     });
     expect(git("ls-tree", "-r", "--name-only", head)).toBe("input.txt");
     expect(git("status", "--porcelain")).toBe("");
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+it("defaults the owner, honours the owner's holds and refuses a linked root", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ck-proposed-"));
+  try {
+    const repo = join(scratch, "sample");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    git("init", "-q", "-b", "main");
+    const run = async (cwd: string, ...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await main(
+        {
+          cwd,
+          env: { PATH: process.env.PATH },
+          err: (text) => {
+            err += text;
+          },
+          out: (text) => {
+            out += text;
+          },
+        },
+        args,
+      );
+      return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
+    };
+    const scope = ["--title", "Review", "--description", "Check."];
+    expect(
+      await run(repo, "init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
+    ).toMatchObject({ code: 0 });
+    expect(await run(repo, "work", "propose", "sample-0001", ...scope)).toMatchObject({
+      code: 2,
+      err: expect.stringContaining("--owner"),
+    });
+    expect(
+      await run(repo, "work", "propose", "sample-0001", "--owner", "reviewer", ...scope),
+    ).toMatchObject({
+      code: 0,
+      json: {
+        task: {
+          app: "sample",
+          owner: "sample/reviewer",
+          proposal: { actor: { nativeId: null, role: "coordination-kit/operator" } },
+        },
+      },
+    });
+    expect(await run(repo, "work", "start", "sample-0009")).toMatchObject({
+      code: 1,
+      err: "coordination-kit: work-file-missing\n",
+    });
+    expect(
+      await run(
+        repo,
+        "project",
+        "register",
+        "--role",
+        "sample/reviewer",
+        "--harness",
+        "codex",
+        "--native-id",
+        OWNER,
+      ),
+    ).toMatchObject({ code: 0 });
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(repo));
+    try {
+      setHold(
+        store,
+        { nativeId: OWNER, role: "sample/reviewer" },
+        { id: "reviewer-hold", reason: "Waiting for input", scope: "role" },
+      );
+    } finally {
+      store.close();
+    }
+    expect(await run(repo, "work", "start", "sample-0001")).toMatchObject({
+      code: 1,
+      err: "coordination-kit: project-role-held\n",
+    });
+
+    git("add", "coordination-kit.json", ".gitignore");
+    git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "init");
+    const linked = join(scratch, "linked");
+    git("worktree", "add", "-q", "--detach", linked, "HEAD");
+    expect(await run(linked, "work", "list")).toEqual({
+      code: 1,
+      err: "coordination-kit: project-primary-root-required: use --root with the primary checkout\n",
+      json: null,
+    });
+    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
+    expect(await run(linked, "work", "list", "--root", repo)).toMatchObject({
+      code: 0,
+      json: { items: [{ id: "sample-0001", kind: "proposed", milestone: "proposed" }] },
+    });
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

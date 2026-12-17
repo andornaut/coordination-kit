@@ -1,5 +1,5 @@
-// Scratch coordinator, kit and game repositories with a registry for the work verb, graph and
-// import tests. Synthetic IDs only.
+// Scratch coordinator, kit and game checkouts with a registry for the work verb, graph and
+// status tests. Synthetic IDs only.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +10,8 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { TEST_CLOCK } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
-import type { LiveContext } from "./live.ts";
+import { appNamed, type ItemRef, listApps } from "./apps.ts";
+import type { WorkContext } from "./context.ts";
 
 export const GAME = "sample-game";
 export const KIT = "sample-kit";
@@ -120,7 +121,7 @@ interface LiveFixture {
 
 /**
  * game-coordinator, one kit and one game. The kit is owned by `sample-kit`; the game by its art
- * and tech roles. Each repository starts with the given work files on `main`. `change` edits the
+ * and tech roles. Each checkout starts with the given work files on `main`. `change` edits the
  * Claude-bound role records before the registry is written.
  */
 export function liveFixture(
@@ -193,13 +194,18 @@ function prefixed(files: Record<string, string> | undefined): Record<string, str
   );
 }
 
-/** A live context whose caller is `nativeId` (none when omitted). */
-export function live(fixture: LiveFixture, nativeId?: string): LiveContext {
+/**
+ * A work context at the fixture's root whose caller is the session `nativeId`, or the operator
+ * when omitted, working in `cwd` (the root by default).
+ */
+export function live(fixture: LiveFixture, nativeId?: string, cwd = fixture.root): WorkContext {
   const env: NodeJS.ProcessEnv = {
     PATH: process.env.PATH,
     ...(nativeId === undefined ? {} : { CLAUDE_CODE_SESSION_ID: nativeId }),
   };
-  return { clock: TEST_CLOCK, coordinatorRoot: fixture.root, env, git: systemGit(env) };
+  const git = systemGit(env);
+  const layout = loadLayout(fixture.root);
+  return { apps: listApps(git, layout), clock: TEST_CLOCK, cwd, env, git, layout };
 }
 
 /** An Io for `main` with the coordinator in the environment. */
@@ -225,4 +231,9 @@ export function liveIo(
     },
     output: () => ({ err, out }),
   };
+}
+
+/** The item `id` of the app named `app` in `context`. */
+export function itemOf(context: WorkContext, app: string, id: string): ItemRef {
+  return { app: appNamed(context.apps, app), id };
 }

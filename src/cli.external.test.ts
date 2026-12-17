@@ -137,11 +137,11 @@ it.each(["default", "explicit", "environment"] as const)(
       const session = JSON.parse(await ok(linked, "join"));
       expect(session.checkpoint.startsWith(external + sep)).toBe(true);
 
-      const id = "private-fixture";
+      const id = "fx-0001";
       const title = "External-only fixture task";
       await ok(
         linked,
-        "task",
+        "work",
         "propose",
         id,
         "--title",
@@ -149,10 +149,10 @@ it.each(["default", "explicit", "environment"] as const)(
         "--description",
         "Verify private task storage",
       );
-      expect(await ok(repo, "task", "list")).toContain(id);
-      expect(await ok(linked, "task", "show", id)).toContain(title);
-      await ok(linked, "task", "start", id);
-      const workFile = JSON.parse(await ok(linked, "task", "work-file", id, "--write"));
+      expect(await ok(repo, "work", "list")).toContain(id);
+      expect(await ok(linked, "work", "show", id)).toContain(title);
+      await ok(linked, "work", "start", id);
+      const workFile = JSON.parse(await ok(linked, "work", "file", id, "--write"));
       expect(workFile.path.startsWith(external + sep)).toBe(true);
       expect(readFileSync(workFile.path, "utf8")).toContain(title);
 

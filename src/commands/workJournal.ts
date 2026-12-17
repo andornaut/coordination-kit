@@ -1,14 +1,15 @@
-import { join, resolve } from "node:path";
+// `work compact [APP]` and `work sync [APP]`: the app's work journal, shared on its journal branch
+// of the app's checkout. APP defaults to the app holding the working directory, else the only app.
+import { join } from "node:path";
 
-import { coordinatorRoot } from "../core/cli/io.ts";
-import { loadLayout, projectSettings } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
-import { localGit, repositoryRoot } from "../core/git.ts";
 import { readRegistry } from "../registry/store.ts";
 import { withStore } from "../store/context.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { type App, appAt, appNamed } from "../work/apps.ts";
+import type { WorkContext } from "../work/context.ts";
 import {
   appendEntries,
   compact,
@@ -17,30 +18,35 @@ import {
   localItems,
   validate,
 } from "../work/journal.ts";
-import { canonicalOwner, openCoordinator, readMainWorkFile, repositoryAt } from "../work/live.ts";
-import { cursorPath, reconcile, transport } from "../work/sync.ts";
-import { systemClock, verbFamily } from "./args.ts";
+import { canonicalOwner, readMainWorkFile } from "../work/live.ts";
+import { cursorPath, journalBranch, reconcile, transport } from "../work/sync.ts";
+import { verbFamily } from "./args.ts";
+import { workContext } from "./work.ts";
 
-const journal = verbFamily("work", (io, path) => {
-  const git = localGit(io.env);
-  const root = repositoryRoot(git, path);
-  const coordinator = io.coordinatorRoot ?? coordinatorRoot(io.env) ?? root;
-  const layout = loadLayout(coordinator);
-  const project = projectSettings(layout);
-  if (project) {
-    try {
-      readRegistry(layout);
-    } catch {
-      throw new ReasonedStoreError("registry-unavailable", "run init in this checkout first");
-    }
+const journal = verbFamily("work", (io, root) => {
+  const context = workContext(io, root);
+  try {
+    readRegistry(context.layout);
+  } catch {
+    throw new ReasonedStoreError("registry-unavailable", "run init in this checkout first");
   }
-  const workspace = project ? undefined : openCoordinator(git, coordinator);
-  const repo = project
-    ? { name: project.project.id, previousName: undefined }
-    : repositoryAt(git, workspace!, root);
-  ensure(!project || resolve(root) === resolve(layout.root), "project-primary-root-required");
-  return { clock: systemClock, cwd: io.cwd, env: io.env, layout, repo, root, workspace };
+  return context;
 });
+
+function selectApp(context: WorkContext, name: string | undefined): App {
+  const app =
+    name === undefined
+      ? (appAt(context.git, context.apps, context.cwd) ??
+        (context.apps.length === 1 ? context.apps[0] : undefined))
+      : appNamed(context.apps, name);
+  if (app === undefined) {
+    throw new StoreError("work-app-required");
+  }
+  if (app.reason !== null) {
+    throw new StoreError("app-unavailable");
+  }
+  return app;
+}
 
 interface Cursor {
   schema: 1;
@@ -53,14 +59,19 @@ function command(action: "compact" | "sync") {
   return journal(
     `work ${action}`,
     {},
-    (context) =>
+    (context, _values, [name]) =>
       withStore(context, (store) => {
-        const { env, layout, repo, root } = context;
-        const repository = repo.name;
-        const project = projectSettings(layout);
-        const roles = project?.project.roles;
+        const { env, layout } = context;
+        const app = selectApp(context, name);
+        const repository = app.id;
+        const { roles } = app;
         const path = cursorPath(layout.varDir, repository);
-        const git = transport(root, env, project?.remote ?? "origin");
+        const git = transport(
+          app.checkout ?? layout.root,
+          env,
+          layout.config.remote ?? "origin",
+          journalBranch(app),
+        );
         return withLock(
           join(layout.varDir, "project-tasks.lock"),
           () => {
@@ -69,7 +80,10 @@ function command(action: "compact" | "sync") {
             const cursor: Cursor = saved ?? { receipts: {}, repository, schema: 1, tip: null };
             ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
             const read = () => {
-              const items = localItems(store, repository, Boolean(project), repo.previousName);
+              const items = localItems(store, repository, {
+                legacyTaskApp: context.apps.length === 1 ? repository : null,
+                ...(app.previousName === undefined ? {} : { previous: app.previousName }),
+              });
               for (const [id, receipt] of Object.entries(cursor.receipts)) {
                 const item = items.get(id);
                 if (!item) {
@@ -118,14 +132,15 @@ function command(action: "compact" | "sync") {
             validate(base, repository, roles);
             validate(remote, repository, roles);
             const { conflicts, incoming, merged } = reconcile(base, items, remote, (item) => {
-              if (!context.workspace || !("roles" in repo)) {
+              // A proposed item's journal is its own record; a work-file item must match its file.
+              if (item.entries.some((entry) => entry.kind.startsWith("project-task."))) {
                 return true;
               }
-              const file = readMainWorkFile(localGit(env), repo, item.id);
+              const file = readMainWorkFile(context.git, app, item.id);
               if (!file) {
                 return false;
               }
-              const owner = canonicalOwner(repo, file);
+              const owner = canonicalOwner(app, file);
               const finish = item.entries.find((e) => e.kind === "work.finished");
               const disposition = finish ? (finish.data.status ?? "done") : null;
               if (!owner || !item.entries.every((e) => !e.data.owner || e.data.owner === owner)) {
@@ -170,7 +185,7 @@ function command(action: "compact" | "sync") {
           { nonBlocking: true },
         );
       }),
-    0,
+    "optional",
     (result) =>
       "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length ? 1 : 0,
   );

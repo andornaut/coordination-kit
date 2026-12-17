@@ -1,15 +1,9 @@
 // Delivery evidence from one history pass: each item's landing commit on `main`, reachability from
-// `main` and `origin/main`, and the first deployment that contains a commit. Pure functions over
+// `main` and `origin/main`, and the first release tag that contains a commit. Pure functions over
 // the parsed history; nothing here runs git.
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import type { Commit, CommitRef, History } from "../core/git.ts";
 
-const WORK_PREFIX = "docs/work/";
-const DESIGN_PREFIX = "docs/design/";
 const ID_TOKEN = /(?<![\w-])([a-z][a-z0-9]*-\d{4,})(?!\w)/g;
-const SHA = /^[0-9a-f]{40}$/;
 
 type LandingRule = "recorded-merge" | "done-flip" | "id" | "title";
 
@@ -22,7 +16,7 @@ export interface Landing {
 
 interface LandingItem {
   readonly id: string;
-  /** Repository-relative work file path. */
+  /** The work file path relative to its checkout. */
   readonly path: string;
   readonly title: string | null;
   /** Explicit outcome paths do not treat a later bookkeeping commit as the implementation. */
@@ -51,10 +45,10 @@ export function reachable(history: History, tip: string | null): Set<string> {
   return seen;
 }
 
-function bookkeeping(commit: Commit): boolean {
+function bookkeeping(commit: Commit, docs: string): boolean {
   return commit.changes.every((change) =>
     [change.path, ...(change.from === undefined ? [] : [change.from])].every(
-      (path) => path.startsWith(WORK_PREFIX) || path.startsWith(DESIGN_PREFIX),
+      (path) => path.startsWith(`${docs}work/`) || path.startsWith(`${docs}design/`),
     ),
   );
 }
@@ -64,14 +58,17 @@ function bookkeeping(commit: Commit): boolean {
  * file's front matter to `status: done` (integration sets `done` in the merge), from `doneAt`.
  * Otherwise the oldest commit reachable from local `main` that is not bookkeeping and whose
  * message names the ID as a whole token, or whose subject equals the item's title. Bookkeeping
- * commits change only docs/work/ and docs/design/, or add the item's work file.
+ * commits change only the app's docs/work/ and docs/design/, or add the item's work file.
+ * `within` is the app directory relative to its checkout, `""` at the root.
  */
 export function findLandings(
   history: History,
   onMain: ReadonlySet<string>,
   items: readonly LandingItem[],
   doneAt: ReadonlyMap<string, CommitRef>,
+  within = "",
 ): Landings {
+  const docs = within === "" ? "docs/" : `${within}/docs/`;
   const ids = new Set(items.map((item) => item.id));
   const owner = new Map(items.map((item) => [item.path, item.id]));
   const byTitle = new Map<string, string[]>();
@@ -107,7 +104,7 @@ export function findLandings(
         addedIn.set(id, commit.sha);
       }
     }
-    if (!bookkeeping(commit)) {
+    if (!bookkeeping(commit, docs)) {
       for (const [id, rule] of cited) {
         if (!added.has(id)) {
           landing.set(id, { at: commit.at, rule, sha: commit.sha });
@@ -126,39 +123,10 @@ export function findLandings(
 
 export interface DeployPoint {
   readonly sha: string;
-  /** Null for a `last-deploy.sha` whose `last-deploy` time is missing or unreadable. */
-  readonly at: string | null;
-  /** A runner deployment or legacy COMPLETE event, the last deploy marker, or a release tag. */
-  readonly via: "complete" | "deploy-event" | "last-deploy" | "release";
-  readonly tag: string | null;
-  /** Work IDs listed by a deployment event or legacy COMPLETE event; empty otherwise. */
-  readonly work: readonly string[];
-  /** Chronological order key: nanoseconds for bus points, milliseconds for release tags. */
-  readonly order: bigint;
-}
-
-/** Orders a point with no time after every timed one. */
-const UNTIMED = 2n ** 80n;
-
-interface StoredDeploy {
   readonly at: string;
-  readonly sha: string;
-  readonly type: "complete" | "deploy_success";
-  readonly work: string | null;
-}
-
-/** Convert one stored runner success event, with its exact time and optional work list. */
-export function storedDeployPoint(row: StoredDeploy): DeployPoint {
-  const at = Date.parse(row.at);
-  const work: unknown = row.work === null ? null : JSON.parse(row.work);
-  return {
-    at: new Date(at).toISOString(),
-    order: BigInt(at) * 1_000_000n,
-    sha: row.sha,
-    tag: null,
-    via: row.type === "complete" ? "complete" : "deploy-event",
-    work: Array.isArray(work) ? work.filter((id): id is string => typeof id === "string") : [],
-  };
+  readonly tag: string;
+  /** Chronological order key: the commit time in milliseconds. */
+  readonly order: bigint;
 }
 
 /**
@@ -197,110 +165,6 @@ export function releasePoints(history: History): DeployPoint[] {
       order: BigInt(Date.parse(commit.at)),
       sha: commit.sha,
       tag,
-      via: "release" as const,
-      work: [],
     })),
   );
-}
-
-interface BusRead {
-  /** `absent` when the game has neither an events directory nor a `last-deploy.sha` yet. */
-  readonly status: "available" | "absent";
-  readonly points: readonly DeployPoint[];
-  /** Event or last-deploy files that could not be parsed; they count as no deployment. */
-  readonly unreadable: number;
-}
-
-function optionalText(path: string): string | null {
-  try {
-    return readFileSync(path, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return null;
-    }
-    throw error;
-  }
-}
-
-/**
- * A game's deployment points from its bus: every runner COMPLETE event in the outbox
- * (`<bus>/events/<id>.json`, kind `complete`, key the pushed SHA, timed by its nanosecond `created`
- * stamp, with an optional `work` array of IDs), and the runner's last deployed SHA
- * (`<bus>/last-deploy.sha`, timed by the epoch seconds in `<bus>/last-deploy`).
- */
-export function readBusDeployments(busDir: string): BusRead {
-  const directory = join(busDir, "events");
-  let names: string[] | null;
-  try {
-    names = readdirSync(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-      throw error;
-    }
-    names = null;
-  }
-  const points: DeployPoint[] = [];
-  let unreadable = 0;
-  for (const name of (names ?? []).filter((entry) => entry.endsWith(".json")).sort()) {
-    try {
-      const text = readFileSync(join(directory, name), "utf8");
-      const event = JSON.parse(text) as { kind?: unknown; key?: unknown; work?: unknown };
-      if (event.kind !== "complete" || typeof event.key !== "string" || !SHA.test(event.key)) {
-        continue;
-      }
-      const created = /"created":\s*(\d+)\b/.exec(text)?.[1];
-      if (created === undefined) {
-        unreadable += 1;
-        continue;
-      }
-      const order = BigInt(created);
-      points.push({
-        at: new Date(Number(order / 1_000_000n)).toISOString(),
-        order,
-        sha: event.key,
-        tag: null,
-        via: "complete",
-        work: Array.isArray(event.work)
-          ? event.work.filter((id): id is string => typeof id === "string")
-          : [],
-      });
-    } catch {
-      unreadable += 1;
-    }
-  }
-  const last = optionalText(join(busDir, "last-deploy.sha"));
-  if (last !== null) {
-    const sha = last.trim();
-    if (SHA.test(sha)) {
-      const seconds = (optionalText(join(busDir, "last-deploy")) ?? "").trim();
-      const timed = /^\d+$/.test(seconds);
-      points.push({
-        at: timed ? new Date(Number(seconds) * 1000).toISOString() : null,
-        order: timed ? BigInt(seconds) * 1_000_000_000n : UNTIMED,
-        sha,
-        tag: null,
-        via: "last-deploy",
-        work: [],
-      });
-    } else if (sha !== "") {
-      unreadable += 1;
-    }
-  }
-  return { points, status: names === null && last === null ? "absent" : "available", unreadable };
-}
-
-/** The first deployment point listing each work ID in its optional `work` array. */
-export function workListings(points: readonly DeployPoint[]): Map<string, DeployPoint> {
-  const listed = new Map<string, DeployPoint>();
-  const ordered = [...points].sort((left, right) =>
-    left.order === right.order ? 0 : left.order < right.order ? -1 : 1,
-  );
-  for (const point of ordered) {
-    for (const id of point.work) {
-      if (!listed.has(id)) {
-        listed.set(id, point);
-      }
-    }
-  }
-  return listed;
 }

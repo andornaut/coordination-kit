@@ -1,5 +1,6 @@
 // Portable item history. Only these fields cross the repository boundary. Local events keep
 // their original identity, private references, ordering, and links to operational records.
+import { OPERATOR } from "../core/address.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
@@ -102,18 +103,30 @@ function portable(kind: string, payload: JsonObject): JsonObject {
   return kind === "project-task.landed" ? portableEvidence(result) : result;
 }
 
+/**
+ * The app's items from the local store. A store-proposed item belongs to the app its proposal
+ * records; one proposed before Coordination Kit 20 belongs to `legacyTaskApp`, the store's only
+ * app, if any.
+ */
 export function localItems(
   store: Store,
   repository: string,
-  tasks: boolean,
-  previous?: string,
+  options: { readonly previous?: string; readonly legacyTaskApp: string | null },
 ): Journal {
+  const { previous } = options;
   const items: Journal = new Map();
+  const taskApps = new Map<string, string | null>();
   for (const event of store.events({ kinds: Object.keys(fields) })) {
     const { actor, at, kind, payload } = event;
+    if (kind === "project-task.proposed") {
+      taskApps.set(
+        payload.id as string,
+        typeof payload.app === "string" ? payload.app : options.legacyTaskApp,
+      );
+    }
     if (
       PROJECT_TASK_KINDS.has(kind)
-        ? !tasks
+        ? taskApps.get(payload.id as string) !== repository
         : payload.repository !== repository && (!previous || payload.repository !== previous)
     ) {
       continue;
@@ -201,7 +214,10 @@ export function compact(item: Item): Item {
   };
 }
 
-export function validate(items: Journal, repository: string, roles?: readonly string[]) {
+/** Validate an app's journal. `roles` are the app's roles; the operator may also act. */
+export function validate(items: Journal, repository: string, roles: readonly string[]) {
+  const actor = (role: string | null) =>
+    role !== null && (roles.includes(role) || role === OPERATOR);
   const graph = new Map<string, string[]>();
   for (const [id, item] of items) {
     ensure(
@@ -246,10 +262,7 @@ export function validate(items: Journal, repository: string, roles?: readonly st
         invalid,
       );
       if (task) {
-        ensure(
-          role !== null && roles?.includes(role) && roles.includes(p.owner as string),
-          invalid,
-        );
+        ensure(actor(role) && roles.includes(p.owner as string), invalid);
         if (!owner) {
           ensure(kind === "project-task.proposed", invalid);
         } else {
@@ -296,7 +309,7 @@ export function validate(items: Journal, repository: string, roles?: readonly st
           safe(p.reason);
           break;
         case "work.started": {
-          ensure(p.owner === role, invalid);
+          ensure(p.owner === role || role === OPERATOR, invalid);
           if (p.parent != null) {
             const parent = checkRef(p.parent as unknown as { id: string; repository: string });
             if (parent.repository === repository) {
@@ -325,7 +338,7 @@ export function validate(items: Journal, repository: string, roles?: readonly st
           break;
         case "work.finished":
           ensure(
-            p.owner === role &&
+            (p.owner === role || role === OPERATOR) &&
               (p.status === undefined || FINISH_STATUSES.includes(p.status as never)),
             invalid,
           );
@@ -465,7 +478,7 @@ export function appendEntries(store: Store, item: Item, entries: Entry[]) {
           ? base
           : `${base}:shared:${digest(entry)}`;
     const body = task
-      ? { ...data, id }
+      ? { ...data, id, ...(kind === "project-task.proposed" ? { app: repository } : {}) }
       : {
           ...data,
           id,

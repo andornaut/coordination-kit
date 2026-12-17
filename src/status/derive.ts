@@ -17,12 +17,6 @@ const DERIVED_STATUSES = [
 ] as const;
 export type DerivedStatus = (typeof DERIVED_STATUSES)[number];
 
-/** How a repository deploys: runner COMPLETE events (games), release tags (kits) or not at all. */
-export type DeploymentChannel = "bus" | "release-tag" | "none";
-
-/** Front matter `done` set before this instant without deployment evidence reads as assumed. */
-export const DEFAULT_VERIFY_SINCE = "2026-11-19T02:00:00Z";
-
 interface WorkFileEvidence {
   /** The front-matter `status` on `main`. */
   readonly frontMatter: string | null;
@@ -30,24 +24,19 @@ interface WorkFileEvidence {
   readonly supersededBy: string | null;
   readonly landed: boolean;
   readonly deployed: boolean;
-  readonly channel: DeploymentChannel;
   readonly shipment: ShipmentPath | null;
   readonly publishedSource: boolean;
   /** A store start or a linked imported request in an active state exists. */
   readonly started: boolean;
-  /** The commit that set `status: done`, else the work file's latest commit; ISO 8601. */
-  readonly doneAt: string | null;
-  /** `--verify-since`: done items without evidence from this instant on are unverified. */
-  readonly verifySince: string;
 }
 
 interface Derived {
   readonly status: DerivedStatus;
   readonly replacement: string | null;
-  /** True with deployment evidence; false for `done` without it after the cutoff; else null. */
+  /** True with delivery evidence; false for `done` with a declared shipment and none; else null. */
   readonly deliveryVerified: boolean | null;
-  /** The verified boundary, a legacy assumed delivery, or no claim. */
-  readonly deliveryEvidence: "deployed" | "source" | "assumed" | null;
+  /** The verified boundary, or no claim. */
+  readonly deliveryEvidence: "deployed" | "source" | null;
 }
 
 function verification(
@@ -60,16 +49,10 @@ function verification(
   if (evidence.deployed) {
     return { deliveryEvidence: "deployed", deliveryVerified: true };
   }
-  if (evidence.shipment !== null) {
-    return { deliveryEvidence: null, deliveryVerified: status === "done" ? false : null };
-  }
-  if (status !== "done" || evidence.channel === "none") {
-    return { deliveryEvidence: null, deliveryVerified: null };
-  }
-  const at = evidence.doneAt === null ? Number.NaN : Date.parse(evidence.doneAt);
-  return at < Date.parse(evidence.verifySince)
-    ? { deliveryEvidence: "assumed", deliveryVerified: null }
-    : { deliveryEvidence: null, deliveryVerified: false };
+  return {
+    deliveryEvidence: null,
+    deliveryVerified: evidence.shipment !== null && status === "done" ? false : null,
+  };
 }
 
 /**

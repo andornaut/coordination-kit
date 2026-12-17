@@ -25,6 +25,8 @@ export type ClosedProjectTaskState = Extract<ProjectTaskState, "declined" | "can
 export type ProjectReviewPolicy = "off" | "chat" | "pr";
 
 export interface ProjectTaskProposal {
+  /** The app the item belongs to; absent on proposals made before Coordination Kit 20. */
+  readonly app?: string;
   readonly aiReview?: "required" | "off";
   readonly id: string;
   readonly title: string;
@@ -92,7 +94,8 @@ export interface TaskWrite {
 
 const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const QUALIFIED_TASK = /^[a-z0-9][a-z0-9-]{0,63}:[a-z0-9][a-z0-9-]{0,63}$/;
-export type DependencyLookup = (ref: string) => ProjectTask | null;
+/** The state of a dependency in another app, `APP:WORK_ID`, or null when it is unknown. */
+export type DependencyLookup = (ref: string) => { readonly state: ProjectTaskState } | null;
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 export const PROJECT_TASK_DISPOSITIONS = {
@@ -157,6 +160,7 @@ function applyTask(index: ProjectionIndex, event: StoredEvent): void {
   if (event.kind === EVENT.proposed) {
     ensure(index.get(TASKS, [id]) === undefined, "project-task-id-conflict");
     const task: ProjectTask = {
+      ...(typeof payload.app === "string" ? { app: payload.app } : {}),
       ...(payload.aiReview === undefined
         ? {}
         : { aiReview: payload.aiReview as "required" | "off" }),
@@ -322,7 +326,8 @@ export function proposeProjectTask(
     if (task !== null) {
       const original = store.event(`${EVENT.proposed}:${input.id}`)?.payload.dependsOn;
       ensure(
-        task.aiReview === input.aiReview &&
+        task.app === input.app &&
+          task.aiReview === input.aiReview &&
           task.title === title &&
           task.scope === scope &&
           task.owner === input.owner &&
@@ -337,6 +342,7 @@ export function proposeProjectTask(
       }
     }
     return change(store, actor, EVENT.proposed, input, {
+      ...(input.app === undefined ? {} : { app: input.app }),
       ...(input.aiReview === undefined ? {} : { aiReview: input.aiReview }),
       dependsOn,
       scope,

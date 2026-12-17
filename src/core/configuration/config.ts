@@ -24,15 +24,13 @@ import { checkReviewStages, type ReviewStage } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
-export const PROJECT_PROVIDERS = ["github", "gitlab"] as const;
 const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 export const LEGACY_STATE_DIR = "var";
 
+/** Forge settings. The provider and project come from each checkout's remote URL. */
 export interface Integration {
-  readonly provider: (typeof PROJECT_PROVIDERS)[number];
-  readonly repository: string;
   readonly requiredChecks?: readonly string[];
-  readonly hostname?: string;
+  /** GitHub's merge method. */
   readonly mergeMethod?: (typeof GITHUB_MERGE_METHODS)[number];
 }
 
@@ -59,9 +57,6 @@ export interface WorkspaceConfig {
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 const GIT_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
-const FORGE_SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$/;
-const HOSTNAME =
-  /^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$/;
 const CHECK_NAME = /^[^\p{C}]{1,128}$/u;
 
 /** Keys earlier schemas used, with the change that replaces each. */
@@ -91,25 +86,27 @@ function checkSlug(issues: Issues, at: string, what: string, value: unknown): va
   return problem === null || issues.add(at, `${what} ${JSON.stringify(value)} ${problem}`);
 }
 
+/** Integration keys earlier schemas used: the remote URL now names the forge and project. */
+const DERIVED_INTEGRATION = ["provider", "repository", "hostname"];
+
 function checkIntegration(issues: Issues, value: unknown): void {
   const at = "/integration";
+  if (isObject(value)) {
+    for (const key of DERIVED_INTEGRATION) {
+      if (Object.hasOwn(value, key)) {
+        issues.add(
+          `${at}/${key}`,
+          "was removed in Coordination Kit 20: the remote URL names the forge and project",
+        );
+      }
+    }
+  }
   const shape = {
-    optional: ["requiredChecks", "hostname", "mergeMethod"],
-    required: ["provider", "repository"],
+    optional: ["requiredChecks", "mergeMethod", ...DERIVED_INTEGRATION],
+    required: [],
   };
   if (!checkObject(issues, at, shape, value)) {
     return;
-  }
-  checkEnum(issues, `${at}/provider`, PROJECT_PROVIDERS, value.provider);
-  if (checkString(issues, `${at}/repository`, null, value.repository)) {
-    const parts = value.repository.split("/");
-    if (
-      parts.length < 2 ||
-      (value.provider === "github" && parts.length !== 2) ||
-      !parts.every((part) => safeSegment(part, FORGE_SEGMENT))
-    ) {
-      issues.add(`${at}/repository`, "must be a repository owner and path for the provider");
-    }
   }
   if (
     value.requiredChecks !== undefined &&
@@ -122,19 +119,8 @@ function checkIntegration(issues: Issues, value: unknown): void {
       }
     });
   }
-  if (value.hostname !== undefined) {
-    if (value.provider !== "gitlab") {
-      issues.add(`${at}/hostname`, "is only supported for GitLab");
-    } else {
-      checkString(issues, `${at}/hostname`, HOSTNAME, value.hostname);
-    }
-  }
   if (value.mergeMethod !== undefined) {
-    if (value.provider !== "github") {
-      issues.add(`${at}/mergeMethod`, "is only supported for GitHub");
-    } else {
-      checkEnum(issues, `${at}/mergeMethod`, GITHUB_MERGE_METHODS, value.mergeMethod);
-    }
+    checkEnum(issues, `${at}/mergeMethod`, GITHUB_MERGE_METHODS, value.mergeMethod);
   }
 }
 
@@ -234,13 +220,6 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       }
     }
     checkReviewStages(issues, config.review, true);
-    if (
-      Array.isArray(config.review) &&
-      config.review.some((stage) => isObject(stage) && stage.type === "pr") &&
-      config.integration === undefined
-    ) {
-      issues.add("/integration", "is required for PR review");
-    }
     if (config.appStateRoot !== undefined) {
       checkEnum(issues, "/appStateRoot", [LEGACY_STATE_DIR], config.appStateRoot);
     }

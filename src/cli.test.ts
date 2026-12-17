@@ -39,7 +39,7 @@ describe("dispatcher", () => {
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
     expect(help.out).toContain("coordination-kit msg peek");
-    expect(help.out).toContain("coordination-kit help work find");
+    expect(help.out).toContain("coordination-kit help work list");
     expect(help.out).not.toContain("store retire");
     expect(help.out).not.toContain("--id");
     expect(help.out).not.toContain("check-config");
@@ -73,9 +73,9 @@ describe("dispatcher", () => {
   it("lists verbs by noun even across different root defaults", async () => {
     const work = await dispatch("work", "--help");
     expect(work).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(work.out).toContain("work find DESCRIPTION");
-    expect(work.out).toContain("work show ID");
-    expect(work.out).not.toContain("task find");
+    expect(work.out).toContain("work list [TEXT]");
+    expect(work.out).toContain("work show WORK");
+    expect(work.out).not.toContain("work find");
     expect(await dispatch("help", "work")).toEqual(work);
     expect(await dispatch("work", "-h")).toEqual(work);
     expect(await dispatch("work")).toEqual({ code: EXIT_USAGE, err: work.out, out: "" });
@@ -83,25 +83,32 @@ describe("dispatcher", () => {
     expect(await dispatch("-h")).toEqual(await dispatch("--help"));
   });
 
-  it("describes the actual root for each entry path", async () => {
-    const find = await dispatch("help", "work", "find");
-    expect(find.out).toContain("Coordinator workspace");
-    expect(await dispatch("work", "find", "-h")).toEqual(find);
-    expect((await dispatch("work", "show", "--help")).out).toContain("Repository, defaulting");
-    expect((await dispatch("help", "task", "find")).out).toContain("Primary Git checkout");
-    expect((await dispatch("help", "docs", "audit")).out).toContain("Repository, defaulting");
+  it("describes one root for every command", async () => {
+    const root =
+      "--root DIR selects the root, defaulting to COORDINATION_KIT_ROOT, then the working directory.";
+    const commands = [["work", "list"], ["check"], ["status"], ["msg", "send"]];
+    const helps = await Promise.all(commands.map((command) => dispatch("help", ...command)));
+    const short = await Promise.all(commands.map((command) => dispatch(...command, "-h")));
+    for (const [index, help] of helps.entries()) {
+      expect(help.out, commands[index]!.join(" ")).toContain(root);
+      expect(short[index]).toEqual(help);
+    }
   });
 
-  it.each([["status"], ["graph"], ["docs", "audit"], ["docs", "compact"]])(
-    "supports a single JSON selector on %s",
-    async (...command) => {
-      expect(await dispatch(...command, "--json")).toEqual(
-        await dispatch(...command, "--format=json"),
-      );
-      expect((await dispatch(...command, "--json", "--format=json")).code).toBe(EXIT_USAGE);
-      expect((await dispatch(...command, "--json", "--json")).code).toBe(EXIT_USAGE);
-    },
-  );
+  it.each([
+    ["task", "list"],
+    ["docs", "audit"],
+    ["docs", "compact"],
+    ["work", "check"],
+    ["work", "report"],
+    ["work", "find", "text"],
+    ["work", "evidence", "ck-0001"],
+    ["work", "finish", "ck-0001"],
+    ["work", "review", "ck-0001"],
+    ["graph"],
+  ])("rejects the removed command %s %s", async (...argv) => {
+    expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
+  });
 
   it("shows positional IDs in exact help and topics", async () => {
     const topic = await dispatch("help", "question");
@@ -113,7 +120,7 @@ describe("dispatcher", () => {
     );
     expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
-    expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
+    expect((await dispatch("help", "work")).out).toContain("work verify WORK [--evidence ");
   });
 
   it("keeps store prune as the only store-shrinking path", async () => {
@@ -174,16 +181,12 @@ describe("dispatcher", () => {
   it.each([
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
-    ["task", "close", "one", "two", "--as", "declined", "--reason", "done"],
+    ["work", "cancel", "one", "two"],
     ["status", "--repository-root", "repo"],
-    ["work", "find", "id", "--repository-root", "repo"],
-    ["docs", "audit", "--coordinator-root", "workspace"],
+    ["work", "list", "--repository-root", "repo"],
+    ["check", "--coordinator-root", "workspace"],
     ["status", "--root", "one", "--coordinator-root=two"],
-    ["work", "check", "--repository-root=one", "--root", "two"],
-    ["work", "report", "--repository-root=one", "--repository-root", "two"],
-    ["status", "--coordinator-root="],
-    ["work", "report", "--repository-root", "--coordinator-root", "two"],
-    ["work", "report", "--", "--repository-root", "one"],
+    ["work", "list", "--", "--root", "one"],
   ])("refuses ambiguous or misplaced arguments for %s %s", async (...argv) => {
     expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
   });
@@ -228,9 +231,9 @@ describe("dispatcher", () => {
       err: expect.stringContaining("--root needs a directory"),
       out: "",
     });
-    expect(await dispatch("work", "check", "--", "--root", root)).toMatchObject({
+    expect(await dispatch("check", "--", "--root", root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("usage: coordination-kit work check"),
+      err: expect.stringContaining("invalid_check_options (check)"),
       out: "",
     });
   });
@@ -294,19 +297,19 @@ describe("role check", () => {
   });
 });
 
-describe("coordinator root", () => {
-  it("uses DELIVERY_KIT_ROOT when COORDINATION_KIT_ROOT is empty", async () => {
+describe("root", () => {
+  it("takes --root, then COORDINATION_KIT_ROOT, then the working directory, never DELIVERY_KIT_ROOT", async () => {
     const { root } = makeFixture();
     withRegistry(root);
-    const code = await main(
-      {
-        cwd: "/nonexistent",
-        env: { COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root },
-        err: () => undefined,
-        out: () => undefined,
-      },
-      ["question", "list"],
-    );
-    expect(code).toBe(EXIT_OK);
+    const list = (cwd: string, env: NodeJS.ProcessEnv, ...argv: string[]) =>
+      main({ cwd, env, err: () => undefined, out: () => undefined }, [...argv, "question", "list"]);
+    expect(await list("/nonexistent", { COORDINATION_KIT_ROOT: root })).toBe(EXIT_OK);
+    expect(await list(root, { COORDINATION_KIT_ROOT: "" })).toBe(EXIT_OK);
+    expect(
+      await list("/nonexistent", { COORDINATION_KIT_ROOT: "/nonexistent" }, "--root", root),
+    ).toBe(EXIT_OK);
+    expect(
+      await list("/nonexistent", { COORDINATION_KIT_ROOT: "", DELIVERY_KIT_ROOT: root }),
+    ).not.toBe(EXIT_OK);
   });
 });

@@ -208,7 +208,7 @@ describe("docs compaction planning", () => {
     });
   });
 
-  it("does not open symlink, sensitive-path or untracked Markdown and rejects tracked edits", () => {
+  it("does not open symlink, sensitive-path or untracked Markdown and plans from HEAD", () => {
     const { commit, git, root, write } = fixture({ [ITEM]: work("ck-0001", "done") });
     symlinkSync("ck-0001.md", join(root, "docs/work/ck-0002.md"));
     write("docs/private/token.md", "Synthetic protected path fixture.\n");
@@ -221,6 +221,6 @@ describe("docs compaction planning", () => {
       expect(read.mock.calls.some(([, args]) => args.includes(oid))).toBe(false);
     }
     write(ITEM, work("ck-0001", "approved"));
-    expect(() => planDocsCompaction(runGit, root)).toThrow(/tracked files clean/);
+    expect(planDocsCompaction(runGit, root).proposals.map(({ path }) => path)).toEqual([ITEM]);
   });
 });

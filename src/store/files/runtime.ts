@@ -1,8 +1,8 @@
-import { type Layout, projectApp } from "../../core/configuration/layout.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { latestStoreReview, payloadText } from "../eventCodec.ts";
+import { payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
 import { ensure } from "../types.ts";
 import {
@@ -12,7 +12,6 @@ import {
 } from "./compaction/generationSource.ts";
 import { openFileJournal } from "./journal.ts";
 import { fileRecords } from "./records.ts";
-import { verifiedWorkerForEvent } from "./workerProof.ts";
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
@@ -51,11 +50,9 @@ export function fileLayoutProjection(
 export function recordWriter(
   layout: Layout,
   registryForWrite: () => Registry,
-  afterReviewSeq = 0,
 ): FileProjection["records"] {
   return (index, throughSeq, events, history) => {
     const registry = registryForWrite();
-    const review = latestStoreReview(history, throughSeq);
     let workOwners: Map<string, string | null> | undefined;
     function priorRow(table: string, id: string, sequence: string) {
       const row = index.get(table, [id]);
@@ -70,19 +67,10 @@ export function recordWriter(
           ? null
           : { recipient: text(row.to_role), sender: text(row.from_role) };
       },
-      ...(projectApp(layout) === null
-        ? {}
-        : { projectRoles: new Set(layout.config.apps[projectApp(layout)!]!.roles) }),
+      configuredRoles: new Set(Object.values(layout.config.apps).flatMap((app) => app.roles)),
       questionOwner: (id) => text(priorRow("questions", id, "opened_seq")?.role),
       registeredRoles: new Set(Object.keys(registry.roles)),
       requestOwner: (id) => text(priorRow("requests", id, "imported_seq")?.owner),
-      verifiedWorker: (event, parentRole) =>
-        verifiedWorkerForEvent(
-          registry,
-          review && review.seq > afterReviewSeq ? review : undefined,
-          event,
-          parentRole,
-        ),
       workOwner: (repository, id) => {
         if (workOwners === undefined) {
           workOwners = new Map();

@@ -1,10 +1,9 @@
 // The decision graph: work items, decisions, questions, roles and commits, joined by typed edges.
-// Git is the durable copy (work files on each registered repository's `main`, with their front
-// matter and Decisions lines); the store adds work records (parent links, stage commits) and its
-// decision and question records.
+// Git is the durable copy (work files on each app's `main`, with their front matter and Decisions
+// lines); the store adds work records (parent links, stage commits) and its decision and question
+// records.
 
 import { type GitRunner, readMainFiles } from "../core/git.ts";
-import type { Repository } from "../status/collect.ts";
 import type { Store } from "../store/db.ts";
 import { listQuestions } from "../store/decisions/questions.ts";
 import { StoreError } from "../store/types.ts";
@@ -17,7 +16,8 @@ import {
   parseFrontMatter,
 } from "../workfiles/files.ts";
 import { workOwner } from "../workfiles/owner.ts";
-import { type Coordinator, storeDecisions } from "./live.ts";
+import { type App, workDirectory } from "./apps.ts";
+import { storeDecisions } from "./live.ts";
 
 type EdgeKind =
   "decides" | "answers" | "owned-by" | "supersedes" | "related" | "implements" | "parent";
@@ -43,20 +43,18 @@ interface GraphEdge {
 export interface Graph {
   readonly nodes: ReadonlyMap<string, GraphNode>;
   readonly edges: readonly GraphEdge[];
-  /** Registered repositories whose work files could not be read. */
+  /** Apps whose work files could not be read. */
   readonly unavailable: readonly string[];
 }
 
-const WORK_DIRECTORY = "docs/work";
-
-function workKey(repository: string, id: string): string {
-  return `work:${repository}:${id}`;
+function workKey(app: string, id: string): string {
+  return `work:${app}:${id}`;
 }
 
 class Builder {
   readonly nodes = new Map<string, GraphNode>();
   readonly edges = new Map<string, GraphEdge>();
-  /** Work ID to the repositories holding it, for links that name a bare ID. */
+  /** Work ID to the apps holding it, for links that name a bare ID. */
   readonly workIds = new Map<string, string[]>();
 
   node(type: NodeType, id: string, attrs: Record<string, string | null> = {}): string {
@@ -79,11 +77,11 @@ class Builder {
     }
   }
 
-  /** A bare work ID in `repository` first, else the one repository that holds it. */
-  resolveWork(id: string, repository: string): string | null {
+  /** A bare work ID in `app` first, else the one app that holds it. */
+  resolveWork(id: string, app: string): string | null {
     const holders = this.workIds.get(id) ?? [];
-    if (holders.includes(repository)) {
-      return workKey(repository, id);
+    if (holders.includes(app)) {
+      return workKey(app, id);
     }
     return holders.length === 1 ? workKey(holders[0]!, id) : null;
   }
@@ -95,7 +93,7 @@ function value(fields: Readonly<Record<string, FrontMatterValue>>, key: string):
 }
 
 interface ParsedFile {
-  readonly repository: Repository;
+  readonly app: App;
   readonly id: string;
   readonly fields: Readonly<Record<string, FrontMatterValue>>;
   readonly text: string;
@@ -106,71 +104,75 @@ function storeQuestions(store: Pick<Store, "index">): { id: string; owner: strin
   return listQuestions(store).map((question) => ({ id: question.id, owner: question.role }));
 }
 
-/** Build the graph from every registered repository's `main` and, when given, the store. */
+/** Build the graph from every app's `main` and, when given, the store. */
 export function buildGraph(
   git: GitRunner,
-  coordinator: Coordinator,
+  apps: readonly App[],
   store: Pick<Store, "index" | "event"> | null,
 ): Graph {
   const builder = new Builder();
   const unavailable: string[] = [];
   const files: ParsedFile[] = [];
-  for (const repository of coordinator.repositories) {
-    if (repository.reason !== null) {
-      unavailable.push(repository.name);
+  const previous = new Map(
+    apps.flatMap((app) => (app.previousName === undefined ? [] : [[app.previousName, app.id]])),
+  );
+  for (const app of apps) {
+    if (app.reason !== null || app.checkout === null) {
+      unavailable.push(app.id);
       continue;
     }
+    const directory = workDirectory(app);
     let read;
     try {
-      read = readMainFiles(git, repository.path, WORK_DIRECTORY);
+      read = readMainFiles(git, app.checkout, directory);
     } catch {
-      unavailable.push(repository.name);
+      unavailable.push(app.id);
       continue;
     }
     for (const file of read.files.values()) {
-      const name = file.path.slice(WORK_DIRECTORY.length + 1);
+      const name = file.path.slice(directory.length + 1);
       if (name.includes("/") || !name.endsWith(".md") || name === CONVENTION_FILE) {
         continue;
       }
       const fields = parseFrontMatter(file.text)?.fields ?? {};
       const id = value(fields, "id") ?? name.slice(0, -3);
-      files.push({ fields, id, repository, text: file.text });
-      builder.workIds.set(id, [...(builder.workIds.get(id) ?? []), repository.name]);
+      files.push({ app, fields, id, text: file.text });
+      builder.workIds.set(id, [...(builder.workIds.get(id) ?? []), app.id]);
     }
   }
   for (const file of files) {
-    const repository = file.repository.name;
-    const work = builder.node("work", `${repository}:${file.id}`, {
+    const appId = file.app.id;
+    const work = builder.node("work", `${appId}:${file.id}`, {
+      app: appId,
       approved: value(file.fields, "approved"),
       design: value(file.fields, "design"),
-      repository,
       status: value(file.fields, "status"),
       title: value(file.fields, "title"),
       work: file.id,
     });
-    const owner = workOwner(file.repository, file.fields);
+    const owner = workOwner(file.app, file.fields);
     if (owner !== null) {
       builder.edge("owned-by", work, builder.node("role", owner), "git");
     }
     for (const id of fieldIds(file.fields.supersedes)) {
-      const replaced = builder.resolveWork(id, repository);
+      const replaced = builder.resolveWork(id, appId);
       if (replaced !== null) {
         builder.edge("supersedes", work, replaced, "git");
       }
     }
     const related = file.fields.related;
     for (const id of Array.isArray(related) ? related : []) {
-      const target = builder.resolveWork(id, repository);
+      const target = builder.resolveWork(id, appId);
       if (target !== null) {
         builder.edge("related", work, target, "git");
       }
     }
     for (const decision of parseDecisions(file.text).decisions) {
-      const key = builder.node("decision", `${repository}:${file.id}/${decision.id}`, {
+      const key = builder.node("decision", `${appId}:${file.id}/${decision.id}`, {
         answers: decision.answers,
+        app: appId,
         at: decision.at,
         by: decision.by,
-        repository,
         supersedes: decision.supersedes,
         text: decision.text,
         work: file.id,
@@ -180,7 +182,7 @@ export function buildGraph(
         builder.edge("answers", key, builder.node("question", decision.answers), "git");
       }
       if (decision.supersedes !== null) {
-        const target = decisionTarget(builder, repository, file.id, decision.supersedes);
+        const target = decisionTarget(builder, appId, file.id, decision.supersedes);
         if (target !== null) {
           builder.edge("supersedes", key, target, "git");
         }
@@ -188,7 +190,7 @@ export function buildGraph(
     }
   }
   if (store !== null) {
-    addStore(builder, store);
+    addStore(builder, store, (name) => previous.get(name) ?? name);
   }
   return {
     edges: [...builder.edges.values()],
@@ -197,29 +199,34 @@ export function buildGraph(
   };
 }
 
-/** `D1` within the same item, or `ck-0006/D1` in the repository that holds `ck-0006`. */
+/** `D1` within the same item, or `ck-0006/D1` in the app that holds `ck-0006`. */
 function decisionTarget(
   builder: Builder,
-  repository: string,
+  app: string,
   work: string,
   target: string,
 ): string | null {
   if (!target.includes("/")) {
-    return builder.node("decision", `${repository}:${work}/${target}`);
+    return builder.node("decision", `${app}:${work}/${target}`);
   }
   const [otherWork = "", decision = ""] = target.split("/");
-  const resolved = builder.resolveWork(otherWork, repository);
+  const resolved = builder.resolveWork(otherWork, app);
   if (resolved === null) {
     return null;
   }
-  const otherRepository = resolved.slice("work:".length, resolved.lastIndexOf(":"));
-  return builder.node("decision", `${otherRepository}:${otherWork}/${decision}`);
+  const otherApp = resolved.slice("work:".length, resolved.lastIndexOf(":"));
+  return builder.node("decision", `${otherApp}:${otherWork}/${decision}`);
 }
 
-function addStore(builder: Builder, store: Pick<Store, "index" | "event">): void {
+function addStore(
+  builder: Builder,
+  store: Pick<Store, "index" | "event">,
+  current: (name: string) => string,
+): void {
   for (const record of readWorkRecords(store).values()) {
-    const work = builder.node("work", `${record.repository}:${record.id}`, {
-      repository: record.repository,
+    const app = current(record.repository);
+    const work = builder.node("work", `${app}:${record.id}`, {
+      app,
       state: record.state,
       work: record.id,
     });
@@ -227,8 +234,9 @@ function addStore(builder: Builder, store: Pick<Store, "index" | "event">): void
       builder.edge("owned-by", work, builder.node("role", record.owner), "store");
     }
     if (record.parent !== null) {
-      const parent = builder.node("work", `${record.parent.repository}:${record.parent.id}`, {
-        repository: record.parent.repository,
+      const parentApp = current(record.parent.repository);
+      const parent = builder.node("work", `${parentApp}:${record.parent.id}`, {
+        app: parentApp,
         work: record.parent.id,
       });
       builder.edge("parent", work, parent, "store");
@@ -244,24 +252,21 @@ function addStore(builder: Builder, store: Pick<Store, "index" | "event">): void
     }
   }
   for (const decision of storeDecisions(store)) {
-    const work =
-      decision.repository === null
-        ? builder.resolveWork(decision.work, "")
-        : workKey(decision.repository, decision.work);
+    const work = builder.resolveWork(decision.work, "");
     if (work === null) {
       continue;
     }
-    const repository = work.slice("work:".length, work.lastIndexOf(":"));
-    const key = builder.node("decision", `${repository}:${decision.work}/${decision.id}`);
+    const app = work.slice("work:".length, work.lastIndexOf(":"));
+    const key = builder.node("decision", `${app}:${decision.work}/${decision.id}`);
     const node = builder.nodes.get(key)!;
     // Git is the durable copy: store fields fill only what the work file does not say.
     builder.nodes.set(key, {
       ...node,
       attrs: {
         answers: decision.question,
+        app,
         at: decision.at,
         by: decision.by,
-        repository,
         role: decision.role,
         supersedes: decision.supersedes,
         text: decision.text,
@@ -274,7 +279,7 @@ function addStore(builder: Builder, store: Pick<Store, "index" | "event">): void
       builder.edge("answers", key, builder.node("question", decision.question), "store");
     }
     if (decision.supersedes !== null) {
-      const target = decisionTarget(builder, repository, decision.work, decision.supersedes);
+      const target = decisionTarget(builder, app, decision.work, decision.supersedes);
       if (target !== null) {
         builder.edge("supersedes", key, target, "store");
       }
@@ -297,7 +302,7 @@ function sortedEdges(edges: readonly GraphEdge[]): GraphEdge[] {
   );
 }
 
-/** A work item by `repository:id` or a bare ID that one repository holds. */
+/** A work item by `APP:WORK_ID` or a bare ID that one app holds. */
 export function findWork(graph: Graph, id: string): string {
   const direct = `work:${id}`;
   if (id.includes(":")) {
@@ -378,7 +383,7 @@ interface WhyResult {
   readonly current: string;
 }
 
-/** A decision by `repository:work/Dn` or `work/Dn` with a work ID one repository holds. */
+/** A decision by `APP:WORK_ID/Dn` or `WORK_ID/Dn` with a work ID one app holds. */
 export function findDecision(graph: Graph, id: string): string {
   if (id.includes(":")) {
     const key = `decision:${id}`;

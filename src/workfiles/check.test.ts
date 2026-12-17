@@ -13,15 +13,12 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { collectStatus } from "../status/collect.ts";
 import { buildGraph } from "../work/graph.ts";
-import { openCoordinator, workStart } from "../work/live.ts";
-import { commit, IDS, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
+import { workStart } from "../work/live.ts";
+import { commit, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
 import { checkWork, type FindingCode } from "./check.ts";
 import { parseFrontMatter } from "./files.ts";
-import { reportWork } from "./report.ts";
 
 /** A copy of delivery-kit 4.7.0's docs/design and docs/work. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "delivery-kit");
@@ -48,16 +45,6 @@ function index(root: string, area: string, rows: readonly string[]): void {
 
 function codes(root: string): FindingCode[] {
   return checkWork(root).findings.map((finding) => finding.code);
-}
-
-async function cli(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
-  let out = "";
-  let err = "";
-  const code = await main(
-    { cwd: "/nonexistent", env: {}, err: (text) => (err += text), out: (text) => (out += text) },
-    argv,
-  );
-  return { code, err, out };
 }
 
 describe("parseFrontMatter", () => {
@@ -112,9 +99,6 @@ describe("checkWork", () => {
     index(root, "runner", ["| dk-0016 | Moved | [Task](../dk-0016.md#scope) |"]);
 
     expect(checkWork(root)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
-    expect(reportWork(undefined, root).items.map(({ path }) => path)).not.toContain(
-      "docs/work/index/runner.md",
-    );
   });
 
   it("counts the same direct work file across both layouts and checks its design area", () => {
@@ -456,53 +440,17 @@ describe("nested index compatibility", () => {
     });
     const context = live(fixture, IDS.kit);
     const status = collectStatus({ git: context.git, io: { env: context.env } }, fixture.root, {
+      address: KIT,
       audit: false,
-      scope: KIT,
       since: null,
       states: [],
-      verifySince: "2026-11-19T02:00:00Z",
     });
     expect(status.items.map(({ id }) => id)).toEqual(["sk-0001"]);
-    const graph = buildGraph(context.git, openCoordinator(context.git, fixture.root), null);
+    const graph = buildGraph(context.git, context.apps, null);
     expect(
       [...graph.nodes.values()].filter(({ type }) => type === "work").map(({ id }) => id),
     ).toEqual([`${KIT}:sk-0001`]);
-    expect(() => workStart(context, {}, { id: decoy, worktree: fixture.kit })).toThrow(
-      "work-file-missing",
-    );
-    expect(workStart(context, {}, { id: "sk-0001", worktree: fixture.kit }).id).toBe("sk-0001");
-  });
-});
-
-describe("work check command", () => {
-  it("prints the result as JSON, names each finding on stderr and exits by outcome", async () => {
-    const passed = await cli("work", "check", "--root", FIXTURE);
-    expect(passed).toMatchObject({ code: EXIT_OK, err: "" });
-    expect(JSON.parse(passed.out)).toMatchObject({ ok: true, workItems: 18 });
-    const root = copy();
-    edit(root, "docs/work/dk-0002.md", (text) => text.replace("status: done", "status: shipped"));
-    const failed = await cli("work", "check", "--root", root);
-    expect(failed.code).toBe(EXIT_INVALID);
-    expect(JSON.parse(failed.out).findings).toHaveLength(1);
-    expect(failed.err).toBe(
-      "coordination-kit: docs/work/dk-0002.md: status-invalid: " +
-        "status must be one of proposed, approved, done, declined, cancelled, superseded\n",
-    );
-    expect((await cli("work", "check", "--root", root, "--game", "x")).code).toBe(EXIT_USAGE);
-  });
-
-  it("checks the working directory without --root, whatever the coordinator variables", async () => {
-    let out = "";
-    const code = await main(
-      {
-        cwd: FIXTURE,
-        env: { COORDINATION_KIT_ROOT: "/nonexistent", DELIVERY_KIT_ROOT: "/nonexistent" },
-        err: () => undefined,
-        out: (text) => (out += text),
-      },
-      ["work", "check"],
-    );
-    expect(code).toBe(EXIT_OK);
-    expect(JSON.parse(out)).toMatchObject({ ok: true, workItems: 18 });
+    expect(() => workStart(context, itemOf(context, KIT, decoy))).toThrow("work-file-missing");
+    expect(workStart(context, itemOf(context, KIT, "sk-0001")).id).toBe("sk-0001");
   });
 });
