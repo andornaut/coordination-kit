@@ -4,12 +4,12 @@
 
 1. Record pins, bindings, pending decisions, holds, delivery controls, schedules,
    and cursors. For an app-only update, drain that app's delivery.
-2. Park affected workspace writers. For each affected app, use the installed
-   Delivery Kit's `stop ID` (`runner stop --app ID` before Delivery Kit 15) from
-   the workspace. Verify the resident
+2. Park affected workspace writers. Stop the workspace's Delivery Kit runner
+   with the installed Delivery Kit's `stop --root ROOT` (`runner stop --app ID`
+   for each app before Delivery Kit 15). Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
-   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/reference/runner.md#supervision)
-   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md).
+   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v15.0.0/docs/reference/runner.md#supervision)
+   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v15.0.0/docs/guides/upgrading.md).
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
    migration.
@@ -23,9 +23,13 @@
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
-## Upgrade to the next release
+## Upgrade to 0.11.0
 
-The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
+Workspace Kit 0.11.0 requires Coordination Kit 20 and Delivery Kit 15. Apply
+these changes during step 4 of the planned downtime. See the
+[Coordination Kit 20 upgrade](https://github.com/andornaut/coordination-kit/blob/v20.0.0/docs/guides/upgrading.md#upgrade-to-coordination-kit-20)
+and the
+[Delivery Kit 15.0 upgrade](https://github.com/andornaut/delivery-kit/blob/v15.0.0/docs/guides/upgrading.md#upgrading-to-150).
 
 1. Install both kits before restarting. Workspace Kit reads roles, the state
    directory, pending questions and the wake pause only through the

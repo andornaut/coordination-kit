@@ -149,7 +149,7 @@ underscores, and `sessions.windows` overrides either name.
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=19.0.0 <20.0.0` and Delivery Kit
-`>=14.0.0 <15.0.0`. Role tooling checks the installed Coordination Kit CLI, and `check` reports
+Package peers are Coordination Kit `>=20.0.0 <21.0.0` and Delivery Kit
+`>=15.0.0 <16.0.0`. Role tooling checks the installed Coordination Kit CLI, and `check` reports
 a kit that is missing at the workspace root or outside its peer range.
 Qualify the exact package set before upgrading.

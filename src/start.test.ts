@@ -93,7 +93,7 @@ test("startup refuses ambiguous lock state before spawning", () => {
     { ...runner, loop_lock_held: false },
     { ...stopped.runner, loop_lock_held: undefined },
     { ...stopped.runner, status: "running" },
-    // Delivery Kit 15 reports status, not the Delivery Kit 14 running boolean.
+    // Delivery Kit 15 reports status and no running boolean.
     { ...stopped.runner, status: undefined, running: false },
   ]) {
     const ports = runnerPorts([{ runner: status }]);

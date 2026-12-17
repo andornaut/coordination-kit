@@ -232,7 +232,7 @@ export interface Question {
 }
 
 /**
- * Normalise `question list` output. Coordination Kit 19 and 20 print
+ * Normalise `question list` output. Coordination Kit 20 prints
  * `{"schema": 1, "questions": [{"id", "role", "state", ...}]}`.
  */
 export function normaliseQuestionList(raw: unknown): Question[] {

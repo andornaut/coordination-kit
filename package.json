@@ -1,6 +1,6 @@
 {
   "name": "@andornaut/workspace-kit",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "Workspace orchestration for apps using Coordination Kit and Delivery Kit",
   "repository": "github:andornaut/workspace-kit",
   "type": "module",
@@ -29,12 +29,12 @@
     "package:check": "node scripts/package-check.ts"
   },
   "peerDependencies": {
-    "@andornaut/coordination-kit": ">=19.0.0 <20.0.0",
-    "@andornaut/delivery-kit": ">=14.0.0 <15.0.0"
+    "@andornaut/coordination-kit": ">=20.0.0 <21.0.0",
+    "@andornaut/delivery-kit": ">=15.0.0 <16.0.0"
   },
   "devDependencies": {
-    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v19.0.0/coordination-kit-19.0.0.tgz",
-    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v14.0.0/delivery-kit-14.0.0.tgz",
+    "@andornaut/coordination-kit": "https://github.com/andornaut/coordination-kit/releases/download/v20.0.0/coordination-kit-20.0.0.tgz",
+    "@andornaut/delivery-kit": "https://github.com/andornaut/delivery-kit/releases/download/v15.0.0/delivery-kit-15.0.0.tgz",
     "@eslint/js": "^10.0.1",
     "@types/node": "^24.19.2",
     "eslint": "^10.15.0",
