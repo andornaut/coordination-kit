@@ -28,8 +28,6 @@ import { ownerAddress, type OwnerApp } from "./owner.ts";
 
 export type FindingCode =
   | "decision-invalid"
-  | "decision-unrecorded"
-  | "decisions-unavailable"
   | "design-unknown"
   | "field-invalid"
   | "field-missing"

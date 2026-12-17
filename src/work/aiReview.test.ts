@@ -58,7 +58,7 @@ function setup(
   };
   advance("first");
   return {
-    input: { git: localGit(process.env), id: "ck-0001", root },
+    input: { env: process.env, git: localGit(process.env), id: "ck-0001", root },
     advance,
     config,
   };
@@ -203,7 +203,7 @@ describe("AI work review", () => {
       round: 1,
       status: "passed",
     });
-    expect(retry).toHaveBeenCalledExactlyOnceWith("second", expect.any(String), undefined);
+    expect(retry).toHaveBeenCalledExactlyOnceWith("second", expect.any(String), input.env);
   });
 
   it("binds the result to the contents of the canonical global Claude skill", () => {

@@ -44,7 +44,7 @@ interface ReviewInput {
   head?: string;
   base?: string;
   target?: string;
-  env?: NodeJS.ProcessEnv;
+  env: NodeJS.ProcessEnv;
   scope?: string;
   effectiveHarness?: () => Harness;
 }
@@ -75,8 +75,8 @@ function digest(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
 
-function globalSkill(name: string, env: NodeJS.ProcessEnv | undefined): string {
-  const home = env?.HOME ?? homedir();
+function globalSkill(env: NodeJS.ProcessEnv, name: string): string {
+  const home = env.HOME ?? homedir();
   ensure(label.test(name) && isAbsolute(home), "ai-review-invalid-policy");
   const path = join(realpathSync(home), ".claude", "skills", name, "SKILL.md");
   ensure(realpathSync(path) === path, "ai-review-invalid-policy");
@@ -93,8 +93,7 @@ function exactInput(input: ReviewInput): ReviewInput {
 }
 
 function reviewHarness(input: ReviewInput): Harness {
-  const env = input.env ?? process.env;
-  const callers = HARNESSES.filter((name) => env[NATIVE_ID_VARIABLES[name]]);
+  const callers = HARNESSES.filter((name) => input.env[NATIVE_ID_VARIABLES[name]]);
   ensure(callers.length <= 1, "caller-ambiguous");
   if (callers[0]) {
     return callers[0];
@@ -173,7 +172,7 @@ function policy(input: ReviewInput, gating: boolean) {
         "ai-review-invalid-policy",
       );
       const content = useGlobalSkill
-        ? globalSkill(skill.slice("global:".length), input.env)
+        ? globalSkill(input.env, skill.slice("global:".length))
         : file(skill);
       ensure(
         content !== undefined && content.trim() !== "" && content.length <= 64_000,
