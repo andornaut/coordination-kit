@@ -42,14 +42,26 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    commands use the Delivery Kit 15 forms `status APP`, `start APP` and
    `stop APP`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
-3. `start --role` and `check --role` select the lanes whose app is the `app`
-   of a selected role. Workspace Kit no longer uses the registry's
+3. `start ADDRESS...` and `check ADDRESS...` select the lanes whose app is
+   the `app` of a selected role. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
 4. Host integrations that call `startupBrief` or `sortWindows` from the
    `sessions` export pass the result of `readRoleList` instead of a registry,
    and `sortWindows` no longer takes a configuration argument. `controlSocket`
    takes that role list instead of an environment, and `workspaceLayout`
    derives the layout from it.
+5. Update scripts for the new command line. Removed forms are usage errors:
+
+   | Removed                           | Replacement                                       |
+   | --------------------------------- | ------------------------------------------------- |
+   | `--role ROLE` on any command      | Positional `ADDRESS`, for example `start ADDRESS` |
+   | `resume --role ROLE`              | `start ADDRESS`                                   |
+   | `resume --role ROLE --held --new` | `start ADDRESS --no-brief --new`                  |
+   | `--held`                          | `--no-brief`                                      |
+
+   `start --no-brief` starts no runners and leaves wakes paused. Host
+   integrations replace `resumeRole` from the `start` export with
+   `launchRole(ports, root, options, revision, role)`.
 
 ## Upgrade to 0.10.0
 

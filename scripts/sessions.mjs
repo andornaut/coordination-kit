@@ -12,7 +12,6 @@ import {
 } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import {
   appsForRoles,
@@ -21,6 +20,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import { deliveryDiagnostics, deliveryLanes } from "./delivery-runner.mjs";
+import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { catalogHash, loadCatalog, roleContract } from "./role-catalog.mjs";
 import {
@@ -261,132 +261,39 @@ export function resumeSlot(slot, socket, handoffMarker, tmux = runTmux) {
   return { ...slot, pane, action: "resume-requested" };
 }
 
-const sessionCommands = {
-  check: "Inspect registered session slots and exit 1 if there are blockers.",
-  brief: "Write the selected roles' startup briefs.",
-  resume: "Preserve live slots and start eligible missing or dead slots.",
-};
-
-const sessionOptions = {
-  role: {
-    parser: { type: "string", multiple: true },
-    value: "ROLE",
-    description:
-      "Select a registered role. Check defaults to all roles unless using --harness or --held.",
-  },
-  root: {
-    parser: { type: "string" },
-    value: "PATH",
-    description:
-      "Select the coordinator checkout. Defaults to the current directory.",
-  },
-  harness: {
-    parser: { type: "string" },
-    value: "codex|claude",
-    description: "Select a harness. A different target requires --held.",
-  },
-  held: {
-    parser: { type: "boolean" },
-    description: "Prepare a held slot without sending a startup brief.",
-  },
-  dispatch: {
-    parser: { type: "boolean" },
-    command: "brief",
-    description: "Send the brief after verifying the exact live owner.",
-  },
-  new: {
-    parser: { type: "boolean" },
-    command: "resume",
-    description: "Create the registered Claude conversation by its exact ID.",
-  },
-  "handoff-marker": {
-    parser: { type: "string" },
-    command: "resume",
-    value: "TEXT",
-    description: "Record the original handoff marker on the pane.",
-  },
-  help: {
-    parser: { type: "boolean", short: "h" },
-    description: "Show general or command-specific help.",
-  },
-};
-
-function sessionHelp(command) {
-  const scope =
-    command === "brief" || command === "resume"
-      ? "--role ROLE"
-      : "[--role ROLE]";
-  const usage = command
-    ? `Usage: workspace-kit ${command} ${scope} [options]`
-    : "Usage: workspace-kit COMMAND [--role ROLE] [options]";
-  const summary = command
-    ? [sessionCommands[command]]
-    : [
-        "Commands:",
-        ...Object.entries(sessionCommands).map(
-          ([name, description]) => `  ${name.padEnd(8)} ${description}`,
-        ),
-        "",
-        "Run workspace-kit COMMAND --help for command-specific options.",
-      ];
-  const options = Object.entries(sessionOptions)
-    .filter(([, option]) => !option.command || option.command === command)
-    .map(([name, { parser, value, description }]) => {
-      const flag = parser.short ? `-${parser.short}, --${name}` : `--${name}`;
-      const label = value ? `${flag} ${value}` : flag;
-      return `  ${label.padEnd(24)} ${description}`;
-    });
-  return [usage, "", ...summary, "", "Options:", ...options].join("\n");
-}
-
 export async function main(
   ports = {},
   argv = process.argv.slice(2),
   retiredOwner,
-  expectedRevision,
 ) {
   if (retiredOwner != null)
     throw new Error("The selected launcher owner interface has been retired");
-  const { values, positionals } = parseArgs({
-    args: argv,
-    allowPositionals: true,
-    options: Object.fromEntries(
-      Object.entries(sessionOptions).map(([name, { parser }]) => [
-        name,
-        parser,
-      ]),
-    ),
-  });
-  const [command] = positionals;
-  if (values.help && positionals.length === 0) {
-    (ports.output ?? console.log)(sessionHelp());
+  const output = ports.output ?? console.log;
+  if (!argv.length || ["--help", "-h"].includes(argv[0])) {
+    output(helpText());
     return;
   }
-  if (positionals.length !== 1 || !Object.hasOwn(sessionCommands, command))
+  const request = parseCommand(argv);
+  if (!["check", "brief"].includes(request.command))
     throw new Error(
-      "Usage: workspace-kit check|brief|resume [--role ROLE] [options]. Run workspace-kit --help for options.",
+      `Run workspace-kit ${request.command} through its own entry point`,
     );
-  for (const [name, option] of Object.entries(sessionOptions)) {
-    if (
-      values[name] !== undefined &&
-      option.command &&
-      command !== option.command
-    )
-      throw new Error(`--${name} is supported only with ${option.command}`);
-  }
-  if (values.help) {
-    (ports.output ?? console.log)(sessionHelp(command));
+  if (request.help) {
+    output(helpText(request.command));
     return;
   }
-  if (
-    !values.role?.length &&
-    (command === "brief" ||
-      command === "resume" ||
-      values.harness ||
-      values.held)
-  )
-    throw new Error("Select at least one --role");
-  const root = realpathSync(values.root ?? process.cwd());
+  return runSessions(ports, request);
+}
+
+/**
+ * Run check, brief or the internal launch step of start for a parsed request.
+ * Start passes the role list revision it planned with as expectedRevision.
+ */
+export async function runSessions(ports, request, expectedRevision) {
+  const { command, addresses } = request;
+  if (!addresses.length && command !== "check")
+    throw new Error("Select at least one ADDRESS");
+  const root = realpathSync(request.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
@@ -396,10 +303,10 @@ export async function main(
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
-    roles: values.role ?? Object.keys(roleList.roles),
-    includeUnbound: !values.role,
-    harness: values.harness,
-    held: values.held ?? false,
+    roles: addresses.length ? addresses : Object.keys(roleList.roles),
+    includeUnbound: !addresses.length,
+    harness: request.harness,
+    held: request.noBrief,
     settings,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision)
@@ -420,7 +327,10 @@ export async function main(
     catalogHash(loadCatalog(root)) === catalogHash(catalog);
   let slots = snapshot();
   if (!slots) throw new Error("Registry changed; re-plan");
-  if (values.new && slots.some((slot) => slot.harness !== "claude"))
+  if (
+    request.newConversation &&
+    slots.some((slot) => slot.harness !== "claude")
+  )
     throw new Error("--new creates only Claude conversations");
   const probes = new Map();
   const probe = (binary, args) => {
@@ -436,7 +346,7 @@ export async function main(
       }),
     ]),
   );
-  if (command !== "resume")
+  if (command !== "launch")
     slots = slots.map((slot) => ({
       ...slot,
       tools: toolReports.get(slot.role),
@@ -482,7 +392,7 @@ export async function main(
   }
   if (slots.some((s) => s.harness === "codex") && !available)
     issues.push("Managed Codex control socket unavailable");
-  if (command === "brief" && values.dispatch) {
+  if (command === "brief" && request.dispatch) {
     for (const [index, slot] of slots.entries()) {
       const fresh = observeSlot(slot.role);
       const eligible =
@@ -509,7 +419,7 @@ export async function main(
       };
     }
   }
-  if (command === "resume") {
+  if (command === "launch") {
     if (issues.length) throw new Error(issues.join("; "));
     const lockPath = resolve(layout.varDir, "session-resume.lock");
     await resumeLock(lockPath, async () => {
@@ -530,9 +440,9 @@ export async function main(
         if (fresh.state !== "live")
           fresh = roleChannel(layout, true, fresh, settings.claudeChannel);
         const result = resumeSlot(
-          values.new ? { ...fresh, create: true } : fresh,
+          request.newConversation ? { ...fresh, create: true } : fresh,
           socketPath,
-          values["handoff-marker"],
+          request.handoffMarker,
           ports.tmux ?? runTmux,
         );
         if (fresh.state === "missing")
@@ -566,7 +476,7 @@ export async function main(
                     : "Existing owner preserved",
                 ...(started
                   ? {
-                      nextAction: `Verify the exact live binding, then run ./node_modules/.bin/workspace-kit brief --dispatch --role ${slot.role} from the coordinator checkout`,
+                      nextAction: `Verify the exact live binding, then run ./node_modules/.bin/workspace-kit brief --dispatch ${slot.role} from the workspace root`,
                     }
                   : {}),
               };
@@ -601,7 +511,7 @@ export async function main(
                 root,
                 lanes,
                 deliveryStartup,
-                values.role
+                addresses.length
                   ? appsForRoles(
                       roleList,
                       slots.map((slot) => slot.role),

@@ -133,7 +133,7 @@ export function identity(socket, argv) {
 }
 
 export function plan(roleList, options, panes, processes) {
-  if (!options.roles?.length) throw new Error("Select at least one --role");
+  if (!options.roles?.length) throw new Error("Select at least one ADDRESS");
   if (options.harness && !["codex", "claude"].includes(options.harness))
     throw new Error("Invalid harness");
   const { settings } = options;
@@ -149,7 +149,7 @@ export function plan(roleList, options, panes, processes) {
     const harness = options.harness ?? effective;
     if (harness !== effective && !options.held)
       throw new Error(
-        `${role}: --held required for a different target harness`,
+        `${role}: --no-brief required for a different target harness`,
       );
     const id = record.conversations[harness];
     const { worktree, cwd } = record;

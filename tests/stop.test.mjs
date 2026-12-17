@@ -105,8 +105,8 @@ test("stop fences wakes before draining exact managed lanes and retries without 
   ]);
   assert.match(output.join("\n"), /runner example .*already-stopped/);
   await assert.rejects(
-    stop(ports, [...args, "--role", "operator"]),
-    /Unknown option/,
+    stop(ports, [...args, "operator"]),
+    /stop takes no ADDRESS/,
   );
 });
 
@@ -254,10 +254,7 @@ test("start clears the fence only after full exact restart", async (t) => {
       };
     },
   };
-  assert.equal(
-    await start(starting, ["--root", root, "--role", "operator"]),
-    0,
-  );
+  assert.equal(await start(starting, ["--root", root, "operator"]), 0);
   assert.equal(
     await start({ ...starting, panes: () => [] }, ["--root", root]),
     1,

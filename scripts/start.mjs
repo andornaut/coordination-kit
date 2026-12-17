@@ -4,13 +4,13 @@ import { readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
-import { parseArgs } from "node:util";
 import {
   appsForRoles,
   readRoleList,
   requireRole,
   workspaceLayout,
 } from "./coordination-cli.mjs";
+import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
@@ -23,7 +23,7 @@ import {
   runnerStatus,
 } from "./delivery-runner.mjs";
 import { observeRegisteredSlots } from "./session-observation.mjs";
-import { main as sessions, resumeLock } from "./sessions.mjs";
+import { resumeLock, runSessions } from "./sessions.mjs";
 import { readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
@@ -36,34 +36,13 @@ export function sshAuthSock(uid = process.getuid()) {
   return `/run/user/${uid}/gcr/ssh`;
 }
 
+/** Parse `start [ADDRESS...] [options]` arguments, without the command name. */
 export function parseStartArgs(argv) {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      harness: { type: "string" },
-      role: { type: "string", multiple: true },
-      root: { type: "string" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
-  if (values.harness && !["claude", "codex"].includes(values.harness))
-    throw new Error("--harness must be claude or codex");
-  return {
-    harness: values.harness,
-    roles: values.role ?? [],
-    root: values.root,
-    help: values.help ?? false,
-  };
+  const request = parseCommand(["start", ...argv]);
+  return { ...request, roles: request.addresses };
 }
 
-export const usage = [
-  "Usage: workspace-kit start [--root DIR] [--role ROLE]... [--harness claude|codex]",
-  "",
-  "Resume registered roles and start missing delivery runners managed by this workspace.",
-  "  --role ROLE      Limit roles and runners to the selected operators. Repeatable.",
-  "  --harness NAME   Assert every selected role's effective harness; refuse on any difference.",
-  "  --root PATH      Coordinator checkout. Defaults to the current directory.",
-].join("\n");
+export const usage = helpText("start");
 
 export function selectRoles(roleList, requested) {
   if (!requested.length) return Object.keys(roleList.roles).sort();
@@ -72,15 +51,18 @@ export function selectRoles(roleList, requested) {
   ].sort();
 }
 
-export function assertHarness(roleList, harness, roles) {
-  if (!harness) return;
+// Preparing another harness than the registered one is held preparation only.
+export function assertHarness(roleList, harness, roles, noBrief = false) {
+  if (!harness || noBrief) return;
   const effective = (role) => roleList.roles[role].harness;
   const others = roles.filter((role) => effective(role) !== harness);
   if (others.length)
     throw new Error(
       `Registry harness differs from --harness ${harness} for ${others
         .map((role) => `${role} (${effective(role)})`)
-        .join(", ")}. Use the registered harness or complete a handoff.`,
+        .join(
+          ", ",
+        )}. Use the registered harness, prepare the other one with --no-brief, or complete a handoff.`,
     );
 }
 
@@ -175,9 +157,8 @@ export async function confirmChannelPrompts(ports, timeoutMs, items) {
   return finished;
 }
 
-export async function resumeRole(ports, root, role, retiredOwner, revision) {
-  if (retiredOwner != null)
-    throw new Error("The selected launcher owner interface has been retired");
+// Launch one role's session through the internal launch step of the session commands.
+export async function launchRole(ports, root, options, revision, role) {
   const captured = [];
   try {
     await ports.sessions(
@@ -185,8 +166,16 @@ export async function resumeRole(ports, root, role, retiredOwner, revision) {
         output: (text) => captured.push(text),
         ...(ports.ck ? { ck: ports.ck } : {}),
       },
-      ["resume", "--role", role, "--root", root],
-      undefined,
+      {
+        command: "launch",
+        addresses: [role],
+        root,
+        harness: options.harness,
+        noBrief: options.noBrief,
+        dispatch: false,
+        newConversation: options.newConversation,
+        handoffMarker: options.handoffMarker,
+      },
       revision,
     );
   } catch (error) {
@@ -280,7 +269,7 @@ function mergePrompts(roles, prompts) {
 function defaultPorts() {
   return {
     readFile: readFileSync,
-    sessions,
+    sessions: runSessions,
     tmux: (args) => {
       const result = spawnSync("tmux", args, { encoding: "utf8" });
       if (result.status !== 0) throw new Error(result.stderr.trim());
@@ -325,17 +314,19 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
     deliverySshAgent,
   } = readWorkspaceSettings(root, ports.readFile);
   const roles = selectRoles(roleList, options.roles);
-  assertHarness(roleList, options.harness, roles);
+  assertHarness(roleList, options.harness, roles, options.noBrief);
   const lanes = deliveryLanes(ports, root);
-  const runnerApps = managedRunnerApps(
+  const managedApps = managedRunnerApps(
     lanes,
     deliveryStartup,
     options.roles.length ? appsForRoles(roleList, roles) : undefined,
   );
+  // Held preparation starts sessions only.
+  const runnerApps = options.noBrief ? [] : managedApps;
   const resumed = [];
   for (const role of roles)
     resumed.push(
-      await resumeRole(ports, root, role, undefined, roleList.revision),
+      await launchRole(ports, root, options, roleList.revision, role),
     );
   const launched = resumed
     .filter(
@@ -366,7 +357,12 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   const blocked =
     report.some((r) => r.state === "blocked") ||
     runners.some((r) => r.action === "blocked");
-  if (wakesWerePaused && !options.roles.length && !blocked) {
+  if (
+    wakesWerePaused &&
+    !options.roles.length &&
+    !options.noBrief &&
+    !blocked
+  ) {
     try {
       await resumeLock(
         resolve(layout.varDir, "session-resume.lock"),

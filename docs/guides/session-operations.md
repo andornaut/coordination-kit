@@ -7,27 +7,38 @@ and delivery lane scope. Use Delivery Kit status for
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.
 
-| Command           | When `--role` is omitted                                                                                                |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `check`           | Inspect all registered roles, including unbound slots. Use explicit roles with `--harness` or `--held`.                 |
-| `start`           | Select all registered roles and their workspace-managed runners. A supplied `--harness` must match every selected role. |
-| `brief`, `resume` | Require at least one explicit role.                                                                                     |
-| `stop`            | Operates on the whole workspace.                                                                                        |
+Pass role addresses as positional `ADDRESS` arguments, as
+`coordination-kit role list` prints them. `workspace-kit --help` lists the
+commands, and `workspace-kit COMMAND --help` lists each command's options.
+
+| Command              | Without `ADDRESS`                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `check [ADDRESS...]` | Inspect every registered role, including unbound ones. `--harness` and `--no-brief` need explicit addresses. |
+| `start [ADDRESS...]` | Select every registered role and its workspace-managed runners, and resume wakes after a verified start.     |
+| `brief ADDRESS...`   | Not allowed.                                                                                                 |
+| `stop`               | Takes no address and operates on the whole workspace.                                                        |
 
 ## Start and recover sessions
 
-Use `workspace-kit start` to resume registered roles and start missing runners
-for the selected roles' apps. Pass `--role ROLE` to limit the scope and
-`--harness claude|codex` to require the specified effective harness. Codex uses
-the control socket that `coordination-kit role list` reports.
+Use `workspace-kit start` to launch registered sessions and start missing
+runners for the selected roles' apps. Live sessions are kept. A missing or
+exited session is launched in its tmux window, with `claude --resume` or
+`codex resume`, and receives its startup brief. Pass addresses to limit the
+scope, for example `workspace-kit start ADDRESS` for one session, and
+`--harness claude|codex` to require the registered harness. Codex uses the
+control socket that `coordination-kit role list` reports.
 
-Use `workspace-kit resume --role ROLE` for an individual session.
-If a resumed frontend becomes
-visible after the startup check, verify the exact live binding before dispatching
-its brief.
+`--no-brief` prepares held sessions: it sends no brief, starts no runners,
+leaves wakes paused and writes a brief that preserves the handoff hold. With
+`--no-brief`, `--harness` may name the other harness to prepare a handoff
+target. `--new` creates a Claude conversation with its registered ID, and
+`--handoff-marker TEXT` records the original handoff marker on the pane.
+
+If a launched frontend becomes visible after the startup check, verify the
+exact live binding before dispatching its brief.
 
 ```sh
-npx --no-install workspace-kit brief --dispatch --role ROLE --root .
+npx --no-install workspace-kit brief --dispatch ADDRESS --root .
 ```
 
 The Coordination Kit send receipt supplies `senderVerification`, message

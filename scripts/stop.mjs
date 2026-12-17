@@ -1,7 +1,6 @@
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { parseArgs } from "node:util";
 import {
   pendingQuestionRoles,
   readRoleList,
@@ -14,6 +13,7 @@ import {
   stopCommandTimeout,
   stopManagedRunner,
 } from "./delivery-runner.mjs";
+import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
 import { resumeLock } from "./sessions.mjs";
@@ -23,13 +23,6 @@ import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
 } from "./workspace-lifecycle.mjs";
-
-const usage = [
-  "Usage: workspace-kit stop [--root PATH]",
-  "",
-  "Pause workspace wakes and stop managed delivery lanes after they drain.",
-  "Gracefully exit exact registered frontends and verify they have stopped.",
-].join("\n");
 
 function hasVisiblePrompt(tmux, slot, channel) {
   try {
@@ -96,19 +89,13 @@ async function stopFrontend(slot, observe, ports, settings, pending) {
 }
 
 export async function main(ports = {}, argv = process.argv.slice(2)) {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      root: { type: "string" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
+  const request = parseCommand(["stop", ...argv]);
   const output = ports.output ?? console.log;
-  if (values.help) {
-    output(usage);
+  if (request.help) {
+    output(helpText("stop"));
     return 0;
   }
-  const root = realpathSync(values.root ?? process.cwd());
+  const root = realpathSync(request.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);

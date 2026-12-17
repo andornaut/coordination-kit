@@ -85,7 +85,10 @@ test("the CLI rejects retired commands and runner process inspection", () => {
   for (const [args, error] of [
     [["plan"], /Unknown command: plan/],
     [["migrate-session-markers"], /Unknown command: migrate-session-markers/],
-    [["check", "--runner-pid", "42"], /Unknown option '--runner-pid'/],
+    [["check", "--runner-pid", "42"], /Unknown option --runner-pid for check/],
+    [["resume", "example"], /Unknown command: resume/],
+    [["start", "--role", "example"], /Unknown option --role for start/],
+    [["start", "example", "--held"], /Unknown option --held for start/],
   ]) {
     const result = spawnSync(process.execPath, [cli, ...args], {
       encoding: "utf8",
@@ -358,19 +361,20 @@ test("start passes the registered role key to the nested session command", async
     {
       ck: coordinationKit(roles),
       readFile: () => "{}",
-      sessions: ({ output }, args, retiredOwner, revision) => {
-        assert.equal(retiredOwner, undefined);
+      sessions: ({ output }, request, revision) => {
         assert.equal(revision, roles.revision);
-        calls.push(args);
-        output(JSON.stringify({ slots: [{ role: args[2], state: "live" }] }));
+        calls.push([request.command, ...request.addresses, request.root]);
+        output(
+          JSON.stringify({
+            slots: [{ role: request.addresses[0], state: "live" }],
+          }),
+        );
       },
       output: (text) => messages.push(text),
     },
     ["--root", layout.root],
   );
   assert.equal(exit, 0);
-  assert.deepEqual(calls, [
-    ["resume", "--role", "workspace-coordinator", "--root", layout.root],
-  ]);
+  assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
   assert.match(messages[0], /^role workspace-coordinator\b/);
 });

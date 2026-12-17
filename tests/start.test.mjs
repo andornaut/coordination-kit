@@ -187,10 +187,12 @@ test("workspace metadata selects managed runners and SSH independently of sessio
               other: selectedRole ? "coordinator" : "external",
             },
           }),
-        sessions: ({ output }, args) => {
-          const role = args[2];
+        sessions: ({ output }, request) => {
+          const [role] = request.addresses;
           if (selectedRole) assert.equal(role, selectedRole);
-          assert.deepEqual(args, ["resume", "--role", role, "--root", "/"]);
+          assert.equal(request.command, "launch");
+          assert.equal(request.root, "/");
+          assert.equal(request.noBrief, false);
           output(
             JSON.stringify({
               slots: [
@@ -204,7 +206,7 @@ test("workspace metadata selects managed runners and SSH independently of sessio
         },
         output: (text) => output.push(text),
       },
-      ["--root", "/", ...(selectedRole ? ["--role", selectedRole] : [])],
+      ["--root", "/", ...(selectedRole ? [selectedRole] : [])],
     );
     assert.equal(code, 1, "blocked session remains visible");
     assert.deepEqual(
@@ -226,9 +228,14 @@ test("workspace metadata selects managed runners and SSH independently of sessio
   }
 });
 
-test("startup no longer accepts a force-rebind flag", () => {
-  assert.throws(() => parseStartArgs(["--force-rebind"]), /Unknown option/);
-  assert.doesNotMatch(usage, /--force-rebind/);
+test("start takes positional addresses and rejects removed forms", () => {
+  assert.deepEqual(parseStartArgs(["a", "b", "a", "--no-brief"]).roles, [
+    "a",
+    "b",
+  ]);
+  for (const flag of ["--force-rebind", "--role", "--held"])
+    assert.throws(() => parseStartArgs([flag]), /Unknown option/);
+  assert.doesNotMatch(usage, /--force-rebind|--role|--held/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
@@ -389,6 +396,40 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
   assert.deepEqual(touched, []);
 });
 
+test("held preparation launches another harness without runners or wakes", async (t) => {
+  const requests = [];
+  const ports = workspacePorts(t, ["reporting"], roleState);
+  const result = await main(
+    {
+      ...ports,
+      readFile: () =>
+        JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
+      dk: () => assert.fail("held preparation contacted a runner"),
+      sessions: ({ output }, request) => {
+        requests.push(request);
+        output(
+          JSON.stringify({
+            slots: [{ role: request.addresses[0], state: "live" }],
+          }),
+        );
+      },
+      output: () => {},
+    },
+    ["--root", "/", "--harness", "claude", "--no-brief", "--new"],
+  );
+  assert.equal(result, 0);
+  assert.equal(requests.length > 0, true);
+  for (const request of requests) {
+    assert.equal(request.harness, "claude");
+    assert.equal(request.noBrief, true);
+    assert.equal(request.newConversation, true);
+  }
+  assert.equal(
+    ports.ck.calls.some(({ args }) => args[1] === "resume"),
+    false,
+  );
+});
+
 test("a selected role does not start its externally managed runner", async (t) => {
   const role = "reporting/operator";
   const result = await main(
@@ -401,7 +442,7 @@ test("a selected role does not start its externally managed runner", async (t) =
       sessions: ({ output }) =>
         output(JSON.stringify({ slots: [{ role, state: "live" }] })),
     },
-    ["--root", "/", "--role", role],
+    ["--root", "/", role],
   );
   assert.equal(result, 0);
 });
@@ -417,7 +458,7 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
           JSON.stringify({ deliveryStartup: { unknown: "external" } }),
         sessions: () => assert.fail("start used invalid metadata"),
       },
-      ["--root", "/", "--role", "reporting/operator"],
+      ["--root", "/", "reporting/operator"],
     ),
     /unknown app in deliveryStartup: unknown/i,
   );
@@ -482,14 +523,18 @@ test("start passes the role list revision on and skips lanes of unselected apps"
       readFile: () =>
         JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
       dk: () => assert.fail("start contacted the lane of an unselected app"),
-      sessions: ({ output, ck }, args, _owner, revision) => {
+      sessions: ({ output, ck }, request, revision) => {
         assert.equal(ck, ports.ck);
         revisions.push(revision);
-        output(JSON.stringify({ slots: [{ role: args[2], state: "live" }] }));
+        output(
+          JSON.stringify({
+            slots: [{ role: request.addresses[0], state: "live" }],
+          }),
+        );
       },
       output: () => {},
     },
-    ["--root", "/", "--role", "coordinator"],
+    ["--root", "/", "coordinator"],
   );
   assert.equal(result, 0);
   assert.deepEqual(revisions, [3]);

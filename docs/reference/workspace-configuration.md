@@ -3,8 +3,8 @@
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
 Workspace Kit takes roles from `coordination-kit role list` and delivery lanes
 from `delivery-kit status`.
-Use the registered role key for `--role`, `sessions.windows`, panes, and
-checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
+Use the registered role address for command arguments, `sessions.windows`,
+panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
 shared contracts through `roleTypes`.
 
 ## Workspace Kit settings
@@ -60,8 +60,8 @@ to the workspace. Without that install the workspace has no lanes. Each
 for the command.
 
 `stop` and an unscoped `start` manage every `coordinator` lane. With
-`--role`, `start` and `check` select only the lanes whose app is the `app`
-of a selected role.
+addresses, `start` and `check` select only the lanes whose app is the `app`
+of a selected role. `start --no-brief` starts no runners.
 
 ## Coordination Kit interface
 

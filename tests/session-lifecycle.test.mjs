@@ -12,9 +12,11 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
+import { parseCommand } from "../scripts/command-line.mjs";
 import {
   inspectPanes,
   main,
+  runSessions,
   queueOrientation,
   roleChannel,
   processes,
@@ -23,6 +25,13 @@ import {
   sortWindows,
 } from "../scripts/sessions.mjs";
 import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+
+// The launch step that start runs for each selected role.
+const launch = (ports, args) =>
+  runSessions(ports, {
+    ...parseCommand(["start", ...args]),
+    command: "launch",
+  });
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const target = "abcdefab-1234-1234-1234-123456789abc";
@@ -109,7 +118,7 @@ test("Codex frontends use the control socket from the role list", async (t) => {
       },
       output: (text) => (report = JSON.parse(text)),
     },
-    ["check", "--root", root, "--role", "coordinator"],
+    ["check", "--root", root, "coordinator"],
   );
   assert.deepEqual(report.socket, {
     path: "/run/codex/control.sock",
@@ -179,11 +188,14 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
   assert.deepEqual(calls.slice(1), [["swap-window", "-s", "@3", "-t", "@1"]]);
 });
 
-test("--new is limited to resuming Claude slots", async (t) => {
-  await assert.rejects(main({}, ["check", "--new"]), /only with resume/);
+test("--new is limited to launching Claude sessions", async (t) => {
+  await assert.rejects(
+    main({}, ["check", "--new"]),
+    /Unknown option --new for check/,
+  );
   const { root, state, ck } = startupFixture(t, { linkDependencies: false });
   await assert.rejects(
-    main(
+    launch(
       {
         ck,
         workspaceDk: null,
@@ -192,7 +204,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
         panes: () => [],
         tmux: () => assert.fail("rejected --new touched tmux"),
       },
-      ["resume", "--new", "--root", root, "--role", "coordinator"],
+      ["--new", "--root", root, "coordinator"],
     ),
     /only Claude/,
   );
@@ -210,7 +222,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
   );
   writeFileSync(join(kit, "dist", "cli.js"), "", { flag: "wx" });
   const launches = [];
-  await main(
+  await launch(
     {
       ck,
       workspaceDk: null,
@@ -224,7 +236,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
       },
       output: () => {},
     },
-    ["resume", "--new", "--held", "--root", root, "--role", "coordinator"],
+    ["--new", "--no-brief", "--root", root, "coordinator"],
   );
   assert.equal(launches.length, 1);
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
@@ -353,7 +365,7 @@ test("session check accepts only exact runtime ownership and preserves live pane
   const unmarked = { ...exact, role: "", harness: "", id: "" };
   const shell = { ...exact, frontends: [], shell: true };
   const dead = { ...exact, frontends: [], dead: true };
-  const selection = ["--root", root, "--role", "coordinator"];
+  const selection = ["--root", root, "coordinator"];
   const scenarios = [
     ["pane without markers", [unmarked], [owner], "live"],
     [
@@ -416,9 +428,15 @@ test("session check accepts only exact runtime ownership and preserves live pane
   };
   await assert.rejects(
     main(ports, ["check", ...selection, "--harness", "claude"]),
-    /--held/,
+    /--no-brief/,
   );
-  await main(ports, ["check", ...selection, "--harness", "claude", "--held"]);
+  await main(ports, [
+    "check",
+    ...selection,
+    "--harness",
+    "claude",
+    "--no-brief",
+  ]);
 });
 
 test("read-only check defaults to every role and reports an unbound role", async (t) => {
@@ -452,7 +470,14 @@ test("read-only check defaults to every role and reports an unbound role", async
   assert.equal(art.brief, null);
   assert.equal(process.exitCode, 1);
   assert.match(art.reason, /no registered claude conversation/);
-  await assert.rejects(main(ports, ["resume", "--root", root]), /--role/);
+  await assert.rejects(
+    main(ports, ["resume", "--root", root]),
+    /Unknown command: resume/,
+  );
+  await assert.rejects(
+    main(ports, ["brief", "--root", root]),
+    /needs at least one ADDRESS/,
+  );
 });
 
 test("orientation reuses its ID and reports an ambiguous send without private output", (t) => {
@@ -514,7 +539,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "--role", "coordinator", "--held"],
+    ["brief", "--root", root, "coordinator", "--no-brief"],
   );
   assert.equal(output.slots[0].state, "missing");
   const brief = readFileSync(output.slots[0].brief.path, "utf8");
@@ -590,19 +615,17 @@ for (const mode of [
       },
     };
     const args = [
-      "resume",
       "--root",
       root,
-      "--role",
       "coordinator",
-      ...(mode === "held" ? ["--held"] : []),
+      ...(mode === "held" ? ["--no-brief"] : []),
     ];
     if (mode === "missing-core") {
-      await assert.rejects(main(ports, args), /missing core CLI/);
+      await assert.rejects(launch(ports, args), /missing core CLI/);
       assert.deepEqual(calls, []);
       return;
     }
-    await main(ports, args);
+    await launch(ports, args);
     const sent = calls.filter((args) => args.includes("msg"));
     const shouldSend = mode === "normal" || mode === "delayed";
     assert.equal(sent.length, shouldSend ? 1 : 0);
@@ -614,10 +637,10 @@ for (const mode of [
       waits,
       { delayed: 2, unverified: 8, "changed-during-wait": 1 }[mode] ?? 0,
     );
-    const launch = calls.find((args) => args.includes("new-session"));
-    if (launch) {
-      assert.equal(launch.at(-1).includes("brief.md"), false);
-      assert.equal(launch[launch.indexOf("-n") + 1], "coordinator");
+    const created = calls.find((args) => args.includes("new-session"));
+    if (created) {
+      assert.equal(created.at(-1).includes("brief.md"), false);
+      assert.equal(created[created.indexOf("-n") + 1], "coordinator");
     }
   });
 }
@@ -661,17 +684,17 @@ test("delayed frontend visibility requires explicit guarded orientation completi
       output = JSON.parse(text);
     },
   };
-  const selection = ["--root", root, "--role", "coordinator"];
-  await main(ports, ["resume", ...selection]);
+  const selection = ["--root", root, "coordinator"];
+  await launch(ports, selection);
   assert.equal(output.slots[0].orientation.state, "not-sent");
   assert.match(
     output.slots[0].orientation.nextAction,
-    /brief --dispatch --role coordinator/,
+    /brief --dispatch coordinator/,
   );
   assert.deepEqual(messages, []);
   visible = true;
   ports.tmux = () => assert.fail("live completion mutated tmux");
-  await main(ports, ["resume", ...selection]);
+  await launch(ports, selection);
   assert.deepEqual(messages, []);
   await main(ports, ["brief", "--dispatch", ...selection]);
   const first = output.slots[0].orientation;
@@ -691,7 +714,6 @@ test("delayed frontend visibility requires explicit guarded orientation completi
 });
 
 for (const mode of [
-  "held",
   "blocked",
   "missing",
   "local-only",
@@ -740,15 +762,7 @@ for (const mode of [
         assert.match(result.id, /^[0-9a-f-]{36}$/);
       },
     };
-    await main(ports, [
-      "brief",
-      "--dispatch",
-      "--root",
-      root,
-      "--role",
-      "coordinator",
-      ...(mode === "held" ? ["--held"] : []),
-    ]);
+    await main(ports, ["brief", "--dispatch", "--root", root, "coordinator"]);
   });
 }
 
@@ -787,40 +801,58 @@ test("Claude brief dispatch does not require the Codex control socket", async (t
         output = JSON.parse(text);
       },
     },
-    ["brief", "--dispatch", "--root", root, "--role", "coordinator"],
+    ["brief", "--dispatch", "--root", root, "coordinator"],
   );
   assert.equal(output.slots[0].harness, "claude");
   assert.equal(output.slots[0].orientation.state, "sent");
   assert.equal(messages.length, 1);
 });
 
-test("dispatch flag cannot add messaging to other session verbs", async () => {
-  for (const command of ["check", "resume"])
-    await assert.rejects(main({}, [command, "--dispatch"]), /only with brief/);
+test("dispatch flag cannot add messaging to other commands", async () => {
+  await assert.rejects(
+    main({}, ["check", "--dispatch"]),
+    /Unknown option --dispatch for check/,
+  );
+  await assert.rejects(
+    main({}, ["brief", "coordinator", "--dispatch", "--no-brief"]),
+    /cannot be combined/,
+  );
 });
 
-test("a handoff marker is accepted only for resume", async () => {
+test("a handoff marker is accepted only for start", async () => {
   for (const command of ["check", "brief"])
     await assert.rejects(
       main({}, [command, "--handoff-marker", "fixture"]),
-      /--handoff-marker is supported only with resume/,
+      new RegExp(`Unknown option --handoff-marker for ${command}`),
     );
 });
 
-test("session help lists only applicable options without inspecting the workspace", async () => {
+test("removed forms are usage errors without aliases", async () => {
+  for (const argv of [
+    ["resume", "coordinator"],
+    ["check", "--role", "coordinator"],
+    ["brief", "coordinator", "--held"],
+  ])
+    await assert.rejects(main({}, argv), /Unknown (command|option)/);
+});
+
+test("help comes from the command table without inspecting the workspace", async () => {
   let output;
   const ports = { output: (value) => (output = value) };
   await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Commands:\n  check\b/);
-  assert.match(output, /--role ROLE/);
-  assert.doesNotMatch(output, /--dispatch|--new|--handoff-marker/);
+  assert.match(output, /Commands:\n  check \[ADDRESS\.\.\.\]/);
+  for (const command of ["brief", "start", "stop"])
+    assert.match(output, new RegExp(`\\n  ${command}\\b`));
+  assert.doesNotMatch(output, /resume|--role|--held|--dispatch/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: workspace-kit brief/);
+  assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--dispatch/);
+  assert.match(output, /--no-brief/);
   assert.doesNotMatch(output, /--new|--handoff-marker/);
-  await main(ports, ["resume", "--help", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: workspace-kit resume/);
-  assert.match(output, /--new/);
-  assert.match(output, /--handoff-marker TEXT/);
-  assert.doesNotMatch(output, /--dispatch/);
+  await main(ports, ["check", "--help"]);
+  assert.match(
+    output,
+    /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/,
+  );
+  assert.doesNotMatch(output, /--dispatch|--new|--handoff-marker/);
 });
