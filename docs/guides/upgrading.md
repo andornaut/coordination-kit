@@ -256,15 +256,16 @@ Delivery Kit 15 is the matching release.
     --key KEY --body-file FILE
   ```
 
-  Send to one game role as `--to APP/ROLE`, or to its default role as `--to APP --default-role`;
+  Send to one game role as `--to APP/ROLE`, or to its default role as `--to APP --default-role` (for a single-role app, its only role);
   `--to APP` alone of a game with several roles is `role-ambiguous`. The key makes a retry the same message: the first write wins and a retry exits 0 with
   `duplicate: true`. Retry only on exit 1; exit 3 is a refusal printed as `{"error":CODE}` on
   stderr, and exit 2 a usage error. See
   [send a message](../reference/messages.md#send-a-message). The `delivery-kit` role must be
   registered.
 
-- **Apps:** `layout.config.apps` now includes the kits and the workspace app. Select the apps the
-  runner delivers from its own lanes, not from every configured app.
+- **State folder:** read each app's absolute per-app state folder from
+  [`role list`](../reference/registry.md#role-list) `apps[].stateDir` and keep runner state such
+  as `bus/` under it. Coordination Kit does not create it.
 - **Deployment evidence:** Coordination Kit no longer reads runner state or events. Record each
   deployment with `work commit APP:WORK_ID SHA --stage deployed`, or `--stage published` for a
   release, so [status](../reference/commands.md#status) and `work verify` can read it.

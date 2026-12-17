@@ -65,12 +65,36 @@ describe("role list", () => {
       stateDir: join(root, ".coordination-kit"),
     });
     expect(result.json.apps).toEqual([
-      { app: "archies-dog-walks", path: join(base, "archies-dog-walks") },
-      { app: "art-kit", path: join(base, "art-kit") },
-      { app: "chibis-way-home", path: join(base, "chibis-way-home") },
-      { app: "delivery-kit", path: join(base, "delivery-kit") },
-      { app: "game-coordinator", path: root },
-      { app: "game-kit", path: join(base, "game-kit") },
+      {
+        app: "archies-dog-walks",
+        path: join(base, "archies-dog-walks"),
+        stateDir: join(root, ".coordination-kit", "apps", "archies-dog-walks"),
+      },
+      {
+        app: "art-kit",
+        path: join(base, "art-kit"),
+        stateDir: join(root, ".coordination-kit", "apps", "art-kit"),
+      },
+      {
+        app: "chibis-way-home",
+        path: join(base, "chibis-way-home"),
+        stateDir: join(root, ".coordination-kit", "apps", "chibis-way-home"),
+      },
+      {
+        app: "delivery-kit",
+        path: join(base, "delivery-kit"),
+        stateDir: join(root, ".coordination-kit", "apps", "delivery-kit"),
+      },
+      {
+        app: "game-coordinator",
+        path: root,
+        stateDir: join(root, ".coordination-kit", "apps", "game-coordinator"),
+      },
+      {
+        app: "game-kit",
+        path: join(base, "game-kit"),
+        stateDir: join(root, ".coordination-kit", "apps", "game-kit"),
+      },
     ]);
     expect(result.json.roles).toEqual([
       {

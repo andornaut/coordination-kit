@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -166,5 +166,25 @@ suite("mixed harness CLI", () => {
     expect((await run(ws, ["role", "check", `${ADA}/art`])).stdout).toContain(
       '"problem":"socket-unavailable"',
     );
+  });
+  contract("role list reports each app's absolute state folder without creating it", async () => {
+    const ws = workspace({ game: ARCHIE });
+    configure(ws);
+    const root = realpathSync(ws.coordinator);
+    const apps = async () => {
+      const result = await run(ws, ["role", "list"]);
+      expect(result.code, result.stderr).toBe(0);
+      return (JSON.parse(result.stdout) as { apps: { app: string; stateDir: string }[] }).apps;
+    };
+    // Without appStateRoot each app's folder is under the state directory.
+    expect((await apps()).find(({ app }) => app === ARCHIE)).toMatchObject({
+      stateDir: join(root, ".coordination-kit", "apps", ARCHIE),
+    });
+    ws.updateCoordinatorConfig({ appStateRoot: "var" });
+    const listed = await apps();
+    expect(listed.map(({ app, stateDir }) => [app, stateDir])).toEqual(
+      listed.map(({ app }) => [app, join(root, "var", "apps", app)]),
+    );
+    expect(existsSync(join(root, "var"))).toBe(false);
   });
 });

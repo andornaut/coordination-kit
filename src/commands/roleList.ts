@@ -11,7 +11,7 @@ import {
   splitRoleKey,
 } from "../core/address.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
-import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import { appLayout, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
@@ -40,7 +40,11 @@ export interface RoleList {
   readonly root: string;
   readonly stateDir: string;
   readonly codexControlSocket: string | null;
-  readonly apps: readonly { readonly app: string; readonly path: string | null }[];
+  readonly apps: readonly {
+    readonly app: string;
+    readonly path: string | null;
+    readonly stateDir: string;
+  }[];
   readonly roles: readonly RoleListEntry[];
 }
 
@@ -98,6 +102,7 @@ export function roleList(
       .map((app) => ({
         app,
         path: resolve(root, apps[app]!.path),
+        stateDir: resolve(appLayout(layout, app).stateDir),
       })),
     codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
     revision: registry.revision,

@@ -308,11 +308,12 @@ coordination-kit role list [ADDRESS...]
 
 Prints the registered roles, or those the addresses select, with their launch
 facts. Needs no session and works while roles are held. An unknown app or role is
-`unknown-address`; a malformed address exits 2.
+`unknown-address`; a malformed address exits 2. Each app's `stateDir` is its absolute per-app
+state folder; see [role list](registry.md#role-list).
 
 ```text
 {revision, root, stateDir, codexControlSocket,
- apps:  [{app, path}],
+ apps:  [{app, path, stateDir}],
  roles: [{address, app, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
 ```
 

@@ -72,8 +72,16 @@ facts as one JSON object. It needs no session and runs while roles are held.
   "stateDir": "/srv/workspace/.coordination-kit",
   "codexControlSocket": null,
   "apps": [
-    { "app": "dashboard", "path": "/srv/dashboard" },
-    { "app": "workspace", "path": "/srv/workspace" }
+    {
+      "app": "dashboard",
+      "path": "/srv/dashboard",
+      "stateDir": "/srv/workspace/.coordination-kit/apps/dashboard"
+    },
+    {
+      "app": "workspace",
+      "path": "/srv/workspace",
+      "stateDir": "/srv/workspace/.coordination-kit/apps/workspace"
+    }
   ],
   "roles": [
     {
@@ -101,7 +109,12 @@ facts as one JSON object. It needs no session and runs while roles are held.
 ```
 
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths.
-- `apps` lists every configured app with its absolute path.
+- `apps` lists every configured app with its absolute `path` and its absolute per-app state
+  folder `stateDir`: `<root>/<appStateRoot>/apps/<id>` when
+  [`appStateRoot`](configuration.md#state) is set (`var` gives `var/apps/<id>`), else
+  `<stateDir>/apps/<id>`, which is inside the ignored `.coordination-kit/` directory. It is always
+  present; Coordination Kit does not create it. Other kits keep per-app state there (Delivery Kit
+  puts its `bus/` under it).
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
