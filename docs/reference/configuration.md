@@ -13,8 +13,7 @@ in execution order. An absent field or `[]` disables review. Each stage can
 appear once. When both are present, AI must come first.
 
 - [AI](../guides/ai-review.md#configure-a-review) runs before ready. Set
-  `type` to `ai` and supply `rounds` and `reviewers`. The optional `required`
-  defaults to `true` and `onExhausted` defaults to `needs-decision`.
+  `type` to `ai` and supply `rounds`, `reviewers`, `runByDefault` and `blockOnFail`.
   Per-item overrides affect only this stage.
 - [PR](../guides/standalone.md#review-and-merge) uses `{"type": "pr"}` for
   standalone projects with a forge integration. Shared workspaces keep forge

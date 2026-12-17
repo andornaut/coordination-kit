@@ -18,7 +18,7 @@ const blocker = {
 };
 
 function setup(
-  onExhausted?: string,
+  blockOnFail = true,
   reviewers = ["first", "second"],
   skill = "SKILL.md",
   model?: unknown,
@@ -36,14 +36,14 @@ function setup(
       review: [
         {
           type: "ai",
-          required: true,
+          blockOnFail,
+          runByDefault: true,
           rounds: 2,
           reviewers: reviewers.map((name) => ({
             name,
             model: model ?? name,
             skill,
           })),
-          onExhausted,
         },
       ],
     }),
@@ -96,14 +96,15 @@ describe("AI work review", () => {
     expect(() => requireAiReview(required)).toThrow("ai-review-policy-missing");
 
     writeFileSync(join(externalRoot, "review.md"), "Review criteria");
-    const configure = (required: boolean) =>
+    const configure = (runByDefault: boolean) =>
       writeFileSync(
         config,
         JSON.stringify({
           review: [
             {
               type: "ai",
-              required,
+              blockOnFail: true,
+              runByDefault,
               reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
               rounds: 1,
             },
@@ -159,21 +160,21 @@ describe("AI work review", () => {
     expect(() => requireAiReview(input)).toThrow("ai-review-required");
   });
 
-  it.each([undefined, "advisory"])("bounds rounds with onExhausted=%s", (onExhausted) => {
-    const { advance, input } = setup(onExhausted);
+  it.each([true, false])("bounds rounds with blockOnFail=%s", (blockOnFail) => {
+    const { advance, input } = setup(blockOnFail);
     const review = vi.fn(() => ({ findings: [blocker] }));
     expect(runAiReview(input, review)).toMatchObject({
       round: 1,
       status: "findings",
     });
     advance("next");
-    const status = onExhausted ?? "needs-decision";
+    const status = blockOnFail ? "needs-decision" : "advisory";
     expect(runAiReview(input, review)).toMatchObject({
       round: 2,
       status,
       reports: [{ findings: [blocker] }, { findings: [blocker] }],
     });
-    if (onExhausted === "advisory") {
+    if (!blockOnFail) {
       expect(() => requireAiReview(input)).not.toThrow();
     } else {
       expect(() => requireAiReview(input)).toThrow("ai-review-needs-decision");
@@ -187,7 +188,7 @@ describe("AI work review", () => {
   });
 
   it("retries only the failed reviewer and never accepts a provider failure", () => {
-    const { input } = setup("advisory");
+    const { input } = setup(false);
     const review = vi.fn((model: string) => (model === "first" ? { findings: [] } : {}));
     expect(runAiReview(input, review)).toMatchObject({
       round: 1,
@@ -293,7 +294,8 @@ describe("review harness", () => {
         review: [
           {
             type: "ai",
-            required: true,
+            blockOnFail: true,
+            runByDefault: true,
             reviewers: [
               { name: "first", model: { ...model, codex: "updated" }, skill: "SKILL.md" },
             ],
@@ -397,7 +399,8 @@ it("reads external review inputs and stores reports only in external state", () 
       review: [
         {
           type: "ai",
-          required: true,
+          blockOnFail: true,
+          runByDefault: true,
           rounds: 1,
           reviewers: [{ name: "correctness", model: "fixture", skill: "SKILL.md" }],
         },

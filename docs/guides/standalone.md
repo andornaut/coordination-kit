@@ -175,7 +175,8 @@ uses a specific method.
   "review": [
     {
       "type": "ai",
-      "required": true,
+      "runByDefault": true,
+      "blockOnFail": true,
       "rounds": 2,
       "reviewers": [
         {

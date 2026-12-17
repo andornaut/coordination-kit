@@ -140,7 +140,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           review: [
             {
               type: "ai",
-              required: true,
+              blockOnFail: true,
+              runByDefault: true,
               reviewers: [
                 {
                   model: { codex: "fixture-model", claude: "opus" },
@@ -633,7 +634,8 @@ it("keeps external task files private through readiness and a source-only merge"
           {
             type: "ai",
             reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-            required: false,
+            blockOnFail: true,
+            runByDefault: false,
             rounds: 2,
           },
         ],

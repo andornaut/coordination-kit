@@ -363,7 +363,8 @@ describe("work verbs", () => {
         review: [
           {
             type: "ai",
-            required: true,
+            blockOnFail: true,
+            runByDefault: true,
             reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
             rounds: 1,
           },

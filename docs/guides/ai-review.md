@@ -32,18 +32,19 @@ Standalone projects can add a [PR stage](standalone.md#review-and-merge)
 after AI or use PR alone. Shared workspaces manage forge review separately.
 
 This example shows the review field to add to the existing configuration.
-Each AI stage needs an explicit `required` boolean. Use `true` to require review
-by default or `false` to allow discretionary reviews and per-item opt-in. An item marked `required` needs
-a configured AI stage. Choose one to five rounds and one to eight reviewers.
+Set `runByDefault` to `true` to review work by default or `false` to opt in per
+item. Set `blockOnFail` to `true` to block READY if findings remain after the
+last round or `false` to record the findings and allow READY. Both are required
+booleans. Choose one to five rounds and one to eight reviewers.
 
 ```json
 {
   "review": [
     {
       "type": "ai",
-      "required": true,
+      "runByDefault": true,
+      "blockOnFail": true,
       "rounds": 2,
-      "onExhausted": "needs-decision",
       "reviewers": [
         {
           "name": "correctness",
@@ -132,7 +133,7 @@ Read the structured review result before continuing.
 - `needs-decision` means the round limit was reached with unresolved findings.
   Decide whether to revise the scope, change the review policy, or stop the work.
   Repository-managed installs can record that decision with the question workflow.
-- `advisory` means the configured `onExhausted` policy allows ready at the
+- `advisory` means `blockOnFail: false` allows ready at the
   round limit. The result still lists the unresolved findings. Provider failures
   always require a retry.
 

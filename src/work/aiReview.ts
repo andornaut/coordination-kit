@@ -195,8 +195,8 @@ function policy(input: ReviewInput, gating: boolean) {
     if (stage?.type !== "ai") {
       return missing();
     }
-    const { onExhausted = "needs-decision", required, rounds } = stage;
-    if (gating && input.override === undefined && !required) {
+    const { blockOnFail, rounds, runByDefault } = stage;
+    if (gating && input.override === undefined && !runByDefault) {
       return null;
     }
     let selected: Harness | undefined;
@@ -229,8 +229,8 @@ function policy(input: ReviewInput, gating: boolean) {
       return { content, harness: selected, model: model[selected], name, skill };
     });
     return {
-      onExhausted,
-      policyDigest: digest({ onExhausted, reviewers, rounds }),
+      failureStatus: blockOnFail ? ("needs-decision" as const) : ("advisory" as const),
+      policyDigest: digest({ blockOnFail, reviewers, rounds }),
       reviewers,
       rounds,
       tip,
@@ -578,7 +578,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             report.findings.some((finding) => finding.severity === "blocking"),
         )
       ) {
-        status = round === rounds ? settings.onExhausted : "findings";
+        status = round === rounds ? settings.failureStatus : "findings";
       }
       const result = {
         base,

@@ -1,7 +1,6 @@
 import {
   checkArray,
   checkBoolean,
-  checkEnum,
   checkInteger,
   checkObject,
   checkString,
@@ -11,9 +10,9 @@ import {
 
 export interface AiReviewStage {
   readonly type: "ai";
-  readonly required: boolean;
+  readonly runByDefault: boolean;
   readonly rounds: number;
-  readonly onExhausted?: "needs-decision" | "advisory";
+  readonly blockOnFail: boolean;
   readonly reviewers: readonly {
     readonly name: string;
     readonly model: string | { readonly codex: string; readonly claude: string };
@@ -30,16 +29,13 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     issues,
     at,
     {
-      optional: ["onExhausted"],
-      required: ["type", "required", "rounds", "reviewers"],
+      required: ["type", "runByDefault", "blockOnFail", "rounds", "reviewers"],
     },
     stage,
   );
   checkInteger(issues, `${at}/rounds`, { max: 5, min: 1 }, stage.rounds);
-  checkBoolean(issues, `${at}/required`, stage.required);
-  if (stage.onExhausted !== undefined) {
-    checkEnum(issues, `${at}/onExhausted`, ["needs-decision", "advisory"], stage.onExhausted);
-  }
+  checkBoolean(issues, `${at}/runByDefault`, stage.runByDefault);
+  checkBoolean(issues, `${at}/blockOnFail`, stage.blockOnFail);
   const reviewers = `${at}/reviewers`;
   if (!checkArray(issues, reviewers, { nonEmpty: true }, stage.reviewers)) {
     return;
