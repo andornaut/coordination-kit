@@ -71,31 +71,37 @@ describe("role list", () => {
         app: "archies-dog-walks",
         path: join(base, "archies-dog-walks"),
         short: "archies-dog-walks",
+        name: "Archie",
       },
       {
         app: "art-kit",
         path: join(base, "art-kit"),
         short: "art-kit",
+        name: "art-kit",
       },
       {
         app: "chibis-way-home",
         path: join(base, "chibis-way-home"),
         short: "chibis-way-home",
+        name: "Chibi",
       },
       {
         app: "delivery-kit",
         path: join(base, "delivery-kit"),
         short: "delivery-kit",
+        name: "delivery-kit",
       },
       {
         app: "game-coordinator",
         path: root,
         short: "game-coordinator",
+        name: "game-coordinator",
       },
       {
         app: "game-kit",
         path: join(base, "game-kit"),
         short: "game-kit",
+        name: "game-kit",
       },
     ]);
     expect(result.json.roles).toEqual([

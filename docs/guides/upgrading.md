@@ -37,6 +37,8 @@
   merge policy when the values are unchanged. See
   [required checks](../reference/configuration.md#required-checks) and
   [review](../reference/configuration.md#review).
+- **App names:** [`role list`](../reference/commands.md#role-list) reports each app's display
+  `name` as `apps[].name`, defaulting to the app ID.
 
 ## Upgrade to Coordination Kit 20.2
 

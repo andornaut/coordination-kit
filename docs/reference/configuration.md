@@ -54,7 +54,7 @@ Its key in `apps` is the app ID.
 
 - `path` (required): the app's directory relative to the root, inside some Git checkout. Several
   apps may share a checkout. A project is one app at `"."`.
-- `name`: display name, default the app ID.
+- `name`: display name, default the app ID; `role list` reports it.
 - `short`: a short name other tools use in labels, such as Workspace Kit's window names; default
   the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in

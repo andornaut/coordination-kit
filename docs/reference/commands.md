@@ -340,13 +340,13 @@ folder; other kits derive theirs from `root`. See [role list](registry.md#role-l
 
 ```text
 {revision, root, stateDir, codexControlSocket,
- apps:  [{app, path, short}],
+ apps:  [{app, path, short, name}],
  roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, worktree, cwd,
           brief}]}
 ```
 
-`short` is the app's configured [short name](configuration.md#apps-and-roles), default its ID;
-a role reports its app's. `role` is null for a single-role app. `worktree` is the role's derived
+`short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
+each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `worktree` is the role's derived
 [worktree](configuration.md#role-worktrees), `<app dir>/.worktrees/<role>` (`default` for a
 single-role app), and `cwd` the app's directory inside it, which differs only for an app below its
 checkout's root. Both are reported whether or not they exist. `brief` is the role's

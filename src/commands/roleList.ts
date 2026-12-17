@@ -46,6 +46,7 @@ export interface RoleList {
     readonly app: string;
     readonly path: string | null;
     readonly short: string;
+    readonly name: string;
   }[];
   readonly roles: readonly RoleListEntry[];
 }
@@ -94,6 +95,7 @@ export function roleList(
       .sort()
       .map((app) => ({
         app,
+        name: apps[app]!.name,
         path: resolve(root, apps[app]!.path),
         short: apps[app]!.short,
       })),
