@@ -8,14 +8,21 @@ export type PrivateText = "home-path" | "session-uuid" | "host-name";
 
 /**
  * Each kind of private text `value` holds: a home-directory absolute path, a UUID or `hostname`,
- * this machine's host name as the caller read it, matched without case. A host name shorter than
- * three characters, or empty, matches nothing.
+ * this machine's host name as the caller read it, matched without case as a whole token: letters,
+ * digits, `_` and `-` may not touch it on either side, so `cedar` does not match `cedars`. A host
+ * name shorter than three characters, or empty, matches nothing.
  */
 export function privateText(hostname: string, value: string): PrivateText[] {
   const host = hostname.toLowerCase();
   return [
     ...(HOME_PATH.test(value) ? (["home-path"] as const) : []),
     ...(UUID.test(value) ? (["session-uuid"] as const) : []),
-    ...(host.length >= 3 && value.toLowerCase().includes(host) ? (["host-name"] as const) : []),
+    ...(host.length >= 3 && hostToken(host).test(value) ? (["host-name"] as const) : []),
   ];
+}
+
+/** `host` as a whole token, without case. */
+function hostToken(host: string): RegExp {
+  const escaped = host.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`(?<![A-Za-z0-9_-])${escaped}(?![A-Za-z0-9_-])`, "i");
 }

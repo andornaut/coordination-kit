@@ -357,7 +357,7 @@ take a one-line label of at most 200 characters and an optional one-line descrip
 1000 (`invalid-options`). Hold and cancellation reasons are one line of at most 1000 characters
 (`invalid-reason`). None may match a secret shape (`secret-shaped-body`). Decision text goes into a
 public work file, so it is one line of at most 1000 characters with no secret shape,
-home-directory path, UUID or this machine's host name (`text-not-public`). The host name is read
+home-directory path, UUID or this machine's host name as a whole word (`text-not-public`). The host name is read
 at run time and never stored.
 
 ### Native prompt presentation and recovery

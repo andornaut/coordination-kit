@@ -136,3 +136,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0186 | Apply the CK 20.1 review fixes                                          | [ck-0186.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0186.md) |
 | ck-0188 | Remove the prune machinery written for approval waits                   | [ck-0188.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0188.md) |
 | ck-0192 | Resolve role brief files                                                | [ck-0192.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0192.md) |
+| ck-0194 | Match the host name as a whole word                                     | [ck-0194.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0194.md) |

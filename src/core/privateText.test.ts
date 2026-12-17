@@ -14,5 +14,9 @@ describe("privateText", () => {
     expect(privateText("host-1", "Use the shared cache.")).toEqual([]);
     // A host name shorter than three characters matches nothing.
     expect(privateText("ab", "about")).toEqual([]);
+    expect(privateText("cedar", "Cedarwood, cedars and cedar-box")).toEqual([]);
+    expect(privateText("cedar", "Built on Cedar.")).toEqual(["host-name"]);
+    expect(privateText("cedar", "ssh cedar.lan")).toEqual(["host-name"]);
+    expect(privateText("a.b", "axb")).toEqual([]);
   });
 });
