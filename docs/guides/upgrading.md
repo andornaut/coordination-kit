@@ -1,5 +1,29 @@
 # Upgrading
 
+## Upgrade to Coordination Kit 20.2
+
+- **Codex wake receipts:** a Codex wake removes its receipt (`wake/codex/<wake-id>.json`) and the
+  receipt's `.lock` once its completion is stored. Remove the receipts and locks that earlier
+  releases left in one pass: run `coordination-kit store prune`, check
+  `wakeReceipts: {receipts, locks, kept}`, then run `store prune --apply --plan-sha256 SHA256`
+  with the printed digest. `kept` counts wakes whose files stay: no stored completion, an
+  `ambiguous` outcome or bytes that do not match the journal proof. `--retire-wake-receipt UUID`
+  is deprecated, is a successful no-op when the receipt is already gone, and is removed in
+  Coordination Kit 21.
+- **Wake failures:** an adapter error raised before anything reaches the harness records the wake
+  as `failed` with its cause, instead of a Codex `ambiguous` that kept later sends coalescing, and
+  counts toward the [wake failure report](../reference/store.md#wake-failure-reports). A claim
+  left without a completion for 10 minutes is recorded as `failed` (`wake-claim-abandoned`) at the
+  role's next wake attempt, which wakes again.
+- **Short names:** an app may set `short` in `coordination-kit.json` (still schema 2), a slug that
+  defaults to the app ID. Two apps may not share one, and a `short` may not be another app's ID.
+  [`role list`](../reference/commands.md#role-list) reports it as `apps[].short` and
+  `roles[].short`. Readers that compare `role list` output exactly see the new field.
+- **Work proposals:** `work propose` without `--owner` records the app's default role, its
+  configured `defaultRole`, instead of refusing for an app with several roles.
+- **Status branch:** `status` reads the configured `defaultBranch` and `remote` instead of `main`
+  and `origin/main`. Its `main` and `originMain` fields keep their names.
+
 ## Upgrade to Coordination Kit 20
 
 Coordination Kit 20 has one way of doing each thing: apps are the only unit of identity, every
