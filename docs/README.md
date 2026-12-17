@@ -33,12 +33,27 @@ another). It writes `workspace-kit-VERSION.tgz`, which ships the built
 `dist/cli.js`, with `SOURCE_COMMIT` and `SHA256SUMS` to a new directory. A
 missing volume or dependency fails without fallback.
 
+Fill the volume from the lockfile first. The seed container reads a copy of
+`package.json` and the lockfile in a scratch directory, so it works whatever
+the checkout's permissions.
+
 ```sh
+seed=$(mktemp -d)
+cp package.json package-lock.json "$seed"
+chmod a+rx "$seed" && chmod a+r "$seed"/*
 docker run --rm --user 19001:19001 --env HOME=/tmp \
   --mount type=volume,src=workspace-kit-npm-check,dst=/var/tmp \
-  --mount type=bind,src="$PWD",dst=/source,readonly \
+  --mount type=bind,src="$seed",dst=/source,readonly \
   "node:$(sed 's/^v//' .nvmrc)" sh -ec \
   'cp /source/package.json /source/package-lock.json /tmp && cd /tmp &&
     npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
+rm -r "$seed"
 npm run pack -- COMMIT_SHA /absolute/new/directory
 ```
+
+CI runs the same npm commands natively with the pinned Node version: `lint`
+runs the type check, Prettier, ESLint and Markdown, then `build`, `test` and
+`package` run unless a push or pull request changes only `docs/`. The
+`package` job fills the cache volume, runs `npm run pack` for the exact commit
+and, on `main`, retains the three files as
+`workspace-kit-release-SHA-ATTEMPT`.
