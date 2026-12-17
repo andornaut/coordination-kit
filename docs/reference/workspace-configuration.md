@@ -279,7 +279,7 @@ reported state directory, and Workspace Kit locks and briefs under
 ## Compatibility
 
 Package peers are Coordination Kit `>=20.3.2 <21.0.0` and Delivery Kit
-`>=16.0.0 <17.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+`>=17.0.0 <18.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or
 out-of-range install. `check` reports a kit that is missing at the workspace

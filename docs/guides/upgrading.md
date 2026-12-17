@@ -8,8 +8,8 @@
    with the installed Delivery Kit's `stop --root ROOT` (`runner stop --app ID`
    for each app before Delivery Kit 15). Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
-   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/reference/runner.md#supervision)
-   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/guides/upgrading.md).
+   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v17.0.0/docs/reference/runner.md#supervision)
+   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v17.0.0/docs/guides/upgrading.md).
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
    migration.
@@ -20,6 +20,17 @@
 5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
+
+## Upgrade to 0.17.0
+
+Workspace Kit 0.17.0 requires Delivery Kit 17 (`>=17.0.0 <18.0.0`), and
+`check` reports Delivery Kit 16 as outside the peer range. Apply the
+[Delivery Kit 17.0 upgrade](https://github.com/andornaut/delivery-kit/blob/v17.0.0/docs/guides/upgrading.md#upgrading-to-170)
+during the planned downtime: stop the runner with Workspace Kit 0.16.0 and
+Delivery Kit 16, install Delivery Kit 17 and Workspace Kit 0.17.0 together,
+and convert each app's `delivery-kit.json` as that guide describes. Then run
+`workspace-kit check` and `start`. `workspace-kit.json` and the Workspace Kit
+reports are unchanged.
 
 ## Upgrade to 0.16.0
 

@@ -26,7 +26,7 @@ export function assertNotifyAddresses(roleList: RoleList, notify: string[]): voi
 const rootFlag = "--root";
 
 /**
- * Delivery Kit 16 command lines for the workspace's one runner. Every Delivery
+ * Delivery Kit 17 command lines for the workspace's one runner. Every Delivery
  * Kit call takes its arguments from here.
  */
 export const dkCommand = {
@@ -44,7 +44,7 @@ export const dkCommand = {
 /**
  * Run `delivery-kit check --root ROOT` once. Returns its JSON report, or
  * {error} when the call fails, exits other than 0 or 1, or prints no report
- * whose `ok` matches the exit. Delivery Kit 16 also exits 1 on a runtime error,
+ * whose `ok` matches the exit. Delivery Kit 17 also exits 1 on a runtime error,
  * with no report on stdout.
  */
 export function deliveryCheck(ports: Ports, root: string): Json {
@@ -96,7 +96,7 @@ export interface RunnerStatus {
 }
 
 /**
- * The root runner from Delivery Kit 16 `status --root`: its `status`
+ * The root runner from Delivery Kit 17 `status --root`: its `status`
  * ("running" or "not running"), `runner_lock_held`, `loop_lock_held`,
  * `identity_status`, `identity.pid`, `idle` and `notify`.
  */
