@@ -41,6 +41,11 @@ export interface AppEntry extends AppRoles {
 export interface WorkspaceConfig {
   readonly schema: 2;
   readonly apps: Readonly<Record<string, AppEntry>>;
+  /**
+   * The directory, relative to the root, whose `docs/roles/` holds every role's brief. Unset, each
+   * app's own directory holds its roles' briefs.
+   */
+  readonly briefRoot?: string;
   /** Deprecated keys the file still has, each accepted and ignored; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
   /**
@@ -293,6 +298,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   }
   const shape = {
     optional: [
+      "briefRoot",
       "defaultBranch",
       "integration",
       "remote",
@@ -321,6 +327,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       }
     }
     checkShorts(issues, apps);
+    if (config.briefRoot !== undefined) {
+      checkRelativePath(issues, "/briefRoot", config.briefRoot);
+    }
     checkReviewStages(issues, config.review);
     if (
       config.defaultBranch !== undefined &&
@@ -351,6 +360,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     .map(([key, message]) => ({ message, pointer: `/${key}` }));
   return {
     apps,
+    ...(config.briefRoot === undefined ? {} : { briefRoot: config.briefRoot as string }),
     ...(deprecated.length === 0 ? {} : { deprecated }),
     ...(config.defaultBranch === undefined
       ? {}

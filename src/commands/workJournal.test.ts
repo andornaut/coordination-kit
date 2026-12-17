@@ -64,7 +64,7 @@ async function fixture() {
   };
   const a = clone("first");
   await a.ok("init", "--project", "sample");
-  a.git("add", "coordination-kit.json", ".gitignore");
+  a.git("add", "coordination-kit.json", ".gitignore", "docs/roles");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");
   const b = clone("second");

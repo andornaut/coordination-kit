@@ -92,7 +92,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000001", "codex": null },
       "worktree": "/srv/dashboard/.worktrees/tech",
-      "cwd": "/srv/dashboard/.worktrees/tech"
+      "cwd": "/srv/dashboard/.worktrees/tech",
+      "brief": "/srv/dashboard/docs/roles/tech.md"
     },
     {
       "address": "workspace",
@@ -103,7 +104,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000002", "codex": null },
       "worktree": "/srv/workspace/.worktrees/default",
-      "cwd": "/srv/workspace/.worktrees/default"
+      "cwd": "/srv/workspace/.worktrees/default",
+      "brief": null
     }
   ]
 }
@@ -121,7 +123,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
   [role worktrees](configuration.md#role-worktrees) describes: `worktree` is
   `<app dir>/.worktrees/<role>`, `default` for a single-role app, and `cwd` is the app's directory
   inside it, which differs only for an app below its checkout's root. Both are reported whether or
-  not they exist.
+  not they exist. `brief` is the absolute path of the role's
+  [brief](configuration.md#role-briefs), or null when the file is missing.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 

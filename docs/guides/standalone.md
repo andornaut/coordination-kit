@@ -13,7 +13,10 @@ the CLI and run `ck init`. Use the [CLI helper](getting-started.md#define-the-cl
 the primary checkout as its root, including from an item's worktree. The linked worktrees share
 the primary checkout's runtime state.
 
-Commit `coordination-kit.json` and the ignore rule. The landing example uses an existing Git
+Commit `coordination-kit.json`, the ignore rule and the role briefs `init` wrote in
+`docs/roles/`; replace each placeholder with the role's responsibilities
+([role briefs](../reference/configuration.md#role-briefs)). `check` reports a role without its
+brief. The landing example uses an existing Git
 remote with its default branch published, normally `origin/main`. A local-only checkout can
 start an item and write its work file. The candidate and landing workflow needs the remote.
 
@@ -198,7 +201,8 @@ later changes the role keys the registry holds. For two agents in a checkout nam
 ck init --role maintainer --role implementation
 ```
 
-`init` records the first role, `maintainer`, as the app's `defaultRole`, which
+`init` writes `docs/roles/maintainer.md` and `docs/roles/implementation.md` and records the
+first role, `maintainer`, as the app's `defaultRole`, which
 `msg send --to ops --default-role` and `join ops --default-role` use; elsewhere `ops` means both
 roles. Both agents use the same primary root and
 installed CLI. Each runs `join` once in its own session, which also syncs the managed

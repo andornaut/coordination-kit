@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { parseAddress, resolveTargetList, splitRoleKey } from "../core/address.ts";
 import { EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { roleBrief } from "../core/configuration/briefs.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -32,6 +33,8 @@ export interface RoleListEntry {
   readonly conversations: { readonly claude: string | null; readonly codex: string | null };
   readonly worktree: string;
   readonly cwd: string;
+  /** The role's brief file, or null when it is missing. */
+  readonly brief: string | null;
 }
 
 export interface RoleList {
@@ -69,6 +72,7 @@ export function roleList(
     return {
       address: key,
       app,
+      brief: roleBrief(root, layout.config, key),
       conversations: {
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,

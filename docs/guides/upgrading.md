@@ -22,6 +22,13 @@
   [`check`](../reference/commands.md#check) as `config-deprecated`; Coordination Kit 21 refuses
   it. A workspace or project without an app at `.` receives no reports. `rename` no longer edits
   `coordinator`. See [wake failure reports](../reference/configuration.md#wake-failure-reports).
+- **Role briefs:** every role needs a brief file, and [`check`](../reference/commands.md#check)
+  reports each role without one as `brief-missing` and exits 1. Before upgrading, add
+  `docs/roles/<role>.md` in the app's directory for each role of an app with `roles`, and
+  `docs/roles/<app id>.md` for a single-role app, or set `briefRoot` to keep every brief under one
+  directory. [`role list`](../reference/commands.md#role-list) adds each role's `brief` path, or
+  null, and `init` writes a placeholder brief for each role it configures. See
+  [role briefs](../reference/configuration.md#role-briefs).
 
 ## Upgrade to Coordination Kit 20.2
 

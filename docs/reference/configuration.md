@@ -31,6 +31,7 @@ schema 2.
 | --------------- | -------- | ------------------------------------------------------------------------------- |
 | `schema`        | Yes      | `2`.                                                                            |
 | `apps`          | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
+| `briefRoot`     | No       | The directory holding every role's brief; see [role briefs](#role-briefs).      |
 | `review`        | No       | Review stages for work items; see [review](#review).                            |
 | `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
 | `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
@@ -110,6 +111,29 @@ Coordination Kit never creates a worktree. Whoever sets up a role runs
 [wake](store.md#wakes) looks for its Codex conversation there, and
 [role check](commands.md#role-check) reports the role as `worktree-missing`. Ignore every
 `.worktrees/` directory with the `.worktrees/` pattern [init](commands.md#init) writes.
+
+### Role briefs
+
+Each role has a brief: free Markdown describing its responsibilities, which other tools such as
+Workspace Kit hand to the role's sessions. Coordination Kit does not read its content or impose a
+schema. The brief is `<brief root>/docs/roles/<role>.md` for a role of an app with `roles`, and
+`<brief root>/docs/roles/<app id>.md` for a single-role app. `<brief root>` is the directory
+`briefRoot` names, relative to the root, when it is set, else the app's directory.
+
+For example, without `briefRoot`:
+
+- `dashboard/builder` of an app at `../dashboard` has the brief `../dashboard/docs/roles/builder.md`.
+- `workspace`, a single-role app at `.`, has the brief `docs/roles/workspace.md`.
+
+With `"briefRoot": "."`, every brief is under the root's `docs/roles/`: `dashboard/builder` has
+`docs/roles/builder.md` and `workspace` has `docs/roles/workspace.md`. Single-role apps can then
+share one directory without colliding, and roles of the same name in different apps share one
+brief.
+
+[role list](commands.md#role-list) reports each role's brief path, or null when the file is
+missing. [check](commands.md#check) reports every role without its brief file as a
+`brief-missing` finding and exits 1. [init](commands.md#init) writes a placeholder brief for each
+role it configures.
 
 ### One root per app
 

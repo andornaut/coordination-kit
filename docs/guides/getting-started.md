@@ -98,7 +98,9 @@ ck init
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
 per role. Unless kit state folders are already ignored, `init` adds `/.*-kit/` to `.gitignore`,
 which keeps every kit's state folder, including `.coordination-kit/`, untracked. It creates
-`docs/work/` and the local registry, and adds a managed section to an untracked `AGENTS.md`.
+`docs/work/` and the local registry, writes a placeholder
+[brief](../reference/configuration.md#role-briefs) for each role in `docs/roles/` (`ops.md` for a
+single-role checkout named `ops`), and adds a managed section to an untracked `AGENTS.md`.
 Review starts disabled. For a checkout named `ops`:
 
 ```json

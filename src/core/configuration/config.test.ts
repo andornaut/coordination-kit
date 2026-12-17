@@ -35,6 +35,8 @@ describe("validateConfig", () => {
       short: "delivery-kit",
     });
     expect(config).not.toHaveProperty("deprecated");
+    expect(config).not.toHaveProperty("briefRoot");
+    expect(validateConfig({ ...GAMES, briefRoot: "." }).briefRoot).toBe(".");
   });
 
   it.each(["games-workspace", "nobody", 7])(
@@ -91,6 +93,8 @@ describe("validateConfig", () => {
       "/project: was removed in Coordination Kit 20",
     ],
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
+    [{ ...GAMES, briefRoot: "/srv/briefs" }, "/briefRoot: must be a relative path"],
+    [{ ...GAMES, briefRoot: 7 }, "/briefRoot: must be a non-empty string"],
     [{ ...GAMES, renamed: { dogs: "cats" } }, "/renamed/dogs: is configured"],
     [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
     [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],

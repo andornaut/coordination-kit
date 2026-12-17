@@ -1,5 +1,5 @@
-import { realpathSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -102,6 +102,7 @@ describe("role list", () => {
       {
         address: "archies-dog-walks/tech",
         app: "archies-dog-walks",
+        brief: null,
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
         cwd: join(base, "archies-dog-walks/.worktrees/tech"),
         default: true,
@@ -113,6 +114,7 @@ describe("role list", () => {
       {
         address: "game-coordinator",
         app: "game-coordinator",
+        brief: null,
         conversations: { claude: CLAUDE_COORDINATOR, codex: null },
         cwd: join(root, ".worktrees/default"),
         default: true,
@@ -121,6 +123,41 @@ describe("role list", () => {
         short: "game-coordinator",
         worktree: join(root, ".worktrees/default"),
       },
+    ]);
+  });
+
+  it("reports each role's brief file under its app or a shared briefRoot, else null", async () => {
+    const { base, root } = fixture();
+    const write = (path: string) => {
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, "# Brief\n");
+    };
+    const briefs = async () =>
+      (await run(roleListCommand, root)).json.roles.map(
+        ({ address, brief }: { address: string; brief: string | null }) => [address, brief],
+      );
+    // A multi-role app's brief is named by the role, a single-role app's by the app ID.
+    const tech = join(base, "archies-dog-walks/docs/roles/tech.md");
+    const coordinator = join(root, "docs/roles/game-coordinator.md");
+    write(tech);
+    write(coordinator);
+    expect(await briefs()).toEqual([
+      ["archies-dog-walks/tech", tech],
+      ["game-coordinator", coordinator],
+    ]);
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      ...coordinatorConfig(),
+      briefRoot: ".",
+    });
+    expect(await briefs()).toEqual([
+      ["archies-dog-walks/tech", null],
+      ["game-coordinator", coordinator],
+    ]);
+    const shared = join(root, "docs/roles/tech.md");
+    write(shared);
+    expect(await briefs()).toEqual([
+      ["archies-dog-walks/tech", shared],
+      ["game-coordinator", coordinator],
     ]);
   });
 

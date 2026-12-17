@@ -183,6 +183,45 @@ describe("standalone init", () => {
     });
   });
 
+  it("scaffolds a placeholder brief per role, preserves an existing one and passes check", async () => {
+    const root = fixture();
+    const brief = (name: string) => join(root, "docs", "roles", `${name}.md`);
+    mkdirSync(join(root, "docs", "roles"), { recursive: true });
+    writeFileSync(brief("reviewer"), "# Reviewer\n");
+    const args = ["--project", "sample", "--role", "maintainer", "--role", "reviewer"];
+    expect(await run(init, root, ...args)).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        scaffold: {
+          briefs: [
+            { action: "create", path: brief("maintainer"), role: "sample/maintainer" },
+            { action: "preserve", path: brief("reviewer"), role: "sample/reviewer" },
+          ],
+        },
+      },
+    });
+    expect(readFileSync(brief("maintainer"), "utf8")).toMatch(/^# sample\/maintainer\n/);
+    expect(readFileSync(brief("reviewer"), "utf8")).toBe("# Reviewer\n");
+    expect(await run(init, root)).toMatchObject({
+      json: { scaffold: { briefs: [{ action: "preserve" }, { action: "preserve" }] } },
+    });
+    git(root, ["add", "-A"]);
+    const author = ["-c", "user.name=Test", "-c", "user.email=test@example.test"];
+    git(root, [...author, "commit", "-qm", "Set up"]);
+    const checked = await run((io, _root, argv) => main(io, argv), root, "--root", root, "check");
+    expect(checked).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+
+    // A single-role project's brief is named by its app ID.
+    const single = fixture();
+    expect(await run(init, single, "--project", "solo")).toMatchObject({
+      json: {
+        scaffold: {
+          briefs: [{ action: "create", path: join(single, "docs/roles/solo.md"), role: "solo" }],
+        },
+      },
+    });
+  });
+
   it("validates the inferred name and reuses an existing explicit project ID", async () => {
     const root = join(fixture(false), "Invalid Project");
     mkdirSync(root);

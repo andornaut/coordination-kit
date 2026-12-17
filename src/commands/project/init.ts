@@ -2,6 +2,7 @@ import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from
 import { basename, dirname, join } from "node:path";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { roleBriefPath } from "../../core/configuration/briefs.ts";
 import {
   assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
@@ -196,6 +197,24 @@ function checkInit(
   return config;
 }
 
+/** The placeholder brief `init` writes for a role without one; Coordination Kit never reads it. */
+function placeholderBrief(role: string): string {
+  return [
+    `# ${role}`,
+    "",
+    "This role's brief: its responsibilities, boundaries and how it works with the other roles.",
+    "",
+  ].join("\n");
+}
+
+/** Each role's brief, created when missing and otherwise kept as it is. */
+function briefPlan(repo: string, config: ProjectSettings) {
+  return config.project.roles.map((role) => {
+    const path = roleBriefPath(repo, config, role);
+    return { action: regularFile(path) ? "preserve" : "create", path, role };
+  });
+}
+
 const INSTRUCTIONS = "AGENTS.md";
 const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
@@ -270,6 +289,7 @@ function scaffoldPlan(
   return {
     existing,
     report: {
+      briefs: briefPlan(repo, config),
       createWorkDirectory: lstatSync(workDirectory, { throwIfNoEntry: false }) === undefined,
       instructions: {
         action: tracked
@@ -333,6 +353,13 @@ function applyScaffold(
   const { existing, report, tracked, updated } = scaffoldPlan(git, entry, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
+  for (const { action, path, role } of report.briefs) {
+    if (action === "create") {
+      mkdirSync(dirname(path), { mode: 0o755, recursive: true });
+      ensureProjectDirectory(dirname(path));
+      writeDurable(path, placeholderBrief(role), { exclusive: true, mode: 0o644 });
+    }
+  }
   if (tracked) {
     return report;
   }

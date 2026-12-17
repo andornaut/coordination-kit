@@ -3,7 +3,8 @@
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. It lists marked rules to verify against code and the documentation that
 // could be shortened (finished items and superseded sections). An app other than the root with its
-// own coordination-kit.json is a finding: an app belongs to exactly one root. Each deprecated key of
+// own coordination-kit.json is a finding: an app belongs to exactly one root. So is a role of the app
+// without its brief file. Each deprecated key of
 // the configuration is a note, which does not fail the check. Prints one JSON object; exits 0 when
 // no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync } from "node:fs";
@@ -11,6 +12,7 @@ import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { roleBrief, roleBriefPath } from "../core/configuration/briefs.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
@@ -78,8 +80,23 @@ function rootConflicts(layout: Layout, app: App): Finding[] {
     }));
 }
 
+/** Each role of the app without its brief file, named by its expected path. */
+function missingBriefs(layout: Layout, app: App): Finding[] {
+  const root = realpathSync(layout.root);
+  return app.roles
+    .filter((role) => roleBrief(root, layout.config, role) === null)
+    .map((role) => {
+      const brief = roleBriefPath(root, layout.config, role);
+      return {
+        code: "brief-missing",
+        message: `role ${role} has no brief: create ${brief}`,
+        path: relative(app.path, brief).split(sep).join("/"),
+      };
+    });
+}
+
 function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): AppCheck {
-  const conflicts = rootConflicts(layout, app);
+  const layoutFindings = [...rootConflicts(layout, app), ...missingBriefs(layout, app)];
   const empty = {
     candidates: [],
     designAreas: 0,
@@ -91,12 +108,12 @@ function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): 
   if (app.reason !== null || app.checkout === null) {
     const findings = [
       { code: "app-unavailable", message: app.reason ?? "no checkout", path: "." },
-      ...conflicts,
+      ...layoutFindings,
     ];
     return { ...empty, app: app.id, findings, ok: false, path: app.path };
   }
   const work = checkWork(hostname(), app.path, app);
-  const findings: Finding[] = [...conflicts, ...work.findings];
+  const findings: Finding[] = [...layoutFindings, ...work.findings];
   let audit: DocsAudit | null = null;
   let plan: DocsCompactionPlan | null = null;
   try {

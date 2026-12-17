@@ -13,6 +13,12 @@ own reports as `coordination-kit/watchdog`. `msg send --from` is the one place a
 sender, so a runner without a session can send as its own address: a configured role, or any other
 well-formed address, recorded as a declared sender.
 
+Each role's brief, the Markdown that describes its responsibilities, sits at a path derived from
+the configuration: `docs/roles/` under the app's directory, or under the one `briefRoot` that
+keeps every brief together. Coordination Kit reports the path and checks the file exists but never
+reads it, so the brief's form stays with the tools that use it. See
+[role briefs](../reference/configuration.md#role-briefs).
+
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
 belongs to Coordination Kit: `join`, `role list`, `role check` and handoffs. Anything that needs a
 process or a terminal pane belongs to Workspace Kit, which reads role facts through `role list`
@@ -129,3 +135,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0185 | Record a new role's linked worktree on its first join                   | [ck-0185.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0185.md) |
 | ck-0186 | Apply the CK 20.1 review fixes                                          | [ck-0186.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0186.md) |
 | ck-0188 | Remove the prune machinery written for approval waits                   | [ck-0188.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0188.md) |
+| ck-0192 | Resolve role brief files                                                | [ck-0192.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0192.md) |

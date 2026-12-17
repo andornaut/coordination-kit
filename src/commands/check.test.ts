@@ -53,6 +53,7 @@ function fixture(files: Record<string, string> = {}): string {
   scratches.push(root);
   const all: Record<string, string> = {
     "apps/beta/docs/design/core.md": design(["be-0001"]),
+    "apps/beta/docs/roles/beta.md": "# beta\n",
     "apps/beta/docs/guide.md": "# Guide\n",
     "apps/beta/docs/work/be-0001.md": work("be-0001", "approved"),
     "coordination-kit.json": `${JSON.stringify({
@@ -61,6 +62,7 @@ function fixture(files: Record<string, string> = {}): string {
     })}\n`,
     "docs/design/core.md": design(["al-0001", "al-0002"]),
     "docs/guide.md": "# Guide\n",
+    "docs/roles/alpha.md": "# alpha\n",
     "docs/work/al-0001.md": work("al-0001", "approved"),
     "docs/work/al-0002.md": `${work("al-0002", "done")}See [gone](../gone.md).\n`,
     ...files,
@@ -130,6 +132,51 @@ it("notes the deprecated coordinator key without failing", async () => {
       pointer: "/coordinator",
     },
   ]);
+});
+
+it("reports each role without its brief file, under each app or a shared briefRoot", async () => {
+  const config = (briefRoot?: string) =>
+    `${JSON.stringify({
+      apps: {
+        alpha: { path: "." },
+        beta: { defaultRole: "art", path: "apps/beta", roles: ["art", "tech"] },
+      },
+      ...(briefRoot === undefined ? {} : { briefRoot }),
+      schema: 2,
+    })}\n`;
+  const root = fixture({
+    "apps/beta/docs/roles/art.md": "# art\n",
+    "coordination-kit.json": config(),
+  });
+  const briefs = (json: { apps: { findings: { code: string; path: string }[] }[] }) =>
+    json.apps.map(({ findings }) => findings.filter(({ code }) => code === "brief-missing"));
+  const missing = await check(root);
+  expect(missing).toMatchObject({ code: EXIT_INVALID, err: "" });
+  expect(briefs(missing.json)).toEqual([
+    [],
+    [
+      {
+        code: "brief-missing",
+        message: `role beta/tech has no brief: create ${join(root, "apps/beta/docs/roles/tech.md")}`,
+        path: "docs/roles/tech.md",
+      },
+    ],
+  ]);
+  expect((await check(root, "alpha")).code).toBe(EXIT_OK);
+
+  // A shared briefRoot holds every app's briefs: alpha's by app ID, beta's by role name.
+  writeFileSync(join(root, "coordination-kit.json"), config("shared"));
+  const shared = await check(root);
+  expect(shared.code).toBe(EXIT_INVALID);
+  expect(briefs(shared.json).map((found) => found.map(({ path }) => path))).toEqual([
+    ["shared/docs/roles/alpha.md"],
+    ["../../shared/docs/roles/art.md", "../../shared/docs/roles/tech.md"],
+  ]);
+  mkdirSync(join(root, "shared/docs/roles"), { recursive: true });
+  for (const name of ["alpha", "art", "tech"]) {
+    writeFileSync(join(root, `shared/docs/roles/${name}.md`), `# ${name}\n`);
+  }
+  expect(await check(root)).toMatchObject({ code: EXIT_OK, json: { ok: true } });
 });
 
 it("reports work-file and documentation findings per app, by app ID or for all", async () => {
