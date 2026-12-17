@@ -10,19 +10,19 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    checkout and configure each app's path and roles there.
 2. Install the exact Coordination Kit, Delivery Kit and Workspace Kit
    releases at the workspace root. Workspace Kit requires Delivery Kit. This
-   example uses Coordination Kit 20.0.0, Delivery Kit 15.0.0 and Workspace Kit
-   0.11.0. Use the existing pins when joining a configured workspace.
+   example uses Coordination Kit 20.1.0, Delivery Kit 15.0.0 and Workspace Kit
+   0.11.1. Use the existing pins when joining a configured workspace.
 
    ```sh
    npm install --save-dev --strict-peer-deps \
-     https://github.com/andornaut/coordination-kit/releases/download/v20.0.0/coordination-kit-20.0.0.tgz \
+     https://github.com/andornaut/coordination-kit/releases/download/v20.1.0/coordination-kit-20.1.0.tgz \
      https://github.com/andornaut/delivery-kit/releases/download/v15.0.0/delivery-kit-15.0.0.tgz \
-     https://github.com/andornaut/workspace-kit/releases/download/v0.11.0/workspace-kit-0.11.0.tgz
+     https://github.com/andornaut/workspace-kit/releases/download/v0.11.1/workspace-kit-0.11.1.tgz
    ```
 
-3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v20.0.0/docs/guides/getting-started.md#set-up-an-app-workspace)
+3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v20.1.0/docs/guides/getting-started.md#set-up-an-app-workspace)
    for app configuration and registry bindings. Use its
-   [work-file guide](https://github.com/andornaut/coordination-kit/blob/v20.0.0/docs/reference/work-files.md)
+   [work-file guide](https://github.com/andornaut/coordination-kit/blob/v20.1.0/docs/reference/work-files.md)
    for work records. Create `workspace-kit.json` at the workspace root with
    `"schema": 2`, a window name for each registered role, and optionally the
    session namespace and the role catalog for startup briefs, as described in
@@ -44,14 +44,14 @@ prints one report and exits 1 if it finds problems.
 npx --no-install workspace-kit check --root .
 ```
 
-After starting, `workspace-kit status --root .` reports the sessions, role
-checks, the wake pause and the runner.
-
 Start the registered sessions and, when delegated, the missing runner.
 
 ```sh
 npx --no-install workspace-kit start --root .
 ```
+
+After starting, `workspace-kit status --root .` reports the sessions, role
+checks, the wake pause and the runner.
 
 Use `npx --no-install workspace-kit stop --root .` to pause wakes and stop the
 workspace. A verified full start resumes wakes. See

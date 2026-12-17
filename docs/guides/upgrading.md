@@ -15,10 +15,8 @@
    migration.
 4. Apply the exact qualified package set and configuration. Declare `apps` or a
    standalone `project` in `coordination-kit.json`. Key `sessions.windows` in
-   `workspace-kit.json` by registered role addresses. If the
-   configuration sets `appStateDir`, complete the kit owners' offline state
-   migration before removing it. Verify versions and recorded state before
-   restarting.
+   `workspace-kit.json` by registered role addresses. Verify versions and
+   recorded state before restarting.
 5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
@@ -95,8 +93,9 @@ and the
    `delivery-kit check` and reports it as `delivery.check`. Workspace Kit no
    longer probes the Codex control socket: the report's `socket` object is
    now the path `codexControlSocket`. Socket and binding failures still block
-   `start` and `brief --send`, now through `coordination-kit role check
-ADDRESS`, run once per selected role before each launch or send. A failing
+   `start` and `brief --send`, now through
+   `coordination-kit role check ADDRESS`, run once per selected role before
+   each launch or send. A failing
    role is reported as blocked with the check's JSON as `roleCheck`, and
    `status` names each failing role and its `problem`.
    `start --no-brief` skips the check. A role without a conversation has the
@@ -160,4 +159,4 @@ registry bus owner.
 If the workspace still uses legacy tmux markers, follow the
 [Workspace Kit 0.9.0 migration procedure](https://github.com/andornaut/workspace-kit/blob/v0.9.0/docs/guides/upgrading.md#migrate-existing-tmux-markers)
 with the 0.9.0 release during step 4. Verify the exact registered bindings with
-`workspace-kit check --root DIR` before step 5.
+`workspace-kit status --root DIR` before step 5.

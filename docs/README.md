@@ -8,7 +8,8 @@ and run the first workspace checks.
 - [Planned downtime](guides/upgrading.md) covers package upgrades.
 - [Workspace configuration](reference/workspace-configuration.md) covers
   session settings, delegated runner startup, and package compatibility.
-- [Workspace Kit work records](work/README.md) link to the kit's work index.
+- [Work tracking](design/work-tracking.md#work-items) lists the kit's work
+  records.
 
 Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/v20.0.0/docs/reference/registry.md)
 and [work records](https://github.com/andornaut/coordination-kit/blob/v20.0.0/docs/reference/store.md#work-records).
@@ -18,9 +19,11 @@ in [Coordination Kit interface](reference/workspace-configuration.md#coordinatio
 
 ## Check the package
 
-Run the checks from the Workspace Kit source checkout. `make check` runs the
-type check, lint, tests and build in containers; `make lint`, `make test` and
-`make build` run one stage.
+Run the checks from the Workspace Kit source checkout. `make check` runs every
+stage in containers, and `make lint`, `make test` and `make build` run one
+stage. `lint` runs the type check, Prettier, ESLint, Markdown lint and
+ShellCheck on the container scripts. `build` builds `dist/cli.js` and runs the
+package check.
 
 ```sh
 make check
@@ -51,9 +54,9 @@ rm -r "$seed"
 npm run pack -- COMMIT_SHA /absolute/new/directory
 ```
 
-CI runs the same npm commands natively with the pinned Node version: `lint`
-runs the type check, Prettier, ESLint and Markdown, then `build`, `test` and
-`package` run unless a push or pull request changes only `docs/`. The
-`package` job fills the cache volume, runs `npm run pack` for the exact commit
-and, on `main`, retains the three files as
-`workspace-kit-release-SHA-ATTEMPT`.
+CI runs the checks natively with the pinned Node version. The `lint` job runs
+the type check, Prettier, ESLint, Markdown lint and ShellCheck. The `build`,
+`test` and `package` jobs run alongside it, independent of its result, unless a
+push or pull request changes only `docs/`. The `package` job fills the cache
+volume, runs `npm run pack` for the exact commit and, on `main`, retains the
+three files as `workspace-kit-release-SHA-ATTEMPT`.

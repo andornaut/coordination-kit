@@ -5,8 +5,8 @@ pass `--root DIR`. `--root` takes precedence over the variable, and the
 variable over the current directory.
 
 Every command prints one JSON report with `schema: 1` on stdout. Only `--help`
-prints text. Usage errors and failures print `workspace-kit: MESSAGE` on
-stderr.
+and `--version` print text. Usage errors and failures print
+`workspace-kit: MESSAGE` on stderr.
 
 | Exit | Meaning                                                                                                                                                                    |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -15,17 +15,22 @@ stderr.
 | 2    | Usage error.                                                                                                                                                               |
 | 3    | Refusal: `workspace-kit.json` is missing (`{schema, error: "config-missing", path}` on stderr) or an `ADDRESS` is unknown (`{schema, error: "unknown-address", address}`). |
 
-| Command  | Report                                                                                                                         |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                              |
-| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
-| `brief`  | `revision`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                   |
-| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                        |
-| `stop`   | `sessions`, `runner` and `wakes`                                                                                               |
+| Command  | Report                                                                                                                                         |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                              |
+| `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
+| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                   |
+| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                                        |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                                               |
+
+`verification` in the `status` and `brief` reports is a fixed note: the native
+project, pending questions, quota, HOLD and Remote Control connection need the
+caller's own native verification.
 
 `check` covers configuration only and inspects no process, pane or
-conversation. It validates `workspace-kit.json` with its role catalog, checks
-that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
+conversation. It validates `workspace-kit.json` with its role catalog and
+[tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
+checks that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
 workspace root and inside the peer ranges, that `sessions.windows` names a
 window for each selected role and no unregistered role, and that each
 `delivery.notify` entry is a registered address. It then runs
@@ -35,9 +40,11 @@ window for each selected role and no unregistered role, and that each
 session's tmux pane, frontend and conversation with its installed tools,
 `coordination-kit role check`, the workspace wake pause, and
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
-outcome. `status ADDRESS... --harness claude|codex` reports the selected
-sessions as they would launch on that harness, which handoff preparation uses
-to inspect the target. A role without a conversation on its harness is reported as
+outcome. When the Delivery Kit status call fails, `delivery.runner` is
+`{"status": "unavailable"}` and `problems` reports the failure.
+`status ADDRESS... --harness claude|codex` reports the selected sessions as
+they would launch on that harness, which handoff preparation uses to inspect
+the target. A role without a conversation on its harness is reported as
 `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use
 Delivery Kit status for runner lock, idle, and drain state, attested package
 provenance, and known CI and deployment outcomes for the last push.
@@ -45,7 +52,8 @@ provenance, and known CI and deployment outcomes for the last push.
 Pass addresses as positional `ADDRESS` arguments, as
 `coordination-kit role list` prints them: `APP` selects all of the app's
 roles and `APP/ROLE` selects one role. `workspace-kit --help` lists the
-commands, and `workspace-kit COMMAND --help` lists each command's options.
+commands, `workspace-kit COMMAND --help` lists each command's options, and
+`workspace-kit --version` prints the package version and exits 0.
 
 | Command               | Without `ADDRESS`                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -70,6 +78,15 @@ Before each launch, `start` runs `coordination-kit role check ADDRESS` and
 reports a role that fails it as blocked without launching it. `brief --send`
 applies the same guard.
 
+After launching Claude sessions, `start` watches each launched pane for up to
+60 seconds for Claude's development-channels warning ("Loading development
+channels"). When the warning names exactly the `coordination-kit` server and
+has the local-development option selected, `start` sends Enter to confirm it.
+This is the only prompt Workspace Kit answers. The role is reported as blocked
+when the pane shows a directory-trust prompt or any other prompt, when the pane
+is unavailable, when no warning appears within 60 seconds, or when the warning
+is still shown at the timeout.
+
 `--no-brief` prepares held sessions: it skips the role check, sends no brief,
 leaves the runner alone, leaves wakes paused and writes a brief that preserves the
 handoff hold. With
@@ -86,15 +103,18 @@ ADDRESS` runs inside the target session. Prepare a Claude target in this order:
 2. `workspace-kit start ADDRESS --harness claude --no-brief --new`. A role with no
    Claude conversation gets a fresh one, launched with `--session-id`. The start
    report shows it as `conversation` with `registered: false`, and the held brief
-   tells the session to run `coordination-kit join ADDRESS` first and keep the
-   handoff hold.
+   tells the session to first run the installed Coordination Kit CLI as
+   `node CLI --root ROOT join ADDRESS`, where `CLI` is
+   `node_modules/@andornaut/coordination-kit/dist/cli.js` under the workspace
+   root, and keep the handoff hold.
 3. `coordination-kit handoff send ID`. The target session runs `join ADDRESS`.
 4. `coordination-kit handoff complete ID`.
 
 Workspace Kit cannot create a Codex thread. For a Codex target with no
-registered conversation, `start` refuses; launch Codex in the role's tmux window
-and run `coordination-kit join ADDRESS` there. Without both `--no-brief` and
-`--new`, a role with no conversation on the target harness is refused as before.
+registered conversation, `start` reports the role as blocked; launch Codex in
+the role's tmux window and run `coordination-kit join ADDRESS` there. Without
+both `--no-brief` and `--new`, `start` reports a role with no conversation on
+the target harness as blocked.
 
 If a launched frontend becomes visible after the startup check, verify the
 exact live binding before sending its brief.

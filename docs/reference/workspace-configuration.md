@@ -33,17 +33,22 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 `schema` must be 2. Every other key is optional. An unknown key at the top
 level, in `sessions`, in `delivery` or in `briefs` is refused.
 
-| Key                                       | Default                   | Meaning                                                                                   |
-| ----------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
-| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                        |
-| `sessions.windows`                        | `{}`                      | Window name per registered role address. `check` requires one per role.                   |
-| `sessions.remoteControl`                  | `true`                    | Launch Claude with Remote Control.                                                        |
-| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                    |
-| `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                   |
-| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.           |
-| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                      |
-| `delivery.sshAgent`                       | `inherit`                 | The runner's SSH agent: `inherit` the caller's, `checkout` (none) or the `desktop` agent. |
-| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                      |
+| Key                                       | Default                   | Meaning                                                                                                                                             |
+| ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                                                                                  |
+| `sessions.windows`                        | `{}`                      | Window name per registered role address. `check` requires one per role.                                                                             |
+| `sessions.remoteControl`                  | `true`                    | Launch Claude with Remote Control.                                                                                                                  |
+| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                                                                              |
+| `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                                                                             |
+| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.                                                                     |
+| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                                                                                |
+| `delivery.sshAgent`                       | `inherit`                 | The runner's `SSH_AUTH_SOCK` when `start` starts it: `inherit` keeps the caller's, `checkout` unsets it and `desktop` sets `/run/user/UID/gcr/ssh`. |
+| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                                                                                |
+
+The session namespace and every window name, including a namespace inferred
+from the root's directory name, must be valid tmux names: a letter or digit
+followed by letters, digits, hyphens or underscores, with no `.`. `check`
+reports a name that breaks this rule.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel`. The channel
@@ -60,13 +65,19 @@ Workspace Kit is a CLI only: the package exports no modules.
   `purpose`, `scope`, `owns`, `boundaries`, `handoffs` and `tools`
   (`required` and `whenNeeded` tool IDs).
 - `roleTypes`: maps a role address to a contract in `roles`.
-- `tools`: a `description` per tool ID.
+- `tools`: a `description` per tool ID. Workspace Kit probes `repository`
+  (the registered root and edit worktree exist), `git`, `role-messaging`,
+  `registry` and `delivery-observation` (the installed Coordination Kit CLI)
+  and `isolated-checks` (the Docker CLI). It reports any other tool ID as
+  `unavailable`.
 - `protocol`: lines every brief repeats.
 - `workflow`: steps with `stage`, `owner` and `evidence`.
 - `references`: `label` and relative workspace `path` entries.
 
 `check` validates the catalog with the rest of the file. `start` and
-`brief --send` refuse to send a brief when the catalog changes while they run.
+`brief --send` send no brief when the catalog changes while they run: `start`
+reports a role it has not launched yet as blocked, and `brief --send` reports
+the brief as `not-sent`.
 
 ## Delegated runner startup
 
@@ -79,9 +90,10 @@ elsewhere.
 Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
 Kit. Install the exact Delivery Kit archive at the workspace root, beside
 Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
-with the workspace root and no Delivery Kit or Coordination Kit environment
-variables. A missing install fails each call, and `check` reports it as an
-issue.
+with `--root ROOT` and removes `DELIVERY_KIT_ROOT`, `COORDINATION_KIT_ROOT` and
+the caller's native session IDs from its environment. `SSH_AUTH_SOCK` follows
+`delivery.sshAgent` when `start` starts the runner. A missing install fails
+each call, and `check` reports it as a problem.
 
 | Command                                             | Delivery Kit call                                        |
 | --------------------------------------------------- | -------------------------------------------------------- |
@@ -104,7 +116,8 @@ and waits up to 1080 seconds for the command.
 `check` reports `delivery` as `managed` and `check` (Delivery Kit's check
 output, or `{error}` when the call fails). A failed call or a check that is not
 ok is a problem. `status` reports `delivery` as `managed`, `runner` and each
-app's last `outcome`.
+app's last `outcome`. When the Delivery Kit status call fails, `runner` is
+`{"status": "unavailable"}` and `status` adds a problem.
 
 ## State and configuration
 
@@ -131,7 +144,7 @@ imports no Coordination Kit modules and reads none of its files.
 
 | Command                                    | Workspace Kit uses                                                                                                                                                                          |
 | ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths                                                                |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, the apps for `delivery.notify`, and each role's app, role, harness, conversations and paths                                |
 | `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                    |
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                |
@@ -140,11 +153,11 @@ imports no Coordination Kit modules and reads none of its files.
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                       |
 
 `start`, `stop`, `status` and `brief` read `role list` again before each
-change and refuse when its revision has changed. Checkpoints and Workspace Kit
-locks live under the reported state directory. Workspace Kit does not use the
-role list `apps`. A named role (non-null `role`) gets the default window name
-`app_<app>_<address>`, and the role of a single-role app, such as a kit
-or the workspace role, gets `role_<address>`. Slashes in the address become
+change and refuse when its revision has changed. Checkpoints live under the
+reported state directory, and Workspace Kit locks and briefs under
+`<root>/.workspace-kit/`. A named role (non-null `role`) gets the default
+window name `app_<app>_<address>`, and the role of a single-role app, such as a
+kit or the workspace role, gets `role_<address>`. Slashes in the address become
 underscores, and `sessions.windows` overrides either name.
 
 ## Compatibility
