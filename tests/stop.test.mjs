@@ -8,7 +8,7 @@ import { main as start } from "../scripts/start.mjs";
 import { main as stop } from "../scripts/stop.mjs";
 import {
   coordinationKit,
-  deliveryKitApps,
+  deliveryKitStatus,
   roleEntry,
 } from "./fixtures/coordination-kit.mjs";
 
@@ -43,7 +43,7 @@ function workspace(t) {
   const output = [];
   const ports = {
     ck: coordinationKit(state),
-    workspaceDk: deliveryKitApps([
+    workspaceDk: deliveryKitStatus([
       { app: "example", path: root },
       { app: "external", path: root },
     ]),
@@ -99,9 +99,9 @@ test("stop fences wakes before draining exact managed lanes and retries without 
   assert.equal(await stop(ports, args), 0);
   assert.deepEqual(calls, [
     ["wakes", true],
-    ["runner", "stop", "--app", "example"],
+    ["stop", "example"],
     ["wakes", true],
-    ["runner", "stop", "--app", "example"],
+    ["stop", "example"],
   ]);
   assert.match(output.join("\n"), /runner example .*already-stopped/);
   await assert.rejects(
@@ -144,7 +144,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
     );
     assert.deepEqual(calls.slice(0, 2), [
       ["wakes", true],
-      ["runner", "stop", "--app", "example"],
+      ["stop", "example"],
     ]);
     assert.equal(calls.length, 3);
     assert.equal(calls[2][3], pane.pane);
@@ -263,14 +263,14 @@ test("start clears the fence only after full exact restart", async (t) => {
     1,
   );
   assert.deepEqual(calls, [
-    ["status", "--app", "example"],
-    ["status", "--app", "example"],
+    ["status", "example"],
+    ["status", "example"],
   ]);
   assert.match(output.join("\n"), /Workspace wakes remain paused/);
   assert.equal(await start(starting, ["--root", root]), 0);
   assert.deepEqual(calls.slice(-3), [
-    ["status", "--app", "example"],
-    ["status", "--app", "example"],
+    ["status", "example"],
+    ["status", "example"],
     ["wakes", false],
   ]);
 });

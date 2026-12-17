@@ -2,7 +2,7 @@
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
 Workspace Kit takes roles from `coordination-kit role list` and delivery lanes
-from `delivery-kit apps`.
+from `delivery-kit status`.
 Use the registered role key for `--role`, `sessions.windows`, panes, and
 checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
 shared contracts through `roleTypes`.
@@ -51,11 +51,13 @@ beside `coordination-kit.json` with the same app IDs and paths. Set the app's
 for lanes managed elsewhere. Omit `delivery` entirely for a sessions-only
 workspace.
 
-Workspace Kit lists the lanes with `delivery-kit apps` from the Delivery Kit
-installed at the workspace root, with `DELIVERY_KIT_ROOT` set to the
-workspace. Without that install the workspace has no lanes. Each
-`delivery.startup` key must name a listed lane, and each lane's runner commands
-use the Delivery Kit installed in its app checkout.
+Workspace Kit lists the lanes with `delivery-kit status`, without an app, from
+the Delivery Kit installed at the workspace root, with `DELIVERY_KIT_ROOT` set
+to the workspace. Without that install the workspace has no lanes. Each
+`delivery.startup` key must name a listed lane. Each lane's `status APP`,
+`start APP` and `stop APP` use the Delivery Kit installed in its app checkout.
+`stop` keeps Delivery Kit's default drain timeout and waits up to 1080 seconds
+for the command.
 
 `stop` and an unscoped `start` manage every `coordinator` lane. With
 `--role`, `start` and `check` select only the lanes whose app is the `app`

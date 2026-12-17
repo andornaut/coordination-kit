@@ -25,7 +25,7 @@ import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 import {
   coordinationKit,
-  deliveryKitApps,
+  deliveryKitStatus,
   roleEntry,
 } from "./fixtures/coordination-kit.mjs";
 
@@ -175,7 +175,7 @@ test("check reports installed kits and selected delivery without blocking sessio
         }),
       ],
     }),
-    workspaceDk: deliveryKitApps([{ app: "example", path: root }]),
+    workspaceDk: deliveryKitStatus([{ app: "example", path: root }]),
     processes: () => [],
     panes: () => [],
     socketAvailable: async () => true,
@@ -240,7 +240,7 @@ test("check reports installed kits and selected delivery without blocking sessio
   });
   write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(calls, [["example", ["status", "--app", "example"]]]);
+  assert.deepEqual(calls, [["example", ["status", "example"]]]);
   assert.equal(output.kits.installed.deliveryKit, "14.0.0");
   assert.equal(Object.hasOwn(output.delivery, "adapter"), false);
   assert.deepEqual(output.delivery.lanes, [

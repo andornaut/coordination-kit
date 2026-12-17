@@ -20,7 +20,7 @@ import {
 } from "../scripts/delivery-runner.mjs";
 import {
   coordinationKit,
-  deliveryKitApps,
+  deliveryKitStatus,
   roleEntry,
 } from "./fixtures/coordination-kit.mjs";
 
@@ -59,7 +59,7 @@ function workspacePorts(t, lanes, state) {
   t.after(() => rmSync(stateDir, { recursive: true }));
   return {
     ck: coordinationKit({ ...state, stateDir }),
-    workspaceDk: deliveryKitApps(
+    workspaceDk: deliveryKitStatus(
       lanes.map((app) => ({ app, path: `/${app}` })),
     ),
   };
@@ -90,7 +90,7 @@ test("startup preserves busy and idle incumbents and never invokes runner contro
     });
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
-      [["status", "--app", app]],
+      [["status", app]],
     );
   }
 });
@@ -120,9 +120,9 @@ test("a missing runner starts through Delivery Kit with configured SSH and witho
   assert.deepEqual(
     ports.calls.map(({ args }) => args),
     [
-      ["status", "--app", app],
-      ["runner", "start", "--app", app],
-      ["status", "--app", app],
+      ["status", app],
+      ["start", app],
+      ["status", app],
     ],
   );
   for (const { env } of ports.calls)
@@ -210,9 +210,9 @@ test("workspace metadata selects managed runners and SSH independently of sessio
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
       [
-        ["status", "--app", app],
-        ["runner", "start", "--app", app],
-        ["status", "--app", app],
+        ["status", app],
+        ["start", app],
+        ["status", app],
       ],
     );
     for (const { env } of ports.calls)
@@ -423,14 +423,14 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   );
 });
 
-test("delivery lanes come from the workspace Delivery Kit apps command", () => {
-  const workspaceDk = deliveryKitApps([{ app: "sample", path: "/sample" }]);
+test("delivery lanes come from the workspace Delivery Kit status listing", () => {
+  const workspaceDk = deliveryKitStatus([{ app: "sample", path: "/sample" }]);
   assert.deepEqual(
     deliveryLanes({ workspaceDk, env: { ...nativeEnv, PATH: "/bin" } }, root),
     [{ app: "sample", path: "/sample" }],
   );
   assert.deepEqual(workspaceDk.calls, [
-    { args: ["apps"], env: { DELIVERY_KIT_ROOT: root, PATH: "/bin" } },
+    { args: ["status"], env: { DELIVERY_KIT_ROOT: root, PATH: "/bin" } },
   ]);
   assert.deepEqual(deliveryLanes({ workspaceDk: null }, root), []);
   const reply = (status, stdout, stderr = "") => ({
@@ -439,18 +439,19 @@ test("delivery lanes come from the workspace Delivery Kit apps command", () => {
   assert.throws(
     () =>
       deliveryLanes(reply(1, "", "delivery-kit: invalid workspace\n"), root),
-    /delivery-kit apps failed: delivery-kit: invalid workspace$/,
+    /delivery-kit status failed: delivery-kit: invalid workspace$/,
   );
   for (const apps of [
-    [{ id: "sample", path: "sample" }],
+    [{ id: "sample", path: "/sample" }],
+    [{ appId: "sample", path: "sample" }],
     [
-      { id: "sample", path: "/a" },
-      { id: "sample", path: "/b" },
+      { appId: "sample", path: "/a" },
+      { appId: "sample", path: "/b" },
     ],
   ])
     assert.throws(
       () => deliveryLanes(reply(0, JSON.stringify({ schema: 1, apps })), root),
-      /Unexpected delivery-kit apps output/,
+      /Unexpected delivery-kit status output/,
     );
 });
 

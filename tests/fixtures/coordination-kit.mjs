@@ -56,14 +56,16 @@ export function coordinationKit(state) {
   return Object.assign(port, { calls, state });
 }
 
-/** A workspace Delivery Kit port that answers `delivery-kit apps` for the given lanes. */
-export function deliveryKitApps(lanes) {
+/** A workspace Delivery Kit port that answers `delivery-kit status` for the given lanes. */
+export function deliveryKitStatus(lanes) {
   const calls = [];
   const port = (args, env) => {
     calls.push({ args, env });
     const apps = lanes.map(({ app, path }) => ({
-      id: app,
-      name: app,
+      appId: app,
+      status: "not running",
+      runner_lock_held: false,
+      loop_lock_held: false,
       path,
       bus: join(path, ".bus"),
     }));

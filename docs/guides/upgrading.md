@@ -5,7 +5,8 @@
 1. Record pins, bindings, pending decisions, holds, delivery controls, schedules,
    and cursors. For an app-only update, drain that app's lane.
 2. Park affected workspace writers. For each affected lane, use the installed
-   Delivery Kit's `runner stop --app ID` from the workspace. Verify the resident
+   Delivery Kit's `stop ID` (`runner stop --app ID` before Delivery Kit 15) from
+   the workspace. Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
    have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/reference/runner.md#supervision)
    and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md).
@@ -35,9 +36,11 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. Workspace Kit lists delivery lanes with `delivery-kit apps` from the
-   Delivery Kit installed at the workspace root, which reads
-   `delivery-workspace.json`. Keep that install for delegated runners. See
+2. Workspace Kit lists delivery lanes with `delivery-kit status`, without an
+   app, from the Delivery Kit installed at the workspace root, which reads
+   `delivery-workspace.json`. Keep that install for delegated runners. Runner
+   commands use the Delivery Kit 15 forms `status APP`, `start APP` and
+   `stop APP`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
 3. `start --role` and `check --role` select the lanes whose app is the `app`
    of a selected role. Workspace Kit no longer uses the registry's

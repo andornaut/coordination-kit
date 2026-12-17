@@ -223,7 +223,7 @@ export function reconcileRunner(ports, root, app) {
         "Delivery Kit status does not confirm both runner locks are free",
       );
 
-    const started = dkJson(ports, app, ["runner", "start", "--app", app], env);
+    const started = dkJson(ports, app, ["start", app], env);
     if (
       started.schema !== 1 ||
       started.appId !== app ||

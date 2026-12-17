@@ -32,21 +32,24 @@ export function workspaceDk(root, timeout = 30000) {
 }
 
 /**
- * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit apps`:
- * {"schema": 1, "apps": [{"id", "name", "path", "bus"}]} sorted by id, with
- * absolute paths. A workspace without Delivery Kit at its root has no lanes.
+ * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit status`
+ * without an app: {"schema": 1, "apps": [STATUS]}, where each per-app status also
+ * carries absolute `path` and `bus`. A workspace without Delivery Kit at its root
+ * has no lanes.
  */
 export function deliveryLanes(ports, root) {
+  // CLEANUP (added 2026-12-17): confirm the schema, `apps`, `appId` and `path` field
+  // names against the Delivery Kit 15 candidate, then remove this note.
   const run =
     ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
   if (!run) return [];
   const result = run(
-    ["apps"],
+    ["status"],
     runnerEnv(ports.env ?? process.env, root, undefined),
   );
   if (result.error || result.status !== 0)
     throw new Error(
-      `delivery-kit apps failed: ${
+      `delivery-kit status failed: ${
         result.stderr?.trim() ||
         result.error?.message ||
         `exit ${result.status}`
@@ -56,21 +59,22 @@ export function deliveryLanes(ports, root) {
   try {
     output = JSON.parse(result.stdout);
   } catch {
-    throw new Error("delivery-kit apps printed invalid JSON");
+    throw new Error("delivery-kit status printed invalid JSON");
   }
   const valid =
     output?.schema === 1 &&
     Array.isArray(output.apps) &&
     output.apps.every(
       (entry) =>
-        typeof entry?.id === "string" &&
-        entry.id.length > 0 &&
+        typeof entry?.appId === "string" &&
+        entry.appId.length > 0 &&
         typeof entry.path === "string" &&
         isAbsolute(entry.path),
     ) &&
-    new Set(output.apps.map((entry) => entry.id)).size === output.apps.length;
-  if (!valid) throw new Error("Unexpected delivery-kit apps output");
-  return output.apps.map(({ id, path }) => ({ app: id, path }));
+    new Set(output.apps.map((entry) => entry.appId)).size ===
+      output.apps.length;
+  if (!valid) throw new Error("Unexpected delivery-kit status output");
+  return output.apps.map(({ appId, path }) => ({ app: appId, path }));
 }
 
 // Without a selection, every lane with coordinator startup is selected. With
@@ -126,7 +130,7 @@ export function dkJson(ports, app, args, env) {
 }
 
 export function runnerStatus(ports, app, env) {
-  const status = dkJson(ports, app, ["status", "--app", app], env);
+  const status = dkJson(ports, app, ["status", app], env);
   if (status?.appId !== app)
     throw new Error(`Delivery Kit status did not identify app ${app}`);
   return status;
@@ -138,7 +142,7 @@ export const stopCommandTimeout = 1_080_000;
 export function stopManagedRunner(ports, root, app) {
   const env = runnerEnv(ports.env, root, undefined);
   try {
-    const receipt = dkJson(ports, app, ["runner", "stop", "--app", app], env);
+    const receipt = dkJson(ports, app, ["stop", app], env);
     if (
       receipt.schema !== 1 ||
       receipt.appId !== app ||
