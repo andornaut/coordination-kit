@@ -46,7 +46,8 @@ addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value mu
 role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner`, `--owner`, the
 configured `coordinator`), `APP` of an app with several roles is refused: `msg send --to`, `join`
 and `handoff ready` refuse it with `role-ambiguous`. `msg send --to APP --default-role` and
-`join APP --default-role` name the app's [default role](configuration.md#apps-and-roles);
+`join APP --default-role` name the app's [default role](configuration.md#apps-and-roles), which
+for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
 usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,

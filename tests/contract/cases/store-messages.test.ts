@@ -194,6 +194,43 @@ suite("store messages", () => {
     expect(result).toMatchObject({ code: 3, stderr: '{"error":"caller-unbound"}\n', stdout: "" });
   });
 
+  contract("resolves --default-role for single-role and multi-role apps", async () => {
+    const ws = workspace();
+    configure(ws);
+    const send = (to: string, key: string, ...extra: string[]) => [
+      "msg",
+      "send",
+      "--from",
+      "delivery-kit",
+      "--key",
+      key,
+      "--to",
+      to,
+      ...extra,
+      "--body",
+      "x",
+    ];
+    // A single-role app's default role is its only role.
+    expect(await run(ws, {}, send("game-coordinator", "single", "--default-role"))).toMatchObject({
+      message: { to: "game-coordinator" },
+    });
+    expect(await run(ws, {}, send(ws.game, "multi", "--default-role"))).toMatchObject({
+      message: { to: `${ws.game}/tech` },
+    });
+    expect(await attempt(ws, {}, send(ws.game, "bare"))).toMatchObject({
+      code: 3,
+      stderr: expect.stringContaining('"error":"role-ambiguous"') as unknown,
+    });
+    expect((await attempt(ws, {}, send(`${ws.game}/tech`, "role", "--default-role"))).code).toBe(2);
+    // join resolves the same way: the delivery-kit role binds through its app name.
+    const joined = await run(
+      ws,
+      { CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000a4" },
+      ["join", "delivery-kit", "--default-role"],
+    );
+    expect(joined).toMatchObject({ bound: true, role: "delivery-kit" });
+  });
+
   contract("takes a session send and a keyed plain-shell send into one inbox", async () => {
     const ws = workspace();
     configure(ws);
