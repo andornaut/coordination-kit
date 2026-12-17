@@ -23,6 +23,13 @@
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
+## Upgrade to 0.11.1
+
+Workspace Kit 0.11.1 needs no configuration change. `start ADDRESS --harness
+claude --no-brief --new` now launches a fresh Claude conversation for a role
+with no conversation on Claude, for Coordination Kit 20 handoffs; see
+[Prepare a handoff target](session-operations.md#prepare-a-handoff-target).
+
 ## Upgrade to 0.11.0
 
 Workspace Kit 0.11.0 requires Coordination Kit 20 and Delivery Kit 15. Apply
