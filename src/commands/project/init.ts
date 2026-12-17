@@ -96,6 +96,8 @@ export function isIgnored(git: GitRunner, root: string, path: string): boolean {
 
 /** Ignores every kit's state folder at the root: `.coordination-kit/`, `.delivery-kit/` and so on. */
 const KIT_STATE_PATTERN = "/.*-kit/";
+/** Ignores the task worktrees `work file --write` creates at the root. */
+const WORKTREES_PATTERN = "/.worktrees/";
 
 function ignoreRuntime(git: GitRunner, root: string): void {
   const path = join(root, ".gitignore");
@@ -104,6 +106,9 @@ function ignoreRuntime(git: GitRunner, root: string): void {
   // `.example-kit/` stands for another kit's state folder.
   if (![`${STATE_DIR_NAME}/`, ".example-kit/"].every((dir) => isIgnored(git, root, dir))) {
     rules.push(KIT_STATE_PATTERN);
+  }
+  if (!isIgnored(git, root, ".worktrees/")) {
+    rules.push(WORKTREES_PATTERN);
   }
   if (isIgnored(git, root, CONFIG_FILE_NAME)) {
     rules.push(`!/${CONFIG_FILE_NAME}`);
@@ -189,7 +194,23 @@ const INSTRUCTIONS = "AGENTS.md";
 const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 
-function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
+/** A word the shell reads back unchanged: as is when it is plain, else single-quoted. */
+function shellWord(word: string): string {
+  return /^[\w@%+=:,./-]+$/u.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The invoked entry with the absolute root, or the installed command for in-process callers. */
+function command(entry: string | undefined, repo: string, args: string): string {
+  const cli = entry === undefined ? "coordination-kit" : `node ${shellWord(entry)}`;
+  return `${cli} --root ${shellWord(repo)} ${args}`;
+}
+
+function scaffoldPlan(
+  git: GitRunner,
+  entry: string | undefined,
+  repo: string,
+  config: ProjectSettings,
+) {
   const path = join(repo, INSTRUCTIONS);
   const tracked = git(repo, ["ls-files", "--", INSTRUCTIONS]) !== "";
   const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
@@ -257,8 +278,8 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
       },
       localExclude,
       next: [
-        ...config.project.roles.map((role) => `coordination-kit --root "$primary" join ${role}`),
-        'coordination-kit --root "$primary" work list',
+        ...config.project.roles.map((role) => command(entry, repo, `join ${role}`)),
+        command(entry, repo, "work list"),
       ],
       workDirectory,
     },
@@ -284,20 +305,26 @@ function projectInstructions(config: ProjectSettings): string {
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
     "Use `work list TEXT` and `work show` to locate an existing item. Start an item with",
-    "`work start` only once the user agrees to it. In the item's worktree, run `work file ID`.",
+    "`work start` only once the user agrees to it, then run `work file ID --write`, which",
+    "creates the item's worktree and writes its work file there. Work in that worktree.",
     "Preserve the agreed scope, fill in Verification before running checks, and commit",
     "the work file with the implementation.",
     "",
-    "Run the project's documented checks, record the candidate with `work commit` and",
-    "`work ready`, and follow the configured review policy with `work ai-review` and `work pr`.",
+    "Run the project's documented checks, record the candidate with `work ready`, and",
+    "follow the configured review policy with `work ai-review` and `work pr`.",
     "Integrate with `work merge`, then verify the integrated revision with `work verify`.",
     "Record separately authorised deployment and live checks against the deployed revision.",
     "",
   ].join("\n");
 }
 
-function applyScaffold(git: GitRunner, repo: string, config: ProjectSettings) {
-  const { existing, report, tracked, updated } = scaffoldPlan(git, repo, config);
+function applyScaffold(
+  git: GitRunner,
+  entry: string | undefined,
+  repo: string,
+  config: ProjectSettings,
+) {
+  const { existing, report, tracked, updated } = scaffoldPlan(git, entry, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
   if (tracked) {
@@ -352,7 +379,7 @@ export const init: Handler = (io, root, args) => {
     const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
     checkInit(configured, requested);
-    scaffoldPlan(git, repo, configured ?? requested.config);
+    scaffoldPlan(git, io.entry, repo, configured ?? requested.config);
     ensureProjectDirectory(varDir);
     const lock = join(varDir, "init.lock");
     regularFile(lock);
@@ -373,7 +400,7 @@ export const init: Handler = (io, root, args) => {
         }
         const layout = loadLayout(repo);
         const registry = current ?? createRegistry(systemClock, layout, seed(project));
-        const scaffold = applyScaffold(git, repo, project);
+        const scaffold = applyScaffold(git, io.entry, repo, project);
         io.out(
           `${JSON.stringify({
             configFile,

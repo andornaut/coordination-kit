@@ -119,7 +119,6 @@ describe("standalone init", () => {
       "propose",
       "start",
       "file",
-      "commit",
       "ready",
       "ai-review",
       "pr",
@@ -130,7 +129,8 @@ describe("standalone init", () => {
     ]) {
       expect(instructions).toContain(`\`work ${verb}`);
     }
-    expect(instructions).not.toMatch(/task |session start|project register/);
+    expect(instructions).not.toMatch(/task |session start|project register|work commit/);
+    expect(instructions).toContain("run `work file ID --write`, which\ncreates the item's worktree");
     const several = fixture();
     await run(init, several, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
@@ -158,11 +158,17 @@ describe("standalone init", () => {
         roles: [project],
         scaffold: {
           next: [
-            `coordination-kit --root "$primary" join ${project}`,
-            'coordination-kit --root "$primary" work list',
+            `coordination-kit --root ${root} join ${project}`,
+            `coordination-kit --root ${root} work list`,
           ],
         },
       },
+    });
+    const entry = "/opt/kit's tools/dist/cli.js";
+    let out = "";
+    await init({ cwd: root, entry, env: {}, err: () => {}, out: (line) => (out += line) }, root, []);
+    expect(JSON.parse(out)).toMatchObject({
+      scaffold: { next: [`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`] },
     });
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: "." } },
@@ -230,7 +236,7 @@ describe("standalone init", () => {
         roles,
       },
     });
-    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n");
+    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n/.worktrees/\n");
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
@@ -253,6 +259,7 @@ describe("standalone init", () => {
     for (const path of [
       ".coordination-kit/registry.json",
       ".delivery-kit/apps/x/bus/runner.lock",
+      ".worktrees/sample-project-sp-0001/docs/work/sp-0001.md",
     ]) {
       expect(git(root, ["check-ignore", "--", path])).toContain(path);
     }

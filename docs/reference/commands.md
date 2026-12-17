@@ -122,9 +122,11 @@ coordination-kit init [--project ID] [--role ROLE ...]
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
 `.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
 first as `defaultRole`, else a single-role app), creates the registry and `docs/work/`, and prints
-the `defaultRole` and the `join` command for each role. Unless `.gitignore` already ignores them, it
-appends `/.*-kit/`, which ignores every kit's [state folder](configuration.md#kit-state) at the root
-(`.coordination-kit/`, `.delivery-kit/` and so on).
+the `defaultRole` and the `join` command for each role, spelled with the running CLI entry and the
+absolute root. Unless `.gitignore` already ignores them, it appends `/.*-kit/`, which ignores every
+kit's [state folder](configuration.md#kit-state) at the root (`.coordination-kit/`,
+`.delivery-kit/` and so on), and `/.worktrees/`, which ignores the task worktrees
+[work file](#work-file) creates.
 Rerunning it with the same settings is a no-op. See [standalone projects](../guides/standalone.md).
 
 ### install
