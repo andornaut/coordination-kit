@@ -15,6 +15,7 @@ import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
   deliveryLanes,
+  dkCommand,
   dkJson,
   installedDk,
   isRunnerPid,
@@ -212,7 +213,7 @@ export function reconcileRunner(ports, root, app) {
         "Delivery Kit status does not confirm both runner locks are free",
       );
 
-    const started = dkJson(ports, app, ["start", app], env);
+    const started = dkJson(ports, app, dkCommand.start(app), env);
     if (
       started.schema !== 1 ||
       started.appId !== app ||
@@ -324,10 +325,17 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   // Held preparation starts sessions only.
   const runnerApps = options.noBrief ? [] : managedApps;
   const resumed = [];
-  for (const role of roles)
-    resumed.push(
-      await launchRole(ports, root, options, roleList.revision, role),
-    );
+  for (const role of roles) {
+    const entry = roleList.roles[role];
+    const harness = options.harness ?? entry.harness;
+    // An unscoped start skips roles that Coordination Kit has not bound.
+    if (!options.roles.length && entry.conversations[harness] === null)
+      resumed.push({ role, harness, state: "unbound", action: "none" });
+    else
+      resumed.push(
+        await launchRole(ports, root, options, roleList.revision, role),
+      );
+  }
   const launched = resumed
     .filter(
       (r) =>
@@ -375,9 +383,10 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           if (
             slots.some(
               (slot) =>
-                slot.state !== "live" ||
-                (!slot.remoteRequested &&
-                  (slot.harness === "codex" || settings.remoteControl)),
+                slot.state !== "unbound" &&
+                (slot.state !== "live" ||
+                  (!slot.remoteRequested &&
+                    (slot.harness === "codex" || settings.remoteControl))),
             )
           )
             throw new Error(

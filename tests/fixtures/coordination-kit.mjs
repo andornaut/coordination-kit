@@ -43,7 +43,23 @@ export function coordinationKit(state) {
         }),
         roles: state.roles,
       };
-    else if (command === "question list")
+    else if (command === "role check") {
+      // The real output shape is unconfirmed; Workspace Kit passes it through.
+      const addresses = args.slice(2);
+      const roles = state.roles
+        .filter(
+          (entry) => !addresses.length || addresses.includes(entry.address),
+        )
+        .map((entry) => ({
+          address: entry.address,
+          passed: entry.conversations[entry.harness] !== null,
+        }));
+      return {
+        status: roles.every((role) => role.passed) ? 0 : 1,
+        stdout: JSON.stringify({ roles }),
+        stderr: "",
+      };
+    } else if (command === "question list")
       reply = { schema: 1, questions: state.questions ?? [] };
     else if (command === "wake status") reply = { paused: !!state.paused };
     else if (command === "wake pause" || command === "wake resume") {
@@ -56,11 +72,18 @@ export function coordinationKit(state) {
   return Object.assign(port, { calls, state });
 }
 
-/** A workspace Delivery Kit port that answers `delivery-kit status` for the given lanes. */
-export function deliveryKitStatus(lanes) {
+/**
+ * A workspace Delivery Kit port that answers `delivery-kit status` for the given
+ * lanes and `delivery-kit check` with checkError on stderr, or success.
+ */
+export function deliveryKitStatus(lanes, checkError) {
   const calls = [];
   const port = (args, env) => {
     calls.push({ args, env });
+    if (args[0] === "check")
+      return checkError
+        ? { status: 1, stdout: "", stderr: `delivery-kit: ${checkError}\n` }
+        : { status: 0, stdout: "", stderr: "" };
     const apps = lanes.map(({ app, path }) => ({
       appId: app,
       status: "not running",

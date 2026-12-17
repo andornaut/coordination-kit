@@ -8,6 +8,7 @@ import {
   normaliseRoleList,
   pendingQuestionRoles,
   readRoleList,
+  roleCheck,
   wakeControl,
   workspaceLayout,
 } from "../scripts/coordination-cli.mjs";
@@ -172,4 +173,26 @@ test("wake control requires Coordination Kit to confirm each transition", () => 
     "/",
   );
   assert.throws(() => stuck.set(undefined, false), /was not confirmed/);
+});
+
+test("role check passes or fails by exit status and refuses other exits", () => {
+  const reply = (status, stdout, stderr = "") => ({
+    ck: (root, args) => {
+      assert.deepEqual(args, ["role", "check", "ada/tech"]);
+      return { status, stdout, stderr };
+    },
+  });
+  assert.deepEqual(roleCheck(reply(0, '{"roles":[]}'), "/", ["ada/tech"]), {
+    passed: true,
+    report: { roles: [] },
+  });
+  assert.equal(roleCheck(reply(1, "{}"), "/", ["ada/tech"]).passed, false);
+  assert.throws(
+    () => roleCheck(reply(2, "", "usage\n"), "/", ["ada/tech"]),
+    /coordination-kit role check failed: usage$/,
+  );
+  assert.throws(
+    () => roleCheck(reply(1, "not json"), "/", ["ada/tech"]),
+    /role check printed invalid JSON/,
+  );
 });

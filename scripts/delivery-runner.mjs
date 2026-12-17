@@ -31,6 +31,15 @@ export function workspaceDk(root, timeout = 30000) {
     });
 }
 
+/** Delivery Kit 15 command lines. Every Delivery Kit call takes its arguments from here. */
+export const dkCommand = {
+  list: () => ["status"],
+  status: (app) => ["status", app],
+  start: (app) => ["start", app],
+  stop: (app) => ["stop", app],
+  check: () => ["check"],
+};
+
 /**
  * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit status`
  * without an app: {"schema": 1, "apps": [STATUS]} sorted by appId, where each
@@ -42,7 +51,7 @@ export function deliveryLanes(ports, root) {
     ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
   if (!run) return [];
   const result = run(
-    ["status"],
+    dkCommand.list(),
     runnerEnv(ports.env ?? process.env, root, undefined),
   );
   if (result.error || result.status !== 0)
@@ -73,6 +82,27 @@ export function deliveryLanes(ports, root) {
       output.apps.length;
   if (!valid) throw new Error("Unexpected delivery-kit status output");
   return output.apps.map(({ appId, path }) => ({ app: appId, path }));
+}
+
+/**
+ * Validate the Delivery Kit configuration with the workspace install's `check`.
+ * Returns null without that install, otherwise {status: "passed"} or
+ * {status: "failed", reason} from its exit status and stderr.
+ */
+export function deliveryCheck(ports, root) {
+  const run =
+    ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
+  if (!run) return null;
+  const result = run(
+    dkCommand.check(),
+    runnerEnv(ports.env ?? process.env, root, undefined),
+  );
+  if (!result.error && result.status === 0) return { status: "passed" };
+  return {
+    status: "failed",
+    reason:
+      result.stderr?.trim() || result.error?.message || `exit ${result.status}`,
+  };
 }
 
 // Without a selection, every lane with coordinator startup is selected. With
@@ -128,7 +158,7 @@ export function dkJson(ports, app, args, env) {
 }
 
 export function runnerStatus(ports, app, env) {
-  const status = dkJson(ports, app, ["status", app], env);
+  const status = dkJson(ports, app, dkCommand.status(app), env);
   if (status?.appId !== app)
     throw new Error(`Delivery Kit status did not identify app ${app}`);
   return status;
@@ -140,7 +170,7 @@ export const stopCommandTimeout = 1_080_000;
 export function stopManagedRunner(ports, root, app) {
   const env = runnerEnv(ports.env, root, undefined);
   try {
-    const receipt = dkJson(ports, app, ["stop", app], env);
+    const receipt = dkJson(ports, app, dkCommand.stop(app), env);
     if (
       receipt.schema !== 1 ||
       receipt.appId !== app ||

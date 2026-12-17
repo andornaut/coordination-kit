@@ -65,6 +65,11 @@ of a selected role. `start --no-brief` starts no runners.
 
 ## Coordination Kit interface
 
+Coordination Kit owns identity and wake delivery. Workspace Kit owns
+processes: tmux, launching and stopping frontends, briefs, and Delivery Kit
+runner startup. A question that needs a conversation ID is Coordination Kit's,
+and one that needs a process or pane is Workspace Kit's.
+
 Workspace Kit runs the workspace's installed Coordination Kit CLI with
 `--root` set to the workspace and without the caller's native session IDs, so
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
@@ -73,6 +78,7 @@ imports no Coordination Kit modules and reads none of its files.
 | Command                                    | Workspace Kit uses                                                                                                           |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
 | `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths |
+| `role check [ADDRESS...]`                  | The identity part of `check`: each role is bound, its conversation exists on its harness, and the Codex socket answers       |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                 |
 | `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                    |
 

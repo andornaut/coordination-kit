@@ -142,7 +142,6 @@ export function plan(roleList, options, panes, processes) {
     ...new Set(options.roles.map((role) => requireRole(roleList, role))),
   ];
   const targets = new Set();
-  const conversations = new Set();
   return roles.sort().map((role) => {
     const record = roleList.roles[role];
     const effective = record.harness;
@@ -181,21 +180,12 @@ export function plan(roleList, options, panes, processes) {
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
         : {}),
     };
+    // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
       const reason = `no registered ${harness} conversation`;
       if (!options.includeUnbound) throw new Error(`${role}: ${reason}`);
-      return {
-        ...slot,
-        state: "blocked",
-        reason,
-      };
+      return { ...slot, state: "unbound", reason };
     }
-    const conversation = `${harness}:${id}`;
-    if (conversations.has(conversation))
-      throw new Error(
-        `${role}: multiple roles select the same native conversation`,
-      );
-    conversations.add(conversation);
     const sameConversation = (frontend) =>
       frontend.harness === harness && frontend.id === id;
     const previous = options.previousSlot;

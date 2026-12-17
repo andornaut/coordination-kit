@@ -163,8 +163,14 @@ test("workspace metadata selects managed runners and SSH independently of sessio
   const state = {
     revision: 4,
     roles: [
-      roleEntry("maintainer", { app: "sample" }),
-      roleEntry("external", { app: "other" }),
+      roleEntry("maintainer", {
+        app: "sample",
+        conversations: { codex: codexId },
+      }),
+      roleEntry("external", {
+        app: "other",
+        conversations: { codex: codexId },
+      }),
     ],
   };
   for (const [mode, socket, selectedRole] of [
@@ -428,6 +434,38 @@ test("held preparation launches another harness without runners or wakes", async
     ports.ck.calls.some(({ args }) => args[1] === "resume"),
     false,
   );
+});
+
+test("an unscoped start skips unbound roles and a selected one is blocked", async (t) => {
+  const state = {
+    ...roleState,
+    roles: [
+      ...roleState.roles,
+      roleEntry("unbound", { harness: "codex", conversations: {} }),
+    ],
+  };
+  const launched = [];
+  const output = [];
+  const ports = {
+    ...workspacePorts(t, ["reporting"], state),
+    readFile: () => "{}",
+    sessions: ({ output }, request) => {
+      launched.push(request.addresses[0]);
+      if (request.addresses[0] === "unbound")
+        throw new Error("unbound: no registered codex conversation");
+      output(
+        JSON.stringify({
+          slots: [{ role: request.addresses[0], state: "live" }],
+        }),
+      );
+    },
+    output: (text) => output.push(text),
+  };
+  assert.equal(await main(ports, ["--root", "/"]), 0);
+  assert.equal(launched.includes("unbound"), false);
+  assert.match(output[0], /role unbound  codex  unbound  none/);
+  assert.equal(await main(ports, ["--root", "/", "unbound"]), 1);
+  assert.match(output[1], /role unbound .*blocked: unbound: no registered/);
 });
 
 test("a selected role does not start its externally managed runner", async (t) => {

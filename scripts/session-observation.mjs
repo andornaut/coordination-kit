@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
-import { createConnection } from "node:net";
 import { controlSocket } from "./coordination-cli.mjs";
 import { identity, plan } from "./session-plan.mjs";
 
@@ -150,17 +149,4 @@ export function observeRegisteredSlots(
     panes,
     all,
   );
-}
-
-export async function socketAvailable(path) {
-  return new Promise((resolveResult) => {
-    const client = createConnection(path);
-    const finish = (available) => {
-      client.destroy();
-      resolveResult(available);
-    };
-    client.setTimeout(1000, () => finish(false));
-    client.once("connect", () => finish(true));
-    client.once("error", () => finish(false));
-  });
 }

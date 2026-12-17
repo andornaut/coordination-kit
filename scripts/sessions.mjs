@@ -17,9 +17,14 @@ import {
   appsForRoles,
   controlSocket,
   readRoleList,
+  roleCheck,
   workspaceLayout,
 } from "./coordination-cli.mjs";
-import { deliveryDiagnostics, deliveryLanes } from "./delivery-runner.mjs";
+import {
+  deliveryCheck,
+  deliveryDiagnostics,
+  deliveryLanes,
+} from "./delivery-runner.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { catalogHash, loadCatalog, roleContract } from "./role-catalog.mjs";
@@ -41,7 +46,6 @@ import {
   missingTmuxServer,
   processes,
   runTmux,
-  socketAvailable,
 } from "./session-observation.mjs";
 import {
   orientationId,
@@ -63,7 +67,7 @@ export {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 
-export { inspectPanes, processes, socketAvailable };
+export { inspectPanes, processes };
 
 export async function resumeLock(path, action) {
   const fd = openSync(path, "a", 0o600);
@@ -304,7 +308,8 @@ export async function runSessions(ports, request, expectedRevision) {
   )(root);
   const options = {
     roles: addresses.length ? addresses : Object.keys(roleList.roles),
-    includeUnbound: !addresses.length,
+    // Coordination Kit's role check reports unbound roles; check lists them.
+    includeUnbound: command === "check",
     harness: request.harness,
     held: request.noBrief,
     settings,
@@ -363,9 +368,6 @@ export async function runSessions(ports, request, expectedRevision) {
           )
         : null,
     }));
-  const available =
-    socketPath !== null &&
-    (await (ports.socketAvailable ?? socketAvailable)(socketPath));
   const issues = slots
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
@@ -390,14 +392,11 @@ export async function runSessions(ports, request, expectedRevision) {
       issues.push(error.message);
     }
   }
-  if (slots.some((s) => s.harness === "codex") && !available)
-    issues.push("Managed Codex control socket unavailable");
   if (command === "brief" && request.dispatch) {
     for (const [index, slot] of slots.entries()) {
       const fresh = observeSlot(slot.role);
       const eligible =
         !options.held &&
-        (slot.harness !== "codex" || available) &&
         issues.length === 0 &&
         fresh?.state === "live" &&
         fresh.remoteRequested &&
@@ -414,7 +413,7 @@ export async function runSessions(ports, request, expectedRevision) {
               state: "not-sent",
               reason: options.held
                 ? "HOLD preparation is artifact-only"
-                : "Fresh exact live effective owner, matching remote configuration, Codex socket for Codex owners and unchanged registry/catalog required",
+                : "Fresh exact live effective owner, matching remote configuration and unchanged registry/catalog required",
             },
       };
     }
@@ -490,35 +489,53 @@ export async function runSessions(ports, request, expectedRevision) {
       }
     });
   }
+  // Check adds Coordination Kit's identity checks and Delivery Kit's
+  // configuration check to the process, pane and version facts above.
   let lanes = [];
+  let identity = null;
+  let configuration = null;
   if (command === "check") {
+    try {
+      identity = roleCheck(ports, root, addresses);
+      if (!identity.passed)
+        issues.push("coordination-kit role check reported failing roles");
+    } catch (error) {
+      issues.push(error.message);
+    }
     try {
       lanes = deliveryLanes(ports, root);
     } catch (error) {
       issues.push(error.message);
     }
+    configuration = deliveryCheck(ports, root);
+    if (configuration?.status === "failed")
+      issues.push(`delivery-kit check failed: ${configuration.reason}`);
   }
   (ports.output ?? console.log)(
     JSON.stringify(
       {
         revision: roleList.revision,
         verification,
-        socket: { path: socketPath, available },
+        codexControlSocket: socketPath,
         ...(command === "check"
           ? {
+              roleCheck: identity,
               kits: kitVersions(root),
-              delivery: deliveryDiagnostics(
-                root,
-                lanes,
-                deliveryStartup,
-                addresses.length
-                  ? appsForRoles(
-                      roleList,
-                      slots.map((slot) => slot.role),
-                    )
-                  : undefined,
-                ports,
-              ),
+              delivery: {
+                check: configuration,
+                ...deliveryDiagnostics(
+                  root,
+                  lanes,
+                  deliveryStartup,
+                  addresses.length
+                    ? appsForRoles(
+                        roleList,
+                        slots.map((slot) => slot.role),
+                      )
+                    : undefined,
+                  ports,
+                ),
+              },
             }
           : {}),
         slots,

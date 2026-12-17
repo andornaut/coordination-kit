@@ -40,6 +40,7 @@ async function stopFrontend(slot, observe, ports, settings, pending) {
   const label = { role, harness };
   if (state === "missing" || state === "dead")
     return { ...label, state: "stopped", action: "already-stopped" };
+  if (state === "unbound") return { ...label, state, action: "none" };
   if (state !== "live") return { ...label, state: "blocked", reason };
 
   const blocked = (problem) => ({

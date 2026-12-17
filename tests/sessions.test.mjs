@@ -181,7 +181,6 @@ test("check reports installed kits and selected delivery without blocking sessio
     workspaceDk: deliveryKitStatus([{ app: "example", path: root }]),
     processes: () => [],
     panes: () => [],
-    socketAvailable: async () => true,
     tools: (root, slot, contract) =>
       roleTools(root, slot, contract, {
         probe: () => ({ status: "available" }),
@@ -234,6 +233,23 @@ test("check reports installed kits and selected delivery without blocking sessio
     output.kits.peerRanges.coordinationKit,
   );
   assert.equal(output.delivery.lanes[0].runner.status, "not-observed");
+  assert.deepEqual(output.delivery.check, { status: "passed" });
+  assert.equal(output.roleCheck.passed, true);
+
+  ports.workspaceDk = deliveryKitStatus(
+    [{ app: "example", path: root }],
+    "invalid delivery-kit.json",
+  );
+  await sessions(ports, ["check", "--root", root]);
+  assert.deepEqual(output.delivery.check, {
+    status: "failed",
+    reason: "delivery-kit: invalid delivery-kit.json",
+  });
+  assert.deepEqual(output.issues, [
+    "delivery-kit check failed: delivery-kit: invalid delivery-kit.json",
+  ]);
+  process.exitCode = exitCode;
+  ports.workspaceDk = deliveryKitStatus([{ app: "example", path: root }]);
 
   const dependency = "node_modules/@andornaut/delivery-kit";
   mkdirSync(join(root, dependency), { recursive: true });
@@ -354,7 +370,14 @@ test("orientation reports sender verification independently of its wake outcome"
 test("start passes the registered role key to the nested session command", async (t) => {
   const layout = workspace(t);
   mkdirSync(layout.varDir);
-  const roles = { revision: 4, roles: [roleEntry("workspace-coordinator")] };
+  const roles = {
+    revision: 4,
+    roles: [
+      roleEntry("workspace-coordinator", {
+        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
+      }),
+    ],
+  };
   const calls = [];
   const messages = [];
   const exit = await start(

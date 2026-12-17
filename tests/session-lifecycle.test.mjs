@@ -98,33 +98,37 @@ const slot = () => ({
   marker: "fixture-marker",
 });
 
-test("Codex frontends use the control socket from the role list", async (t) => {
+test("check reports Coordination Kit's role check beside the session facts", async (t) => {
   const originalExitCode = process.exitCode;
   t.after(() => {
     process.exitCode = originalExitCode;
   });
-  const { root, ck } = startupFixture(t);
+  const { root, state, ck } = startupFixture(t);
   let report;
-  await main(
-    {
-      ck,
-      workspaceDk: null,
-      tools: availableTools,
-      processes: () => [],
-      panes: () => [],
-      socketAvailable: async (path) => {
-        assert.equal(path, "/run/codex/control.sock");
-        return false;
-      },
-      output: (text) => (report = JSON.parse(text)),
-    },
-    ["check", "--root", root, "coordinator"],
-  );
-  assert.deepEqual(report.socket, {
-    path: "/run/codex/control.sock",
-    available: false,
+  const ports = {
+    ck,
+    workspaceDk: null,
+    tools: availableTools,
+    processes: () => [],
+    panes: () => [],
+    output: (text) => (report = JSON.parse(text)),
+  };
+  await main(ports, ["check", "--root", root, "coordinator"]);
+  assert.equal(report.codexControlSocket, "/run/codex/control.sock");
+  assert.deepEqual(report.roleCheck, {
+    passed: true,
+    report: { roles: [{ address: "coordinator", passed: true }] },
   });
-  assert.deepEqual(report.issues, ["Managed Codex control socket unavailable"]);
+  assert.deepEqual(report.issues, []);
+  assert.deepEqual(ck.calls.at(-1).args, ["role", "check", "coordinator"]);
+  state.roles[0].conversations = { claude: target, codex: null };
+  await main(ports, ["check", "--root", root, "coordinator"]);
+  assert.equal(report.roleCheck.passed, false);
+  assert.equal(report.slots[0].state, "unbound");
+  assert.deepEqual(report.issues, [
+    "coordination-kit role check reported failing roles",
+  ]);
+  assert.equal(process.exitCode, 1);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
@@ -229,7 +233,6 @@ test("--new is limited to launching Claude sessions", async (t) => {
       tools: availableTools,
       processes: () => [],
       panes: () => [],
-      socketAvailable: async () => false,
       tmux: (args) => {
         if (args[0] === "new-session") launches.push(args.at(-1));
         return args[0] === "new-session" ? "%1" : "";
@@ -408,7 +411,6 @@ test("session check accepts only exact runtime ownership and preserves live pane
         tools: availableTools,
         processes: () => owners,
         panes: () => panes,
-        socketAvailable: async () => true,
         tmux: () => assert.fail("checking must leave tmux untouched"),
         output: (text) => ([observed] = JSON.parse(text).slots),
       },
@@ -456,7 +458,6 @@ test("read-only check defaults to every role and reports an unbound role", async
     tools: availableTools,
     processes: () => [],
     panes: () => [],
-    socketAvailable: async () => true,
     output: (text) => (report = JSON.parse(text)),
   };
   await main(ports, ["check", "--root", root]);
@@ -465,7 +466,7 @@ test("read-only check defaults to every role and reports an unbound role", async
     ["coordinator", "reporting/reviewer"],
   );
   const art = report.slots.find(({ role }) => role === "reporting/reviewer");
-  assert.equal(art.state, "blocked");
+  assert.equal(art.state, "unbound");
   assert.equal(art.id, null);
   assert.equal(art.brief, null);
   assert.equal(process.exitCode, 1);
@@ -532,7 +533,6 @@ test("brief CLI writes orientation only and never launches or messages", async (
       processes: () => [],
       panes: () => [],
       tools: availableTools,
-      socketAvailable: async () => false,
       tmux: () => assert.fail("artifact command launched frontend"),
       message: () => assert.fail("artifact command sent message"),
       output: (text) => {
@@ -590,7 +590,6 @@ for (const mode of [
               },
             ]
           : [],
-      socketAvailable: async () => true,
       startupWait: async (ms) => {
         assert.equal(ms, 250);
         waits++;
@@ -658,7 +657,6 @@ test("delayed frontend visibility requires explicit guarded orientation completi
     processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
     panes: () =>
       visible ? [{ ...pane, frontends: [{ ...frontend, cwd: root }] }] : [],
-    socketAvailable: async () => true,
     startupWait: async () => {},
     tmux: (args) => (args[0] === "new-session" ? "%1" : ""),
     message: (args) => {
@@ -717,7 +715,6 @@ for (const mode of [
   "blocked",
   "missing",
   "local-only",
-  "socket",
   "changed-registry",
   "changed-catalog",
 ]) {
@@ -753,7 +750,6 @@ for (const mode of [
                 ],
               },
             ],
-      socketAvailable: async () => mode !== "socket",
       tmux: () => assert.fail("brief dispatch touched tmux"),
       message: () => assert.fail("ineligible owner messaged"),
       output: (text) => {
@@ -766,7 +762,7 @@ for (const mode of [
   });
 }
 
-test("Claude brief dispatch does not require the Codex control socket", async (t) => {
+test("Claude brief dispatch sends to a verified live Claude session", async (t) => {
   const { root, state, ck } = startupFixture(t);
   state.roles[0].harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
@@ -787,7 +783,6 @@ test("Claude brief dispatch does not require the Codex control socket", async (t
           frontends: [claude],
         },
       ],
-      socketAvailable: async () => false,
       tmux: () => assert.fail("brief dispatch touched tmux"),
       message: (args) => {
         messages.push(args);

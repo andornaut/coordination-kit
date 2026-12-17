@@ -39,13 +39,17 @@ function operatorEnv(env) {
   return result;
 }
 
-export function ckJson(ports, root, args) {
-  const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
-  const result = (ports.ck ?? installedCk())(
+function runCk(ports, root, args) {
+  return (ports.ck ?? installedCk())(
     root,
     args,
     operatorEnv(ports.env ?? process.env),
   );
+}
+
+export function ckJson(ports, root, args) {
+  const command = `coordination-kit ${args.slice(0, 2).join(" ")}`;
+  const result = runCk(ports, root, args);
   if (result.error || result.status !== 0)
     throw new Error(
       `${command} failed: ${
@@ -211,4 +215,30 @@ export function wakeControl(ports, root) {
         throw new Error(`coordination-kit ${args.join(" ")} was not confirmed`);
     },
   };
+}
+
+/**
+ * Run `role check [ADDRESS...]`, which checks each role without changing it: the
+ * role is bound, its conversation exists on its harness and the Codex control
+ * socket answers. It exits 0 when every check passes and 1 otherwise. Returns
+ * {passed, report} with the printed JSON; other exits and unreadable output throw.
+ */
+// CLEANUP (added 2026-12-17): the role check JSON shape is unconfirmed, so the
+// report carries it unchanged. Once Coordination Kit 20 publishes the shape,
+// validate it here and name the failing roles in the issue, then remove this note.
+export function roleCheck(ports, root, addresses) {
+  const result = runCk(ports, root, ["role", "check", ...addresses]);
+  if (result.error || ![0, 1].includes(result.status))
+    throw new Error(
+      `coordination-kit role check failed: ${
+        result.stderr?.trim() ||
+        result.error?.message ||
+        `exit ${result.status}`
+      }`,
+    );
+  try {
+    return { passed: result.status === 0, report: JSON.parse(result.stdout) };
+  } catch {
+    throw new Error("coordination-kit role check printed invalid JSON");
+  }
 }

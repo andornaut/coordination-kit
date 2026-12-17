@@ -63,6 +63,14 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    integrations replace `resumeRole` from the `start` export with
    `launchRole(ports, root, options, revision, role)`.
 
+6. `check` runs `coordination-kit role check` and `delivery-kit check` and
+   reports them as `roleCheck` and `delivery.check`. Workspace Kit no longer
+   probes the Codex control socket: the report's `socket` object is now the
+   path `codexControlSocket`, the `sessions` export no longer provides
+   `socketAvailable`, and `brief --dispatch` and `start` no longer refuse
+   when the socket does not answer. A role without a conversation has the state `unbound`
+   instead of `blocked`.
+
 ## Upgrade to 0.10.0
 
 Workspace Kit 0.10.0 requires Coordination Kit 19 and, for delegated runners,

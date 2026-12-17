@@ -2,8 +2,11 @@
 
 Run Workspace Kit from the workspace root or pass `--root DIR`.
 `check` is read-only. It prints one report and exits nonzero if it finds
-issues. The report covers session slots, installed kit versions, peer ranges,
-and delivery lane scope. Use Delivery Kit status for
+issues. The report combines `coordination-kit role check`, which checks
+bindings, conversations and the Codex socket, with sessions, panes and
+processes, installed kit versions, peer ranges, `delivery-kit check`, and
+delivery lane scope. A role without a conversation on its harness is reported
+as `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use Delivery Kit status for
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.
 
