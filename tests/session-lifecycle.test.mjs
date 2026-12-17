@@ -20,7 +20,6 @@ import {
   processes,
   resumeLock,
   resumeSlot,
-  runnerSocket,
   sortWindows,
 } from "../scripts/sessions.mjs";
 
@@ -167,7 +166,7 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
 });
 
 test("--new is limited to resuming Claude slots", async (t) => {
-  await assert.rejects(main({}, ["plan", "--new"]), /only with resume/);
+  await assert.rejects(main({}, ["check", "--new"]), /only with resume/);
   const { root } = startupFixture(t, { linkDependencies: false });
   await assert.rejects(
     main(
@@ -254,30 +253,6 @@ test("process snapshot follows exact argv identity and CWD only", (t) => {
   mkdirSync(join(dir, "43"));
   writeFileSync(join(dir, "43/stat"), "43 (unrelated name) S 1 0");
   assert.deepEqual(processes(dir, "/socket"), [frontend, { pid: 43, ppid: 1 }]);
-});
-
-test("resident socket status does not inherit helper environment or expose other values", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "session-env-"));
-  t.after(() => rmSync(dir, { recursive: true }));
-  mkdirSync(join(dir, "42"));
-  writeFileSync(join(dir, "42/environ"), "UNRELATED=fixture\0");
-  assert.deepEqual(runnerSocket(42, "/managed/socket", dir), {
-    pid: 42,
-    readable: true,
-    present: false,
-    matching: false,
-  });
-  writeFileSync(
-    join(dir, "42/environ"),
-    "CODEX_CONTROL_SOCKET=/managed/socket\0UNRELATED=fixture\0",
-  );
-  assert.equal(runnerSocket(42, "/managed/socket", dir).matching, true);
-  writeFileSync(join(dir, "42/environ"), "CODEX_CONTROL_SOCKET=/different\0");
-  const result = runnerSocket(42, "/managed/socket", dir);
-  assert.equal(result.present, true);
-  assert.equal(result.matching, false);
-  assert.equal(JSON.stringify(result).includes("/different"), false);
-  assert.throws(() => runnerSocket("../42", "/managed/socket", dir), /Invalid/);
 });
 
 test("dead resume uses new quoted command and exact markers, never kill or send-keys", () => {
@@ -383,7 +358,11 @@ function startupFixture(t, { linkDependencies = true } = {}) {
 
 const availableTools = () => ({ launchIssues: [], capabilities: [] });
 
-test("public session planning accepts only exact runtime ownership and preserves live panes", async (t) => {
+test("session check accepts only exact runtime ownership and preserves live panes", async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = originalExitCode;
+  });
   const { root } = startupFixture(t);
   const owner = { ...frontend, cwd: root };
   const exact = { ...pane, frontends: [owner] };
@@ -432,10 +411,10 @@ test("public session planning accepts only exact runtime ownership and preserves
         processes: () => owners,
         panes: () => panes,
         socketAvailable: async () => true,
-        tmux: () => assert.fail("planning must leave tmux untouched"),
+        tmux: () => assert.fail("checking must leave tmux untouched"),
         output: (text) => ([observed] = JSON.parse(text).slots),
       },
-      ["plan", ...selection],
+      ["check", ...selection],
     );
     assert.equal(observed.state, expected, name);
     if (name === "local-only frontend")
@@ -448,13 +427,17 @@ test("public session planning accepts only exact runtime ownership and preserves
     output: () => {},
   };
   await assert.rejects(
-    main(ports, ["plan", ...selection, "--harness", "claude"]),
+    main(ports, ["check", ...selection, "--harness", "claude"]),
     /--held/,
   );
-  await main(ports, ["plan", ...selection, "--harness", "claude", "--held"]);
+  await main(ports, ["check", ...selection, "--harness", "claude", "--held"]);
 });
 
-test("read-only planning defaults to every role and reports an unbound role", async (t) => {
+test("read-only check defaults to every role and reports an unbound role", async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = originalExitCode;
+  });
   const { root, registry: value } = startupFixture(t);
   value.roles["reporting/reviewer"].conversations = {
     ...value.roles["reporting/reviewer"].conversations,
@@ -472,7 +455,7 @@ test("read-only planning defaults to every role and reports an unbound role", as
     socketAvailable: async () => true,
     output: (text) => (report = JSON.parse(text)),
   };
-  await main(ports, ["plan", "--root", root]);
+  await main(ports, ["check", "--root", root]);
   assert.deepEqual(
     report.slots.map(({ role }) => role),
     ["coordinator", "reporting/reviewer"],
@@ -481,6 +464,7 @@ test("read-only planning defaults to every role and reports an unbound role", as
   assert.equal(art.state, "blocked");
   assert.equal(art.id, null);
   assert.equal(art.brief, null);
+  assert.equal(process.exitCode, 1);
   assert.match(art.reason, /no registered claude conversation/);
   await assert.rejects(main(ports, ["resume", "--root", root]), /--role/);
 });
@@ -836,12 +820,12 @@ test("Claude brief dispatch does not require the Codex control socket", async (t
 });
 
 test("dispatch flag cannot add messaging to other session verbs", async () => {
-  for (const command of ["plan", "check", "resume"])
+  for (const command of ["check", "resume"])
     await assert.rejects(main({}, [command, "--dispatch"]), /only with brief/);
 });
 
 test("a handoff marker is accepted only for resume", async () => {
-  for (const command of ["plan", "check", "brief"])
+  for (const command of ["check", "brief"])
     await assert.rejects(
       main({}, [command, "--handoff-marker", "fixture"]),
       /--handoff-marker is supported only with resume/,
@@ -852,7 +836,7 @@ test("session help lists only applicable options without inspecting the workspac
   let output;
   const ports = { output: (value) => (output = value) };
   await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Commands:\n  plan\b/);
+  assert.match(output, /Commands:\n  check\b/);
   assert.match(output, /--role ROLE/);
   assert.doesNotMatch(output, /--dispatch|--new|--handoff-marker/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);

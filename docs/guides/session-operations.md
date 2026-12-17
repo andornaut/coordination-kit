@@ -1,18 +1,18 @@
 # Session operations
 
 Run Workspace Kit from the workspace root or pass `--root DIR`.
-`plan` and `check` report session slots, installed kit versions, peer ranges,
-the configured adapter, and delivery lane scope. For selected workspace-owned
-lanes, Delivery Kit reports lock, idle, and drain state, attested package
-provenance, and known CI and deployment outcomes for the last push.
+`check` is read-only. It prints one report and exits nonzero if it finds
+issues. The report covers session slots, installed kit versions, peer ranges,
+the configured adapter, and delivery lane scope. Use Delivery Kit status for
+runner lock, idle, and drain state, attested package provenance, and known CI
+and deployment outcomes for the last push.
 
-| Command | When `--role` is omitted |
-| --- | --- |
-| `plan`, `check` | Inspect all registered roles, including unbound slots. Use explicit roles with `--harness` or `--held`. |
-| `start` | Select all registered roles and their workspace-managed runners. A supplied `--harness` must match every selected role. |
-| `brief`, `resume` | Require at least one explicit role. |
-| `stop` | Operates on the whole workspace. |
-| `migrate-session-markers` | Inspects existing panes across the workspace. |
+| Command           | When `--role` is omitted                                                                                                |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `check`           | Inspect all registered roles, including unbound slots. Use explicit roles with `--harness` or `--held`.                 |
+| `start`           | Select all registered roles and their workspace-managed runners. A supplied `--harness` must match every selected role. |
+| `brief`, `resume` | Require at least one explicit role.                                                                                     |
+| `stop`            | Operates on the whole workspace.                                                                                        |
 
 ## Start and recover sessions
 

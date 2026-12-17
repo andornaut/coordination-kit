@@ -39,7 +39,6 @@ import {
   inspectPanes,
   missingTmuxServer,
   processes,
-  runnerSocket,
   runTmux,
   socketAvailable,
 } from "./session-observation.mjs";
@@ -61,13 +60,7 @@ export {
   startupBrief,
 } from "./session-brief.mjs";
 
-export {
-  controlSocket,
-  inspectPanes,
-  processes,
-  runnerSocket,
-  socketAvailable,
-};
+export { controlSocket, inspectPanes, processes, socketAvailable };
 
 export async function resumeLock(path, action) {
   const fd = openSync(path, "a", 0o600);
@@ -86,61 +79,6 @@ export async function resumeLock(path, action) {
   } finally {
     closeSync(fd);
   }
-}
-
-export async function migrateMarkers(argv) {
-  const { values } = parseArgs({
-    args: argv,
-    options: {
-      root: { type: "string" },
-      apply: { type: "boolean" },
-      "rename-role": { type: "string", multiple: true },
-      help: { type: "boolean", short: "h" },
-    },
-  });
-  if (values.help) {
-    console.log(
-      "Usage: workspace-kit migrate-session-markers [--root DIR] [--rename-role OLD=NEW] [--apply]",
-    );
-    return 0;
-  }
-  const renames = (values["rename-role"] ?? []).map((value) => {
-    const [old, current, ...extra] = value.split("=");
-    if (!old || !current || extra.length)
-      throw new Error("--rename-role requires OLD=NEW");
-    return [old, current];
-  });
-  const roleRenames = Object.fromEntries(renames);
-  if (Object.keys(roleRenames).length !== renames.length)
-    throw new Error("--rename-role requires unique old role keys");
-  const root = realpathSync(values.root ?? process.cwd());
-  assertOrdinaryWorkspace(root);
-  const layout = loadLayout(root);
-  assertCanonicalLayout(layout);
-  const { sessions: settings } = readWorkspaceSettings(root);
-  const { migrateSessionMarkers } =
-    await import("./migrate-session-markers.mjs");
-  const operate = async () => {
-    const registry = readRegistry(layout);
-    assertCanonicalRegistry(registry);
-    const verifyRegistry = () => {
-      if (readRegistry(layout).revision !== registry.revision)
-        throw new Error("Registry changed; repeat the migration preview");
-    };
-    const report = await migrateSessionMarkers(layout, registry, {
-      apply: values.apply ?? false,
-      settings,
-      verifyRegistry,
-      roleRenames,
-    });
-    console.log(JSON.stringify(report, null, 2));
-    return report.panes.some((pane) => pane.status === "blocked") ? 1 : 0;
-  };
-  if (!values.apply) return operate();
-  const { withWorkspaceLifecycle } = await import("./workspace-lifecycle.mjs");
-  return withWorkspaceLifecycle(layout, () =>
-    resumeLock(resolve(layout.varDir, "session-resume.lock"), operate),
-  );
 }
 
 // Launch readback is bounded to eight local checks after the first snapshot.
@@ -321,7 +259,6 @@ export function resumeSlot(slot, socket, handoffMarker, tmux = runTmux) {
 }
 
 const sessionCommands = {
-  plan: "Inspect registered session slots and report blockers.",
   check: "Inspect registered session slots and exit 1 if there are blockers.",
   brief: "Write the selected roles' startup briefs.",
   resume: "Preserve live slots and start eligible missing or dead slots.",
@@ -332,7 +269,7 @@ const sessionOptions = {
     parser: { type: "string", multiple: true },
     value: "ROLE",
     description:
-      "Select a registered role. Plan and check default to all roles unless using --harness or --held.",
+      "Select a registered role. Check defaults to all roles unless using --harness or --held.",
   },
   root: {
     parser: { type: "string" },
@@ -348,12 +285,6 @@ const sessionOptions = {
   held: {
     parser: { type: "boolean" },
     description: "Prepare a held slot without sending a startup brief.",
-  },
-  "runner-pid": {
-    parser: { type: "string", multiple: true },
-    value: "PID",
-    description:
-      "Inspect a resident's socket configuration. Repeat for multiple residents.",
   },
   dispatch: {
     parser: { type: "boolean" },
@@ -430,7 +361,7 @@ export async function main(
   }
   if (positionals.length !== 1 || !Object.hasOwn(sessionCommands, command))
     throw new Error(
-      "Usage: workspace-kit plan|check|brief|resume [--role ROLE] [options]. Run workspace-kit --help for options.",
+      "Usage: workspace-kit check|brief|resume [--role ROLE] [options]. Run workspace-kit --help for options.",
     );
   for (const [name, option] of Object.entries(sessionOptions)) {
     if (
@@ -505,26 +436,26 @@ export async function main(
       }),
     ]),
   );
-  slots = slots.map((slot) => ({
-    ...slot,
-    tools: toolReports.get(slot.role),
-    brief: slot.id
-      ? startupBrief(
-          layout,
-          registry,
-          catalog,
-          slot,
-          toolReports.get(slot.role),
-          options.held,
-          command === "brief",
-          settings,
-        )
-      : null,
-  }));
+  if (command !== "resume")
+    slots = slots.map((slot) => ({
+      ...slot,
+      tools: toolReports.get(slot.role),
+      brief: slot.id
+        ? startupBrief(
+            layout,
+            registry,
+            catalog,
+            slot,
+            toolReports.get(slot.role),
+            options.held,
+            command === "brief",
+            settings,
+          )
+        : null,
+    }));
   const available = await (ports.socketAvailable ?? socketAvailable)(
     socketPath,
   );
-  const runners = (values["runner-pid"] ?? []).map((pid) => runnerSocket(pid));
   const issues = slots
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
@@ -549,15 +480,8 @@ export async function main(
       issues.push(error.message);
     }
   }
-  if (
-    (slots.some((s) => s.harness === "codex") || runners.length) &&
-    !available
-  )
+  if (slots.some((s) => s.harness === "codex") && !available)
     issues.push("Managed Codex control socket unavailable");
-  if (runners.some((r) => !r.matching))
-    issues.push(
-      "Resident runner socket configuration unavailable or mismatched",
-    );
   if (command === "brief" && values.dispatch) {
     for (const [index, slot] of slots.entries()) {
       const fresh = observeSlot(slot.role);
@@ -668,8 +592,7 @@ export async function main(
         revision: registry.revision,
         verification,
         socket: { path: socketPath, available },
-        runners,
-        ...(command === "plan" || command === "check"
+        ...(command === "check"
           ? {
               kits: kitVersions(root),
               delivery: deliveryDiagnostics(

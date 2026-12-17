@@ -29,17 +29,7 @@
 
 ## Migrate existing tmux markers
 
-During step 4, complete any offline registry conversion first. Keep native IDs,
-harnesses, and configured window names stable. Keep older session launchers and
-registry writers parked until the migration completes. From the same tmux server
-that hosts the workspace, run `workspace-kit migrate-session-markers --root DIR`
-with the new package. For each renamed stored role, pass
-`--rename-role OLD=NEW` in both the preview and the apply command.
-
-Review the preview, then repeat with `--apply`. Apply writes the verified pane
-options to the canonical keys, reads them back, and removes the old options.
-The pane, process, conversation ID, and prompt stay in place.
-
-Unmarked panes are skipped. Preserve ambiguous panes and resolve any reported
-blockers through their owners before resuming their slots. Verify the exact
-registered bindings with `workspace-kit check --root DIR` before step 5.
+If the workspace still uses legacy tmux markers, follow the
+[Workspace Kit 0.9.0 migration procedure](https://github.com/andornaut/workspace-kit/blob/v0.9.0/docs/guides/upgrading.md#migrate-existing-tmux-markers)
+with the 0.9.0 release during step 4. Verify the exact registered bindings with
+`workspace-kit check --root DIR` before step 5.

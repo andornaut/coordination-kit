@@ -58,7 +58,7 @@ test("entry points refuse leftover admission pins before loading a workspace", a
     create(join(varDir, pin));
     const message = `Retired admission pin .coordination-kit/${pin}`;
     const match = (error) => error.message.includes(message);
-    await assert.rejects(sessions(ports, ["plan", "--root", root]), match);
+    await assert.rejects(sessions(ports, ["check", "--root", root]), match);
     await assert.rejects(start(ports, ["--root", root]), match);
     const result = spawnSync(
       process.execPath,
@@ -74,13 +74,28 @@ test("an obsolete owner argument cannot fall through to ordinary launch", async 
   const ports = { loadLayout: () => assert.fail("workspace was loaded") };
   const owner = {};
   await assert.rejects(
-    sessions(ports, ["plan"], owner),
+    sessions(ports, ["check"], owner),
     /owner interface has been retired/,
   );
   await assert.rejects(
     start(ports, [], owner),
     /owner interface has been retired/,
   );
+});
+
+test("the CLI rejects retired commands and runner process inspection", () => {
+  const cli = fileURLToPath(new URL("../bin/workspace-kit.mjs", import.meta.url));
+  for (const [args, error] of [
+    [["plan"], /Unknown command: plan/],
+    [["migrate-session-markers"], /Unknown command: migrate-session-markers/],
+    [["check", "--runner-pid", "42"], /Unknown option '--runner-pid'/],
+  ]) {
+    const result = spawnSync(process.execPath, [cli, ...args], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, error);
+  }
 });
 
 test("session launch without a configured channel does not consult the MCP launcher", (t) => {
@@ -133,7 +148,7 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   }
 });
 
-test("plan and check report installed kits and selected delivery without blocking sessions", async (t) => {
+test("check reports installed kits and selected delivery without blocking sessions", async (t) => {
   const layout = workspace(t);
   const { root, varDir } = layout;
   mkdirSync(varDir);
@@ -220,6 +235,7 @@ test("plan and check report installed kits and selected delivery without blockin
   await sessions(ports, ["check", "--root", root]);
   assert.equal(process.exitCode, exitCode);
   assert.deepEqual(output.issues, []);
+  assert.equal(Object.hasOwn(output, "runners"), false);
   assert.deepEqual(calls, []);
   assert.equal(output.kits.installed.coordinationKit, "18.0.0");
   assert.equal(output.kits.installed.deliveryKit, null);
@@ -241,7 +257,7 @@ test("plan and check report installed kits and selected delivery without blockin
     "node_modules/@andornaut/workspace-kit/scripts/delivery-adapter.mjs";
   write("delivery-adapter.json", { schema: 1, path });
   write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
-  await sessions(ports, ["plan", "--root", root]);
+  await sessions(ports, ["check", "--root", root]);
   assert.deepEqual(calls, [["example", ["status", "--app", "example"]]]);
   assert.equal(output.kits.installed.deliveryKit, "12.0.0");
   assert.deepEqual(output.delivery.adapter, { status: "configured", path });
@@ -271,7 +287,7 @@ test("plan and check report installed kits and selected delivery without blockin
 
   const redacted = output.delivery.lanes[0].runner;
   includeLegacyIdentity = true;
-  await sessions(ports, ["plan", "--root", root]);
+  await sessions(ports, ["check", "--root", root]);
   assert.deepEqual(output.delivery.lanes[0].runner, redacted);
 
   observedApp = "wrong-app";

@@ -33,11 +33,10 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 
 ## Check, start, and stop
 
-Review the app roots, registered roles, effective harnesses, and any reported
-blockers with the read-only commands.
+Check the app roots, registered roles, and effective harnesses before starting.
+The read-only check prints one report and exits nonzero if it finds issues.
 
 ```sh
-npx --no-install workspace-kit plan --root .
 npx --no-install workspace-kit check --root .
 ```
 

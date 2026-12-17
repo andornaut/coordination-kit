@@ -1,16 +1,8 @@
 #!/usr/bin/env node
-import { main as sessions, migrateMarkers } from "../scripts/sessions.mjs";
+import { main as sessions } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
 
-const commands = [
-  "plan",
-  "check",
-  "brief",
-  "resume",
-  "start",
-  "stop",
-  "migrate-session-markers",
-];
+const commands = ["check", "brief", "resume", "start", "stop"];
 const args = process.argv.slice(2);
 const command = args[0];
 
@@ -26,8 +18,6 @@ try {
   } else if (command === "stop") {
     const { main: stop } = await import("../scripts/stop.mjs");
     process.exitCode = await stop({}, args.slice(1));
-  } else if (command === "migrate-session-markers") {
-    process.exitCode = await migrateMarkers(args.slice(1));
   } else {
     await sessions({}, args);
   }

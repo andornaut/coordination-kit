@@ -168,27 +168,3 @@ export async function socketAvailable(path) {
     client.once("error", () => finish(false));
   });
 }
-
-export function runnerSocket(pid, expected = controlSocket(), proc = "/proc") {
-  if (!/^[1-9]\d*$/.test(String(pid))) throw new Error("Invalid --runner-pid");
-  try {
-    // No other environment fields leave this function.
-    const entry = readFileSync(`${proc}/${pid}/environ`)
-      .toString()
-      .split("\0")
-      .find((value) => value.startsWith("CODEX_CONTROL_SOCKET="));
-    return {
-      pid: Number(pid),
-      readable: true,
-      present: entry !== undefined,
-      matching: entry === `CODEX_CONTROL_SOCKET=${expected}`,
-    };
-  } catch {
-    return {
-      pid: Number(pid),
-      readable: false,
-      present: false,
-      matching: false,
-    };
-  }
-}
