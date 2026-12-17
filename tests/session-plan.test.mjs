@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
 import {
   appForRole,
   launchArgs,
@@ -9,39 +10,31 @@ import {
 } from "../scripts/session-plan.mjs";
 import { markPane, resumeSlot } from "../scripts/sessions.mjs";
 import {
-  assertCanonicalLayout,
-  assertCanonicalRegistry,
+  loadLayout,
   readWorkspaceSettings,
 } from "../scripts/workspace-settings.mjs";
+import { roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const roles = ["maintainer", "other/editor", "ops"];
-const registry = {
+const apps = { maintainer: "first", "other/editor": "second" };
+const paths = { first: "project-a", second: "project-b" };
+const roleList = normaliseRoleList({
   revision: 3,
-  harness: "codex",
-  host: { root: "." },
-  roles: Object.fromEntries(
-    roles.map((role, index) => [
-      role,
-      {
-        worktree: `edits/${index}`,
-        conversations: {
-          codex: `10000000-0000-4000-8000-00000000000${index}`,
-        },
+  roles: roles.map((role, index) =>
+    roleEntry(role, {
+      app: apps[role] ?? null,
+      worktree: `edits/${index}`,
+      cwd: paths[apps[role]] ?? ".",
+      conversations: {
+        codex: `10000000-0000-4000-8000-00000000000${index}`,
       },
-    ]),
+    }),
   ),
-};
+});
 const config = {
-  apps: {
-    first: { name: "Team Project", path: "project-a", roles: ["maintainer"] },
-    second: {
-      name: "Team Service",
-      path: "project-b",
-      roles: ["other/editor"],
-    },
-  },
+  apps: { first: { path: "project-a" }, second: { path: "project-b" } },
 };
 
 test("uses exact app membership and independent workspace presentation", () => {
@@ -49,7 +42,7 @@ test("uses exact app membership and independent workspace presentation", () => {
     namespace: "team",
     windows: { "other/editor": "editor" },
   };
-  const slots = plan(root, registry, { roles, config, settings }, [], []);
+  const slots = plan(root, roleList, { roles, config, settings }, [], []);
   assert.deepEqual(
     slots.map(({ role, appId, cwd, worktree, session, name }) => ({
       role,
@@ -86,17 +79,46 @@ test("uses exact app membership and independent workspace presentation", () => {
       },
     ],
   );
-  assert.equal(windowName(config, "other/editor"), "app_second_other_editor");
-  assert.equal(appForRole(config, "other/editor"), "second");
+  const editor = roleList.roles["other/editor"];
+  assert.equal(windowName(config, editor), "app_second_other_editor");
+  assert.equal(appForRole(config, editor), "second");
+  assert.equal(
+    appForRole({ apps: {} }, editor),
+    null,
+    "an app outside the configuration is a workspace role",
+  );
 });
 
-test("requires canonical workspace configuration and registered role names", () => {
-  for (const cancelled of [
-    { configFile: "/fixture/config.json", mode: "app", config },
-    { configFile: "/fixture/coordination-kit.json", mode: "legacy", config },
-    { mode: "app", config: { ...config, appStateDir: "games" } },
-  ])
-    assert.throws(() => assertCanonicalLayout(cancelled), /canonical apps/);
+test("reads app paths from coordination-kit.json and requires registered role names", () => {
+  const layout = (source) =>
+    loadLayout(root, (file) => {
+      assert.equal(file, "/fixture/coordination-kit.json");
+      return JSON.stringify(source);
+    });
+  assert.deepEqual(layout({ schema: 1, apps: { first: { path: "a" } } }), {
+    root,
+    configFile: "/fixture/coordination-kit.json",
+    config: { apps: { first: { path: "a" } } },
+    varDir: "/fixture/.coordination-kit",
+    handoffsDir: "/fixture/.coordination-kit/handoffs",
+  });
+  const project = { schema: 1, project: { id: "solo", roles: ["dev"] } };
+  assert.deepEqual(layout(project).config.apps, {});
+  assert.deepEqual(layout({ ...project, events: {} }).config.apps, {
+    solo: { path: "." },
+  });
+  assert.throws(() => layout({ schema: 1 }), /canonical apps or project/);
+  assert.throws(
+    () => layout({ apps: { first: { path: 1 } } }),
+    /invalid path for app first/,
+  );
+  assert.throws(
+    () =>
+      loadLayout(root, () => {
+        throw Object.assign(new Error("absent"), { code: "ENOENT" });
+      }),
+    /coordination-kit\.json: missing/,
+  );
   assert.throws(
     () =>
       readWorkspaceSettings(root, () =>
@@ -108,15 +130,12 @@ test("requires canonical workspace configuration and registered role names", () 
 
 test("requires an exact registered role while preserving the existing pane binding", () => {
   const settings = { windows: { ops: "workspace" } };
-  const aliased = structuredClone(registry);
-  aliased.roles.ops.publicName = "former-operator";
-  assert.throws(() => assertCanonicalRegistry(aliased), /canonical role keys/);
   assert.throws(
-    () => plan(root, registry, { roles: ["former-operator"], config }, [], []),
+    () => plan(root, roleList, { roles: ["former-operator"], config }, [], []),
     /no registered role named/,
   );
 
-  const id = registry.roles.ops.conversations.codex;
+  const id = roleList.roles.ops.conversations.codex;
   const frontend = { harness: "codex", id, cwd: root, remoteRequested: true };
   const pane = {
     pane: "%8",
@@ -130,7 +149,7 @@ test("requires an exact registered role while preserving the existing pane bindi
   };
   const slots = plan(
     root,
-    registry,
+    roleList,
     {
       roles: ["ops"],
       config,
@@ -142,7 +161,7 @@ test("requires an exact registered role while preserving the existing pane bindi
   const [slot] = slots;
   assert.equal(slot.state, "live");
   assert.equal(slot.pane, "%8");
-  assert.equal(slot.marker, marker(registry.revision, "ops", "codex", id));
+  assert.equal(slot.marker, marker(roleList.revision, "ops", "codex", id));
   assert.equal(slot.role, "ops");
   const calls = [];
   markPane(slot, undefined, (args) => calls.push(args));
@@ -181,7 +200,10 @@ test("rejects invalid and mixed delivery settings before normalizing them", () =
       /mixed flat and nested delivery settings/,
     );
   assert.throws(() => settings({ delivery: {} }), /delivery requires schema 1/);
-  assert.throws(() => settings({ schema: 2, delivery: {} }), /unsupported schema/);
+  assert.throws(
+    () => settings({ schema: 2, delivery: {} }),
+    /unsupported schema/,
+  );
   assert.throws(
     () => settings({ schema: 1, delivery: null }),
     /delivery must contain/,
@@ -200,22 +222,12 @@ test("rejects invalid and mixed delivery settings before normalizing them", () =
   );
 });
 
-test("rejects ambiguous app membership and duplicate launch targets", () => {
-  const ambiguous = {
-    apps: {
-      ...config.apps,
-      another: { name: "Another", path: "elsewhere", roles: ["maintainer"] },
-    },
-  };
-  assert.throws(
-    () => plan(root, registry, { roles, config: ambiguous }, [], []),
-    /launch root is ambiguous across apps another, first/,
-  );
+test("rejects duplicate launch targets", () => {
   assert.throws(
     () =>
       plan(
         root,
-        registry,
+        roleList,
         {
           roles,
           config,
@@ -230,18 +242,18 @@ test("rejects ambiguous app membership and duplicate launch targets", () => {
 
 test("ignores role names in other namespaces but preserves exact or ambiguous frontends", () => {
   const options = { roles: ["maintainer"], config };
-  const nativeId = registry.roles.maintainer.conversations.codex;
+  const nativeId = roleList.roles.maintainer.conversations.codex;
   const other = {
     pane: "%1",
     role: "maintainer",
     harness: "codex",
-    id: registry.roles.ops.conversations.codex,
+    id: roleList.roles.ops.conversations.codex,
     session: "codex-other",
     name: "app_first_maintainer",
     dead: false,
     frontends: [],
   };
-  assert.equal(plan(root, registry, options, [other], [])[0].state, "missing");
+  assert.equal(plan(root, roleList, options, [other], [])[0].state, "missing");
   const owner = {
     harness: "codex",
     id: nativeId,
@@ -249,17 +261,17 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
     remoteRequested: true,
   };
   assert.match(
-    plan(root, registry, options, [other], [owner])[0].reason,
+    plan(root, roleList, options, [other], [owner])[0].reason,
     /outside a verified live pane/,
   );
   const pane = { ...other, id: nativeId, frontends: [owner] };
-  assert.equal(plan(root, registry, options, [pane], [owner])[0].state, "live");
+  assert.equal(plan(root, roleList, options, [pane], [owner])[0].state, "live");
   assert.match(
-    plan(root, registry, options, [pane], [owner, owner])[0].reason,
+    plan(root, roleList, options, [pane], [owner, owner])[0].reason,
     /Multiple candidate panes or frontend processes/,
   );
   assert.equal(
-    plan(root, registry, options, [{ ...pane, role: "ops" }], [owner])[0].state,
+    plan(root, roleList, options, [{ ...pane, role: "ops" }], [owner])[0].state,
     "blocked",
   );
 });
@@ -268,7 +280,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
   const slot = {
     role: "maintainer",
     name: "maintainer-window",
-    id: registry.roles.maintainer.conversations.codex,
+    id: roleList.roles.maintainer.conversations.codex,
     cwd: "/fixture/project-a",
   };
   assert.deepEqual(launchArgs({ ...slot, harness: "codex" }, socket), [
@@ -312,7 +324,7 @@ test("uses normal harness permission modes and explicit Claude features", () => 
 });
 
 test("a workspace prefix changes only the explicit Claude Remote Control title", () => {
-  const bindings = structuredClone(registry);
+  const bindings = structuredClone(roleList);
   const id = "20000000-0000-4000-8000-000000000001";
   bindings.roles.maintainer.harness = "claude";
   bindings.roles.maintainer.conversations.claude = id;

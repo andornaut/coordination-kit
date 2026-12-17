@@ -15,22 +15,21 @@ export function runnerEnv(base, root, socket) {
   return env;
 }
 
-// Without roles, every lane with coordinator startup is selected. With roles,
-// only lanes whose registry bus owner is one of them.
-export function managedRunnerApps(apps, registry, deliveryStartup, roles) {
+// Without a selection, every lane with coordinator startup is selected. With
+// one, only the lanes of the selected apps.
+export function managedRunnerApps(apps, deliveryStartup, selectedApps) {
   for (const app of Object.keys(deliveryStartup))
     if (!Object.hasOwn(apps, app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
   return Object.keys(apps)
     .sort()
-    .filter((app) => selectedLane(registry, deliveryStartup, roles, app));
+    .filter((app) => selectedLane(deliveryStartup, selectedApps, app));
 }
 
-function selectedLane(registry, deliveryStartup, roles, app) {
+function selectedLane(deliveryStartup, selectedApps, app) {
   return (
     deliveryStartup[app] === "coordinator" &&
-    (roles === undefined ||
-      roles.includes(registry.operations?.[app]?.busOwner))
+    (selectedApps === undefined || selectedApps.includes(app))
   );
 }
 
@@ -192,9 +191,8 @@ function observeRunner(ports, app, env) {
 
 export function deliveryDiagnostics(
   layout,
-  registry,
   deliveryStartup,
-  roles,
+  selectedApps,
   ports,
 ) {
   const { root, config } = layout;
@@ -210,9 +208,8 @@ export function deliveryDiagnostics(
           "@andornaut/delivery-kit",
         );
         const selectedForStartup = selectedLane(
-          registry,
           deliveryStartup,
-          roles,
+          selectedApps,
           app,
         );
         let runner = { status: "not-observed" };

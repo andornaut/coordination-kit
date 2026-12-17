@@ -160,16 +160,9 @@ function digestCatalog(catalog) {
 function requireContext(context) {
   if (
     !record(context) ||
-    ![
-      "root",
-      "role",
-      "harness",
-      "id",
-      "cwd",
-      "worktree",
-      "checkpoint",
-      "registryFile",
-    ].every((key) => text(context[key])) ||
+    !["root", "role", "harness", "id", "cwd", "worktree", "checkpoint"].every(
+      (key) => text(context[key]),
+    ) ||
     !["claude", "codex"].includes(context.harness) ||
     !Number.isSafeInteger(context.registryRevision) ||
     context.registryRevision < 0 ||
@@ -198,7 +191,7 @@ function observedTools(catalog, tools) {
   );
 }
 
-/** Render orientation from the caller's registry readback without probing native state. */
+/** Render orientation from the caller's role list readback without probing native state. */
 export function renderBrief(input, context) {
   requireContext(context);
   const catalog = validate(input);
@@ -232,7 +225,7 @@ export function renderBrief(input, context) {
   return [
     `Role ${context.role} on ${context.harness}. Conversation ${context.id}. Registry revision ${context.registryRevision}.`,
     `Use COORDINATION_KIT_ROOT=${quote(context.root)} node ${quote(ck)}`,
-    `Registry ${workspacePath(context.registryFile)}. Checkpoint ${workspacePath(context.checkpoint)}.`,
+    `Checkpoint ${workspacePath(context.checkpoint)}.`,
     `Native directory ${context.cwd}. Role worktree ${context.worktree}.`,
     context.held
       ? "Preserve the handoff hold."

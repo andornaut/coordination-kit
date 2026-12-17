@@ -5,27 +5,47 @@ const token = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-export function assertCanonicalLayout({ configFile, mode, config }) {
-  if (
-    (configFile && basename(configFile) !== "coordination-kit.json") ||
-    mode === "legacy" ||
-    !object(config.apps) ||
-    Object.hasOwn(config, "appStateDir")
-  )
+/**
+ * Read the app IDs and paths Workspace Kit needs from coordination-kit.json.
+ * Coordination Kit validates the rest of the file whenever its CLI runs.
+ */
+export function loadLayout(root, readFile = readFileSync) {
+  const configFile = resolve(root, "coordination-kit.json");
+  let source;
+  try {
+    source = JSON.parse(readFile(configFile, "utf8"));
+  } catch (error) {
     throw new Error(
-      "Use coordination-kit.json with canonical apps or project configuration and default app state directories",
+      `${configFile}: ${error.code === "ENOENT" ? "missing" : error.message}`,
     );
+  }
+  const varDir = resolve(root, ".coordination-kit");
+  return {
+    root,
+    configFile,
+    config: { apps: appPaths(configFile, source) },
+    varDir,
+    handoffsDir: resolve(varDir, "handoffs"),
+  };
 }
 
-export function assertCanonicalRegistry(registry) {
-  if (
-    Object.values(registry.roles).some((role) =>
-      Object.hasOwn(role, "publicName"),
-    )
-  )
-    throw new Error(
-      "Convert registry publicName fields to canonical role keys before using Workspace Kit",
-    );
+function appPaths(file, source) {
+  if (object(source) && object(source.project)) {
+    const { id } = source.project;
+    if (typeof id !== "string" || !token.test(id))
+      throw new Error(`${file}: invalid project id`);
+    // A standalone project is its own delivery lane only when it declares events.
+    return source.events === undefined ? {} : { [id]: { path: "." } };
+  }
+  if (!object(source) || !object(source.apps))
+    throw new Error(`${file}: declare canonical apps or project configuration`);
+  return Object.fromEntries(
+    Object.entries(source.apps).map(([id, app]) => {
+      if (!object(app) || typeof app.path !== "string" || !app.path)
+        throw new Error(`${file}: invalid path for app ${id}`);
+      return [id, { path: app.path }];
+    }),
+  );
 }
 
 export function readWorkspaceSettings(root, readFile = readFileSync) {
@@ -58,7 +78,9 @@ function parseSettings(root, file, metadata) {
     if (schema !== 1) throw new Error(`${file}: delivery requires schema 1`);
     if (
       !object(delivery) ||
-      Object.keys(delivery).some((key) => !["startup", "sshAgent"].includes(key))
+      Object.keys(delivery).some(
+        (key) => !["startup", "sshAgent"].includes(key),
+      )
     )
       throw new Error(
         `${file}: delivery must contain only startup and sshAgent settings`,

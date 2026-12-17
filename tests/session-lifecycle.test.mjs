@@ -11,8 +11,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
 import {
-  controlSocket,
   inspectPanes,
   main,
   queueOrientation,
@@ -22,6 +22,7 @@ import {
   resumeSlot,
   sortWindows,
 } from "../scripts/sessions.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const target = "abcdefab-1234-1234-1234-123456789abc";
@@ -34,22 +35,24 @@ const config = {
     },
   },
 };
-const registry = {
+const roleState = () => ({
   revision: 14,
-  harness: "codex",
-  host: { root: ".", nativeProjectId: "fixture-project" },
-  roles: {
-    coordinator: {
-      worktree: ".",
+  roles: [
+    roleEntry("coordinator", {
       conversations: { codex: id, claude: target },
-    },
-    "reporting/reviewer": {
-      worktree: "../reporting/.worktrees/reviewer",
+      controlSocket: "/run/codex/control.sock",
+    }),
+    roleEntry("reporting/reviewer", {
+      app: "reporting",
+      role: "reviewer",
+      default: false,
       harness: "claude",
       conversations: { claude: target, codex: id },
-    },
-  },
-};
+      worktree: "../reporting/.worktrees/reviewer",
+      cwd: "../reporting",
+    }),
+  ],
+});
 const frontend = {
   pid: 42,
   ppid: 41,
@@ -92,20 +95,32 @@ const slot = () => ({
   marker: "fixture-marker",
 });
 
-test("socket override is explicit, absolute and fails closed when invalid", () => {
-  assert.equal(
-    controlSocket({ CODEX_CONTROL_SOCKET: "/explicit/socket" }),
-    "/explicit/socket",
+test("Codex frontends use the control socket from the role list", async (t) => {
+  const originalExitCode = process.exitCode;
+  t.after(() => {
+    process.exitCode = originalExitCode;
+  });
+  const { root, ck } = startupFixture(t);
+  let report;
+  await main(
+    {
+      ck,
+      tools: availableTools,
+      processes: () => [],
+      panes: () => [],
+      socketAvailable: async (path) => {
+        assert.equal(path, "/run/codex/control.sock");
+        return false;
+      },
+      output: (text) => (report = JSON.parse(text)),
+    },
+    ["check", "--root", root, "--role", "coordinator"],
   );
-  assert.equal(
-    controlSocket({ HOME: "/home/user" }),
-    "/home/user/.codex/app-server-control/app-server-control.sock",
-  );
-  for (const value of ["", "relative/socket"])
-    assert.throws(
-      () => controlSocket({ CODEX_CONTROL_SOCKET: value }),
-      /absolute/,
-    );
+  assert.deepEqual(report.socket, {
+    path: "/run/codex/control.sock",
+    available: false,
+  });
+  assert.deepEqual(report.issues, ["Managed Codex control socket unavailable"]);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
@@ -148,10 +163,10 @@ test("resume lock excludes concurrent helpers across an await and releases on de
 
 test("alphabetical insertion swaps only known windows and leaves unknown windows fixed", () => {
   const calls = [];
-  const value = structuredClone(registry);
-  value.roles["tools-kit"] = {};
+  const state = roleState();
+  state.roles.push(roleEntry("tools-kit"));
   sortWindows(
-    value,
+    normaliseRoleList(state),
     config,
     slot(),
     (args) => {
@@ -167,10 +182,11 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
 
 test("--new is limited to resuming Claude slots", async (t) => {
   await assert.rejects(main({}, ["check", "--new"]), /only with resume/);
-  const { root } = startupFixture(t, { linkDependencies: false });
+  const { root, state, ck } = startupFixture(t, { linkDependencies: false });
   await assert.rejects(
     main(
       {
+        ck,
         tools: availableTools,
         processes: () => [],
         panes: () => [],
@@ -180,14 +196,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
     ),
     /only Claude/,
   );
-  const path = join(root, ".coordination-kit/registry.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      ...JSON.parse(readFileSync(path, "utf8")),
-      harness: "claude",
-    }),
-  );
+  state.roles[0].harness = "claude";
   const kit = join(root, "node_modules/@andornaut/coordination-kit");
   mkdirSync(join(kit, "dist"), { recursive: true });
   writeFileSync(
@@ -203,6 +212,7 @@ test("--new is limited to resuming Claude slots", async (t) => {
   const launches = [];
   await main(
     {
+      ck,
       tools: availableTools,
       processes: () => [],
       panes: () => [],
@@ -326,23 +336,6 @@ function startupFixture(t, { linkDependencies = true } = {}) {
       sharedRoles: ["coordinator"],
     }),
   );
-  const value = {
-    ...registry,
-    schema: 1,
-    updatedAt: "2026-11-12T00:00:00Z",
-    operations: {},
-    transfers: [],
-    roles: Object.fromEntries(
-      Object.entries(registry.roles).map(([role, record]) => [
-        role,
-        { ...record, ownership: "active" },
-      ]),
-    ),
-  };
-  writeFileSync(
-    join(root, ".coordination-kit/registry.json"),
-    JSON.stringify(value),
-  );
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({ sessions: settings }),
@@ -353,7 +346,8 @@ function startupFixture(t, { linkDependencies = true } = {}) {
       join(root, "node_modules"),
       "dir",
     );
-  return { root, registry: value };
+  const state = roleState();
+  return { root, state, ck: coordinationKit(state) };
 }
 
 const availableTools = () => ({ launchIssues: [], capabilities: [] });
@@ -363,7 +357,7 @@ test("session check accepts only exact runtime ownership and preserves live pane
   t.after(() => {
     process.exitCode = originalExitCode;
   });
-  const { root } = startupFixture(t);
+  const { root, ck } = startupFixture(t);
   const owner = { ...frontend, cwd: root };
   const exact = { ...pane, frontends: [owner] };
   const unmarked = { ...exact, role: "", harness: "", id: "" };
@@ -407,6 +401,7 @@ test("session check accepts only exact runtime ownership and preserves live pane
     let observed;
     await main(
       {
+        ck,
         tools: availableTools,
         processes: () => owners,
         panes: () => panes,
@@ -421,6 +416,7 @@ test("session check accepts only exact runtime ownership and preserves live pane
       assert.equal(observed.remoteRequested, false);
   }
   const ports = {
+    ck,
     tools: availableTools,
     processes: () => [],
     panes: () => [],
@@ -438,17 +434,14 @@ test("read-only check defaults to every role and reports an unbound role", async
   t.after(() => {
     process.exitCode = originalExitCode;
   });
-  const { root, registry: value } = startupFixture(t);
-  value.roles["reporting/reviewer"].conversations = {
-    ...value.roles["reporting/reviewer"].conversations,
+  const { root, state, ck } = startupFixture(t);
+  state.roles[1].conversations = {
+    ...state.roles[1].conversations,
     claude: null,
   };
-  writeFileSync(
-    join(root, ".coordination-kit/registry.json"),
-    JSON.stringify(value),
-  );
   let report;
   const ports = {
+    ck,
     tools: availableTools,
     processes: () => [],
     panes: () => [],
@@ -503,7 +496,7 @@ test("orientation reuses its ID and reports an ambiguous send without private ou
 });
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
-  const { root } = startupFixture(t);
+  const { root, ck } = startupFixture(t);
   writeFileSync(
     join(root, "roles.json"),
     JSON.stringify({
@@ -516,6 +509,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
   let output;
   await main(
     {
+      ck,
       processes: () => [],
       panes: () => [],
       tools: availableTools,
@@ -553,13 +547,14 @@ for (const mode of [
   "missing-core",
 ]) {
   test(`resume startup boundary: ${mode}`, async (t) => {
-    const { root } = startupFixture(t);
+    const { root, state, ck } = startupFixture(t);
     let launched = false;
     let output;
     let waits = 0;
     const calls = [];
     const currentFrontend = { ...frontend, cwd: root };
     const ports = {
+      ck,
       tools: () => ({
         capabilities: [],
         launchIssues: mode === "missing-core" ? ["missing core CLI"] : [],
@@ -580,14 +575,7 @@ for (const mode of [
         assert.equal(ms, 250);
         waits++;
         if (mode === "delayed" && waits === 2) launched = true;
-        if (mode === "changed-during-wait") {
-          const path = join(root, ".coordination-kit/registry.json");
-          const value = JSON.parse(readFileSync(path, "utf8"));
-          writeFileSync(
-            path,
-            JSON.stringify({ ...value, revision: value.revision + 1 }),
-          );
-        }
+        if (mode === "changed-during-wait") state.revision++;
       },
       tmux: (args) => {
         calls.push(args);
@@ -640,12 +628,13 @@ for (const mode of [
 }
 
 test("delayed frontend visibility requires explicit guarded orientation completion", async (t) => {
-  const { root } = startupFixture(t);
+  const { root, ck } = startupFixture(t);
   let visible = false;
   let output;
   const messages = [];
   const stored = new Map();
   const ports = {
+    ck,
     tools: availableTools,
     processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
     panes: () =>
@@ -715,19 +704,13 @@ for (const mode of [
   "changed-catalog",
 ]) {
   test(`explicit brief dispatch preserves unavailable or protected owner: ${mode}`, async (t) => {
-    const { root } = startupFixture(t);
+    const { root, state, ck } = startupFixture(t);
     let snapshots = 0;
     const ports = {
+      ck,
       tools: availableTools,
       processes: () => {
-        if (++snapshots === 2 && mode === "changed-registry") {
-          const path = join(root, ".coordination-kit/registry.json");
-          const value = JSON.parse(readFileSync(path, "utf8"));
-          writeFileSync(
-            path,
-            JSON.stringify({ ...value, revision: value.revision + 1 }),
-          );
-        }
+        if (++snapshots === 2 && mode === "changed-registry") state.revision++;
         if (snapshots === 2 && mode === "changed-catalog") {
           const path = join(root, "roles.json");
           const value = JSON.parse(readFileSync(path, "utf8"));
@@ -773,20 +756,14 @@ for (const mode of [
 }
 
 test("Claude brief dispatch does not require the Codex control socket", async (t) => {
-  const { root } = startupFixture(t);
-  const path = join(root, ".coordination-kit/registry.json");
-  writeFileSync(
-    path,
-    JSON.stringify({
-      ...JSON.parse(readFileSync(path, "utf8")),
-      harness: "claude",
-    }),
-  );
+  const { root, state, ck } = startupFixture(t);
+  state.roles[0].harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
   const messages = [];
   let output;
   await main(
     {
+      ck,
       tools: availableTools,
       processes: () => [claude],
       panes: () => [

@@ -25,6 +25,23 @@
    the existing supervisor for external lanes. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
+## Upgrade to the next release
+
+The next release requires Coordination Kit 20 and, for delegated runners,
+Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
+
+1. Install both kits before restarting. Workspace Kit reads roles, pending
+   questions and the wake pause only through the
+   [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
+   It no longer reads `.coordination-kit/registry.json` or imports Coordination
+   Kit modules.
+2. `start --role` and `check --role` select the lanes of the apps the selected
+   roles belong to. Workspace Kit no longer uses the registry's
+   `operations.<app>.busOwner`.
+3. Host integrations that call `startupBrief` or `sortWindows` from the
+   `sessions` export pass the result of `readRoleList` instead of a registry.
+   `controlSocket` takes that role list instead of an environment.
+
 ## Upgrade to 0.10.0
 
 Workspace Kit 0.10.0 requires Coordination Kit 19 and, for delegated runners,

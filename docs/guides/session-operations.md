@@ -17,9 +17,9 @@ and deployment outcomes for the last push.
 ## Start and recover sessions
 
 Use `workspace-kit start` to resume registered roles and start missing runners
-for the selected app owners. Pass `--role ROLE` to limit the scope and
-`--harness claude|codex` to require the specified registry harness. Codex uses
-the configured control socket.
+for the selected roles' apps. Pass `--role ROLE` to limit the scope and
+`--harness claude|codex` to require the specified effective harness. Codex uses
+the control socket that `coordination-kit role list` reports.
 
 Use `workspace-kit resume --role ROLE` for an individual session.
 If a resumed frontend becomes
@@ -31,24 +31,25 @@ npx --no-install workspace-kit brief --dispatch --role ROLE --root .
 ```
 
 The Coordination Kit send receipt supplies `senderVerification`, message
-state, and wake outcome. Use the
-[registry reference](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/reference/registry.md)
-for role bindings and effective harnesses.
+state, and wake outcome. Workspace Kit reads role bindings and effective
+harnesses with `coordination-kit role list`; see the
+[Coordination Kit interface](../reference/workspace-configuration.md#coordination-kit-interface).
 
 ## Stop and restart a workspace
 
 Use `workspace-kit stop --root .` before a reboot or to stop coordinated
-activity. The wake pause uses Coordination Kit within the
-[supported peer range](../reference/workspace-configuration.md#compatibility).
-Use it on the workspace, wake publishers, and Claude channels, with the same
-workspace state directory. See the [Coordination Kit wake pause](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/reference/store.md#workspace-wake-pause).
+activity. The wake pause uses `coordination-kit wakes pause` from the
+[supported peer range](../reference/workspace-configuration.md#compatibility),
+which wake publishers and Claude channels of the same workspace observe.
 
 `stop` pauses automatic wakes and asks Delivery Kit to drain and stop each
 workspace-managed runner. It requests a normal exit from each verified
 frontend on the role's effective harness. A verified exit is reported as
 stopped. Registered IDs, queued input, recorded questions, and delivery
-controls are preserved. Known pending prompts stay open. If an exit fails,
-check the reported pane and conversation in its client, then retry.
+controls are preserved. Known pending prompts stay open: frontends of roles
+with a question in `coordination-kit question list --state pending`, and panes
+that show a prompt. If an exit fails, check the reported pane and conversation
+in its client, then retry.
 
 A verified full `workspace-kit start --root .` resumes automatic wakes.
 Selected-role starts and failed starts keep the wake pause in place.

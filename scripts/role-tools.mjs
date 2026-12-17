@@ -87,7 +87,6 @@ export function installedMessaging(root) {
     const major = Number(/^([1-9]\d*)\.\d+\.\d+$/.exec(pkg.version)?.[1]);
     if (
       !(major >= coordinationMajorFloor && major < coordinationMajorLimit) ||
-      !pkg.exports?.["./build/registry"] ||
       typeof bin !== "string" ||
       !bin ||
       isAbsolute(bin)
@@ -100,7 +99,7 @@ export function installedMessaging(root) {
   } catch {
     return {
       status: "missing",
-      reason: `Workspace Coordination Kit CLI or registry export missing or incompatible (stable peer range ${coordinationPeer})`,
+      reason: `Workspace Coordination Kit CLI missing or incompatible (stable peer range ${coordinationPeer})`,
     };
   }
 }
@@ -147,7 +146,7 @@ export function roleTools(root, slot, contract, ports = {}) {
         ...messaging,
         reason:
           messaging.reason ??
-          "Installed public CLI/API metadata verified; native and resident state unverified",
+          "Installed CLI metadata verified; native and resident state unverified",
       };
     } else if (id === "isolated-checks") {
       result = {

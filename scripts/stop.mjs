@@ -2,11 +2,7 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import {
-  loadLayout,
-  readRegistry,
-} from "@andornaut/coordination-kit/build/registry";
-import { listQuestions, Store } from "@andornaut/coordination-kit/build/store";
+import { pendingQuestionRoles, readRoleList } from "./coordination-cli.mjs";
 import {
   installedDk,
   managedRunnerApps,
@@ -17,11 +13,7 @@ import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
 import { resumeLock } from "./sessions.mjs";
 import { classifyPane, formatReport } from "./start.mjs";
-import {
-  assertCanonicalLayout,
-  assertCanonicalRegistry,
-  readWorkspaceSettings,
-} from "./workspace-settings.mjs";
+import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
@@ -33,19 +25,6 @@ const usage = [
   "Pause workspace wakes and stop managed delivery lanes after they drain.",
   "Gracefully exit exact registered frontends and verify they have stopped.",
 ].join("\n");
-
-function pendingRoles(layout, env) {
-  const store = Store.readLayout({ env }, layout, "inspect");
-  try {
-    return new Set(
-      store
-        ? listQuestions(store, { states: ["pending"] }).map((q) => q.role)
-        : [],
-    );
-  } finally {
-    store?.close();
-  }
-}
 
 function hasVisiblePrompt(tmux, slot, channel) {
   try {
@@ -126,60 +105,49 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   }
   const root = realpathSync(values.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
-  const wake = await workspaceWakeControl(root, ports);
-  if (typeof wake?.set !== "function")
-    throw new Error(
-      "Installed Coordination Kit lacks workspace wake pause support",
-    );
+  const wake = workspaceWakeControl(root, ports);
   const layout = (ports.loadLayout ?? loadLayout)(root);
-  assertCanonicalLayout(layout);
-  const read = ports.readRegistry ?? readRegistry;
-  const registry = read(layout);
-  assertCanonicalRegistry(registry);
+  const roleList = readRoleList(ports, root);
   const { sessions, deliveryStartup } = readWorkspaceSettings(
     root,
     ports.readFile,
   );
-  const runnerApps = managedRunnerApps(
-    layout.config.apps,
-    registry,
-    deliveryStartup,
-  );
+  const runnerApps = managedRunnerApps(layout.config.apps, deliveryStartup);
   const runnerPorts = {
     dk: ports.dk ?? installedDk(layout, stopCommandTimeout),
     env: ports.env ?? process.env,
   };
-  const currentRegistry = () => {
+  const currentRoleList = () => {
     assertOrdinaryWorkspace(root);
-    const current = read(layout);
-    if (current.revision !== registry.revision)
+    const current = readRoleList(ports, root);
+    if (current.revision !== roleList.revision)
       throw new Error("Registry changed; re-plan before retrying stop");
     return current;
   };
 
   return withWorkspaceLifecycle(layout, () =>
     resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
-      currentRegistry();
+      currentRoleList();
       await wake.set(layout, true);
       output("Workspace wakes paused");
       const runners = runnerApps.map((app) => {
-        currentRegistry();
+        currentRoleList();
         return stopManagedRunner(runnerPorts, root, app);
       });
       const observe = (previousSlot) => {
         const slots = observeRegisteredSlots(
           layout,
-          currentRegistry(),
+          currentRoleList(),
           sessions,
           ports,
           previousSlot,
         );
-        currentRegistry();
+        currentRoleList();
         return slots;
       };
       const slots = observe();
       const pending = slots.some((slot) => slot.state === "live")
-        ? (ports.pendingRoles ?? pendingRoles)(layout, runnerPorts.env)
+        ? (ports.pendingRoles ?? pendingQuestionRoles)(ports, root)
         : new Set();
       const report = [];
       for (const slot of slots)

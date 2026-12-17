@@ -6,11 +6,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 import {
-  loadLayout,
-  resolveRole,
-  readRegistry,
-  resolveHarness,
-} from "@andornaut/coordination-kit/build/registry";
+  appsForRoles,
+  readRoleList,
+  requireRole,
+} from "./coordination-cli.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
@@ -23,12 +22,7 @@ import {
 } from "./delivery-runner.mjs";
 import { observeRegisteredSlots } from "./session-observation.mjs";
 import { main as sessions, resumeLock } from "./sessions.mjs";
-import {
-  assertCanonicalLayout,
-  assertCanonicalRegistry,
-  readWorkspaceSettings,
-} from "./workspace-settings.mjs";
-
+import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
@@ -65,26 +59,25 @@ export const usage = [
   "",
   "Resume registered roles and start missing delivery runners managed by this workspace.",
   "  --role ROLE      Limit roles and runners to the selected operators. Repeatable.",
-  "  --harness NAME   Assert every selected role's registry harness; refuse on any difference.",
+  "  --harness NAME   Assert every selected role's effective harness; refuse on any difference.",
   "  --root PATH      Coordinator checkout. Defaults to the current directory.",
 ].join("\n");
 
-export function selectRoles(registry, requested) {
-  if (!requested.length) return Object.keys(registry.roles).sort();
+export function selectRoles(roleList, requested) {
+  if (!requested.length) return Object.keys(roleList.roles).sort();
   return [
-    ...new Set(requested.map((role) => resolveRole(registry, role))),
+    ...new Set(requested.map((role) => requireRole(roleList, role))),
   ].sort();
 }
 
-export function assertHarness(registry, harness, roles) {
+export function assertHarness(roleList, harness, roles) {
   if (!harness) return;
-  const others = roles.filter(
-    (role) => resolveHarness(registry, role) !== harness,
-  );
+  const effective = (role) => roleList.roles[role].harness;
+  const others = roles.filter((role) => effective(role) !== harness);
   if (others.length)
     throw new Error(
       `Registry harness differs from --harness ${harness} for ${others
-        .map((role) => `${role} (${resolveHarness(registry, role)})`)
+        .map((role) => `${role} (${effective(role)})`)
         .join(", ")}. Use the registered harness or complete a handoff.`,
     );
 }
@@ -186,7 +179,10 @@ export async function resumeRole(ports, root, role, retiredOwner, revision) {
   const captured = [];
   try {
     await ports.sessions(
-      { output: (text) => captured.push(text) },
+      {
+        output: (text) => captured.push(text),
+        ...(ports.ck ? { ck: ports.ck } : {}),
+      },
       ["resume", "--role", role, "--root", root],
       undefined,
       revision,
@@ -281,9 +277,8 @@ function mergePrompts(roles, prompts) {
 
 function defaultPorts() {
   return {
-    loadLayout,
+    loadLayout: (root) => loadLayout(root),
     readFile: readFileSync,
-    readRegistry,
     sessions,
     tmux: (args) => {
       const result = spawnSync("tmux", args, { encoding: "utf8" });
@@ -314,33 +309,31 @@ export async function main(
   const root = realpathSync(options.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const layout = ports.loadLayout(root);
-  assertCanonicalLayout(layout);
-  const wake = await workspaceWakeControl(root, ports);
-  const operate = () => startWorkspace(ports, root, layout, options, wake);
-  return wake ? withWorkspaceLifecycle(layout, operate) : operate();
+  const wake = workspaceWakeControl(root, ports);
+  return withWorkspaceLifecycle(layout, () =>
+    startWorkspace(ports, root, layout, options, wake),
+  );
 }
 
 async function startWorkspace(ports, root, layout, options, wake) {
-  const registry = await ports.readRegistry(layout);
-  assertCanonicalRegistry(registry);
-  const wakesWerePaused = wake?.paused?.(layout) === true;
+  const roleList = readRoleList(ports, root);
+  const wakesWerePaused = wake.paused?.(layout) === true;
   const {
     sessions: settings,
     deliveryStartup,
     deliverySshAgent,
   } = readWorkspaceSettings(root, ports.readFile);
-  const roles = selectRoles(registry, options.roles);
-  assertHarness(registry, options.harness, roles);
+  const roles = selectRoles(roleList, options.roles);
+  assertHarness(roleList, options.harness, roles);
   const runnerApps = managedRunnerApps(
     layout.config.apps,
-    registry,
     deliveryStartup,
-    options.roles.length ? roles : undefined,
+    options.roles.length ? appsForRoles(roleList, roles) : undefined,
   );
   const resumed = [];
   for (const role of roles)
     resumed.push(
-      await resumeRole(ports, root, role, undefined, registry.revision),
+      await resumeRole(ports, root, role, undefined, roleList.revision),
     );
   const launched = resumed
     .filter(
@@ -377,8 +370,8 @@ async function startWorkspace(ports, root, layout, options, wake) {
         resolve(layout.varDir, "session-resume.lock"),
         async () => {
           assertOrdinaryWorkspace(root);
-          const current = await ports.readRegistry(layout);
-          if (current.revision !== registry.revision)
+          const current = readRoleList(ports, root);
+          if (current.revision !== roleList.revision)
             throw new Error("Registry changed; retry start");
           const slots = observeRegisteredSlots(
             layout,
@@ -403,7 +396,7 @@ async function startWorkspace(ports, root, layout, options, wake) {
             if (verifyStarted(status, runner.pid).length)
               throw new Error(`Could not verify runner ${runner.app}`);
           }
-          if ((await ports.readRegistry(layout)).revision !== registry.revision)
+          if (readRoleList(ports, root).revision !== roleList.revision)
             throw new Error("Registry changed; retry start");
           await wake.set(layout, false);
         },

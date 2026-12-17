@@ -18,7 +18,7 @@ export function checkpointFor({ handoffsDir }, role) {
 
 export function startupBrief(
   layout,
-  registry,
+  roleList,
   catalog,
   slot,
   tools,
@@ -26,19 +26,19 @@ export function startupBrief(
   write = false,
   settings,
 ) {
-  const { root, config, registryFile, varDir } = layout;
+  const { root, config, varDir } = layout;
   const workspaceScope = roleContract(catalog, slot.role).scope === "workspace";
-  const app = appForRole(config, slot.role);
+  const app = appForRole(config, roleList.roles[slot.role]);
   const contacts = [];
   const unavailableContacts = [];
-  for (const role of Object.keys(registry.roles).sort()) {
+  for (const role of Object.keys(roleList.roles).sort()) {
     try {
-      const contactApp = appForRole(config, role);
+      const contactApp = appForRole(config, roleList.roles[role]);
       if (!workspaceScope && contactApp !== null && contactApp !== app)
         continue;
       const { harness, id, cwd, worktree } = plan(
         root,
-        registry,
+        roleList,
         { roles: [role], config, settings },
         [],
         [],
@@ -64,15 +64,14 @@ export function startupBrief(
       id: slot.id,
       cwd: slot.cwd,
       worktree: slot.worktree,
-      registryFile,
-      registryRevision: registry.revision,
+      registryRevision: roleList.revision,
       checkpoint: checkpointFor(layout, slot.role),
       held,
       contacts,
       tools: tools.capabilities,
     }) +
     (unavailableContacts.length
-      ? `Unavailable registry contacts: ${unavailableContacts.join(", ")}. Use supported owner reconciliation.\n`
+      ? `Unavailable role contacts: ${unavailableContacts.join(", ")}. Use supported owner reconciliation.\n`
       : "");
   const hash = createHash("sha256").update(text).digest("hex");
   const briefsDir = resolve(varDir, "session-briefs");

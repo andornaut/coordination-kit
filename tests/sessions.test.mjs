@@ -23,6 +23,7 @@ import {
 import { installedMessaging, roleTools } from "../scripts/role-tools.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 function workspace(test) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -116,7 +117,6 @@ function installMessagingFixture(layout, version = "19.0.0") {
       name: "@andornaut/coordination-kit",
       version,
       bin: { "coordination-kit": "lib/entry.mjs" },
-      exports: { "./build/registry": "./lib/registry.mjs" },
     }),
   );
   return cli;
@@ -154,22 +154,6 @@ test("check reports installed kits and selected delivery without blocking sessio
     kits: {},
     sharedRoles: [],
   });
-  write(".coordination-kit/registry.json", {
-    schema: 1,
-    revision: 1,
-    updatedAt: "2026-12-13T00:00:00Z",
-    harness: "codex",
-    host: { root: ".", nativeProjectId: "fixture" },
-    roles: {
-      operator: {
-        ownership: "active",
-        worktree: ".",
-        conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
-      },
-    },
-    operations: { example: { busOwner: "operator" } },
-    transfers: [],
-  });
   installMessagingFixture(layout, "19.0.0");
   mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
   write("node_modules/@andornaut/workspace-kit/package.json", {
@@ -183,6 +167,16 @@ test("check reports installed kits and selected delivery without blocking sessio
   const lastDeployedSha = "b".repeat(40);
   const calls = [];
   const ports = {
+    ck: coordinationKit({
+      revision: 1,
+      roles: [
+        roleEntry("operator", {
+          app: "example",
+          conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
+          controlSocket: "/run/codex.sock",
+        }),
+      ],
+    }),
     processes: () => [],
     panes: () => [],
     socketAvailable: async () => true,
@@ -357,23 +351,18 @@ test("orientation reports sender verification independently of its wake outcome"
 
 test("start passes the registered role key to the nested session command", async (t) => {
   const layout = workspace(t);
-  const registry = {
-    revision: 4,
-    harness: "codex",
-    roles: {
-      "workspace-coordinator": {},
-    },
-  };
+  mkdirSync(layout.varDir);
+  const roles = { revision: 4, roles: [roleEntry("workspace-coordinator")] };
   const calls = [];
   const messages = [];
   const exit = await start(
     {
       loadLayout: () => ({ ...layout, config: { apps: {} } }),
-      readRegistry: () => registry,
+      ck: coordinationKit(roles),
       readFile: () => "{}",
       sessions: ({ output }, args, retiredOwner, revision) => {
         assert.equal(retiredOwner, undefined);
-        assert.equal(revision, registry.revision);
+        assert.equal(revision, roles.revision);
         calls.push(args);
         output(JSON.stringify({ slots: [{ role: args[2], state: "live" }] }));
       },

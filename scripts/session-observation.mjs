@@ -1,12 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { createConnection } from "node:net";
-import { resolveCodexControlSocket } from "@andornaut/coordination-kit/build/shared";
+import { controlSocket } from "./coordination-cli.mjs";
 import { identity, plan } from "./session-plan.mjs";
-
-export function controlSocket(env = process.env) {
-  return resolveCodexControlSocket({ env }).path;
-}
 
 export const runTmux = (args) =>
   execFileSync("tmux", args, {
@@ -30,7 +26,8 @@ function processField(path, read) {
   }
 }
 
-export function processes(proc = "/proc", socket = controlSocket()) {
+// A null socket marks every Codex frontend as lacking the managed remote endpoint.
+export function processes(proc, socket) {
   const all = [];
   for (const pid of readdirSync(proc).filter((p) => /^\d+$/.test(p))) {
     const path = `${proc}/${pid}`;
@@ -132,18 +129,20 @@ export function inspectPanes(all, tmux = runTmux) {
 
 export function observeRegisteredSlots(
   layout,
-  registry,
+  roleList,
   settings,
   ports = {},
   previousSlot,
 ) {
-  const roles = Object.keys(registry.roles);
+  const roles = Object.keys(roleList.roles);
   if (!roles.length) return [];
-  const all = (ports.processes ?? processes)();
+  const all = (
+    ports.processes ?? (() => processes("/proc", controlSocket(roleList)))
+  )();
   const panes = (ports.panes ?? inspectPanes)(all);
   return plan(
     layout.root,
-    registry,
+    roleList,
     {
       roles,
       includeUnbound: true,

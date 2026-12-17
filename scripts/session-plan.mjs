@@ -1,10 +1,6 @@
 import { createHash } from "node:crypto";
 import { resolve } from "node:path";
-import {
-  appRoleKeys,
-  resolveHarness,
-  resolveRole,
-} from "@andornaut/coordination-kit/build/registry";
+import { requireRole } from "./coordination-cli.mjs";
 
 export const verification =
   "Native project, pending questions, quota, HOLD and Remote Control connection require supported native verification by the caller.";
@@ -21,23 +17,20 @@ export function sessionNamespace(settings) {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
-/** Membership comes from the configuration's exact registry keys. */
-export function appForRole(config, role) {
-  const memberships = Object.keys(config.apps ?? {}).filter((app) =>
-    appRoleKeys(config, app).includes(role),
-  );
-  if (memberships.length > 1)
-    throw new Error(
-      `${role}: launch root is ambiguous across apps ${memberships.sort().join(", ")}`,
-    );
-  return memberships[0] ?? null;
+/** A role-list entry belongs to a configured app, or to the workspace (null). */
+export function appForRole(config, entry) {
+  return typeof entry.app === "string" &&
+    Object.hasOwn(config.apps ?? {}, entry.app)
+    ? entry.app
+    : null;
 }
 
-export function windowName(config, role, settings) {
+export function windowName(config, entry, settings) {
+  const role = entry.address;
   const windows = settings?.windows ?? {};
   if (Object.hasOwn(windows, role))
     return tmuxName(windows[role], `window name for ${role}`);
-  const app = appForRole(config, role);
+  const app = appForRole(config, entry);
   const roleToken = role.replaceAll("/", "_");
   return tmuxName(
     app === null ? `role_${roleToken}` : `app_${app}_${roleToken}`,
@@ -143,32 +136,31 @@ export function identity(socket, argv) {
   return null;
 }
 
-export function plan(root, registry, options, panes, processes) {
+export function plan(root, roleList, options, panes, processes) {
   if (!options.roles?.length) throw new Error("Select at least one --role");
   if (options.harness && !["codex", "claude"].includes(options.harness))
     throw new Error("Invalid harness");
   const { config, settings } = options;
   const namespace = sessionNamespace(settings);
   const roles = [
-    ...new Set(options.roles.map((role) => resolveRole(registry, role))),
+    ...new Set(options.roles.map((role) => requireRole(roleList, role))),
   ];
   const targets = new Set();
   const conversations = new Set();
   return roles.sort().map((role) => {
-    const effective = resolveHarness(registry, role);
+    const record = roleList.roles[role];
+    const effective = record.harness;
     const harness = options.harness ?? effective;
     if (harness !== effective && !options.held)
       throw new Error(
         `${role}: --held required for a different target harness`,
       );
-    const record = registry.roles[role];
     const id = record.conversations[harness];
     const worktree = resolve(root, record.worktree);
-    const appId = appForRole(config, role);
-    const app = appId === null ? undefined : config.apps[appId];
-    const cwd = resolve(root, app?.path ?? registry.host.root);
+    const appId = appForRole(config, record);
+    const cwd = resolve(root, record.cwd);
     const session = `${harness}-${namespace}`;
-    const name = windowName(config, role, settings, role);
+    const name = windowName(config, record, settings);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${session}:${name}`;
     if (targets.has(target))
@@ -298,7 +290,7 @@ export function plan(root, registry, options, panes, processes) {
         : {}),
       ...(relevant[0] ? { pane: relevant[0].pane } : {}),
       ...(state === "dead" && !relevant[0].dead ? { shell: true } : {}),
-      marker: marker(registry.revision, role, harness, id),
+      marker: marker(roleList.revision, role, harness, id),
     };
   });
 }

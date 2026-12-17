@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { inspectPanes } from "../scripts/session-observation.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { main as stop } from "../scripts/stop.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
@@ -27,26 +28,22 @@ function workspace(t) {
       external: { path: ".", roles: [] },
     },
   };
-  const registry = {
+  const state = {
     revision: 4,
-    harness: "codex",
-    roles: { operator: { worktree: ".", conversations: { codex: id } } },
-    host: { root: "." },
-    operations: {
-      example: { busOwner: "operator" },
-      external: { busOwner: "operator" },
-    },
+    roles: [
+      roleEntry("operator", { app: "example", conversations: { codex: id } }),
+    ],
+    questions: [],
   };
   const calls = [];
   const output = [];
   const ports = {
     loadLayout: () => ({ root, varDir, config }),
-    readRegistry: () => registry,
+    ck: coordinationKit(state),
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
     panes: () => [],
     sleep: async () => {},
-    pendingRoles: () => new Set(),
     setWakePaused: async (_, paused) => {
       calls.push(["wakes", paused]);
     },
@@ -85,7 +82,7 @@ function workspace(t) {
     id,
     frontends: [frontend],
   };
-  return { root, registry, ports, calls, output, frontend, pane };
+  return { root, state, ports, calls, output, frontend, pane };
 }
 
 test("stop fences wakes before draining exact managed lanes and retries without clearing", async (t) => {
@@ -108,10 +105,9 @@ test("stop fences wakes before draining exact managed lanes and retries without 
 
 test("stop verifies a normal exit when draft and question visibility is unavailable", async (t) => {
   for (const harness of ["codex", "claude"]) {
-    const { root, registry, ports, calls, output, frontend, pane } =
-      workspace(t);
-    registry.harness = harness;
-    registry.roles.operator.conversations = { [harness]: id };
+    const { root, state, ports, calls, output, frontend, pane } = workspace(t);
+    state.roles[0].harness = harness;
+    state.roles[0].conversations = { [harness]: id };
     frontend.harness = harness;
     let live = true;
     const unmarked = {
@@ -153,7 +149,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
 });
 
 test("stop preserves known prompts and reports a genuine exit failure", async (t) => {
-  const { root, ports, calls, output, frontend, pane } = workspace(t);
+  const { root, state, ports, calls, output, frontend, pane } = workspace(t);
   const resident = {
     ...ports,
     processes: () => [frontend],
@@ -164,15 +160,19 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
     },
   };
   const args = ["--root", root];
-  assert.equal(
-    await stop(
-      { ...resident, pendingRoles: () => new Set(["operator"]) },
-      args,
-    ),
-    1,
-  );
+  state.questions = [
+    { id: "q-operator-1", role: "operator", state: "pending", title: "Ship?" },
+  ];
+  assert.equal(await stop(resident, args), 1);
   assert.equal(calls.length, 2);
   assert.match(output.join("\n"), /pending prompt/);
+  assert.deepEqual(ports.ck.calls.at(-1).args, [
+    "question",
+    "list",
+    "--state",
+    "pending",
+  ]);
+  state.questions = [];
   assert.equal(await stop(resident, args), 1);
   assert.deepEqual(
     calls.slice(-2).map((call) => call[5]),
@@ -316,4 +316,18 @@ test("pane observation decodes printable tmux fields and keeps exact frontend ow
   assert.equal(pane.pane, "%1");
   assert.equal(pane.name, "other | window");
   assert.deepEqual(pane.frontends, [frontend]);
+});
+
+test("stop refuses before pausing wakes when the role list revision changes", async (t) => {
+  const { root, state, ports, calls } = workspace(t);
+  const ck = (...args) => {
+    const result = ports.ck(...args);
+    if (args[1][0] === "role") state.revision++;
+    return result;
+  };
+  await assert.rejects(
+    stop({ ...ports, ck }, ["--root", root]),
+    /Registry changed; re-plan before retrying stop/,
+  );
+  assert.deepEqual(calls, []);
 });

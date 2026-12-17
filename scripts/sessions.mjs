@@ -15,9 +15,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
 import { pathToFileURL } from "node:url";
 import {
-  loadLayout,
-  readRegistry,
-} from "@andornaut/coordination-kit/build/registry";
+  appsForRoles,
+  controlSocket,
+  readRoleList,
+} from "./coordination-cli.mjs";
 import { deliveryDiagnostics } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { catalogHash, loadCatalog, roleContract } from "./role-catalog.mjs";
@@ -35,7 +36,6 @@ import {
   verification,
 } from "./session-plan.mjs";
 import {
-  controlSocket,
   inspectPanes,
   missingTmuxServer,
   processes,
@@ -47,11 +47,7 @@ import {
   queueOrientation,
   startupBrief,
 } from "./session-brief.mjs";
-import {
-  assertCanonicalLayout,
-  assertCanonicalRegistry,
-  readWorkspaceSettings,
-} from "./workspace-settings.mjs";
+import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
 
 export {
   checkpointFor,
@@ -60,7 +56,9 @@ export {
   startupBrief,
 } from "./session-brief.mjs";
 
-export { controlSocket, inspectPanes, processes, socketAvailable };
+export { controlSocket, readRoleList } from "./coordination-cli.mjs";
+
+export { inspectPanes, processes, socketAvailable };
 
 export async function resumeLock(path, action) {
   const fd = openSync(path, "a", 0o600);
@@ -156,7 +154,7 @@ export function markPane(slot, handoffMarker, tmux = runTmux) {
   }
 }
 
-export function sortWindows(registry, config, slot, tmux = runTmux, settings) {
+export function sortWindows(roleList, config, slot, tmux = runTmux, settings) {
   const rows = tmux([
     "list-panes",
     "-s",
@@ -169,8 +167,8 @@ export function sortWindows(registry, config, slot, tmux = runTmux, settings) {
   for (const line of rows.split("\n").filter(Boolean)) {
     const [id, index, name, role, harness] = line.split("\t");
     const known =
-      Object.hasOwn(registry.roles, role ?? "") &&
-      windowName(config, role, settings) === name &&
+      Object.hasOwn(roleList.roles, role ?? "") &&
+      windowName(config, roleList.roles[role], settings) === name &&
       harness === slot.harness;
     const item = groups.get(id) ?? {
       id,
@@ -386,33 +384,31 @@ export async function main(
   const root = realpathSync(values.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const layout = (ports.loadLayout ?? loadLayout)(root);
-  assertCanonicalLayout(layout);
-  const socketPath = controlSocket();
-  const registry = readRegistry(layout);
-  assertCanonicalRegistry(registry);
+  const roleList = readRoleList(ports, root);
+  const socketPath = controlSocket(roleList);
   const catalog = loadCatalog(root);
   const { sessions: settings, deliveryStartup = {} } = (
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
-    roles: values.role ?? Object.keys(registry.roles),
+    roles: values.role ?? Object.keys(roleList.roles),
     includeUnbound: !values.role,
     harness: values.harness,
     held: values.held ?? false,
     config: layout.config,
     settings,
   };
-  if (expectedRevision !== undefined && registry.revision !== expectedRevision)
+  if (expectedRevision !== undefined && roleList.revision !== expectedRevision)
     throw new Error("Registry changed; re-plan");
-  const exactRegistry = () => {
+  const exactRoleList = () => {
     assertOrdinaryWorkspace(root);
-    const current = readRegistry(layout);
-    return current.revision === registry.revision ? current : null;
+    const current = readRoleList(ports, root);
+    return current.revision === roleList.revision ? current : null;
   };
   const snapshot = () => {
     const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
     const panes = (ports.panes ?? inspectPanes)(all);
-    const current = exactRegistry();
+    const current = exactRoleList();
     return current ? plan(root, current, options, panes, all) : null;
   };
   const observeSlot = (role) => snapshot()?.find((slot) => slot.role === role);
@@ -443,7 +439,7 @@ export async function main(
       brief: slot.id
         ? startupBrief(
             layout,
-            registry,
+            roleList,
             catalog,
             slot,
             toolReports.get(slot.role),
@@ -453,9 +449,9 @@ export async function main(
           )
         : null,
     }));
-  const available = await (ports.socketAvailable ?? socketAvailable)(
-    socketPath,
-  );
+  const available =
+    socketPath !== null &&
+    (await (ports.socketAvailable ?? socketAvailable)(socketPath));
   const issues = slots
     .filter((s) => s.state === "blocked")
     .map((s) => `${s.role}: ${s.reason}`);
@@ -519,7 +515,7 @@ export async function main(
         if (!currentCatalog()) throw new Error("Role catalog changed; re-plan");
         const brief = startupBrief(
           layout,
-          registry,
+          roleList,
           catalog,
           fresh,
           toolReports.get(slot.role),
@@ -537,7 +533,7 @@ export async function main(
         );
         if (fresh.state === "missing")
           sortWindows(
-            registry,
+            roleList,
             layout.config,
             fresh,
             ports.tmux ?? runTmux,
@@ -559,7 +555,7 @@ export async function main(
           observed.harness === fresh.harness &&
           observed.harness === observed.effectiveHarness &&
           observed.remoteRequested &&
-          exactRegistry() &&
+          exactRoleList() &&
           currentCatalog()
             ? queueOrientation(root, observed, brief, ports.message)
             : {
@@ -589,7 +585,7 @@ export async function main(
   (ports.output ?? console.log)(
     JSON.stringify(
       {
-        revision: registry.revision,
+        revision: roleList.revision,
         verification,
         socket: { path: socketPath, available },
         ...(command === "check"
@@ -597,9 +593,13 @@ export async function main(
               kits: kitVersions(root),
               delivery: deliveryDiagnostics(
                 layout,
-                registry,
                 deliveryStartup,
-                values.role ? slots.map((slot) => slot.role) : undefined,
+                values.role
+                  ? appsForRoles(
+                      roleList,
+                      slots.map((slot) => slot.role),
+                    )
+                  : undefined,
                 ports,
               ),
             }

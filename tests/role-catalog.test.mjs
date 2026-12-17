@@ -10,7 +10,7 @@ import {
   roleContract,
 } from "../scripts/role-catalog.mjs";
 
-const registryContext = {
+const roleContext = {
   root: "/workspace",
   role: "reports/publisher",
   harness: "codex",
@@ -19,7 +19,6 @@ const registryContext = {
   worktree: "/workspace/reports/.worktrees/publisher",
   checkpoint:
     "/workspace/.coordination-kit/handoffs/reports/publisher/current.md",
-  registryFile: "/workspace/.coordination-kit/registry.json",
   registryRevision: 41,
   held: true,
 };
@@ -32,15 +31,17 @@ function workspace(t) {
 
 test("an absent catalog supplies a minimal brief for a single registered role", (t) => {
   const catalog = loadCatalog(workspace(t));
-  const contract = roleContract(catalog, registryContext.role);
-  assert.equal(contract.name, registryContext.role);
+  const contract = roleContract(catalog, roleContext.role);
+  assert.equal(contract.name, roleContext.role);
   assert.deepEqual(contract.tools, { required: [], whenNeeded: [] });
 
-  const brief = renderBrief(catalog, registryContext);
+  const brief = renderBrief(catalog, roleContext);
   assert.match(brief, /reports\/publisher on codex/);
   assert.match(brief, /fixture-conversation\. Registry revision 41/);
   assert.match(brief, /Preserve the handoff hold/);
   assert.match(brief, /reports\/\.worktrees\/publisher/);
+  assert.match(brief, /^Checkpoint \.coordination-kit\/handoffs\//m);
+  assert.doesNotMatch(brief, /registry\.json/);
   assert.doesNotMatch(
     brief,
     /undefined|game policies|delivery operator|Workspace Kit opens/,
@@ -83,7 +84,7 @@ test("an instance defines exact roles, mappings, tools and relative references",
   );
 
   const brief = renderBrief(catalog, {
-    ...registryContext,
+    ...roleContext,
     contacts: [{ role: "reports/reviewer" }],
     tools: [{ id: "local-report", status: "unavailable", required: true }],
   });
@@ -106,9 +107,9 @@ test("explicit invalid role or reference metadata fails before a brief is render
     ],
   ];
   for (const [profile, expected] of badProfiles)
-    assert.throws(() => renderBrief(profile, registryContext), expected);
+    assert.throws(() => renderBrief(profile, roleContext), expected);
   assert.throws(
-    () => renderBrief({ schema: 1 }, { ...registryContext, held: undefined }),
+    () => renderBrief({ schema: 1 }, { ...roleContext, held: undefined }),
     /Complete explicit startup context/,
   );
 });
