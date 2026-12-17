@@ -18,7 +18,7 @@ import {
   writeJsonDurable,
 } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
-import type { GitRunner } from "../../core/git.ts";
+import { type GitRunner, isIgnored } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { sha256 } from "../eventCodec.ts";
 import { GENESIS, StoreError } from "../types.ts";
@@ -144,21 +144,18 @@ function assertIgnoredTarget(git: GitRunner, layout: Layout, state: string): voi
   ) {
     throw new StoreError("file-authority-non-primary-checkout");
   }
-  const paths = [TARGET, MARKER, LOCK].map((name) => `${state}/${name}`);
-  try {
-    const checkout = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"]).trim();
-    git(root, ["check-ignore", "--quiet", "--", `${paths[0]}/`]);
-    for (const path of paths.slice(1)) {
-      git(root, ["check-ignore", "--quiet", "--", path]);
-    }
-    if (
-      checkout !== `${root}\n${join(root, ".git")}` ||
-      git(root, ["ls-files", "-z", "--", ...paths]) !== ""
-    ) {
-      throw new StoreError("file-authority-non-primary-checkout");
-    }
-  } catch {
+  // A Git failure propagates: it is transient or unexpected, not a refusal.
+  const checkout = git(root, ["rev-parse", "--show-toplevel", "--absolute-git-dir"]).trim();
+  if (checkout !== `${root}\n${join(root, ".git")}`) {
     throw new StoreError("file-authority-non-primary-checkout");
+  }
+  const paths = [TARGET, MARKER, LOCK].map((name) => `${state}/${name}`);
+  if (
+    !isIgnored(git, root, `${paths[0]}/`) ||
+    paths.slice(1).some((path) => !isIgnored(git, root, path)) ||
+    git(root, ["ls-files", "-z", "--", ...paths]) !== ""
+  ) {
+    throw new StoreError("state-not-ignored");
   }
 }
 

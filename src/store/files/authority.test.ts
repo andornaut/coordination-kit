@@ -17,6 +17,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { loadLayout } from "../../core/configuration/layout.ts";
+import { systemGit } from "../../core/git.ts";
 import {
   coordinatorConfig,
   TEST_CONTEXT,
@@ -128,10 +129,17 @@ describe("file authority bootstrap", () => {
   it("refuses an unignored or redirected state path", () => {
     const { authority, layout, root } = fixture();
     writeFileSync(join(root, ".gitignore"), "");
-    expect(() => authority(true)).toThrow("file-authority-non-primary-checkout");
+    expect(() => authority(true)).toThrow("state-not-ignored");
     expect(existsSync(layout.varDir)).toBe(false);
     symlinkSync(root, layout.varDir, "dir");
     expect(() => authority()).toThrow("file-authority-non-primary-checkout");
+  });
+
+  it("lets a Git failure propagate rather than refuse", () => {
+    const { layout } = fixture();
+    const git = systemGit({ PATH: "/nonexistent" });
+    expect(() => fileAuthority(git, layout, { create: true })).toThrow(/^git-unavailable/);
+    expect(existsSync(layout.varDir)).toBe(false);
   });
 
   it("refuses an orphaned journal without an active marker", () => {

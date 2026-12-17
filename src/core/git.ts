@@ -8,9 +8,13 @@ import { dirname } from "node:path";
 export type GitRunner = (cwd: string, args: readonly string[]) => string;
 
 class GitError extends Error {
-  constructor(message: string) {
+  /** Git's exit status; null when Git did not run or exit. */
+  readonly status: number | null;
+
+  constructor(message: string, status: number | null = null) {
     super(message);
     this.name = "GitError";
+    this.status = status;
   }
 }
 
@@ -48,7 +52,10 @@ export function systemGit(
       throw new GitError(`git-unavailable: ${result.error.message}`);
     }
     if (result.status !== 0) {
-      throw new GitError(`git-failed: ${result.stderr.trim().split("\n")[0] ?? ""}`);
+      throw new GitError(
+        `git-failed: ${result.stderr.trim().split("\n")[0] ?? ""}`,
+        result.status,
+      );
     }
     return result.stdout;
   };
@@ -59,6 +66,22 @@ export function outsideRepository(error: unknown): boolean {
   return (
     error instanceof GitError && error.message.startsWith("git-failed: fatal: not a git repository")
   );
+}
+
+/**
+ * Whether Git ignores `path` in the checkout at `root`. `check-ignore` exits 1 for a path it does
+ * not ignore, including a tracked one; any other Git failure propagates.
+ */
+export function isIgnored(git: GitRunner, root: string, path: string): boolean {
+  try {
+    git(root, ["check-ignore", "--quiet", "--", path]);
+    return true;
+  } catch (error) {
+    if (error instanceof GitError && error.status === 1) {
+      return false;
+    }
+    throw error;
+  }
 }
 
 /** Keep object reads local even in a partial clone. */

@@ -15,7 +15,7 @@ import {
 } from "../../core/configuration/layout.ts";
 import { writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
-import { type GitRunner, systemGit } from "../../core/git.ts";
+import { type GitRunner, isIgnored, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry } from "../../registry/store.ts";
@@ -82,15 +82,6 @@ export function ensureProjectDirectory(path: string): void {
   }
   if (!lstatSync(path).isDirectory()) {
     throw new ReasonedStoreError("path-conflict", `${basename(path)} is not a directory`);
-  }
-}
-
-export function isIgnored(git: GitRunner, root: string, path: string): boolean {
-  try {
-    git(root, ["check-ignore", "-q", "--", path]);
-    return true;
-  } catch {
-    return false;
   }
 }
 

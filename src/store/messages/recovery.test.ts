@@ -187,7 +187,10 @@ describe("wake recovery", () => {
       await send(TECH_ROLE);
     }
     expect(reports()).toEqual([]);
-    expect(workspaceCoordinator(setCoordinator())).toBe("game-coordinator");
+    const configured = setCoordinator();
+    expect(workspaceCoordinator(configured)).toBe("game-coordinator");
+    const unregistered = { ...configured.config, coordinator: "absent-role" };
+    expect(workspaceCoordinator({ ...configured, config: unregistered })).toBeNull();
     await send(TECH_ROLE);
     expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_ROLE, 0)]);
     store.close();

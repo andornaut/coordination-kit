@@ -14,11 +14,11 @@ import { dirname, join, relative, resolve } from "node:path";
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import { fsyncDirectory, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
-import { systemGit } from "../../core/git.ts";
+import { isIgnored, systemGit } from "../../core/git.ts";
 import { isObject } from "../../core/validate.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, required, Usage } from "../args.ts";
-import { ensureProjectDirectory, isIgnored, projectRoot } from "./init.ts";
+import { ensureProjectDirectory, projectRoot } from "./init.ts";
 import {
   type ArchiveFile,
   archiveFiles,

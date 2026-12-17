@@ -2,7 +2,7 @@
 // failing. The report ID derives from the role and pull epoch, so a repeat stores nothing new.
 // The sender is the reserved `coordination-kit/watchdog`.
 import type { Layout } from "../../core/configuration/layout.ts";
-import { resolveRole } from "../../registry/resolve.ts";
+import { resolveRole, UnknownRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
 import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
@@ -16,7 +16,7 @@ const LISTED = 20;
 
 /**
  * The configured `coordinator`, resolved through the registry. Null when none is configured or
- * the registry does not bind it.
+ * the registry has no such role; a registry that cannot be read propagates.
  */
 export function workspaceCoordinator(layout: Layout): string | null {
   const { coordinator } = layout.config;
@@ -25,8 +25,11 @@ export function workspaceCoordinator(layout: Layout): string | null {
   }
   try {
     return resolveRole(readRegistry(layout), coordinator);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof UnknownRole) {
+      return null;
+    }
+    throw error;
   }
 }
 
