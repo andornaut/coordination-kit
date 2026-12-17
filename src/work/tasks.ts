@@ -1,9 +1,10 @@
 // Items proposed in the store with `work propose`. The owner performs external actions explicitly,
 // using the item's recorded candidate and review policy as the merge fence. Git operations run in
-// the checkout holding the item's app. A proposal whose work file is on the app's default branch
-// is a work-file item: the file is authoritative and the proposal record is history.
+// the checkout holding the item's app. A proposal without a recorded candidate whose work file is
+// on the app's default branch is a work-file item: the file is authoritative and the proposal
+// record is history.
 import { createHash } from "node:crypto";
-import { existsSync, lstatSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 import { createForge, ForgeError } from "../adapters/forge/index.ts";
@@ -36,7 +37,6 @@ import { identifyCaller, isOperator } from "../store/sessions/identity.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { legacyProposalApp } from "../store/upgrade.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
-import { proseLines } from "../workfiles/docsAudit.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
 import { type App, appCheckout, appNamed, type ItemRef, resolveItem } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
@@ -49,6 +49,7 @@ import {
 } from "./live.ts";
 import { projectBase, projectCandidate, projectLanding } from "./projectGit.ts";
 import { checkSharedCandidate } from "./sync.ts";
+import { addIndexRow, checkTaskFile, ensureDirectory, taskDesign, taskFile } from "./taskFile.ts";
 
 type Candidate = NonNullable<ProjectTask["candidate"]>;
 
@@ -88,13 +89,28 @@ export function storedTask(
   return task !== null && taskApp(context, store, task) === item.app.id ? task : null;
 }
 
-/**
- * Whether the work file on the app's default branch has replaced the proposal, whatever the
- * proposal's state: the file is a valid work file with the item's ID. A generated proposal file
- * has no front matter, so it never qualifies.
- */
-export function filedTask(context: Pick<WorkContext, "git">, item: ItemRef) {
+/** Whether the app's default branch has a valid work file with the item's ID. */
+export function fileOnMain(context: Pick<WorkContext, "git">, item: ItemRef): boolean {
   return readMainWorkFile(context.git, item.app, item.id) !== null;
+}
+
+/**
+ * Proposal states with a recorded candidate. The candidate carries the item's work file to the
+ * default branch, so the proposal keeps its kind through merge and verify.
+ */
+const CANDIDATE_STATES: ReadonlySet<ProjectTask["state"]> = new Set(["ready", "merged", "landed"]);
+
+/**
+ * Whether the work file on the app's default branch has replaced the proposal `task`: the file is
+ * a valid work file with the item's ID and the proposal has no recorded candidate, in any other
+ * state, declined and cancelled included.
+ */
+export function filedTask(
+  context: Pick<WorkContext, "git">,
+  item: ItemRef,
+  task: Pick<ProjectTask, "state">,
+): boolean {
+  return !CANDIDATE_STATES.has(task.state) && fileOnMain(context, item);
 }
 
 /** The store-proposed item `item` names, or null when the store has none or its file replaced it. */
@@ -104,7 +120,7 @@ export function findTask(
   item: ItemRef,
 ): ProjectTask | null {
   const task = storedTask(context, store, item);
-  return task !== null && !filedTask(context, item) ? task : null;
+  return task !== null && !filedTask(context, item, task) ? task : null;
 }
 
 function exactTask(context: WorkContext, store: Store, item: ItemRef): ProjectTask {
@@ -127,7 +143,7 @@ export function listTasks(
     .map((task) => ({ ...task, appId: taskApp(context, store, task) }))
     .filter((task) => {
       const app = context.apps.find(({ id }) => id === task.appId);
-      return app === undefined || !filedTask(context, { app, id: task.id });
+      return app === undefined || !filedTask(context, { app, id: task.id }, task);
     });
 }
 
@@ -279,67 +295,6 @@ function checkReview(target: Target, candidate: Candidate, review: Review): void
   );
 }
 
-const VERIFICATION_SECTION = "\n\n## Verification\n\n";
-const OUTCOME_HEADING = "## Outcome";
-const VERIFICATION_STUB = [
-  `${VERIFICATION_SECTION}<!-- Describe the checks and expected results. -->`,
-  "",
-  OUTCOME_HEADING,
-  "",
-  "<!-- Record exact-revision results and evidence when available. -->",
-  "",
-].join("\n");
-
-function taskFile(record: ProjectTask, legacy: boolean): string {
-  ensure(record.state !== "declined" && record.state !== "cancelled", "project-task-closed");
-  const admission = record.approval ?? record.start;
-  ensure(admission !== null, "project-task-not-started");
-  const hasDependencies = record.dependsOn.length > 0;
-  return [
-    `# ${record.title}`,
-    "",
-    `Task: ${record.id}`,
-    `Owner: ${record.owner}`,
-    `${record.approval === null ? "Started" : "Approved"}: ${admission.at.slice(0, 10)}`,
-    ...(legacy && hasDependencies ? [`Depends on: ${record.dependsOn.join(", ")}`] : []),
-    "",
-    record.approval === null ? "## Scope" : "## Approved scope",
-    "",
-    record.scope,
-    ...(!legacy && hasDependencies
-      ? [
-          "",
-          "## References",
-          "",
-          `Depends on: ${record.dependsOn.map((id) => (id.includes(":") ? id : `[${id}](${id}.md)`)).join(", ")}`,
-        ]
-      : []),
-  ]
-    .join("\n")
-    .trim();
-}
-
-function validTaskFile(file: string, record: ProjectTask): boolean {
-  if (file === taskFile(record, true)) {
-    return true;
-  }
-  const prefix = taskFile(record, false) + VERIFICATION_SECTION;
-  if (!file.startsWith(prefix)) {
-    return false;
-  }
-  // A peer heading could make check prose look like another approved section.
-  const lines = proseLines(file.slice(prefix.length));
-  const outcome = lines.indexOf(OUTCOME_HEADING);
-  return (
-    outcome >= 0 &&
-    !lines.some(
-      (line, index) =>
-        (index !== outcome && /^ {0,3}(?:#{1,2}(?:[ \t]|$)|<h[12](?=[\s/>]))/iu.test(line)) ||
-        (/^ {0,3}(?:=+|-+)[ \t]*$/u.test(line) && Boolean(lines[index - 1]?.trim())),
-    )
-  );
-}
-
 function hashPolicy(fields: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
@@ -408,27 +363,28 @@ function taskWorktree(context: WorkContext, target: Target, id: string): string 
   return path;
 }
 
-function ensureDirectory(path: string): void {
-  if (existsSync(path)) {
-    ensure(lstatSync(path).isDirectory(), "project-work-file-unavailable");
-    return;
-  }
-  mkdirSync(path, { mode: 0o755 });
-}
-
-/** `work file`: print the item's work file, or with `write` create it in the item's worktree. */
+/**
+ * `work file`: print the item's work file, or with `write` create it in the item's worktree and
+ * add its row to the design area's work index. `design` names the area, by default the one named
+ * like the owner's role.
+ */
 export async function taskWorkFile(
   context: WorkContext,
   item: ItemRef,
-  write: boolean,
-): Promise<string | { readonly path: string; readonly app: string; readonly id: string }> {
+  input: { readonly write: boolean; readonly design?: string },
+): Promise<
+  | string
+  | { readonly path: string; readonly index: string; readonly app: string; readonly id: string }
+> {
   const target = targetOf(context, item.app);
   const record = await readTask(context, item);
-  const content = `${taskFile(record, false)}${VERIFICATION_STUB}`;
-  if (!write) {
+  const design = taskDesign(record, input.design);
+  const content = taskFile(item.app, record, design);
+  if (!input.write) {
     return content;
   }
-  let directory = join(taskWorktree(context, target, record.id), target.app.within);
+  const appDir = join(taskWorktree(context, target, record.id), target.app.within);
+  let directory = appDir;
   for (const part of ["docs", "work"]) {
     directory = join(directory, part);
     ensureDirectory(directory);
@@ -445,7 +401,8 @@ export async function taskWorkFile(
     }
     throw error;
   }
-  return { app: item.app.id, id: record.id, path };
+  const index = join(appDir, addIndexRow(appDir, design, record));
+  return { app: item.app.id, id: record.id, index, path };
 }
 
 /** Resolve work references as dependencies: the item's own app keeps the stored bare ID. */
@@ -503,7 +460,7 @@ export function taskPropose(
   },
 ) {
   ensure(WORK_ID.test(item.id), "invalid-work-id");
-  if (filedTask(context, item)) {
+  if (fileOnMain(context, item)) {
     throw new ReasonedStoreError("work-file-exists", "the item has a work file on main");
   }
   ensure(item.app.roles.includes(input.owner), "project-owner-unconfigured");
@@ -674,8 +631,7 @@ export function taskReady(
       headSha,
       remoteRef: target.ref,
     });
-    const file = candidateWorkFile(context, target, record.id, headSha);
-    ensure(validTaskFile(file, record), "project-work-file-mismatch");
+    checkTaskFile(item.app, record, candidateWorkFile(context, target, record.id, headSha));
     requireTaskReview(context, target, record, baseSha, headSha);
     return {
       ...readyProjectTask(

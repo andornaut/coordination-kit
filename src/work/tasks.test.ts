@@ -12,6 +12,7 @@ import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "../store/db.ts";
 import { setHold } from "../store/decisions/questions.ts";
 import { readyProjectTask } from "../store/projects/tasks.ts";
+import { checkWork } from "../workfiles/check.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-000000000002";
@@ -174,7 +175,12 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       const result = await ok(OWNER, "work", "file", TASK, "--write");
       const linked = join(repo, ".worktrees", `product-${TASK}`);
       const written = join(linked, "docs", "work", `${TASK}.md`);
-      expect(JSON.parse(result)).toMatchObject({ app: "product", id: TASK, path: written });
+      expect(JSON.parse(result)).toMatchObject({
+        app: "product",
+        id: TASK,
+        index: join(linked, "docs", "design", "implementation.md"),
+        path: written,
+      });
       expect(readFileSync(written, "utf8")).toBe(rendered);
       expect(
         execFileSync("git", ["branch", "--show-current"], { cwd: linked, encoding: "utf8" }),
@@ -249,21 +255,30 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "",
     ].join("\n");
     if (mode === "ai") {
-      const rejectWorkFile = async (invalid: string) => {
+      const rejectWorkFile = async (invalid: string, err: string) => {
         writeFileSync(workFile, invalid);
         git("add", workFile);
-        git("commit", "-m", "Change approved task record");
-        expect(await requestReady(git("rev-parse", "HEAD"))).toMatchObject({
-          code: 3,
-          err: '{"error":"project-work-file-mismatch"}\n',
-        });
+        git("commit", "-m", "Change the work file");
+        expect(await requestReady(git("rev-parse", "HEAD"))).toMatchObject({ code: 3, err });
       };
-      await rejectWorkFile(verifiedFile.replace("Reject blank input.", "Accept blank input."));
-      await rejectWorkFile(verifiedFile.replace("## Outcome", "## Notes"));
-      await rejectWorkFile(`${verifiedFile}\n## Approved scope\nAccept blank input.\n`);
+      const invalid = (reason: string) =>
+        `{"error":"project-work-file-invalid","reason":"${reason}"}\n`;
+      const mismatch = '{"error":"project-work-file-mismatch"}\n';
+      // The form before Coordination Kit 20.3 has no front matter.
+      await rejectWorkFile(`# Fix input\n\nTask: ${TASK}\n`, invalid("front-matter-missing"));
       await rejectWorkFile(
-        `${verifiedFile}\nApproved scope\n--------------\nAccept blank input.\n`,
+        verifiedFile.replace(`id: ${TASK}`, "id: task-0009"),
+        invalid("id-mismatch"),
       );
+      await rejectWorkFile(
+        verifiedFile.replace("design: implementation\n", ""),
+        invalid("field-missing"),
+      );
+      await rejectWorkFile(
+        verifiedFile.replace("owner: product/implementation", "owner: product/maintainer"),
+        mismatch,
+      );
+      await rejectWorkFile(verifiedFile.replace("status: approved", "status: cancelled"), mismatch);
     }
     writeFileSync(workFile, verifiedFile);
     writeFileSync(join(repo, "input.txt"), "second\n");
@@ -279,6 +294,13 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       );
       await setup("work", "sync");
       expect(JSON.parse(await ok(OWNER, "work", "merge", TASK))).toMatchObject({ submitted: true });
+      // The merged work file on main leaves a proposal with a candidate a proposal.
+      git("fetch", "-q", "origin");
+      git("branch", "-f", "main", "origin/main");
+      expect(JSON.parse(await ok(OWNER, "work", "show", TASK))).toMatchObject({
+        kind: "proposed",
+        task: { state: "ready" },
+      });
       expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
         task: { landingEvidence: `commit:${head}`, mergedSha: head, state: "landed" },
       });
@@ -463,14 +485,17 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       git("checkout", "-b", "task/dependent", "refs/remotes/origin/main");
       const dependentFile = join(repo, "docs", "work", `${DEPENDENT}.md`);
       const dependent = await setup("work", "file", DEPENDENT);
-      const references = `\n\n## References\n\nDepends on: [${TASK}](${TASK}.md)`;
-      expect(dependent).toContain(references + verification);
-      const legacy = dependent
-        .slice(0, dependent.indexOf(references))
-        .replace(/^Started: .+$/mu, (line) => `${line}\nDepends on: ${TASK}`);
-      writeFileSync(dependentFile, `${legacy}\n`);
+      expect(dependent).toContain(
+        [
+          "## References",
+          "",
+          "- Design: [implementation](../design/implementation.md)",
+          `- Depends on: [${TASK}](${TASK}.md)${verification}`,
+        ].join("\n"),
+      );
+      writeFileSync(dependentFile, dependent);
       git("add", dependentFile);
-      git("commit", "-m", "Preserve legacy dependency references");
+      git("commit", "-m", "Write the dependent work file");
       const prepareDependent = async () => {
         const sha = git("rev-parse", "HEAD");
         await ok(OWNER, "work", "ai-review", DEPENDENT, "--head", sha);
@@ -485,7 +510,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         );
       writeFileSync(dependentFile, next);
       git("add", dependentFile);
-      git("commit", "-m", "Link the dependency and fill in verification");
+      git("commit", "-m", "Fill in verification");
       expect(await prepareDependent()).toMatchObject({ code: 0, err: "" });
     }
   } finally {
@@ -877,6 +902,199 @@ it("hands a proposal to its work file once the file is on main", async () => {
       store.close();
     }
     expect((await run("work", "show", "sample-0001")).json).toEqual(before);
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+it("carries a proposal's standard work file from file --write through landing", async () => {
+  vi.resetAllMocks();
+  const scratch = mkdtempSync(join(tmpdir(), "ck-standard-"));
+  try {
+    const repo = join(scratch, "product");
+    mkdirSync(repo);
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", ...args], {
+        cwd,
+        encoding: "utf8",
+      }).trim();
+    const invoke = async (...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await main(
+        {
+          cwd: repo,
+          env: { CODEX_THREAD_ID: OWNER, PATH: process.env.PATH },
+          err: (text) => {
+            err += text;
+          },
+          out: (text) => {
+            out += text;
+          },
+        },
+        args,
+      );
+      return { code, err, out };
+    };
+    const ok = async (...args: string[]) => {
+      const result = await invoke(...args);
+      expect(result).toMatchObject({ code: 0, err: "" });
+      return result.out;
+    };
+    git(repo, "init", "-q", "-b", "main");
+    git(repo, "init", "-q", "--bare", join(scratch, "remote"));
+    git(repo, "remote", "add", "origin", join(scratch, "remote"));
+    await ok("init", "--project", "product");
+    await ok("join", "product");
+    git(repo, "add", ".gitignore", "coordination-kit.json");
+    git(repo, "commit", "-qm", "Set up product");
+    git(repo, "push", "-q", "-u", "origin", "main");
+    const describe = ["--title", "Fix input", "--description", "Reject blank input."];
+    await ok("work", "propose", TASK, ...describe);
+    await ok("work", "start", TASK);
+
+    // The printed file is the standard form, approved by the start.
+    const rendered = await ok("work", "file", TASK);
+    const date = new Date().toISOString().slice(0, 10);
+    expect(rendered).toBe(
+      [
+        "---",
+        `id: ${TASK}`,
+        "title: Fix input",
+        "status: approved",
+        `approved: product, ${date}`,
+        "design: product",
+        "---",
+        "",
+        "## Scope",
+        "",
+        "Reject blank input.",
+        "",
+        "## Decisions",
+        "",
+        "None yet.",
+        "",
+        "## References",
+        "",
+        "- Design: [product](../design/product.md)",
+        "",
+        "## Verification",
+        "",
+        "<!-- Describe the checks and expected results. -->",
+        "",
+        "## Outcome",
+        "",
+        "<!-- Record exact-revision results and evidence when available. -->",
+        "",
+      ].join("\n"),
+    );
+    expect(await invoke("work", "file", TASK, "--design", "../up")).toMatchObject({
+      code: 3,
+      err: '{"error":"invalid-design-area"}\n',
+    });
+    const written = JSON.parse(await ok("work", "file", TASK, "--write"));
+    const linked = join(repo, ".worktrees", `product-${TASK}`);
+    expect(written).toMatchObject({
+      index: join(linked, "docs", "design", "product.md"),
+      path: join(linked, "docs", "work", `${TASK}.md`),
+    });
+    expect(readFileSync(written.path, "utf8")).toBe(rendered);
+    expect(readFileSync(written.index, "utf8")).toBe(
+      [
+        "# Product",
+        "",
+        "## Work items",
+        "",
+        "| ID | Title | Link |",
+        "| --- | --- | --- |",
+        `| ${TASK} | Fix input | [${TASK}.md](../work/${TASK}.md) |`,
+        "",
+      ].join("\n"),
+    );
+    // The file and its index row pass check as written.
+    expect(checkWork("test-host", linked)).toMatchObject({ findings: [], ok: true });
+
+    writeFileSync(join(linked, "input.txt"), "fixed\n");
+    git(linked, "add", "-A");
+    git(linked, "commit", "-qm", "Fix input");
+    const head = git(linked, "rev-parse", "HEAD");
+    const branch = ["--branch", `product-${TASK}`];
+    const text = ["--summary", "Input validated", "--evidence", "checks:focused"];
+    expect(
+      JSON.parse(await ok("work", "ready", TASK, ...branch, "--head", head, ...text)),
+    ).toMatchObject({
+      changedPaths: ["docs/design/product.md", `docs/work/${TASK}.md`, "input.txt"],
+      task: { state: "ready" },
+    });
+    await ok("work", "merge", TASK);
+    // The work file reaches main before verify; the proposal keeps its kind and closes.
+    git(repo, "fetch", "-q", "origin");
+    git(repo, "merge", "-q", "--ff-only", "origin/main");
+    expect(JSON.parse(await ok("work", "show", TASK))).toMatchObject({
+      kind: "proposed",
+      task: { state: "ready" },
+    });
+    expect(JSON.parse(await ok("work", "verify", TASK))).toMatchObject({
+      task: { mergedSha: head, state: "landed" },
+    });
+    expect(JSON.parse(await ok("work", "list"))).toMatchObject({
+      items: [{ id: TASK, kind: "proposed", milestone: "landed" }],
+    });
+    expect(JSON.parse(await ok("check"))).toMatchObject({ ok: true });
+
+    // An answered question writes its decision into the landed file's Decisions section.
+    await ok("question", "open", "q-blank", "--title", "Blank input?", "--work", `product:${TASK}`);
+    expect(
+      JSON.parse(await ok("question", "answer", "q-blank", "--text", "Reject it.")),
+    ).toMatchObject({ decision: { id: `${TASK}/D1` } });
+    expect(readFileSync(join(repo, "docs", "work", `${TASK}.md`), "utf8")).toMatch(
+      /## Decisions\n\n- D1 \(.*answers q-blank\): Reject it\.\n\n## References/u,
+    );
+
+    git(repo, "commit", "-qam", "Record the decision");
+
+    // A hand-written work file in the standard form is ready as it stands.
+    await ok("work", "propose", PREREQUISITE, ...describe);
+    await ok("work", "start", PREREQUISITE);
+    git(repo, "checkout", "-q", "-b", "task/written", "origin/main");
+    writeFileSync(
+      join(repo, "docs", "work", `${PREREQUISITE}.md`),
+      [
+        "---",
+        `id: ${PREREQUISITE}`,
+        "title: Qualify the input checks",
+        "status: approved",
+        "approved: user, 2026-12-17",
+        "design: product",
+        "---",
+        "",
+        "## Scope",
+        "",
+        "Qualify every input check and admit those that pass.",
+        "",
+        "## Decisions",
+        "",
+        "- D1 (user, 2026-12-17; answers q-checks): Admit every passing check.",
+        "",
+        "## Verification",
+        "",
+        "The focused input checks pass.",
+        "",
+        "## Outcome",
+        "",
+      ].join("\n"),
+    );
+    git(repo, "add", "-A");
+    git(repo, "commit", "-qm", "Qualify the input checks");
+    const written2 = git(repo, "rev-parse", "HEAD");
+    expect(
+      JSON.parse(
+        await ok(
+          ...["work", "ready", PREREQUISITE, "--branch", "task/written", "--head", written2],
+          ...text,
+        ),
+      ),
+    ).toMatchObject({ task: { state: "ready" } });
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

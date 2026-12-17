@@ -388,11 +388,12 @@ export const SPECS = {
     values: { dispatch: "SESSION_OR_CHECKOUT", parent: "[APP:]WORK_ID" },
   },
   "work file": {
-    forms: [["WORK", "write?"]],
+    forms: [["WORK", "design?", "write?"]],
     group: "work",
     options: WORK_FILE_OPTIONS,
     summary:
-      "print the work file; --write creates a proposed item's file in .worktrees/APP-WORK at the checkout root",
+      "print the work file; --write creates a proposed item's file and index row in .worktrees/APP-WORK",
+    values: { design: "AREA" },
   },
   "work commit": {
     forms: [["WORK", "SHA", "stage?", "ref?"]],

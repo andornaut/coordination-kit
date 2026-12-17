@@ -577,9 +577,12 @@ record's `state` is `finished`, else `blocked`, else `ready`, else `started`, el
 covering holds. `work history` prints the item's events in order.
 
 Proposed items (`work propose`) use the `project-task.*` events with the same owner and operator
-rule. Starting a proposed item approves it. Once a proposal's work file is on `main`, the
-item records `work.*` events like any work-file item and its `project-task.*` events stay as
-written; a dependent proposal reads the work record.
+rule. Starting a proposed item approves it. A proposal's work file has the standard form and
+records nothing in the store. A proposal with a recorded candidate keeps its `project-task.*`
+events through landing, even once its work file is on `main`. Once the work file of any other
+proposal is on `main`, the item records `work.*` events like any work-file item and its
+`project-task.*` events stay as written; a dependent proposal reads the work record
+([one kind per item](../design/work-protocol.md#one-kind-per-item)).
 
 ## Decision graph
 

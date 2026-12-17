@@ -182,6 +182,14 @@ function privacyFindings(hostname: string, path: string, text: string): Finding[
   );
 }
 
+/**
+ * The findings `check` reports for one work file on its own: front matter, fields, decision lines
+ * and private text. Index, design-area and cross-file rules need the whole checkout.
+ */
+export function workFileFindings(hostname: string, file: WorkFile, app?: OwnerApp): Finding[] {
+  return [...frontMatterFindings(file, app), ...privacyFindings(hostname, file.path, file.text)];
+}
+
 function idFindings(files: readonly WorkFile[]): Finding[] {
   const byId = new Map<string, WorkFile[]>();
   for (const file of files) {
@@ -364,10 +372,7 @@ export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkC
   const files = readWorkFiles(root);
   const { designs, indexes } = readAreaIndexes(root);
   for (const file of files) {
-    findings.push(
-      ...frontMatterFindings(file, app),
-      ...privacyFindings(hostname, file.path, file.text),
-    );
+    findings.push(...workFileFindings(hostname, file, app));
   }
   const convention = join(WORK_DIR, CONVENTION_FILE);
   if (existsSync(join(root, convention))) {

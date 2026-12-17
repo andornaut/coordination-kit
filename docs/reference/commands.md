@@ -632,8 +632,8 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 ## Work
 
 A work item is either proposed in the store with [work propose](#work-propose), or described by
-its work file on the app's `main` (see [work files](work-files.md)). A proposal in any state whose
-work file with front matter reaches `main` becomes a work-file item. A verb that applies to one
+its work file on the app's `main` (see [work files](work-files.md)). A proposal without a recorded
+candidate whose work file with front matter reaches `main` becomes a work-file item. A verb that applies to one
 kind refuses the other with `work-verb-unsupported`, and a proposed-item verb refuses a replaced
 proposal with `work-file-authoritative`. Writes accept the item's owner or the operator
 (`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
@@ -700,13 +700,16 @@ records where the work runs.
 ### work file
 
 ```text
-coordination-kit work file WORK [--write]
+coordination-kit work file WORK [--design AREA] [--write]
 ```
 
-Prints a proposed item's generated work file, or a work-file item's path. With `--write`, creates
-a proposed item's file in its worktree `.worktrees/<app>-<id>` at the checkout root, on branch
-`<app>-<id>`, and prints `{schema, app, id, path}`. An existing file, including any work-file
-item's, is `work-file-exists`.
+Prints a proposed item's [work file](work-files.md#proposed-items) in the standard form, or a
+work-file item's path. `--design` names its design area, by default the one named like the
+owner's role (`invalid-design-area` for a name `check` would refuse). With `--write`, creates the
+file in the item's worktree `.worktrees/<app>-<id>` at the checkout root, on branch `<app>-<id>`,
+adds its row to the area's work index there and prints `{schema, app, id, path, index}`, where
+`index` is the file holding the row. An existing work file, including any work-file item's, is
+`work-file-exists`.
 
 ### work commit
 
@@ -756,7 +759,9 @@ coordination-kit work ready WORK --branch BRANCH --head SHA [--base SHA] --summa
 
 Records a started item ready for integration after its required AI review. A work-file item started
 with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
-commits.
+commits. Its work file at the head must be a valid work file for the item: `check`'s rules for one
+file (`project-work-file-invalid`, with the finding codes as its reason), status `approved` or
+`done` and the proposal's owner (`project-work-file-mismatch`).
 
 ### work pr
 

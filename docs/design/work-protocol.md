@@ -20,16 +20,23 @@ provider failures have distinct outcomes, and the round limit bounds the review 
 An item has one kind at a time, decided on each command from the store and `main`:
 
 - Without a store proposal, it is a work-file item.
-- A proposal whose work file on `main` has front matter with the item's `id` is a work-file item,
-  whatever the proposal's state. The file is authoritative and its own status decides what the
-  item may do: the work-file verbs apply, `work show`, `work list` and `status` report the item as
-  a file, and `work show` keeps the proposal's record as `proposal`. The proposal-only verbs
-  (`pr`, `merge` and `replace-dependency`) refuse it with `work-file-authoritative`, and the
-  candidate options of `ready`, `ai-review` and `verify` are usage errors. A proposal that depends
-  on it reads its work record.
-- Any other proposal is a proposed item, declined or cancelled ones included. The file
-  `work file --write` generates has no front matter, so a proposal keeps its candidate path
-  through merge and landing.
+- A proposal with a recorded candidate (`ready`, `merged` or `landed`) is a proposed item. Its
+  candidate carries its work file to `main`, so the file landing there mid-flow leaves `merge`
+  and `verify` on the proposal's path.
+- Any other proposal whose work file on `main` has front matter with the item's `id` is a
+  work-file item, whatever its state, declined and cancelled included. The file is
+  authoritative and its own status decides what the item may do: the work-file verbs apply,
+  `work show`, `work list` and `status` report the item as a file, and `work show` keeps the
+  proposal's record as `proposal`. The proposal-only verbs (`pr`, `merge` and
+  `replace-dependency`) refuse it with `work-file-authoritative`, and the candidate options of
+  `ready`, `ai-review` and `verify` are usage errors. A proposal that depends on it reads its work
+  record.
+- Any other proposal is a proposed item.
+
+A proposal's work file uses the standard [work-file form](../reference/work-files.md#work-item-structure).
+`work file --write` writes it with its index row, and `work ready` accepts any file `check` finds
+valid on its own whose status is `approved` or `done` and whose owner is the proposal's. The store
+keeps the approved scope; the file is the worker's record of it.
 
 `work propose` refuses an ID whose work file is on `main` with `work-file-exists`.
 
@@ -64,3 +71,4 @@ work-file item, since a proposal's start is not a work record.
 | ck-0170 | Isolate shipment evidence matching from status assembly    | [ck-0170.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0170.md) |
 | ck-0182 | Add bounded AI review to work items                        | [ck-0182.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0182.md) |
 | ck-0183 | Support external installs for standalone work              | [ck-0183.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0183.md) |
+| ck-0190 | Use one work file format for proposals                     | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |

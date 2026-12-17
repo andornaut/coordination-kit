@@ -61,14 +61,17 @@ ck work file ops-0001 --write
 
 Starting a proposed item is its approval. `work file --write` creates the worktree
 `.worktrees/ops-ops-0001` at the checkout root, on a new branch `ops-ops-0001` from the default
-branch, and writes `docs/work/ops-0001.md` there. It returns the path as JSON and refuses an
-existing file. Without `--write`, `work file` prints the work file.
+branch, and writes the standard [work file](../reference/work-files.md#proposed-items)
+`docs/work/ops-0001.md` there, with its row in the design area's work index (`docs/design/ops.md`
+in a new project). It returns both paths as JSON and refuses an existing file. Without `--write`,
+`work file` prints the work file. Pass `--design AREA` to file the item under another design
+area.
 
-Work in that worktree. Keep the generated scope and dependency references. Fill in Verification
-before editing the role: for example, plan the playbook syntax check and a fixture that exercises
-both blank and valid names. In Outcome, summarize the checks you ran and their results. Commit
-the work file and implementation together, then check the committed candidate with the
-project's normal check commands.
+Work in that worktree. Keep the scope and dependency references. Fill in Verification before
+editing the role: for example, plan the playbook syntax check and a fixture that exercises both
+blank and valid names. In Outcome, summarize the checks you ran and their results. Commit the work
+file, its index and the implementation together, then check the committed candidate with
+`ck check` and the project's normal check commands.
 
 From the worktree, capture the candidate's exact head and branch. Set `candidate_checks` to a
 durable check report or CI run for that SHA, preserved where reviewers can read it.
@@ -92,8 +95,8 @@ ck work show ops-0001
 ```
 
 `work ready` records the checked head, base, changed paths and evidence reference. It compares
-against the configured remote-tracking branch and requires the committed work file to match the
-item.
+against the configured remote-tracking branch and requires a valid committed work file with the
+item's ID, status `approved` or `done` and the item's owner.
 
 Use repeatable `--depends-on [APP:]WORK_ID` at proposal time for existing prerequisites, such as
 `--depends-on ops-0001`. A dependent item can start once its prerequisites land. Use

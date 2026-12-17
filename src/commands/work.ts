@@ -1,8 +1,8 @@
 // The `work` family. An item is either proposed in the store with `work propose`, or described by
-// its work file on the app's `main`; a proposal whose work file reaches `main` becomes a work-file
-// item. Each verb names the item as `APP:ID`, or as `ID` in the app holding the working directory
-// (or the only app). A verb that applies to one kind refuses the other with
-// `work-verb-unsupported`, and a proposal-only verb on a replaced proposal with
+// its work file on the app's `main`; a proposal without a recorded candidate whose work file
+// reaches `main` becomes a work-file item. Each verb names the item as `APP:ID`, or as `ID` in the
+// app holding the working directory (or the only app). A verb that applies to one kind refuses
+// the other with `work-verb-unsupported`, and a proposal-only verb on a replaced proposal with
 // `work-file-authoritative`.
 import { parseAddress } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
@@ -75,7 +75,10 @@ export const WORK_START_OPTIONS = {
   dispatch: { type: "string" },
   parent: { type: "string" },
 } as const;
-export const WORK_FILE_OPTIONS = { write: { type: "boolean" } } as const;
+export const WORK_FILE_OPTIONS = {
+  design: { type: "string" },
+  write: { type: "boolean" },
+} as const;
 export const WORK_COMMIT_OPTIONS = {
   ref: { type: "string" },
   stage: { type: "string" },
@@ -155,7 +158,7 @@ async function kindOf(
   const proposal = await withStore(context, (store) => storedTask(context, store, item), {
     createMissing: false,
   });
-  const kind = proposal === null || filedTask(context, item) ? "file" : "proposed";
+  const kind = proposal === null || filedTask(context, item, proposal) ? "file" : "proposed";
   return { kind, proposal };
 }
 
@@ -262,10 +265,17 @@ export const workFile = verb("work file", WORK_FILE_OPTIONS, {
     if (values.write === true) {
       throw new StoreError("work-file-exists");
     }
+    if (values.design !== undefined) {
+      throw new Usage("--design applies to a proposed item");
+    }
     return `${showFile(context, item).workFile.path}\n`;
   },
   proposed: async (context, values, item) => {
-    const written = await taskWorkFile(context, item, values.write === true);
+    const design = text(values, "design");
+    const written = await taskWorkFile(context, item, {
+      write: values.write === true,
+      ...(design === undefined ? {} : { design }),
+    });
     // The rendered work file prints as is, ending in its own newline.
     return typeof written === "string" ? written : { schema: 1, ...written };
   },

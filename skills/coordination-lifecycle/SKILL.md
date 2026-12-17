@@ -74,9 +74,10 @@ changing the commit.
    overriding the project default. The owner runs `work start WORK` after
    prerequisites land; starting a proposed item is its approval. Resume
    existing work from its recorded stage.
-2. Use `work file WORK --write` and commit the work file with the change. Run
-   checks, then `work ai-review WORK --head SHA` when required. Use the same base and head
-   for `work ready WORK --branch BRANCH --head SHA --summary TEXT --evidence TEXT`.
+2. Use `work file WORK --write` and commit the work file and its index row with
+   the change. Run checks, then `work ai-review WORK --head SHA` when required. Use the
+   same base and head for
+   `work ready WORK --branch BRANCH --head SHA --summary TEXT --evidence TEXT`.
 3. For a PR stage, publish the candidate when authorized. Run `work pr WORK`,
    or `work pr WORK --number N` for an existing PR or MR. The forge comes from
    the remote URL and controls approvals and merge. Follow the forge merge or

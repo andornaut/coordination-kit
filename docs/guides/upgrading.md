@@ -1,5 +1,22 @@
 # Upgrading
 
+## Upgrade to Coordination Kit 20.3
+
+- **Proposal work files:** `work file` prints, and `work file --write` writes, a proposal's work
+  file in the standard [work-file form](../reference/work-files.md#proposed-items), with front
+  matter, Decisions and References, and `--write` adds the item's index row. `check` and
+  `question link` accept it as written. The `--write` output adds `index`.
+- **Ready:** `work ready` of a proposal accepts any valid work file for the item instead of the
+  exact generated text. A file `check` reports on is `project-work-file-invalid`; a status other
+  than `approved` or `done`, or another owner, is `project-work-file-mismatch`.
+- **Existing generated files:** files written by earlier releases have no front matter. They stay
+  readable: `status` lists them as before, a recorded candidate merges and verifies unchanged, and
+  no file is rewritten. To record a new candidate for such a proposal, replace its work file with
+  the output of `work file ID`, keep its Verification and Outcome, add the index row and commit.
+- **One kind per item:** a proposal with a recorded candidate (`ready`, `merged` or `landed`)
+  stays a proposal when its work file reaches `main`. Other proposals become work-file items
+  there, as in 20.2 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
+
 ## Upgrade to Coordination Kit 20.2
 
 - **Codex wake receipts:** a Codex wake removes its receipt (`wake/codex/<wake-id>.json`) and the

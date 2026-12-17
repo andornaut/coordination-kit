@@ -10,11 +10,38 @@ this repository follows.
 
 An item is either described by its work file on `main`, or proposed in the store with
 [`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
-([standalone walkthrough](../guides/standalone.md#start-and-build)). The generated file has no
-front matter, so the item stays proposed after it merges. A proposal in any state whose work file
-on `main` has front matter with its `id` becomes a work-file item: the file is authoritative and
-the work-file verbs apply. Each `work` verb accepts the kinds it applies to and refuses the other with
+([standalone walkthrough](../guides/standalone.md#start-and-build)). Both kinds use the same
+[structure](#work-item-structure). A proposal keeps its kind while it has a recorded candidate,
+so it stays proposed after its candidate merges. Any other proposal whose work file on `main` has
+front matter with its `id` becomes a work-file item: the file is authoritative and the work-file
+verbs apply. Each `work` verb accepts the kinds it applies to and refuses the other with
 `work-verb-unsupported` ([work protocol](../design/work-protocol.md#one-kind-per-item)).
+
+## Proposed items
+
+`work file --write` writes a started proposal's work file with this front matter:
+
+- `id`, `title` and `status: approved`.
+- `approved`: `user` and the date of a recorded user approval, else the role that started the
+  proposal and the start date, such as `ops, 2026-12-17`.
+- `design`: `--design AREA`, else the area named like the owner's role: `ROLE` of `APP/ROLE`, or
+  the app ID for a single-role app.
+- `owner`: the proposal's owner, in an app with several roles.
+- `ai-review`: the proposal's override, when it has one.
+
+The sections are Scope (the proposal's scope), Decisions (`None yet.`), References (the design
+page and any dependencies), Verification and Outcome. The same command adds the item's row to its
+area's work index: `docs/work/index/<area>.md` when it exists, else the index table of
+`docs/design/<area>.md`. Without either table it creates `docs/work/index/<area>.md` when
+`docs/work/index/` exists, else appends a `Work items` table to the design page, creating the
+page when it is missing. The file and its row pass [`check`](#check) as written.
+
+`work ready` reads the work file at the candidate head. Edit it like any work file. The file must
+pass `check`'s rules for a single file (`project-work-file-invalid`, with the finding codes as
+its reason), its status must be `approved` or `done`, and its owner must resolve to the
+proposal's owner (`project-work-file-mismatch`). A file written before Coordination Kit 20.3 has
+no front matter; [convert it](../guides/upgrading.md#upgrade-to-coordination-kit-203) before
+recording a new candidate.
 
 ## Work references
 
