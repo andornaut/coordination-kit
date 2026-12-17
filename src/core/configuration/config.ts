@@ -14,19 +14,16 @@ import {
   Issues,
   type Json,
 } from "../validate.ts";
-import { checkReviewStages, type ReviewStage } from "./review.ts";
+import {
+  checkReviewStages,
+  GITHUB_MERGE_METHODS,
+  type PrReviewStage,
+  type ReviewStage,
+} from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
-const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
 export const LEGACY_STATE_DIR = "var";
-
-/** Forge settings. The provider and project come from each checkout's remote URL. */
-export interface Integration {
-  readonly requiredChecks?: readonly string[];
-  /** GitHub's merge method. */
-  readonly mergeMethod?: (typeof GITHUB_MERGE_METHODS)[number];
-}
 
 /** A configured app with its roles as stored role keys. */
 export interface AppEntry extends AppRoles {
@@ -53,10 +50,12 @@ export interface WorkspaceConfig {
    * under a former name reads under the current one.
    */
   readonly renamed?: Readonly<Record<string, string>>;
+  /** Review stages; the PR stage carries GitHub's merge method. */
   readonly review?: readonly ReviewStage[];
   readonly defaultBranch?: string;
   readonly remote?: string;
-  readonly integration?: Integration;
+  /** CI check names that must pass on a candidate before merge and on the merge commit. */
+  readonly requiredChecks?: readonly string[];
 }
 
 /** A deprecated key of the configuration file: its JSON pointer and the change that replaces it. */
@@ -84,14 +83,18 @@ const REPLACED: Readonly<Record<string, string>> = {
 };
 
 /**
- * Keys Coordination Kit 20 still accepts with any value and ignores, with the change that replaces
- * each. CLEANUP (added 2026-12-17): move each to REPLACED in Coordination Kit 21, once no
- * configuration has it.
+ * Keys Coordination Kit 20 still accepts, with the change that replaces each: `coordinator` with
+ * any value, ignored, and `integration` validated and mapped to the keys that replace it.
+ * CLEANUP (added 2026-12-17): move each to REPLACED in Coordination Kit 21, once no configuration
+ * has it.
  */
 const DEPRECATED: Readonly<Record<string, string>> = {
   coordinator:
     "is ignored and removed in Coordination Kit 21: the role of the app at . receives wake " +
     "failure reports; remove it",
+  integration:
+    "is removed in Coordination Kit 21: move requiredChecks to the top level and mergeMethod " +
+    'to the {"type": "pr"} review stage',
 };
 
 function safeSegment(segment: string, pattern: RegExp): boolean {
@@ -114,7 +117,23 @@ function checkSlug(issues: Issues, at: string, what: string, value: unknown): va
 /** Integration keys earlier schemas used: the remote URL now names the forge and project. */
 const DERIVED_INTEGRATION = ["provider", "repository", "hostname"];
 
-function checkIntegration(issues: Issues, value: unknown): void {
+function checkRequiredChecks(issues: Issues, at: string, value: unknown): void {
+  if (checkArray(issues, at, { unique: true }, value)) {
+    value.forEach((name, index) => {
+      const path = `${at}/${index}`;
+      if (checkString(issues, path, CHECK_NAME, name) && name.trim() !== name) {
+        issues.add(path, "must not have leading or trailing whitespace");
+      }
+    });
+  }
+}
+
+/**
+ * The deprecated `integration` object: each value is checked and must not also be set where it
+ * now belongs, top-level `requiredChecks` or the PR review stage's `mergeMethod`.
+ */
+function checkIntegration(issues: Issues, config: Json): void {
+  const value = config.integration;
   const at = "/integration";
   if (isObject(value)) {
     for (const key of DERIVED_INTEGRATION) {
@@ -133,20 +152,36 @@ function checkIntegration(issues: Issues, value: unknown): void {
   if (!checkObject(issues, at, shape, value)) {
     return;
   }
-  if (
-    value.requiredChecks !== undefined &&
-    checkArray(issues, `${at}/requiredChecks`, { unique: true }, value.requiredChecks)
-  ) {
-    value.requiredChecks.forEach((name, index) => {
-      const path = `${at}/requiredChecks/${index}`;
-      if (checkString(issues, path, CHECK_NAME, name) && name.trim() !== name) {
-        issues.add(path, "must not have leading or trailing whitespace");
-      }
-    });
+  if (value.requiredChecks !== undefined) {
+    checkRequiredChecks(issues, `${at}/requiredChecks`, value.requiredChecks);
+    if (config.requiredChecks !== undefined) {
+      issues.add(`${at}/requiredChecks`, "is also set as /requiredChecks; keep only that one");
+    }
   }
   if (value.mergeMethod !== undefined) {
     checkEnum(issues, `${at}/mergeMethod`, GITHUB_MERGE_METHODS, value.mergeMethod);
+    const stages = Array.isArray(config.review) ? (config.review as unknown[]) : [];
+    const pr = stages.findIndex((stage) => isObject(stage) && stage.type === "pr");
+    if (pr >= 0 && (stages[pr] as Json).mergeMethod !== undefined) {
+      issues.add(
+        `${at}/mergeMethod`,
+        `is also set as /review/${pr}/mergeMethod; keep only that one`,
+      );
+    }
   }
+}
+
+/**
+ * The review stages with the deprecated `integration.mergeMethod` moved onto the PR stage. Without
+ * a PR stage the merge method had no effect, and it maps to nothing.
+ */
+function reviewStages(config: Json): readonly ReviewStage[] | undefined {
+  const stages = config.review as unknown as readonly ReviewStage[] | undefined;
+  const mergeMethod = (config.integration as Json | undefined)?.mergeMethod as
+    PrReviewStage["mergeMethod"] | undefined;
+  return mergeMethod === undefined
+    ? stages
+    : stages?.map((stage) => (stage.type === "pr" ? { ...stage, mergeMethod } : stage));
 }
 
 /** Validate one app and return it with stored role keys, or undefined when invalid. */
@@ -300,9 +335,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     optional: [
       "briefRoot",
       "defaultBranch",
-      "integration",
       "remote",
       "renamed",
+      "requiredChecks",
       "review",
       ...Object.keys(REPLACED),
       ...Object.keys(DEPRECATED),
@@ -346,8 +381,11 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ) {
       issues.add("/remote", "must be a safe remote name");
     }
+    if (config.requiredChecks !== undefined) {
+      checkRequiredChecks(issues, "/requiredChecks", config.requiredChecks);
+    }
     if (config.integration !== undefined) {
-      checkIntegration(issues, config.integration);
+      checkIntegration(issues, config);
     }
   }
   if (isObject(value) && value.renamed !== undefined) {
@@ -355,6 +393,8 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   }
   issues.throwIfAny(configFile);
   const config = value as Json;
+  const requiredChecks = (config.requiredChecks ??
+    (config.integration as Json | undefined)?.requiredChecks) as readonly string[] | undefined;
   const deprecated = Object.entries(DEPRECATED)
     .filter(([key]) => Object.hasOwn(config, key))
     .map(([key, message]) => ({ message, pointer: `/${key}` }));
@@ -365,16 +405,12 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     ...(config.defaultBranch === undefined
       ? {}
       : { defaultBranch: config.defaultBranch as string }),
-    ...(config.integration === undefined
-      ? {}
-      : { integration: config.integration as unknown as Integration }),
     ...(config.remote === undefined ? {} : { remote: config.remote as string }),
     ...(config.renamed === undefined
       ? {}
       : { renamed: config.renamed as Readonly<Record<string, string>> }),
-    ...(config.review === undefined
-      ? {}
-      : { review: config.review as unknown as readonly ReviewStage[] }),
+    ...(requiredChecks === undefined ? {} : { requiredChecks }),
+    ...(config.review === undefined ? {} : { review: reviewStages(config)! }),
     schema: 2,
   };
 }

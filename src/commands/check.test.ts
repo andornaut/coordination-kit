@@ -134,6 +134,28 @@ it("notes the deprecated coordinator key without failing", async () => {
   ]);
 });
 
+it("notes the deprecated integration object without failing", async () => {
+  const root = fixture({
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
+      integration: { requiredChecks: ["test"] },
+      schema: 2,
+    })}\n`,
+  });
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+  expect(result.json.notes).toEqual([
+    {
+      code: "config-deprecated",
+      message: expect.stringMatching(
+        /^integration .*removed in Coordination Kit 21: move requiredChecks to the top level/,
+      ) as string,
+      path: "coordination-kit.json",
+      pointer: "/integration",
+    },
+  ]);
+});
+
 it("reports each role without its brief file, under each app or a shared briefRoot", async () => {
   const config = (briefRoot?: string) =>
     `${JSON.stringify({

@@ -27,16 +27,16 @@ schema 2.
 }
 ```
 
-| Key             | Required | Value                                                                           |
-| --------------- | -------- | ------------------------------------------------------------------------------- |
-| `schema`        | Yes      | `2`.                                                                            |
-| `apps`          | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
-| `briefRoot`     | No       | The directory holding every role's brief; see [role briefs](#role-briefs).      |
-| `review`        | No       | Review stages for work items; see [review](#review).                            |
-| `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
-| `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
-| `remote`        | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
-| `renamed`       | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
+| Key              | Required | Value                                                                           |
+| ---------------- | -------- | ------------------------------------------------------------------------------- |
+| `schema`         | Yes      | `2`.                                                                            |
+| `apps`           | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
+| `briefRoot`      | No       | The directory holding every role's brief; see [role briefs](#role-briefs).      |
+| `review`         | No       | Review stages for work items and the PR merge method; see [review](#review).    |
+| `defaultBranch`  | No       | The branch work items land on, default `main`.                                  |
+| `remote`         | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
+| `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).             |
+| `renamed`        | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
 (`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
@@ -44,7 +44,8 @@ the `provider`, `repository` and `hostname` of `integration`) are refused with t
 replaces them; see the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
 The deprecated `coordinator` is accepted with any value and ignored, and
 [check](commands.md#check) notes it; Coordination Kit 21 removes it. See
-[wake failure reports](#wake-failure-reports).
+[wake failure reports](#wake-failure-reports). The deprecated `integration` is mapped to the keys
+that replace it and noted the same way; see [required checks](#required-checks).
 
 ## Apps and roles
 
@@ -171,20 +172,28 @@ The optional `review` array lists work item review stages in execution order. An
   where `model` is one name or `{"codex", "claude"}`. [work propose](commands.md#work-propose)
   `--ai-review required|off` overrides it per item. See
   [AI review](../guides/ai-review.md#configure-a-review).
-- `{"type": "pr"}` lands proposed items through a pull or merge request; see
-  [review and merge](../guides/standalone.md#review-and-merge).
+- `{"type": "pr", "mergeMethod"}` lands proposed items through a pull or merge request; see
+  [review and merge](../guides/standalone.md#review-and-merge). The optional `mergeMethod` is
+  GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A GitLab project
+  refuses it.
 
-## Integration
+## Required checks
 
-The optional `integration` object applies to every app's checkout.
-
-- `requiredChecks`: unique CI check names that [work verify](commands.md#work-verify) requires to
-  pass on the merge commit.
-- `mergeMethod`: `merge`, `squash` or `rebase`, for GitHub.
+The optional `requiredChecks` lists unique CI check names for every app's checkout.
+[work merge](commands.md#work-merge) without PR review requires them to have passed on the
+candidate head, and [work verify](commands.md#work-verify) requires them to pass on the merge
+commit.
 
 The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
 including self-managed hosts and subgroups. A remote that names no forge project refuses forge steps
 with `project-forge-unconfigured`. `gh` or `glab` must be authenticated by the operator.
+
+The `integration` object of earlier releases is deprecated. Coordination Kit 20 still accepts it:
+`integration.requiredChecks` becomes `requiredChecks`, and `integration.mergeMethod` becomes the
+`mergeMethod` of the `{"type": "pr"}` [review](#review) stage, or nothing without one. A value
+set in both places is `config-invalid`. [check](commands.md#check) lists `integration` in its
+`notes` as `config-deprecated`, and Coordination Kit 21 refuses it. See the
+[upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-203).
 
 ## State
 

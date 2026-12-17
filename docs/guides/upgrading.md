@@ -29,6 +29,14 @@
   directory. [`role list`](../reference/commands.md#role-list) adds each role's `brief` path, or
   null, and `init` writes a placeholder brief for each role it configures. See
   [role briefs](../reference/configuration.md#role-briefs).
+- **Merge settings:** move `integration.requiredChecks` to a top-level `requiredChecks`, and
+  `integration.mergeMethod` to the PR review stage, `{"type": "pr", "mergeMethod": "squash"}`,
+  then remove `integration`. Coordination Kit 20 still accepts `integration` and maps its values
+  to the new keys; a value set in both places is `config-invalid`. `check` lists it in `notes` as
+  `config-deprecated`, and Coordination Kit 21 refuses it. A ready candidate keeps its recorded
+  merge policy when the values are unchanged. See
+  [required checks](../reference/configuration.md#required-checks) and
+  [review](../reference/configuration.md#review).
 
 ## Upgrade to Coordination Kit 20.2
 

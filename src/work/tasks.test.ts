@@ -89,8 +89,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     if (mode !== "ai") {
       const configFile = join(repo, "coordination-kit.json");
       const config = JSON.parse(readFileSync(configFile, "utf8"));
-      config.review = [{ type: "pr" }];
-      config.integration = { requiredChecks: ["tests"] };
+      config.review = [{ type: "pr", ...(mode === "pr-squash" ? { mergeMethod: "squash" } : {}) }];
+      config.requiredChecks = ["tests"];
       writeFileSync(configFile, JSON.stringify(config));
     }
     await setup("join", "product/maintainer");
@@ -309,7 +309,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       const policyFile = join(repo, "coordination-kit.json");
       const policy = readFileSync(policyFile, "utf8");
       const changed = JSON.parse(policy);
-      changed.integration.requiredChecks = ["different-check"];
+      changed.requiredChecks = ["different-check"];
       writeFileSync(policyFile, JSON.stringify(changed));
       const refusal = { code: 3, err: '{"error":"project-review-policy-changed"}\n' };
       expect(await invoke(OWNER, "work", "pr", TASK)).toMatchObject(refusal);
@@ -397,7 +397,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         ci: { sha: merge, state: "pending" },
         task: { mergedSha: merge, state: "merged" },
       });
-      changed.integration.requiredChecks = ["landing-check"];
+      changed.requiredChecks = ["landing-check"];
       writeFileSync(policyFile, JSON.stringify(changed));
       state = "passed";
       expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
@@ -405,7 +405,10 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       });
       expect(forge.verifyCi).toHaveBeenLastCalledWith(merge, "main");
       expect(forgeTarget).toHaveBeenLastCalledWith(
-        expect.objectContaining({ requiredChecks: ["landing-check"] }),
+        expect.objectContaining({
+          ...(mode === "pr-squash" ? { mergeMethod: "squash" } : {}),
+          requiredChecks: ["landing-check"],
+        }),
       );
     }
     expect(JSON.parse(await setup("work", "list"))).toMatchObject({

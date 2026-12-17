@@ -28,7 +28,8 @@ rules.
 Edit the top-level [`review`](../reference/configuration.md#review) array in
 `coordination-kit.json`. Omit it or use `[]` to disable review. Each stage can
 appear once. AI runs before ready. A [PR stage](standalone.md#review-and-merge)
-can follow AI, or stand alone, for items proposed with `work propose`.
+can follow AI, or stand alone, for items proposed with `work propose`; its optional
+`mergeMethod` sets GitHub's merge method for the pull request.
 
 This example shows the review field to add to the existing configuration.
 Set `runByDefault` to `true` to review work by default or `false` to opt in per

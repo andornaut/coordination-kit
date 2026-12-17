@@ -786,7 +786,9 @@ forge and project come from the checkout's remote URL.
 coordination-kit work merge WORK
 ```
 
-Merges a proposed item's approved candidate through its request, or by push without a PR stage.
+Merges a proposed item's approved candidate through its request, with the PR
+[review](configuration.md#review) stage's GitHub `mergeMethod` when set, or by push without a PR
+stage after the [required checks](configuration.md#required-checks) pass on the candidate head.
 
 ### work verify
 
@@ -795,7 +797,7 @@ coordination-kit work verify WORK [--evidence REF]
 ```
 
 Closes an item after observing its merge on the configured `defaultBranch` (`main` unless set)
-and, when the configuration lists [required checks](configuration.md#integration), their success
+and, when the configuration lists [required checks](configuration.md#required-checks), their success
 for that commit. While they have not passed, the item stays open: the report's `ci` gives the
 commit and their state (`pending`, `failed` or `unknown`) and the command exits 1. The merge and
 verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared

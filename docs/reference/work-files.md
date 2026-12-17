@@ -130,7 +130,7 @@ Ignore `.worktrees/` in the checkout, which also covers the
 [`work sync`](../guides/standalone.md#share-work-through-git) shares an app's work metadata on a
 journal branch of its checkout's remote: `coordination-kit-work` for an app at the checkout root,
 or `coordination-kit-work-<app>` for an app in a subdirectory. Apps that share a checkout keep
-separate journals. `remote` and `defaultBranch` in [configuration](configuration.md#integration)
+separate journals. `remote` and `defaultBranch` in [configuration](configuration.md#the-configuration-file)
 default to `origin` and `main`.
 
 ## Forge
@@ -138,8 +138,8 @@ default to `origin` and `main`.
 `work pr`, `work merge` and required checks reach the forge named by the remote's URL: GitHub on
 `github.com` through `gh`, otherwise GitLab, including a self-managed host, through `glab`. The
 URL also names the project, with GitLab subgroups kept. A remote URL that names no forge project
-refuses with `project-forge-unconfigured`. Configure only the checks and GitHub merge method in
-[`integration`](configuration.md#integration).
+refuses with `project-forge-unconfigured`. Configure only the [required checks](configuration.md#required-checks) and the GitHub merge
+method of the PR [review](configuration.md#review) stage.
 
 ## Close on shipment
 

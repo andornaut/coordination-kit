@@ -224,8 +224,14 @@ function landingMode(layout: Layout): "off" | "pr" {
   return layout.config.review?.some(({ type }) => type === "pr") ? "pr" : "off";
 }
 
+/** GitHub's merge method from the PR review stage, if any. */
+function mergeMethod(layout: Layout) {
+  const stage = layout.config.review?.find((review) => review.type === "pr");
+  return stage?.type === "pr" ? stage.mergeMethod : undefined;
+}
+
 function requiredChecks(layout: Layout): readonly string[] {
-  return layout.config.integration?.requiredChecks ?? [];
+  return layout.config.requiredChecks ?? [];
 }
 
 /** The forge the policy names: read from the remote only when review or checks use it. */
@@ -238,10 +244,10 @@ function policyForge(context: WorkContext, target: Target): RemoteForge | undefi
 
 function forge(context: WorkContext, target: Target) {
   const found = remoteForge(context.git, target.checkout, target.remote);
-  const { integration } = context.layout.config;
+  const method = mergeMethod(context.layout);
   return createForge({
     ...found,
-    ...(integration?.mergeMethod === undefined ? {} : { mergeMethod: integration.mergeMethod }),
+    ...(method === undefined ? {} : { mergeMethod: method }),
     requiredChecks: requiredChecks(context.layout),
   });
 }
@@ -308,7 +314,7 @@ function policySha(context: WorkContext, target: Target): string {
   return hashPolicy([
     landingMode(context.layout),
     ...targetFields(context, target),
-    context.layout.config.integration?.mergeMethod,
+    mergeMethod(context.layout),
     [...requiredChecks(context.layout)].sort(),
   ]);
 }

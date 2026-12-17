@@ -130,10 +130,9 @@ the same, run `work ready` again with the same head and `--refresh-policy`.
 
 The forge and project come from the remote's URL: GitHub on `github.com` through the locally
 authenticated `gh` CLI, otherwise GitLab, including a self-managed host, through `glab`.
-`defaultBranch` and `remote` default to `main` and `origin`. In
-[`integration`](../reference/configuration.md#integration), `requiredChecks` names the checks
-that must pass and GitHub's optional `mergeMethod` is `merge`, `squash` or `rebase`. This example
-requires AI review followed by a pull request. For PR review alone, use
+`defaultBranch` and `remote` default to `main` and `origin`. [`requiredChecks`](../reference/configuration.md#required-checks) names the checks that must
+pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
+`rebase`. This example requires AI review followed by a squashed pull request. For PR review alone, use
 `"review": [{"type": "pr"}]`.
 
 ```json
@@ -156,11 +155,11 @@ requires AI review followed by a pull request. For PR review alone, use
         }
       ]
     },
-    { "type": "pr" }
+    { "type": "pr", "mergeMethod": "squash" }
   ],
   "defaultBranch": "main",
   "remote": "origin",
-  "integration": { "requiredChecks": ["test"] }
+  "requiredChecks": ["test"]
 }
 ```
 

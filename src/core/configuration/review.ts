@@ -1,6 +1,7 @@
 import {
   checkArray,
   checkBoolean,
+  checkEnum,
   checkInteger,
   checkObject,
   checkString,
@@ -20,7 +21,16 @@ export interface AiReviewStage {
   }[];
 }
 
-export type ReviewStage = AiReviewStage | { readonly type: "pr" };
+/** GitHub's merge methods for a pull request. */
+export const GITHUB_MERGE_METHODS = ["merge", "squash", "rebase"] as const;
+
+export interface PrReviewStage {
+  readonly type: "pr";
+  /** GitHub's merge method for the pull request. */
+  readonly mergeMethod?: (typeof GITHUB_MERGE_METHODS)[number];
+}
+
+export type ReviewStage = AiReviewStage | PrReviewStage;
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
@@ -81,10 +91,13 @@ export function checkReviewStages(issues: Issues, value: unknown): void {
       }
       ai = true;
     } else if (
-      checkObject(issues, at, { required: ["type"] }, stage) &&
+      checkObject(issues, at, { optional: ["mergeMethod"], required: ["type"] }, stage) &&
       stage.type === "pr" &&
       !pr
     ) {
+      if (stage.mergeMethod !== undefined) {
+        checkEnum(issues, `${at}/mergeMethod`, GITHUB_MERGE_METHODS, stage.mergeMethod);
+      }
       pr = true;
     } else {
       issues.add(at, "must be a single AI or PR stage");

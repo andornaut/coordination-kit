@@ -9,7 +9,10 @@ on `main` and any required checks.
 
 The [review stages](../reference/configuration.md#review) in `coordination-kit.json` put AI review
 before ready and optional PR review after ready. The forge comes from the checkout's remote URL
-and controls PR approvals. An item's AI override affects only the AI stage.
+and controls PR approvals. An item's AI override affects only the AI stage. Each merge setting
+sits with what uses it: GitHub's merge method on the PR stage, which alone merges a pull request,
+and the [required checks](../reference/configuration.md#required-checks) beside the branch and
+remote, since they gate every landing.
 
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
 for the next round. The reviewer skill defines the blocking standard. Advisory findings and
@@ -72,3 +75,4 @@ work-file item, since a proposal's start is not a work record.
 | ck-0182 | Add bounded AI review to work items                        | [ck-0182.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0182.md) |
 | ck-0183 | Support external installs for standalone work              | [ck-0183.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0183.md) |
 | ck-0190 | Use one work file format for proposals                     | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |
+| ck-0193 | Group merge settings with what uses them                   | [ck-0193.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0193.md) |

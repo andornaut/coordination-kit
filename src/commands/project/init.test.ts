@@ -417,8 +417,9 @@ describe("standalone init", () => {
       validateConfig({
         ...minimum,
         defaultBranch: "release/trunk",
-        integration: { mergeMethod: "squash", requiredChecks: ["CI / unit"] },
         remote: "upstream",
+        requiredChecks: ["CI / unit"],
+        review: [{ mergeMethod: "squash", type: "pr" }],
       }),
     ).toMatchObject({ defaultBranch: "release/trunk", remote: "upstream" });
     for (const patch of [
@@ -439,6 +440,7 @@ describe("standalone init", () => {
       { integration: { provider: "github", repository: "group/repo" } },
       { integration: { hostname: "gitlab.example.invalid" } },
       { integration: { mergeMethod: "fast-forward" } },
+      { review: [{ mergeMethod: "fast-forward", type: "pr" }] },
     ]) {
       expect(() => validateConfig({ ...minimum, ...patch })).toThrow(
         "coordination-kit.json is invalid",
