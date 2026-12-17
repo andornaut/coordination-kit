@@ -401,10 +401,10 @@ function historicalRequestHistory(store: Store): void {
   });
 }
 
-function configurePolicies(current: Fixture, compactionPolicies: Record<string, unknown>) {
+function configurePolicies(current: Fixture, compaction: Record<string, unknown>) {
   const path = current.layout.configFile;
   const config = JSON.parse(readFileSync(path, "utf8"));
-  writeFileSync(path, JSON.stringify({ ...config, compactionPolicies }));
+  writeFileSync(path, JSON.stringify({ ...config, compaction }));
 }
 
 function policyRestore(current: Fixture, terms = POLICY_TERMS) {

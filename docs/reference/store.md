@@ -626,7 +626,7 @@ to `--policy`.
 
 ```json
 {
-  "compactionPolicies": {
+  "compaction": {
     "closed-messages": {
       "all": true,
       "approval": "decision:42",

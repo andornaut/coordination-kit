@@ -17,7 +17,7 @@ policies keep their existing format.
 ## Move standing compaction policies to config
 
 Transfer the approved retention terms and approval reference to
-[`compactionPolicies` in `coordination-kit.json`](../reference/store.md#standing-closed-history-policy).
+[`compaction` in `coordination-kit.json`](../reference/store.md#standing-closed-history-policy).
 Do this at a quiet boundary after completing or cancelling any in-flight
 policy run with the old CLI. Prepare new evidence and receipts with the new CLI.
 Prior journal policy events remain readable as history.

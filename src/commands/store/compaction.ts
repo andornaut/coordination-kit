@@ -376,7 +376,7 @@ function configuredPolicy(context: StoreServiceContext, id: string) {
   const { externalRoot, root } = context.layout;
   const layout =
     externalRoot === undefined ? loadLayout(root) : loadExternalLayout(root, externalRoot);
-  const policies = layout.project?.compactionPolicies ?? layout.config.compactionPolicies;
+  const policies = layout.project?.compaction ?? layout.config.compaction;
   const value = policies !== undefined && Object.hasOwn(policies, id) ? policies[id] : undefined;
   if (value === undefined) {
     throw new StoreError("compaction-policy-missing");

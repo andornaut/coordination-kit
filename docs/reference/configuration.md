@@ -22,7 +22,7 @@ appear once. When both are present, AI must come first.
 [Scheduled reviews](review.md#review-route) use separate routing settings.
 
 Define recurring closed-history retention under
-[`compactionPolicies`](store.md#standing-closed-history-policy). Run compaction
+[`compaction`](store.md#standing-closed-history-policy). Run compaction
 explicitly when needed.
 
 ## Coordinator root

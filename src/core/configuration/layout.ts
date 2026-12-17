@@ -48,7 +48,7 @@ export interface GameCoordinatorConfig {
   readonly schema: 1;
   readonly timezone: string;
   readonly wakeMinutes: readonly number[];
-  readonly compactionPolicies?: Readonly<Record<string, unknown>>;
+  readonly compaction?: Readonly<Record<string, unknown>>;
   readonly review?: readonly ReviewStage[];
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** Preserve existing app bus paths when the workspace state moves out of var/. */
@@ -151,14 +151,14 @@ export function validateWorkspaceConfig(
 ): WorkspaceConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["appStateRoot", "compactionPolicies", "review"],
+    optional: ["appStateRoot", "compaction", "review"],
     required: ["schema", "timezone", "wakeMinutes", "apps", "kits", "sharedRoles"],
   };
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
     checkReviewStages(issues, config.review, false);
-    if (config.compactionPolicies !== undefined) {
-      checkMap(issues, "/compactionPolicies", config.compactionPolicies);
+    if (config.compaction !== undefined) {
+      checkMap(issues, "/compaction", config.compaction);
     }
     if (config.schema !== 1) {
       issues.add("/schema", "must be 1");
