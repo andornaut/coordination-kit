@@ -9,11 +9,11 @@ import type { Request } from "./types.ts";
 /** A command line Workspace Kit cannot accept. The CLI exits 2 for it. */
 export class UsageError extends Error {}
 
-/** Exit codes: problems reported or a failure is 1, usage 2, missing configuration 3. */
+/** Exit codes: problems reported or a failure is 1, usage 2, a refusal 3. */
 export const EXIT_OK = 0;
 export const EXIT_PROBLEMS = 1;
 export const EXIT_USAGE = 2;
-export const EXIT_CONFIG_MISSING = 3;
+export const EXIT_REFUSED = 3;
 
 /** The workspace root: --root, then COORDINATION_KIT_ROOT, then the current directory. */
 export function workspaceRoot(env: Record<string, string | undefined>, request: Request): string {
@@ -40,7 +40,9 @@ export const options: Record<string, OptionSpec> = {
   harness: {
     type: "string",
     value: "claude|codex",
-    description: "Require this harness. Another harness than the registered one needs --no-brief.",
+    description:
+      "Require this harness. For start and brief, another harness than the registered one " +
+      "needs --no-brief.",
   },
   "no-brief": {
     type: "boolean",
@@ -82,13 +84,14 @@ export const commands: Record<string, CommandSpec> = {
   },
   status: {
     addresses: "optional",
-    options: [],
+    options: ["harness"],
     title: "Report sessions, role checks, wakes and the delivery runner.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane and " +
       "conversation, coordination-kit role check, the workspace wake pause and " +
       "delivery-kit status for the runner. Print one JSON report and exit 0. Without " +
-      "ADDRESS, report every role.",
+      "ADDRESS, report every role. --harness needs ADDRESS and reports the sessions as they " +
+      "would launch on that harness, as handoff preparation inspects them.",
   },
   brief: {
     addresses: "required",
@@ -243,6 +246,9 @@ export function parseCommand(argv: string[]): Request {
   }
   if (addresses === "required" && !positionals.length) {
     throw usage(`${command} needs at least one ADDRESS`);
+  }
+  if (command === "status" && request.harness && !positionals.length) {
+    throw usage("--harness needs at least one ADDRESS");
   }
   if (request.harness && !["claude", "codex"].includes(request.harness)) {
     throw usage("--harness must be claude or codex");

@@ -21,10 +21,10 @@ const roleContext = {
 };
 
 // A workspace whose workspace-kit.json holds the given role catalog, if any.
-function workspace(t: TestContext, roles?: unknown) {
+function workspace(t: TestContext, briefs?: unknown) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-catalog-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 2, roles }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 2, briefs }));
   return root;
 }
 
@@ -46,7 +46,6 @@ test("an absent catalog supplies a minimal brief for a single registered role", 
 
 test("an instance defines exact roles, mappings, tools and relative references", (t) => {
   const profile = {
-    schema: 1,
     roles: {
       reporting: {
         name: "Reporter",
@@ -80,21 +79,16 @@ test("an instance defines exact roles, mappings, tools and relative references",
 
 test("explicit invalid role or reference metadata fails before a brief is rendered", () => {
   const badProfiles: [unknown, RegExp][] = [
-    [{ schema: 1, roleTypes: { reviewer: "missing" } }, /Unknown role type/],
-    [
-      { schema: 1, roles: { reviewer: { tools: { required: ["missing"] } } } },
-      /Unknown or repeated tool/,
-    ],
-    [
-      { schema: 1, references: [{ label: "External", path: "../policy.md" }] },
-      /relative workspace paths/,
-    ],
+    [{ roleTypes: { reviewer: "missing" } }, /Unknown role type/],
+    [{ roles: { reviewer: { tools: { required: ["missing"] } } } }, /Unknown or repeated tool/],
+    [{ references: [{ label: "External", path: "../policy.md" }] }, /relative workspace paths/],
+    [{ schema: 1 }, /Unknown role catalog keys: schema/],
   ];
   for (const [profile, expected] of badProfiles) {
     assert.throws(() => renderBrief(profile, roleContext), expected);
   }
   assert.throws(
-    () => renderBrief({ schema: 1 }, { ...roleContext, held: undefined }),
+    () => renderBrief({}, { ...roleContext, held: undefined }),
     /Complete explicit startup context/,
   );
 });

@@ -163,9 +163,9 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
-  const roles = { schema: 1, protocol: ["Preserve fixture work."] };
+  const briefs = { protocol: ["Preserve fixture work."] };
   assert.deepEqual(
-    settings({ schema: 2, delivery: { managed: true, sshAgent: "checkout", notify }, roles }),
+    settings({ schema: 2, delivery: { managed: true, sshAgent: "checkout", notify }, briefs }),
     {
       sessions: {
         namespace: "workspace",
@@ -177,14 +177,14 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
       deliveryManaged: true,
       deliverySshAgent: "checkout",
       deliveryNotify: notify,
-      roles,
+      briefs,
     },
   );
   const defaults = settings({ schema: 2 });
   assert.equal(defaults.deliveryManaged, false);
   assert.equal(defaults.deliverySshAgent, "inherit");
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(defaults.roles, { schema: 1 });
+  assert.deepEqual(defaults.briefs, {});
   assert.deepEqual(settings({ schema: 2, delivery: {}, sessions: {} }), defaults);
 });
 
@@ -225,7 +225,11 @@ test("rejects other schemas, unknown keys and invalid values", () => {
       new RegExp(`unknown session settings ${key}`),
     );
   }
-  assert.throws(() => settings({ schema: 2, roles: { schema: 2 } }), /roles: Invalid role catalog/);
+  assert.throws(() => settings({ schema: 2, roles: {} }), /unknown settings roles/);
+  assert.throws(
+    () => settings({ schema: 2, briefs: { schema: 1 } }),
+    /briefs: Unknown role catalog keys: schema/,
+  );
 });
 
 test("rejects duplicate launch targets", () => {

@@ -8,20 +8,20 @@ Every command prints one JSON report with `schema: 1` on stdout. Only `--help`
 prints text. Usage errors and failures print `workspace-kit: MESSAGE` on
 stderr.
 
-| Exit | Meaning                                                                                |
-| ---- | -------------------------------------------------------------------------------------- |
-| 0    | Success. `status` and `brief` always exit 0 after printing their report.               |
-| 1    | `check` lists problems, `start` or `stop` blocks an entry, or a command failed.        |
-| 2    | Usage error.                                                                           |
-| 3    | `workspace-kit.json` is missing. Stderr has `{schema, error: "config-missing", path}`. |
+| Exit | Meaning                                                                                                                                                                    |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0    | Success. `status` and `brief` always exit 0 after printing their report.                                                                                                   |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, or a command failed.                                                                                            |
+| 2    | Usage error.                                                                                                                                                               |
+| 3    | Refusal: `workspace-kit.json` is missing (`{schema, error: "config-missing", path}` on stderr) or an `ADDRESS` is unknown (`{schema, error: "unknown-address", address}`). |
 
-| Command  | Report                                                                                                                       |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                            |
-| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `issues` |
-| `brief`  | `revision`, `codexControlSocket`, `sessions` with each brief, and `issues`                                                   |
-| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                      |
-| `stop`   | `sessions`, `runner` and `wakes`                                                                                             |
+| Command  | Report                                                                                                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                              |
+| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
+| `brief`  | `revision`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                   |
+| `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                        |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                               |
 
 `check` covers configuration only and inspects no process, pane or
 conversation. It validates `workspace-kit.json` with its role catalog, checks
@@ -35,7 +35,9 @@ window for each selected role and no unregistered role, and that each
 session's tmux pane, frontend and conversation with its installed tools,
 `coordination-kit role check`, the workspace wake pause, and
 `delivery-kit status --root ROOT` for the runner with each delivery app's last
-outcome. A role without a conversation on its harness is reported as
+outcome. `status ADDRESS... --harness claude|codex` reports the selected
+sessions as they would launch on that harness, which handoff preparation uses
+to inspect the target. A role without a conversation on its harness is reported as
 `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use
 Delivery Kit status for runner lock, idle, and drain state, attested package
 provenance, and known CI and deployment outcomes for the last push.

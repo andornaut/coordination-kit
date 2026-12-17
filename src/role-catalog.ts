@@ -26,7 +26,6 @@ interface Reference {
 
 /** A validated role catalog. */
 export interface Catalog {
-  schema: 1;
   roles: Record<string, Json>;
   roleTypes: Record<string, string>;
   tools: Record<string, Json>;
@@ -60,10 +59,16 @@ function toolSelection(contract: Json, tools: Json, type: string): ToolSelection
   return { required, whenNeeded };
 }
 
-/** Validate a role catalog, the `roles` value of workspace-kit.json. */
+const CATALOG_KEYS = ["protocol", "references", "roleTypes", "roles", "tools", "workflow"];
+
+/** Validate a role catalog, the `briefs` value of workspace-kit.json. */
 export function validateCatalog(catalog: unknown): Catalog {
-  if (!record(catalog) || catalog.schema !== 1) {
-    throw new Error("Invalid role catalog schema");
+  if (!record(catalog)) {
+    throw new Error("Invalid role catalog");
+  }
+  const unknown = Object.keys(catalog).filter((key) => !CATALOG_KEYS.includes(key));
+  if (unknown.length) {
+    throw new Error(`Unknown role catalog keys: ${unknown.join(", ")}`);
   }
 
   const {
@@ -121,7 +126,6 @@ export function validateCatalog(catalog: unknown): Catalog {
     references: references as Reference[],
     roles: roles as Record<string, Json>,
     roleTypes: roleTypes as Record<string, string>,
-    schema: 1,
     tools: tools as Record<string, Json>,
     workflow: workflow as WorkflowStep[],
   };

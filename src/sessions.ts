@@ -322,7 +322,8 @@ export async function runSessions(
     // Coordination Kit's role check reports unbound roles; status lists them.
     includeUnbound: command === "status",
     harness: request.harness,
-    held: request.noBrief,
+    // status only observes, so it may plan another harness than the registered one.
+    held: request.noBrief || command === "status",
     settings,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {
@@ -386,9 +387,11 @@ export async function runSessions(
         : null,
     }));
   }
-  const issues = sessions.filter((s) => s.state === "blocked").map((s) => `${s.role}: ${s.reason}`);
+  const problems = sessions
+    .filter((s) => s.state === "blocked")
+    .map((s) => `${s.role}: ${s.reason}`);
   for (const session of sessions) {
-    issues.push(...(toolReports.get(session.role)?.launchIssues ?? []));
+    problems.push(...(toolReports.get(session.role)?.launchIssues ?? []));
   }
   for (const session of sessions) {
     if (
@@ -396,19 +399,21 @@ export async function runSessions(
       !session.remoteRequested &&
       (session.harness === "codex" || settings.remoteControl)
     ) {
-      issues.push(`${session.role}: live frontend lacks matching remote configuration; preserved`);
+      problems.push(
+        `${session.role}: live frontend lacks matching remote configuration; preserved`,
+      );
     }
   }
   for (const session of sessions) {
     if (!existsSync(session.cwd) || !existsSync(session.worktree)) {
-      issues.push(`${session.role}: registered root or worktree missing`);
+      problems.push(`${session.role}: registered root or worktree missing`);
     }
   }
   for (const session of sessions.filter((s) => s.id && s.state !== "live")) {
     try {
       roleChannel(layout, false, session);
     } catch (error) {
-      issues.push(errorMessage(error));
+      problems.push(errorMessage(error));
     }
   }
   if (command === "brief" && request.send) {
@@ -431,7 +436,7 @@ export async function runSessions(
       const fresh = observeSession(session.role);
       const eligible =
         !options.held &&
-        issues.length === 0 &&
+        problems.length === 0 &&
         fresh?.state === "live" &&
         fresh.remoteRequested &&
         fresh.harness === fresh.effectiveHarness &&
@@ -455,8 +460,8 @@ export async function runSessions(
     }
   }
   if (command === "launch") {
-    if (issues.length) {
-      throw new Error(issues.join("; "));
+    if (problems.length) {
+      throw new Error(problems.join("; "));
     }
     const lockPath = resolve(layout.stateDir, "session-resume.lock");
     const tmux = ports.tmux ?? runTmux;
@@ -546,16 +551,16 @@ export async function runSessions(
     try {
       identity = roleCheck(ports, root, options.roles);
       if (!identity.passed) {
-        issues.push("coordination-kit role check reported failing roles");
+        problems.push("coordination-kit role check reported failing roles");
       }
     } catch (error) {
-      issues.push(errorMessage(error));
+      problems.push(errorMessage(error));
     }
     let paused: boolean | null = null;
     try {
       paused = ports.wakePaused ? ports.wakePaused(layout) : wakeControl(ports, root).paused();
     } catch (error) {
-      issues.push(errorMessage(error));
+      problems.push(errorMessage(error));
     }
     status = {
       roleCheck: identity,
@@ -575,7 +580,7 @@ export async function runSessions(
         codexControlSocket: socketPath,
         ...status,
         sessions,
-        issues,
+        problems,
       },
       null,
       2,

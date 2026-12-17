@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { basename, resolve } from "node:path";
 
 import { isObject } from "./coordination-cli.ts";
+import { Refusal } from "./refusal.ts";
 import { type Catalog, validateCatalog } from "./role-catalog.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
@@ -9,19 +10,16 @@ const token = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
 
 type ReadFile = (path: string, encoding: "utf8") => string;
 
-/** workspace-kit.json is missing at the workspace root. The CLI exits 3 for it. */
-export class ConfigMissing extends Error {
-  readonly path: string;
-
+/** workspace-kit.json is missing at the workspace root. */
+export class ConfigMissing extends Refusal {
   constructor(path: string) {
-    super(`${path}: workspace configuration missing`);
-    this.path = path;
+    super("config-missing", `${path}: workspace configuration missing`, { path });
   }
 }
 
 /**
  * Read workspace-kit.json at the workspace root: `{schema: 2, sessions, delivery,
- * roles}`. Every key is optional except the schema.
+ * briefs}`. Every key is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -40,9 +38,9 @@ export function readWorkspaceSettings(
   return parseSettings(root, file, metadata);
 }
 
-/** The role catalog, the `roles` value of workspace-kit.json. */
+/** The role catalog, the `briefs` value of workspace-kit.json. */
 export function loadCatalog(root: string, readFile?: ReadFile): Catalog {
-  return validateCatalog(readWorkspaceSettings(root, readFile).roles);
+  return validateCatalog(readWorkspaceSettings(root, readFile).briefs);
 }
 
 function unknownKeys(value: Record<string, unknown>, known: string[]): string[] {
@@ -56,11 +54,11 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (metadata.schema !== 2) {
     throw new Error(`${file}: schema must be 2`);
   }
-  const extra = unknownKeys(metadata, ["schema", "sessions", "delivery", "roles"]);
+  const extra = unknownKeys(metadata, ["schema", "sessions", "delivery", "briefs"]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
-  const { delivery = {}, roles = { schema: 1 }, sessions = {} } = metadata;
+  const { briefs = {}, delivery = {}, sessions = {} } = metadata;
   if (!isObject(delivery) || unknownKeys(delivery, ["managed", "notify", "sshAgent"]).length) {
     throw new Error(`${file}: delivery must contain only managed, notify and sshAgent`);
   }
@@ -120,9 +118,9 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   );
   const model = optionalToken(claudeModel, "Claude model");
   try {
-    validateCatalog(roles);
+    validateCatalog(briefs);
   } catch (error) {
-    throw new Error(`${file}: roles: ${(error as Error).message}`, { cause: error });
+    throw new Error(`${file}: briefs: ${(error as Error).message}`, { cause: error });
   }
   return {
     sessions: {
@@ -135,6 +133,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     deliveryManaged: managed,
     deliverySshAgent: sshAgent,
     deliveryNotify: notify as string[],
-    roles,
+    briefs,
   };
 }

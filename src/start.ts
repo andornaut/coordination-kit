@@ -399,7 +399,6 @@ async function startWorkspace(
   roleList: RoleList,
   workspaceSettings: WorkspaceSettings,
 ): Promise<number> {
-  const wakesWerePaused = wake.paused?.(layout) === true;
   const {
     deliveryManaged,
     deliveryNotify,
@@ -409,6 +408,7 @@ async function startWorkspace(
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
   assertNotifyAddresses(roleList, deliveryNotify);
+  const wakesWerePaused = wake.paused?.(layout) === true;
   // Only an unscoped start manages the runner. Held preparation starts sessions only.
   const manageRunner = deliveryManaged && !options.roles.length && !options.noBrief;
   const roleResults: RoleResult[] = [];

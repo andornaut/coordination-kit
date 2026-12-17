@@ -26,10 +26,19 @@ type check, lint, tests and build in containers; `make lint`, `make test` and
 make check
 ```
 
-Build the release asset from an exact commit. The pack runs in a node
-container and writes `workspace-kit-VERSION.tgz`, which ships the built
-`dist/cli.js`, to a new directory.
+Build the release asset from an exact commit. The pack runs offline in a node
+container as uid 19001 and installs dependencies from the read-only
+`workspace-kit-npm-check` Docker volume (`WORKSPACE_KIT_NPM_VOLUME` names
+another). It writes `workspace-kit-VERSION.tgz`, which ships the built
+`dist/cli.js`, with `SOURCE_COMMIT` and `SHA256SUMS` to a new directory. A
+missing volume or dependency fails without fallback.
 
 ```sh
+docker run --rm --user 19001:19001 --env HOME=/tmp \
+  --mount type=volume,src=workspace-kit-npm-check,dst=/var/tmp \
+  --mount type=bind,src="$PWD",dst=/source,readonly \
+  "node:$(sed 's/^v//' .nvmrc)" sh -ec \
+  'cp /source/package.json /source/package-lock.json /tmp && cd /tmp &&
+    npm ci --ignore-scripts --no-audit --no-fund --cache /var/tmp/npm'
 npm run pack -- COMMIT_SHA /absolute/new/directory
 ```

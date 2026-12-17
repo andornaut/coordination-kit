@@ -24,15 +24,14 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
     "notify": ["example/maintainer"],
     "sshAgent": "checkout"
   },
-  "roles": {
-    "schema": 1,
+  "briefs": {
     "roles": { "maintainer": { "purpose": "Maintain the example app." } }
   }
 }
 ```
 
 `schema` must be 2. Every other key is optional. An unknown key at the top
-level, in `sessions` or in `delivery` is refused.
+level, in `sessions`, in `delivery` or in `briefs` is refused.
 
 | Key                                       | Default                   | Meaning                                                                                   |
 | ----------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
@@ -44,7 +43,7 @@ level, in `sessions` or in `delivery` is refused.
 | `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.           |
 | `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                      |
 | `delivery.sshAgent`                       | `inherit`                 | The runner's SSH agent: `inherit` the caller's, `checkout` (none) or the `desktop` agent. |
-| `roles`                                   | `{"schema": 1}`           | The role catalog for startup briefs.                                                      |
+| `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                      |
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel --conversation ID`.
@@ -54,7 +53,7 @@ Workspace Kit is a CLI only: the package exports no modules.
 
 ### Role catalog
 
-`roles` defines startup briefs. It has `schema: 1` and these optional keys:
+`briefs` defines startup briefs with these optional keys:
 
 - `roles`: a contract per role address or role type, with optional `name`,
   `purpose`, `scope`, `owns`, `boundaries`, `handoffs` and `tools`

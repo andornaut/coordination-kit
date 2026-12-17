@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
+import { UnknownAddress } from "./refusal.ts";
 import { installedMessaging } from "./role-tools.ts";
 import type {
   AppEntry,
@@ -209,7 +210,7 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
     }
     const members = Object.values(roleList.roles).filter((entry) => entry.app === address);
     if (!members.length) {
-      throw new Error(`Unknown ADDRESS ${address}`);
+      throw new UnknownAddress(address);
     }
     for (const entry of members) {
       roles.add(entry.address);

@@ -10,9 +10,10 @@ import {
   resolveAddresses,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
+import { Refusal } from "./refusal.ts";
 import { kitProblems, kitVersions } from "./role-tools.ts";
 import type { Ports, RoleList, WorkspaceSettings } from "./types.ts";
-import { ConfigMissing, readWorkspaceSettings } from "./workspace-settings.ts";
+import { readWorkspaceSettings } from "./workspace-settings.ts";
 
 /** Problems with sessions.windows: one window per selected role and none for unknown roles. */
 export function windowProblems(roleList: RoleList, roles: string[], windows: object): string[] {
@@ -37,12 +38,12 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
   const problems: string[] = [];
-  // A missing workspace-kit.json stops the check; any other failure is a problem.
+  // A refusal, such as a missing workspace-kit.json, stops the check; any other failure is a problem.
   const attempt = <T>(action: () => T): T | null => {
     try {
       return action();
     } catch (error) {
-      if (error instanceof ConfigMissing) {
+      if (error instanceof Refusal) {
         throw error;
       }
       problems.push(errorMessage(error));

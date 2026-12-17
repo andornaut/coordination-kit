@@ -38,8 +38,8 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    setting into `delivery`: `managed` is `true` where `deliveryStartup` or
    `delivery.startup` was `coordinator` (or a per-app map of it) and `false`
    otherwise, `deliveryNotify` becomes `notify` and `deliverySshAgent`
-   becomes `sshAgent`. Move the contents of `roles.json` unchanged into
-   `roles` and delete `roles.json`. Remove `sessions.claudeChannel`: the wake
+   becomes `sshAgent`. Move every key of `roles.json` except its `schema`
+   into `briefs` and delete `roles.json`. Remove `sessions.claudeChannel`: the wake
    channel's MCP server is now always named `coordination-kit`, and each
    Claude session gets it at its next `start`.
 3. One Delivery Kit runner per workspace schedules every delivery app.
@@ -109,12 +109,15 @@ ADDRESS`, run once per selected role before each launch or send. A failing
     `COORDINATION_KIT_ROOT`.
 11. `check` covers configuration only and the new `status` covers runtime.
     Move scripts that read sessions from `check` to `status`, which always
-    exits 0. `check` reports `ok` and `problems` instead of `issues`, adds
-    `coordination-kit check`, and requires a `sessions.windows` entry for
-    each registered role. `stop ADDRESS` exits only the selected sessions.
-    Every report carries `schema: 1`, the root defaults to
-    `COORDINATION_KIT_ROOT` before the current directory, and a missing
-    `workspace-kit.json` exits 3.
+    exits 0. `status ADDRESS... --harness claude|codex` replaces
+    `check --harness X --no-brief ADDRESS` for inspecting a handoff target.
+    `check` reports `ok`, adds `coordination-kit check`, and requires a
+    `sessions.windows` entry for each registered role. `check`, `status` and
+    `brief` report `problems` instead of `issues`. `stop ADDRESS` exits only
+    the selected sessions. Every report carries `schema: 1`, and the root
+    defaults to `COORDINATION_KIT_ROOT` before the current directory. A
+    missing `workspace-kit.json` or an unknown `ADDRESS` is a refusal: exit 3
+    with one JSON line on stderr.
 
 ## Upgrade to 0.10.0
 

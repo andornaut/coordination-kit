@@ -73,6 +73,34 @@ test("the CLI takes --root, then COORDINATION_KIT_ROOT, and exits 3 without work
   }
 });
 
+test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
+  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
+  const layout = workspace(t);
+  const root = realpathSync(layout.root);
+  const entry = installMessagingFixture(layout);
+  const roleList = {
+    revision: 1,
+    root,
+    stateDir: layout.stateDir,
+    codexControlSocket: null,
+    apps: [{ app: "example", path: null }],
+    roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
+  };
+  writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 2 }));
+  for (const command of ["check", "status", "brief", "start", "stop"]) {
+    const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
+      encoding: "utf8",
+    });
+    assert.equal(result.status, 3, `${command} exits 3: ${result.stderr}`);
+    assert.deepEqual(JSON.parse(result.stderr), {
+      schema: 1,
+      error: "unknown-address",
+      address: "nobody",
+    });
+  }
+});
+
 test("only Claude sessions get a wake channel, which needs the installed CLI", (t) => {
   const layout = workspace(t);
   const session = { harness: "claude" as Harness, id: "registered-conversation" };
@@ -214,9 +242,9 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.match(String(report.problems[0]), /schema must be 2/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 2, sessions: { windows: { operator: "operator" } }, roles: { schema: 2 } });
+  write({ schema: 2, sessions: { windows: { operator: "operator" } }, briefs: { roles: [] } });
   check(ports, args);
-  assert.match(String(report.problems[0]), /roles: Invalid role catalog schema/);
+  assert.match(String(report.problems[0]), /briefs: Invalid role catalog/);
 
   write({ schema: 2, sessions: { windows: { operator: "operator" } } });
   state.findings = [{ code: "broken-link" }];
@@ -304,7 +332,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     },
   };
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
-  assert.deepEqual(output.issues, []);
+  assert.deepEqual(output.problems, []);
   assert.deepEqual(calls, [["status", "--root", root]]);
   assert.equal(output.sessions[0].tools.launch.messaging.peerRange, ">=19.0.0 <20.0.0");
   assert.equal(output.roleCheck.passed, true);
@@ -340,7 +368,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   runnerFields = false;
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.delivery.runner, { status: "unavailable" });
-  assert.deepEqual(output.issues, []);
+  assert.deepEqual(output.problems, []);
 });
 
 test("the wake channel binds the exact installed CLI and registered conversation", (t) => {

@@ -114,7 +114,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     passed: true,
     report: { roles: [{ address: "coordinator", passed: true }] },
   });
-  assert.deepEqual(report.issues, []);
+  assert.deepEqual(report.problems, []);
   assert.deepEqual(
     ck.calls.slice(-2).map(({ args }) => args),
     [
@@ -126,7 +126,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
   assert.equal(report.roleCheck.passed, false);
   assert.equal(report.sessions[0].state, "unbound");
-  assert.deepEqual(report.issues, ["coordination-kit role check reported failing roles"]);
+  assert.deepEqual(report.problems, ["coordination-kit role check reported failing roles"]);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
@@ -307,10 +307,10 @@ test("a missing session joins its existing tmux session", () => {
 });
 
 // workspace-kit.json with the fixture session settings and a role catalog.
-function writeWorkspace(root: string, roles: unknown) {
+function writeWorkspace(root: string, briefs: unknown) {
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 2, sessions: settings, roles }),
+    JSON.stringify({ schema: 2, sessions: settings, briefs }),
   );
 }
 
@@ -320,7 +320,7 @@ function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
   const root = join(dir, "repo");
   mkdirSync(join(root, ".coordination-kit"), { recursive: true });
   mkdirSync(join(dir, "reporting/.worktrees/reviewer"), { recursive: true });
-  writeWorkspace(root, { schema: 1, protocol: ["Preserve fixture work."] });
+  writeWorkspace(root, { protocol: ["Preserve fixture work."] });
   if (linkDependencies) {
     symlinkSync(
       fileURLToPath(new URL("../node_modules", import.meta.url)),
@@ -389,9 +389,28 @@ test("status accepts only exact runtime ownership and preserves live panes", asy
       assert.equal(observed.remoteRequested, false);
     }
   }
+  // Handoff preparation inspects the sessions as they would launch on the other harness.
+  let report: any;
+  assert.equal(
+    await main(
+      {
+        ck,
+        tools: availableTools,
+        processes: () => [],
+        panes: () => [],
+        output: (text) => (report = JSON.parse(text)),
+      },
+      ["status", ...selection, "--harness", "claude"],
+    ),
+    0,
+  );
+  assert.equal(report.sessions[0].harness, "claude");
+  assert.equal(report.sessions[0].id, target);
+  assert.equal(report.sessions[0].tmuxSession, "claude-fixture");
+  assert.equal(report.sessions[0].state, "missing");
   await assert.rejects(
-    main({}, ["status", ...selection, "--harness", "claude"]),
-    /Unknown option --harness for status/,
+    main({}, ["status", "--root", root, "--harness", "claude"]),
+    /--harness needs at least one ADDRESS/,
   );
 });
 
@@ -460,7 +479,6 @@ test("orientation reuses its ID and reports an ambiguous send without private ou
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
   const { ck, root } = startupFixture(t);
   writeWorkspace(root, {
-    schema: 1,
     roles: {
       coordinator: { scope: "workspace", owns: ["Shared release reviews."] },
     },
@@ -657,7 +675,7 @@ for (const mode of [
         if (snapshots === 2 && mode === "changed-catalog") {
           const path = join(root, "workspace-kit.json");
           const value = JSON.parse(readFileSync(path, "utf8"));
-          value.roles.protocol.push("Keep fixture identity unchanged.");
+          value.briefs.protocol.push("Keep fixture identity unchanged.");
           writeFileSync(path, JSON.stringify(value));
         }
         return mode === "missing" ? [] : [{ ...frontend, cwd: root }];

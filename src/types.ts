@@ -61,8 +61,8 @@ export interface WorkspaceSettings {
   deliveryManaged: boolean;
   deliverySshAgent: "inherit" | "checkout" | "desktop";
   deliveryNotify: string[];
-  /** The role catalog, validated with the rest of the file. */
-  roles: unknown;
+  /** The role catalog for startup briefs, validated with the rest of the file. */
+  briefs: unknown;
 }
 
 /** A frontend or other process from /proc. Identity fields are absent for other processes. */

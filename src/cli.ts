@@ -2,23 +2,24 @@
 // failures go to stderr.
 import { main as check } from "./check.ts";
 import {
-  EXIT_CONFIG_MISSING,
   EXIT_OK,
   EXIT_PROBLEMS,
+  EXIT_REFUSED,
   EXIT_USAGE,
   helpText,
   parseCommand,
   UsageError,
 } from "./command-line.ts";
 import { errorMessage } from "./coordination-cli.ts";
+import { Refusal } from "./refusal.ts";
 import { main as sessions } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { main as stop } from "./stop.ts";
-import { ConfigMissing } from "./workspace-settings.ts";
 
 /**
  * Run one command line and return its exit code: 0 ok, 1 for listed problems or a
- * failure, 2 for usage errors and 3 when workspace-kit.json is missing.
+ * failure, 2 for usage errors and 3 for a refusal: workspace-kit.json is missing or an ADDRESS
+ * is unknown.
  */
 export async function main(args: string[]): Promise<number> {
   try {
@@ -38,9 +39,9 @@ export async function main(args: string[]): Promise<number> {
     }
     return await sessions({}, args);
   } catch (error) {
-    if (error instanceof ConfigMissing) {
-      console.error(JSON.stringify({ schema: 1, error: "config-missing", path: error.path }));
-      return EXIT_CONFIG_MISSING;
+    if (error instanceof Refusal) {
+      console.error(JSON.stringify({ schema: 1, error: error.code, ...error.detail }));
+      return EXIT_REFUSED;
     }
     console.error(`workspace-kit: ${errorMessage(error)}`);
     return error instanceof UsageError ? EXIT_USAGE : EXIT_PROBLEMS;
