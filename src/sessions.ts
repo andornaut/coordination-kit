@@ -326,7 +326,7 @@ async function sessionReport(
     : Object.keys(roleList.roles).sort();
   // A held handoff target with no Claude conversation on the target harness gets a
   // fresh ID; Coordination Kit registers it when that session runs join.
-  const create = command === "launch" && request.newConversation && request.noBrief;
+  const create = command === "launch" && request.newConversation && request.held;
   const fresh: Record<string, string> = {};
   for (const role of create ? roles : []) {
     const entry = roleEntry(roleList, role);
@@ -343,7 +343,7 @@ async function sessionReport(
     includeUnbound: command === "status",
     harness: request.harness,
     // status only observes, so it may plan another harness than the registered one.
-    held: request.noBrief || command === "status",
+    held: request.held || command === "status",
     settings,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision) {

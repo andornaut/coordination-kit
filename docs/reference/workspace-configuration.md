@@ -174,13 +174,13 @@ the runner's pushes use the repository's SSH configuration, such as a key or an
 `IdentityAgent` in the SSH config. A missing install fails each call, and
 `check` reports it as a problem.
 
-| Command                                             | Delivery Kit call                                        |
-| --------------------------------------------------- | -------------------------------------------------------- |
-| `check`                                             | `check --root ROOT`                                      |
-| `status`                                            | `status --root ROOT`                                     |
-| `start` without ADDRESS                             | `status --root ROOT`, then `start --root ROOT` if needed |
-| `stop` without ADDRESS                              | `stop --root ROOT`                                       |
-| `start ADDRESS`, `start --no-brief`, `stop ADDRESS` | None                                                     |
+| Command                                         | Delivery Kit call                                        |
+| ----------------------------------------------- | -------------------------------------------------------- |
+| `check`                                         | `check --root ROOT`                                      |
+| `status`                                        | `status --root ROOT`                                     |
+| `start` without ADDRESS                         | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop` without ADDRESS                          | `stop --root ROOT`                                       |
+| `start ADDRESS`, `start --held`, `stop ADDRESS` | None                                                     |
 
 `ROOT` is the workspace root. `start` and `stop` only
 manage the runner when `delivery.managed` is `true`. `start` adds one

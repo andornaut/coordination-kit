@@ -193,7 +193,7 @@ test(
             }
             assert.equal(request.command, "start");
             assert.equal(request.root, workspace.root);
-            assert.equal(request.noBrief, false);
+            assert.equal(request.held, false);
             return [
               {
                 role,
@@ -231,11 +231,11 @@ test(
 );
 
 test("start takes positional addresses and rejects removed forms", () => {
-  assert.deepEqual(parseStartArgs(["a", "b", "a", "--no-brief"]).roles, ["a", "b"]);
-  for (const flag of ["--force-rebind", "--role", "--held"]) {
+  assert.deepEqual(parseStartArgs(["a", "b", "a", "--held"]).roles, ["a", "b"]);
+  for (const flag of ["--force-rebind", "--role"]) {
     assert.throws(() => parseStartArgs([flag]), /Unknown option/);
   }
-  assert.doesNotMatch(usage, /--force-rebind|--role|--held/);
+  assert.doesNotMatch(usage, /--force-rebind|--role|--no-brief/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
@@ -410,13 +410,13 @@ test("held preparation launches another harness without runners or wakes", async
       },
       output: () => {},
     },
-    ["--root", ports.root, "--harness", "claude", "--no-brief", "--new"],
+    ["--root", ports.root, "--harness", "claude", "--held", "--new"],
   );
   assert.equal(result, 0);
   assert.equal(requests.length > 0, true);
   for (const request of requests) {
     assert.equal(request.harness, "claude");
-    assert.equal(request.noBrief, true);
+    assert.equal(request.held, true);
     assert.equal(request.newConversation, true);
   }
   assert.equal(
@@ -454,7 +454,7 @@ test("start reports the fresh conversation of an unregistered handoff target", a
       },
       output: (text) => output.push(text),
     },
-    ["--root", ports.root, "--harness", "claude", "--no-brief", "--new", "coordinator"],
+    ["--root", ports.root, "--harness", "claude", "--held", "--new", "coordinator"],
   );
   assert.equal(result, 0);
   assert.deepEqual(JSON.parse(output[0]!).sessions, [

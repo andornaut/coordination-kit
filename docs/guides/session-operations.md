@@ -110,10 +110,10 @@ sets the thread name to the session name through the Codex control socket; see
 A failure is reported in the role's `nameStatus` and in `problems`, and never
 blocks the launch.
 
-`--no-brief` prepares held sessions: it skips the role check, sends no brief,
-leaves the runner alone, leaves wakes paused and writes a brief that preserves the
-handoff hold. With
-`--no-brief`, `--harness` may name the other harness to prepare a handoff
+`--held` prepares a held handoff target: it skips the role check, sends no
+brief, leaves the runner alone, leaves wakes paused and writes a brief that
+preserves the handoff hold. `brief --held` writes the same brief. With
+`--held`, `--harness` may name the other harness to prepare a handoff
 target. `--new` creates a Claude conversation with its registered ID, and
 `--handoff-marker TEXT` records the original handoff marker on the pane.
 
@@ -123,7 +123,7 @@ Coordination Kit 20 registers a handoff target only when `coordination-kit join
 ADDRESS` runs inside the target session. Prepare a Claude target in this order:
 
 1. `coordination-kit handoff open TARGET ADDRESS`, then `coordination-kit handoff ready`.
-2. `workspace-kit start ADDRESS --harness claude --no-brief --new`. A role with no
+2. `workspace-kit start ADDRESS --harness claude --held --new`. A role with no
    Claude conversation gets a fresh one, launched with `--session-id`. The start
    report shows it as `conversation` with `registered: false`, and the held brief
    tells the session to first run the installed Coordination Kit CLI as
@@ -138,7 +138,7 @@ Workspace Kit cannot create a Codex thread. For a Codex target with no
 registered conversation, `start` reports the role as blocked with the command
 to run: launch Codex in the role's tmux window and run
 `node 'CLI' --root 'ROOT' join ADDRESS` there. Without
-both `--no-brief` and `--new`, `start` reports a role with no conversation on
+both `--held` and `--new`, `start` reports a role with no conversation on
 the target harness as blocked.
 
 If a launched frontend becomes visible after the startup check, verify the

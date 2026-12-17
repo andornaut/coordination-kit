@@ -23,8 +23,7 @@
 
 ## Upgrade to 0.15.0
 
-Apply these changes to `workspace-kit.json` during step 4 of the planned
-downtime. See
+Apply these changes during step 4 of the planned downtime. See
 [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
 
 1. Rename `sessions.remoteControl` to `sessions.claudeRemoteControl`. The value
@@ -51,6 +50,10 @@ downtime. See
 5. Update report readers. `status`, `brief` and `start` no longer report a
    session's `tools`, and `status` no longer adds a problem for a missing
    frontend, `tmux` or `flock` binary.
+6. Replace `--no-brief` with `--held` in scripts and handoff procedures, for
+   example `workspace-kit start ADDRESS --harness claude --held --new`. The
+   behaviour is unchanged. `--no-brief` is now a usage error (exit 2) that
+   names `--held`.
 
 A workspace that upgrades from 0.13 straight to 0.15.0 also applies
 [Upgrade to 0.14.0](#upgrade-to-0140), including deleting `sessions.windows`.

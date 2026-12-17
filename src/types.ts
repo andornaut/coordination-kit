@@ -143,7 +143,8 @@ export interface Request {
   addresses: string[];
   root: string | undefined;
   harness: string | undefined;
-  noBrief: boolean;
+  /** Prepare a held handoff target: send no brief and leave the runner and wakes alone. */
+  held: boolean;
   send: boolean;
   newConversation: boolean;
   handoffMarker: string | undefined;

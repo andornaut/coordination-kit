@@ -58,7 +58,7 @@ test("the CLI rejects retired commands and runner process inspection", () => {
     [["check", "--runner-pid", "42"], /Unknown option --runner-pid for check/],
     [["resume", "example"], /Unknown command: resume/],
     [["start", "--role", "example"], /Unknown option --role for start/],
-    [["start", "example", "--held"], /Unknown option --held for start/],
+    [["start", "example", "--no-brief"], /--no-brief is now --held/],
   ] as [string[], RegExp][]) {
     const result = spawnSync(process.execPath, [cli, ...args], {
       encoding: "utf8",

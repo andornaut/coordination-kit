@@ -42,12 +42,12 @@ export const options: Record<string, OptionSpec> = {
     value: "claude|codex",
     description:
       "Require this harness. For start and brief, another harness than the registered one " +
-      "needs --no-brief.",
+      "needs --held.",
   },
-  "no-brief": {
+  held: {
     type: "boolean",
     description:
-      "Prepare held sessions: send no startup brief and start no runners. " +
+      "Prepare a held handoff target: send no startup brief and start no runners. " +
       "The written brief preserves the handoff hold.",
   },
   send: {
@@ -58,7 +58,7 @@ export const options: Record<string, OptionSpec> = {
     type: "boolean",
     description:
       "Create each Claude conversation with its registered ID instead of resuming it. " +
-      "With --no-brief, a role with no Claude conversation gets a fresh ID.",
+      "With --held, a role with no Claude conversation gets a fresh ID.",
   },
   "handoff-marker": {
     type: "string",
@@ -98,7 +98,7 @@ export const commands: Record<string, CommandSpec> = {
   },
   brief: {
     addresses: "required",
-    options: ["send", "harness", "no-brief"],
+    options: ["send", "harness", "held"],
     title: "Write the startup brief of each selected role.",
     description:
       "Write each brief under the state directory and print the JSON report. " +
@@ -107,7 +107,7 @@ export const commands: Record<string, CommandSpec> = {
   },
   start: {
     addresses: "optional",
-    options: ["harness", "no-brief", "new", "handoff-marker"],
+    options: ["harness", "held", "new", "handoff-marker"],
     title: "Launch sessions and start the managed delivery runner.",
     description:
       "Keep live sessions, create each missing role worktree, launch missing or exited " +
@@ -227,6 +227,9 @@ export function parseCommand(argv: string[]): Request {
       : arg.startsWith("-") && arg !== "-h"
         ? arg
         : null;
+    if (name === "no-brief" && names.includes("held")) {
+      throw usage("--no-brief is now --held");
+    }
     if (name !== null && !names.includes(name)) {
       throw usage(`Unknown option ${arg.split("=")[0]} for ${command}`);
     }
@@ -255,7 +258,7 @@ export function parseCommand(argv: string[]): Request {
     addresses: [...new Set(positionals)],
     root: text(values.root),
     harness: text(values.harness),
-    noBrief: values["no-brief"] === true,
+    held: values.held === true,
     send: values.send === true,
     newConversation: values.new === true,
     handoffMarker: text(values["handoff-marker"]),
@@ -272,8 +275,8 @@ export function parseCommand(argv: string[]): Request {
   if (request.harness && !isHarness(request.harness)) {
     throw usage("--harness must be claude or codex");
   }
-  if (request.send && request.noBrief) {
-    throw usage("--send and --no-brief cannot be combined");
+  if (request.send && request.held) {
+    throw usage("--send and --held cannot be combined");
   }
   return request;
 }

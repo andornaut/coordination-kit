@@ -147,7 +147,7 @@ export interface PlanOptions {
   harness?: string | undefined;
   held?: boolean;
   includeUnbound?: boolean;
-  /** --no-brief --new: create conversations, with a fresh ID per unregistered role. */
+  /** --held --new: create conversations, with a fresh ID per unregistered role. */
   create?: boolean;
   fresh?: Record<string, string>;
   settings?: SessionSettings | undefined;
@@ -175,7 +175,7 @@ export function plan(
     const effective = record.harness;
     const harness = (options.harness ?? effective) as Harness;
     if (harness !== effective && !options.held) {
-      throw new Error(`${role}: --no-brief required for a different target harness`);
+      throw new Error(`${role}: --held required for a different target harness`);
     }
     const registered = record.conversations[harness];
     const freshId = registered ? undefined : options.fresh?.[role];

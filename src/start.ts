@@ -70,9 +70,9 @@ export function assertHarness(
   roleList: RoleList,
   harness: string | undefined,
   roles: string[],
-  noBrief = false,
+  held = false,
 ): void {
-  if (!harness || noBrief) {
+  if (!harness || held) {
     return;
   }
   const effective = (role: string) => roleEntry(roleList, role).harness;
@@ -83,7 +83,7 @@ export function assertHarness(
         .map((role) => `${role} (${effective(role)})`)
         .join(
           ", ",
-        )}. Use the registered harness, prepare the other one with --no-brief, or complete a handoff.`,
+        )}. Use the registered harness, prepare the other one with --held, or complete a handoff.`,
     );
   }
 }
@@ -259,13 +259,13 @@ async function nameThread(
 
 interface LaunchOptions {
   harness: string | undefined;
-  noBrief: boolean;
+  held: boolean;
   newConversation: boolean;
   handoffMarker: string | undefined;
 }
 
 // Launch one role's session with every start port. A missing role worktree is created first.
-// Without --no-brief, Coordination Kit's role check must then pass before the launch.
+// Without --held, Coordination Kit's role check must then pass before the launch.
 export async function launchRole(
   ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
   roleList: RoleList,
@@ -284,7 +284,7 @@ export async function launchRole(
     return { role, state: "blocked", reason: errorMessage(error) };
   }
   const created = worktree ? { worktree } : {};
-  if (!options.noBrief) {
+  if (!options.held) {
     const block = roleCheckBlock(ports, root, role);
     if (block) {
       return { role, state: "blocked", ...block, ...created };
@@ -299,7 +299,7 @@ export async function launchRole(
         addresses: [role],
         root,
         harness: options.harness,
-        noBrief: options.noBrief,
+        held: options.held,
         send: false,
         newConversation: options.newConversation,
         handoffMarker: options.handoffMarker,
@@ -447,11 +447,11 @@ async function startWorkspace(
 ): Promise<number> {
   const { deliveryManaged, deliveryNotify, sessions: settings } = workspaceSettings;
   const roles = selectRoles(roleList, options.roles);
-  assertHarness(roleList, options.harness, roles, options.noBrief);
+  assertHarness(roleList, options.harness, roles, options.held);
   assertNotifyAddresses(roleList, deliveryNotify);
   const wakesWerePaused = wake.paused?.() === true;
   // Only an unscoped start manages the runner. Held preparation starts sessions only.
-  const manageRunner = deliveryManaged && !options.roles.length && !options.noBrief;
+  const manageRunner = deliveryManaged && !options.roles.length && !options.held;
   const roleResults: RoleResult[] = [];
   for (const role of roles) {
     const entry = roleEntry(roleList, role);
@@ -485,7 +485,7 @@ async function startWorkspace(
   };
   const blocked = report.some((r) => r.state === "blocked") || runner?.action === "blocked";
   const failed = blocked || problems.length > 0;
-  if (wakesWerePaused && !options.roles.length && !options.noBrief && !blocked) {
+  if (wakesWerePaused && !options.roles.length && !options.held && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
         const current = readRoleList(ports, root);

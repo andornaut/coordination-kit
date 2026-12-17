@@ -262,14 +262,14 @@ test("--new is limited to launching Claude sessions", async (t) => {
       },
       output: () => {},
     },
-    ["--new", "--no-brief", "--root", root, "coordinator"],
+    ["--new", "--held", "--root", root, "coordinator"],
   );
   assert.equal(launches.length, 1);
   assert.match(launches[0], new RegExp(`'--session-id' '${target}'`));
   assert.doesNotMatch(launches[0], /'--resume'/);
 });
 
-test("--no-brief --new launches a fresh Claude handoff target that joins first", async (t) => {
+test("--held --new launches a fresh Claude handoff target that joins first", async (t) => {
   const { ck, root, state } = startupFixture(t);
   // The coordinator is registered on Codex only; Claude is the handoff target.
   state.roles[0]!.conversations = { codex: id, claude: null };
@@ -287,7 +287,7 @@ test("--no-brief --new launches a fresh Claude handoff target that joins first",
     },
     output: (text) => (report = JSON.parse(text)),
   };
-  const held = ["--harness", "claude", "--no-brief", "--root", root, "coordinator"];
+  const held = ["--harness", "claude", "--held", "--root", root, "coordinator"];
   await assert.rejects(
     launch({ ...ports, tmux: () => assert.fail("unchanged refusal touched tmux") }, held),
     /coordinator: no registered claude conversation/,
@@ -306,10 +306,10 @@ test("--no-brief --new launches a fresh Claude handoff target that joins first",
   assert.match(brief, /keep the handoff hold/);
   assert.equal(session.orientation.state, "not-sent");
 
-  // A Codex target cannot be created, and --new needs --no-brief.
+  // A Codex target cannot be created, and --new needs --held.
   state.roles[0]!.conversations = { codex: null, claude: target };
   await assert.rejects(
-    launch(ports, ["--new", "--no-brief", "--harness", "codex", "--root", root, "coordinator"]),
+    launch(ports, ["--new", "--held", "--harness", "codex", "--root", root, "coordinator"]),
     (error: Error) =>
       error.message.endsWith(
         "cannot create a Codex thread. Launch Codex in the role's tmux window " +
@@ -584,7 +584,7 @@ test("brief CLI writes orientation only and never launches or messages", async (
         output = JSON.parse(text);
       },
     },
-    ["brief", "--root", root, "coordinator", "reporting/reviewer", "--no-brief"],
+    ["brief", "--root", root, "coordinator", "reporting/reviewer", "--held"],
   );
   assert.deepEqual(
     output.sessions.map(({ state }: Session) => state),
@@ -665,7 +665,7 @@ for (const mode of [
         output = JSON.parse(text);
       },
     };
-    const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--no-brief"] : [])];
+    const args = ["--root", root, "coordinator", ...(mode === "held" ? ["--held"] : [])];
     await launch(ports, args);
     const sent = calls.filter((args) => args.includes("msg"));
     const shouldSend = mode === "normal" || mode === "delayed";
@@ -841,7 +841,7 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
 test("send flag cannot add messaging to other commands", async () => {
   await assert.rejects(main({}, ["check", "--send"]), /Unknown option --send for check/);
   await assert.rejects(
-    main({}, ["brief", "coordinator", "--send", "--no-brief"]),
+    main({}, ["brief", "coordinator", "--send", "--held"]),
     /cannot be combined/,
   );
 });
@@ -860,7 +860,6 @@ test("removed forms are usage errors without aliases", async () => {
   for (const argv of [
     ["resume", "coordinator"],
     ["check", "--role", "coordinator"],
-    ["brief", "coordinator", "--held"],
     ["brief", "coordinator", "--dispatch"],
   ]) {
     // eslint-disable-next-line no-await-in-loop
@@ -877,14 +876,14 @@ test("help comes from the command table without inspecting the workspace", async
   for (const command of ["status", "brief", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }
-  assert.doesNotMatch(output, /resume|--role|--held|--dispatch|--send/);
+  assert.doesNotMatch(output, /resume|--role|--no-brief|--dispatch|--send/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit brief ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);
-  assert.match(output, /--no-brief/);
+  assert.match(output, /--held/);
   assert.doesNotMatch(output, /--new|--handoff-marker/);
   await main(ports, ["check", "--help"]);
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
-  assert.doesNotMatch(output, /--send|--new|--handoff-marker|--harness|--no-brief/);
+  assert.doesNotMatch(output, /--send|--new|--handoff-marker|--harness|--held/);
   assert.match(output, /--root DIR/);
 });
