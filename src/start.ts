@@ -516,7 +516,7 @@ async function startWorkspace(
               session.state !== "unbound" &&
               (session.state !== "live" ||
                 (!session.remoteRequested &&
-                  (session.harness === "codex" || settings.remoteControl))),
+                  (session.harness === "codex" || settings.claudeRemoteControl))),
           )
         ) {
           throw new Error("Could not verify every registered session is live");

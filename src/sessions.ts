@@ -421,7 +421,7 @@ async function sessionReport(
     if (
       session.state === "live" &&
       !session.remoteRequested &&
-      (session.harness === "codex" || settings.remoteControl)
+      (session.harness === "codex" || settings.claudeRemoteControl)
     ) {
       problems.push(
         `${session.role}: live frontend lacks matching remote configuration; preserved`,

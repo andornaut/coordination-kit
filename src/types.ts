@@ -53,7 +53,7 @@ export interface Layout {
 
 export interface SessionSettings {
   namespace?: string;
-  remoteControl?: boolean;
+  claudeRemoteControl?: boolean;
   claudeRemoteControlTitlePrefix?: string | undefined;
   claudeModel?: string | undefined;
 }

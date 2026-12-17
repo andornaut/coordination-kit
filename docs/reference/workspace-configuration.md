@@ -32,7 +32,7 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | Key                                       | Default                   | Meaning                                                                                                                                             |
 | ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                                                                                  |
-| `sessions.remoteControl`                  | `true`                    | Launch Claude with Remote Control.                                                                                                                  |
+| `sessions.claudeRemoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                                                                         |
 | `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                                                                              |
 | `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                                                                             |
 | `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.                                                                     |
@@ -50,6 +50,13 @@ uses `workspace` when the result does not start with a letter or digit.
 Session names come from `coordination-kit.json`; see
 [Session names](#session-names). A `sessions.windows` key is a settings error
 that asks you to delete it.
+
+`sessions.claudeRemoteControl` adds `--remote-control NAME` to each Claude
+launch, with the title described under [Session names](#session-names).
+Codex Remote Control is a property of the Codex app-server daemon, which serves
+every Codex role. Workspace Kit does not enable or disable it; manage it on the
+daemon, for example with `codex app-server daemon enable-remote-control`. A `sessions.remoteControl` key is
+a settings error that asks you to rename it to `sessions.claudeRemoteControl`.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel`. The channel

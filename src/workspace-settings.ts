@@ -86,9 +86,15 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
         "from each app's short name in coordination-kit.json (apps[].short)",
     );
   }
+  if (Object.hasOwn(sessions, "remoteControl")) {
+    throw new Error(
+      `${file}: sessions.remoteControl is no longer supported; rename it to ` +
+        "sessions.claudeRemoteControl, which controls only Claude Remote Control",
+    );
+  }
   const extraSessions = unknownKeys(sessions, [
     "namespace",
-    "remoteControl",
+    "claudeRemoteControl",
     "claudeRemoteControlTitlePrefix",
     "claudeModel",
   ]);
@@ -101,12 +107,12 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   const {
     claudeModel,
+    claudeRemoteControl = true,
     claudeRemoteControlTitlePrefix,
     namespace = tmuxName(inferred) ? inferred : "workspace",
-    remoteControl = true,
   } = sessions;
-  if (typeof remoteControl !== "boolean") {
-    throw new Error(`${file}: invalid session settings`);
+  if (typeof claudeRemoteControl !== "boolean") {
+    throw new Error(`${file}: sessions.claudeRemoteControl must be true or false`);
   }
   if (!tmuxName(namespace)) {
     throw new Error(`${file}: invalid sessions.namespace: ${TMUX_NAME_RULE}`);
@@ -130,7 +136,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   return {
     sessions: {
       namespace,
-      remoteControl,
+      claudeRemoteControl,
       claudeRemoteControlTitlePrefix: titlePrefix,
       claudeModel: model,
     },

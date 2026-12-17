@@ -211,8 +211,8 @@ export function plan(
       name,
       ...(freshId ? { registered: false as const } : {}),
       ...(settings?.claudeModel !== undefined ? { claudeModel: settings.claudeModel } : {}),
-      ...(settings?.remoteControl === true ? { remoteControl: true } : {}),
-      ...(harness === "claude" && settings?.remoteControl === true && titlePrefix
+      ...(settings?.claudeRemoteControl === true ? { remoteControl: true } : {}),
+      ...(harness === "claude" && settings?.claudeRemoteControl === true && titlePrefix
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
         : {}),
     };

@@ -169,7 +169,7 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
     {
       sessions: {
         namespace: "workspace",
-        remoteControl: true,
+        claudeRemoteControl: true,
         claudeRemoteControlTitlePrefix: undefined,
         claudeModel: undefined,
       },
@@ -228,6 +228,14 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   assert.throws(
     () => settings({ schema: 2, sessions: { windows: { maintainer: "ada-tech" } } }),
     /sessions\.windows is no longer supported; delete it\. .* coordination-kit\.json \(apps\[\]\.short\)/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, sessions: { remoteControl: false } }),
+    /sessions\.remoteControl is no longer supported; rename it to sessions\.claudeRemoteControl/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, sessions: { claudeRemoteControl: "yes" } }),
+    /sessions\.claudeRemoteControl must be true or false/,
   );
   assert.throws(
     () => settings({ schema: 2, briefs: { schema: 1 } }),
@@ -374,10 +382,12 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   ]);
   assert.equal(claude.marker, plainClaude.marker);
   assert.deepEqual(codex, plainCodex);
-  assert.deepEqual(
-    launchArgs(select(readSettings({ remoteControl: false }))[0]!, socket),
-    localArgs,
-  );
+  const [localClaude, localCodex] = select(readSettings({ claudeRemoteControl: false })) as [
+    Session,
+    Session,
+  ];
+  assert.deepEqual(launchArgs(localClaude, socket), localArgs);
+  assert.deepEqual(launchArgs(localCodex, socket), launchArgs(codex, socket));
   assert.throws(
     () => readSettings({ claudeRemoteControlTitlePrefix: "--resume" }),
     /invalid Claude Remote Control title prefix/,

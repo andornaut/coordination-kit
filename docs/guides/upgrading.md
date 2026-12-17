@@ -21,6 +21,19 @@
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
+## Upgrade to 0.15.0
+
+Rename `sessions.remoteControl` to `sessions.claudeRemoteControl` in
+`workspace-kit.json` during step 4 of the planned downtime. The value and the
+`true` default are unchanged, and it still controls only Claude's
+`--remote-control`. Codex Remote Control belongs to the Codex app-server daemon,
+which Workspace Kit does not manage. The old key is now a settings error that
+tells you to rename it. See
+[Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
+
+A workspace that upgrades from 0.13 straight to 0.15.0 also applies
+[Upgrade to 0.14.0](#upgrade-to-0140), including deleting `sessions.windows`.
+
 ## Upgrade to 0.14.0
 
 Workspace Kit 0.14.0 requires Coordination Kit 20.2 (`>=20.2.0 <21.0.0`),

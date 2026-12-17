@@ -73,7 +73,7 @@ const pane: Pane = {
 };
 const settings: SessionSettings = {
   namespace: "fixture",
-  remoteControl: true,
+  claudeRemoteControl: true,
 };
 const session = (): Session => ({
   role: "coordinator",
