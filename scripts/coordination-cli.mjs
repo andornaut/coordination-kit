@@ -70,7 +70,7 @@ export function ckJson(ports, root, args) {
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
  *    "apps": [{"app", "path": ABS|null}],
- *    "roles": [{"address", "app", "role", "default", "harness",
+ *    "roles": [{"address", "app", "role", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
  * Workspace Kit does not use `apps`: role naming comes from each role entry and
@@ -95,7 +95,6 @@ export function normaliseRoleList(raw) {
     if (
       !text(entry.app) ||
       !(entry.role === null || text(entry.role)) ||
-      typeof entry.default !== "boolean" ||
       !HARNESSES.includes(entry.harness) ||
       !object(conversations) ||
       !HARNESSES.every(
@@ -110,7 +109,6 @@ export function normaliseRoleList(raw) {
       address,
       app: entry.app,
       role: entry.role,
-      default: entry.default,
       harness: entry.harness,
       conversations: {
         claude: conversations.claude,

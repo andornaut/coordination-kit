@@ -254,7 +254,6 @@ const reportingRole = (role, harness) =>
   roleEntry(`reporting/${role}`, {
     app: "reporting",
     role,
-    default: false,
     harness,
     conversations: { claude: claudeId, codex: codexId },
     worktree: `/reporting/.worktrees/${role}`,

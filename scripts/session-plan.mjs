@@ -16,7 +16,7 @@ export function sessionNamespace(settings) {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
-/** The app of a named role, or null for the default role of a single-role app (kits, the workspace role). */
+/** The app of a named role, or null for a single-role app (kits, the workspace role). */
 export function appForRole(entry) {
   return entry.role === null ? null : entry.app;
 }

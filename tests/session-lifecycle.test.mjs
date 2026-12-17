@@ -52,7 +52,6 @@ const roleState = (dir = "/fixture") => ({
     roleEntry("reporting/reviewer", {
       app: "reporting",
       role: "reviewer",
-      default: false,
       harness: "claude",
       conversations: { claude: target, codex: id },
       worktree: join(dir, "reporting/.worktrees/reviewer"),

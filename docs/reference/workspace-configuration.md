@@ -91,7 +91,7 @@ imports no Coordination Kit modules and reads none of its files.
 change and refuse when its revision has changed. Checkpoints and Workspace Kit
 locks live under the reported state directory. Workspace Kit does not use the
 role list `apps`. A named role (non-null `role`) gets the default window name
-`app_<app>_<address>`, and the default role of a single-role app, such as a kit
+`app_<app>_<address>`, and the role of a single-role app, such as a kit
 or the workspace role, gets `role_<address>`. Slashes in the address become
 underscores, and `sessions.windows` overrides either name.
 

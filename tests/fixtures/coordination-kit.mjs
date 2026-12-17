@@ -7,7 +7,6 @@ export function roleEntry(address, fields = {}) {
     address,
     app: address,
     role: null,
-    default: true,
     harness: "codex",
     worktree: "/workspace",
     cwd: "/workspace",

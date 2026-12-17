@@ -33,7 +33,6 @@ const output = (fields = {}) => ({
     roleEntry("ada/tech", {
       app: "ada",
       role: "tech",
-      default: false,
       conversations: { codex: id },
       worktree: "/ada/.worktrees/tech",
       cwd: "/ada",
@@ -80,7 +79,6 @@ test("role list output that breaks the contract is refused", () => {
     [roles(kit, kit), /duplicate games-workspace/],
     [roles({ ...kit, app: null }), /games-workspace/],
     [roles({ ...kit, harness: "other" }), /games-workspace/],
-    [roles({ ...kit, default: "yes" }), /games-workspace/],
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, worktree: "edits" }), /games-workspace/],

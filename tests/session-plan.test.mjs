@@ -31,9 +31,7 @@ const roleList = normaliseRoleList({
   ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
-      ...(apps[role]
-        ? { app: apps[role], role: role.split("/").at(-1), default: false }
-        : {}),
+      ...(apps[role] ? { app: apps[role], role: role.split("/").at(-1) } : {}),
       worktree: `/fixture/edits/${index}`,
       cwd: paths[apps[role]] ?? root,
       conversations: {
@@ -101,7 +99,6 @@ test("kits, the workspace role and game roles keep their window names", () => {
       roleEntry("archies-dog-walks/tech", {
         app: "archies-dog-walks",
         role: "tech",
-        default: false,
         cwd: "/archies-dog-walks",
       }),
     ],
