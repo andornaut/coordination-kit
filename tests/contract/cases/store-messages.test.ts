@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -273,5 +274,51 @@ suite("store messages", () => {
       ],
       role: `${ws.game}/tech`,
     });
+  });
+
+  contract("stores a declared sender's message in a single-app root after init", async () => {
+    const ws = workspace();
+    execFileSync("git", ["init", "--quiet", ws.repo], {
+      env: { HOME: ws.home, PATH: process.env.PATH },
+    });
+    writeFileSync(join(ws.repo, "report.md"), BODY);
+    const inRepo = async (env: Record<string, string>, words: string[]) => {
+      const command = impl.bare(ws, ["--root", ws.repo, ...words]);
+      return execute({ ...command, cwd: ws.repo, env: { ...command.env, ...env } });
+    };
+    const ok = async (env: Record<string, string>, words: string[]) => {
+      const result = await inRepo(env, words);
+      expect(result.code, `${words.join(" ")}\n${result.stderr}`).toBe(0);
+      return JSON.parse(result.stdout) as Record<string, unknown>;
+    };
+    expect((await inRepo({}, ["init"])).code).toBe(0);
+    const session = { CLAUDE_CODE_SESSION_ID: TECH };
+    await ok(session, ["join", ws.game]);
+    // delivery-kit is neither configured nor registered here: a declared sender label.
+    const send = [
+      "msg",
+      "send",
+      "--from",
+      "delivery-kit",
+      "--to",
+      ws.game,
+      "--default-role",
+      "--key",
+      "run-1",
+      "--body-file",
+      "report.md",
+    ];
+    const first = await ok({}, send);
+    expect(first).toMatchObject({
+      duplicate: false,
+      message: { from: "delivery-kit", senderVerification: "declared", to: ws.game },
+    });
+    const { id } = first.message as { id: string };
+    expect(await ok(session, ["msg", "peek"])).toMatchObject({
+      count: 1,
+      messages: [{ body: BODY, from: "delivery-kit", id }],
+      role: ws.game,
+    });
+    expect(await ok({}, send)).toMatchObject({ duplicate: true, message: { id } });
   });
 });

@@ -18,8 +18,12 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 `--to APP` of an app with several roles is `role-ambiguous`.
 
 - **Sender:** without `--from`, the sender is the calling session's binding, or the operator
-  `coordination-kit/operator` at a plain shell. `--from ADDRESS` names a registered role as the
-  sender, for a tool without a session, such as a delivery runner.
+  `coordination-kit/operator` at a plain shell. `--from ADDRESS` names the sender, for a tool
+  without a session, such as a delivery runner. It need not be registered: an address of a
+  configured app must name one of its configured roles (`APP/ROLE`, or `APP` of a single-role
+  app), and any other well-formed address is a sender label stored as given, so a runner can send
+  to a root that does not configure it. The reserved `coordination-kit` identities are never a
+  sender.
 - **Verification:** each message reports `senderVerification`. It is `verified` when the sending
   session is bound to the sender role, and `declared` for a `--from` sender without that session
   and for the operator. The recipient decides how much a declared sender may ask for; work approval
@@ -57,7 +61,7 @@ The refusal codes for exit 3 are:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
 | `role-ambiguous`             | `--to APP` without `--default-role` names an app with several roles.         |
-| `message-role-unregistered`  | `--from` names no single registered role.                                    |
+| `message-role-unregistered`  | `--from` names a reserved identity or no configured role of its app.         |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
@@ -68,7 +72,7 @@ The refusal codes for exit 3 are:
 | `invalid-link`               | A link kind or reference is malformed.                                       |
 | `registry-role-unconfigured` | The registry has a role key the configuration no longer declares.            |
 
-A runner without a session sends as its own registered role:
+A runner without a session sends as its own address, configured or not:
 
 ```sh
 coordination-kit --root /path/to/workspace msg send --from delivery-kit \
@@ -179,7 +183,7 @@ to the session's MCP configuration, as in the
 ```json
 {
   "mcpServers": {
-    "delivery-kit-channel": {
+    "coordination-kit": {
       "command": "node",
       "args": [
         "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
@@ -193,8 +197,8 @@ to the session's MCP configuration, as in the
 }
 ```
 
-The server identifies itself as `delivery-kit-channel`, the name existing configurations use. A
-session reads its MCP configuration only at launch, and `/mcp` reconnect restarts the same command.
+The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
+the MCP configuration. A session reads its MCP configuration only at launch, and `/mcp` reconnect restarts the same command.
 The command names no kit version, so an upgrade needs `npm ci` at the root and a reconnect.
 
 The channel takes its identity from the session: the role whose effective Claude conversation is

@@ -11,10 +11,10 @@ without an inbox read send one report to the configured coordinator from the res
 `coordination-kit/watchdog` sender. Wakes withheld by the recipient's own pending question, a hold
 on the role or its app, or a wake pause are expected and do not count.
 
-The sender is the session's binding, the operator, or a registered role named with `--from`, and
-each message records whether its sender was `verified` by a session or `declared`. A send key
-derives the message ID from the sender and key, so an unattended sender retries safely: the first
-write wins and a retry returns it as a duplicate. A refusal exits 3, distinct from a transient
+The sender is the session's binding, the operator, or an address named with `--from`, which need
+not be configured or registered, and each message records whether its sender was `verified` by a
+session or `declared`. A send key derives the message ID from the sender and key, so an unattended
+sender retries safely: the first write wins and a retry returns it as a duplicate. A refusal exits 3, distinct from a transient
 failure, 1, so a runner knows when to retry.
 
 Native or channel acceptance records a wake result. The recipient's inbox pull records message

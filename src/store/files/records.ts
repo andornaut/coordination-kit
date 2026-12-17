@@ -2,6 +2,7 @@
 // ownership is unavailable. A projection never assigns a worker from an attribution label. The
 // operator and the watchdog are recorded actors outside the registry: their own records sit under
 // their reserved role keys, and the operator's actions on another owner's record under that owner.
+// A declared `msg send --from` sender, configured or not, owns its originals under its own key.
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
@@ -85,6 +86,21 @@ function registered(context: FileRecordContext | undefined, input: string | null
 function reservedActor(event: StoredEvent): boolean {
   const { nativeId, role, worker } = event.actor;
   return (role === OPERATOR || role === WATCHDOG) && nativeId === null && worker === undefined;
+}
+
+/**
+ * A sender that names itself without a session: a `msg send --from` label, which need not be
+ * configured or registered. Its originals sit under its own role key.
+ */
+function declaredSender(event: StoredEvent, from: string | null): string | null {
+  const { nativeId, role, worker } = event.actor;
+  return from !== null &&
+    ROLE.test(from) &&
+    role === from &&
+    nativeId === null &&
+    worker === undefined
+    ? from
+    : null;
 }
 
 function configured(context: FileRecordContext | undefined, role: string | null): role is string {
@@ -195,7 +211,9 @@ function originalMessage(
   const imported = event.kind === "msg.imported";
   const from = text(payload, "from");
   const to = text(payload, "to");
-  const sender = imported ? registered(context, from) : actorOwner(context, event, from);
+  const sender = imported
+    ? registered(context, from)
+    : (actorOwner(context, event, from) ?? declaredSender(event, from));
   const recipient = registered(context, to);
   if (owners.messages.has(id)) {
     throw new StoreError("filesystem-record-conflict");

@@ -3,9 +3,12 @@
 // `msg send --to`, resolved against the configured apps and the registry.
 import {
   AddressError,
+  OPERATOR,
+  parseAddress,
   resolveRecipient,
   resolveSingleRole,
   resolveTargetList,
+  splitRoleKey,
 } from "../core/address.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
@@ -36,6 +39,41 @@ export function addressedRoles(
   code: string,
 ): string[] {
   return refusing(code, () => resolveTargetList(layout.config.apps, values));
+}
+
+/** The app of the reserved identities, which only its configured roles may use as a sender. */
+const RESERVED_APP = splitRoleKey(OPERATOR).app;
+
+/**
+ * The role keys `msg history ADDRESS` selects. An address of a configured app selects its configured
+ * roles, and an unknown role of it is `code`. Any other well-formed address selects the declared
+ * sender label it names.
+ */
+export function historyRoles(
+  layout: Pick<Layout, "config">,
+  value: string,
+  code: string,
+): string[] {
+  return Object.hasOwn(layout.config.apps, parseAddress(value).app)
+    ? addressedRoles(layout, [value], code)
+    : [value];
+}
+
+/**
+ * The sender `msg send --from` names. An address of a configured app must name one of its
+ * configured roles, registered or not: `APP/ROLE`, or `APP` of a single-role app. Any other
+ * well-formed address is a declared label, stored as given. The reserved coordination-kit
+ * identities are never a sender. Refusals are `code`.
+ */
+export function senderAddress(layout: Pick<Layout, "config">, value: string, code: string): string {
+  const { app } = parseAddress(value);
+  if (Object.hasOwn(layout.config.apps, app)) {
+    return refusing(code, () => resolveSingleRole(layout.config.apps, value));
+  }
+  if (app === RESERVED_APP) {
+    throw new StoreError(code);
+  }
+  return value;
 }
 
 /** `role` when the registry holds it, else the `code` refusal. */

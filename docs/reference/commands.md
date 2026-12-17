@@ -48,7 +48,9 @@ for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
 usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
-`unknown-address` where the command has no more specific code).
+`unknown-address` where the command has no more specific code). The exceptions are `msg send --from`
+and `msg history`, which take the address of an app the configuration does not declare as a
+declared sender label.
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
@@ -391,7 +393,9 @@ coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key 
 Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
 recipient is `APP/ROLE`, `APP` of a single-role app, or with `--default-role` the default role of
 `APP`; `--to APP` of an app with several roles is `role-ambiguous`. The sender is the session's
-binding, the operator at a plain shell, or the registered role `--from` names. `--key` makes a
+binding, the operator at a plain shell, or the address `--from` names, which need not be configured
+or registered: a configured app's address must name one of its roles, and any other well-formed
+address except a reserved `coordination-kit` one is a declared sender label. `--key` makes a
 retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
 `--link` values are `KIND=REF`, such as `work=ck-0017`. Prints `{schema, message, duplicate, wake}`,
 and exits 0 for a stored message or a duplicate. See
@@ -449,7 +453,8 @@ coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
 Prints message event metadata in order, without bodies, optionally only events touching the
-addressed roles. `--limit` defaults to 1000.
+addressed roles. The address of an app the configuration does not declare selects the declared
+`--from` sender it names. `--limit` defaults to 1000.
 
 ## Questions and holds
 

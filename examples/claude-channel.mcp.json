@@ -1,6 +1,6 @@
 {
   "mcpServers": {
-    "delivery-kit-channel": {
+    "coordination-kit": {
       "command": "node",
       "args": [
         "/absolute/path/to/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",

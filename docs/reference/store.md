@@ -60,13 +60,13 @@ Sequence numbers and IDs below are illustrative. Directories appear as records a
 └── legacy/quarantine/48.json
 ```
 
-| Path                                   | Content                                                                                                                                                                               |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `journal/batches/<first-seq>.json`     | Immutable commit manifest: the event range, hash chain and exact companion path digests. The name is the first sequence padded to 16 digits.                                          |
-| `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and the journal writer lock. An interrupted transaction may leave preparation files in `journal/` for the next writer to recover.                         |
-| `roles/<encoded-role>/`                | Each role's records: originals it sent, dispositions and inbox reads of its messages, wakes, sessions, questions, decisions, holds, work and proposed items. `%2F` encodes the slash. |
-| `coordinator/`                         | Handoff records, the upgrade marker, and replayed historical records such as policy holds, runner events and review briefs.                                                           |
-| `legacy/quarantine/`                   | Events, or parts of events, whose owner or scope could not be verified, kept as evidence with their reason.                                                                           |
+| Path                                   | Content                                                                                                                                                                                                                                                            |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `journal/batches/<first-seq>.json`     | Immutable commit manifest: the event range, hash chain and exact companion path digests. The name is the first sequence padded to 16 digits.                                                                                                                       |
+| `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and the journal writer lock. An interrupted transaction may leave preparation files in `journal/` for the next writer to recover.                                                                                                      |
+| `roles/<encoded-role>/`                | Each role's records: originals it sent, dispositions and inbox reads of its messages, wakes, sessions, questions, decisions, holds, work and proposed items. A declared `--from` sender, configured or not, keeps its originals here too. `%2F` encodes the slash. |
+| `coordinator/`                         | Handoff records, the upgrade marker, and replayed historical records such as policy holds, runner events and review briefs.                                                                                                                                        |
+| `legacy/quarantine/`                   | Events, or parts of events, whose owner or scope could not be verified, kept as evidence with their reason.                                                                                                                                                        |
 
 A companion path carries authority only when a committed batch names its exact digest. Use the
 CLI to read and change coordination state. Keep the journal, its companion records and the
@@ -181,8 +181,8 @@ History before the marker predates Coordination Kit 20 on the store:
 ## Message lifecycle
 
 1. `msg send` commits the original as `msg.sent` and marks the recipient wake-pending. Nothing
-   native happens before that commit. The sender is the caller, or the registered role that
-   `--from` names. See [send a message](messages.md#send-a-message).
+   native happens before that commit. The sender is the caller, or the address `--from` names,
+   configured or not. See [send a message](messages.md#send-a-message).
 2. It then attempts at most one [wake](#wakes). The wake outcome never changes the message.
 3. The recipient's `msg inbox` lists every open message with its body and records each `sent`
    one as `delivered` in one `inbox.read` event, which also clears the recipient's pending and

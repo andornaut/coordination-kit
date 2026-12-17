@@ -4,7 +4,7 @@
 // string-valued `meta` keys matching [A-Za-z_][A-Za-z0-9_]*, the experimental claude/channel
 // capability, and a protocol version the client treats as legacy (it skips channel
 // registration on a "modern" revision). Re-verify after Claude Code upgrades.
-const SERVER_NAME = "delivery-kit-channel";
+const SERVER_NAME = "coordination-kit";
 const LEGACY_PROTOCOLS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"] as const;
 const DEFAULT_PROTOCOL = "2025-06-18";
 

@@ -367,6 +367,36 @@ describe("filesystem role records", () => {
     ).toThrow("filesystem-event-order");
   });
 
+  it("keeps a declared sender's original under its own key, configured or not", () => {
+    const declared = { nativeId: null };
+    const records = recordMap([
+      event(1, "msg.sent", "runner", { from: "runner", id: "declared", to: TECH }, declared),
+      event(2, "msg.sent", "runner", { from: "runner", id: "native", to: TECH }),
+      event(
+        3,
+        "msg.sent",
+        "runner",
+        { from: "runner", id: "worker", to: TECH },
+        {
+          nativeId: null,
+          worker: "fixture",
+        },
+      ),
+    ]);
+    expect(records["roles/runner/messages/originals/declared.json"]).toMatchObject({
+      actor: { nativeId: null, role: "runner" },
+    });
+    expect(records[`${TECH_PATH}/messages/dispositions/declared/1.json`]).toMatchObject({
+      payload: { from: "runner", id: "declared", state: "sent", to: TECH },
+    });
+    // A native ID or a worker label is a claim the registry must back.
+    for (const seq of [2, 3]) {
+      expect(records[`legacy/quarantine/${seq}.json`]).toMatchObject({
+        quarantine: "message-sender-unverified",
+      });
+    }
+  });
+
   it("projects the same records for a replay and for a batch with preceding ownership", () => {
     const work = { id: "ck-0042", repository: "coordination-kit" };
     const initial = [

@@ -8,7 +8,7 @@ import { resolve } from "node:path";
 import { AddressError, parseAddress } from "../../core/address.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
-import { addressedRoles } from "../../store/addresses.ts";
+import { historyRoles } from "../../store/addresses.ts";
 import {
   MESSAGE_KEY,
   storeClose,
@@ -247,7 +247,7 @@ export const msgHistory: Handler = storeVerb(
       ...(selected === undefined
         ? {}
         : {
-            roles: addressedRoles(context.layout, [wellFormedAddress(selected)], "unknown-address"),
+            roles: historyRoles(context.layout, wellFormedAddress(selected), "unknown-address"),
           }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });

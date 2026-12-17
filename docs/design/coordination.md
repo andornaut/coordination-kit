@@ -10,7 +10,7 @@ reports.
 Identity comes only from the calling session's registry binding. A plain shell is the operator,
 recorded as `coordination-kit/operator`, and may act on any record. Coordination Kit writes its
 own reports as `coordination-kit/watchdog`. `msg send --from` is the one place a caller names its
-sender, so a runner without a session can send as its registered role.
+sender, so a runner without a session can send as its own address, configured or not.
 
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
 belongs to Coordination Kit: `join`, `role list`, `role check` and handoffs. Anything that needs a

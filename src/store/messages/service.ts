@@ -1,10 +1,11 @@
 // Store the original before attempting a wake. The sender is the session's binding, the operator
-// at a plain shell, or an explicitly named `--from` sender; recipients act through their binding.
+// at a plain shell, or an explicitly named `--from` sender, which need not be configured or
+// registered; recipients act through their binding.
 import { randomUUID } from "node:crypto";
 
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registeredRecipient, registeredRole } from "../addresses.ts";
+import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
@@ -47,14 +48,14 @@ export function keyedMessageId(sender: string, key: string): string {
 
 /**
  * The sending actor. Without `from` it is the caller: the session's binding or the operator.
- * With `from` it is that registered role, carrying the session's native ID only when the
- * session's binding is that role.
+ * With `from` it is the sender that address names (see `senderAddress`), carrying the session's
+ * native ID only when the session's binding is that role.
  */
 function senderActor(context: StoreServiceContext, roles: Registry, from?: string): Actor {
   if (from === undefined) {
     return identifyCaller(roles, context.env);
   }
-  const role = registeredRole(context.layout, roles, from, "message-role-unregistered");
+  const role = senderAddress(context.layout, from, "message-role-unregistered");
   let caller: Actor | undefined;
   try {
     caller = identifyCaller(roles, context.env);

@@ -26,9 +26,9 @@ suite("wake channel server", () => {
     const channel = Channel.open(ws);
     channel.initialize();
     await channel.waitFor(() => channel.messages.some((message) => message.id === 1));
-    expect(channel.messages.find((message) => message.id === 1)?.result.capabilities).toEqual({
-      experimental: { "claude/channel": {} },
-    });
+    const { result } = channel.messages.find((message) => message.id === 1)!;
+    expect(result.capabilities).toEqual({ experimental: { "claude/channel": {} } });
+    expect(result.serverInfo).toEqual({ name: "coordination-kit", version: "1" });
     wake(ws, 1, 2);
     await channel.collect(300);
     expect(channel.channel()).toEqual([]);

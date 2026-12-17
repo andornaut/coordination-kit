@@ -307,7 +307,7 @@ Other removed flags: every `--approval`; `--json` and `--format` except `status 
 
 Delivery Kit 15 is the matching release.
 
-- **Messages:** the runner sends without a session as its own registered role:
+- **Messages:** the runner sends without a session as its own address:
 
   ```sh
   coordination-kit --root "$root" msg send --from delivery-kit --to APP[/ROLE] \
@@ -318,8 +318,9 @@ Delivery Kit 15 is the matching release.
   `--to APP` alone of a game with several roles is `role-ambiguous`. The key makes a retry the same message: the first write wins and a retry exits 0 with
   `duplicate: true`. Retry only on exit 1; exit 3 is a refusal printed as `{"error":CODE}` on
   stderr, and exit 2 a usage error. See
-  [send a message](../reference/messages.md#send-a-message). The `delivery-kit` role must be
-  registered.
+  [send a message](../reference/messages.md#send-a-message). `--from` need not name a configured
+  or registered role: in a root that does not configure `delivery-kit`, such as a standalone
+  project after `init`, the message is stored from the declared sender `delivery-kit`.
 
 - **State folder:** keep Delivery Kit's state in its own folder `.delivery-kit/` beside
   `delivery-kit.json` at the [root](../reference/registry.md#role-list) that `role list` reports,
@@ -378,7 +379,8 @@ needs to be run or configured for it.
 - Pause and resume workspace wakes with `wake pause` and `wake resume`, and read the state with
   `wake status`.
 - The Claude session's MCP configuration runs `wake channel` with no `--conversation`: the channel
-  takes its identity from the session. See the
+  takes its identity from the session. The server identifies itself as `coordination-kit`, not
+  `delivery-kit-channel`; Claude Code labels the channel by its MCP configuration key. See the
   [channel example](https://github.com/andornaut/coordination-kit/blob/main/examples/claude-channel.mcp.json).
 - Ownership follows what a fact needs: anything that needs a conversation ID belongs to
   Coordination Kit (`join`, `role list`, `role check`, handoffs); anything that needs a process or

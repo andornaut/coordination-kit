@@ -135,6 +135,27 @@ describe("msg send", () => {
     expect(
       (await shell("msg", "send", "--default-role", "--to", TECH_ROLE, "--body", "x")).code,
     ).toBe(EXIT_USAGE);
+    // Any other well-formed address is a declared sender, configured or registered or not.
+    for (const from of ["art-kit", "nobody", "nobody/runner"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await shell("msg", "send", "--from", from, "--key", "d", ...body)).toMatchObject({
+        code: EXIT_OK,
+        json: {
+          message: { from, id: keyedMessageId(from, "d"), senderVerification: "declared" },
+        },
+      });
+    }
+    // Its originals sit under its own key, not in quarantine, and history selects them.
+    const records = join(storePath(layout), "roles", encodeURIComponent("nobody/runner"));
+    expect(
+      existsSync(
+        join(records, "messages", "originals", `${keyedMessageId("nobody/runner", "d")}.json`),
+      ),
+    ).toBe(true);
+    expect(existsSync(join(storePath(layout), "legacy", "quarantine"))).toBe(false);
+    expect(await shell("msg", "history", "nobody/runner")).toMatchObject({
+      json: { events: [{ actor: { role: "nobody/runner" }, kind: "msg.sent" }] },
+    });
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       expect(store.events({ kinds: ["msg.sent"] }).map(({ actor }) => actor)).toEqual([
@@ -142,6 +163,9 @@ describe("msg send", () => {
         { nativeId: TECH, role: TECH_ROLE },
         { nativeId: null, role: ART_ROLE },
         { nativeId: null, role: OPERATOR },
+        { nativeId: null, role: "art-kit" },
+        { nativeId: null, role: "nobody" },
+        { nativeId: null, role: "nobody/runner" },
       ]);
       expect(store.rebuild()).toEqual(store.verify());
     } finally {
@@ -169,9 +193,19 @@ describe("msg send", () => {
     expect(await shell("msg", "send", "--to", "kits/unknown", "--body", "x")).toMatchObject(
       refused("recipient-unregistered"),
     );
-    expect(await shell(...toTech, "--from", "nobody", "--body", "x")).toMatchObject(
-      refused("message-role-unregistered"),
-    );
+    for (const from of [
+      OPERATOR,
+      "coordination-kit/watchdog",
+      "coordination-kit",
+      "archies-dog-walks",
+      "archies-dog-walks/unknown",
+      "art-kit/role",
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await shell(...toTech, "--from", from, "--body", "x")).toMatchObject(
+        refused("message-role-unregistered"),
+      );
+    }
     const stranger = cli(root, base, {
       CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-0000000000ff",
     });
@@ -401,7 +435,12 @@ describe("store message commands", () => {
       "msg.closed",
     ]);
     expect((await tech("msg", "history", ART_ROLE)).json).toEqual({ events: [], schema: 1 });
-    expect((await tech("msg", "history", "nobody")).err).toBe('{"error":"unknown-address"}\n');
+    // An unconfigured app's address selects the declared sender it names; an unknown role of a
+    // configured app is refused.
+    expect((await tech("msg", "history", "nobody")).json).toEqual({ events: [], schema: 1 });
+    expect((await tech("msg", "history", "archies-dog-walks/unknown")).err).toBe(
+      '{"error":"unknown-address"}\n',
+    );
     const rebuilt = await tech("store", "rebuild");
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
