@@ -103,10 +103,8 @@ function isOpen(status: string | null | undefined): boolean {
 
 /** The canonical owner of an open work item at the time of a message transfer. */
 export function openWorkTransferTarget(
-  store: Store,
   git: GitRunner,
   layout: Layout,
-  _registry: Registry,
   ref: WorkRef,
 ): { owner: string; ref: WorkRef } {
   let app: App;

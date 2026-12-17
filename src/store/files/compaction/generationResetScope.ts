@@ -60,7 +60,7 @@ interface ResetFootprint {
   readonly liveWakeRoles: ReadonlySet<string>;
 }
 
-export interface GenerationResetInventory {
+interface GenerationResetInventory {
   readonly head: ReturnType<Reader["head"]>;
   readonly messages: {
     readonly keep: Digest;
@@ -78,7 +78,7 @@ export interface GenerationResetScope extends ResetFootprint {
   readonly inventory: GenerationResetInventory;
 }
 
-export interface GenerationResetActiveState {
+interface GenerationResetActiveState {
   readonly messageMetadata: Digest;
   readonly messages: Digest;
   readonly messageWakes: Digest;

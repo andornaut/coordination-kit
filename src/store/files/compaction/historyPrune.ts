@@ -88,11 +88,11 @@ type PruneReplayProof = {
   };
 };
 
-export type FileHistoryPruneQualifier = (
+type FileHistoryPruneQualifier = (
   source: FileCheckpointSource,
 ) => ReturnType<FileCheckpointQualifier> & { readonly proof?: PruneReplayProof };
 
-export interface FileHistoryPrunePlan {
+interface FileHistoryPrunePlan {
   readonly baseHead: CheckpointHead;
   readonly checkpointBytes: number;
   readonly checkpointDigest: string;
@@ -119,7 +119,7 @@ export interface FileHistoryPrunePlan {
   readonly stagingBytes: number;
 }
 
-export interface FileHistoryPruneResult {
+interface FileHistoryPruneResult {
   readonly alreadyAbsent: number;
   readonly plan: FileHistoryPrunePlan;
   readonly removed: number;

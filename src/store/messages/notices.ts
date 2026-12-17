@@ -1,20 +1,10 @@
 // Messages Coordination Kit sends as its watchdog. IDs derive from what the message is about, so a
-// repeated call stores nothing new. Historical runner-event notices keep their derived IDs and
-// routine types for compaction.
+// repeated call stores nothing new.
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
-import { sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
 import type { Actor, MessageLink } from "../types.ts";
 import { messageRow, sendMessage } from "./messages.ts";
-
-/** Intermediate CI and deploy events never count as successful outcomes. */
-export const INTERMEDIATE_TYPES: ReadonlySet<string> = new Set([
-  "ci_pending",
-  "ci_running",
-  "deploy_pending",
-  "deploy_retry",
-]);
 
 /**
  * A UUID derived from its parts, stable across processes and releases. The `coordination-store`
@@ -22,11 +12,6 @@ export const INTERMEDIATE_TYPES: ReadonlySet<string> = new Set([
  */
 export function derivedId(...parts: readonly (string | number)[]): string {
   return uuid5(NAMESPACE_URL, `coordination-store:${parts.join(":")}`);
-}
-
-/** A historical runner event's identity, which archive qualification recomputes. */
-export function busEventId(game: string, type: string, key: string): string {
-  return sha256(`${game}\n${type}\n${key}`);
 }
 
 export interface Notice {

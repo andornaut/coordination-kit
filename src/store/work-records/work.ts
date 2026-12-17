@@ -281,7 +281,7 @@ export function startWork(
   });
 }
 
-export interface EvidenceInput {
+interface EvidenceInput {
   readonly ref: WorkRef;
   readonly stage: WorkStage;
   readonly sha: string;

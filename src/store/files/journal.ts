@@ -534,7 +534,7 @@ function locked<T>(paths: Paths, shared: boolean, run: () => T, existing = false
   }
 }
 
-export interface FileJournalReservationRequest {
+interface FileJournalReservationRequest {
   readonly head: JournalHead;
   readonly id: string;
   readonly registryRevision: number;
@@ -595,10 +595,7 @@ export function readFileJournalReservation(root: string): FileJournalReservation
   return reservation;
 }
 
-export function assertFileJournalReservation(
-  root: string,
-  expected?: FileJournalReservation,
-): void {
+function assertFileJournalReservation(root: string, expected?: FileJournalReservation): void {
   const found = readFileJournalReservation(root);
   if (expected === undefined) {
     ensure(found === undefined, "compaction-reserved");
@@ -638,19 +635,6 @@ function snapshot(paths: Paths, files: readonly string[]): ReturnType<FileJourna
     events: readEvents(paths, files, 0),
     records: files.flatMap((filename) => readBatch(paths, filename).records),
   };
-}
-
-/** Inspect without recovery and publish move evidence while the existing writer is excluded. */
-export function withCheckoutJournal<T>(
-  root: string,
-  baseline: JournalBaseline | undefined,
-  run: (events: readonly StoredEvent[]) => T,
-): T {
-  return withExistingWriter(root, baseline ?? EMPTY_BASELINE, (journal) => {
-    assertFileJournalReservation(root);
-    ensure(!isFile(journal.prepare), "journal-prepared");
-    return run(readEvents(journal, batchFiles(journal), 0));
-  });
 }
 
 type Acquisition = "acquired" | "held" | "head-changed" | "reserved";

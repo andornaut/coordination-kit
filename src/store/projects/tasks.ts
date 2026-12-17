@@ -13,7 +13,7 @@ import {
 } from "../types.ts";
 import { workText } from "../work-records/work.ts";
 
-export type ProjectTaskState =
+type ProjectTaskState =
   | "proposed"
   | "approved"
   | "in-progress"
@@ -25,7 +25,7 @@ export type ProjectTaskState =
 export type ClosedProjectTaskState = Extract<ProjectTaskState, "declined" | "cancelled">;
 export type ProjectReviewPolicy = "off" | "chat" | "pr";
 
-export interface ProjectTaskProposal {
+interface ProjectTaskProposal {
   /** The app the item belongs to; absent on proposals made before Coordination Kit 20. */
   readonly app?: string;
   readonly aiReview?: "required" | "off";
@@ -36,7 +36,7 @@ export interface ProjectTaskProposal {
   readonly dependsOn?: readonly string[];
 }
 
-export interface ProjectApproval {
+interface ProjectApproval {
   readonly kind: "user-decision" | "user-message";
   readonly ref: string;
 }
@@ -45,7 +45,7 @@ export type ProjectTaskActor = Actor & { readonly role: string };
 type Receipt = { readonly actor: ProjectTaskActor; readonly at: string };
 type ApprovalReceipt = ProjectApproval & Receipt;
 
-export interface ProjectTaskCandidate {
+interface ProjectTaskCandidate {
   readonly baseSha: string;
   readonly headSha: string;
   readonly policySha: string;
@@ -56,7 +56,7 @@ export interface ProjectTaskCandidate {
   readonly review: ProjectReviewPolicy;
 }
 
-export interface ProjectReviewLink {
+interface ProjectReviewLink {
   readonly number: number;
   readonly url: string;
 }
@@ -88,7 +88,7 @@ interface CandidateReceipt {
   readonly candidateRevision: string;
 }
 
-export interface TaskWrite {
+interface TaskWrite {
   readonly task: ProjectTask;
   readonly duplicate: boolean;
 }

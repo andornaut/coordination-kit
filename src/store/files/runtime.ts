@@ -1,17 +1,11 @@
 import { type Layout, rootApp } from "../../core/configuration/layout.ts";
-import { isRecord } from "../../core/encoding/pyjson.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
 import { configRenames } from "../renames.ts";
-import { ensure } from "../types.ts";
 import { upgradePayload } from "../upgrade.ts";
-import {
-  assertCurrentJournal,
-  readRegular,
-  selectedFileCheckpoint,
-} from "./compaction/generationSource.ts";
+import { assertCurrentJournal, selectedFileCheckpoint } from "./compaction/generationSource.ts";
 import { openFileJournal } from "./journal.ts";
 import { fileRecords } from "./records.ts";
 
@@ -25,12 +19,6 @@ export function fileLayoutProjection(
   checkBinding: () => void,
   mode?: "inspect",
 ): FileProjection {
-  // A pending cutover can precede the journal fence after a crash.
-  function assertLegacy() {
-    const registry = readRegular(layout.registryFile);
-    ensure(!isRecord(registry) || registry.schema !== 2, "cutover-reader-required");
-  }
-  assertLegacy();
   const projection = selectedFileCheckpoint(target, mode, checkBinding) ?? {
     assertCurrent: () => assertCurrentJournal(target),
     journal: openFileJournal(target, undefined, mode, checkBinding),
@@ -41,7 +29,6 @@ export function fileLayoutProjection(
     ...(renames === undefined ? {} : { renames }),
     assertCurrent() {
       checkBinding();
-      assertLegacy();
       projection.assertCurrent?.();
     },
     records: recordWriter(layout, () => {
@@ -52,10 +39,7 @@ export function fileLayoutProjection(
   };
 }
 
-export function recordWriter(
-  layout: Layout,
-  registryForWrite: () => Registry,
-): FileProjection["records"] {
+function recordWriter(layout: Layout, registryForWrite: () => Registry): FileProjection["records"] {
   return (index, throughSeq, events, history) => {
     const registry = registryForWrite();
     let workOwners: Map<string, string | null> | undefined;

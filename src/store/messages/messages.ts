@@ -329,7 +329,7 @@ export interface TransferInput {
   readonly acceptance?: string;
 }
 
-export interface TransferAuthority {
+interface TransferAuthority {
   readonly registeredRoles: ReadonlySet<string>;
   readonly workOwner: (ref: WorkRef, store: Store) => string | { owner: string; ref: WorkRef };
 }

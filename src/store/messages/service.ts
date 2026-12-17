@@ -7,7 +7,6 @@ import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
-import type { Store } from "../db.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
 import {
   type Actor,
@@ -238,7 +237,7 @@ export async function storeClose(
 
 export async function storeTransfer(
   context: StoreServiceContext,
-  workTarget: (store: Store, roles: Registry, ref: WorkRef) => { owner: string; ref: WorkRef },
+  workTarget: (ref: WorkRef) => { owner: string; ref: WorkRef },
   id: string,
   input: TransferInput,
 ): Promise<WriteOutput> {
@@ -246,7 +245,7 @@ export async function storeTransfer(
   const actor = identifyCaller(roles, context.env);
   const authority = {
     registeredRoles: new Set(Object.keys(roles.roles)),
-    workOwner: (ref: WorkRef, store: Store) => workTarget(store, roles, ref),
+    workOwner: workTarget,
   };
   return withStore(context, (store) => ({
     ...transferMessage(store, actor, authority, id, input),

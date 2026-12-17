@@ -20,7 +20,7 @@ const DECISION_KIND = "msg.decision";
 const promptKey = (id: string) => `msg.decision.prompt:${id}`;
 const answerKey = (id: string) => `msg.decision.answer:${id}`;
 
-export function verifiedSenderEvent(event: StoredEvent | undefined, sender: string): boolean {
+function verifiedSenderEvent(event: StoredEvent | undefined, sender: string): boolean {
   return (
     event?.kind === "msg.sent" &&
     event.actor.role === sender &&

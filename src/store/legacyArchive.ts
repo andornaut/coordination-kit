@@ -9,11 +9,6 @@ export interface LegacyArchiveMetadata {
 
 const COMPLETE = /complete/i;
 
-/** These exact predicates also drive legacy ingest's earliest-message lookup. */
-export function matchesLegacyCompletion(body: string, sha: string): boolean {
-  return COMPLETE.test(body) && body.includes(sha);
-}
-
 export function legacyCompletionFingerprint(sha: string): string {
   return sha256(`legacy-completion:\n${sha}`);
 }

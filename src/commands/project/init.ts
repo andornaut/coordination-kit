@@ -1,5 +1,5 @@
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import {
@@ -413,27 +413,3 @@ export const init: Handler = (io, root, args) => {
     return fail(io, error);
   }
 };
-
-export function qualifyWorktree(git: GitRunner, root: string, worktree: string): string {
-  if (isAbsolute(worktree) || worktree.startsWith("~") || /[\0\r\n]/.test(worktree)) {
-    throw new Usage("--worktree must be a Git worktree path relative to the project root");
-  }
-  const absolute = realpathSync(resolve(root, worktree));
-  const [top, common] = git(absolute, [
-    "rev-parse",
-    "--path-format=absolute",
-    "--show-toplevel",
-    "--git-common-dir",
-  ])
-    .trimEnd()
-    .split("\n");
-  const projectGit = git(root, [
-    "rev-parse",
-    "--path-format=absolute",
-    "--git-common-dir",
-  ]).trimEnd();
-  if (realpathSync(common!) !== realpathSync(projectGit) || realpathSync(top!) !== absolute) {
-    throw new Usage("--worktree must be a checkout root in this Git repository");
-  }
-  return relative(root, absolute) || ".";
-}

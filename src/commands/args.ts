@@ -185,12 +185,6 @@ export function parseOptions<const O extends Options>(
       seen.add(token.name);
     }
   }
-  if (seen.has("json") && options.format !== undefined) {
-    if (seen.has("format")) {
-      throw new Usage("Choose either --json or --format", { kind: "repeated", name: "format" });
-    }
-    (parsed.values as Values).format = "json";
-  }
   if (id !== undefined && parsed.positionals.length === positionals + 1) {
     (parsed.values as Values).id = parsed.positionals.shift()!;
   }

@@ -213,8 +213,7 @@ export const msgTransfer: Handler = storeVerb(
     const acceptance = text(values, "acceptance");
     return storeTransfer(
       context,
-      (store, roles, work) =>
-        openWorkTransferTarget(store, systemGit(context.env), context.layout, roles, work),
+      (work) => openWorkTransferTarget(systemGit(context.env), context.layout, work),
       id!,
       {
         ...(acceptance === undefined ? {} : { acceptance }),

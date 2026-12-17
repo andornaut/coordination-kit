@@ -129,7 +129,6 @@ function actorOwner(
 }
 
 function roleRecord(
-  _context: FileRecordContext | undefined,
   event: StoredEvent,
   owner: string,
   suffix: string,
@@ -185,19 +184,12 @@ function lookup<T>(
 }
 
 function disposition(
-  context: FileRecordContext | undefined,
   event: StoredEvent,
   recipient: string,
   pathId: string,
   payload: JsonObject,
 ): FileRecord {
-  return roleRecord(
-    context,
-    event,
-    recipient,
-    `messages/dispositions/${pathId}/${event.seq}.json`,
-    payload,
-  );
+  return roleRecord(event, recipient, `messages/dispositions/${pathId}/${event.seq}.json`, payload);
 }
 
 function originalMessage(
@@ -224,7 +216,7 @@ function originalMessage(
   const original =
     sender === null
       ? quarantine(event, "message-sender-unverified")
-      : roleRecord(context, event, sender, `messages/originals/${pathId}.json`);
+      : roleRecord(event, sender, `messages/originals/${pathId}.json`);
   if (recipient === null) {
     return sender === null
       ? [original]
@@ -232,7 +224,7 @@ function originalMessage(
   }
   const record: Record<string, Json> = imported ? { ...payload } : { from, id, state: "sent", to };
   delete record.body;
-  return [original, disposition(context, event, recipient, pathId, record)];
+  return [original, disposition(event, recipient, pathId, record)];
 }
 
 function inboxRead(
@@ -258,7 +250,7 @@ function inboxRead(
       ) {
         if (!confirmed.has(id)) {
           confirmed.add(id);
-          records.push(disposition(context, event, role, pathId, { id, state: "delivered" }));
+          records.push(disposition(event, role, pathId, { id, state: "delivered" }));
         }
         continue;
       }
@@ -266,7 +258,7 @@ function inboxRead(
     unresolved.push(id);
   }
   records.push(
-    roleRecord(context, event, role, `inbox/reads/${event.seq}.json`, {
+    roleRecord(event, role, `inbox/reads/${event.seq}.json`, {
       delivered: [...confirmed],
       ...(exact ? { partial: true } : {}),
       role,
@@ -356,7 +348,7 @@ function workRecord(
   }
   return owner === null
     ? quarantine(event, "work-owner-unverified")
-    : roleRecord(context, event, owner, `work/${pathRepository}/${pathId}/${event.seq}.json`);
+    : roleRecord(event, owner, `work/${pathRepository}/${pathId}/${event.seq}.json`);
 }
 
 function questionRecords(
@@ -378,14 +370,14 @@ function questionRecords(
   if (owner === null || (declared !== null && declared !== owner)) {
     return [quarantine(event, "question-owner-unverified")];
   }
-  const records = [roleRecord(context, event, owner, `questions/${pathId}/${event.seq}.json`)];
+  const records = [roleRecord(event, owner, `questions/${pathId}/${event.seq}.json`)];
   if (event.kind === "question.answered") {
     const work = recordId(text(event.payload, "work"));
     const { n } = event.payload;
     if (work === null || typeof n !== "number" || !Number.isSafeInteger(n) || n < 1) {
       records.push(quarantine(event, "decision-reference-unverified"));
     } else {
-      records.push(roleRecord(context, event, owner, `decisions/${work}/D${n}/${event.seq}.json`));
+      records.push(roleRecord(event, owner, `decisions/${work}/D${n}/${event.seq}.json`));
     }
   }
   return records;
@@ -415,7 +407,6 @@ function eventRecords(
       ? [quarantine(event, "session-or-wake-role-unverified")]
       : [
           roleRecord(
-            context,
             event,
             owner,
             `${kind === "session.started" ? "sessions" : "inbox/wakes"}/${sequence}`,
@@ -431,7 +422,7 @@ function eventRecords(
     const owner = actorOwner(context, event, text(payload, "owner"));
     return owner === null
       ? [quarantine(event, "artifact-owner-unverified")]
-      : [roleRecord(context, event, owner, `artifacts/${sequence}`)];
+      : [roleRecord(event, owner, `artifacts/${sequence}`)];
   }
   if (kind === "registry.harness-selected") {
     return isRecordedOperator(event.actor)
@@ -462,7 +453,7 @@ function eventRecords(
         : configured(context, reporter) || registered(context, reporter) !== null);
     return verifiedOwner === null || !attributed
       ? [quarantine(event, "project-task-owner-or-actor-unverified")]
-      : [roleRecord(context, event, verifiedOwner, `project-tasks/${pathId}/${sequence}`)];
+      : [roleRecord(event, verifiedOwner, `project-tasks/${pathId}/${sequence}`)];
   }
   switch (kind) {
     case "msg.sent":
@@ -475,7 +466,7 @@ function eventRecords(
       const recipient = actorOwner(context, event, expected?.recipient ?? null);
       return recipient === null
         ? [quarantine(event, "message-original-or-recipient-unverified")]
-        : [disposition(context, event, recipient, pathId, payload)];
+        : [disposition(event, recipient, pathId, payload)];
     }
     case "hold.set":
     case "hold.imported":
@@ -496,7 +487,7 @@ function eventRecords(
       return owner === null ||
         (kind === "hold.released" && actorOwner(context, event, owner) === null)
         ? [quarantine(event, "hold-owner-unverified")]
-        : [roleRecord(context, event, owner, `holds/${pathId}/${sequence}`)];
+        : [roleRecord(event, owner, `holds/${pathId}/${sequence}`)];
     }
     case "hold.policy-set":
       regularHoldOwner(context, owners, event, id);
@@ -548,7 +539,7 @@ function eventRecords(
       }
       return owner === null
         ? [quarantine(event, "request-owner-unverified")]
-        : [roleRecord(context, event, owner, `requests/${pathId}/${sequence}`)];
+        : [roleRecord(event, owner, `requests/${pathId}/${sequence}`)];
     }
     default:
       if (WORK_EVENTS.has(kind)) {

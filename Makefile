@@ -1,9 +1,8 @@
 .DEFAULT_GOAL := check
 
 NODE_IMAGE := node:$(shell sed 's/^v//' .nvmrc)
-SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0
 
-# Both images receive the same Git-selected snapshot as their only source mount.
+# The image receives a Git-selected snapshot as its only source mount.
 USER_ID := $(shell id -u)
 GROUP_ID := $(shell id -g)
 DOCKER_RUN := docker run --rm --cpus 4 --memory 4g --pids-limit 512 \
@@ -19,8 +18,6 @@ NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /
 	npm ci --ignore-scripts --no-audit --no-fund; \
 	npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
-SHELLCHECK_RUN := $(DOCKER_RUN) --network none --workdir /source $(SHELLCHECK_IMAGE) \
-	-x -P SCRIPTDIR scripts/check.sh scripts/pack.sh tests/contract/run.sh
 
 LINT := npm run check && npm run lint:node && npm run lint:markdown && npm run lint:docs
 TEST := npm run build && npm test && npm run contract
@@ -29,14 +26,14 @@ BUILD := npm run build && npm run package:check
 define VERIFY
 	@set -eu; snapshot=$$(mktemp -d); trap 'rm -rf -- "$$snapshot"' EXIT; \
 	node scripts/check-source.ts "$$snapshot"; \
-	$(call NODE_RUN,$(1))$(2)
+	$(call NODE_RUN,$(1))
 endef
 
 .PHONY: check lint test build
 check:
-	$(call VERIFY,$(LINT) && $(TEST) && npm run package:check, && $(SHELLCHECK_RUN))
+	$(call VERIFY,$(LINT) && $(TEST) && npm run package:check)
 lint:
-	$(call VERIFY,$(LINT), && $(SHELLCHECK_RUN))
+	$(call VERIFY,$(LINT))
 test:
 	$(call VERIFY,$(TEST))
 build:

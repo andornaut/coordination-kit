@@ -837,7 +837,7 @@ export function holdScope(scope: string): string {
 }
 
 /** The role a role hold holds: its owner for `role`, the named role for `role:<ROLE>`. */
-export function heldRole(row: ProjectionRow): string | null {
+function heldRole(row: ProjectionRow): string | null {
   const scope = row.scope as string;
   if (scope === "role") {
     return (row.role as string | null) ?? null;
@@ -846,7 +846,7 @@ export function heldRole(row: ProjectionRow): string | null {
 }
 
 /** The app an app hold holds, or null for any other hold. */
-export function heldApp(row: ProjectionRow): string | null {
+function heldApp(row: ProjectionRow): string | null {
   const scope = row.scope as string;
   return scope.startsWith("app:") ? scope.slice("app:".length) : null;
 }

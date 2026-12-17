@@ -15,7 +15,7 @@ const MIN_WINDOW = 100;
 const POLICY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_AGE_DAYS = 36_500;
 
-export const COMPACTION_POLICIES_TABLE = "compaction_policies";
+const COMPACTION_POLICIES_TABLE = "compaction_policies";
 
 /** Flat projection row. `seq` and `hash` name the latest `compaction.policy-set` event. */
 interface ClosedHistoryPolicy {

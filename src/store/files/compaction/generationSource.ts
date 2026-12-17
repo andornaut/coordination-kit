@@ -155,10 +155,6 @@ export function journalFor(
   };
 }
 
-export function fileCheckpointJournal(root: string) {
-  return journalFor(root, generation(root, activeSelection(root)));
-}
-
 export function assertCurrentJournal(path: string): void {
   if (readFileJournalFence(path) !== undefined) {
     throw new StoreError("checkpoint-selection-pending");
@@ -175,7 +171,7 @@ function readyJournal(
   return openFileJournal(path, baseline, mode, checkBinding);
 }
 
-export function archivedDigests(root: string, previous?: CheckpointPredecessor): string[] {
+function archivedDigests(root: string, previous?: CheckpointPredecessor): string[] {
   const ids = new Set<string>();
   const archives: string[] = [];
   let current = previous;
@@ -243,52 +239,6 @@ export function readCommittedFileCheckpoint(
     selection = predecessor(checkpoint);
   }
   throw new StoreError("checkpoint-generation-unavailable");
-}
-
-/** Read the selected checkpoint and active tail for a preview, without reading retired batches. */
-export function readFileCheckpointPreview(root: string) {
-  const selection = activeSelection(root);
-  const previous = generation(root, selection);
-  const { baseline, path } = journalFor(root, previous);
-  const journal = openFileJournal(path, baseline);
-  const priorPath =
-    previous === undefined ? undefined : tailPath(root, predecessor(previous.checkpoint));
-
-  const assertSelected = () => {
-    if (!sameSelection(selection, activeSelection(root))) {
-      throw new StoreError("checkpoint-source-head-changed");
-    }
-    if (selection !== undefined && priorPath !== undefined) {
-      assertFileJournalFence(priorPath, selection);
-    }
-    assertCurrentJournal(path);
-  };
-  const readCurrent = <T>(read: () => T): T => {
-    assertSelected();
-    try {
-      return read();
-    } finally {
-      assertSelected();
-    }
-  };
-  const source = replaySource(
-    previous,
-    readCurrent(() => journal.snapshot()),
-  );
-  const head = sourceHead(source);
-  return {
-    assertCurrent: () => {
-      // Include the expected head so a same-sequence replacement fails as well as an append.
-      const cursor = Math.max(head.seq - 1, 0);
-      const current = readCurrent(
-        () => journal.events(cursor).at(-1) ?? baseline?.head ?? INITIAL_HEAD,
-      );
-      if (!sameHead(head, current)) {
-        throw new StoreError("checkpoint-source-head-changed");
-      }
-    },
-    source,
-  };
 }
 
 /** The head of a source: its last tail event, else its selected checkpoint's head. */

@@ -71,7 +71,7 @@ interface AnswerProjectionOutput extends QuestionOutput {
   };
 }
 
-export interface OwnerWake {
+interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the originals, the caller can pull them when safe. */
   readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
@@ -257,7 +257,7 @@ function skippedProjection(result: {
 }
 
 /** An answer request whose work reference names its app. */
-export type AnswerWorkRequest = Omit<AnswerRequest, "work"> & { readonly work?: WorkItem };
+type AnswerWorkRequest = Omit<AnswerRequest, "work"> & { readonly work?: WorkItem };
 
 function answerProjection(
   context: AnswerContext,

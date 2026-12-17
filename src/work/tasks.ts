@@ -103,14 +103,7 @@ export function listTasks(
   }));
 }
 
-function checkRole(
-  context: WorkContext,
-  roles: Registry,
-  store: Store,
-  app: App,
-  role: string,
-  holds = true,
-): void {
+function checkRole(roles: Registry, store: Store, app: App, role: string, holds = true): void {
   const binding = Object.hasOwn(roles.roles, role) ? roles.roles[role] : undefined;
   ensure(
     binding === undefined
@@ -161,11 +154,11 @@ async function mutate<T>(
           const holds = route !== "start";
           const operator = isOperator(caller);
           if (!operator) {
-            checkRole(context, roles, store, item.app, caller.role, holds);
+            checkRole(roles, store, item.app, caller.role, holds);
             ensure(route === "any" || caller.role === role, "not-owner");
           }
           if (caller.role !== role && !(operator && route === "close")) {
-            checkRole(context, roles, store, item.app, role, holds);
+            checkRole(roles, store, item.app, role, holds);
           }
           return action(store, caller, target);
         });

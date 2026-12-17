@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync, readdirSync, realpathSync, type Stats } from "node:fs";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 import { rebound } from "../../core/configuration/checkoutBinding.ts";
 import {
@@ -46,7 +46,7 @@ export interface CutoverReceipt {
   readonly schema: 1;
 }
 
-export interface ActiveFileAuthority {
+interface ActiveFileAuthority {
   readonly kind: "files";
   readonly path: string;
   readonly receipt: CutoverReceipt;
@@ -182,20 +182,6 @@ function activeAuthority(
 ): ActiveFileAuthority {
   assertCheckoutBinding(layout, receipt);
   return verifiedAuthority(path, receipt);
-}
-
-/** A copied receipt still names its origin. Never resolve that path or open its legacy store. */
-export function restoredAuthority(layout: Layout) {
-  const receipt = readReceipt(join(layout.varDir, MARKER));
-  if (!receipt || !checkDirectory(layout.varDir, "restore-state-invalid")) {
-    throw new StoreError("restore-authority-unavailable");
-  }
-  for (const path of [relative(receipt.root, layout.root), relative(layout.root, receipt.root)]) {
-    if (path !== ".." && !path.startsWith("../")) {
-      throw new StoreError("restore-overlaps-origin");
-    }
-  }
-  return verifiedAuthority(join(layout.varDir, TARGET), receipt);
 }
 
 function verifiedAuthority(path: string, receipt: CutoverReceipt): ActiveFileAuthority {

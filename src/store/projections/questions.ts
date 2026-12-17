@@ -16,7 +16,7 @@ const CLOSED_HOLD_STATES: readonly string[] = [
 ];
 
 /** An imported hold is open unless its recorded state is a closed one. */
-export function holdOpen(state: string | null): boolean {
+function holdOpen(state: string | null): boolean {
   return state === null || !CLOSED_HOLD_STATES.includes(state);
 }
 
