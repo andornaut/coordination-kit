@@ -43,8 +43,6 @@ export interface RoleRecord {
   /** Transport override only; activation is recorded separately. */
   readonly harness?: Harness;
   readonly ownership: string;
-  /** Worktree relative to game-coordinator. */
-  readonly worktree: string;
   readonly branch?: string;
   /** Conversation ID per harness. A harness flip keeps the other harness's IDs. */
   readonly conversations: Readonly<Partial<Record<Harness, string | null>>>;
@@ -124,13 +122,37 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
   }
 }
 
+/**
+ * A role's worktree, which registries before Coordination Kit 20.2 stored. It is derived now (see
+ * `roleDirectories`): a registry that still has it reads, and the field is dropped on read.
+ * CLEANUP (added 2026-12-17): refuse the field in Coordination Kit 21, once every registry has been
+ * rewritten by 20.2 or later.
+ */
+const LEGACY_WORKTREE = "worktree";
+
+/** `registry` without the legacy `worktree` of each role, or `registry` itself when none has one. */
+function withoutWorktrees(registry: Registry): Registry {
+  const entries = Object.entries(registry.roles);
+  if (!entries.some(([, record]) => Object.hasOwn(record, LEGACY_WORKTREE))) {
+    return registry;
+  }
+  const roles = Object.fromEntries(
+    entries.map(([key, record]) => {
+      const rest: Record<string, unknown> = { ...record };
+      delete rest[LEGACY_WORKTREE];
+      return [key, rest as unknown as RoleRecord];
+    }),
+  );
+  return { ...registry, roles };
+}
+
 /** The edit a pre-3.0 registry needs, reported instead of a bare unknown key. */
 const DUTIES_REMOVED = "duties were removed in 3.0.0; remove this field and name roles explicitly";
 
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness"],
-    required: ["ownership", "worktree", "conversations"],
+    optional: ["branch", "phase", "activation", "harness", LEGACY_WORKTREE],
+    required: ["ownership", "conversations"],
   };
   if (typeof value === "object" && value !== null && Object.hasOwn(value, "duties")) {
     issues.add(`${at}/duties`, DUTIES_REMOVED);
@@ -143,7 +165,6 @@ function checkRole(issues: Issues, at: string, value: unknown): void {
     return;
   }
   checkString(issues, `${at}/ownership`, TOKEN_PATTERN, value.ownership);
-  checkRelativePath(issues, `${at}/worktree`, value.worktree);
   if (value.branch !== undefined) {
     checkName(issues, `${at}/branch`, /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]{1,128}$/, value.branch);
   }
@@ -301,14 +322,17 @@ function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: R
   );
 }
 
-/** Validate a version 1 registry and check its keys against `config` when supplied. */
+/**
+ * Validate a version 1 registry and check its keys against `config` when supplied. The result has
+ * no role `worktree`, which an older registry may still carry.
+ */
 export function validateRegistry(config: WorkspaceConfig | undefined, value: unknown): Registry {
   const issues = new Issues();
   if (checkStructure(issues, value) && config !== undefined) {
     checkAgainstConfig(issues, config, value);
   }
   issues.throwIfAny("registry.json");
-  return value as Registry;
+  return withoutWorktrees(value as Registry);
 }
 
 export const RegistrySchema = { validate: validateRegistry, version: 1 } as const;

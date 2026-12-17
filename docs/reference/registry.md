@@ -4,15 +4,18 @@
 [state directory](configuration.md#state), normally `.coordination-kit/`, beside its lock
 `registry.lock`.
 
-| Field                             | Content                                                                                                                                                                 |
-| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                            |
-| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                                 |
-| `host`                            | `nativeProjectId` and `root` (relative to the root): the directory single-role apps run in.                                                                             |
-| `roles.<key>`                     | `ownership`, `worktree` (relative to the root), `conversations` (`claude` and `codex`, each an ID or null), and optional `harness`, `branch`, `phase` and `activation`. |
-| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`).             |
-| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                            |
+| Field                             | Content                                                                                                                                                     |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `schema`, `revision`, `updatedAt` | `1`, a non-negative integer incremented on every write, and a UTC timestamp.                                                                                |
+| `harness`                         | `claude` or `codex`: the default harness for roles without an override.                                                                                     |
+| `host`                            | `nativeProjectId` and `root` (relative to the root, normally `.`).                                                                                          |
+| `roles.<key>`                     | `ownership`, `conversations` (`claude` and `codex`, each an ID or null), and optional `harness`, `branch`, `phase` and `activation`.                        |
+| `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`). |
+| `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                |
 
+- A role's worktree is derived from the configuration, never stored; see
+  [role worktrees](configuration.md#role-worktrees). A registry written before 20.2 may still have
+  a `worktree` in each role entry: it is read and ignored, and the next write drops it.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
   slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
   `operations` key a configured app. The reserved `coordination-kit/operator` and
@@ -31,10 +34,8 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 
 - [`join ADDRESS`](commands.md#join) binds a role with no conversation on its effective harness to
   the calling session and makes the session's harness the role's harness. A new role entry gets
-  `ownership: "active"` and, as `worktree`, the session's linked worktree of the app's repository
-  (with the app's subdirectory, for an app below its checkout root), else the app's path. Later
-  binds keep the entry's `worktree`. With no registry yet, it writes the first one, with the
-  session's harness as the default.
+  `ownership: "active"`. With no registry yet, it writes the first one, with the session's harness
+  as the default.
 - `join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
   transcript proves the lineage. See [rebind after /clear](store.md#rebind-after-clear).
 - `join ADDRESS --replace` replaces the role's conversation on its effective harness with the
@@ -47,7 +48,7 @@ Configuration and events name roles, never conversation IDs. Only these write bi
 - [`rename`](commands.md#rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
 - In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
-  the role to the one live Codex conversation in its worktree with the same name, when that
+  the role to the one live Codex conversation in its working directory with the same name, when that
   conversation accepts input.
 
 A role's effective harness is its `harness` override, else the top-level `harness`. An override
@@ -90,8 +91,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "default": true,
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000001", "codex": null },
-      "worktree": "/srv/dashboard",
-      "cwd": "/srv/dashboard"
+      "worktree": "/srv/dashboard/.worktrees/tech",
+      "cwd": "/srv/dashboard/.worktrees/tech"
     },
     {
       "address": "workspace",
@@ -101,8 +102,8 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "default": true,
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000002", "codex": null },
-      "worktree": "/srv/workspace",
-      "cwd": "/srv/workspace"
+      "worktree": "/srv/workspace/.worktrees/default",
+      "cwd": "/srv/workspace/.worktrees/default"
     }
   ]
 }
@@ -116,8 +117,11 @@ facts as one JSON object. It needs no session and runs while roles are held.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   its app's `short`, `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
-  (including a handoff target), absolute `worktree` and `cwd`. `cwd` is the app's directory for an
-  app with several roles, else the registry's host root.
+  (including a handoff target), and the absolute `worktree` and `cwd` derived as
+  [role worktrees](configuration.md#role-worktrees) describes: `worktree` is
+  `<app dir>/.worktrees/<role>`, `default` for a single-role app, and `cwd` is the app's directory
+  inside it, which differs only for an app below its checkout's root. Both are reported whether or
+  not they exist.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 
@@ -148,12 +152,12 @@ role, without sending anything or needing a session:
 }
 ```
 
-| Field     | Meaning                                                                                                      |
-| --------- | ------------------------------------------------------------------------------------------------------------ |
-| `bound`   | The role has a conversation on its effective harness.                                                        |
-| `exists`  | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown. |
-| `socket`  | Codex only: the control socket answered. Null for Claude.                                                    |
-| `problem` | `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`, `socket-unavailable` or null.     |
+| Field     | Meaning                                                                                                                                                                     |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bound`   | The role has a conversation on its effective harness.                                                                                                                       |
+| `exists`  | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown.                                                                |
+| `socket`  | Codex only: the control socket answered. Null for Claude.                                                                                                                   |
+| `problem` | `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`, `socket-unavailable`, `worktree-missing` (the derived working directory does not exist) or null. |
 
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
 `$HOME/.claude/projects`. Codex roles share one control connection, opened only when a selected

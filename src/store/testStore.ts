@@ -33,23 +33,19 @@ export function storeFixture(
       conversations: { codex: ART },
       harness: "codex",
       ownership: "active",
-      worktree: "../archies-dog-walks/.worktrees/art",
     },
     [`${GAME}/gameplay`]: {
       conversations: { claude: GAMEPLAY },
       ownership: "active",
       phase: "held",
-      worktree: "../archies-dog-walks/.worktrees/gameplay",
     },
     [`${GAME}/tech`]: {
       conversations: { claude: TECH, codex: TECH_CODEX },
       ownership: "active",
-      worktree: "../archies-dog-walks/.worktrees/tech",
     },
     "game-coordinator": {
       conversations: { claude: COORDINATOR },
       ownership: "active",
-      worktree: ".",
     },
   };
   change?.(roles);

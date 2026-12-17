@@ -163,22 +163,18 @@ export function liveFixture(
     [ROLES.art]: {
       conversations: { claude: IDS.art },
       ownership: "active",
-      worktree: `../${GAME}`,
     },
     [ROLES.coordinator]: {
       conversations: { claude: IDS.coordinator },
       ownership: "active",
-      worktree: ".",
     },
     [ROLES.kit]: {
       conversations: { claude: IDS.kit },
       ownership: "active",
-      worktree: `../${KIT}`,
     },
     [ROLES.tech]: {
       conversations: { claude: IDS.tech },
       ownership: "active",
-      worktree: `../${GAME}`,
     },
   };
   change?.(roles);

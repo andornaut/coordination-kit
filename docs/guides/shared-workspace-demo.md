@@ -73,8 +73,9 @@ cd "$app"
 ```
 
 In the planner session, run `ck join dashboard/planner`. In the builder session, run
-`ck join dashboard/builder`. The first `join` creates the registry, and each binds its session
-to its role and registers the Dashboard checkout as the role's worktree. The replies name
+`ck join dashboard/builder`. The first `join` creates the registry and each binds its session to
+its role. Each role's worktree is derived, `$app/.worktrees/planner` and `$app/.worktrees/builder`;
+until those exist, `join` syncs the skills into the Dashboard checkout. The replies name
 `dashboard/planner` and `dashboard/builder`. `ck role list` prints both roles with their
 conversations.
 

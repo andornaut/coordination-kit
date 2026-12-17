@@ -173,9 +173,10 @@ ck join ops
 ```
 
 The first bind registers the session for the role, records the session start and installs the
-managed skills for the session's harness. A role the registry does not hold yet records the
-session's linked worktree of its app as the role's worktree, else the app's directory. Later,
-run `join` alone to resume the binding. It prints the role, its counts of open messages,
+managed skills for the session's harness into the role's
+[worktree](../reference/configuration.md#role-worktrees), `<app dir>/.worktrees/<role>` (`default`
+for a single-role app), or into the app's directory while that does not exist. Later, run `join`
+alone to resume the binding. It prints the role, its counts of open messages,
 questions and holds, and its checkpoint path, and syncs the managed skills again after a
 Coordination Kit upgrade. After Claude `/clear`, `join` rebinds the new conversation when its
 transcript proves the `/clear`.

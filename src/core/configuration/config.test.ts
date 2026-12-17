@@ -48,6 +48,10 @@ describe("validateConfig", () => {
     ],
     [{ apps: { a: { path: ".", roles: ["solo"] } }, schema: 2 }, "at least two roles"],
     [
+      { apps: { a: { defaultRole: "x", path: ".", roles: ["default", "x"] } }, schema: 2 },
+      "/apps/a/roles/0: is reserved for a single-role app's one role",
+    ],
+    [
       { apps: { a: { path: ".", roles: ["x", "y"] } }, schema: 2 },
       "/apps/a/defaultRole: is required with roles",
     ],

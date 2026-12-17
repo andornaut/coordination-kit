@@ -1,4 +1,6 @@
-import { statSync } from "node:fs";
+import { mkdirSync, mkdtempSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,7 +18,14 @@ const UNAVAILABLE = {
   ok: false,
   roles: [{ exists: null, problem: "socket-unavailable", socket: false }],
 };
-const LAYOUT = { config: validateConfig(coordinatorConfig()) } as unknown as Layout;
+// The checked role's worktree exists, so a passing probe passes the role.
+const BASE = mkdtempSync(join(tmpdir(), "coordination-kit-"));
+mkdirSync(join(BASE, "archies-dog-walks/.worktrees/tech"), { recursive: true });
+mkdirSync(join(BASE, "game-coordinator"));
+const LAYOUT = {
+  config: validateConfig(coordinatorConfig()),
+  root: join(BASE, "game-coordinator"),
+} as unknown as Layout;
 const REGISTRY = { ...registryInput(), harness: "codex" } as unknown as Registry;
 
 vi.mock("node:fs", async (original) => ({

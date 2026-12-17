@@ -243,7 +243,7 @@ describe("standalone init", () => {
         roles,
       },
     });
-    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n/.worktrees/\n");
+    expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.*-kit/\n.worktrees/\n");
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
@@ -259,14 +259,16 @@ describe("standalone init", () => {
     expect(stateDirectory(layout)).toBe(layout.varDir);
     expect(readRegistry(layout)).toMatchObject({
       roles: {
-        "sample-project/maintainer": { conversations: {}, worktree: "." },
-        "sample-project/reviewer": { conversations: {}, worktree: "." },
+        "sample-project/maintainer": { conversations: {} },
+        "sample-project/reviewer": { conversations: {} },
       },
     });
     for (const path of [
       ".coordination-kit/registry.json",
       ".delivery-kit/apps/x/bus/runner.lock",
       ".worktrees/sample-project-sp-0001/docs/work/sp-0001.md",
+      ".worktrees/maintainer/README.md",
+      "app/.worktrees/default/README.md",
     ]) {
       expect(git(root, ["check-ignore", "--", path])).toContain(path);
     }
@@ -282,6 +284,14 @@ describe("standalone init", () => {
     expect(
       [layout.configFile, layout.registryFile, ignore].map((path) => readFileSync(path)),
     ).toEqual(before);
+  });
+
+  it("widens a root-only worktrees rule to every app's worktrees", async () => {
+    const root = fixture();
+    const ignore = join(root, ".gitignore");
+    writeFileSync(ignore, "/.*-kit/\n/.worktrees/\nbuild/\n");
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
+    expect(readFileSync(ignore, "utf8")).toBe("/.*-kit/\n.worktrees/\nbuild/\n");
   });
 
   it("writes no forge integration and keeps the new config visible to Git", async () => {
@@ -434,11 +444,23 @@ describe("standalone join", () => {
       expect(existsSync(join(root, other, "skills"))).toBe(false);
       expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
         conversations: { [harness]: MAINTAINER },
-        worktree: ".",
       });
       expect(await join_()).toMatchObject({ code: EXIT_OK, json: { bound: false } });
     },
   );
+
+  it("syncs skills into the role's worktree once it exists", async () => {
+    const root = fixture();
+    const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
+    git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
+    await run(init, root, "--project", "sample");
+    const worktree = join(root, ".worktrees", "default");
+    git(root, ["worktree", "add", "-q", "--detach", worktree, "HEAD"]);
+    const joined = await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, worktree)("sample");
+    expect(joined).toMatchObject({ code: EXIT_OK, json: { skillSync: { status: "synced" } } });
+    expect(existsSync(join(worktree, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
+    expect(existsSync(join(root, ".agents", "skills"))).toBe(false);
+  });
 
   it("binds and reports an untouched unmanaged skill conflict", async () => {
     const root = fixture();
@@ -534,7 +556,6 @@ describe("standalone join", () => {
     });
     expect(readRegistry(loadLayout(root)).roles["sample/constructor"]).toMatchObject({
       conversations: { codex: REVIEWER },
-      worktree: ".",
     });
   });
 
@@ -557,7 +578,7 @@ describe("standalone join", () => {
       code: EXIT_OK,
       json: { role: "sample", session: { cwd: linked } },
     });
-    expect(readRegistry(loadLayout(root)).roles.sample?.worktree).toBe(".");
+    expect(readRegistry(loadLayout(root)).roles.sample).not.toHaveProperty("worktree");
     expect(await run(init, linked, "--project", "sample")).toMatchObject({ code: EXIT_REFUSED });
   });
 });

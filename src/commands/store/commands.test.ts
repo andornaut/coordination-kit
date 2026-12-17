@@ -41,7 +41,6 @@ function kitFixture() {
     roles["delivery-kit"] = {
       conversations: {},
       ownership: "active",
-      worktree: "../delivery-kit/.worktrees/coordinator",
     };
   });
 }

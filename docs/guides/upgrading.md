@@ -23,6 +23,41 @@
   configured `defaultRole`, instead of refusing for an app with several roles.
 - **Status branch:** `status` reads the configured `defaultBranch` and `remote` instead of `main`
   and `origin/main`. Its `main` and `originMain` fields keep their names.
+- **Role worktrees:** every role works in `<app dir>/.worktrees/<role>`, and a single-role app's
+  one role is named `default`, so it works in `<app dir>/.worktrees/default` while its address
+  stays `APP`. See [role worktrees](../reference/configuration.md#role-worktrees).
+  - The registry no longer stores a role's `worktree`. An entry that still has one is read and
+    ignored, and the next registry write drops it. The 20.1 rule that `join` records the session's
+    linked worktree is gone: a role's worktree no longer depends on where it first joined.
+  - `role list` reports the derived `worktree` and `cwd` for every role. A single-role app's `cwd`
+    is its worktree, no longer the registry's host root.
+  - `role check` reports a role whose working directory does not exist as `worktree-missing`.
+    Until it exists, `join` syncs skills into the app's directory and a wake looks there for a
+    Codex conversation. Coordination Kit never creates a worktree; setup tools run
+    `git worktree add`.
+  - `default` is a reserved role name. Rename a role named `default` in an app with several roles
+    with [`rename`](../reference/commands.md#rename) before upgrading.
+  - `init` ignores every `.worktrees/` directory, including those of apps below the root. In an
+    existing checkout, change a `/.worktrees/` line in `.gitignore` to `.worktrees/`, or rerun
+    `init`, which does that.
+
+### Move each role to its worktree
+
+Move each role whose current directory differs from its derived worktree once, with its sessions
+stopped. Run `role list ADDRESS` for the new `worktree`, then:
+
+- Game roles in `<game>/.worktrees/<role>` already match; nothing moves.
+- A kit role in `<kit>/.worktrees/coordinator` moves with
+  `git -C <kit> worktree move .worktrees/coordinator .worktrees/default`.
+- A role that worked in its app's checkout itself, such as a workspace coordinator at `.` or a
+  standalone project's role, gets a worktree with
+  `git -C <app dir> worktree add .worktrees/<role> -b <branch>`. Commit or stash its uncommitted
+  work first and carry it over.
+
+Then start the role's session in the new directory and run `join`, which syncs the managed skills
+there. A harness that keys conversations by directory may not resume the old conversation from the
+new path: start a new session there and take the role over with
+[`join ADDRESS --replace`](../reference/commands.md#join).
 
 ## Upgrade to Coordination Kit 20
 
@@ -376,9 +411,7 @@ needs to be run or configured for it.
 
 - A new role's session runs `join APP/ROLE`, `join APP --default-role` for the app's default role,
   or `join APP` for a single-role app; the first bind creates the registry, and the role's harness
-  is the harness it first joins from. A role new to the registry records the session's linked
-  worktree of its app as its worktree, else the app's directory. A role bound
-  to another conversation is taken over by a Claude `/clear` successor, by
+  is the harness it first joins from. A role bound to another conversation is taken over by a Claude `/clear` successor, by
   `join ADDRESS --replace` from a new session on the same harness once the old session has ended,
   or through a handoff to the other harness. Replace a closed session with `join --replace`
   instead of editing `registry.json`.

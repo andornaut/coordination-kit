@@ -18,9 +18,12 @@ import { wakeRecipient, wakeState } from "./wake.ts";
 const role = "sample/builder";
 const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
 
-async function setup(unloaded?: "null" | "missing") {
+async function setup(unloaded?: "null" | "missing", worktree = false) {
   const root = mkdtempSync(join(tmpdir(), "standalone-wake-"));
   TEST_GIT(root, ["init", "-q", "-b", "main"]);
+  // The role's conversation runs in its worktree once that exists, else in the app's directory.
+  const cwd = worktree ? join(root, ".worktrees", "builder") : root;
+  mkdirSync(cwd, { recursive: true });
   const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
   expect(
     await init(io, root, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),
@@ -39,7 +42,7 @@ async function setup(unloaded?: "null" | "missing") {
   const thread = (id: string) => ({
     id,
     name: "Build",
-    cwd: root,
+    cwd,
     source: unloaded ? "vscode" : "cli",
     ...(unloaded ? { projectId: null } : {}),
     parentThreadId: null,
@@ -65,7 +68,7 @@ async function setup(unloaded?: "null" | "missing") {
           throw new Error("inventory unavailable");
         }
         expect(params).toMatchObject({
-          cwd: root,
+          cwd,
           modelProviders: [],
           sourceKinds: ["cli", "vscode", "exec", "appServer"],
         });
@@ -145,6 +148,13 @@ describe("standalone Codex wake recovery", () => {
     expect(readFileSync(checkpoint, "utf8")).toBe("keep");
     expect(store.index.rows("holds")).toMatchObject([{ id: "independent", state: "active" }]);
     expect(wakeState(store, role).pending).toBe(true);
+  });
+  it("looks for the replacement in the role's worktree once it exists", async () => {
+    const { adds, layout, state, wake } = await setup(undefined, true);
+    expect((await wake()).status).toBe("accepted");
+    expect(state.listed).toBeGreaterThan(0);
+    expect(readRegistry(layout).roles[role]?.conversations.codex).toBe(TECH_CODEX);
+    expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
   });
   it.each(["null", "missing"] as const)(
     "recovers an unloaded VS Code root with %s direct input among five archived namesakes",

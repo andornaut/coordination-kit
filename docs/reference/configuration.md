@@ -56,7 +56,8 @@ Its key in `apps` is the app ID.
   the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not
   be another app's ID (`config-invalid`). Coordination Kit only reports it, in
   [role list](commands.md#role-list); it is not an address.
-- `roles`: two or more role names. Omit it for a single-role app.
+- `roles`: two or more role names. Omit it for a single-role app. `default` is reserved: it names
+  a single-role app's one role, for its [worktree](#role-worktrees) only.
 - `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
   the role `msg send --to APP --default-role` and `join APP --default-role` use, and the owner
   [work propose](commands.md#work-propose) records without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
@@ -80,6 +81,34 @@ The roles `coordination-kit/operator` and `coordination-kit/watchdog` are reserv
 declare, bind or send as them. A plain shell writes as the
 [operator](commands.md#identity), and the watchdog sends the store's own reports. An app with the
 ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
+
+### Role worktrees
+
+Every role works in a linked worktree of its app's repository at `<app dir>/.worktrees/<role>`,
+where `<app dir>` is the app's `path` resolved against the root. `<role>` is the role's name, and
+`default` for a single-role app, whose address stays `APP`. The worktree is derived from the
+configuration, never stored: [role list](commands.md#role-list) reports it, and nothing can point
+a role elsewhere. In a workspace and in a standalone project alike, the app at `.` works in
+`.worktrees/<role>` at the root.
+
+For example:
+
+- `dashboard/builder` of an app at `../dashboard` works in `../dashboard/.worktrees/builder`.
+- `workspace`, a single-role app at `.`, works in `.worktrees/default`.
+- `ada/tech` of an app at `games/ada` in the root's own repository has the worktree
+  `games/ada/.worktrees/tech` and works in `games/ada/.worktrees/tech/games/ada`.
+
+The worktree checks out the whole repository, so an app below its checkout's root (a monorepo)
+works in the same subdirectory inside it: the working directory is the worktree joined with the
+app's path relative to its checkout's root. The app directory in each path keeps the worktrees of
+different apps in one repository apart.
+
+Coordination Kit never creates a worktree. Whoever sets up a role runs
+`git worktree add <app dir>/.worktrees/<role>` first. Until the working directory exists,
+[join](commands.md#join) syncs the role's skills into the app's directory and a
+[wake](store.md#wakes) looks for its Codex conversation there, and
+[role check](commands.md#role-check) reports the role as `worktree-missing`. Ignore every
+`.worktrees/` directory with the `.worktrees/` pattern [init](commands.md#init) writes.
 
 ### One root per app
 
@@ -140,9 +169,10 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. The `/.*-kit/`
   pattern that [init](commands.md#init) adds to `.gitignore` ignores them all.
-- `.worktrees/<app>-<id>/` at each app's checkout root, the linked worktree
-  [work file --write](commands.md#work-file) creates for a proposed item. `init` does not ignore
-  it; add `/.worktrees/` to `.gitignore`.
+- `<app dir>/.worktrees/<role>/`, each role's [worktree](#role-worktrees), and
+  `.worktrees/<app>-<id>/` at each app's checkout root, the linked worktree
+  [work file --write](commands.md#work-file) creates for a proposed item. The `.worktrees/` pattern
+  that `init` adds ignores both.
 
 | Location                                                                      | Git     | Content                                                                   |
 | ----------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------- |

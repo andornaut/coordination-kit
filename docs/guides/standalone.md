@@ -17,6 +17,15 @@ Commit `coordination-kit.json` and the ignore rule. The landing example uses an 
 remote with its default branch published, normally `origin/main`. A local-only checkout can
 start an item and write its work file. The candidate and landing workflow needs the remote.
 
+Each role works in its own linked worktree, `.worktrees/<role>` at the root, or
+`.worktrees/default` for a project with one role
+([role worktrees](../reference/configuration.md#role-worktrees)). Coordination Kit does not create
+it. Before a role's first session, add it on a branch of its own and start the session there:
+
+```sh
+git -C "$root" worktree add .worktrees/default -b default
+```
+
 Bind each agent session with `ck join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `ready`,

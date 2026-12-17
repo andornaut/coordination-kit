@@ -256,19 +256,16 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
       "game-coordinator": {
         conversations: { claude: CLAUDE_COORDINATOR },
         ownership: "active",
-        worktree: ".",
       },
       [`${GAME}/art`]: {
         conversations: { codex: CODEX_TECH },
         ownership: "active",
-        worktree: `../${gameDirectory}`,
       },
       [`${GAME}/tech`]: {
         conversations: { claude: CLAUDE_TECH },
         ownership: "active",
-        worktree: `../${gameDirectory}/.worktrees/tech`,
       },
-      [KIT]: { conversations: {}, ownership: "active", worktree: `../${KIT}` },
+      [KIT]: { conversations: {}, ownership: "active" },
     },
     schema: 1,
     transfers: [],

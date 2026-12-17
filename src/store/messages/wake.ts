@@ -37,10 +37,12 @@ import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
 import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
+import { systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { roleWorkingDirectory } from "../../registry/worktree.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import {
@@ -492,7 +494,7 @@ async function checkStandaloneBinding(
     const client = await wakeConnection(context);
     try {
       const root = realpathSync(layout.root);
-      const cwd = resolve(root, registry.roles[role]!.worktree);
+      const cwd = roleWorkingDirectory(systemGit(context.env), root, layout.config, role);
       if (resolve(root, registry.host.root) !== root || realpathSync(cwd) !== cwd) {
         return { reason: "codex-project-unverified" };
       }

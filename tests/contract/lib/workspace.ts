@@ -130,10 +130,7 @@ export class Workspace {
    */
   writeRegistry(registry: Registry): void {
     const roles = Object.fromEntries(
-      Object.entries(registry.roles).map(([key, role]) => [
-        key,
-        { ownership: "active", worktree: ".", ...role },
-      ]),
+      Object.entries(registry.roles).map(([key, role]) => [key, { ownership: "active", ...role }]),
     );
     const complete = {
       updatedAt: "2026-11-04T03:00:00Z",

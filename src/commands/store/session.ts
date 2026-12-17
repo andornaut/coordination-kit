@@ -1,11 +1,14 @@
 // `join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show`. Each prints one
 // JSON object on stdout. A refusal prints one `{"error":CODE}` line on stderr and exits 3, a
 // transient failure exits 1 and a usage error exits 2.
+import { realpathSync } from "node:fs";
+
 import { AddressError, parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
+import { systemGit } from "../../core/git.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
-import { readRegistry } from "../../registry/store.ts";
+import { roleWorkingDirectory } from "../../registry/worktree.ts";
 import type { HandoffMove } from "../../store/sessions/handoffs.ts";
 import {
   type JoinOutput,
@@ -17,7 +20,6 @@ import {
 } from "../../store/sessions/service.ts";
 import { errorMessage, required, text, Usage, verbFamily } from "../args.ts";
 import { syncJoinedSkills } from "../managedSkills.ts";
-import { roleCwd } from "../roleList.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
 export const JOIN_OPTIONS = {
@@ -77,7 +79,12 @@ export const join: Handler = joinVerb(
     }
     const skillSync = syncJoinedSkills(
       context.io,
-      roleCwd(context.layout, readRegistry(context.layout), joined.role),
+      roleWorkingDirectory(
+        systemGit(context.env),
+        realpathSync(context.layout.root),
+        context.layout.config,
+        joined.role,
+      ),
       joined.harness,
       joined.bound,
     );

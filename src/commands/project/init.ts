@@ -87,27 +87,45 @@ export function ensureProjectDirectory(path: string): void {
 
 /** Ignores every kit's state folder at the root: `.coordination-kit/`, `.delivery-kit/` and so on. */
 const KIT_STATE_PATTERN = "/.*-kit/";
-/** Ignores the task worktrees `work file --write` creates at the root. */
-const WORKTREES_PATTERN = "/.worktrees/";
+/**
+ * Ignores every `.worktrees/` directory: the role worktrees in each app's directory and the task
+ * worktrees `work file --write` creates at the root.
+ */
+const WORKTREES_PATTERN = ".worktrees/";
+/** The root-only rule earlier releases wrote, which misses the worktrees of an app below the root. */
+const ROOT_WORKTREES_PATTERN = "/.worktrees/";
 
 function ignoreRuntime(git: GitRunner, root: string): void {
   const path = join(root, ".gitignore");
-  const previous = regularFile(path) ? readFileSync(path, "utf8") : "";
+  const exists = regularFile(path);
+  const previous = exists ? readFileSync(path, "utf8") : "";
   const rules = [];
   // `.example-kit/` stands for another kit's state folder.
   if (![`${STATE_DIR_NAME}/`, ".example-kit/"].every((dir) => isIgnored(git, root, dir))) {
     rules.push(KIT_STATE_PATTERN);
   }
-  if (!isIgnored(git, root, ".worktrees/")) {
-    rules.push(WORKTREES_PATTERN);
+  // `example/` stands for an app directory below the root.
+  let content = previous;
+  if (![".worktrees/", "example/.worktrees/"].every((dir) => isIgnored(git, root, dir))) {
+    const lines = previous.split(/(?<=\n)/u);
+    const at = lines.findIndex((line) => line.trimEnd() === ROOT_WORKTREES_PATTERN);
+    if (at < 0) {
+      rules.push(WORKTREES_PATTERN);
+    } else {
+      lines[at] = lines[at]!.replace(ROOT_WORKTREES_PATTERN, WORKTREES_PATTERN);
+      content = lines.join("");
+    }
   }
   if (isIgnored(git, root, CONFIG_FILE_NAME)) {
     rules.push(`!/${CONFIG_FILE_NAME}`);
   }
   if (rules.length > 0) {
-    const line = previous.includes("\r\n") ? "\r\n" : "\n";
-    const prefix = previous === "" || previous.endsWith("\n") ? "" : line;
-    appendFileSync(path, `${prefix}${rules.join(line)}${line}`, { mode: 0o644 });
+    const line = content.includes("\r\n") ? "\r\n" : "\n";
+    const prefix = content === "" || content.endsWith("\n") ? "" : line;
+    content = `${content}${prefix}${rules.join(line)}${line}`;
+  }
+  if (content !== previous) {
+    writeDurable(path, content, { mode: exists ? lstatSync(path).mode & 0o777 : 0o644 });
   }
 }
 
@@ -117,10 +135,7 @@ function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt">
     host: { nativeProjectId: config.project.id, root: "." },
     operations: {},
     roles: Object.fromEntries(
-      config.project.roles.map((role) => [
-        role,
-        { conversations: {}, ownership: "active", worktree: "." },
-      ]),
+      config.project.roles.map((role) => [role, { conversations: {}, ownership: "active" }]),
     ),
     schema: 1,
     transfers: [],

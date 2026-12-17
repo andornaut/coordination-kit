@@ -64,12 +64,10 @@ export function registryInput(): Record<string, unknown> {
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
         ownership: "active",
         phase: "active",
-        worktree: "../archies-dog-walks/.worktrees/tech",
       },
       "game-coordinator": {
         conversations: { claude: CLAUDE_COORDINATOR },
         ownership: "active",
-        worktree: ".",
       },
     },
     schema: 1,

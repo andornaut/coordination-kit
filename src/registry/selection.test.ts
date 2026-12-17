@@ -45,7 +45,6 @@ function setup() {
         },
         ownership: "active",
         phase: "source-held",
-        worktree: `.worktrees/${key.replaceAll("/", "-")}`,
       },
     ]),
   );

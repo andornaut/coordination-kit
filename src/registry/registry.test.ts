@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,6 +76,24 @@ describe("createRegistry and readRegistry", () => {
     ).toThrow(ValidationError);
   });
 
+  it("reads a registry that still stores role worktrees and drops them on the next write", () => {
+    const layout = setup();
+    const stored = JSON.parse(readFileSync(layout.registryFile, "utf8")) as Registry;
+    const legacy = {
+      ...stored,
+      roles: Object.fromEntries(
+        Object.entries(stored.roles).map(([key, record]) => [key, { ...record, worktree: "/any" }]),
+      ),
+    };
+    writeFileSync(layout.registryFile, `${JSON.stringify(legacy)}\n`);
+    expect(readRegistry(layout)).toEqual(stored);
+    updateRegistry(TEST_CLOCK, layout, stored.revision, () => {});
+    const rewritten = JSON.parse(readFileSync(layout.registryFile, "utf8")) as Registry;
+    for (const record of Object.values(rewritten.roles)) {
+      expect(record).not.toHaveProperty("worktree");
+    }
+  });
+
   it("creates revision 1 once and reads a validated snapshot", () => {
     const layout = setup();
     const registry = readRegistry(layout);
@@ -94,7 +112,6 @@ describe("app operations", () => {
   const operator = {
     conversations: { codex: CODEX_TECH },
     ownership: "active",
-    worktree: "../dashboard",
   };
   const registry = {
     harness: "codex",
@@ -175,7 +192,7 @@ describe("updateRegistry", () => {
     const before = readFileSync(layout.registryFile);
     expect(() =>
       updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-        draft.roles["game-coordinator"]!.worktree = "/absolute";
+        draft.roles["game-coordinator"]!.ownership = "not a token";
       }),
     ).toThrow(ValidationError);
     expect(readFileSync(layout.registryFile)).toEqual(before);

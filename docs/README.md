@@ -6,7 +6,8 @@ workspace.
 Git holds `coordination-kit.json` and tracked work files. An app is a directory in a Git
 checkout with one or more roles, addressed as `APP` or `APP/ROLE`. The coordination store records
 messages, decisions, holds and work transitions outside Git. The registry maps roles to their
-native conversations and worktrees, and a session acts as the role it joined. The `work` commands
+native conversations, each role works in a worktree derived from its app's directory, and a
+session acts as the role it joined. The `work` commands
 cover proposed items and work files alike. A wake prompts a recipient to check the inbox. The
 recipient records handling separately from delivery.
 

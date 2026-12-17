@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -55,7 +55,6 @@ function setup() {
     roles[KIT] = {
       conversations: { claude: KIT_CLAUDE, codex: KIT_CODEX },
       ownership: "active",
-      worktree: "../art-kit/.worktrees/coordinator",
     };
   });
   const claude = (id: string) =>
@@ -100,6 +99,9 @@ describe("join", () => {
     ]);
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
+    // A single-role app's one role works in its app's `.worktrees/default`.
+    const worktree = join(base, "art-kit/.worktrees/default");
+    mkdirSync(worktree, { recursive: true });
     const first = await kit("join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
@@ -115,8 +117,8 @@ describe("join", () => {
       session: { cwd: base, version: expect.any(String) },
       skillSync: { harness: "claude", status: "synced" },
     });
-    // A single-role app works from the host root, where the managed skills land.
-    expect(existsSync(join(root, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
+    expect(existsSync(join(worktree, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
+    expect(existsSync(join(root, ".claude/skills"))).toBe(false);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       const session = first.json!.session as { version: string };
@@ -204,7 +206,7 @@ describe("join", () => {
       role: "chibis-way-home/tech",
       skillSync: { status: "synced" },
     });
-    // A multi-role app works from its own directory.
+    // Before its worktree exists, a role's skills land in its app's directory.
     const app = join(layout.root, "..", "chibis-way-home");
     expect(existsSync(join(app, ".claude/skills/.coordination-kit.json"))).toBe(true);
     const art = await codex(FRESH_CODEX)("join", "chibis-way-home/art");
@@ -213,7 +215,6 @@ describe("join", () => {
     expect(roles["chibis-way-home/tech"]).toEqual({
       conversations: { claude: STRANGER },
       ownership: "active",
-      worktree: "../chibis-way-home",
     });
     expect(roles["chibis-way-home/art"]).toMatchObject({
       conversations: { codex: FRESH_CODEX },
@@ -241,7 +242,7 @@ describe("join", () => {
       harness: "codex",
       host: { root: "." },
       revision: 1,
-      roles: { "game-coordinator": { conversations: { codex: FRESH_CODEX }, worktree: "." } },
+      roles: { "game-coordinator": { conversations: { codex: FRESH_CODEX } } },
     });
   });
 
@@ -809,73 +810,30 @@ describe("join worktree", () => {
   const APP = "chibis-way-home";
   const ROLE = `${APP}/tech`;
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
+  const synced = (directory: string) =>
+    existsSync(join(directory, ".claude/skills/.coordination-kit.json"));
 
-  it.each([
-    { cwd: ".worktrees/tech", name: "a linked worktree", worktree: `../${APP}/.worktrees/tech` },
-    {
-      cwd: ".worktrees/tech/src",
-      name: "below a linked worktree",
-      worktree: `../${APP}/.worktrees/tech`,
-    },
-    { cwd: ".", name: "the app's main checkout", worktree: `../${APP}` },
-  ])("records the session's checkout on a first bind from $name", async (input) => {
-    const { base, layout, root } = setup();
-    const repo = join(base, APP);
-    checkout(repo, ".", "tech");
-    mkdirSync(join(repo, ".worktrees/tech/src"));
-    const joined = await cli(root, join(repo, input.cwd), env(STRANGER))("join", ROLE);
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(input.worktree);
-  });
-
-  it("records the app path from an unrelated checkout", async () => {
-    const { base, layout, root } = setup();
-    checkout(join(base, APP), ".", "tech");
-    const joined = await cli(root, root, env(STRANGER))("join", ROLE);
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}`);
-  });
-
-  it("keeps an existing record's worktree on later joins from other worktrees", async () => {
+  it("syncs skills into the role's derived worktree from any directory, storing no worktree", async () => {
     const { base, layout, root } = setup();
     const repo = join(base, APP);
     checkout(repo, ".", "tech", "other");
-    const other = join(repo, ".worktrees/other");
-    const first = await cli(root, join(repo, ".worktrees/tech"), env(STRANGER))("join", ROLE);
-    expect(first.code, first.err).toBe(EXIT_OK);
-    const replaced = await cli(root, other, env(CLEARED))("join", ROLE, "--replace");
-    expect(replaced.json).toMatchObject({ bound: true, replaced: { from: STRANGER } });
-    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}/.worktrees/tech`);
-    // A record left with no conversation keeps its worktree on the next bind.
-    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
-      draft.roles[ROLE]!.conversations = {};
-    });
-    const unbound = "00000000-0000-4000-8000-0000000000ed";
-    const rebound = await cli(root, other, env(unbound))("join", ROLE);
-    expect(rebound.json).toMatchObject({ bound: true });
-    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}/.worktrees/tech`);
+    const joined = await cli(root, join(repo, ".worktrees/other"), env(STRANGER))("join", ROLE);
+    expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
+    expect(synced(join(repo, ".worktrees/tech"))).toBe(true);
+    expect(synced(join(repo, ".worktrees/other"))).toBe(false);
+    expect(synced(repo)).toBe(false);
+    expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
   });
 
-  it("propagates a Git failure other than a directory outside any repository", async () => {
+  it("syncs a monorepo app's skills into its subdirectory of the role's worktree", async () => {
     const { base, layout, root } = setup();
-    checkout(join(base, APP), ".", "tech");
-    const before = readRegistry(layout).roles[ROLE];
-    const env = { CLAUDE_CODE_SESSION_ID: STRANGER, PATH: "/nonexistent" };
-    const joined = await cli(root, join(base, APP, ".worktrees/tech"), env)("join", ROLE);
-    expect(joined).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("git-unavailable"),
-    });
-    expect(readRegistry(layout).roles[ROLE]).toEqual(before);
-  });
-
-  it("carries a monorepo app's subdirectory into the session's linked worktree", async () => {
-    const { base, layout, root } = setup();
-    // base holds the app at chibis-way-home/ and its linked worktree at .worktrees/tech.
-    checkout(base, APP, "tech");
-    const joined = await cli(root, join(base, ".worktrees/tech"), env(STRANGER))("join", ROLE);
-    expect(joined.code, joined.err).toBe(EXIT_OK);
-    expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../.worktrees/tech/${APP}`);
+    // base holds the app at chibis-way-home/ and the role's linked worktree below it.
+    checkout(base, APP);
+    git(base, "worktree", "add", "-q", "-b", "tech", join(APP, ".worktrees/tech"));
+    const joined = await cli(root, base, env(STRANGER))("join", ROLE);
+    expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
+    expect(synced(join(base, APP, ".worktrees/tech", APP))).toBe(true);
+    expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
   });
 });
 

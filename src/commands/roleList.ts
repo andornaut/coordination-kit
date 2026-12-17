@@ -11,9 +11,11 @@ import {
   setWorkspaceWakePaused,
   workspaceWakePaused,
 } from "../core/configuration/workspaceWake.ts";
+import { systemGit } from "../core/git.ts";
 import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
+import { roleDirectories } from "../registry/worktree.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
 export const ROLE_LIST_OPTIONS = {} as const;
@@ -45,19 +47,6 @@ export interface RoleList {
   readonly roles: readonly RoleListEntry[];
 }
 
-/**
- * The directory a role's session runs in: its app's directory for an app with several roles, else
- * the host root, as `role list` reports it.
- */
-export function roleCwd(layout: Layout, registry: Registry, role: string): string {
-  const root = realpathSync(layout.root);
-  const { app, role: name } = splitRoleKey(role);
-  const entry = Object.hasOwn(layout.config.apps, app) ? layout.config.apps[app] : undefined;
-  return name !== null && entry !== undefined
-    ? resolve(root, entry.path)
-    : resolve(root, registry.host.root);
-}
-
 /** The registered roles selected by `addresses`, or all of them, with their launch facts. */
 export function roleList(
   layout: Layout,
@@ -67,6 +56,7 @@ export function roleList(
 ): RoleList {
   const root = realpathSync(layout.root);
   const { apps } = layout.config;
+  const git = systemGit(env);
   const selected =
     addresses.length === 0
       ? Object.keys(registry.roles)
@@ -75,6 +65,7 @@ export function roleList(
     const record = registry.roles[key]!;
     const { app, role } = splitRoleKey(key);
     const entry = Object.hasOwn(apps, app) ? apps[app] : undefined;
+    const { cwd, worktree } = roleDirectories(git, root, layout.config, key);
     return {
       address: key,
       app,
@@ -82,12 +73,12 @@ export function roleList(
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
       },
-      cwd: roleCwd(layout, registry, key),
+      cwd,
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       role,
       short: entry?.short ?? app,
-      worktree: resolve(root, record.worktree),
+      worktree,
     };
   });
   const codex = Object.keys(registry.roles).some(

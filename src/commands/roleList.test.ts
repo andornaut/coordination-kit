@@ -103,7 +103,7 @@ describe("role list", () => {
         address: "archies-dog-walks/tech",
         app: "archies-dog-walks",
         conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
-        cwd: join(base, "archies-dog-walks"),
+        cwd: join(base, "archies-dog-walks/.worktrees/tech"),
         default: true,
         harness: "claude",
         role: "tech",
@@ -114,12 +114,12 @@ describe("role list", () => {
         address: "game-coordinator",
         app: "game-coordinator",
         conversations: { claude: CLAUDE_COORDINATOR, codex: null },
-        cwd: root,
+        cwd: join(root, ".worktrees/default"),
         default: true,
         harness: "claude",
         role: null,
         short: "game-coordinator",
-        worktree: root,
+        worktree: join(root, ".worktrees/default"),
       },
     ]);
   });

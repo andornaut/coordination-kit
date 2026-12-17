@@ -970,7 +970,6 @@ describe("apps sharing one checkout", () => {
       draft.roles.alpha = {
         conversations: { claude: ALPHA },
         ownership: "active",
-        worktree: "apps/alpha",
       };
     });
     const run = async (cwd: string, ...argv: string[]) => {
