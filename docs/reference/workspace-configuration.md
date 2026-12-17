@@ -1,7 +1,8 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes app IDs and paths from `coordination-kit role list`.
+Workspace Kit takes roles from `coordination-kit role list` and delivery lanes
+from `delivery-kit apps`.
 Use the registered role key for `--role`, `sessions.windows`, panes, and
 checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
 shared contracts through `roleTypes`.
@@ -50,9 +51,15 @@ beside `coordination-kit.json` with the same app IDs and paths. Set the app's
 for lanes managed elsewhere. Omit `delivery` entirely for a sessions-only
 workspace.
 
+Workspace Kit lists the lanes with `delivery-kit apps` from the Delivery Kit
+installed at the workspace root, with `DELIVERY_KIT_ROOT` set to the
+workspace. Without that install the workspace has no lanes. Each
+`delivery.startup` key must name a listed lane, and each lane's runner commands
+use the Delivery Kit installed in its app checkout.
+
 `stop` and an unscoped `start` manage every `coordinator` lane. With
-`--role`, `start` and `check` select only the lanes of the apps the selected
-roles belong to.
+`--role`, `start` and `check` select only the lanes whose app is the `app`
+of a selected role.
 
 ## Coordination Kit interface
 
@@ -61,18 +68,19 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                                |
-| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, app paths, Codex control socket, and each role's app, harness, conversations and paths |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                      |
-| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                         |
+| Command                                    | Workspace Kit uses                                                                                                           |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                 |
+| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                    |
 
 `start`, `stop` and the session commands read `role list` again before each
 change and refuse when its revision has changed. Checkpoints and Workspace Kit
-locks live under the reported state directory. A role whose `app` is listed
-in `apps` belongs to that app: membership selects its delivery lane and its
-default window name, `app_<app>_<role>`. Kits and the workspace role use
-`role_<role>` unless `sessions.windows` names them.
+locks live under the reported state directory. Workspace Kit does not use the
+role list `apps`. A named role (non-null `role`) gets the default window name
+`app_<app>_<address>`, and the default role of a single-role app, such as a kit
+or the workspace role, gets `role_<address>`. Slashes in the address become
+underscores, and `sessions.windows` overrides either name.
 
 ## Compatibility
 

@@ -23,7 +23,11 @@ import {
 import { installedMessaging, roleTools } from "../scripts/role-tools.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+import {
+  coordinationKit,
+  deliveryKitApps,
+  roleEntry,
+} from "./fixtures/coordination-kit.mjs";
 
 function workspace(test) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -162,7 +166,6 @@ test("check reports installed kits and selected delivery without blocking sessio
     ck: coordinationKit({
       revision: 1,
       codexControlSocket: "/run/codex.sock",
-      apps: [{ app: "example", path: root }],
       roles: [
         roleEntry("operator", {
           app: "example",
@@ -172,6 +175,7 @@ test("check reports installed kits and selected delivery without blocking sessio
         }),
       ],
     }),
+    workspaceDk: deliveryKitApps([{ app: "example", path: root }]),
     processes: () => [],
     panes: () => [],
     socketAvailable: async () => true,

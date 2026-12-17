@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   normaliseRoleList,
-  workspaceLayout,
+  readRoleList,
 } from "../scripts/coordination-cli.mjs";
 import {
   appForRole,
@@ -13,7 +13,7 @@ import {
 } from "../scripts/session-plan.mjs";
 import { markPane, resumeSlot } from "../scripts/sessions.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
-import { roleEntry } from "./fixtures/coordination-kit.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
@@ -25,10 +25,15 @@ const roleList = normaliseRoleList({
   root,
   stateDir: "/fixture/.coordination-kit",
   codexControlSocket: socket,
-  apps: Object.entries(paths).map(([app, path]) => ({ app, path })),
+  apps: [
+    ...Object.entries(paths).map(([app, path]) => ({ app, path })),
+    { app: "ops", path: null },
+  ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
-      app: apps[role] ?? role,
+      ...(apps[role]
+        ? { app: apps[role], role: role.split("/").at(-1), default: false }
+        : {}),
       worktree: `/fixture/edits/${index}`,
       cwd: paths[apps[role]] ?? root,
       conversations: {
@@ -37,14 +42,13 @@ const roleList = normaliseRoleList({
     }),
   ),
 });
-const { config } = workspaceLayout(roleList);
 
 test("uses exact app membership and independent workspace presentation", () => {
   const settings = {
     namespace: "team",
     windows: { "other/editor": "editor" },
   };
-  const slots = plan(roleList, { roles, config, settings }, [], []);
+  const slots = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
     slots.map(({ role, appId, cwd, worktree, session, name }) => ({
       role,
@@ -82,18 +86,15 @@ test("uses exact app membership and independent workspace presentation", () => {
     ],
   );
   const editor = roleList.roles["other/editor"];
-  assert.equal(windowName(config, editor), "app_second_other_editor");
-  assert.equal(appForRole(config, editor), "second");
-  assert.equal(appForRole(config, roleList.roles.ops), null);
+  assert.equal(windowName(editor), "app_second_other_editor");
+  assert.equal(appForRole(editor), "second");
+  assert.equal(appForRole(roleList.roles.ops), null);
 });
 
 test("kits, the workspace role and game roles keep their window names", () => {
-  const games = normaliseRoleList({
+  // The fixture port lists every app, kits and the workspace role included.
+  const ck = coordinationKit({
     revision: 1,
-    root: "/games",
-    stateDir: "/games/.coordination-kit",
-    codexControlSocket: null,
-    apps: [{ app: "archies-dog-walks", path: "/archies-dog-walks" }],
     roles: [
       roleEntry("delivery-kit", { cwd: "/games" }),
       roleEntry("games-workspace", { cwd: "/games" }),
@@ -105,10 +106,14 @@ test("kits, the workspace role and game roles keep their window names", () => {
       }),
     ],
   });
+  const games = readRoleList({ ck }, "/games");
+  assert.deepEqual(JSON.parse(ck("/games", ["role", "list"]).stdout).apps, [
+    { app: "delivery-kit", path: null },
+    { app: "games-workspace", path: null },
+    { app: "archies-dog-walks", path: "/archies-dog-walks" },
+  ]);
   const names = (settings) =>
-    Object.values(games.roles).map((entry) =>
-      windowName(workspaceLayout(games).config, entry, settings),
-    );
+    Object.values(games.roles).map((entry) => windowName(entry, settings));
   assert.deepEqual(names(), [
     "role_delivery-kit",
     "role_games-workspace",
@@ -139,7 +144,7 @@ test("workspace settings require registered role keys", () => {
 test("requires an exact registered role while preserving the existing pane binding", () => {
   const settings = { windows: { ops: "workspace" } };
   assert.throws(
-    () => plan(roleList, { roles: ["former-operator"], config }, [], []),
+    () => plan(roleList, { roles: ["former-operator"] }, [], []),
     /no registered role named/,
   );
 
@@ -159,7 +164,6 @@ test("requires an exact registered role while preserving the existing pane bindi
     roleList,
     {
       roles: ["ops"],
-      config,
       settings,
     },
     [pane],
@@ -236,7 +240,6 @@ test("rejects duplicate launch targets", () => {
         roleList,
         {
           roles,
-          config,
           settings: { windows: { maintainer: "one", ops: "one" } },
         },
         [],
@@ -247,7 +250,7 @@ test("rejects duplicate launch targets", () => {
 });
 
 test("ignores role names in other namespaces but preserves exact or ambiguous frontends", () => {
-  const options = { roles: ["maintainer"], config };
+  const options = { roles: ["maintainer"] };
   const nativeId = roleList.roles.maintainer.conversations.codex;
   const other = {
     pane: "%1",
@@ -348,7 +351,7 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   const select = (settings, panes = [], processes = []) =>
     plan(
       bindings,
-      { config, roles: ["maintainer", "ops"], settings },
+      { roles: ["maintainer", "ops"], settings },
       panes,
       processes,
     );

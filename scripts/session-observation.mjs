@@ -128,7 +128,6 @@ export function inspectPanes(all, tmux = runTmux) {
 }
 
 export function observeRegisteredSlots(
-  layout,
   roleList,
   settings,
   ports = {},
@@ -145,7 +144,6 @@ export function observeRegisteredSlots(
     {
       roles,
       includeUnbound: true,
-      config: layout.config,
       settings,
       previousSlot,
     },

@@ -17,10 +17,11 @@ export function roleEntry(address, fields = {}) {
 }
 
 /**
- * state: {revision, roles: [entries], apps?: [{app, path}], codexControlSocket?,
- * stateDir?, root?, questions?: [], paused?: boolean}. Like Coordination Kit, the
- * port reports the --root it was given and a state directory beneath it unless the
- * state overrides them. Tests mutate state between calls to simulate concurrent writes.
+ * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?,
+ * questions?: [], paused?: boolean}. Like Coordination Kit, the port reports the
+ * --root it was given, a state directory beneath it, and every app of the listed
+ * roles, with a path only for apps with named roles. Tests mutate state between
+ * calls to simulate concurrent writes.
  */
 export function coordinationKit(state) {
   const calls = [];
@@ -34,7 +35,12 @@ export function coordinationKit(state) {
         root: state.root ?? root,
         stateDir: state.stateDir ?? join(root, ".coordination-kit"),
         codexControlSocket: state.codexControlSocket ?? null,
-        apps: state.apps ?? [],
+        apps: [...new Set(state.roles.map((entry) => entry.app))].map((app) => {
+          const named = state.roles.find(
+            (entry) => entry.app === app && entry.role !== null,
+          );
+          return { app, path: named ? named.cwd : null };
+        }),
         roles: state.roles,
       };
     else if (command === "question list")
@@ -48,4 +54,20 @@ export function coordinationKit(state) {
     return { status: 0, stdout: JSON.stringify(reply), stderr: "" };
   };
   return Object.assign(port, { calls, state });
+}
+
+/** A workspace Delivery Kit port that answers `delivery-kit apps` for the given lanes. */
+export function deliveryKitApps(lanes) {
+  const calls = [];
+  const port = (args, env) => {
+    calls.push({ args, env });
+    const apps = lanes.map(({ app, path }) => ({
+      id: app,
+      name: app,
+      path,
+      bus: join(path, ".bus"),
+    }));
+    return { status: 0, stdout: JSON.stringify({ schema: 1, apps }) };
+  };
+  return Object.assign(port, { calls });
 }

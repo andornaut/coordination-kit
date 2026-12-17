@@ -6,7 +6,11 @@ import { test } from "node:test";
 import { inspectPanes } from "../scripts/session-observation.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { main as stop } from "../scripts/stop.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+import {
+  coordinationKit,
+  deliveryKitApps,
+  roleEntry,
+} from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
@@ -25,10 +29,6 @@ function workspace(t) {
   const state = {
     revision: 4,
     stateDir: varDir,
-    apps: [
-      { app: "example", path: root },
-      { app: "external", path: root },
-    ],
     roles: [
       roleEntry("operator", {
         app: "example",
@@ -43,6 +43,10 @@ function workspace(t) {
   const output = [];
   const ports = {
     ck: coordinationKit(state),
+    workspaceDk: deliveryKitApps([
+      { app: "example", path: root },
+      { app: "external", path: root },
+    ]),
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
     panes: () => [],

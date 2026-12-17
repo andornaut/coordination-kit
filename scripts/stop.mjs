@@ -8,6 +8,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
+  deliveryLanes,
   installedDk,
   managedRunnerApps,
   stopCommandTimeout,
@@ -116,10 +117,12 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     root,
     ports.readFile,
   );
-  const runnerApps = managedRunnerApps(layout.config.apps, deliveryStartup);
+  const env = ports.env ?? process.env;
+  const lanes = deliveryLanes({ ...ports, env }, root);
+  const runnerApps = managedRunnerApps(lanes, deliveryStartup);
   const runnerPorts = {
-    dk: ports.dk ?? installedDk(layout, stopCommandTimeout),
-    env: ports.env ?? process.env,
+    dk: ports.dk ?? installedDk(lanes, stopCommandTimeout),
+    env,
   };
   const currentRoleList = () => {
     assertOrdinaryWorkspace(root);
@@ -140,7 +143,6 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
       });
       const observe = (previousSlot) => {
         const slots = observeRegisteredSlots(
-          layout,
           currentRoleList(),
           sessions,
           ports,

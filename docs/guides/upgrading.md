@@ -30,18 +30,23 @@
 The next release requires Coordination Kit 20 and, for delegated runners,
 Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
 
-1. Install both kits before restarting. Workspace Kit reads roles, app paths,
-   the state directory, pending questions and the wake pause only through the
+1. Install both kits before restarting. Workspace Kit reads roles, the state
+   directory, pending questions and the wake pause only through the
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. `start --role` and `check --role` select the lanes of the apps the selected
-   roles belong to. Workspace Kit no longer uses the registry's
+2. Workspace Kit lists delivery lanes with `delivery-kit apps` from the
+   Delivery Kit installed at the workspace root, which reads
+   `delivery-workspace.json`. Keep that install for delegated runners. See
+   [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
+3. `start --role` and `check --role` select the lanes whose app is the `app`
+   of a selected role. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
-3. Host integrations that call `startupBrief` or `sortWindows` from the
-   `sessions` export pass the result of `readRoleList` instead of a registry.
-   `controlSocket` takes that role list instead of an environment, and
-   `workspaceLayout` derives the layout from it.
+4. Host integrations that call `startupBrief` or `sortWindows` from the
+   `sessions` export pass the result of `readRoleList` instead of a registry,
+   and `sortWindows` no longer takes a configuration argument. `controlSocket`
+   takes that role list instead of an environment, and `workspaceLayout`
+   derives the layout from it.
 
 ## Upgrade to 0.10.0
 

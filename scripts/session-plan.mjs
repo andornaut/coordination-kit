@@ -16,17 +16,17 @@ export function sessionNamespace(settings) {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
-/** A role belongs to a listed app. Kits and the workspace role are named after the role. */
-export function appForRole(config, entry) {
-  return Object.hasOwn(config.apps, entry.app) ? entry.app : null;
+/** The app of a named role, or null for the default role of a single-role app (kits, the workspace role). */
+export function appForRole(entry) {
+  return entry.role === null ? null : entry.app;
 }
 
-export function windowName(config, entry, settings) {
+export function windowName(entry, settings) {
   const role = entry.address;
   const windows = settings?.windows ?? {};
   if (Object.hasOwn(windows, role))
     return tmuxName(windows[role], `window name for ${role}`);
-  const app = appForRole(config, entry);
+  const app = appForRole(entry);
   const roleToken = role.replaceAll("/", "_");
   return tmuxName(
     app === null ? `role_${roleToken}` : `app_${app}_${roleToken}`,
@@ -136,7 +136,7 @@ export function plan(roleList, options, panes, processes) {
   if (!options.roles?.length) throw new Error("Select at least one --role");
   if (options.harness && !["codex", "claude"].includes(options.harness))
     throw new Error("Invalid harness");
-  const { config, settings } = options;
+  const { settings } = options;
   const namespace = sessionNamespace(settings);
   const roles = [
     ...new Set(options.roles.map((role) => requireRole(roleList, role))),
@@ -153,9 +153,9 @@ export function plan(roleList, options, panes, processes) {
       );
     const id = record.conversations[harness];
     const { worktree, cwd } = record;
-    const appId = appForRole(config, record);
+    const appId = appForRole(record);
     const session = `${harness}-${namespace}`;
-    const name = windowName(config, record, settings);
+    const name = windowName(record, settings);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${session}:${name}`;
     if (targets.has(target))

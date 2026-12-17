@@ -14,8 +14,15 @@ import {
   selectRoles,
   usage,
 } from "../scripts/start.mjs";
-import { managedRunnerApps } from "../scripts/delivery-runner.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+import {
+  deliveryLanes,
+  managedRunnerApps,
+} from "../scripts/delivery-runner.mjs";
+import {
+  coordinationKit,
+  deliveryKitApps,
+  roleEntry,
+} from "./fixtures/coordination-kit.mjs";
 
 const app = "sample";
 const root = "/workspace";
@@ -46,16 +53,15 @@ const receipt = {
   status: { running: true },
 };
 
-// A role list for the workspace at "/" whose state directory is scratch space.
-function workspacePorts(t, apps, state) {
+// A workspace at "/" with Delivery Kit lanes and a scratch state directory.
+function workspacePorts(t, lanes, state) {
   const stateDir = mkdtempSync(join(tmpdir(), "workspace-kit-start-"));
   t.after(() => rmSync(stateDir, { recursive: true }));
   return {
-    ck: coordinationKit({
-      ...state,
-      stateDir,
-      apps: apps.map((app) => ({ app, path: `/${app}` })),
-    }),
+    ck: coordinationKit({ ...state, stateDir }),
+    workspaceDk: deliveryKitApps(
+      lanes.map((app) => ({ app, path: `/${app}` })),
+    ),
   };
 }
 
@@ -253,7 +259,6 @@ const roleList = normaliseRoleList({
   root: "/",
   stateDir: "/.coordination-kit",
   codexControlSocket: null,
-  apps: [{ app: "reporting", path: "/reporting" }],
 });
 const dialog = (option = "❯ 1. I am using this for local development") =>
   [
@@ -418,8 +423,43 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   );
 });
 
+test("delivery lanes come from the workspace Delivery Kit apps command", () => {
+  const workspaceDk = deliveryKitApps([{ app: "sample", path: "/sample" }]);
+  assert.deepEqual(
+    deliveryLanes({ workspaceDk, env: { ...nativeEnv, PATH: "/bin" } }, root),
+    [{ app: "sample", path: "/sample" }],
+  );
+  assert.deepEqual(workspaceDk.calls, [
+    { args: ["apps"], env: { DELIVERY_KIT_ROOT: root, PATH: "/bin" } },
+  ]);
+  assert.deepEqual(deliveryLanes({ workspaceDk: null }, root), []);
+  const reply = (status, stdout, stderr = "") => ({
+    workspaceDk: () => ({ status, stdout, stderr }),
+  });
+  assert.throws(
+    () =>
+      deliveryLanes(reply(1, "", "delivery-kit: invalid workspace\n"), root),
+    /delivery-kit apps failed: delivery-kit: invalid workspace$/,
+  );
+  for (const apps of [
+    [{ id: "sample", path: "sample" }],
+    [
+      { id: "sample", path: "/a" },
+      { id: "sample", path: "/b" },
+    ],
+  ])
+    assert.throws(
+      () => deliveryLanes(reply(0, JSON.stringify({ schema: 1, apps })), root),
+      /Unexpected delivery-kit apps output/,
+    );
+});
+
 test("unscoped runner selection follows startup mode and role scope follows app membership", () => {
-  const apps = { selected: {}, other: {}, external: {} };
+  const apps = [
+    { app: "external", path: "/external" },
+    { app: "other", path: "/other" },
+    { app: "selected", path: "/selected" },
+  ];
   const startup = {
     selected: "coordinator",
     other: "coordinator",

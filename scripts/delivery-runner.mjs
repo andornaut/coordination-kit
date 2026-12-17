@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
 
 import { installedVersion } from "./role-tools.mjs";
 
@@ -15,15 +16,71 @@ export function runnerEnv(base, root, socket) {
   return env;
 }
 
+const DK_CLI = "node_modules/@andornaut/delivery-kit/dist/cli.js";
+
+/** Run the Delivery Kit installed at the workspace root, or null when it has none. */
+export function workspaceDk(root, timeout = 30000) {
+  const cli = resolve(root, DK_CLI);
+  if (!existsSync(cli)) return null;
+  return (args, env) =>
+    spawnSync(process.execPath, [cli, ...args], {
+      env,
+      encoding: "utf8",
+      timeout,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+}
+
+/**
+ * The workspace's Delivery Kit lanes as [{app, path}], from `delivery-kit apps`:
+ * {"schema": 1, "apps": [{"id", "name", "path", "bus"}]} sorted by id, with
+ * absolute paths. A workspace without Delivery Kit at its root has no lanes.
+ */
+export function deliveryLanes(ports, root) {
+  const run =
+    ports.workspaceDk === undefined ? workspaceDk(root) : ports.workspaceDk;
+  if (!run) return [];
+  const result = run(
+    ["apps"],
+    runnerEnv(ports.env ?? process.env, root, undefined),
+  );
+  if (result.error || result.status !== 0)
+    throw new Error(
+      `delivery-kit apps failed: ${
+        result.stderr?.trim() ||
+        result.error?.message ||
+        `exit ${result.status}`
+      }`,
+    );
+  let output;
+  try {
+    output = JSON.parse(result.stdout);
+  } catch {
+    throw new Error("delivery-kit apps printed invalid JSON");
+  }
+  const valid =
+    output?.schema === 1 &&
+    Array.isArray(output.apps) &&
+    output.apps.every(
+      (entry) =>
+        typeof entry?.id === "string" &&
+        entry.id.length > 0 &&
+        typeof entry.path === "string" &&
+        isAbsolute(entry.path),
+    ) &&
+    new Set(output.apps.map((entry) => entry.id)).size === output.apps.length;
+  if (!valid) throw new Error("Unexpected delivery-kit apps output");
+  return output.apps.map(({ id, path }) => ({ app: id, path }));
+}
+
 // Without a selection, every lane with coordinator startup is selected. With
 // one, only the lanes of the selected apps.
-export function managedRunnerApps(apps, deliveryStartup, selectedApps) {
+export function managedRunnerApps(lanes, deliveryStartup, selectedApps) {
+  const apps = lanes.map((lane) => lane.app);
   for (const app of Object.keys(deliveryStartup))
-    if (!Object.hasOwn(apps, app))
+    if (!apps.includes(app))
       throw new Error(`Unknown app in deliveryStartup: ${app}`);
-  return Object.keys(apps)
-    .sort()
-    .filter((app) => selectedLane(deliveryStartup, selectedApps, app));
+  return apps.filter((app) => selectedLane(deliveryStartup, selectedApps, app));
 }
 
 function selectedLane(deliveryStartup, selectedApps, app) {
@@ -47,26 +104,16 @@ export function currentRunnerPid(status) {
     : null;
 }
 
-export function installedDk(layout, timeout = 300000) {
-  const apps = layout.config.apps;
+/** Run the Delivery Kit installed in a lane's app checkout. */
+export function installedDk(lanes, timeout = 300000) {
+  const paths = Object.fromEntries(lanes.map(({ app, path }) => [app, path]));
   return (app, args, env) =>
-    spawnSync(
-      process.execPath,
-      [
-        resolve(
-          layout.root,
-          apps[app].path,
-          "node_modules/@andornaut/delivery-kit/dist/cli.js",
-        ),
-        ...args,
-      ],
-      {
-        env,
-        encoding: "utf8",
-        timeout,
-        stdio: ["ignore", "pipe", "pipe"],
-      },
-    );
+    spawnSync(process.execPath, [resolve(paths[app], DK_CLI), ...args], {
+      env,
+      encoding: "utf8",
+      timeout,
+      stdio: ["ignore", "pipe", "pipe"],
+    });
 }
 
 export function dkJson(ports, app, args, env) {
@@ -190,40 +237,37 @@ function observeRunner(ports, app, env) {
 }
 
 export function deliveryDiagnostics(
-  layout,
+  root,
+  lanes,
   deliveryStartup,
   selectedApps,
   ports,
 ) {
-  const { root, config } = layout;
-  const apps = config.apps ?? {};
   const env = runnerEnv(process.env, root, process.env.SSH_AUTH_SOCK);
-  const runnerPorts = { dk: ports.dk ?? installedDk(layout, 3000) };
+  const runnerPorts = { dk: ports.dk ?? installedDk(lanes, 3000) };
   return {
-    lanes: Object.keys(apps)
-      .sort()
-      .map((app) => {
-        const installedDeliveryKit = installedVersion(
-          resolve(root, apps[app].path),
-          "@andornaut/delivery-kit",
-        );
-        const selectedForStartup = selectedLane(
-          deliveryStartup,
-          selectedApps,
-          app,
-        );
-        let runner = { status: "not-observed" };
-        if (selectedForStartup)
-          runner = installedDeliveryKit
-            ? observeRunner(runnerPorts, app, env)
-            : { status: "unavailable" };
-        return {
-          app,
-          startup: deliveryStartup[app] ?? "unconfigured",
-          selectedForStartup,
-          installedDeliveryKit,
-          runner,
-        };
-      }),
+    lanes: lanes.map(({ app, path }) => {
+      const installedDeliveryKit = installedVersion(
+        path,
+        "@andornaut/delivery-kit",
+      );
+      const selectedForStartup = selectedLane(
+        deliveryStartup,
+        selectedApps,
+        app,
+      );
+      let runner = { status: "not-observed" };
+      if (selectedForStartup)
+        runner = installedDeliveryKit
+          ? observeRunner(runnerPorts, app, env)
+          : { status: "unavailable" };
+      return {
+        app,
+        startup: deliveryStartup[app] ?? "unconfigured",
+        selectedForStartup,
+        installedDeliveryKit,
+        runner,
+      };
+    }),
   };
 }

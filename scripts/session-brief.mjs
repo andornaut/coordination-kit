@@ -26,19 +26,19 @@ export function startupBrief(
   write = false,
   settings,
 ) {
-  const { root, config, varDir } = layout;
+  const { root, varDir } = layout;
   const workspaceScope = roleContract(catalog, slot.role).scope === "workspace";
-  const app = appForRole(config, roleList.roles[slot.role]);
+  const app = appForRole(roleList.roles[slot.role]);
   const contacts = [];
   const unavailableContacts = [];
   for (const role of Object.keys(roleList.roles).sort()) {
     try {
-      const contactApp = appForRole(config, roleList.roles[role]);
+      const contactApp = appForRole(roleList.roles[role]);
       if (!workspaceScope && contactApp !== null && contactApp !== app)
         continue;
       const { harness, id, cwd, worktree } = plan(
         roleList,
-        { roles: [role], config, settings },
+        { roles: [role], settings },
         [],
         [],
       )[0];

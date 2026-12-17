@@ -19,7 +19,10 @@ const output = (fields = {}) => ({
   root: "/games",
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
-  apps: [{ app: "ada", path: "/ada" }],
+  apps: [
+    { app: "ada", path: "/ada" },
+    { app: "games-workspace", path: null },
+  ],
   roles: [
     roleEntry("games-workspace", {
       conversations: { claude: id },
@@ -38,7 +41,7 @@ const output = (fields = {}) => ({
   ...fields,
 });
 
-test("role list output is keyed by app and address and supplies the layout", () => {
+test("role list output is keyed by address and supplies the layout", () => {
   const list = normaliseRoleList(output());
   assert.equal(list.revision, 7);
   assert.deepEqual(Object.keys(list.roles), ["games-workspace", "ada/tech"]);
@@ -60,8 +63,8 @@ test("role list output is keyed by app and address and supplies the layout", () 
     root: "/games",
     varDir: "/games/.coordination-kit",
     handoffsDir: "/games/.coordination-kit/handoffs",
-    config: { apps: { ada: { path: "/ada" } } },
   });
+  assert.equal(Object.hasOwn(list, "apps"), false);
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -72,8 +75,6 @@ test("role list output that breaks the contract is refused", () => {
     [output({ root: "games" }), /root/],
     [output({ stateDir: undefined }), /stateDir/],
     [output({ codexControlSocket: undefined }), /codexControlSocket/],
-    [output({ apps: {} }), /apps/],
-    [output({ apps: [{ app: "ada", path: "ada" }] }), /app/],
     [output({ roles: {} }), /roles/],
     [roles(kit, kit), /duplicate games-workspace/],
     [roles({ ...kit, app: null }), /games-workspace/],

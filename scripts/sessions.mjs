@@ -20,7 +20,7 @@ import {
   readRoleList,
   workspaceLayout,
 } from "./coordination-cli.mjs";
-import { deliveryDiagnostics } from "./delivery-runner.mjs";
+import { deliveryDiagnostics, deliveryLanes } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { catalogHash, loadCatalog, roleContract } from "./role-catalog.mjs";
 import {
@@ -159,7 +159,7 @@ export function markPane(slot, handoffMarker, tmux = runTmux) {
   }
 }
 
-export function sortWindows(roleList, config, slot, tmux = runTmux, settings) {
+export function sortWindows(roleList, slot, tmux = runTmux, settings) {
   const rows = tmux([
     "list-panes",
     "-s",
@@ -173,7 +173,7 @@ export function sortWindows(roleList, config, slot, tmux = runTmux, settings) {
     const [id, index, name, role, harness] = line.split("\t");
     const known =
       Object.hasOwn(roleList.roles, role ?? "") &&
-      windowName(config, roleList.roles[role], settings) === name &&
+      windowName(roleList.roles[role], settings) === name &&
       harness === slot.harness;
     const item = groups.get(id) ?? {
       id,
@@ -400,7 +400,6 @@ export async function main(
     includeUnbound: !values.role,
     harness: values.harness,
     held: values.held ?? false,
-    config: layout.config,
     settings,
   };
   if (expectedRevision !== undefined && roleList.revision !== expectedRevision)
@@ -537,13 +536,7 @@ export async function main(
           ports.tmux ?? runTmux,
         );
         if (fresh.state === "missing")
-          sortWindows(
-            roleList,
-            layout.config,
-            fresh,
-            ports.tmux ?? runTmux,
-            settings,
-          );
+          sortWindows(roleList, fresh, ports.tmux ?? runTmux, settings);
         const observe = () => {
           const observed = observeSlot(slot.role);
           return currentCatalog() ? observed : undefined;
@@ -587,6 +580,14 @@ export async function main(
       }
     });
   }
+  let lanes = [];
+  if (command === "check") {
+    try {
+      lanes = deliveryLanes(ports, root);
+    } catch (error) {
+      issues.push(error.message);
+    }
+  }
   (ports.output ?? console.log)(
     JSON.stringify(
       {
@@ -597,7 +598,8 @@ export async function main(
           ? {
               kits: kitVersions(root),
               delivery: deliveryDiagnostics(
-                layout,
+                root,
+                lanes,
                 deliveryStartup,
                 values.role
                   ? appsForRoles(

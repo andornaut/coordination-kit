@@ -14,6 +14,7 @@ import {
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
+  deliveryLanes,
   dkJson,
   installedDk,
   isRunnerPid,
@@ -325,8 +326,9 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   } = readWorkspaceSettings(root, ports.readFile);
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles);
+  const lanes = deliveryLanes(ports, root);
   const runnerApps = managedRunnerApps(
-    layout.config.apps,
+    lanes,
     deliveryStartup,
     options.roles.length ? appsForRoles(roleList, roles) : undefined,
   );
@@ -346,7 +348,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
     .map((item) => ({ ...item, channel: settings.claudeChannel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
   const runnerPorts = {
-    dk: installedDk(layout),
+    dk: installedDk(lanes),
     ...ports,
     socket:
       deliverySshAgent === "desktop"
@@ -373,12 +375,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           const current = readRoleList(ports, root);
           if (current.revision !== roleList.revision)
             throw new Error("Registry changed; retry start");
-          const slots = observeRegisteredSlots(
-            layout,
-            current,
-            settings,
-            ports,
-          );
+          const slots = observeRegisteredSlots(current, settings, ports);
           if (
             slots.some(
               (slot) =>

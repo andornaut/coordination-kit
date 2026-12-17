@@ -4,9 +4,6 @@ import { installedMessaging } from "./role-tools.mjs";
 
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
-// CLEANUP (added 2026-12-17): confirm against the Coordination Kit 20 candidate archive
-// that role list `apps` omits kits and the workspace role, and that `root` is the
-// real path given to --root. Then remove this note.
 
 const HARNESSES = ["claude", "codex"];
 const object = (value) =>
@@ -68,11 +65,13 @@ export function ckJson(ports, root, args) {
  * Normalise `role list` output (Coordination Kit 20):
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
- *    "apps": [{"app", "path": ABS}],
+ *    "apps": [{"app", "path": ABS|null}],
  *    "roles": [{"address", "app", "role", "default", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
- * Returns the same fields with `apps` and `roles` keyed by ID and address.
+ * Workspace Kit does not use `apps`: role naming comes from each role entry and
+ * delivery lanes come from Delivery Kit. Returns the other fields with `roles`
+ * keyed by address.
  */
 export function normaliseRoleList(raw) {
   const invalid = (detail) =>
@@ -83,15 +82,7 @@ export function normaliseRoleList(raw) {
     if (!absolute(raw[field])) throw invalid(field);
   if (raw.codexControlSocket !== null && !absolute(raw.codexControlSocket))
     throw invalid("codexControlSocket");
-  if (!Array.isArray(raw.apps)) throw invalid("apps");
   if (!Array.isArray(raw.roles)) throw invalid("roles");
-  const apps = {};
-  for (const entry of raw.apps) {
-    if (!object(entry) || !text(entry.app) || !absolute(entry.path))
-      throw invalid("app");
-    if (Object.hasOwn(apps, entry.app)) throw invalid(`duplicate ${entry.app}`);
-    apps[entry.app] = { path: entry.path };
-  }
   const roles = {};
   for (const entry of raw.roles) {
     if (!object(entry) || !text(entry.address)) throw invalid("address");
@@ -130,7 +121,6 @@ export function normaliseRoleList(raw) {
     root: raw.root,
     stateDir: raw.stateDir,
     codexControlSocket: raw.codexControlSocket,
-    apps,
     roles,
   };
 }
@@ -145,13 +135,12 @@ export function readRoleList(ports, root) {
   return roleList;
 }
 
-/** Paths and apps for the workspace, all taken from the role list. */
+/** Workspace paths, all taken from the role list. */
 export function workspaceLayout(roleList) {
   return {
     root: roleList.root,
     varDir: roleList.stateDir,
     handoffsDir: resolve(roleList.stateDir, "handoffs"),
-    config: { apps: roleList.apps },
   };
 }
 
