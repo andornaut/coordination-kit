@@ -1,5 +1,5 @@
-// Test scaffolding for the Claude adapter: a scratch game-coordinator that configures
-// `game-coordinator` as its coordinator, with a registry and a fake `claude` executable whose
+// Test scaffolding for the Claude adapter: a scratch game-coordinator, the app at `.` whose role
+// receives wake failure reports, with a registry and a fake `claude` executable whose
 // `agents --json` lists the coordinator and the Archie tech as idle. Used only by tests.
 import { chmodSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,11 +8,9 @@ import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
-  coordinatorConfig,
   makeFixture,
   registryInput,
   TEST_CLOCK,
-  writeFixtureJson,
 } from "../../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../../registry/index.ts";
 
@@ -30,10 +28,6 @@ function idle(sessionId: string): Record<string, unknown> {
 
 export function claudeFixture(): ClaudeFixture {
   const { base, root } = makeFixture();
-  writeFixtureJson(join(root, "coordination-kit.json"), {
-    ...coordinatorConfig(),
-    coordinator: "game-coordinator",
-  });
   const layout = loadLayout(root);
   createRegistry(
     TEST_CLOCK,

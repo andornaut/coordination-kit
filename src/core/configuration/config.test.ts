@@ -14,12 +14,11 @@ const GAMES = {
     },
     "games-workspace": { path: "." },
   },
-  coordinator: "games-workspace",
   schema: 2,
 };
 
 describe("validateConfig", () => {
-  it("stores each app's roles as role keys and resolves the coordinator", () => {
+  it("stores each app's roles as role keys", () => {
     const config = validateConfig(GAMES);
     expect(config.apps.dogs).toEqual({
       defaultRole: "dogs/tech",
@@ -35,9 +34,22 @@ describe("validateConfig", () => {
       roles: ["delivery-kit"],
       short: "delivery-kit",
     });
-    expect(config.coordinator).toBe("games-workspace");
-    expect(validateConfig({ ...GAMES, coordinator: "dogs/tech" }).coordinator).toBe("dogs/tech");
+    expect(config).not.toHaveProperty("deprecated");
   });
+
+  it.each(["games-workspace", "nobody", 7])(
+    "accepts and ignores the deprecated coordinator %j",
+    (coordinator) => {
+      const config = validateConfig({ ...GAMES, coordinator });
+      expect(config).not.toHaveProperty("coordinator");
+      expect(config.deprecated).toEqual([
+        {
+          message: expect.stringContaining("removed in Coordination Kit 21") as string,
+          pointer: "/coordinator",
+        },
+      ]);
+    },
+  );
 
   it.each([
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
@@ -60,7 +72,6 @@ describe("validateConfig", () => {
       "must be one of the roles of a",
     ],
     [{ apps: { a: { defaultRole: "a", path: "." } }, schema: 2 }, "needs roles"],
-    [{ ...GAMES, coordinator: "dogs" }, "/coordinator: app dogs has several roles"],
     [
       {
         apps: { "coordination-kit": { defaultRole: "x", path: ".", roles: ["operator", "x"] } },
@@ -68,7 +79,6 @@ describe("validateConfig", () => {
       },
       "coordination-kit/operator is reserved",
     ],
-    [{ ...GAMES, coordinator: "nobody" }, "/coordinator: unknown app: nobody"],
     [{ ...GAMES, sharedRoles: [] }, "/sharedRoles: was removed in Coordination Kit 20"],
     [
       { ...GAMES, timezone: "America/Toronto" },

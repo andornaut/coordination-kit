@@ -104,10 +104,32 @@ it("checks every app in a shared checkout and skips links in finished work files
       { app: "alpha", dirty: false, findings: [], ok: true, path: root, workItems: 2 },
       { app: "beta", findings: [], ok: true, path: join(root, "apps/beta"), workItems: 1 },
     ],
+    notes: [],
     ok: true,
     schema: 1,
   });
   expect(result.json.apps[0].revision).toMatch(/^[0-9a-f]{40}$/);
+});
+
+it("notes the deprecated coordinator key without failing", async () => {
+  const root = fixture({
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
+      coordinator: "beta",
+      schema: 2,
+    })}\n`,
+  });
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_OK, err: "" });
+  expect(result.json.ok).toBe(true);
+  expect(result.json.notes).toEqual([
+    {
+      code: "config-deprecated",
+      message: expect.stringMatching(/^coordinator .*removed in Coordination Kit 21/) as string,
+      path: "coordination-kit.json",
+      pointer: "/coordinator",
+    },
+  ]);
 });
 
 it("reports work-file and documentation findings per app, by app ID or for all", async () => {

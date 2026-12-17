@@ -31,7 +31,7 @@ suite("wake recovery", () => {
   const workspace = workspaces();
 
   contract(
-    "reports a role whose wakes keep failing to the configured coordinator once per pull",
+    "reports a role whose wakes keep failing to the root app's role once per pull",
     async () => {
       const ws = workspace();
       const tech = `${ws.game}/tech`;
@@ -44,7 +44,8 @@ suite("wake recovery", () => {
         },
         schema: 1,
       });
-      ws.updateCoordinatorConfig({ coordinator: "game-coordinator" });
+      // The deprecated coordinator key is ignored: the role of the app at . receives the report.
+      ws.updateCoordinatorConfig({ coordinator: tech });
       // A directory where the role's wake file belongs makes each Claude wake fail.
       const wakes = join(ws.coordinator, ".coordination-kit", "wake", "roles");
       mkdirSync(join(wakes, ws.game, "tech.json"), { recursive: true });

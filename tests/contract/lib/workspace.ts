@@ -114,7 +114,7 @@ export class Workspace {
     this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
   }
 
-  /** Update game-coordinator `coordination-kit.json` fields (for example `coordinator`). */
+  /** Update game-coordinator `coordination-kit.json` fields (for example `apps`). */
   updateCoordinatorConfig(change: Record<string, unknown>): void {
     const path = join(this.coordinator, "coordination-kit.json");
     writeJson(path, { ...JSON.parse(readFileSync(path, "utf8")), ...change });

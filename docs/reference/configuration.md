@@ -14,7 +14,6 @@ schema 2.
 ```json
 {
   "schema": 2,
-  "coordinator": "workspace",
   "apps": {
     "dashboard": {
       "name": "Dashboard",
@@ -32,7 +31,6 @@ schema 2.
 | --------------- | -------- | ------------------------------------------------------------------------------- |
 | `schema`        | Yes      | `2`.                                                                            |
 | `apps`          | Yes      | At least one app; see [apps and roles](#apps-and-roles).                        |
-| `coordinator`   | No       | The address that receives the store's reports; see [coordinator](#coordinator). |
 | `review`        | No       | Review stages for work items; see [review](#review).                            |
 | `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
 | `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
@@ -43,6 +41,9 @@ Unknown keys are refused. Each problem is reported with its JSON pointer. Keys o
 (`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
 the `provider`, `repository` and `hostname` of `integration`) are refused with the change that
 replaces them; see the [upgrade guide](../guides/upgrading.md#upgrade-to-coordination-kit-20).
+The deprecated `coordinator` is accepted with any value and ignored, and
+[check](commands.md#check) notes it; Coordination Kit 21 removes it. See
+[wake failure reports](#wake-failure-reports).
 
 ## Apps and roles
 
@@ -118,12 +119,12 @@ make it a second root with its own journal and registry. [check](commands.md#che
 app with an `app-root-conflict` finding naming it and exits 1. Remove the
 app's own file, or remove the app from one of the two configurations.
 
-## Coordinator
+## Wake failure reports
 
-The optional `coordinator` names the role that receives the store's reports: `APP/ROLE`, or `APP`
-of a single-role app. It receives
-[wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
-the registry does not bind it, no report is sent.
+[Wake failure reports](store.md#wake-failure-reports) from `coordination-kit/watchdog` go to the
+default role of the app at `.`: its only role for a single-role app, such as `workspace` above, or
+its `defaultRole`. Nothing configures the recipient. Without an app at `.`, or when the registry
+does not bind that role, no report is sent.
 
 ## Renamed
 

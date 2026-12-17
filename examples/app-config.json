@@ -1,6 +1,5 @@
 {
   "schema": 2,
-  "coordinator": "dashboard/planner",
   "apps": {
     "dashboard": {
       "name": "Dashboard",

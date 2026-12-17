@@ -175,8 +175,8 @@ export function resolveRecipient(
 }
 
 /**
- * The one role key an address targets, where a value must name exactly one role (an owner, a
- * sender, the coordinator): `APP/ROLE`, or `APP` of a single-role app. Throws like
+ * The one role key an address targets, where a value must name exactly one role (an owner or a
+ * sender): `APP/ROLE`, or `APP` of a single-role app. Throws like
  * `resolveTargets`, and an unknown AddressError for `APP` of an app with several roles.
  */
 export function resolveSingleRole(

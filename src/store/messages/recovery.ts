@@ -1,7 +1,7 @@
-// Event-driven wake recovery: a report to the configured coordinator when a role's wakes keep
-// failing. The report ID derives from the role and pull epoch, so a repeat stores nothing new.
-// The sender is the reserved `coordination-kit/watchdog`.
-import type { Layout } from "../../core/configuration/layout.ts";
+// Event-driven wake recovery: a report to the workspace coordinator, the default role of the app at
+// `.`, when a role's wakes keep failing. The report ID derives from the role and pull epoch, so a
+// repeat stores nothing new. The sender is the reserved `coordination-kit/watchdog`.
+import { type Layout, rootApp } from "../../core/configuration/layout.ts";
 import { resolveRole, UnknownRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
@@ -15,16 +15,17 @@ export const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;
 
 /**
- * The configured `coordinator`, resolved through the registry. Null when none is configured or
- * the registry has no such role; a registry that cannot be read propagates.
+ * The role that receives wake failure reports: the default role of the app at `.` (its only role,
+ * or its `defaultRole`), resolved through the registry. Null when no single app is at `.` or the
+ * registry has no such role; a registry that cannot be read propagates.
  */
 export function workspaceCoordinator(layout: Layout): string | null {
-  const { coordinator } = layout.config;
-  if (coordinator === undefined) {
+  const app = rootApp(layout);
+  if (app === null) {
     return null;
   }
   try {
-    return resolveRole(readRegistry(layout), coordinator);
+    return resolveRole(readRegistry(layout), layout.config.apps[app]!.defaultRole);
   } catch (error) {
     if (error instanceof UnknownRole) {
       return null;

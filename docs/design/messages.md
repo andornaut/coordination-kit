@@ -14,8 +14,9 @@ its inbox rather than receiving a payload.
   read. A guarded or failed wake leaves nothing outstanding, so the next send tries again.
 - **Guards before transport.** Registry state, holds, pending questions and a workspace wake pause
   withhold a wake, so a held or waiting role is not interrupted. Repeated failed or guarded wakes
-  that the recipient's own state does not explain alert the configured coordinator once per inbox
-  read, so a stuck role is noticed without a separate monitor.
+  that the recipient's own state does not explain alert the default role of the app at `.` once
+  per inbox read, so a stuck role is noticed without a separate monitor or a configured
+  recipient.
 - **Declared senders.** A tool without a session, such as a delivery runner, names its sender
   with `--from`, configured or not. Each message records whether a session `verified` its sender
   or the sender was `declared`, so a recipient can weigh the request; work approval and owner
@@ -61,3 +62,4 @@ Reference: [messages](../reference/messages.md), [store](../reference/store.md#m
 | ck-0160 | Act on authorized handoffs and reconcile exact message batches         | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
 | ck-0164 | Prioritize actionable scheduled review items                           | [ck-0164.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0164.md) |
 | ck-0189 | Store a question's work dependencies under their own key               | [ck-0189.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0189.md) |
+| ck-0191 | Derive the wake failure report recipient                               | [ck-0191.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0191.md) |

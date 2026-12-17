@@ -4,8 +4,8 @@ Coordination Kit owns apps and roles, session identity, messaging, work records 
 review. An app is the unit of identity: a product, a kit or a workspace, each at a directory inside
 some Git checkout, so one checkout can hold several apps and a standalone project is one app at
 `.`. A role is addressed as `APP` or `APP/ROLE`, and every command takes that one address shape.
-The configured [coordinator](../reference/configuration.md#coordinator) receives the store's
-reports.
+The default role of the app at `.` receives the store's
+[reports](../reference/configuration.md#wake-failure-reports).
 
 Identity comes only from the calling session's registry binding. A plain shell is the operator,
 recorded as `coordination-kit/operator`, and may act on any record. Coordination Kit writes its

@@ -1,14 +1,7 @@
-// The one committed configuration, coordination-kit.json schema 2: apps and their roles, the
-// coordinator, review policy, and the project's Git and forge settings. A project
+// The one committed configuration, coordination-kit.json schema 2: apps and their roles, review
+// policy, and the project's Git and forge settings. A project
 // with one app at `.` and a workspace of many apps use the same file.
-import {
-  AddressError,
-  type AppRoles,
-  RESERVED_ROLES,
-  resolveSingleRole,
-  ROLE_KEY_PATTERN,
-  slugProblem,
-} from "../address.ts";
+import { type AppRoles, RESERVED_ROLES, ROLE_KEY_PATTERN, slugProblem } from "../address.ts";
 import {
   checkArray,
   checkEnum,
@@ -48,8 +41,8 @@ export interface AppEntry extends AppRoles {
 export interface WorkspaceConfig {
   readonly schema: 2;
   readonly apps: Readonly<Record<string, AppEntry>>;
-  /** The role key that receives the store's reports, such as repeated wake failures. */
-  readonly coordinator?: string;
+  /** Deprecated keys the file still has, each accepted and ignored; omitted when none. */
+  readonly deprecated?: readonly DeprecatedKey[];
   /**
    * Former app IDs and role keys, each with the current name `rename` gave it. History recorded
    * under a former name reads under the current one.
@@ -59,6 +52,12 @@ export interface WorkspaceConfig {
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: Integration;
+}
+
+/** A deprecated key of the configuration file: its JSON pointer and the change that replaces it. */
+export interface DeprecatedKey {
+  readonly pointer: string;
+  readonly message: string;
 }
 
 /** The name of a single-role app's one role: it names the role's worktree, never its address. */
@@ -77,6 +76,17 @@ const REPLACED: Readonly<Record<string, string>> = {
   sharedRoles: "list each shared role as a single-role app",
   timezone: "remove it; schedules use the system time zone",
   wakeMinutes: "remove it; scheduled reviews were removed",
+};
+
+/**
+ * Keys Coordination Kit 20 still accepts with any value and ignores, with the change that replaces
+ * each. CLEANUP (added 2026-12-17): move each to REPLACED in Coordination Kit 21, once no
+ * configuration has it.
+ */
+const DEPRECATED: Readonly<Record<string, string>> = {
+  coordinator:
+    "is ignored and removed in Coordination Kit 21: the role of the app at . receives wake " +
+    "failure reports; remove it",
 };
 
 function safeSegment(segment: string, pattern: RegExp): boolean {
@@ -270,7 +280,7 @@ export function currentName(
 
 /**
  * Validate coordination-kit.json and return it with each app's roles as stored role keys and the
- * coordinator resolved to its role key. Every problem is reported with its JSON pointer.
+ * deprecated keys it has. Every problem is reported with its JSON pointer.
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();
@@ -283,18 +293,17 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   }
   const shape = {
     optional: [
-      "coordinator",
       "defaultBranch",
       "integration",
       "remote",
       "renamed",
       "review",
       ...Object.keys(REPLACED),
+      ...Object.keys(DEPRECATED),
     ],
     required: ["schema", "apps"],
   };
   const apps: Record<string, AppEntry> = {};
-  let coordinator: string | undefined;
   if (checkObject(issues, "", shape, value)) {
     const config: Json = value;
     if (config.schema !== 2) {
@@ -331,28 +340,18 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
     if (config.integration !== undefined) {
       checkIntegration(issues, config.integration);
     }
-    if (
-      config.coordinator !== undefined &&
-      checkString(issues, "/coordinator", null, config.coordinator)
-    ) {
-      try {
-        coordinator = resolveSingleRole(apps, config.coordinator);
-      } catch (error) {
-        if (!(error instanceof AddressError)) {
-          throw error;
-        }
-        issues.add("/coordinator", error.message);
-      }
-    }
   }
   if (isObject(value) && value.renamed !== undefined) {
     checkRenamed(issues, apps, value.renamed);
   }
   issues.throwIfAny(configFile);
   const config = value as Json;
+  const deprecated = Object.entries(DEPRECATED)
+    .filter(([key]) => Object.hasOwn(config, key))
+    .map(([key, message]) => ({ message, pointer: `/${key}` }));
   return {
     apps,
-    ...(coordinator === undefined ? {} : { coordinator }),
+    ...(deprecated.length === 0 ? {} : { deprecated }),
     ...(config.defaultBranch === undefined
       ? {}
       : { defaultBranch: config.defaultBranch as string }),

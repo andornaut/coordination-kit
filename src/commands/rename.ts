@@ -1,8 +1,8 @@
 // `rename FROM TO`: rename an app (`rename OLD NEW`) or a role of one app (`rename APP/OLD
-// APP/NEW`). It edits coordination-kit.json (the app key or role, the coordinator and the
-// `renamed` map), renames the registry's role keys and app operations and moves the role's
-// handoff checkpoints. History recorded under the former name reads under the new one through
-// `renamed`. The operator or a session of the renamed app may rename.
+// APP/NEW`). It edits coordination-kit.json (the app key or role and the `renamed` map), renames
+// the registry's role keys and app operations and moves the role's handoff checkpoints. History
+// recorded under the former name reads under the new one through `renamed`. The operator or a
+// session of the renamed app may rename.
 import { lstatSync, mkdirSync, readFileSync, renameSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
@@ -137,9 +137,6 @@ function renamedConfig(raw: Record<string, unknown>, step: Plan): Record<string,
       entry.defaultRole = newRole;
     }
     next.apps = { ...apps, [app]: entry };
-  }
-  if (typeof raw.coordinator === "string") {
-    next.coordinator = renameKey(raw.coordinator);
   }
   const renamed = isObject(raw.renamed) ? (raw.renamed as Record<string, string>) : {};
   next.renamed = {

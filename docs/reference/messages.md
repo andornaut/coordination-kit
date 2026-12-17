@@ -160,8 +160,8 @@ Coordination Kit notice. Collect your durable inbox with `coordination-kit msg i
   10 minutes: the next send records it as `failed` (`wake-claim-abandoned`) and wakes again.
 - A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one.
   Repeated failed or guarded wakes send one
-  [wake failure report](store.md#wake-failure-reports) to the configured
-  [coordinator](configuration.md#coordinator).
+  [wake failure report](store.md#wake-failure-reports) to the
+  [default role of the app at `.`](configuration.md#wake-failure-reports).
 - `msg peek ID` shows the first wake and the latest outcome, reason, blocker and next safe action.
 
 Codex queue items claimed by earlier releases keep their text format (`action-v1` or `action-v2`,

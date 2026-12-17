@@ -38,8 +38,6 @@ function cli(root: string, env: NodeJS.ProcessEnv) {
 function setup() {
   const fixture = storeFixture();
   const configFile = join(fixture.root, "coordination-kit.json");
-  const config = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>;
-  writeFileSync(configFile, `${JSON.stringify({ ...config, coordinator: OLD }, null, 2)}\n`);
   const env = (variables: NodeJS.ProcessEnv) => ({ ...variables, PATH: process.env.PATH });
   return {
     ...fixture,
@@ -103,7 +101,7 @@ describe("rename", () => {
     const config = JSON.parse(readFileSync(fixture.configFile, "utf8"));
     expect(Object.keys(config.apps)).toContain(NEW);
     expect(Object.keys(config.apps)).not.toContain(OLD);
-    expect(config).toMatchObject({ coordinator: NEW, renamed: { [OLD]: NEW } });
+    expect(config).toMatchObject({ renamed: { [OLD]: NEW } });
     const registry = readRegistry(loadLayout(root));
     expect(registry.roles[NEW]?.conversations.claude).toBe(COORDINATOR);
     expect(registry.roles).not.toHaveProperty(OLD);
@@ -194,7 +192,7 @@ describe("rename", () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));
     const { [OLD]: entry, ...apps } = config.apps;
-    const recorded = { apps: { ...apps, [NEW]: entry }, coordinator: NEW, renamed: { [OLD]: NEW } };
+    const recorded = { apps: { ...apps, [NEW]: entry }, renamed: { [OLD]: NEW } };
     writeFileSync(configFile, `${JSON.stringify({ ...config, ...recorded }, null, 2)}\n`);
     const resumed = await operator("rename", OLD, NEW);
     expect(resumed.code, resumed.err).toBe(EXIT_OK);

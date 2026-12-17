@@ -20,7 +20,6 @@ export function claudeGame(ws: Workspace): void {
       "chibi-tech": { conversations: { claude: CHIBI } },
     },
   });
-  ws.updateCoordinatorConfig({ coordinator: "game-coordinator" });
 }
 
 export type Message = Json;

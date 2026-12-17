@@ -3,8 +3,9 @@
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. It lists marked rules to verify against code and the documentation that
 // could be shortened (finished items and superseded sections). An app other than the root with its
-// own coordination-kit.json is a finding: an app belongs to exactly one root. Prints one JSON
-// object; exits 0 when no app has a finding, else 1 after printing it.
+// own coordination-kit.json is a finding: an app belongs to exactly one root. Each deprecated key of
+// the configuration is a note, which does not fail the check. Prints one JSON object; exits 0 when
+// no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync } from "node:fs";
 import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
@@ -25,6 +26,14 @@ interface Finding {
   readonly path: string;
   readonly line?: number;
   readonly code: string;
+  readonly message: string;
+}
+
+/** A deprecated configuration key: accepted, ignored and removed in the next major release. */
+interface Note {
+  readonly path: string;
+  readonly pointer: string;
+  readonly code: "config-deprecated";
   readonly message: string;
 }
 
@@ -138,6 +147,12 @@ export const check: Handler = (io, root, args) => {
   }
   const checked = apps.map((app) => checkApp(git, layout, app));
   const ok = checked.every((app) => app.ok);
-  io.out(`${JSON.stringify({ apps: checked, ok, schema: 1 })}\n`);
+  const notes: Note[] = (layout.config.deprecated ?? []).map(({ message, pointer }) => ({
+    code: "config-deprecated",
+    message: `${pointer.slice(1)} ${message}`,
+    path: CONFIG_FILE_NAME,
+    pointer,
+  }));
+  io.out(`${JSON.stringify({ apps: checked, notes, ok, schema: 1 })}\n`);
   return ok ? EXIT_OK : EXIT_INVALID;
 };

@@ -16,6 +16,12 @@
 - **One kind per item:** a proposal with a recorded candidate (`ready`, `merged` or `landed`)
   stays a proposal when its work file reaches `main`. Other proposals become work-file items
   there, as in 20.2 ([one kind per item](../design/work-protocol.md#one-kind-per-item)).
+- **Wake failure reports:** the default role of the app at `.` receives them: its only role, or
+  its `defaultRole`. Remove `coordinator` from `coordination-kit.json`. Coordination Kit 20 still
+  accepts it, ignores its value and lists it in the `notes` of
+  [`check`](../reference/commands.md#check) as `config-deprecated`; Coordination Kit 21 refuses
+  it. A workspace or project without an app at `.` receives no reports. `rename` no longer edits
+  `coordinator`. See [wake failure reports](../reference/configuration.md#wake-failure-reports).
 
 ## Upgrade to Coordination Kit 20.2
 
@@ -109,7 +115,8 @@ and the workspace itself is an entry of `apps`.
 - Move each `kits.<id>` into `apps.<id>` with its `path`.
 - Make each `sharedRoles` entry a single-role app with its `path`. The workspace coordinator is
   the app at `"."`.
-- Name the report recipient in `coordinator`. It replaces `route.json`, which is no longer read.
+- Remove `route.json`, which is no longer read. The default role of the app at `.` receives
+  [wake failure reports](../reference/configuration.md#wake-failure-reports).
 - Remove `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot` and
   `events`, and remove `provider`, `repository` and `hostname` from `integration`: the remote URL
   now names the forge and project. Schedules use the system time zone, and each kit keeps its own
@@ -246,10 +253,9 @@ removed.
 - `msg send --to` and `join` take one role: `APP/ROLE`, `APP` of a single-role app, or
   `APP --default-role` for the app's `defaultRole`. `APP` alone of an app with several roles is
   refused with `role-ambiguous`, which replaces `role-required`.
-- Where one role is required (`--owner`, a work file's `owner`, `msg send --from`,
-  `coordinator`), name it as `APP/ROLE`; `APP` names the role of a single-role app only. A work
-  item of an app with several roles needs an explicit `owner` unless its `design` area names a
-  role.
+- Where one role is required (`--owner`, a work file's `owner`, `msg send --from`), name it as
+  `APP/ROLE`; `APP` names the role of a single-role app only. A work item of an app with several
+  roles needs an explicit `owner` unless its `design` area names a role.
 - `hold set [ID] TARGET` is the one way to set a hold: `APP/ROLE` holds a role, `APP` every role
   of the app (including roles added later), and `APP:WORK_ID` a work item. A role or app hold
   withholds wakes. A hold that covers an item refuses its `work start` (`work-held`), and a
@@ -329,7 +335,7 @@ Other removed flags: every `--approval`; `--json` and `--format` except `status 
 - A failed wake leaves nothing outstanding, as a guarded one does, so the next send attempts one
   new wake; earlier failed wakes replay the same way. Three failed or guarded wakes without an
   inbox read send one [wake failure report](../reference/messages.md#wake-notices) to the
-  configured `coordinator`. Wakes withheld by the recipient's own pending question, a hold on the
+  default role of the app at `.`. Wakes withheld by the recipient's own pending question, a hold on the
   role or its app, or a wake pause do not count, including earlier ones on replay. Update filters
   that matched `coordination-store` or `delivery-kit` for these reports.
 

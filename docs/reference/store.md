@@ -303,15 +303,16 @@ Each failed wake counts toward its recipient's streak since its last inbox read,
 guarded wake except one withheld by the recipient's own pending question
 (`recipient-question-pending`), a hold on the role or its app (`recipient-hold-active`) or a
 [workspace wake pause](#workspace-wake-pause) (`workspace-wake-paused`), which are expected to
-wait. When the streak reaches 3, the watchdog stores one message to the configured
-[`coordinator`](configuration.md#coordinator). It names the role, its latest 20 wake IDs and up
+wait. When the streak reaches 3, the watchdog stores one message to the
+[report recipient](configuration.md#wake-failure-reports), the default role of the app at `.`. It
+names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `role`, `wake` and `message` with
 `event-kind=wake-failure-report`. The message ID derives from the role and its last inbox read, so
 later failures in the same streak store nothing; the role's next inbox read starts a new streak.
-The store then attempts one guarded wake of the coordinator.
+The store then attempts one guarded wake of the recipient.
 
-Without a configured coordinator, or when the registry does not bind it, no report is stored. A
-role's own failed wakes are never reported to itself.
+Without an app at `.`, or when the registry does not bind its default role, no report is stored.
+The recipient's own failed wakes are never reported to itself.
 
 ## Workspace wake pause
 

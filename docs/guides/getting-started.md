@@ -137,11 +137,12 @@ open handoff for the renamed roles. Commit `coordination-kit.json` afterwards, t
 scripts, briefs and other kits' configuration that name the former ID: it no longer addresses
 anything. Bound sessions keep their bindings under the new name, and their history reads under it.
 
-To rename the coordinator, rename its app. `coordinator` follows:
+To rename the workspace coordinator, the app at `.`, rename its app. It keeps receiving
+[wake failure reports](../reference/configuration.md#wake-failure-reports):
 
 1. Finish or cancel any open handoff of the coordinator.
 2. From the coordinator's session, or a plain shell, run `ck rename game-coordinator games-workspace`.
-   It renames the app in `coordination-kit.json`, sets `coordinator` to `games-workspace`, records
+   It renames the app in `coordination-kit.json`, records
    `"renamed": {"game-coordinator": "games-workspace"}`, renames the registry key with its
    bindings and moves `.coordination-kit/handoffs/game-coordinator/`.
 3. Commit `coordination-kit.json`.

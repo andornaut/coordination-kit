@@ -42,8 +42,8 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
 An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
 configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
 addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
-role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner`, `--owner`, the
-configured `coordinator`), `APP` of an app with several roles is refused: `msg send --to`, `join`
+role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner` and `--owner`),
+`APP` of an app with several roles is refused: `msg send --to`, `join`
 and `handoff ready` refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
 `msg send --to APP --default-role` and `join APP --default-role` name the app's
 [default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
@@ -195,7 +195,9 @@ matter and design index tables in the working tree, and local links in the app's
 top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
-findings, rules, candidates}]}` and exits 1 when any app has a finding. An app
+findings, rules, candidates}], notes}` and exits 1 when any app has a finding. `notes` lists each
+deprecated configuration key as `{code: "config-deprecated", path, pointer, message}`; a note
+does not fail the check. An app
 other than the root that has its own `coordination-kit.json` is an `app-root-conflict` finding; see
 [one root per app](configuration.md#one-root-per-app). See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
@@ -208,7 +210,7 @@ coordination-kit rename FROM TO
 
 Renames an app (`rename OLD NEW`, where a bare name is the app itself, not its default role) or one
 role of an app (`rename APP/OLD APP/NEW`). It edits `coordination-kit.json`: the app key or the role
-in `roles`, `defaultRole` and `coordinator` where they name it, and records `FROM: TO` in
+in `roles` and `defaultRole` where they name it, and records `FROM: TO` in
 [renamed](configuration.md#renamed). It renames the registry's role keys, app operations, bus owners
 and transfer roles, keeping each binding, and moves `.coordination-kit/handoffs/FROM`. Other kits'
 state folders keep their paths. Commit `coordination-kit.json` afterwards.

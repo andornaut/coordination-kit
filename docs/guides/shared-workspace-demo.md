@@ -33,9 +33,8 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 
 The workspace has one app with two roles. `defaultRole` names the builder as the role that
 `msg send --to dashboard --default-role` and `join dashboard --default-role` use; elsewhere
-`dashboard` means both roles. The planner is the
-[coordinator](../reference/configuration.md#coordinator), which receives reports about wakes that
-keep failing.
+`dashboard` means both roles. The workspace has no app at `.`, so no role receives
+[wake failure reports](../reference/configuration.md#wake-failure-reports).
 
 ```sh
 cd "$workspace"
@@ -45,7 +44,6 @@ printf '/node_modules/\n/.*-kit/\n' > .gitignore
 cat > coordination-kit.json <<'JSON'
 {
   "schema": 2,
-  "coordinator": "dashboard/planner",
   "apps": {
     "dashboard": {
       "name": "Dashboard",

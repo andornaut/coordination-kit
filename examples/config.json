@@ -1,6 +1,5 @@
 {
   "schema": 2,
-  "coordinator": "coordinator",
   "apps": {
     "archies-dog-walks": {
       "name": "Archie",

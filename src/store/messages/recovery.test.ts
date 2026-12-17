@@ -10,7 +10,7 @@ import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.t
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
-import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { ART, COORDINATOR, fakeCodex, GAME, storeFixture, TECH } from "../testStore.ts";
 import type { WakeGuard } from "../types.ts";
 import { messageRows, messageStatus, readInbox, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
@@ -25,13 +25,21 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
-/** Configure `game-coordinator` as the coordinator and reload the layout. */
-function configureCoordinator(root: string): Layout {
-  writeFixtureJson(join(root, "coordination-kit.json"), {
-    ...coordinatorConfig(),
-    coordinator: "game-coordinator",
-  });
+/** Write the fixture configuration with `change` applied to its apps, and reload the layout. */
+function configure(
+  root: string,
+  change: (apps: Record<string, Record<string, unknown>>) => void = () => undefined,
+  extra: Record<string, unknown> = {},
+): Layout {
+  const config = coordinatorConfig() as { apps: Record<string, Record<string, unknown>> };
+  change(config.apps);
+  writeFixtureJson(join(root, "coordination-kit.json"), { ...config, ...extra });
   return loadLayout(root);
+}
+
+/** Move the root app away from `.`, so the workspace has no report recipient. */
+function withoutRootApp(apps: Record<string, Record<string, unknown>>): void {
+  apps["game-coordinator"] = { path: "../game-coordinator" };
 }
 
 /** Make the role's Claude wake file unwritable, so each Claude wake fails. */
@@ -39,9 +47,9 @@ function breakWakeFile(layout: Layout, role: string): void {
   mkdirSync(wakeFilePath(layout, role), { recursive: true });
 }
 
-function setup(options: { coordinator?: boolean; ports?: WakePorts } = {}) {
+function setup(options: { rootApp?: boolean; ports?: WakePorts } = {}) {
   const fixture = storeFixture();
-  let layout = options.coordinator === false ? fixture.layout : configureCoordinator(fixture.root);
+  let layout = options.rootApp === false ? configure(fixture.root, withoutRootApp) : fixture.layout;
   const store = Store.forLayout(TEST_CONTEXT, layout);
   let n = 0;
   const send = async (to: string) => {
@@ -61,8 +69,8 @@ function setup(options: { coordinator?: boolean; ports?: WakePorts } = {}) {
     messageRows(store, "game-coordinator").filter(
       (row) => row.from_role === "coordination-kit/watchdog",
     );
-  const setCoordinator = () => (layout = configureCoordinator(fixture.root));
-  return { ...fixture, layout, reports, send, setCoordinator, store };
+  const restoreRootApp = () => (layout = configure(fixture.root));
+  return { ...fixture, layout, reports, restoreRootApp, send, store };
 }
 
 describe("wake recovery", () => {
@@ -167,7 +175,7 @@ describe("wake recovery", () => {
     store.close();
   });
 
-  it("never reports the coordinator's own wakes", async () => {
+  it("never reports the recipient's own wakes", async () => {
     const { layout, reports, send, store } = setup();
     breakWakeFile(layout, "game-coordinator");
     for (let n = 0; n < 4; n++) {
@@ -178,8 +186,8 @@ describe("wake recovery", () => {
     expect(store.index.get("wake_failures", ["game-coordinator"])).toMatchObject({ count: 4 });
   });
 
-  it("stores no report without a configured coordinator", async () => {
-    const { layout, reports, send, setCoordinator, store } = setup({ coordinator: false });
+  it("reports to the root app's default role and stores no report without a root app", async () => {
+    const { layout, reports, restoreRootApp, root, send, store } = setup({ rootApp: false });
     expect(workspaceCoordinator(layout)).toBeNull();
     breakWakeFile(layout, TECH_ROLE);
     for (let n = 0; n < 3; n++) {
@@ -187,10 +195,25 @@ describe("wake recovery", () => {
       await send(TECH_ROLE);
     }
     expect(reports()).toEqual([]);
-    const configured = setCoordinator();
-    expect(workspaceCoordinator(configured)).toBe("game-coordinator");
-    const unregistered = { ...configured.config, coordinator: "absent-role" };
-    expect(workspaceCoordinator({ ...configured, config: unregistered })).toBeNull();
+    // The deprecated coordinator is ignored, with or without a root app.
+    const ignored = { coordinator: "game-coordinator" };
+    expect(workspaceCoordinator(configure(root, withoutRootApp, ignored))).toBeNull();
+    expect(workspaceCoordinator(configure(root, () => undefined, { coordinator: TECH_ROLE }))).toBe(
+      "game-coordinator",
+    );
+    // A multi-role app at the root reports to its defaultRole.
+    const multiRole = configure(root, (apps) => {
+      withoutRootApp(apps);
+      apps[GAME] = { ...apps[GAME], defaultRole: "gameplay", path: "." };
+    });
+    expect(workspaceCoordinator(multiRole)).toBe(`${GAME}/gameplay`);
+    // A root app the registry does not bind receives nothing.
+    const unregistered = configure(root, (apps) => {
+      withoutRootApp(apps);
+      apps.absent = { path: "." };
+    });
+    expect(workspaceCoordinator(unregistered)).toBeNull();
+    expect(workspaceCoordinator(restoreRootApp())).toBe("game-coordinator");
     await send(TECH_ROLE);
     expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_ROLE, 0)]);
     store.close();
