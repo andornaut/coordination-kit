@@ -55,7 +55,7 @@ function senderActor(context: StoreServiceContext, roles: Registry, from?: strin
   if (from === undefined) {
     return identifyCaller(roles, context.env);
   }
-  const role = senderAddress(context.layout, from, "message-role-unregistered");
+  const role = senderAddress(context.layout, from, "sender-invalid");
   let caller: Actor | undefined;
   try {
     caller = identifyCaller(roles, context.env);

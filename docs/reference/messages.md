@@ -61,7 +61,7 @@ The refusal codes for exit 3 are:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
 | `role-ambiguous`             | `--to APP` without `--default-role` names an app with several roles.         |
-| `message-role-unregistered`  | `--from` names a reserved identity or no configured role of its app.         |
+| `sender-invalid`             | `--from` names a reserved identity or no configured role of its app.         |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |

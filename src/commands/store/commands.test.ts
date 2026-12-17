@@ -203,7 +203,7 @@ describe("msg send", () => {
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await shell(...toTech, "--from", from, "--body", "x")).toMatchObject(
-        refused("message-role-unregistered"),
+        refused("sender-invalid"),
       );
     }
     const stranger = cli(root, base, {
