@@ -316,11 +316,10 @@ async function sessionReport(
     throw new Error("Select at least one ADDRESS");
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const workspaceSettings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
+  const settings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
   const socketPath = roleList.codexControlSocket;
-  const settings = workspaceSettings.sessions;
   const roles = addresses.length
     ? resolveAddresses(roleList, addresses)
     : Object.keys(roleList.roles).sort();
@@ -381,7 +380,7 @@ async function sessionReport(
     if (
       session.state === "live" &&
       !session.remoteRequested &&
-      (session.harness === "codex" || settings.claudeRemoteControl)
+      (session.harness === "codex" || settings.claude.remoteControl)
     ) {
       problems.push(
         `${session.role}: live frontend lacks matching remote configuration; preserved`,
@@ -537,7 +536,7 @@ async function sessionReport(
     status = {
       roleCheck: identity,
       wakes: { paused },
-      delivery: { managed: workspaceSettings.deliveryManaged, ...delivery },
+      delivery: { managed: settings.deliveryManaged, ...delivery },
     };
   }
   const report = {

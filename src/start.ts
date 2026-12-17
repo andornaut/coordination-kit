@@ -443,9 +443,9 @@ async function startWorkspace(
   options: StartRequest,
   wake: WakeControl,
   roleList: RoleList,
-  workspaceSettings: WorkspaceSettings,
+  settings: WorkspaceSettings,
 ): Promise<number> {
-  const { deliveryManaged, deliveryNotify, sessions: settings } = workspaceSettings;
+  const { deliveryManaged, deliveryNotify } = settings;
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.held);
   assertNotifyAddresses(roleList, deliveryNotify);
@@ -499,7 +499,7 @@ async function startWorkspace(
               session.state !== "unbound" &&
               (session.state !== "live" ||
                 (!session.remoteRequested &&
-                  (session.harness === "codex" || settings.claudeRemoteControl))),
+                  (session.harness === "codex" || settings.claude.remoteControl))),
           )
         ) {
           throw new Error("Could not verify every registered session is live");

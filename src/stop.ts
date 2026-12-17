@@ -117,7 +117,8 @@ export async function main(
     return EXIT_OK;
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  const { deliveryManaged, sessions: settings } = readWorkspaceSettings(root, ports.readFile);
+  const settings = readWorkspaceSettings(root, ports.readFile);
+  const { deliveryManaged } = settings;
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);

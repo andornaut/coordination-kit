@@ -29,7 +29,7 @@ function tmuxName(value: unknown, label: string): string {
 }
 
 export function sessionNamespace(settings: SessionSettings | undefined): string {
-  return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
+  return tmuxName(settings?.tmux?.namespace ?? "workspace", "workspace namespace");
 }
 
 /** The app of a named role, or null for a single-role app (kits, the workspace role). */
@@ -184,7 +184,7 @@ export function plan(
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
     const name = sessionName(record);
-    const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
+    const titlePrefix = settings?.claude?.remoteControlTitlePrefix;
     const target = `${tmuxSession}:${name}`;
     if (targets.has(target)) {
       throw new Error(`Duplicate launch target ${target}`);
@@ -201,8 +201,8 @@ export function plan(
       tmuxSession,
       name,
       ...(freshId ? { registered: false as const } : {}),
-      ...(settings?.claudeRemoteControl === true ? { remoteControl: true } : {}),
-      ...(harness === "claude" && settings?.claudeRemoteControl === true && titlePrefix
+      ...(settings?.claude?.remoteControl === true ? { remoteControl: true } : {}),
+      ...(harness === "claude" && settings?.claude?.remoteControl === true && titlePrefix
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
         : {}),
     };

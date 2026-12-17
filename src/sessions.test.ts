@@ -105,7 +105,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 2 }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 3 }));
   for (const command of ["check", "status", "brief", "start", "stop"]) {
     const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
       encoding: "utf8",
@@ -213,7 +213,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const args = ["--root", root];
   assert.throws(() => check(ports, args), ConfigMissing);
 
-  write({ schema: 2, delivery: { managed: true } });
+  write({ schema: 3, delivery: { managed: true } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
@@ -253,16 +253,16 @@ test("check validates configuration and kit installs without inspecting sessions
     problems: [],
   });
 
-  write({ schema: 2, delivery: { notify: ["nobody"] } });
+  write({ schema: 3, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, ["Unknown address in delivery.notify: nobody"]);
 
   write({ schema: 2, sessions: { windows: { operator: "operator" } } });
   check(ports, args);
-  assert.match(String(report.problems[0]), /sessions\.windows is no longer supported; delete it/);
+  assert.match(String(report.problems[0]), /schema 2 and sessions are no longer supported/);
 
   // ops's short name is the session name of example/tech, and example/tech has no worktree.
-  write({ schema: 2 });
+  write({ schema: 3 });
   const missing = join(root, ".worktrees/tech");
   state.roles.push(
     roleEntry("example/tech", { app: "example", role: "tech", worktree: missing, cwd: missing }),
@@ -279,14 +279,14 @@ test("check validates configuration and kit installs without inspecting sessions
 
   write({ deliveryStartup: "coordinator" });
   check(ports, args);
-  assert.match(String(report.problems[0]), /schema must be 2/);
+  assert.match(String(report.problems[0]), /schema must be 3/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 2, briefs: { roles: {} } });
+  write({ schema: 3, briefs: { roles: {} } });
   check(ports, args);
   assert.match(String(report.problems[0]), /briefs is no longer supported; delete it/);
 
-  write({ schema: 2 });
+  write({ schema: 3 });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = ["delivery-kit.json: schedule must be an object"];
   assert.equal(check(ports, args), 1);
@@ -304,7 +304,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   mkdirSync(varDir);
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 2, delivery: { managed: true } }),
+    JSON.stringify({ schema: 3, delivery: { managed: true } }),
   );
   installMessagingFixture(layout, "20.3.2");
   let output: any;
@@ -507,7 +507,7 @@ test("start passes the registered role key to the nested session command", async
     {
       ck: coordinationKit(roles),
       worktrees: gitRepository({ worktrees: { "/workspace": null } }),
-      readFile: () => JSON.stringify({ schema: 2 }),
+      readFile: () => JSON.stringify({ schema: 3 }),
       launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);

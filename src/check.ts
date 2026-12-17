@@ -83,7 +83,7 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
       ? resolveAddresses(roleList, request.addresses)
       : Object.keys(roleList.roles).sort();
     if (settings) {
-      attempt(() => problems.push(...sessionProblems(settings.sessions, roleList, roles)));
+      attempt(() => problems.push(...sessionProblems(settings, roleList, roles)));
       attempt(() => assertNotifyAddresses(roleList, settings.deliveryNotify));
     }
   }

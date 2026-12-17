@@ -77,8 +77,8 @@ const pane: Pane = {
   frontends: [frontend],
 };
 const settings: SessionSettings = {
-  namespace: "fixture",
-  claudeRemoteControl: true,
+  tmux: { namespace: "fixture" },
+  claude: { remoteControl: true },
 };
 const session = (): Session => ({
   role: "coordinator",
@@ -402,10 +402,7 @@ test("a missing session joins its existing tmux session", () => {
 
 // workspace-kit.json with the fixture session settings.
 function writeWorkspace(root: string) {
-  writeFileSync(
-    join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 2, sessions: settings }),
-  );
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 3, ...settings }));
 }
 
 function startupFixture(t: TestContext, { linkDependencies = true } = {}) {

@@ -9,56 +9,61 @@ one role. Use the registered role address for panes and checkpoints.
 
 `workspace-kit.json` at the workspace root holds all Workspace Kit
 configuration. Every command reads it, and a missing file exits 3. This
-example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
+example names the tmux sessions `claude-games` and `codex-games`, launches
+Claude with Remote Control titles such as `games: ada-tech`, and lets Workspace
+Kit start and stop the workspace's Delivery Kit runner.
 
 ```json
 {
-  "schema": 2,
-  "sessions": { "namespace": "example" },
+  "schema": 3,
+  "tmux": { "namespace": "games" },
+  "claude": {
+    "remoteControl": true,
+    "remoteControlTitlePrefix": "games"
+  },
   "delivery": {
     "managed": true,
-    "notify": ["example/maintainer"]
+    "notify": ["games-workspace"]
   }
 }
 ```
 
-`schema` must be 2. Every other key is optional. An unknown key at the top
-level, in `sessions` or in `delivery` is refused.
+`schema` must be 3. Every other key is optional. An unknown key at the top
+level, in `tmux`, in `claude` or in `delivery` is refused.
 
-| Key                                       | Default                   | Meaning                                                                         |
-| ----------------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
-| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.              |
-| `sessions.claudeRemoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                     |
-| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                          |
-| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
-| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.            |
+| Key                               | Default                   | Meaning                                                                         |
+| --------------------------------- | ------------------------- | ------------------------------------------------------------------------------- |
+| `tmux.namespace`                  | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.              |
+| `claude.remoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                     |
+| `claude.remoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                          |
+| `delivery.managed`                | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner. |
+| `delivery.notify`                 | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.            |
 
-`sessions.namespace` must be a valid tmux name: a letter or digit followed by
+`tmux.namespace` must be a valid tmux name: a letter or digit followed by
 letters, digits, hyphens or underscores. Any other character, including `.`,
 is a settings error, which `check` reports.
-Without `sessions.namespace`, Workspace Kit takes the root's directory name and
+Without `tmux.namespace`, Workspace Kit takes the root's directory name and
 replaces every other character with a hyphen, so `my.app` becomes `my-app`. It
 uses `workspace` when the result does not start with a letter or digit.
-
 Session names come from `coordination-kit.json`; see
-[Session names](#session-names). A `sessions.windows` key is a settings error
-that asks you to delete it.
+[Session names](#session-names).
 
-`sessions.claudeRemoteControl` adds `--remote-control NAME` to each Claude
-launch, with the title described under [Session names](#session-names).
+`claude.remoteControl` adds `--remote-control NAME` to each Claude launch, with
+the title described under [Session names](#session-names).
+`claude.remoteControlTitlePrefix` starts with a letter or digit and contains
+only letters, digits, dots, hyphens and underscores.
 Codex Remote Control is a property of the Codex app-server daemon, which serves
 every Codex role. Workspace Kit does not enable or disable it; manage it on the
-daemon, for example with `codex app-server daemon enable-remote-control`. A
-`sessions.remoteControl` key is a settings error that asks you to rename it to
-`sessions.claudeRemoteControl`.
+daemon, for example with `codex app-server daemon enable-remote-control`.
+Workspace Kit does not choose the Claude model. Set it in Claude's own settings
+or with `/model`.
+
+A schema 2 file, or any `sessions` key, is a settings error that names the
+schema 3 place of each old key.
 
 The Delivery Kit runner always starts without `SSH_AUTH_SOCK`; see
 [Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent`
 key is a settings error that asks you to delete it.
-
-Workspace Kit does not choose the Claude model. Set it in Claude's own settings
-or with `/model`. A `sessions.claudeModel` key is a settings error that asks
-you to delete it.
 
 Workspace Kit takes no brief text from `workspace-kit.json`; see
 [Startup briefs](#startup-briefs). A `briefs` key is a settings error that asks
@@ -96,7 +101,7 @@ whose ID should not name its sessions:
 
 The name is the role's tmux window in `claude-NAMESPACE` or
 `codex-NAMESPACE`, its Claude `--name`, its Claude Remote Control title
-(`PREFIX: NAME` with `sessions.claudeRemoteControlTitlePrefix`, else the name)
+(`PREFIX: NAME` with `claude.remoteControlTitlePrefix`, else the name)
 and its Codex thread name. `check` reports two selected roles whose names
 collide in one tmux session. `start` places a new window at its alphabetical
 place; see [Start and recover sessions](../guides/session-operations.md#start-and-recover-sessions).

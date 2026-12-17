@@ -28,9 +28,8 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    [Session names](../reference/workspace-configuration.md#session-names).
    Give each declared role its brief in the brief root that `briefRoot` names;
    see [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
-   Create `workspace-kit.json` at the workspace root with `"schema": 2`, and
-   optionally the session settings and the delivery runner settings, as
-   described in
+   Create `workspace-kit.json` at the workspace root with `"schema": 3`, and
+   optionally the `tmux`, `claude` and `delivery` settings, as described in
    [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
    Ignore the kits' state folders in Git with `/.*-kit/`.
 4. For delegated runners, follow

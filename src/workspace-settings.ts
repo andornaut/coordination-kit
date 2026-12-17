@@ -18,8 +18,8 @@ export class ConfigMissing extends Refusal {
 }
 
 /**
- * Read workspace-kit.json at the workspace root: `{schema: 2, sessions, delivery}`. Every key is
- * optional except the schema.
+ * Read workspace-kit.json at the workspace root: `{schema: 3, tmux, claude, delivery}`. Every key
+ * is optional except the schema.
  */
 export function readWorkspaceSettings(
   root: string,
@@ -46,8 +46,18 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(metadata)) {
     throw new Error(`${file}: expected an object`);
   }
-  if (metadata.schema !== 2) {
-    throw new Error(`${file}: schema must be 2`);
+  if (metadata.schema === 2 || Object.hasOwn(metadata, "sessions")) {
+    throw new Error(
+      `${file}: schema 2 and sessions are no longer supported; convert to schema 3: ` +
+        'set "schema": 3, move sessions.namespace to tmux.namespace, ' +
+        "sessions.claudeRemoteControl (or the older sessions.remoteControl) to " +
+        "claude.remoteControl and sessions.claudeRemoteControlTitlePrefix to " +
+        "claude.remoteControlTitlePrefix, then delete sessions with any other key, such as " +
+        "sessions.windows or sessions.claudeModel. delivery is unchanged",
+    );
+  }
+  if (metadata.schema !== 3) {
+    throw new Error(`${file}: schema must be 3`);
   }
   if (Object.hasOwn(metadata, "briefs")) {
     throw new Error(
@@ -58,11 +68,11 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
         "directory",
     );
   }
-  const extra = unknownKeys(metadata, ["schema", "sessions", "delivery"]);
+  const extra = unknownKeys(metadata, ["schema", "tmux", "claude", "delivery"]);
   if (extra.length) {
     throw new Error(`${file}: unknown settings ${extra.join(", ")}`);
   }
-  const { delivery = {}, sessions = {} } = metadata;
+  const { claude = {}, delivery = {}, tmux = {} } = metadata;
   if (isObject(delivery) && Object.hasOwn(delivery, "sshAgent")) {
     throw new Error(
       `${file}: delivery.sshAgent is no longer supported; delete it. The runner always starts ` +
@@ -83,66 +93,39 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   ) {
     throw new Error(`${file}: delivery.notify must be a list of distinct addresses`);
   }
-  if (!isObject(sessions)) {
-    throw new Error(`${file}: sessions must be an object`);
-  }
-  if (Object.hasOwn(sessions, "windows")) {
-    throw new Error(
-      `${file}: sessions.windows is no longer supported; delete it. Session names now come ` +
-        "from each app's short name in coordination-kit.json (apps[].short)",
-    );
-  }
-  if (Object.hasOwn(sessions, "remoteControl")) {
-    throw new Error(
-      `${file}: sessions.remoteControl is no longer supported; rename it to ` +
-        "sessions.claudeRemoteControl, which controls only Claude Remote Control",
-    );
-  }
-  if (Object.hasOwn(sessions, "claudeModel")) {
-    throw new Error(
-      `${file}: sessions.claudeModel is no longer supported; delete it. Choose the model ` +
-        "in Claude's own settings or with /model",
-    );
-  }
-  const extraSessions = unknownKeys(sessions, [
-    "namespace",
-    "claudeRemoteControl",
-    "claudeRemoteControlTitlePrefix",
-  ]);
-  if (extraSessions.length) {
-    throw new Error(`${file}: unknown session settings ${extraSessions.join(", ")}`);
+  if (!isObject(tmux) || unknownKeys(tmux, ["namespace"]).length) {
+    throw new Error(`${file}: tmux must contain only namespace`);
   }
   // tmux session names follow one rule, so start accepts every name check accepts.
   const tmuxName = (value: unknown): value is string =>
     typeof value === "string" && TMUX_NAME.test(value);
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
-  const {
-    claudeRemoteControl = true,
-    claudeRemoteControlTitlePrefix,
-    namespace = tmuxName(inferred) ? inferred : "workspace",
-  } = sessions;
-  if (typeof claudeRemoteControl !== "boolean") {
-    throw new Error(`${file}: sessions.claudeRemoteControl must be true or false`);
-  }
+  const { namespace = tmuxName(inferred) ? inferred : "workspace" } = tmux;
   if (!tmuxName(namespace)) {
-    throw new Error(`${file}: invalid sessions.namespace: ${TMUX_NAME_RULE}`);
+    throw new Error(`${file}: invalid tmux.namespace: ${TMUX_NAME_RULE}`);
   }
-  const optionalToken = (value: unknown, label: string): string | undefined => {
-    if (value !== undefined && (typeof value !== "string" || !token.test(value))) {
-      throw new Error(`${file}: invalid ${label}`);
-    }
-    return value;
-  };
-  const titlePrefix = optionalToken(
-    claudeRemoteControlTitlePrefix,
-    "Claude Remote Control title prefix",
-  );
+  if (
+    !isObject(claude) ||
+    unknownKeys(claude, ["remoteControl", "remoteControlTitlePrefix"]).length
+  ) {
+    throw new Error(`${file}: claude must contain only remoteControl and remoteControlTitlePrefix`);
+  }
+  const { remoteControl = true, remoteControlTitlePrefix } = claude;
+  if (typeof remoteControl !== "boolean") {
+    throw new Error(`${file}: claude.remoteControl must be true or false`);
+  }
+  if (
+    remoteControlTitlePrefix !== undefined &&
+    (typeof remoteControlTitlePrefix !== "string" || !token.test(remoteControlTitlePrefix))
+  ) {
+    throw new Error(
+      `${file}: invalid claude.remoteControlTitlePrefix: start with a letter or digit and use ` +
+        "letters, digits, dots, hyphens or underscores",
+    );
+  }
   return {
-    sessions: {
-      namespace,
-      claudeRemoteControl,
-      claudeRemoteControlTitlePrefix: titlePrefix,
-    },
+    tmux: { namespace },
+    claude: { remoteControl, remoteControlTitlePrefix },
     deliveryManaged: managed,
     deliveryNotify: notify as string[],
   };
