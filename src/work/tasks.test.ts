@@ -716,7 +716,7 @@ it("fences a proposed item's start like a work-file item and closes it for its o
   }
 });
 
-it("hands an open proposal to its work file once the file is on main", async () => {
+it("hands a proposal to its work file once the file is on main", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "ck-filed-"));
   try {
     const repo = join(scratch, "sample");
@@ -746,7 +746,7 @@ it("hands an open proposal to its work file once the file is on main", async () 
     };
     const ok = { code: 0, err: "" };
     const refused = (error: string) => ({ code: 3, err: `{"error":"${error}"}\n` });
-    const fileOnMain = (id: string) => {
+    const fileOnMain = (id: string, status = "approved") => {
       const path = join(repo, "docs", "work", `${id}.md`);
       mkdirSync(join(repo, "docs", "work"), { recursive: true });
       writeFileSync(
@@ -755,7 +755,7 @@ it("hands an open proposal to its work file once the file is on main", async () 
           "---",
           `id: ${id}`,
           "title: Review",
-          "status: approved",
+          `status: ${status}`,
           "approved: user, 2026-11-01",
           "design: coordination",
           "owner: sample/reviewer",
@@ -841,18 +841,32 @@ it("hands an open proposal to its work file once the file is on main", async () 
     // The finished work file satisfies a proposal that depends on it.
     expect(await run("work", "start", "sample-0002")).toMatchObject(ok);
 
-    // A cancelled proposal stays closed when a work file reaches main.
+    // A cancelled proposal without a work file keeps its kind; once its work file is on main, the
+    // file's own status decides.
     expect(await run("work", "cancel", "sample-0003", "--reason", "Dropped")).toMatchObject(ok);
-    const later = fileOnMain("sample-0003");
+    expect(await run("work", "commit", "sample-0003", sha)).toMatchObject(
+      refused("work-verb-unsupported"),
+    );
+    const done = fileOnMain("sample-0003", "done");
     expect(await run("work", "show", "sample-0003")).toMatchObject({
-      json: { kind: "proposed", task: { state: "cancelled" } },
+      json: { kind: "file", proposal: { state: "cancelled" }, workFile: { status: "done" } },
     });
-    expect(await run("work", "commit", "sample-0003", later)).toMatchObject(
-      refused("project-task-closed"),
-    );
-    expect(await run("work", "verify", "sample-0003")).toMatchObject(
-      refused("project-task-closed"),
-    );
+    expect(await run("work", "commit", "sample-0003", done, "--stage", "merged")).toMatchObject(ok);
+    expect(await run("work", "verify", "sample-0003")).toMatchObject({
+      ...ok,
+      json: { record: { finishedStatus: "done" } },
+    });
+
+    // An ID with a work file on main is not proposed again.
+    expect(
+      await run(
+        ...["work", "propose", "sample-0003", "--owner", "sample/reviewer"],
+        ...["--title", "Review", "--description", "Check."],
+      ),
+    ).toMatchObject({
+      code: 3,
+      err: '{"error":"work-file-exists","reason":"the item has a work file on main"}\n',
+    });
 
     // The proposal records replay unchanged.
     const before = (await run("work", "show", "sample-0001")).json;

@@ -629,11 +629,10 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 ## Work
 
 A work item is either proposed in the store with [work propose](#work-propose), or described by
-its work file on the app's `main` (see [work files](work-files.md)). An open proposal whose work
-file with front matter reaches `main` becomes a work-file item. A verb that applies to one kind
-refuses the other with `work-verb-unsupported`; a proposed-item verb refuses a replaced proposal
-with `work-file-authoritative`, and a work-file verb refuses a declined or cancelled proposal with
-`project-task-closed`. Writes accept the item's owner or the operator
+its work file on the app's `main` (see [work files](work-files.md)). A proposal in any state whose
+work file with front matter reaches `main` becomes a work-file item. A verb that applies to one
+kind refuses the other with `work-verb-unsupported`, and a proposed-item verb refuses a replaced
+proposal with `work-file-authoritative`. Writes accept the item's owner or the operator
 (`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
 `record` or a proposed item's `task`.
 
@@ -681,7 +680,8 @@ Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role 
 `APP/ROLE`, or `APP` for a single-role app; another value is `project-owner-unconfigured`.
 Without `--owner` the item's owner is the app's default role: its configured `defaultRole`, or the
 only role of a single-role app.
-`--ai-review` overrides the configured [AI review](configuration.md#review) for this item.
+`--ai-review` overrides the configured [AI review](configuration.md#review) for this item. An ID
+whose work file is already on `main` is `work-file-exists`.
 
 ### work start
 

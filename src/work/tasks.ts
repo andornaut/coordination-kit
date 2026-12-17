@@ -1,7 +1,7 @@
 // Items proposed in the store with `work propose`. The owner performs external actions explicitly,
 // using the item's recorded candidate and review policy as the merge fence. Git operations run in
-// the checkout holding the item's app. An open proposal whose work file is on the app's default
-// branch is a work-file item: the file is authoritative and the proposal record is history.
+// the checkout holding the item's app. A proposal whose work file is on the app's default branch
+// is a work-file item: the file is authoritative and the proposal record is history.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -33,7 +33,7 @@ import {
   startProjectTask,
 } from "../store/projects/tasks.ts";
 import { identifyCaller, isOperator } from "../store/sessions/identity.ts";
-import { ensure, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { legacyProposalApp } from "../store/upgrade.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { proseLines } from "../workfiles/docsAudit.ts";
@@ -89,16 +89,12 @@ export function storedTask(
 }
 
 /**
- * Whether the work file on the app's default branch has replaced the proposal: the proposal is
- * open and the file is a valid work file with its ID. A generated proposal file has no front
- * matter, so it never qualifies. A landed, declined or cancelled proposal stays settled.
+ * Whether the work file on the app's default branch has replaced the proposal, whatever the
+ * proposal's state: the file is a valid work file with the item's ID. A generated proposal file
+ * has no front matter, so it never qualifies.
  */
-export function filedTask(context: Pick<WorkContext, "git">, item: ItemRef, task: ProjectTask) {
-  return (
-    task.state !== "landed" &&
-    !isClosedProjectTask(task.state) &&
-    readMainWorkFile(context.git, item.app, item.id) !== null
-  );
+export function filedTask(context: Pick<WorkContext, "git">, item: ItemRef) {
+  return readMainWorkFile(context.git, item.app, item.id) !== null;
 }
 
 /** The store-proposed item `item` names, or null when the store has none or its file replaced it. */
@@ -108,7 +104,7 @@ export function findTask(
   item: ItemRef,
 ): ProjectTask | null {
   const task = storedTask(context, store, item);
-  return task !== null && !filedTask(context, item, task) ? task : null;
+  return task !== null && !filedTask(context, item) ? task : null;
 }
 
 function exactTask(context: WorkContext, store: Store, item: ItemRef): ProjectTask {
@@ -131,7 +127,7 @@ export function listTasks(
     .map((task) => ({ ...task, appId: taskApp(context, store, task) }))
     .filter((task) => {
       const app = context.apps.find(({ id }) => id === task.appId);
-      return app === undefined || !filedTask(context, { app, id: task.id }, task);
+      return app === undefined || !filedTask(context, { app, id: task.id });
     });
 }
 
@@ -507,6 +503,9 @@ export function taskPropose(
   },
 ) {
   ensure(WORK_ID.test(item.id), "invalid-work-id");
+  if (filedTask(context, item)) {
+    throw new ReasonedStoreError("work-file-exists", "the item has a work file on main");
+  }
   ensure(item.app.roles.includes(input.owner), "project-owner-unconfigured");
   const dependsOn = dependencyIds(context, item.app, input.dependsOn);
   const aiReview = aiReviewOverride(input.aiReview);
@@ -865,7 +864,6 @@ export function taskVerify(context: WorkContext, item: ItemRef, evidence?: strin
     if (record.state === "landed") {
       return { duplicate: true, task: record };
     }
-    ensure(!isClosedProjectTask(record.state), "project-task-closed");
     requireAnsweredDependencies(store, fenced(item, record));
     const candidate = candidateOf(record);
     originalTarget(context, target, candidate);

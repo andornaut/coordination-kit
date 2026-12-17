@@ -349,10 +349,11 @@ needs to be run or configured for it.
   `project-review-policy-changed`; run `work ready` again with the same head and
   `--refresh-policy` to record it under the current review policy, then merge. `work verify`
   closes one that already landed, provided the candidate recorded its merge target.
-- **Proposals with a work file:** from 20.2.0, an open proposal whose work file with front matter
-  is on `main` is a work-file item, so `work commit` and `work verify` close it through the file
+- **Proposals with a work file:** from 20.2.0, a proposal in any state, cancelled included, whose
+  work file with front matter is on `main` is a work-file item, so `work commit` and `work verify`
+  close it through the file
   ([one kind per item](../design/work-protocol.md#one-kind-per-item)). Its proposal events stay;
-  nothing needs to be run.
+  nothing needs to be run. `work propose` refuses such an ID with `work-file-exists`.
 
 ### Workspace Kit
 
