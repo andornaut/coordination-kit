@@ -58,7 +58,7 @@ import {
   inbox,
   msgDone,
   msgHistory,
-  msgRetain,
+  msgPeek,
   msgSend,
   msgStatus,
   msgTransfer,
@@ -186,7 +186,7 @@ const USAGE = [
   "Examples:",
   "  coordination-kit task list          List standalone tasks",
   "  coordination-kit work check         Validate repository work files",
-  "  coordination-kit msg inbox --peek   Check unread messages without recording delivery",
+  "  coordination-kit msg peek           Read open messages without recording delivery",
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
@@ -230,7 +230,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "msg done": msgDone,
   "msg history": msgHistory,
   "msg inbox": inbox,
-  "msg retain": msgRetain,
+  "msg peek": msgPeek,
   "msg send": msgSend,
   "msg status": msgStatus,
   "msg transfer": msgTransfer,
@@ -416,7 +416,7 @@ export async function main(
       return EXIT_OK;
     }
     const root = roots["--coordinator-root"] ?? roots["--root"] ?? io.cwd;
-    return withCommandGeneration(io, selected, root, "--version", args, (scoped) => {
+    return withCommandGeneration(io, selected, root, "--version", (scoped) => {
       try {
         const { distSha256, version } = cliIdentity(scoped.entry);
         scoped.out(
@@ -496,7 +496,6 @@ export async function main(
       selected,
       resolved.root,
       found.command,
-      found.rest,
       (scoped) => HANDLERS[found.command](scoped, resolved.root, found.rest),
     );
   } catch (error) {

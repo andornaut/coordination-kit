@@ -38,7 +38,7 @@ describe("dispatcher", () => {
     const { root } = makeFixture();
     const help = await run(root, "--help");
     expect(help.code).toBe(EXIT_OK);
-    expect(help.out).toContain("coordination-kit msg inbox --peek");
+    expect(help.out).toContain("coordination-kit msg peek");
     expect(help.out).toContain("coordination-kit help work find");
     expect(help.out).not.toContain("store retire");
     expect(help.out).not.toContain("--id");
@@ -146,7 +146,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(19);
+    expect(commands).toHaveLength(20);
     for (const [name, { options }] of commands) {
       const rest = name === "handoff state" ? ["prepared"] : [];
       const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);

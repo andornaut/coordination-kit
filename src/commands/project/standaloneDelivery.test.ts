@@ -122,14 +122,14 @@ it("selects delivery in an existing standalone checkout without migrating or ini
     const before = snapshot(root);
     const read = async () => ({
       task: await cli(MAINTAINER, "task", "show", "fix"),
-      inbox: await cli(BUILDER, "msg", "inbox", "--peek"),
+      inbox: await cli(BUILDER, "msg", "peek"),
       questions: await cli(BUILDER, "question", "list", "--state", "pending"),
       holds: await cli(BUILDER, "hold", "list", "--state", "active"),
     });
     const records = await read();
     expect(records).toMatchObject({
       task: { task: { id: "fix", proposal: { actor: { nativeId: MAINTAINER } } } },
-      inbox: { role: "builder", unread: [{ id: MESSAGE }] },
+      inbox: { role: "builder", messages: [{ id: MESSAGE }] },
       questions: { questions: [{ id: "q-input" }] },
       holds: { holds: [{ id: "h-input" }] },
     });
@@ -229,9 +229,23 @@ it("routes runner events from a configured events source without delivery-kit.js
       delivered: 1,
       status: "delivered",
     });
-    expect(await cli(BUILDER, "msg", "inbox", "--peek")).toMatchObject({
+    expect(await cli(BUILDER, "msg", "peek")).toMatchObject({
       role: "builder",
-      unread: [{ id: derivedId("bus-event", id) }],
+      messages: [{ id: derivedId("bus-event", id) }],
+    });
+    // The project root keeps its app's bus channel in status.
+    let status = "";
+    await main(
+      {
+        cwd: root,
+        env: { CODEX_THREAD_ID: MAINTAINER, PATH: process.env.PATH },
+        err: () => undefined,
+        out: (text) => (status += text),
+      },
+      ["status"],
+    );
+    expect(JSON.parse(status)).toMatchObject({
+      repositories: [{ deployment: { channel: "bus" }, kind: "coordinator" }],
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

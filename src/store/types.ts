@@ -76,12 +76,12 @@ export interface StoredEvent {
   readonly hash: string;
 }
 
-export type MessageState = "sent" | "delivered" | "handled" | "retained" | "superseded";
+/** Historical `msg.retained` events and retained imports replay as `delivered`. */
+export type MessageState = "sent" | "delivered" | "handled" | "superseded";
 export const MESSAGE_STATES: readonly MessageState[] = [
   "sent",
   "delivered",
   "handled",
-  "retained",
   "superseded",
 ];
 export type MessageIntent = "queue" | "unblock";
@@ -91,13 +91,6 @@ export const UNBOUND_MESSAGE_SENDER = "[unbound]";
 export interface MessageLink {
   readonly kind: string;
   readonly ref: string;
-}
-
-export interface Retention {
-  readonly owner: string;
-  readonly reason: string;
-  readonly nextBoundary: string;
-  readonly at: string;
 }
 
 export interface MessageTransfer {
@@ -124,7 +117,7 @@ export interface MessageDecision {
   readonly scope?: string;
 }
 
-/** A message as every read prints it. The body appears only on request. */
+/** A message as every read prints it. Bodies appear where the read includes them. */
 export interface MessageView {
   readonly id: string;
   readonly from: string;
@@ -145,7 +138,6 @@ export interface MessageView {
   readonly work: string | null;
   readonly supersededBy: string | null;
   readonly evidence: readonly string[];
-  readonly retention: Retention | null;
   readonly transfer?: MessageTransfer;
   readonly legacy: LegacyOrigin | null;
   readonly body?: string;
@@ -193,11 +185,7 @@ export interface MessageWakeView {
   readonly reason: string | null;
   readonly blocker: WakeBlocker | null;
   readonly nextAction:
-    | "collect-at-safe-boundary"
-    | "reconcile-without-resending"
-    | "reconcile-original"
-    | "follow-retention-boundary"
-    | "none";
+    "collect-at-safe-boundary" | "reconcile-without-resending" | "reconcile-original" | "none";
 }
 
 export interface UnreadMessage {

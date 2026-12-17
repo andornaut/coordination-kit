@@ -293,11 +293,7 @@ describe("direct reviews", () => {
       recipient: "game-coordinator",
       result: { detail: line(delivered).detail },
     });
-    const inbox = await run(
-      layout.root,
-      ["msg", "inbox", "--role", "game-coordinator", "--include-body"],
-      { env },
-    );
+    const inbox = await run(layout.root, ["msg", "inbox", "--role", "game-coordinator"], { env });
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
     expect(line(inbox)).toMatchObject({
       messages: expect.arrayContaining([

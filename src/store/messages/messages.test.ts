@@ -6,6 +6,7 @@ import type { Clock } from "../../core/clock.ts";
 import { MEMORY, Store } from "../db.ts";
 import { openQuestion, recordQuestionAnswer } from "../decisions/questions.ts";
 import { SECRET_SHAPES, secretShape } from "../secrets.ts";
+import { recordHistoricalRetention } from "../testStore.ts";
 import { UNBOUND_MESSAGE_SENDER } from "../types.ts";
 import { finishWork, startWork } from "../work-records/work.ts";
 import { messageDecision } from "./decisions.ts";
@@ -14,8 +15,9 @@ import {
   exportSince,
   messageHistory,
   messageStatus,
+  messageWithBody,
+  peekInbox,
   readInbox,
-  retainMessage,
   sendMessage,
   transferMessage,
 } from "./messages.ts";
@@ -45,7 +47,7 @@ function send(store: Store, id = ID, body = "Please review.\n") {
   });
 }
 
-it("transfers a retained original to live work with addressed acceptance", () => {
+it("transfers a historically retained original to live work with addressed acceptance", () => {
   const store = open();
   const recipient = { nativeId: null, role: TECH.role };
   const owner = { nativeId: null, role: ART.role };
@@ -69,13 +71,14 @@ it("transfers a retained original to live work with addressed acceptance", () =>
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-collect-required",
   );
-  retainMessage(store, recipient, ID, {
+  recordHistoricalRetention(store, recipient, ID, {
     nextBoundary: "Next scheduled review",
     owner: ART.role,
     reason: "Waiting for capture",
   });
+  expect(messageStatus(store, ID).state).toBe("delivered");
   startWork(store, owner, { owner: ART.role, parent: null, ref });
-  readInbox(store, recipient, { includeBody: true });
+  readInbox(store, recipient);
   expect(() => transferMessage(store, recipient, authority, ID, target)).toThrow(
     "message-transfer-acceptance-required",
   );
@@ -96,7 +99,7 @@ it("transfers a retained original to live work with addressed acceptance", () =>
   expect(() => transferMessage(store, recipient, authority, ID, accepted)).toThrow(
     "message-transfer-acceptance-required",
   );
-  readInbox(store, recipient, { includeBody: true });
+  readInbox(store, recipient);
   const head = store.head().seq;
   expect(transferMessage(store, recipient, authority, ID, accepted)).toMatchObject({
     duplicate: false,
@@ -270,7 +273,8 @@ describe("sendMessage", () => {
       unconfirmed: false,
     });
     expect(message).not.toHaveProperty("body");
-    expect(messageStatus(store, ID, true).body).toBe("Please review.\n");
+    expect(messageWithBody(store, ID).body).toBe("Please review.\n");
+    expect(messageStatus(store, ID)).not.toHaveProperty("body");
     expect(store.index.get("wake_state", [TECH.role])?.pending).toBe(1);
     expect(store.events().map((event) => event.key)).toEqual([`msg.sent:${ID}`]);
   });
@@ -368,20 +372,13 @@ describe("message lifecycle", () => {
     send(store);
     send(store, OTHER, "Second.\n");
     expect(readInbox(store, COORDINATOR).messages).toEqual([]);
-    const first = readInbox(store, TECH, { includeBody: true });
-    expect(first.delivered).toBe(2);
+    const first = readInbox(store, TECH);
     expect(first.messages.map((message) => [message.id, message.state, message.body])).toEqual([
       [ID, "delivered", "Please review.\n"],
       [OTHER, "delivered", "Second.\n"],
     ]);
     const events = store.events().length;
-    const second = readInbox(store, TECH);
-    expect(second.delivered).toBe(0);
-    expect(
-      second.messages.every(
-        (message) => message.state === "delivered" && message.body === undefined,
-      ),
-    ).toBe(true);
+    expect(readInbox(store, TECH)).toEqual(first);
     expect(store.events()).toHaveLength(events);
     expect(store.index.get("wake_state", [TECH.role])).toMatchObject({
       outstanding: null,
@@ -389,18 +386,11 @@ describe("message lifecycle", () => {
     });
   });
 
-  it("lets only the recipient deliver, close or retain its messages", () => {
+  it("lets only the recipient deliver or close its messages", () => {
     const store = open();
     send(store);
     expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("not-recipient");
     expect(() => closeMessage(store, ART, ID)).toThrow("not-recipient");
-    expect(() =>
-      retainMessage(store, ART, ID, {
-        nextBoundary: "next review",
-        owner: ART.role,
-        reason: "mine",
-      }),
-    ).toThrow("not-recipient");
     expect(() => closeMessage(store, TECH, OTHER)).toThrow("missing");
     expect(messageStatus(store, ID).state).toBe("sent");
   });
@@ -451,17 +441,10 @@ describe("message lifecycle", () => {
     ).toBe(true);
     expect(store.head()).toEqual(head);
     expect(() => closeMessage(store, TECH, ID, { work: "ck-0018" })).toThrow("already-closed");
-    expect(() =>
-      retainMessage(store, TECH, ID, {
-        nextBoundary: "next review",
-        owner: TECH.role,
-        reason: "late",
-      }),
-    ).toThrow("already-closed");
     expect(store.events().filter((event) => event.kind === "msg.closed")).toHaveLength(1);
   });
 
-  it("reuses a local inbox read for local retention and close, including after replay", () => {
+  it("reuses a local inbox read to close a historically retained original after replay", () => {
     const store = open();
     const local = { nativeId: null, role: TECH.role };
     send(store);
@@ -469,9 +452,9 @@ describe("message lifecycle", () => {
     const read = store.head().seq;
     send(store, OTHER);
     const retention = { nextBoundary: "Review", owner: TECH.role, reason: "Check colour" };
-    retainMessage(store, local, ID, retention);
+    recordHistoricalRetention(store, local, ID, retention);
     store.rebuild();
-    expect(retainMessage(store, local, ID, retention).duplicate).toBe(true);
+    expect(messageStatus(store, ID).state).toBe("delivered");
     expect(closeMessage(store, local, ID).message.state).toBe("handled");
     expect(store.events({ afterSeq: read }).map(({ kind }) => kind)).toEqual([
       "msg.sent",
@@ -502,7 +485,7 @@ describe("message lifecycle", () => {
     const store = open();
     const { bodySha256, from, id, to } = send(store).message;
     const original = { bodySha256, from, id, open: true, sentSeq: store.head().seq, to };
-    expect(messageDecision(store, original, true)).toBeUndefined();
+    expect(messageDecision(store, original)).toBeUndefined();
     store.close();
   });
 
@@ -512,11 +495,8 @@ describe("message lifecycle", () => {
     const worker = { ...TECH, worker: "fixture-worker" };
     readInbox(store, worker);
     expect(() => closeMessage(store, worker, ID)).toThrow("message-collect-required");
-    expect(readInbox(store, TECH).messages[0]).toMatchObject({
-      retention: null,
-      state: "delivered",
-    });
-    expect(messageStatus(store, ID)).toMatchObject({ retention: null, state: "delivered" });
+    expect(readInbox(store, TECH).messages[0]).toMatchObject({ state: "delivered" });
+    expect(messageStatus(store, ID)).toMatchObject({ state: "delivered" });
     expect(closeMessage(store, worker, ID).message.state).toBe("handled");
     store.close();
   });
@@ -537,39 +517,100 @@ describe("message lifecycle", () => {
     });
   });
 
-  it("retains with owner, reason and boundary, then closes", () => {
+  it("replays a historical retention as an open delivered message until closed", () => {
     const store = open();
     send(store);
-    const retention = {
+    recordHistoricalRetention(store, TECH, ID, {
+      evidence: ["artifact:art/review.json"],
       nextBoundary: "2026-11-18T13:30-05:00 review",
       owner: ART.role,
       reason: "needs art",
-    };
-    const retained = retainMessage(store, TECH, ID, retention);
-    expect(retained.message.state).toBe("retained");
-    expect(retained.message.retention).toMatchObject({
-      nextBoundary: retention.nextBoundary,
-      owner: ART.role,
-      reason: "needs art",
     });
-    expect(store.events().at(-2)).toMatchObject({
-      actor: TECH,
-      kind: "msg.collected",
-      payload: { id: ID, role: TECH.role },
+    const replayed = Store.fromEvents(clock(), store.events());
+    try {
+      expect(replayed.verify()).toEqual(replayed.rebuild());
+      const status = messageStatus(replayed, ID);
+      expect(status).toMatchObject({ evidence: ["artifact:art/review.json"], state: "delivered" });
+      expect(status).not.toHaveProperty("retention");
+      expect(readInbox(replayed, TECH).messages.map((message) => message.state)).toEqual([
+        "delivered",
+      ]);
+      expect(closeMessage(replayed, TECH, ID).message.state).toBe("handled");
+      expect(readInbox(replayed, TECH).messages).toEqual([]);
+      expect(messageHistory(replayed).map(({ kind }) => kind)).toContain("msg.retained");
+    } finally {
+      replayed.close();
+      store.close();
+    }
+  });
+
+  it("replays a retained import as open and lets a retention reopen a closed import", () => {
+    const store = open();
+    for (const [id, state] of [
+      [ID, "retained"],
+      [OTHER, "handled"],
+    ] as const) {
+      store.append({
+        actor: COORDINATOR,
+        key: `msg.imported:${id}`,
+        kind: "msg.imported",
+        payload: {
+          body: "Legacy",
+          bodySha256: createHash("sha256").update("Legacy").digest("hex"),
+          createdAt: "2026-11-18T12:00:00.000Z",
+          from: ART.role,
+          id,
+          intent: "queue",
+          links: [],
+          retention: { nextBoundary: "Review", owner: TECH.role, reason: "Legacy" },
+          state,
+          to: TECH.role,
+        },
+      });
+    }
+    expect(messageStatus(store, ID).state).toBe("delivered");
+    recordHistoricalRetention(store, TECH, OTHER, {
+      nextBoundary: "Review",
+      owner: TECH.role,
+      reason: "Reopened",
     });
-    expect(retainMessage(store, TECH, ID, retention).duplicate).toBe(true);
-    expect(
-      retainMessage(store, TECH, ID, { ...retention, reason: "still needs art" }).duplicate,
-    ).toBe(false);
-    expect(readInbox(store, TECH).messages.map((message) => message.state)).toEqual(["retained"]);
-    expect(closeMessage(store, TECH, ID).message.state).toBe("handled");
+    expect(messageStatus(store, OTHER).state).toBe("delivered");
+    store.close();
+  });
+});
+
+describe("inbox and peek bodies", () => {
+  const SECOND = { ...TECH, nativeId: "00000000-0000-4000-8000-00000000000d" };
+
+  it("prints every open message with its body on each read, whoever collected it", () => {
+    const store = open();
+    send(store);
+    const bodies = (actor: typeof TECH | typeof SECOND | { nativeId: null; role: string }) =>
+      readInbox(store, actor).messages.map(({ body, id }) => [id, body]);
+    expect(bodies(TECH)).toEqual([[ID, "Please review.\n"]]);
+    expect(bodies(TECH)).toEqual([[ID, "Please review.\n"]]);
+    expect(bodies(SECOND)).toEqual([[ID, "Please review.\n"]]);
+    expect(bodies({ nativeId: null, role: TECH.role })).toEqual([[ID, "Please review.\n"]]);
+    closeMessage(store, TECH, ID);
     expect(readInbox(store, TECH).messages).toEqual([]);
-    expect(readInbox(store, TECH, { all: true }).messages.map((message) => message.state)).toEqual([
-      "handled",
+    expect(readInbox(store, SECOND, { all: true }).messages).toEqual([
+      expect.objectContaining({ body: "Please review.\n", id: ID, state: "handled" }),
     ]);
-    expect(() => retainMessage(store, TECH, OTHER, { ...retention, reason: " " })).toThrow(
-      "invalid-retention",
-    );
+    store.close();
+  });
+
+  it("peeks at the same listing without recording anything", () => {
+    const store = open();
+    send(store);
+    const head = store.head();
+    expect(peekInbox(store, TECH.role).messages).toEqual([
+      expect.objectContaining({ body: "Please review.\n", id: ID, state: "sent" }),
+    ]);
+    expect(store.head()).toEqual(head);
+    expect(store.index.get("wake_state", [TECH.role])?.pending).toBe(1);
+    const read = readInbox(store, TECH).messages;
+    expect(peekInbox(store, TECH.role).messages).toEqual(read);
+    store.close();
   });
 });
 

@@ -52,8 +52,8 @@ exact owner, reason, and expiry recorded. Use small evidence references for rout
 without creating bundles, tarballs, backups, or cache copies.
 
 Use the supported lifecycle to reconcile messages. Close only the exact original, unchanged
-since collection, with evidence of handling or supersession. Retain unresolved originals with
-an owner, reason, and next boundary. Verify ambiguous delivery before retrying.
+since collection, with evidence of handling or supersession, or transfer it to its canonical
+home. Leave unresolved originals open. Verify ambiguous delivery before retrying.
 
 Report once per owner what was integrated, stopped, removed, or reconciled and what remains.
 Include exact identifiers and proof references for completed actions. Mark any unavailable

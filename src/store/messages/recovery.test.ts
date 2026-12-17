@@ -10,7 +10,7 @@ import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
 import { openQuestion } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
-import { messageRows, readInbox, sendMessage } from "./messages.ts";
+import { messageRows, messageStatus, readInbox, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
 
@@ -63,7 +63,7 @@ function setup(options: { route?: boolean; ports?: WakePorts } = {}) {
     );
   };
   const reports = () =>
-    messageRows(store, "game-coordinator").filter((row) => row.from_role === "delivery-kit");
+    messageRows(store, "game-coordinator").filter((row) => row.from_role === "coordination-store");
   return { ...fixture, reports, send, store };
 }
 
@@ -103,6 +103,15 @@ describe("wake recovery", () => {
     expect(reports().map(({ id }) => id)).toEqual([first]);
     const report = messageRows(store, "game-coordinator").find(({ id }) => id === first)!;
     expect(report.body).toContain(`Wakes for ${TECH_ROLE} keep failing: 3 guarded or failed`);
+    // The store's reserved system sender: verified, never a registry role.
+    expect(store.eventAt(Number(report.sent_seq))?.actor).toEqual({
+      nativeId: null,
+      role: "coordination-store",
+    });
+    expect(messageStatus(store, first)).toMatchObject({
+      from: "coordination-store",
+      senderVerification: "verified",
+    });
     expect(report.body).toContain(`Wakes: ${wakes.join(", ")}.`);
     expect(report.body).toContain(`Unread messages: ${uuid(1)}, ${uuid(2)}, ${uuid(3)}.`);
     expect(JSON.parse(report.links as string)).toEqual(

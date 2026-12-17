@@ -625,7 +625,7 @@ describe("question commands", () => {
         state: "answered",
       },
       wake: {
-        inboxPending: { command: "msg inbox --include-body", count: 1 },
+        inboxPending: { command: "msg inbox", count: 1 },
         status: "guarded",
       },
       workFile: { path: null, written: false },
@@ -1120,26 +1120,22 @@ describe("hold commands", () => {
   });
 });
 
-describe("msg history bodies", () => {
-  it("shows all selected bodies to bound and unbound callers", async () => {
+describe("message reads", () => {
+  it("shows any caller every body by exact ID and history as metadata only", async () => {
     const { art, coordinator, reader, tech } = setup();
     const sent = await tech("msg", "send", "--to", "game-coordinator", "--body", "Private body.");
     expect(sent.code, sent.err).toBe(EXIT_OK);
-    const toArt = await coordinator("msg", "send", "--to", ART_ROLE, "--body", "Art body.");
-    expect(toArt.code, toArt.err).toBe(EXIT_OK);
-    const bodies = async (run: typeof tech, ...extra: string[]) => {
-      const result = await run("msg", "history", ...extra);
-      expect(result.code, result.err).toBe(EXIT_OK);
-      return (result.json!.events as { kind: string; detail: { body?: string } }[])
-        .filter((event) => event.kind === "msg.sent")
-        .map((event) => event.detail.body ?? null);
-    };
-    expect(await bodies(reader)).toEqual([null, null]);
-    expect(await bodies(tech)).toEqual([null, null]);
-    expect(await bodies(tech, "--include-body")).toEqual(["Private body.", "Art body."]);
-    expect(await bodies(art, "--include-body")).toEqual(["Private body.", "Art body."]);
-    expect(await bodies(coordinator, "--include-body")).toEqual(["Private body.", "Art body."]);
-    expect(await bodies(reader, "--include-body")).toEqual(["Private body.", "Art body."]);
+    const id = (sent.json!.message as { id: string }).id;
+    for (const run of [tech, art, coordinator, reader]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run("msg", "peek", id)).json).toMatchObject({
+        message: { body: "Private body.", id },
+      });
+    }
+    const history = await reader("msg", "history");
+    expect(history.code, history.err).toBe(EXIT_OK);
+    expect(history.out).not.toContain("Private body.");
+    expect((await reader("msg", "history", "--include-body")).code).toBe(2);
     expect((await reader("msg", "history", "--native-id", TECH)).code).toBe(2);
   });
 });

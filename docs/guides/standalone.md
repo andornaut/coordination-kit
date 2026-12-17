@@ -258,13 +258,13 @@ Implementation pulls its inbox, acts on the request and records handling using t
 message ID returned by the inbox.
 
 ```sh
-ck msg inbox --include-body
+ck msg inbox
 ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
 ```
 
 The maintainer can check handling with `ck msg status "$message_id"`. The durable inbox works
-when a wake is unavailable. Follow the [message lifecycle](../reference/store.md#message-lifecycle)
-to retain an unresolved message with its owner, reason and next boundary. A message can request
+when a wake is unavailable. An unresolved message stays open until the recipient closes or
+transfers it; see the [message lifecycle](../reference/store.md#message-lifecycle). A message can request
 a review or report results. Use `task approve` for a separate build decision. Record PR
 approvals in the forge.
 

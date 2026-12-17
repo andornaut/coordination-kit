@@ -233,7 +233,7 @@ describe("standing closed-history policy", () => {
     expect(result.excluded).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ id: "still-open", reason: "open-message" }),
-        expect.objectContaining({ id: "retained", reason: "retained-message" }),
+        expect.objectContaining({ id: "retained", reason: "open-message" }),
         expect.objectContaining({ id: "referenced", reason: "open-message-reference" }),
         expect.objectContaining({ id: "open-linker", reason: "open-message" }),
         expect.objectContaining({ id: "window-119", reason: "within-window" }),

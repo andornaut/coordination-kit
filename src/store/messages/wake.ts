@@ -6,7 +6,12 @@ import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
-import { WAKE_TEXT_FORMAT, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import {
+  WAKE_TEXT_FORMAT,
+  wakeText,
+  type WakeTextFormat,
+  writeWakeFile,
+} from "../../adapters/claude/wakeFile.ts";
 import {
   queueEntries,
   type QueueEntry,
@@ -320,7 +325,11 @@ function wakeConnection(context: WakeContext): Promise<RpcClient> {
 function neutralWakeText(role: string): string {
   return `Coordination Kit notice for ${role}: run coordination-kit inbox`;
 }
-const ADDRESSED_WAKE = "action-address-v1";
+/** Addressed formats keep a renamed role's historical notice text, one per action format. */
+const ADDRESSED_WAKE: Readonly<Record<string, WakeTextFormat>> = {
+  "action-address-v1": "action-v1",
+  "action-address-v2": "action-v2",
+};
 const LEGACY_QUEUED_WAKE = /^\d+ new messages for ([^ :]+): run coordination-kit inbox$/;
 
 /** A claim pins the text used to bind native queue entries and definitive receipts. */
@@ -344,17 +353,21 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
     throw new StoreError("wake-claim-unavailable");
   }
   const { noticeRole } = event.payload;
+  const addressed =
+    typeof textFormat === "string" && Object.hasOwn(ADDRESSED_WAKE, textFormat)
+      ? ADDRESSED_WAKE[textFormat]
+      : undefined;
   if (
-    textFormat === ADDRESSED_WAKE &&
+    addressed !== undefined &&
     typeof noticeRole === "string" &&
     ROLE.test(noticeRole) &&
     noticeRole !== role
   ) {
-    return wakeText(noticeRole);
+    return wakeText(noticeRole, addressed);
   }
   ensure(noticeRole === undefined, "wake-claim-unavailable");
-  if (textFormat === WAKE_TEXT_FORMAT) {
-    return wakeText(role);
+  if (textFormat === "action-v1" || textFormat === "action-v2") {
+    return wakeText(role, textFormat);
   }
   if (textFormat === "neutral") {
     return neutralWakeText(role);
@@ -376,7 +389,8 @@ function queuedWake(entry: QueueEntry, role: string): boolean {
       isRecord(item) &&
       item.type === "text" &&
       typeof item.text === "string" &&
-      (item.text === wakeText(role) ||
+      (item.text === wakeText(role, "action-v1") ||
+        item.text === wakeText(role, "action-v2") ||
         item.text === neutralWakeText(role) ||
         LEGACY_QUEUED_WAKE.exec(item.text)?.[1] === role),
   );

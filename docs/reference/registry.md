@@ -408,14 +408,14 @@ to selected only after checking that receipt. Verify before publishing routes.
 const verified = await runRoleCutoverV1(provider, request, { kind: "verify" });
 const peek = await runRoleCutoverV1(provider, request, {
   kind: "read",
-  argv: ["msg", "inbox", "--peek", "--role", publicRole],
+  argv: ["msg", "peek", "--role", publicRole],
 });
 ```
 
 Verification and reads return the same binding and current replayed `head`.
 A read also returns `result` from the ordinary command service. Use canonical
-`question list`, `hold list`, `decision list`, `msg inbox --peek` or
-`msg status ID` with metadata only. No ambient caller environment is supplied.
+`question list`, `hold list`, `decision list`, `msg peek`, `msg peek ID` or
+`msg status ID`. No ambient caller environment is supplied.
 No operation returns a writable store, changes a native route, grants a role,
 releases an admission hold or starts a runner.
 

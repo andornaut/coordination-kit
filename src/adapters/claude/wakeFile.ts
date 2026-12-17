@@ -99,12 +99,17 @@ export function writeWakeFile(
   });
 }
 
-/** Fixed action-v1 bytes. Codex receipts bind the exact text for each format. */
-export const WAKE_TEXT_FORMAT = "action-v1";
-export function wakeText(role: string): string {
+/**
+ * Fixed bytes per format. Codex receipts bind the exact text for each format, so a historical
+ * claim keeps its format's text. `action-v2` drops the removed `--include-body` flag.
+ */
+export const WAKE_TEXT_FORMAT = "action-v2";
+export type WakeTextFormat = "action-v1" | "action-v2";
+export function wakeText(role: string, format: WakeTextFormat = WAKE_TEXT_FORMAT): string {
+  const flag = format === "action-v1" ? " --include-body" : "";
   return (
     "Coordination Kit notice. Collect your durable inbox with " +
-    `\`coordination-kit msg inbox --role ${role} --include-body\`. ` +
+    `\`coordination-kit msg inbox --role ${role}${flag}\`. ` +
     "Act now on requests already within your authority. " +
     "Prompt the user only if an action requires their decision."
   );

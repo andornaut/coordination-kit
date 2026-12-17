@@ -240,9 +240,7 @@ export async function storeSessionStart(
       .filter(
         (message) =>
           message.to_role === actor.role &&
-          (message.state === "sent" ||
-            message.state === "delivered" ||
-            message.state === "retained"),
+          (message.state === "sent" || message.state === "delivered"),
       );
     const pending =
       harness === "codex"

@@ -114,9 +114,10 @@ export function generationResetActiveState(
   const { index } = store;
   const select = (table: string, field: string, ids: ReadonlySet<string>) =>
     index.rows(table).filter((row) => typeof row[field] === "string" && ids.has(row[field]));
+  // Historical routes stay active while their original is open; retention itself ended in CK 20.
   const routes = index.rows("review_retention_routes").filter((row) => {
-    const message = index.get("messages", [row.id!]);
-    return message?.state === "retained";
+    const state = index.get("messages", [row.id!])?.state;
+    return state === "sent" || state === "delivered";
   });
   return {
     activeRetentionRoutes: digest(routes),
@@ -246,7 +247,6 @@ function pendingMessageDecision(
     messageDecision(
       { event: (key) => byKey.get(key) },
       { bodySha256, from, id, open: true, sentSeq: Number(row.sent_seq), to },
-      false,
     )?.status === "pending"
   );
 }
@@ -408,13 +408,7 @@ export function generationResetScope(
     const id = needed[offset]!;
     const row = store.index.get("messages", [id]);
     visitReferences(row?.body, add);
-    for (const cell of [
-      row?.links,
-      row?.evidence,
-      row?.retention,
-      row?.transfer,
-      row?.superseded_by,
-    ]) {
+    for (const cell of [row?.links, row?.evidence, row?.transfer, row?.superseded_by]) {
       visitCellReferences(cell, add);
     }
   }

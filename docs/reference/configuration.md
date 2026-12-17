@@ -155,9 +155,10 @@ with a single app and no delivery runner. See the
 [app configuration example](https://github.com/andornaut/coordination-kit/blob/main/examples/app-config.json).
 
 For Delivery Kit-managed scheduling and delivery, commit a `delivery-kit.json` in each participating
-app. Use the exact configured recipient key in `reports.recipient`, set `wakeMinutes`
-in workspace configuration, and add the [local review route](review.md#review-route).
-The runner uses the installed CLI for review delivery and event ingest. Keep the existing route,
+app and give the app an [event source](#event-source) in `apps.<id>.events` whose `recipient` is
+the exact configured role key. Set `wakeMinutes` in workspace configuration and add the
+[local review route](review.md#review-route). The runner calls the Coordination Kit CLI installed
+in the coordinator checkout for review delivery and event ingest. Keep the existing route,
 recipient bindings and runner controls. See [runner compatibility](../guides/upgrading.md#upgrade-a-shared-workspace).
 
 ## Start a fresh coordinator
@@ -223,7 +224,7 @@ JS
 1. Add the game ID, display name, repository path and roles to the coordinator's committed
    `coordination-kit.json`. The game repository supplies its own committed `delivery-kit.json`.
 2. Register the exact role sessions and worktrees with the coordinator's revision-checked
-   registry writer. Set `reports.recipient` to a registered role. Any optional review membership
+   registry writer. Set `apps.<id>.events.recipient` to a registered role. Any optional review membership
    uses the same role keys in the coordinator's local [route](review.md#review-route).
 3. Follow the [coordinator workspace setup guide](https://github.com/andornaut/game-coordinator/blob/main/docs/guides/setup.md#add-a-game)
    for readiness, acceptance and activation. The kit validates references and records coordination state. The coordinator

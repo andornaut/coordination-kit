@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -86,7 +86,7 @@ describe("store compaction plan", () => {
 });
 
 describe("store message commands", () => {
-  it("transfers a collected retained original to its pending decision without closing that decision", async () => {
+  it("transfers a collected original to its pending decision without closing that decision", async () => {
     const { base, root } = storeFixture();
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
     const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
@@ -105,13 +105,7 @@ describe("store message commands", () => {
         )
       ).code,
     ).toBe(EXIT_OK);
-    expect((await addressed("msg", "inbox", "--role", TECH_ROLE, "--include-body")).code).toBe(
-      EXIT_OK,
-    );
-    expect(
-      (await tech("msg", "retain", ID, "--reason", "Waiting to record the choice", "--next-review"))
-        .code,
-    ).toBe(EXIT_OK);
+    expect((await addressed("msg", "inbox", "--role", TECH_ROLE)).code).toBe(EXIT_OK);
     const transfer = [
       "msg",
       "transfer",
@@ -168,16 +162,16 @@ describe("store message commands", () => {
       json: { message: { deliveredAt: null, id: ID, state: "sent" }, wake: { status: "failed" } },
     });
     expect(original.json).not.toHaveProperty("attention");
-    expect(await coordinator("msg", "inbox", "--peek")).toMatchObject({
+    expect(await coordinator("msg", "peek")).toMatchObject({
       code: EXIT_OK,
       json: { count: 0 },
     });
     const art = cli(root, base, { CODEX_THREAD_ID: ART });
-    expect(await art("msg", "inbox", "--peek")).toMatchObject({
-      json: { count: 1, unread: [{ id: ID, wake: { outcome: "failed" } }] },
+    expect(await art("msg", "peek")).toMatchObject({
+      json: { count: 1, messages: [{ body: "Private transfer details.", id: ID, state: "sent" }] },
     });
-    expect((await art("msg", "inbox", "--include-body")).json).toMatchObject({
-      delivered: 1,
+    expect((await art("msg", "status", ID)).json).toMatchObject({ wake: { outcome: "failed" } });
+    expect((await art("msg", "inbox")).json).toMatchObject({
       messages: [{ body: "Private transfer details.", id: ID, state: "delivered" }],
     });
   });
@@ -267,19 +261,20 @@ describe("store message commands", () => {
       },
     });
 
-    const passive = await tech("msg", "inbox", "--peek");
+    const passive = await tech("msg", "peek");
     expect(passive.code, passive.err).toBe(EXIT_OK);
     expect(passive.json).toMatchObject({
       count: 2,
-      role: TECH_ROLE,
-      unread: [
-        { id: ID, wake: { nextAction: "collect-at-safe-boundary", outcome: "accepted" } },
-        { id: generatedId, wake: { outcome: "coalesced", wake } },
+      messages: [
+        { body: "Exact body.\n\n", id: ID, state: "sent" },
+        { body: "Inline.", id: generatedId, state: "sent" },
       ],
+      role: TECH_ROLE,
     });
-    const inbox = await tech("msg", "inbox", "--include-body");
+    const inbox = await tech("msg", "inbox");
     expect(inbox.code, inbox.err).toBe(EXIT_OK);
-    expect(inbox.json).toMatchObject({ count: 2, delivered: 2, role: TECH_ROLE, schema: 1 });
+    expect(inbox.json).toMatchObject({ count: 2, role: TECH_ROLE, schema: 1 });
+    expect(inbox.json).not.toHaveProperty("delivered");
     expect((inbox.json?.messages as { body: string }[])[0]?.body).toBe("Exact body.\n\n");
 
     const done = await tech(
@@ -394,7 +389,7 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { duplicate: true },
     });
-    expect(await stranger("msg", "status", ID, "--include-body")).toMatchObject({
+    expect(await stranger("msg", "peek", ID)).toMatchObject({
       code: EXIT_OK,
       json: { message: { body: "Original.", senderVerification: "unverified" } },
     });
@@ -431,10 +426,9 @@ describe("store message commands", () => {
       code: EXIT_INVALID,
       err: expect.stringContaining("not-recipient"),
     });
-    expect(await recipient("msg", "inbox", "--include-body")).toMatchObject({
+    expect(await recipient("msg", "inbox")).toMatchObject({
       code: EXIT_OK,
       json: {
-        delivered: 1,
         messages: [
           {
             body: "Original.",
@@ -493,7 +487,7 @@ describe("store message commands", () => {
         },
       ],
     });
-    expect((await recipient("msg", "status", ID, "--include-body")).json).toMatchObject({
+    expect((await recipient("msg", "peek", ID)).json).toMatchObject({
       message: { body: "Original.", state: "delivered" },
     });
     expect(await recipient(...done)).toMatchObject({
@@ -502,10 +496,10 @@ describe("store message commands", () => {
     });
     expect(await recipient(...done)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await recipient("msg", "inbox", "--include-body")).toMatchObject({
+    expect(await recipient("msg", "inbox")).toMatchObject({
       json: { messages: [{ id: other, body: "Original.", state: "delivered" }] },
     });
-    const status = await stranger("msg", "status", ID, "--include-body");
+    const status = await stranger("msg", "peek", ID);
     expect(status.json).toMatchObject({ message: { body: "Original." } });
     expect(status.out).not.toContain("Inspect logs");
   });
@@ -531,53 +525,39 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { message: { from: ART_ROLE, senderVerification: "unverified" } },
     });
-    expect(await mixed("msg", "inbox", "--peek")).toMatchObject({
+    expect(await mixed("msg", "peek")).toMatchObject({
       code: EXIT_INVALID,
       err: "coordination-kit: caller-ambiguous\n",
     });
 
     systemGit({})(root, ["config", "--local", "coordination-kit.role", TECH_ROLE]);
-    expect(await mixed("msg", "inbox", "--peek")).toMatchObject({
+    expect(await mixed("msg", "peek")).toMatchObject({
       code: EXIT_OK,
-      json: { role: TECH_ROLE, unread: [{ id: ID }] },
+      json: { messages: [{ body: "Trusted original.", id: ID }], role: TECH_ROLE },
     });
-    expect(await mixed("msg", "inbox", "--peek", "--role", ART_ROLE)).toMatchObject({
+    expect(await mixed("msg", "peek", "--role", ART_ROLE)).toMatchObject({
       code: EXIT_OK,
-      json: { role: ART_ROLE, unread: [] },
+      json: { role: ART_ROLE, messages: [] },
     });
-    expect(await mixed("msg", "inbox", "--peek", "--native-id", ART)).toMatchObject({
+    expect(await mixed("msg", "peek", "--native-id", ART)).toMatchObject({
       code: EXIT_OK,
-      json: { role: ART_ROLE, unread: [] },
+      json: { role: ART_ROLE, messages: [] },
     });
 
     const art = cli(root, base, { CODEX_THREAD_ID: ART });
-    expect(await art("msg", "inbox", "--peek", "--worker", "fixture")).toMatchObject({
+    expect(await art("msg", "peek", "--worker", "fixture")).toMatchObject({
       code: EXIT_OK,
-      json: { role: ART_ROLE, unread: [] },
+      json: { role: ART_ROLE, messages: [] },
     });
-    const retain = [
-      "msg",
-      "retain",
-      ID,
-      "--reason",
-      "Awaiting follow-up",
-      "--next-boundary",
-      "Next review",
-    ];
-    expect(await mixed(...retain)).toMatchObject({
+    expect(await mixed("msg", "inbox")).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: false, message: { state: "retained" } },
-    });
-    expect(await mixed(...retain)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
+      json: { messages: [{ id: ID, state: "delivered" }], role: TECH_ROLE },
     });
     const opened = Store.forLayout(TEST_CONTEXT, layout);
     try {
-      expect(opened.event(`msg.collected-local:${ID}`)?.actor).toEqual({
-        nativeId: null,
-        role: TECH_ROLE,
-      });
+      expect(opened.events({ kinds: ["inbox.read"] }).map(({ actor }) => actor)).toEqual([
+        { nativeId: null, role: TECH_ROLE },
+      ]);
       expect(opened.rebuild()).toEqual(opened.verify());
     } finally {
       opened.close();
@@ -611,7 +591,7 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { message: { from: "maintainer", senderVerification: "unverified" } },
     });
-    expect(await run("msg", "inbox", "--peek", "--worker", "fixture")).toMatchObject({
+    expect(await run("msg", "peek", "--worker", "fixture")).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("caller-unidentified"),
     });
@@ -671,16 +651,15 @@ describe("store message commands", () => {
     );
     for (const run of [tech, art, coordinator, gameplay, reader]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await run("msg", "status", ID, "--include-body")).toMatchObject({
+      expect(await run("msg", "peek", ID)).toMatchObject({
         code: EXIT_OK,
         json: { message: { body: original, deliveredAt: null, id: ID, state: "sent" }, schema: 1 },
       });
     }
-    expect(await reader("msg", "status", ID, "--include-body", "--native-id", TECH)).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { body: original } },
+    expect(await reader("msg", "peek", ID, "--native-id", TECH)).toMatchObject({
+      code: EXIT_USAGE,
     });
-    expect(await art("msg", "status", ID.slice(0, -1), "--include-body")).toMatchObject({
+    expect(await art("msg", "peek", ID.slice(0, -1))).toMatchObject({
       code: EXIT_INVALID,
       err: "coordination-kit: missing\n",
       json: null,
@@ -692,113 +671,9 @@ describe("store message commands", () => {
         kind: "msg.sent",
       }),
     ]);
-    expect((await reader("msg", "history", "--include-body")).json?.events).toEqual([
-      expect.objectContaining({
-        detail: expect.objectContaining({ body: original }),
-        kind: "msg.sent",
-      }),
-    ]);
     expect(
       (await reader("store", "export", "--since", "2026-01-01T00:00:00Z")).json?.messages,
     ).toEqual([expect.objectContaining({ body: original, id: ID })]);
-  });
-
-  it("defaults to the next scheduled review and accepts one explicit timed or dependency boundary", async () => {
-    const { base, root } = storeFixture();
-    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    await coordinator("msg", "send", ID, "--to", TECH_ROLE, "--body", "Original.");
-    const retain = (...options: string[]) =>
-      tech("msg", "retain", ID, "--reason", "Waiting", ...options);
-    expect(await retain("--until", "2026-11-22T13:15-05:00")).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { retention: { nextBoundary: "2026-11-22T18:15:00.000Z" } } },
-    });
-    expect(await retain("--until", "2026-11-22T18:15Z")).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
-    });
-    expect(await retain()).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { retention: { nextBoundary: "Next scheduled review" } } },
-    });
-    expect(await retain("--next-review")).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
-    });
-    expect(await retain("--next-boundary", "  After the checked capture  ")).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { retention: { nextBoundary: "  After the checked capture  " } } },
-    });
-    expect(await retain("--until", "2026-11-22T18:15")).toMatchObject({ code: EXIT_USAGE });
-    expect(await retain("--until", "2026-09-31T18:15Z")).toMatchObject({ code: EXIT_USAGE });
-    expect(await retain("--next-review", "--next-boundary", "Waiting")).toMatchObject({
-      code: EXIT_USAGE,
-    });
-    expect(await retain("--next-review", "--until", "2026-11-22T18:15Z")).toMatchObject({
-      code: EXIT_USAGE,
-    });
-  });
-
-  it("requires an explicit retention boundary in a workspace without scheduled reviews", async () => {
-    const { base, layout, root } = storeFixture();
-    const config = JSON.parse(readFileSync(layout.configFile, "utf8")) as object;
-    writeFileSync(layout.configFile, JSON.stringify({ ...config, wakeMinutes: [] }));
-    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    await coordinator("msg", "send", ID, "--to", TECH_ROLE, "--body", "Original.");
-    const retain = ["msg", "retain", ID, "--reason", "Waiting"];
-    expect(await tech(...retain)).toMatchObject({ code: EXIT_USAGE });
-    expect(await tech(...retain, "--next-boundary", "After owner review")).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { retention: { nextBoundary: "After owner review" } } },
-    });
-  });
-
-  it("keeps recipient retention evidence on exact metadata reads and replay", async () => {
-    const { base, root } = storeFixture();
-    const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const tech = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const reader = cli(root, base, {});
-    const retain = ["msg", "retain", ID, "--reason", "Deferred", "--next-review"];
-    const refs = ["artifact:owner-disposition.json", "commit:abc"] as const;
-    await coordinator("msg", "send", ID, "--to", TECH_ROLE, "--body", "Original.");
-
-    expect(await coordinator(...retain, "--evidence", refs[0])).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: not-recipient\n",
-    });
-    expect(await tech(...retain)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { evidence: [], state: "retained" } },
-    });
-    expect(await tech(...retain, "--evidence", refs[0], "--evidence", refs[1])).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { evidence: refs, state: "retained" } },
-    });
-    expect(
-      await tech(...retain, "--evidence", refs[1], "--evidence", refs[0], "--evidence", refs[1]),
-    ).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await tech(...retain, "--evidence", "invalid reference")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: invalid-evidence\n",
-    });
-    expect(
-      await tech("msg", "retain", ID, "--reason", "Still deferred", "--next-review"),
-    ).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: false, message: { evidence: refs, state: "retained" } },
-    });
-    expect(await tech("store", "rebuild")).toMatchObject({
-      code: EXIT_OK,
-      json: { verified: true },
-    });
-    const status = await reader("msg", "status", ID);
-    expect(status).toMatchObject({
-      code: EXIT_OK,
-      json: { message: { evidence: refs, id: ID, state: "retained" } },
-    });
-    expect(status.json?.message).not.toHaveProperty("body");
   });
 
   it("rejects malformed options as usage errors", async () => {
@@ -813,14 +688,20 @@ describe("store message commands", () => {
       ["msg", "send", "--to", TECH_ROLE, "--body", "x", "--intent", "later"],
       ["msg", "done"],
       ["msg", "done", ID, ID],
-      ["msg", "retain", ID],
+      ["msg", "retain", ID, "--reason", "Waiting", "--next-review"],
       ["msg", "status", ID, "--native-id", COORDINATOR],
+      ["msg", "status", ID, "--include-body"],
+      ["msg", "history", "--include-body"],
+      ["msg", "inbox", "--include-body"],
+      ["msg", "inbox", "--peek"],
+      ["msg", "get", ID],
+      ["msg", "peek", ID, "--role", TECH_ROLE],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
       ["store", "import", "--dry-run"],
       ["store", "export"],
       ["msg", "inbox", "extra"],
-      ["msg", "inbox", "--peek", "--include-body"],
+      ["msg", "peek", "--include-body"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await run(...argv)).code, argv.join(" ")).toBe(EXIT_USAGE);
@@ -834,22 +715,16 @@ describe("store message commands", () => {
     expect(help.out).toContain(
       "msg done ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]",
     );
-    expect(help.out).toContain(
-      "msg retain ID --reason TEXT --next-boundary TEXT [--owner ROLE] [--evidence REF ...]",
-    );
-    expect(help.out).toContain(
-      "msg retain ID --reason TEXT --until ISO_TIMESTAMP [--owner ROLE] [--evidence REF ...]",
-    );
-    expect(help.out).toContain(
-      "msg retain ID --reason TEXT [--next-review] [--owner ROLE] [--evidence REF ...]",
-    );
+    expect(help.out).not.toContain("msg retain");
     expect(help.out).not.toContain("msg decide");
-    expect(help.out).toContain("msg status ID --include-body");
+    expect(help.out).not.toContain("--include-body");
+    expect(help.out).toContain("msg peek ID");
+    expect(help.out).toContain("msg status ID");
     expect((await command("msg", "send", "--help")).out).toContain(
       "msg send [UUID] --to ROLE --body-file FILE [--intent queue|unblock] [--link KIND=REF ...]",
     );
-    expect(help.out).toContain("msg inbox [--include-body] [--all]");
-    expect(help.out).toContain("msg inbox --peek");
+    expect(help.out).toContain("msg inbox [--all]");
+    expect(help.out).toContain("msg peek [--role ROLE]");
     const store = await command("store", "--help");
     expect(store.out).toContain("store import --approval-ledger FILE [--dry-run]");
     expect(store.out).toContain("store retire [--dry-run]");

@@ -25,7 +25,6 @@ import {
   type MessageWakeView,
   StoreError,
   UNBOUND_MESSAGE_SENDER,
-  type UnreadMessage,
   type WorkRef,
 } from "../types.ts";
 import {
@@ -38,15 +37,15 @@ import {
   messageHistory,
   messageStatus,
   messageWithBody,
+  peekInbox,
   readInbox,
-  retainMessage,
   sendMessage,
   type TransferInput,
   transferMessage,
   type WriteResult,
 } from "./messages.ts";
 import { wakeRecipient, type WakeStatus } from "./wake.ts";
-import { firstMessageWake, messageWake, unreadMessages } from "./wakeEvidence.ts";
+import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 function registered(roles: Registry, role: string, code: string): string {
   try {
@@ -83,19 +82,7 @@ function messageActor(
   roles: Registry,
   options: MessageCallerOptions,
   fallback?: "sender",
-): AddressedActor;
-function messageActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: MessageCallerOptions,
-  fallback: "viewer",
-): AddressedActor | undefined;
-function messageActor(
-  context: StoreServiceContext,
-  roles: Registry,
-  options: MessageCallerOptions,
-  fallback?: "sender" | "viewer",
-): AddressedActor | undefined {
+): AddressedActor {
   let role = options.role;
   if (role === undefined && options.nativeId === undefined && options.worker === undefined) {
     const local = systemGit(context.env)(context.layout.root, [
@@ -126,14 +113,11 @@ function messageActor(
     return resolveCaller(roles, context.env, options);
   } catch (error) {
     if (
-      (fallback === "sender" ||
-        (fallback === "viewer" &&
-          options.nativeId === undefined &&
-          options.worker === undefined)) &&
+      fallback === "sender" &&
       error instanceof StoreError &&
       (error.code === "caller-unbound" || error.code === "caller-unidentified")
     ) {
-      return fallback === "sender" ? { nativeId: null, role: UNBOUND_MESSAGE_SENDER } : undefined;
+      return { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
     }
     throw error;
   }
@@ -210,7 +194,6 @@ export async function storeSend(
 interface InboxOutput {
   readonly schema: 1;
   readonly role: string;
-  readonly delivered: number;
   readonly count: number;
   readonly messages: readonly MessageView[];
 }
@@ -218,7 +201,7 @@ interface InboxOutput {
 export async function storeInbox(
   context: StoreServiceContext,
   options: MessageCallerOptions,
-  selection: { readonly all?: boolean; readonly includeBody?: boolean },
+  selection: { readonly all?: boolean },
 ): Promise<InboxOutput> {
   const roles = registry(context);
   const actor = messageActor(context, roles, options);
@@ -228,7 +211,6 @@ export async function storeInbox(
       const inbox = readInbox(store, actor, selection);
       return {
         count: inbox.messages.length,
-        delivered: inbox.delivered,
         messages: inbox.messages.map((message) => displayMessage(publicName, message)),
         role: publicName(inbox.role),
         schema: 1,
@@ -263,44 +245,53 @@ function displayWake<T extends Omit<MessageWakeView, "nextAction">>(
   };
 }
 function displayMessage(publicName: PublicName, message: MessageView): MessageView {
-  const { retention, transfer } = message;
+  const { transfer } = message;
   return {
     ...message,
     from: publicName(message.from),
-    retention: retention && { ...retention, owner: publicName(retention.owner) },
     to: publicName(message.to),
     ...(transfer ? { transfer: { ...transfer, owner: publicName(transfer.owner) } } : {}),
   };
 }
 
-export async function storeInboxPeek(
+/** The caller role's open messages as `msg inbox` lists them, recording nothing. */
+export async function storePeek(
   context: StoreServiceContext,
   options: MessageCallerOptions,
-): Promise<{
-  readonly schema: 1;
-  readonly role: string;
-  readonly count: number;
-  readonly unread: readonly UnreadMessage[];
-}> {
+): Promise<InboxOutput> {
   const roles = registry(context);
   const { role } = messageActor(context, roles, options);
   const { publicName } = roleAddress(context, roles);
   return withStore(
     context,
     (store) => {
-      const unread = unreadMessages(store, role);
+      const { messages } = peekInbox(store, role);
       return {
-        count: unread.length,
+        count: messages.length,
+        messages: messages.map((message) => displayMessage(publicName, message)),
         role: publicName(role),
         schema: 1 as const,
-        unread: unread.map((row) => ({
-          ...row,
-          from: publicName(row.from),
-          to: publicName(row.to),
-          wake: displayWake(publicName, row.wake),
-        })),
       };
     },
+    { createMissing: false },
+  );
+}
+
+/** One exact message record with its body, for any caller, recording nothing. */
+export async function storePeekMessage(
+  context: StoreServiceContext,
+  id: string,
+): Promise<{ readonly schema: 1; readonly message: MessageView }> {
+  const publicName = statusPublicName(context);
+  if (!MESSAGE_ID.test(id)) {
+    throw new StoreError("invalid-id");
+  }
+  return withStore(
+    context,
+    (store) => ({
+      message: displayMessage(publicName, messageWithBody(store, id)),
+      schema: 1 as const,
+    }),
     { createMissing: false },
   );
 }
@@ -367,61 +358,24 @@ export async function storeTransfer(
   }));
 }
 
-export async function storeRetain(
-  context: StoreServiceContext,
-  options: MessageCallerOptions,
-  id: string,
-  input: {
-    readonly reason: string;
-    readonly nextBoundary: string;
-    readonly owner?: string;
-    readonly evidence?: readonly string[];
-  },
-): Promise<WriteOutput> {
-  const roles = registry(context);
-  const actor = messageActor(context, roles, options);
-  const { publicName } = roleAddress(context, roles);
-  const owner = registered(
-    roles,
-    input.owner === undefined
-      ? actor.role
-      : addressed(context, roles, input.owner, "owner-unregistered"),
-    "owner-unregistered",
-  );
-  return withStore(context, (store) =>
-    store.transaction(() => {
-      const result = retainMessage(store, actor, id, { ...input, owner });
-      return { ...displayWrite(publicName, result), schema: 1 as const };
-    }),
-  );
-}
-
+/** Exact message metadata and wake diagnostics, without the body. */
 export async function storeStatus(
   context: StoreServiceContext,
   id: string,
-  bodyCaller?: MessageCallerOptions,
 ): Promise<{
   readonly schema: 1;
   readonly message: MessageView;
   readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
-  if (context.generation && bodyCaller !== undefined) {
-    throw new StoreError("cutover-command-unsupported");
-  }
   const publicName = statusPublicName(context);
-  const viewer =
-    bodyCaller === undefined
-      ? undefined
-      : (messageActor(context, registry(context), bodyCaller, "viewer")?.role ?? null);
   if (!MESSAGE_ID.test(id)) {
     throw new StoreError("invalid-id");
   }
   return withStore(
     context,
     (store) => {
-      const message =
-        viewer === undefined ? messageStatus(store, id) : messageWithBody(store, id, viewer);
+      const message = messageStatus(store, id);
       const first = firstMessageWake(store, id, message.to);
       return {
         firstWake: first && displayWake(publicName, first),
@@ -435,7 +389,7 @@ export async function storeStatus(
 }
 
 /**
- * Message events, with original bodies when requested.
+ * Message events in seq order, metadata only.
  */
 export async function storeHistory(
   context: StoreServiceContext,
@@ -443,7 +397,6 @@ export async function storeHistory(
     readonly role?: string;
     readonly since?: string;
     readonly limit?: number;
-    readonly includeBody?: boolean;
   },
 ): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
   const filter = roleFilter(context, selection);
@@ -454,7 +407,6 @@ export async function storeHistory(
         ...(selection.limit === undefined ? {} : { limit: selection.limit }),
         ...(filter.role === undefined ? {} : { role: filter.role }),
         ...(selection.since === undefined ? {} : { since: selection.since }),
-        includeBody: selection.includeBody === true,
       }),
       schema: 1 as const,
     }),

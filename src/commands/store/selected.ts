@@ -21,7 +21,7 @@ const READS = new Set<string>([
   "question list",
   "review show",
   "msg status",
-  "msg inbox",
+  "msg peek",
   "status",
   "work check",
   "work history",
@@ -47,17 +47,13 @@ export async function withCommandGeneration(
   access: SelectedAccess | undefined,
   root: string,
   command: string,
-  args: readonly string[],
   run: (io: Io) => number | Promise<number>,
 ) {
   if (!access) {
     return run(io);
   }
   try {
-    ensure(
-      READS.has(command) && (command !== "msg inbox" || args.includes("--peek")),
-      "cutover-command-unsupported",
-    );
+    ensure(READS.has(command), "cutover-command-unsupported");
     const coordinator = command.startsWith("work ") ? io.coordinatorRoot : root;
     ensure(!io.inheritedWorkspaceRoot && coordinator === access.request.root, "cutover-root");
     const view = openRoleContinuation(

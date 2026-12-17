@@ -121,10 +121,8 @@ export function mappingAudit(
       handoffs: handoffs.length,
       openMessages: store.index
         .rows("messages")
-        .filter(
-          (row) =>
-            row.to_role === role && ["sent", "delivered", "retained"].includes(String(row.state)),
-        ).length,
+        .filter((row) => row.to_role === role && ["sent", "delivered"].includes(String(row.state)))
+        .length,
       openWork: store.index
         .rows("work")
         .filter((row) => row.owner === role && row.finished_at == null).length,

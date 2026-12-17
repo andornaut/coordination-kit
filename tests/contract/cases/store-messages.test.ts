@@ -71,17 +71,10 @@ async function lifecycle(
       "--link",
       "work=ck-0017",
     ]),
-    await run(ws, recipient, ["msg", "inbox", "--role", role, "--include-body"]),
+    await run(ws, recipient, ["msg", "inbox", "--role", role]),
     await run(ws, recipient, ["msg", "inbox"]),
-    await run(ws, recipient, [
-      "msg",
-      "retain",
-      id,
-      "--reason",
-      "waiting",
-      "--next-boundary",
-      "next review",
-    ]),
+    await run(ws, recipient, ["msg", "peek"]),
+    await run(ws, sender, ["msg", "peek", id]),
     await run(ws, recipient, [
       "msg",
       "done",
@@ -146,14 +139,10 @@ suite("store messages", () => {
       expect(claude).toMatchObject([
         { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } },
         { duplicate: true, wake: { status: "coalesced" } },
-        { delivered: 1, messages: [{ body: BODY, state: "delivered" }] },
-        { delivered: 0, messages: [{ state: "delivered" }] },
-        {
-          message: {
-            retention: { nextBoundary: "next review", owner: "ROLE", reason: "waiting" },
-            state: "retained",
-          },
-        },
+        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
+        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
+        { count: 1, messages: [{ body: BODY, state: "delivered" }] },
+        { message: { body: BODY, id: "ID", state: "delivered" } },
         {
           duplicate: false,
           message: { evidence: ["commit:abc123"], state: "handled", work: "ck-0017" },
@@ -185,7 +174,7 @@ suite("store messages", () => {
           {
             text:
               "Coordination Kit notice. Collect your durable inbox with " +
-              `\`coordination-kit msg inbox --role ${ws.game}/art --include-body\`. ` +
+              `\`coordination-kit msg inbox --role ${ws.game}/art\`. ` +
               "Act now on requests already within your authority. " +
               "Prompt the user only if an action requires their decision.",
             text_elements: [],

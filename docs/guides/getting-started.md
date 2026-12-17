@@ -153,7 +153,8 @@ For an existing installation, see [Upgrade a shared workspace](upgrading.md#upgr
 Keep the existing standalone configuration, registry and coordination state. The same
 project ID identifies the Delivery Kit app. Follow the
 [Delivery Kit setup guide](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/single-app.md#add-delivery-to-an-existing-standalone-coordination-kit-project)
-to configure the adapter, reporting and runner. Continue to run `task` from the same
+to configure the adapter and runner. Name the runner's bus and event recipient in a top-level
+[`events`](../reference/configuration.md#event-source) object in `coordination-kit.json`. Continue to run `task` from the same
 Coordination Kit root.
 
 ## Start or resume a registered session
@@ -167,13 +168,13 @@ not export the ID, pass the registered ID with `--native-id ID` on caller-bound 
 
 ```sh
 ck session start
-ck msg inbox --include-body
+ck msg inbox
 ```
 
 Expect `session start` to report your role. If the CLI reports `caller-unidentified` or
 `caller-unbound`, check the [caller binding and root](../reference/commands.md#options-and-refusals).
-After acting on a message, run `ck msg done ID` with its exact ID. If it needs to stay open,
-use `msg retain` to record the owner, reason and next boundary. See the
+After acting on a message, run `ck msg done ID` with its exact ID. A message stays open, and
+`msg inbox` keeps printing it, until you close or transfer it. See the
 [message lifecycle](../reference/store.md#message-lifecycle).
 
 ## Share work through Git

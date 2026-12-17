@@ -1,6 +1,5 @@
 // Detached conversion only. The caller qualifies the selected source, owns the writer
 // fence and builds a new checkpoint. Nothing here selects or opens a store.
-import { WAKE_TEXT_FORMAT } from "../../adapters/claude/wakeFile.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Registry, RegistryDraft, RoleRecord } from "../../registry/schema.ts";
@@ -224,13 +223,17 @@ function payloadFor(context: ConversionContext, event: StoredEvent): JsonObject 
     }
   }
   if (kind === "wake.claimed" && payload.role === oldRole && payload.harness === "codex") {
-    if (payload.noticeRole === newRole && payload.textFormat === "action-address-v1") {
+    const format = payload.textFormat;
+    if (
+      payload.noticeRole === newRole &&
+      (format === "action-address-v1" || format === "action-address-v2")
+    ) {
       delete result.noticeRole;
-      result.textFormat = WAKE_TEXT_FORMAT;
-    } else if (payload.textFormat === WAKE_TEXT_FORMAT) {
+      result.textFormat = format.replace("action-address-", "action-");
+    } else if (format === "action-v1" || format === "action-v2") {
       // Historical text is evidence, never a routing alias.
       result.noticeRole = oldRole;
-      result.textFormat = "action-address-v1";
+      result.textFormat = format.replace("action-", "action-address-");
     }
   }
   return result;

@@ -1,16 +1,50 @@
 # Upgrading
 
-## Recover failed wakes
+## Upgrade to Coordination Kit 20
+
+Finish pending role mappings and cutovers, whose audits record a projection digest, before
+upgrading. Install the new CLI for every caller together, then update scripts, skills and
+policies that name the removed flags.
+
+### Close or transfer messages
+
+- `msg retain` is removed, with `--until`, `--next-review` and `--next-boundary`. A message is
+  open from `msg send` until its recipient runs `msg done` (handled or superseded) or
+  `msg transfer`. Track a wait in the work item, question or hold it depends on.
+- Historical `msg.retained` events and retained imports replay as open `delivered` messages.
+  Their owner, reason and boundary no longer appear in message output. Reviews stop routing
+  overdue retentions; earlier briefs still render their `retention-overdue` exceptions.
+- `work retain` is unchanged.
+
+### Read messages
+
+- `msg inbox` records collection and prints every open message for the role with its full body.
+  Its output depends only on the open set. `--include-body` and `--peek` are usage errors, and
+  the output has no `delivered` count. `--all` also lists closed messages.
+- `msg peek` replaces `msg inbox --peek`. It prints the same listing as `msg inbox` and records
+  nothing, so it works while a role is held or during a cutover. `msg peek ID` prints one
+  message with its body for any caller.
+- `msg status ID` prints delivery and wake diagnostics without the body and takes no caller
+  options. `msg history` prints metadata only. Both refuse `--include-body`.
+- Message reads have no access control. Restrict filesystem access to the store instead.
+
+### Update wake notices
+
+New wakes say `coordination-kit msg inbox --role ROLE`, recorded as text format `action-v2`.
+Codex claims from earlier releases keep `action-v1`, which still replays with
+`--include-body`. Upgrade every Codex queue reader before mixing versions.
+
+### Recover failed wakes
 
 Coordination Kit 20 clears the outstanding wake after a `failed` wake, as it already did after
 a `guarded` one, so the next stored original attempts one new wake. Stores replay earlier
-failed wakes the same way. Finish pending role mappings and cutovers, whose audits record a
-projection digest, before upgrading.
+failed wakes the same way.
 
 A role with three guarded or failed wakes since its last inbox read is reported once to the
 [review route](../reference/review.md#review-route) recipient. Keep `route.json` with the
-coordinator as its recipient to receive these reports. See
-[wake failure reports](../reference/store.md#wake-failure-reports).
+coordinator as its recipient to receive these reports. The reserved `coordination-store` sender
+sends them and shows as verified; update filters that matched `delivery-kit` for these reports.
+See [wake failure reports](../reference/store.md#wake-failure-reports).
 
 ## Update command selectors
 

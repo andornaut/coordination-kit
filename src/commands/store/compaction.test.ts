@@ -38,13 +38,18 @@ import {
 } from "../../store/files/journal.ts";
 import {
   closeMessage,
-  messageStatus,
+  messageWithBody,
   readInbox,
-  retainMessage,
   sendMessage,
 } from "../../store/messages/messages.ts";
 import { recordSession } from "../../store/sessions/handoffs.ts";
-import { COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import {
+  COORDINATOR,
+  GAME,
+  recordHistoricalRetention,
+  storeFixture,
+  TECH,
+} from "../../store/testStore.ts";
 import { closeRequest, importRequest } from "../../store/work-records/requests.ts";
 
 // These command cases exercise real registry and journal lock processes.
@@ -358,7 +363,7 @@ function protectedHistory(store: Store): void {
     sendMessage(store, SENDER, { body: BODY, id, intent: "queue", links, to: OWNER.role });
   send(OPEN_ID);
   send(RETAINED_ID);
-  retainMessage(store, OWNER, RETAINED_ID, {
+  recordHistoricalRetention(store, OWNER, RETAINED_ID, {
     nextBoundary: "next review",
     owner: OWNER.role,
     reason: "still needed",
@@ -746,7 +751,7 @@ it("requires exact qualification, preserves original loose records and resumes t
   const store = Store.readLayout(TEST_CONTEXT, layout)!;
   try {
     expect(store.verify().head).toEqual(head);
-    expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true, state: "handled" });
+    expect(messageWithBody(store, ID)).toMatchObject({ bodyExpired: true, state: "handled" });
     expect(
       store.events().find(({ seq }) => seq === selectors.routineEventSequences[0])?.payload,
     ).not.toHaveProperty("cwd");
@@ -879,8 +884,8 @@ it("activates at the live head after writes that leave the selection unchanged",
   const store = Store.readLayout(TEST_CONTEXT, layout)!;
   try {
     expect(store.verify().head).toEqual({ hash: live.hash, seq: live.seq });
-    expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true });
-    expect(messageStatus(store, recentId(400), true)).toMatchObject({ body: "Later original" });
+    expect(messageWithBody(store, ID)).toMatchObject({ bodyExpired: true });
+    expect(messageWithBody(store, recentId(400))).toMatchObject({ body: "Later original" });
   } finally {
     store.close();
   }
@@ -1023,7 +1028,7 @@ it("reserves writers only during activation and resumes an interrupted activatio
     });
   }
   write(layout, (store) => {
-    expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true });
+    expect(messageWithBody(store, ID)).toMatchObject({ bodyExpired: true });
   });
 });
 
@@ -1187,11 +1192,11 @@ it("rotates three real generations and preserves expired bodies, exact keys and 
       const reopened = Store.forLayout(TEST_CONTEXT, layout);
       try {
         expect(reopened.rebuild()).toEqual(reopened.verify());
-        expect(messageStatus(reopened, ID, true)).toMatchObject({
+        expect(messageWithBody(reopened, ID)).toMatchObject({
           bodyExpired: true,
           state: "handled",
         });
-        expect(messageStatus(reopened, recentId(index), true)).toMatchObject({
+        expect(messageWithBody(reopened, recentId(index))).toMatchObject({
           bodyExpired: true,
           state: "handled",
         });
@@ -1255,7 +1260,7 @@ it("plans, prepares and activates under a standing policy without a cohort or ru
   expect(plan.excluded).toEqual(
     expect.arrayContaining([
       expect.objectContaining({ id: OPEN_ID, reason: "open-message" }),
-      expect.objectContaining({ id: RETAINED_ID, reason: "retained-message" }),
+      expect.objectContaining({ id: RETAINED_ID, reason: "open-message" }),
       expect.objectContaining({ id: REFERENCED_ID, reason: "open-message-reference" }),
       expect.objectContaining({ id: LINKER_ID, reason: "open-message" }),
       expect.objectContaining({ id: LEGACY_WORKER_ID, reason: "unknown-operational-reference" }),
@@ -1494,12 +1499,12 @@ it("binds the exact zero-floor receipt, resumes its activation, and clears later
   const active = Store.forLayout(TEST_CONTEXT, layout);
   try {
     for (const id of [OTHER_ID, later]) {
-      expect(messageStatus(active, id, true)).toMatchObject({
+      expect(messageWithBody(active, id)).toMatchObject({
         bodyExpired: true,
         state: "handled",
       });
     }
-    expect(messageStatus(active, ID, true)).toMatchObject({ body: BODY, state: "handled" });
+    expect(messageWithBody(active, ID)).toMatchObject({ body: BODY, state: "handled" });
   } finally {
     active.close();
   }
@@ -1687,7 +1692,7 @@ it.each(["changed", "deleted"] as const)(
     );
     expect(await activate(id)).toEqual(resumed);
     write(layout, (store) => {
-      expect(messageStatus(store, ID, true)).toMatchObject({ bodyExpired: true });
+      expect(messageWithBody(store, ID)).toMatchObject({ bodyExpired: true });
     });
   },
 );

@@ -2,7 +2,7 @@
 import { isCanonicalUuid } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
-import { DELIVERY_KIT_ROLE } from "../sessions/identity.ts";
+import { systemSender } from "../sessions/identity.ts";
 import { type MessageDecision, ROLE, type StoredEvent } from "../types.ts";
 
 type Reader = Pick<Store, "event">;
@@ -25,10 +25,7 @@ export function verifiedSenderEvent(event: StoredEvent | undefined, sender: stri
     event?.kind === "msg.sent" &&
     event.actor.role === sender &&
     ROLE.test(sender) &&
-    (isCanonicalUuid(event.actor.nativeId) ||
-      (sender === DELIVERY_KIT_ROLE &&
-        event.actor.nativeId === null &&
-        event.actor.worker === undefined))
+    (isCanonicalUuid(event.actor.nativeId) || systemSender(event.actor, sender))
   );
 }
 
@@ -52,11 +49,8 @@ function receipt(original: Original, id: string, event: StoredEvent | undefined)
     : undefined;
 }
 
-export function messageDecision(
-  store: Reader,
-  original: Original,
-  includeEvidence: boolean,
-): MessageDecision | undefined {
+/** The historical decision receipt for one original, with the same fields for every reader. */
+export function messageDecision(store: Reader, original: Original): MessageDecision | undefined {
   const event = store.event(promptKey(original.id));
   if (event === undefined) {
     return undefined;
@@ -67,9 +61,7 @@ export function messageDecision(
   const base = {
     display,
     id,
-    ...(includeEvidence && display === "attested"
-      ? { promptRef: prompt!.promptRef as string }
-      : {}),
+    ...(display === "attested" ? { promptRef: prompt!.promptRef as string } : {}),
   } as const;
   if (display === "attested") {
     const answer = receipt(original, id, store.event(answerKey(original.id)));
@@ -81,8 +73,8 @@ export function messageDecision(
       return {
         ...base,
         status: answer.status,
-        ...(includeEvidence ? { userReply: answer.userReply } : {}),
-        ...(includeEvidence && typeof answer.scope === "string" ? { scope: answer.scope } : {}),
+        userReply: answer.userReply,
+        ...(typeof answer.scope === "string" ? { scope: answer.scope } : {}),
       };
     }
   }

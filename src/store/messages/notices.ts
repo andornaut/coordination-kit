@@ -10,7 +10,7 @@ import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
 import { secretShape } from "../secrets.ts";
 import { DELIVERY_KIT_ACTOR } from "../sessions/identity.ts";
-import type { MessageLink } from "../types.ts";
+import type { Actor, MessageLink } from "../types.ts";
 import { messageRow, sendMessage } from "./messages.ts";
 
 /** Intermediate CI and deploy events never count as successful outcomes. */
@@ -97,15 +97,19 @@ export interface Notice {
 }
 
 /**
- * Store one notice from delivery-kit unless its ID is already stored. Returns true when this call
- * stored it. Runs in the caller's transaction.
+ * Store one notice from a system sender, delivery-kit by default, unless its ID is already
+ * stored. Returns true when this call stored it. Runs in the caller's transaction.
  */
-export function storeNotice(store: Store, notice: Notice): boolean {
+export function storeNotice(
+  store: Store,
+  notice: Notice,
+  sender: Actor = DELIVERY_KIT_ACTOR,
+): boolean {
   if (messageRow(store, notice.id) !== undefined) {
     return false;
   }
   const body = secretShape(notice.body) === null ? notice.body : notice.fallback;
-  return !sendMessage(store, DELIVERY_KIT_ACTOR, {
+  return !sendMessage(store, sender, {
     body,
     id: notice.id,
     intent: "queue",

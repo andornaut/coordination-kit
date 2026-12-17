@@ -5,7 +5,7 @@ import { Store } from "../db.ts";
 import { safeWakeBlocker } from "../projections/messageWake.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { sendMessage } from "./messages.ts";
-import { storeDone, storeInbox, storeInboxPeek, storeSend, storeStatus } from "./service.ts";
+import { storeDone, storeInbox, storePeek, storeSend, storeStatus } from "./service.ts";
 import { messageWake } from "./wakeEvidence.ts";
 
 const ART_ROLE = "archies-dog-walks/art";
@@ -66,26 +66,25 @@ describe("per-original wake status", () => {
     expect(codex.adds()).toHaveLength(0);
 
     await storeSend(sender, {}, { body: "Unrelated recipient.", id: INDEPENDENT, to: TECH_ROLE });
-    const passive = await storeInboxPeek(recipient, {});
+    const passive = await storePeek(recipient, {});
     expect(passive).toMatchObject({
       count: 1,
+      messages: [{ body: request.body, id: FIRST, state: "sent", to: ART_ROLE }],
       role: ART_ROLE,
-      unread: [{ id: FIRST, to: ART_ROLE, wake: result.wake.evidence }],
     });
-    expect(passive.unread[0]).not.toHaveProperty("body");
+    expect((await storeStatus(sender, FIRST)).wake).toMatchObject(result.wake.evidence);
     expect((await storeStatus(sender, FIRST)).message).toMatchObject({
       deliveredAt: null,
       state: "sent",
     });
-    expect(await storeInboxPeek(recipient, {})).toEqual(passive);
+    expect(await storePeek(recipient, {})).toEqual(passive);
 
-    const collected = await storeInbox(recipient, {}, { includeBody: true });
+    const collected = await storeInbox(recipient, {}, {});
     expect(collected).toMatchObject({
-      delivered: 1,
       messages: [{ body: request.body, id: FIRST, state: "delivered" }],
     });
-    expect((await storeInbox(recipient, {}, {})).delivered).toBe(0);
-    expect((await storeInboxPeek(recipient, {})).count).toBe(0);
+    expect(await storeInbox(recipient, {}, {})).toEqual(collected);
+    expect(await storePeek(recipient, {})).toEqual(collected);
     expect((await storeStatus(sender, FIRST)).wake).toMatchObject({
       nextAction: "reconcile-original",
       outcome: "guarded",
@@ -203,11 +202,11 @@ describe("per-original wake status", () => {
     const recipient = { clock: TEST_CLOCK, env: { CLAUDE_CODE_SESSION_ID: TECH }, layout };
     await storeSend(sender, {}, { body: "First.", id: FIRST, to: TECH_ROLE });
     await storeSend(sender, {}, { body: "Second.", id: SECOND, to: TECH_ROLE });
-    const status = await storeInboxPeek(recipient, {});
-    expect(status.unread).toMatchObject([
-      { id: FIRST, wake: { outcome: "accepted" } },
-      { id: SECOND, wake: { outcome: "coalesced" } },
+    expect((await storeStatus(recipient, FIRST)).wake).toMatchObject({ outcome: "accepted" });
+    expect((await storeStatus(recipient, SECOND)).wake).toMatchObject({ outcome: "coalesced" });
+    expect((await storeInbox(recipient, {}, {})).messages.map(({ state }) => state)).toEqual([
+      "delivered",
+      "delivered",
     ]);
-    expect((await storeInbox(recipient, {}, {})).delivered).toBe(2);
   });
 });

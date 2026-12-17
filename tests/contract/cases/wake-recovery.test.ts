@@ -27,6 +27,8 @@ interface InboxMessage {
   readonly from: string;
   readonly id: string;
   readonly links: { kind: string; ref: string }[];
+  readonly senderVerification: string;
+  readonly state: string;
 }
 
 suite("wake recovery", () => {
@@ -59,10 +61,10 @@ suite("wake recovery", () => {
       const send = (n: number) =>
         run(ws, COORDINATOR, ["msg", "send", uuid(n), "--to", tech, "--body", `Original ${n}.`]);
       const reports = async () => {
-        const inbox = (await run(ws, COORDINATOR, ["msg", "inbox", "--all", "--include-body"])) as {
+        const inbox = (await run(ws, COORDINATOR, ["msg", "inbox", "--all"])) as {
           messages: InboxMessage[];
         };
-        return inbox.messages.filter(({ from }) => from === "delivery-kit");
+        return inbox.messages.filter(({ from }) => from === "coordination-store");
       };
 
       const sent = [await send(1), await send(2), await send(3)];
@@ -71,6 +73,7 @@ suite("wake recovery", () => {
       const first = await reports();
       expect(first).toHaveLength(1);
       expect(first[0]!.body).toContain(`Wakes for ${tech} keep failing: 3 guarded or failed`);
+      expect(first[0]!.senderVerification).toBe("verified");
       expect(first[0]!.body).toContain(`Unread messages: ${uuid(1)}, ${uuid(2)}, ${uuid(3)}.`);
       expect(first[0]!.links).toEqual(
         expect.arrayContaining([
@@ -86,7 +89,29 @@ suite("wake recovery", () => {
       await send(4);
       expect(await reports()).toHaveLength(1);
 
-      expect(await run(ws, TECH, ["msg", "inbox"])).toMatchObject({ delivered: 4 });
+      // Peek lists what the inbox will collect, bodies included, and records nothing.
+      const peeked = (await run(ws, TECH, ["msg", "peek"])) as { messages: InboxMessage[] };
+      expect(peeked.messages.map(({ body, state }) => [body, state])).toEqual(
+        [1, 2, 3, 4].map((n) => [`Original ${n}.`, "sent"]),
+      );
+      expect(await run(ws, TECH, ["msg", "peek"])).toEqual(peeked);
+      const inbox = (await run(ws, TECH, ["msg", "inbox"])) as { messages: InboxMessage[] };
+      expect(inbox.messages.map(({ body, state }) => [body, state])).toEqual(
+        [1, 2, 3, 4].map((n) => [`Original ${n}.`, "delivered"]),
+      );
+      expect(inbox).not.toHaveProperty("delivered");
+      // A second read prints the same bodies; only the open set decides the output.
+      const again = (await run(ws, TECH, ["msg", "inbox"])) as { messages: InboxMessage[] };
+      expect(again.messages.map(({ body }) => body)).toEqual(
+        inbox.messages.map(({ body }) => body),
+      );
+      // Any caller reads one exact message, with its body, by ID.
+      expect(await run(ws, COORDINATOR, ["msg", "peek", uuid(2)])).toMatchObject({
+        message: { body: "Original 2.", id: uuid(2), state: "delivered" },
+      });
+      expect(
+        ((await run(ws, COORDINATOR, ["msg", "status", uuid(2)])) as { message: object }).message,
+      ).not.toHaveProperty("body");
       await send(5);
       await send(6);
       expect(await reports()).toHaveLength(1);

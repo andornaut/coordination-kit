@@ -9,14 +9,8 @@ import { Store } from "./db.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
 import { fileRecords } from "./files/records.ts";
 import { legacyCompletionFingerprint } from "./legacyArchive.ts";
-import {
-  closeMessage,
-  messageStatus,
-  readInbox,
-  retainMessage,
-  sendMessage,
-} from "./messages/messages.ts";
-import { storeFixture } from "./testStore.ts";
+import { closeMessage, messageWithBody, readInbox, sendMessage } from "./messages/messages.ts";
+import { recordHistoricalRetention, storeFixture } from "./testStore.ts";
 import { GENESIS, type StoredEvent } from "./types.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "game-coordinator" };
@@ -49,7 +43,7 @@ function populate(store: Store): void {
   readInbox(store, RECIPIENT);
   closeMessage(store, RECIPIENT, uuid(1), { evidence: ["commit:abc123"], work: "ck-0017" });
   closeMessage(store, RECIPIENT, uuid(2), { supersededBy: uuid(1) });
-  retainMessage(store, RECIPIENT, uuid(3), {
+  recordHistoricalRetention(store, RECIPIENT, uuid(3), {
     nextBoundary: "next review",
     owner: RECIPIENT.role,
     reason: "waiting on art",
@@ -262,12 +256,12 @@ describe("Store", () => {
         pending: 1,
       });
       for (const id of [uuid(1), uuid(2)]) {
-        const message = messageStatus(store, id, true);
+        const message = messageWithBody(store, id);
         expect(message.bodyExpired).toBe(true);
         expect(message.body).toBeUndefined();
         expect(message.bodyArchived).toBeUndefined();
       }
-      expect(messageStatus(store, uuid(3), true).body).toBe("Still unread");
+      expect(messageWithBody(store, uuid(3)).body).toBe("Still unread");
       expect(store.archivedLegacyCompletion(target, commit)).toEqual({
         id: uuid(1),
         seq: archive.seq,

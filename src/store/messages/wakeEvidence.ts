@@ -96,8 +96,6 @@ function evidence(store: Reader, to: string, state: MessageState, row?: WakeRow)
         : "collect-at-safe-boundary";
   } else if (state === "delivered") {
     nextAction = "reconcile-original";
-  } else if (state === "retained") {
-    nextAction = "follow-retention-boundary";
   }
   return { blocker, nextAction, outcome, reason, wake };
 }

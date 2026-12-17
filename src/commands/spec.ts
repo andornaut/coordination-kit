@@ -57,7 +57,7 @@ import {
   INBOX_OPTIONS,
   MSG_DONE_OPTIONS,
   MSG_HISTORY_OPTIONS,
-  MSG_RETAIN_OPTIONS,
+  MSG_PEEK_OPTIONS,
   MSG_SEND_OPTIONS,
   MSG_STATUS_OPTIONS,
   MSG_TRANSFER_OPTIONS,
@@ -115,7 +115,6 @@ const VALUES: Readonly<Record<string, string>> = {
   limit: "N",
   link: "KIND=REF",
   "native-id": "ID",
-  "next-boundary": "TEXT",
   option: "LABEL",
   "option-json": "JSON",
   owner: "ROLE",
@@ -153,13 +152,10 @@ const SCOPE = {
   role: { multiple: true, type: "string" },
 } as const;
 const INBOX = {
-  forms: [
-    ["include-body?", "all?", "role?", "native-id?", "worker?"],
-    ["peek", "role?", "native-id?", "worker?"],
-  ],
+  forms: [["all?", "role?", "native-id?", "worker?"]],
   group: "msg",
   options: INBOX_OPTIONS,
-  summary: "collect messages, or list unread metadata with --peek without recording delivery",
+  summary: "collect open messages with their bodies and record delivery",
 } as const satisfies GroupedSpec;
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
@@ -386,6 +382,13 @@ export const SPECS = {
     values: { id: "UUID" },
   },
   "msg inbox": INBOX,
+  "msg peek": {
+    forms: [["role?", "native-id?", "worker?"], ["id"]],
+    group: "msg",
+    options: MSG_PEEK_OPTIONS,
+    summary: "list open messages, or read one message by ID, without recording anything",
+    values: { id: "ID" },
+  },
   "msg done": {
     forms: [
       ["ID", "work?", "superseded-by?", "question?", "evidence?", "role?", "native-id?", "worker?"],
@@ -405,31 +408,17 @@ export const SPECS = {
       "transfer a collected original to live canonical work, a pending decision, or a successor",
     values: { acceptance: "MESSAGE_ID", to: "work:REPO:ID|question:ID|message:ID" },
   },
-  "msg retain": {
-    forms: [
-      ["ID", "reason", "next-boundary", "owner?", "evidence?", "role?", "native-id?", "worker?"],
-      ["ID", "reason", "until", "owner?", "evidence?", "role?", "native-id?", "worker?"],
-      ["ID", "reason", "next-review?", "owner?", "evidence?", "role?", "native-id?", "worker?"],
-    ],
-    group: "msg",
-    options: MSG_RETAIN_OPTIONS,
-    summary: "retain your own open message until the next scheduled review by default",
-    values: { until: "ISO_TIMESTAMP" },
-  },
   "msg status": {
-    forms: [["ID"], ["ID", "include-body", "role?", "native-id?", "worker?"]],
+    forms: [["ID"]],
     group: "msg",
     options: MSG_STATUS_OPTIONS,
-    summary: "read exact message and wake metadata, optionally including the body",
+    summary: "read exact message metadata and wake diagnostics",
   },
   "msg history": {
-    forms: [
-      ["role?", "since?", "limit?"],
-      ["include-body", "role?", "since?", "limit?"],
-    ],
+    forms: [["role?", "since?", "limit?"]],
     group: "msg",
     options: MSG_HISTORY_OPTIONS,
-    summary: "read message events in order, optionally including bodies",
+    summary: "read message event metadata in order",
   },
   "store import": {
     forms: [["approval-ledger", "dry-run?", "native-id?", "worker?"]],
@@ -998,14 +987,21 @@ export const SPECS = {
 /* eslint-enable sort-keys */
 export type Command = keyof typeof SPECS;
 
-/** Render the ID before any other positional argument, including handoff state. */
+/**
+ * Render the ID before any other positional argument, including handoff state. When another form
+ * names the ID explicitly, a form without it takes no ID.
+ */
 export function synopsis(command: Command): string[] {
   const spec: CommandSpec = SPECS[command];
   if (spec.options.id === undefined) {
     return formSynopsis(VALUES, command, spec);
   }
   const id = spec.values?.id ?? VALUES.id!;
+  const explicit = spec.forms.some((form) => form.includes("id") || form.includes("id?"));
   return spec.forms.map((form) => {
+    if (explicit && !form.includes("id") && !form.includes("id?")) {
+      return formSynopsis(VALUES, command, { ...spec, forms: [form] })[0]!;
+    }
     const subject = form.includes("id?") ? `[${id}]` : id;
     const rest = form.filter((token) => token !== "id" && token !== "id?");
     return formSynopsis(VALUES, `${command} ${subject}`, { ...spec, forms: [rest] })[0]!;

@@ -1695,19 +1695,19 @@ it("dispatches selected CLI reads over both generations without delivery or role
   store.close();
   const before = inventory(layout.varDir);
   const roles = ["--role", target];
-  const peek = await invoke(["msg", "inbox", "--peek"]);
+  const peek = await invoke(["msg", "peek"]);
   expect(peek).toMatchObject({
     code: 0,
     result: {
       count: 2,
       role: target,
-      unread: [
-        { id: "prior-msg", from: target, to: target },
-        { id: "after", from: target, to: target },
+      messages: [
+        { body: "Original", id: "prior-msg", from: target, to: target },
+        { body: original, id: "after", from: target, to: target },
       ],
     },
   });
-  expect(await invoke(["msg", "inbox", "--peek"])).toEqual(peek);
+  expect(await invoke(["msg", "peek"])).toEqual(peek);
   const status = await invoke(["msg", "status", "after"]);
   expect(status).toMatchObject({
     code: 0,
@@ -1750,19 +1750,19 @@ it("dispatches selected CLI reads over both generations without delivery or role
 
 it("preserves message service results across selection except for typed role names", async () => {
   const { invoke, select } = await commandFixture();
-  const peek = ["msg", "inbox", "--peek"];
+  const peek = ["msg", "peek"];
   const status = ["msg", "status", "prior-msg"];
   const previousInbox = await invoke(peek, { legacy: true });
   const previousStatus = await invoke(status, { legacy: true });
   expect(previousInbox.code).toBe(0);
   expect(previousStatus.code).toBe(0);
-  const { unread, ...inbox } = previousInbox.result as { unread: [object] };
+  const { messages, ...inbox } = previousInbox.result as { messages: [object] };
   const { message, ...metadata } = previousStatus.result as { message: object };
   select();
   expect((await invoke(peek)).result).toEqual({
     ...inbox,
     role: target,
-    unread: [{ ...unread[0], from: target, to: target }],
+    messages: [{ ...messages[0], from: target, to: target }],
   });
   expect((await invoke(status)).result).toEqual({
     ...metadata,
@@ -1774,13 +1774,17 @@ it("routes selected inbox reads by public address, repository default and legacy
   const { actor, invoke, layout, registry, select } = await commandFixture();
   select();
   const before = inventory(layout.varDir);
-  const peek = ["msg", "inbox", "--peek"];
+  const peek = ["msg", "peek"];
   const explicit = await invoke([...peek, "--role", target], { env: {} });
   expect(explicit).toMatchObject({
     code: 0,
-    result: { role: target, count: 1, unread: [{ id: "prior-msg", from: target, to: target }] },
+    result: {
+      role: target,
+      count: 1,
+      messages: [{ id: "prior-msg", from: target, to: target }],
+    },
   });
-  expect(await invoke(["inbox", "--peek", "--role", target], { env: {} })).toMatchObject({
+  expect(await invoke(["peek", "--role", target], { env: {} })).toMatchObject({
     code: 2,
     out: "",
     err: expect.stringContaining("usage: coordination-kit COMMAND"),
@@ -1818,7 +1822,6 @@ it("denies unsupported selected paths, mismatched roots, stale leases and unboun
     [
       ["msg", "inbox"],
       ["msg", "inbox", "--role", target],
-      ["msg", "status", "prior-msg", "--include-body"],
       ["msg", "send", "--to", target, "--body", "unavailable"],
       ["session", "start"],
       ["hold", "release", "independent"],
@@ -1839,7 +1842,7 @@ it("denies unsupported selected paths, mismatched roots, stale leases and unboun
   });
   expect(await invoke([...read, "--role", "unknown-role"])).toMatchObject({ code: 1, out: "" });
   expect(await invoke([...read, "--state", "wrong"])).toMatchObject({ code: 2, out: "" });
-  expect(await invoke(["msg", "inbox", "--peek"], { env: {} })).toMatchObject({
+  expect(await invoke(["msg", "peek"], { env: {} })).toMatchObject({
     code: 1,
     out: "",
     err: expect.stringContaining("caller-unidentified"),
@@ -1956,7 +1959,7 @@ it("reopens the selected reader in a fresh dispatcher and keeps process activati
   const { active, actor, layout, request, select } = await commandFixture();
   select();
   const before = inventory(layout.varDir);
-  const args = ["--root", request.root, "msg", "inbox", "--peek"];
+  const args = ["--root", request.root, "msg", "peek"];
   const env = { CODEX_THREAD_ID: actor.nativeId };
   const restart = spawnSync(
     process.execPath,
@@ -1982,7 +1985,7 @@ it("reopens the selected reader in a fresh dispatcher and keeps process activati
   expect(JSON.parse(restart.stdout)).toMatchObject({
     role: target,
     count: 1,
-    unread: [{ id: "prior-msg", to: target }],
+    messages: [{ body: "Original", id: "prior-msg", to: target }],
   });
   const external = inventory(storeRoot(layout));
   for (const entry of ["src/bin.ts", ...(existsSync("dist/cli.js") ? ["dist/cli.js"] : [])]) {
@@ -2108,7 +2111,9 @@ it("verifies selected wake evidence and exports original messages after restart"
   try {
     expect(reopened.verify().head).toEqual(head);
     expect(reopened.events()).toEqual(events);
-    expect(claimedCodexWakeText(reopened.event(`wake.claimed:${wake}`))).toBe(wakeText(target));
+    expect(claimedCodexWakeText(reopened.event(`wake.claimed:${wake}`))).toBe(
+      wakeText(target, "action-v1"),
+    );
     expect(exportSince(reopened, "2000-01-01T00:00:00Z").messages).toContainEqual(
       expect.objectContaining({ id: "prior-msg", body: "Original", to: source }),
     );
@@ -2226,13 +2231,19 @@ describe("owner-controlled role cutover v1", () => {
     });
     const peek = await runRoleCutoverV1({ current }, request, {
       kind: "read",
-      argv: ["msg", "inbox", "--peek", "--role", target],
+      argv: ["msg", "peek", "--role", target],
     });
     expect(peek).toMatchObject({
       kind: "read",
       head: approved.head,
-      result: { role: target, unread: [{ id: "prior-msg", to: target }] },
+      result: { role: target, messages: [{ id: "prior-msg", to: target }] },
     });
+    expect(
+      await runRoleCutoverV1({ current }, request, {
+        kind: "read",
+        argv: ["msg", "peek", "prior-msg"],
+      }),
+    ).toMatchObject({ result: { message: { body: "Original", id: "prior-msg", to: target } } });
     expect(
       await runRoleCutoverV1({ current }, request, {
         kind: "read",
@@ -2240,13 +2251,7 @@ describe("owner-controlled role cutover v1", () => {
       }),
     ).toMatchObject({ result: { questions: [{ id: "q1", role: target }] } });
     for (const refusal of await Promise.all(
-      [
-        ["msg", "inbox"],
-        ["msg", "send"],
-        ["msg", "status", "prior-msg", "--include-body"],
-        ["session", "start"],
-        ["--help"],
-      ].map((argv) =>
+      [["msg", "inbox"], ["msg", "send"], ["session", "start"], ["--help"]].map((argv) =>
         runRoleCutoverV1({ current }, request, { kind: "read", argv }).catch(
           (error: unknown) => error,
         ),

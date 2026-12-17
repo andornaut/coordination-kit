@@ -4,7 +4,7 @@ import { MEMORY, READ_ONLY_CLOCK, Store } from "../../db.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import { buildLegacyArchiveMetadata, legacyArchiveCloses } from "../../legacyArchive.ts";
-import { messageStatus } from "../../messages/messages.ts";
+import { messageWithBody } from "../../messages/messages.ts";
 import { PROJECTIONS } from "../../projections.ts";
 import { ensure, type StoredEvent, StoreError } from "../../types.ts";
 import type { CheckpointHead, CheckpointReceipt, CompactionCheckpoint } from "./checkpoint.ts";
@@ -129,8 +129,8 @@ export function verifyClosedHistoryReplay(
     ensure(canonicalJson(head) === canonicalJson(after.head()), MISMATCH);
     const bytes = removedBodyBytes(source, checkpoint, ids, archiveIds);
     for (const id of ids) {
-      const original = messageStatus(before, id, true);
-      const compacted = messageStatus(after, id, true);
+      const original = messageWithBody(before, id);
+      const compacted = messageWithBody(after, id);
       ensure(
         typeof original.body === "string" &&
           (original.state === "handled" || original.state === "superseded") &&

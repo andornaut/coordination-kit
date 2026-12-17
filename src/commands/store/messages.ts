@@ -4,13 +4,12 @@ import { resolve } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
-import { NEXT_REVIEW_BOUNDARY, retentionInstant } from "../../store/messages/retention.ts";
 import {
   storeDone,
   storeHistory,
   storeInbox,
-  storeInboxPeek,
-  storeRetain,
+  storePeek,
+  storePeekMessage,
   storeSend,
   storeStatus,
   storeTransfer,
@@ -49,27 +48,9 @@ export const MSG_TRANSFER_OPTIONS = {
   to: { type: "string" },
 } as const;
 
-export const MSG_RETAIN_OPTIONS = {
-  ...CALLER,
-  evidence: MSG_DONE_OPTIONS.evidence,
-  "next-boundary": { type: "string" },
-  "next-review": { type: "boolean" },
-  owner: { type: "string" },
-  reason: { type: "string" },
-  role: { type: "string" },
-  until: { type: "string" },
-} as const;
-
-export const MSG_STATUS_OPTIONS = {
-  ...CALLER,
-  "include-body": { type: "boolean" },
-  role: { type: "string" },
-} as const;
+export const MSG_STATUS_OPTIONS = {} as const;
 
 export const MSG_HISTORY_OPTIONS = {
-  // Older callers can still supply these unused selectors with --include-body.
-  ...CALLER,
-  "include-body": { type: "boolean" },
   limit: { type: "string" },
   role: { type: "string" },
   since: { type: "string" },
@@ -78,8 +59,12 @@ export const MSG_HISTORY_OPTIONS = {
 export const INBOX_OPTIONS = {
   ...CALLER,
   all: { type: "boolean" },
-  "include-body": { type: "boolean" },
-  peek: { type: "boolean" },
+  role: { type: "string" },
+} as const;
+
+export const MSG_PEEK_OPTIONS = {
+  ...CALLER,
+  id: { type: "string" },
   role: { type: "string" },
 } as const;
 
@@ -195,54 +180,10 @@ export const msgTransfer: Handler = storeVerb(
   1,
 );
 
-export const msgRetain: Handler = storeVerb(
-  "msg retain",
-  MSG_RETAIN_OPTIONS,
-  (context, values, [id]) => {
-    const evidence = values.evidence as string[] | undefined;
-    const owner = text(values, "owner");
-    const boundary = text(values, "next-boundary");
-    const until = text(values, "until");
-    const nextReview = values["next-review"] === true;
-    const boundaries = [boundary !== undefined, until !== undefined, nextReview].filter(
-      Boolean,
-    ).length;
-    if (boundaries > 1) {
-      throw new Usage();
-    }
-    if (boundaries === 0 && context.layout.config.wakeMinutes.length === 0) {
-      throw new Usage(undefined, { kind: "missing", name: "next-boundary" });
-    }
-    const deadline = until === undefined ? null : retentionInstant(until);
-    if (until !== undefined && deadline === null) {
-      throw new Usage();
-    }
-    return storeRetain(context, messageCaller(values), id!, {
-      ...(evidence === undefined ? {} : { evidence }),
-      nextBoundary:
-        boundary ?? (deadline === null ? NEXT_REVIEW_BOUNDARY : new Date(deadline).toISOString()),
-      reason: required(values, "reason"),
-      ...(owner === undefined ? {} : { owner }),
-    });
-  },
-  1,
-);
-
 export const msgStatus: Handler = storeVerb(
   "msg status",
   MSG_STATUS_OPTIONS,
-  (context, values, [id]) => {
-    const includeBody = values["include-body"] === true;
-    if (
-      !includeBody &&
-      (values["native-id"] !== undefined ||
-        values.worker !== undefined ||
-        values.role !== undefined)
-    ) {
-      throw new Usage();
-    }
-    return storeStatus(context, id!, includeBody ? messageCaller(values) : undefined);
-  },
+  (context, _values, [id]) => storeStatus(context, id!),
   1,
 );
 
@@ -256,12 +197,7 @@ export const msgHistory: Handler = storeVerb(
     if (limit !== undefined && !/^[1-9][0-9]{0,5}$/.test(limit)) {
       throw new Usage();
     }
-    const includeBody = values["include-body"] === true;
-    if (!includeBody && (values["native-id"] !== undefined || values.worker !== undefined)) {
-      throw new Usage();
-    }
     return storeHistory(context, {
-      includeBody,
       ...(limit === undefined ? {} : { limit: Number(limit) }),
       ...(role === undefined ? {} : { role }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
@@ -269,15 +205,16 @@ export const msgHistory: Handler = storeVerb(
   },
 );
 
-export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) => {
-  if (values.peek === true) {
-    if (values.all === true || values["include-body"] === true) {
-      throw new Usage();
-    }
-    return storeInboxPeek(context, messageCaller(values));
+export const inbox: Handler = storeVerb("msg inbox", INBOX_OPTIONS, (context, values) =>
+  storeInbox(context, messageCaller(values), { all: values.all === true }),
+);
+
+export const msgPeek: Handler = storeVerb("msg peek", MSG_PEEK_OPTIONS, (context, values) => {
+  const id = text(values, "id");
+  const caller = messageCaller(values);
+  // One exact message needs no caller; the listing reads the caller's role.
+  if (id !== undefined && Object.keys(caller).length > 0) {
+    throw new Usage();
   }
-  return storeInbox(context, messageCaller(values), {
-    all: values.all === true,
-    includeBody: values["include-body"] === true,
-  });
+  return id === undefined ? storePeek(context, caller) : storePeekMessage(context, id);
 });

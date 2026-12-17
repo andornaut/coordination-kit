@@ -16,7 +16,8 @@ contract cases.
 Decisions the cases assert:
 
 - Event ingest: events-ingest runs `events ingest` over `fixtures/events.jsonl`, a log in the format agreed with delivery-kit 6.1 (one malformed line, a torn tail), and reads the stored messages back through `inbox`.
-- Wake recovery: wake-recovery forces failed Claude wakes with an unwritable wake file and reads the coordinator's single report per pull epoch back through `inbox`.
+- Wake recovery: wake-recovery forces failed Claude wakes with an unwritable wake file and reads the coordinator's single report per pull epoch, from the verified `coordination-store` sender, back through `inbox`. It checks that `msg peek` lists the same bodies as `msg inbox` without recording delivery, that repeated inbox reads print the same open bodies, and that any caller reads one message by ID with `msg peek ID`.
+- Store messages: store-messages runs send, inbox, peek, done, status and history with the same output on the Claude and Codex adapters.
 - Usage errors exit 2; an unavailable read exits 1.
 - Coordinator root: `--root`, then `COORDINATION_KIT_ROOT`, then `DELIVERY_KIT_ROOT`.
 

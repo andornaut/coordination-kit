@@ -32,7 +32,7 @@ function normaliseOwner(value: string, rename: boolean): string {
 }
 
 function normaliseMessageOwners(row: Record<string, Cell>, rename: boolean): void {
-  for (const field of ["retention", "transfer"]) {
+  for (const field of ["transfer"]) {
     const value = row[field];
     if (typeof value === "string") {
       row[field] = normaliseOwner(value, rename);

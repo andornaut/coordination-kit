@@ -12,9 +12,10 @@ workflows.
 
 ## Handle an inbox wake
 
-Collect the durable originals with `coordination-kit msg inbox --role ROLE --include-body`
-for the role named in the notice. On older pins without `msg inbox`, use
-`coordination-kit inbox --include-body` from the recipient's bound session.
+Collect the durable originals with `coordination-kit msg inbox --role ROLE`
+for the role named in the notice. On pins before 20.0.0, add `--include-body`; on older pins
+without `msg inbox`, use `coordination-kit inbox --include-body` from the recipient's bound
+session.
 One notice can cover several originals. Collection records delivery only.
 
 Read each original and check its linked work, approvals and holds. Act now on requests
@@ -23,8 +24,8 @@ Keep existing questions and holds in force and continue independent work. A wake
 no new authority.
 
 After verifying handling or supersession, record `msg done ID` against the exact original
-with evidence. For deferred work, use `msg retain ID` with the owner, reason and next
-boundary. Use the same recipient role for each disposition.
+with evidence, or `msg transfer ID` to its canonical home. Until then the original stays open
+and each inbox read prints it again. Use the same recipient role for each disposition.
 
 ## Resolve the work
 

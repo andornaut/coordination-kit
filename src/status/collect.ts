@@ -193,6 +193,8 @@ interface StatusContext {
 }
 
 export interface Repository {
+  /** The runner app at the coordinator root of a standalone project. */
+  readonly app?: string;
   readonly name: string;
   readonly previousName?: string;
   readonly kind: RepositoryKind;
@@ -227,7 +229,10 @@ export function repositories(
   layout: Layout,
   registry: Registry,
 ): Repository[] {
-  const known = new Map<string, { name: string; kind: RepositoryKind; previousName?: string }>();
+  const known = new Map<
+    string,
+    { app?: string; name: string; kind: RepositoryKind; previousName?: string }
+  >();
   const unregistered: Repository[] = [];
   const addConfigured = (
     kind: "game" | "kit",
@@ -251,12 +256,15 @@ export function repositories(
   }
   const coordinator = real(layout.root);
   if (coordinator !== null) {
+    // A standalone project's runner app lives at the coordinator root and keeps its bus channel.
+    const rootApp = known.get(coordinator);
     const origin = existsSync(join(layout.varDir, "checkout-rebind.json"))
       ? verifiedCheckoutOrigin(layout)
       : undefined;
     const name = basename(coordinator);
     const previousName = origin === undefined ? undefined : basename(origin);
     known.set(coordinator, {
+      ...(rootApp?.kind === "game" ? { app: rootApp.name } : {}),
       kind: "coordinator",
       name,
       ...(previousName === undefined || previousName === name ? {} : { previousName }),
@@ -619,7 +627,11 @@ function readRepository(
   matchesOwner: ((owner: string) => boolean) | null,
 ): RepositoryItems {
   const channel: DeploymentChannel =
-    repository.kind === "game" ? "bus" : repository.kind === "kit" ? "release-tag" : "none";
+    repository.kind === "game" || repository.app !== undefined
+      ? "bus"
+      : repository.kind === "kit"
+        ? "release-tag"
+        : "none";
   const base: RepositoryStatus = {
     deployment: {
       channel,
@@ -653,10 +665,11 @@ function readRepository(
   let points: readonly DeployPoint[] = [];
   let deployment: RepositoryStatus["deployment"] = base.deployment;
   if (channel === "bus") {
-    const stored = storeWork.deployments.get(repository.name) ?? [];
+    const app = repository.app ?? repository.name;
+    const stored = storeWork.deployments.get(app) ?? [];
     points = stored;
     try {
-      const bus = readBusDeployments(appLayout(layout, repository.name).busDir);
+      const bus = readBusDeployments(appLayout(layout, app).busDir);
       points = [...stored, ...bus.points];
       deployment = {
         channel,

@@ -3,6 +3,8 @@ import type { RpcClient } from "../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
+import type { Store } from "./db.ts";
+import type { Actor } from "./types.ts";
 
 export const COORDINATOR = "00000000-0000-4000-8000-0000000000c1";
 export const TECH = "00000000-0000-4000-8000-0000000000c2";
@@ -120,4 +122,40 @@ export function fakeCodex(
     calls,
     client,
   };
+}
+
+/**
+ * Record a `msg.retained` event as Coordination Kit 19 wrote it, after collecting the original,
+ * so replay tests cover journals written before retention ended.
+ */
+export function recordHistoricalRetention(
+  store: Store,
+  actor: Actor,
+  id: string,
+  retention: {
+    readonly owner: string;
+    readonly reason: string;
+    readonly nextBoundary: string;
+    readonly evidence?: readonly string[];
+  },
+): void {
+  const local = actor.nativeId === null && actor.worker === undefined;
+  const collect = local ? `msg.collected-local:${id}` : `msg.collected:${id}`;
+  store.transaction(() => {
+    if (store.index.get("messages", [id])?.collected_seq == null && !store.event(collect)) {
+      store.append({
+        actor,
+        key: collect,
+        kind: "msg.collected",
+        payload: { id, role: actor.role },
+      });
+    }
+    const { evidence, ...fields } = retention;
+    store.append({
+      actor,
+      key: `msg.retained:${id}:${store.head().seq}`,
+      kind: "msg.retained",
+      payload: { ...fields, ...(evidence === undefined ? {} : { evidence: [...evidence] }), id },
+    });
+  });
 }

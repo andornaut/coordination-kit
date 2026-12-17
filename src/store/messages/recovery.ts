@@ -1,10 +1,12 @@
 // Event-driven wake recovery: a report to the workspace coordinator when a role's wakes keep
 // failing. The report ID derives from the role and pull epoch, so a repeat stores nothing new.
+// The sender is the reserved `coordination-store` system sender.
 import { readRoleRoute, routeRecipient } from "../../adapters/shared/route.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { resolveRole } from "../../registry/resolve.ts";
 import { readRegistry } from "../../registry/store.ts";
 import type { Store } from "../db.ts";
+import { COORDINATION_STORE_ACTOR } from "../sessions/identity.ts";
 import { messageRow, messageRows } from "./messages.ts";
 import { derivedId, storeNotice } from "./notices.ts";
 
@@ -65,7 +67,7 @@ export function reportWakeFailures(store: Store, layout: Layout, role: string): 
     `Unread messages: ${unread.length === 0 ? "none" : listed(unread)}.`,
     "Check the role's binding, holds and session, then have it collect its inbox.",
   ].join("\n");
-  const stored = storeNotice(store, {
+  const notice = {
     body,
     fallback: header,
     id,
@@ -76,6 +78,7 @@ export function reportWakeFailures(store: Store, layout: Layout, role: string): 
       ...unread.slice(0, LISTED).map((ref) => ({ kind: "message", ref })),
     ],
     to: coordinator,
-  });
+  };
+  const stored = storeNotice(store, notice, COORDINATION_STORE_ACTOR);
   return stored ? coordinator : null;
 }

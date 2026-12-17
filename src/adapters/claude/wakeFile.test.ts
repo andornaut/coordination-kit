@@ -33,7 +33,7 @@ describe("wake files", () => {
     });
     expect(wakeText(ROLE)).toBe(
       "Coordination Kit notice. Collect your durable inbox with " +
-        "`coordination-kit msg inbox --role game-coordinator --include-body`. " +
+        "`coordination-kit msg inbox --role game-coordinator`. " +
         "Act now on requests already within your authority. " +
         "Prompt the user only if an action requires their decision.",
     );

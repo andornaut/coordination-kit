@@ -6,7 +6,7 @@ import { handoffHoldId } from "../projections/handoffs.ts";
 import { hasRecordedPolicyIssuer } from "../projections/policyHolds.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
-import { isRecordedOperator } from "../sessions/identity.ts";
+import { COORDINATION_STORE_ROLE, isRecordedOperator, systemSender } from "../sessions/identity.ts";
 import { type Json, type JsonObject, ROLE, type StoredEvent, StoreError } from "../types.ts";
 import type { FileRecord } from "./journal.ts";
 
@@ -41,9 +41,9 @@ interface FileRecordContext {
 
 const DELIVERY_KIT = "delivery-kit";
 
-/** Delivery Kit is reserved even when absent from the registry. */
+/** Delivery Kit and the store's own sender are reserved even when absent from the registry. */
 export function reservedRoutingRole(role: string): boolean {
-  return role === DELIVERY_KIT;
+  return role === DELIVERY_KIT || role === COORDINATION_STORE_ROLE;
 }
 
 const RECORD_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
@@ -206,7 +206,12 @@ function originalMessage(
   const imported = event.kind === "msg.imported";
   const from = text(payload, "from");
   const to = text(payload, "to");
-  const sender = imported ? registered(context, from) : actorOwner(context, event, from);
+  // The store's own reports have a reserved sender outside the registry.
+  const sender = imported
+    ? registered(context, from)
+    : from === COORDINATION_STORE_ROLE && systemSender(event.actor, from)
+      ? from
+      : actorOwner(context, event, from);
   const recipient = registered(context, to);
   if (owners.messages.has(id)) {
     throw new StoreError("filesystem-record-conflict");

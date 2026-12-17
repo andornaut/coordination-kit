@@ -550,7 +550,6 @@ function verifiedTerminalDecline(
       sentSeq: original.seq,
       to: entry.owner,
     },
-    true,
   );
   return (
     decision?.status === "declined" &&

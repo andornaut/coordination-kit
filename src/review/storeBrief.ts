@@ -17,10 +17,9 @@ import {
   readDeliveryStore,
   writeDeliveryStore,
 } from "../store/deliveryAuthority.ts";
-import { canonicalJson, sha256 } from "../store/eventCodec.ts";
+import { canonicalJson } from "../store/eventCodec.ts";
 import { messageRow, messageRows } from "../store/messages/messages.ts";
-import { clean, derivedId, storeNotice } from "../store/messages/notices.ts";
-import { NEXT_REVIEW_BOUNDARY, retentionInstant } from "../store/messages/retention.ts";
+import { derivedId, storeNotice } from "../store/messages/notices.ts";
 import {
   pendingWakeRoles,
   rearmWake,
@@ -36,7 +35,6 @@ import {
   type Json,
   type JsonObject,
   type MessageLink,
-  type Retention,
   StoreError,
   type UnreadMessage,
 } from "../store/types.ts";
@@ -141,7 +139,8 @@ export interface BriefException {
   readonly id?: string;
   readonly state?: string;
   readonly detail?: string;
-  readonly retention?: Retention;
+  /** A `retention-overdue` exception in a brief recorded before CK 20. */
+  readonly retention?: HistoricalRetention;
   readonly newlyStalled?: true;
   /** Automatic review messages remain visible and are excluded from new episode counts. */
   readonly reviewGenerated?: true;
@@ -164,7 +163,7 @@ export interface BriefRecord {
   readonly newlyOverdue?: number;
   readonly counts: JsonObject;
   readonly exceptions: readonly BriefException[];
-  /** Open (sent, delivered or retained) message IDs at this slot, for the next slot's ages. */
+  /** Open message IDs at this slot, for the next slot's ages. */
   readonly open: readonly string[];
   /** The unread snapshot at this slot, before any wake attempt. Older briefs omit it. */
   readonly unread?: readonly UnreadMessage[];
@@ -369,31 +368,18 @@ function nativeQueueCounts(queues: NativeSurvey["queues"]) {
   return counts;
 }
 
-function retentionDeadline(retention: Retention): number | null {
-  return retentionInstant(retention.nextBoundary.trim().replace(/^next scheduled review,\s*/i, ""));
+/** Message retention as briefs recorded before CK 20 stored it. */
+interface HistoricalRetention {
+  readonly owner: string;
+  readonly reason: string;
+  readonly nextBoundary: string;
+  readonly at: string;
 }
 
-/** Unqualified text describes an owner action or dependency, so only a declared time can expire. */
-function retentionDue(slot: number, retention: Retention): boolean {
-  const slotMs = slot * 1000;
-  if (!(Date.parse(retention.at) < slotMs)) {
-    return false;
-  }
-  const deadline = retentionDeadline(retention);
-  return deadline === null
-    ? retention.nextBoundary.trim().toLowerCase() === NEXT_REVIEW_BOUNDARY.toLowerCase()
-    : deadline <= slotMs;
-}
-
-function retentionEpisode(exception: BriefException): string {
-  const retention = exception.retention!;
-  return sha256(
-    canonicalJson([exception.id!, retention.owner, retention.reason.trim().replace(/\s+/g, " ")]),
-  );
-}
-
+/** Overdue-retention packets from briefs recorded before CK 20 remain review generated. */
 const RETENTION_NOTICE = "review-retention-overdue";
 
+/** Routes recorded by briefs before CK 20. */
 interface RetentionRoute {
   readonly episode: string;
   readonly id: string;
@@ -410,83 +396,19 @@ function retentionNotice(links: readonly MessageLink[]): boolean {
   return links.some(({ kind, ref }) => kind === "event-kind" && ref === RETENTION_NOTICE);
 }
 
-/** Queue one packet per owner and record its keys independently of the packet. */
-function routeOverdue(
-  store: Store,
-  registeredRoles: ReadonlySet<string>,
-  slot: number,
-  exceptions: readonly BriefException[],
-): readonly RetentionRoute[] {
-  const already = new Set<string>();
-  for (const row of messageRows(store, null)) {
-    const links = noticeLinks(row);
-    if (retentionNotice(links)) {
-      for (const { kind, ref } of links) {
-        if (kind === "event") {
-          already.add(ref);
-        }
-      }
-    }
-  }
-  const due = exceptions
-    .filter(({ kind, reviewGenerated }) => kind === "retention-overdue" && reviewGenerated !== true)
-    .map((item) => ({
-      episode: retentionEpisode(item),
-      id: item.id!,
-      item,
-      owner: item.retention!.owner,
-      prior: store.index.get("review_retention_routes", [item.id!]),
-    }))
-    .filter(
-      ({ episode, owner, prior }) => prior?.episode !== episode && registeredRoles.has(owner),
-    );
-  const unrouted = due.filter(({ episode, prior }) => prior !== undefined || !already.has(episode));
-  for (const [owner, entries] of Map.groupBy(unrouted, ({ owner }) => owner)) {
-    const episodes = entries.map(({ episode }) => episode).sort();
-    const count = `${entries.length} overdue coordination dependencies need your action.`;
-    const header = `${count} Use the exact originals and the scheduled review record.`;
-    const body = entries
-      .slice(0, 20)
-      .map(
-        ({ item }) =>
-          `- ${item.id!} via ${item.role}. ${clean(item.retention!.reason).slice(0, 180)}`,
-      );
-    storeNotice(store, {
-      body: [header, ...body].join("\n"),
-      fallback: header,
-      id: derivedId(RETENTION_NOTICE, owner, slot, sha256(canonicalJson(episodes))),
-      links: [
-        { kind: "event-kind", ref: RETENTION_NOTICE },
-        ...entries.flatMap(({ episode, item }) => [
-          { kind: "event", ref: episode },
-          { kind: "message", ref: item.id! },
-        ]),
-      ],
-      to: owner,
-    });
-  }
-  return due.map(({ episode, id, owner }) => ({ episode, id, owner }));
-}
-
 /** Keep the coordinator backstop for a new action without a registered direct owner. */
 function unassignedReviewActions(
   current: Pick<BriefRecord, "exceptions" | "readyHandoffs">,
   previous: BriefRecord | undefined,
   registeredRoles: ReadonlySet<string>,
 ): MessageLink[] {
-  const priorRetentions = new Set(
-    previous?.exceptions.filter(({ kind }) => kind === "retention-overdue").map(retentionEpisode),
-  );
   const messages = current.exceptions
     .filter(
       (item) =>
         item.reviewGenerated !== true &&
-        ((item.kind === "stalled" &&
-          item.newlyStalled === true &&
-          !registeredRoles.has(item.role)) ||
-          (item.kind === "retention-overdue" &&
-            !registeredRoles.has(item.retention!.owner) &&
-            !priorRetentions.has(retentionEpisode(item)))),
+        item.kind === "stalled" &&
+        item.newlyStalled === true &&
+        !registeredRoles.has(item.role),
     )
     .map(({ id }) => ({ kind: "message", ref: id! }));
   const workKey = (item: ReadyHandoff) =>
@@ -588,7 +510,7 @@ function survey(
   native: NativeSurvey,
   slot: number,
 ): Omit<BriefRecord, "appId" | "slot" | "recipient" | "messageId" | "result"> {
-  const rows = messageRows(store, null, ["sent", "delivered", "retained"]).sort((a, b) =>
+  const rows = messageRows(store, null, ["sent", "delivered"]).sort((a, b) =>
     a.to_role === b.to_role ? 0 : (a.to_role as string) < (b.to_role as string) ? -1 : 1,
   );
   const reviewOriginals = new Set(
@@ -607,7 +529,7 @@ function survey(
     previous?.exceptions.filter((exception) => exception.kind === "stalled").map(({ id }) => id),
   );
   const byRole: Record<string, Record<string, number>> = {};
-  const states: Record<string, number> = { delivered: 0, retained: 0, sent: 0 };
+  const states: Record<string, number> = { delivered: 0, sent: 0 };
   const checked = nativeExceptions(native, previous);
   const decisions = recordedDecisions(store);
   const readyHandoffs = readReadyHandoffs(store);
@@ -636,7 +558,7 @@ function survey(
     const state = row.state as string;
     const id = row.id as string;
     states[state] = (states[state] ?? 0) + 1;
-    const counts = (byRole[role] ??= { delivered: 0, retained: 0, sent: 0 });
+    const counts = (byRole[role] ??= { delivered: 0, sent: 0 });
     counts[state] = (counts[state] ?? 0) + 1;
     if (Number(row.unconfirmed) === 1) {
       unconfirmed += 1;
@@ -649,17 +571,10 @@ function survey(
         state,
         ...(reviewGenerated(row) ? { reviewGenerated: true as const } : {}),
       };
-      if (state !== "retained") {
-        if (stalledBefore.has(id)) {
-          exceptions.push({ ...info, kind: "stalled" });
-        } else {
-          newStalls.push({ ...info, kind: "stalled", newlyStalled: true });
-        }
-      } else if (typeof row.retention === "string") {
-        const retention = JSON.parse(row.retention) as Retention;
-        if (retentionDue(slot, retention)) {
-          exceptions.push({ ...info, kind: "retention-overdue", retention });
-        }
+      if (stalledBefore.has(id)) {
+        exceptions.push({ ...info, kind: "stalled" });
+      } else {
+        newStalls.push({ ...info, kind: "stalled", newlyStalled: true });
       }
     }
   }
@@ -925,9 +840,9 @@ export function composeBrief(
   const head = [
     `Scheduled review, ${game.name}, slot ${new Date(slot * 1000).toISOString()} (stored brief)`,
     `Open messages: ${String(counts.open)} (unread ${states.sent}, ` +
-      `delivered awaiting disposition ${states.delivered}, ` +
-      `retained ${states.retained}); unconfirmed ${String(counts.unconfirmed)}`,
-    ...(Number(states.sent) > 0 ? ["Use msg inbox --peek for current recipient status."] : []),
+      `delivered awaiting disposition ${states.delivered}); ` +
+      `unconfirmed ${String(counts.unconfirmed)}`,
+    ...(Number(states.sent) > 0 ? ["Use msg peek for current recipient status."] : []),
     `Exceptions: ${record.exceptions.length}`,
   ];
   const coverage = [
@@ -981,17 +896,19 @@ export function composeBrief(
       : []),
     ...(newlyStalled > 0 || newlyOverdue > 0
       ? [
-          `New review exceptions: ${newlyStalled} newly stalled, ${newlyOverdue} newly overdue retained`,
+          // Only a brief recorded before CK 20 can carry overdue retentions.
+          `New review exceptions: ${newlyStalled} newly stalled${
+            newlyOverdue > 0 ? `, ${newlyOverdue} newly overdue retained` : ""
+          }`,
         ]
       : []),
     ...Object.entries(byRole).map(
-      ([role, c]) =>
-        `  ${role}: unread ${c.sent}, delivered awaiting disposition ${c.delivered}, retained ${c.retained}`,
+      ([role, c]) => `  ${role}: unread ${c.sent}, delivered awaiting disposition ${c.delivered}`,
     ),
   ];
   const tail = [
     `Detail: ${show}`,
-    "Record handling with msg done or keep an item open with msg retain. A wake or this brief is not handling.",
+    "Record handling with msg done or msg transfer. A wake or this brief is not handling.",
   ];
   const lines = [...head];
   const fits = (extra: readonly string[]) => {
@@ -1133,17 +1050,6 @@ export async function storeReview(
       const previous = previousBrief(store, game.id, slot);
       const surveyed = survey(store, previous, native, slot);
       const messageId = derivedId("review-brief", game.id, slot);
-      const priorRetentions = new Set(
-        previous?.exceptions
-          .filter((item) => item.kind === "retention-overdue")
-          .map(retentionEpisode),
-      );
-      const newlyOverdue = surveyed.exceptions.filter(
-        (item) =>
-          item.kind === "retention-overdue" &&
-          item.reviewGenerated !== true &&
-          !priorRetentions.has(retentionEpisode(item)),
-      ).length;
       const actions = unassignedReviewActions(surveyed, previous, registeredRoles);
       if (actions.length > 0) {
         const body =
@@ -1151,7 +1057,6 @@ export async function storeReview(
           `Run coordination-kit review show --app ${game.id} --slot ${new Date(slot * 1000).toISOString()}.`;
         storeNotice(store, { body, fallback: body, id: messageId, links: actions, to: recipient });
       }
-      const retentionRoutes = routeOverdue(store, registeredRoles, slot, surveyed.exceptions);
       const result: ReviewResult = {
         detail:
           `brief ${messageId} stored for ${recipient}: ${String(surveyed.counts.open)} open, ` +
@@ -1165,9 +1070,7 @@ export async function storeReview(
         appName: game.name,
         eventDriven: true,
         messageId,
-        ...(newlyOverdue === 0 ? {} : { newlyOverdue }),
         recipient,
-        ...(retentionRoutes.length === 0 ? {} : { retentionRoutes }),
         result,
         slot,
         wakePlan: pendingWakeRoles(store)

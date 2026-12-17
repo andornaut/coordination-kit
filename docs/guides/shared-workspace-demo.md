@@ -122,7 +122,7 @@ In the builder session, pull the inbox. Copy the returned message ID to `setup_n
 The read records `delivered`. Closing the message records `handled`.
 
 ```sh
-ck msg inbox --include-body
+ck msg inbox
 ck msg done "${setup_note_id:?}"
 ```
 
@@ -188,7 +188,7 @@ Read the assignment and set `assignment_id` to its message ID. Start the exact i
 close the assignment message, then make the change on a branch.
 
 ```sh
-ck msg inbox --include-body
+ck msg inbox
 app_work start dash-0001
 ck msg done "${assignment_id:?}" --work dash-0001
 cd "$app"
@@ -215,7 +215,7 @@ in its link. Review the diff before fast-forwarding and publishing it. Close the
 when that work is complete.
 
 ```sh
-ck msg inbox --include-body
+ck msg inbox
 cd "$app"
 git diff main..."$candidate" -- README.md
 git switch main

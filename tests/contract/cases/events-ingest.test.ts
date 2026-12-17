@@ -71,7 +71,7 @@ suite("events ingest", () => {
     });
     expect(ws.read("events.quarantine.jsonl")).toBe(`${lines[7]}\n`);
 
-    const inbox = await run(ws, ["msg", "inbox", "--include-body"], {
+    const inbox = await run(ws, ["msg", "inbox"], {
       CLAUDE_CODE_SESSION_ID: COORDINATOR,
     });
     const messages = inbox.messages as { body: string; from: string }[];

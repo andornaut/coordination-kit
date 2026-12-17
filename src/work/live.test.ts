@@ -99,7 +99,7 @@ describe("work verbs", () => {
       const collect = () => {
         const store = Store.forLayout(TEST_CONTEXT, layout);
         try {
-          return readInbox(store, recipient, { includeBody: true }).messages;
+          return readInbox(store, recipient).messages;
         } finally {
           store.close();
         }

@@ -20,7 +20,7 @@ import { openQuestion } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
-import { storeInboxPeek, storeSend } from "./service.ts";
+import { storePeek, storeSend, storeStatus } from "./service.ts";
 import {
   claimedCodexWakeText,
   rearmWake,
@@ -33,9 +33,14 @@ import { messageWake } from "./wakeEvidence.ts";
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
 const TECH_ROLE = "archies-dog-walks/tech";
 const ART_ROLE = "archies-dog-walks/art";
-const ACTION_ART_NOTICE =
+const ACTION_V1_ART_NOTICE =
   "Coordination Kit notice. Collect your durable inbox with " +
   "`coordination-kit msg inbox --role archies-dog-walks/art --include-body`. " +
+  "Act now on requests already within your authority. " +
+  "Prompt the user only if an action requires their decision.";
+const ACTION_ART_NOTICE =
+  "Coordination Kit notice. Collect your durable inbox with " +
+  "`coordination-kit msg inbox --role archies-dog-walks/art`. " +
   "Act now on requests already within your authority. " +
   "Prompt the user only if an action requires their decision.";
 const NEUTRAL_ART_NOTICE =
@@ -179,10 +184,11 @@ describe("Codex wakes", () => {
     expect(connect).not.toHaveBeenCalled();
     expect(codex.calls).toEqual([]);
     const recipient = { clock: TEST_CLOCK, env: { CODEX_THREAD_ID: ART }, layout };
-    expect(await storeInboxPeek(recipient, {})).toMatchObject({
+    expect(await storePeek(recipient, {})).toMatchObject({
       count: 1,
-      unread: [{ id: uuid(1), wake: sent.wake.evidence }],
+      messages: [{ id: uuid(1), state: "sent" }],
     });
+    expect((await storeStatus(recipient, uuid(1))).wake).toMatchObject(sent.wake.evidence);
   });
 
   it("waits for an in-flight Codex queue add before completing a workspace pause", async () => {
@@ -227,7 +233,7 @@ describe("Codex wakes", () => {
     expect(claim?.payload).toMatchObject({
       count: 1,
       messages: [uuid(1)],
-      textFormat: "action-v1",
+      textFormat: "action-v2",
     });
     const completion = store.event(`wake.completed:${accepted.wake}`);
     const receiptPath = join(storeRoot(layout), "wake", "codex", `${accepted.wake}.json`);
@@ -260,7 +266,8 @@ describe("Codex wakes", () => {
   it.each([
     [undefined, LEGACY_ART_NOTICE],
     ["neutral", NEUTRAL_ART_NOTICE],
-    ["action-v1", ACTION_ART_NOTICE],
+    ["action-v1", ACTION_V1_ART_NOTICE],
+    ["action-v2", ACTION_ART_NOTICE],
   ] as const)("replays the exact durable Codex proof for format %s", async (format, expected) => {
     const { layout, store } = setup();
     const id = uuid(50);
@@ -330,7 +337,7 @@ describe("Codex wakes", () => {
       expect(
         await transport.send(path, {
           ...request,
-          text: format === "action-v1" ? NEUTRAL_ART_NOTICE : ACTION_ART_NOTICE,
+          text: format === "action-v2" ? NEUTRAL_ART_NOTICE : ACTION_ART_NOTICE,
         }),
       ).toMatchObject({
         status: "ambiguous",

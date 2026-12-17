@@ -2,7 +2,7 @@
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
-import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
+import { ensure, type Projection, type StoredEvent } from "../types.ts";
 
 function setPending(index: ProjectionIndex, role: string): void {
   const current = index.get("wake_state", [role]);
@@ -14,7 +14,9 @@ function original(index: ProjectionIndex, event: StoredEvent): void {
   const id = text(p, "id")!;
   const to = text(p, "to")!;
   const imported = event.kind === "msg.imported";
-  const state = imported ? text(p, "state") : "sent";
+  // Retention ended in CK 20: a retained import replays as an open delivered message.
+  const recorded = imported ? text(p, "state") : "sent";
+  const state = recorded === "retained" ? "delivered" : recorded;
   ensure(index.get("messages", [id]) === undefined, "message-id-conflict");
   index.put("messages", [id], {
     body: text(p, "body") ?? "",
@@ -28,10 +30,6 @@ function original(index: ProjectionIndex, event: StoredEvent): void {
     intent: text(p, "intent"),
     legacy: imported ? json(p, "legacy") : null,
     links: json(p, "links"),
-    retention:
-      imported && p.retention !== null && typeof p.retention === "object"
-        ? JSON.stringify({ ...(p.retention as JsonObject), at: event.at })
-        : null,
     sent_seq: event.seq,
     state,
     superseded_by: imported ? text(p, "supersededBy") : null,
@@ -64,14 +62,11 @@ function updateMessage(
 
 function collect(index: ProjectionIndex, event: StoredEvent, id: string, role: string): void {
   const row = index.get("messages", [id]);
-  if (
-    row?.to_role === role &&
-    (row.state === "sent" || row.state === "retained" || row.state === "delivered")
-  ) {
+  if (row?.to_role === role && (row.state === "sent" || row.state === "delivered")) {
     updateMessage(index, event, id, row, {
       collected_seq: event.seq,
       delivered_at: row.state === "sent" ? event.at : (row.delivered_at ?? event.at),
-      state: row.state === "sent" ? "delivered" : row.state,
+      state: "delivered",
     });
   }
 }
@@ -147,6 +142,10 @@ function closed(index: ProjectionIndex, event: StoredEvent): void {
   });
 }
 
+/**
+ * Retention ended in CK 20. A historical retention leaves the message open, as if delivered,
+ * including a retention that reopened a closed import.
+ */
 function retained(index: ProjectionIndex, event: StoredEvent): void {
   const p = event.payload;
   const id = text(p, "id")!;
@@ -157,13 +156,7 @@ function retained(index: ProjectionIndex, event: StoredEvent): void {
   updateMessage(index, event, id, row, {
     delivered_at: row.delivered_at ?? event.at,
     evidence: p.evidence === undefined ? row.evidence! : json(p, "evidence"),
-    retention: JSON.stringify({
-      at: event.at,
-      nextBoundary: text(p, "nextBoundary"),
-      owner: text(p, "owner"),
-      reason: text(p, "reason"),
-    }),
-    state: "retained",
+    state: "delivered",
   });
 }
 

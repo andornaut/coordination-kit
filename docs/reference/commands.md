@@ -6,7 +6,7 @@ The suffixes `-h` and `--help` work at both levels.
 A bare noun that requires a verb prints its verbs to stderr and exits 2.
 
 Use `msg inbox` to collect messages and record delivery.
-Use `msg inbox --peek` to read unread metadata without recording delivery.
+Use `msg peek` to read the same messages without recording anything.
 
 For `status`, `graph`, `docs audit` and `docs compact`, use `--json` as shorthand for
 `--format json`. Supply only one selector. Status and graph default to JSON.
@@ -33,8 +33,8 @@ coordination-kit work find "Report latency" --coordinator-root /path/to/workspac
 ```
 
 For `review deliver` and `events ingest`, omit `--app ID` only with one configured app.
-Standalone `review deliver` defaults to the configured project ID. Standalone projects
-have no event bus. If an inherited workspace root differs from the working directory,
+Standalone `review deliver` defaults to the configured project ID. A standalone project has an
+event bus when its configuration names a top-level `events` source. If an inherited workspace root differs from the working directory,
 supply `--app` or select the workspace explicitly with `--coordinator-root` or `--root`.
 Keep explicit selectors in runner calls. An unscoped `review show`
 still reads across scopes.
@@ -352,13 +352,11 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | Command                                                                                                                                                                                                                                                                                                   | Purpose                                                                                                                            |
 | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `msg send [UUID] --to ROLE (--body-file FILE \| --body TEXT) [--intent queue\|unblock] [--link KIND=REF]...`                                                                                                                                                                                              | Store a message, then attempt one guarded wake; see [store](store.md#message-lifecycle).                                           |
-| `msg inbox [--include-body] [--all]`                                                                                                                                                                                                                                                                      | List your undelivered and open store messages and record them `delivered`.                                                         |
-| `msg inbox --peek`                                                                                                                                                                                                                                                                                        | Read the current role's unread IDs and wake metadata without recording delivery.                                                   |
-| `msg done ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF]...`, `msg retain ID --reason TEXT [--until ISO_TIMESTAMP \| --next-review \| --next-boundary TEXT] [--owner ROLE] [--evidence REF]...`                                                                           | Record your own message disposition with optional evidence.                                                                        |
+| `msg inbox [--all]`                                                                                                                                                                                                                                                                                       | Collect your open store messages with their bodies and record delivery.                                                            |
+| `msg peek`, `msg peek ID`                                                                                                                                                                                                                                                                                 | Read your open messages, or one message by ID for any caller, without recording anything.                                          |
+| `msg done ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF]...`                                                                                                                                                                                                              | Record your own message disposition with optional evidence.                                                                        |
 | `msg transfer ID --to work:REPO:ID\|question:ID\|message:ID --evidence REF [--acceptance MESSAGE_ID]`                                                                                                                                                                                                     | Close a collected original and record its still-live destination and owner in one write.                                           |
 | `msg status ID`, `msg history [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                                          | Read a message's metadata and wake evidence, or message events in order, without bodies.                                           |
-| `msg status ID --include-body`                                                                                                                                                                                                                                                                            | Read one exact body as a workspace operator without recording delivery.                                                            |
-| `msg history --include-body [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                                            | Message events with available message bodies; see [store](store.md#message-history).                                               |
 | `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
 | `question cancel SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                                    | Cite explicit user approval for cancelling a Codex question. See [questions](store.md#questions).                                  |
@@ -610,9 +608,10 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   and unrelated items could sync. Other refusals exit 1 and usage errors exit 2. See
   [Share work through Git](../guides/standalone.md#share-work-through-git).
 
-- `claude channel`: by default it serves the `reports.recipient` that every app (or each
-  `--app`) names, and requires that role's effective harness to be `claude`. Apps that name
-  different recipients stop it with exit 1. Select apps with one recipient or pass
+- `claude channel`: by default it serves the events recipient that every app (or each
+  `--app`) names: `events.recipient` when configured, else `reports.recipient` in
+  `delivery-kit.json`. That role's effective harness must be `claude`. Apps that name different
+  recipients stop it with exit 1. Select apps with one recipient or pass
   `--conversation`. With `--conversation UUID` it serves the one role whose effective Claude
   conversation is that ID, or is reached from it by `/clear` lineage
   ([Claude channel](review.md#claude-channel)). `--poll-seconds` defaults to 5. Without
@@ -620,7 +619,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   [wake file](review.md#wake-files) and emits one notification per seq increase, so it keeps
   serving the role after `session start` rebinds it after `/clear`. The server identifies itself
   to the session as `delivery-kit-channel`, the name existing channel configurations use.
-- `msg send`, `msg inbox`, `msg done`, `msg retain`, `request close` identify
+- `msg send`, `msg inbox`, `msg peek`, `msg done`, `msg transfer`, `request close` identify
   the caller through the [registry fence](store.md#writer-fence): `--native-id ID`, else
   `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` for the role's effective harness. `--worker NAME`
   is an unverified attribution. Each prints one JSON object; a refusal prints
@@ -629,10 +628,8 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   `--body`, and `--link` values as `KIND=REF`, such as `work=ck-0017`. `msg history` lists at
   most `--limit` events (default 1000). `--since` takes an ISO 8601 instant.
   `msg send` also accepts [unbound senders](messages.md) for ordinary queued messages.
-  `msg retain` defaults to the next scheduled review. A workspace without scheduled reviews
-  requires an explicit boundary.
-- `msg status ID --include-body` and `msg history --include-body` read available bodies
-  without marking originals delivered.
+  `msg peek ID`, `msg status ID` and `msg history` take no caller options; `msg peek ID` prints
+  the body, while `msg status` and `msg history` print metadata only.
 - `question open|answer|project|cancel`, `hold set|release` identify the caller
   through the same registry fence. Only the owning role answers, projects, cancels or releases its
   own records (`not-owner`), from whichever binding the registry currently holds for it, on either

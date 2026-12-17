@@ -15,7 +15,7 @@ import {
 } from "../store/roleCutover.ts";
 import { pinnedEvidence } from "../store/roleEvidence.ts";
 import { ensure, type JournalHead, type JsonObject, StoreError } from "../store/types.ts";
-import { inbox, msgStatus } from "./store/messages.ts";
+import { msgPeek, msgStatus } from "./store/messages.ts";
 import { decisionList, holdList, questionList } from "./store/questions.ts";
 import { generationIo } from "./store/selected.ts";
 
@@ -45,7 +45,7 @@ export type RoleCutoverResultV1 = Audit &
 const READERS = new Map<string, Handler>([
   ["decision list", decisionList],
   ["hold list", holdList],
-  ["msg inbox", inbox],
+  ["msg peek", msgPeek],
   ["msg status", msgStatus],
   ["question list", questionList],
 ]);
@@ -81,9 +81,7 @@ export function validateCutover(request: CutoverRequest, operation: RoleCutoverO
         Array.from(argv).every((word) => typeof word === "string") &&
         READERS.has(argv.slice(0, 2).join(" ")) &&
         !argv[0]!.includes(" ") &&
-        !argv[1]!.includes(" ") &&
-        (argv[1] !== "inbox" || argv.includes("--peek")) &&
-        !argv.includes("--include-body"),
+        !argv[1]!.includes(" "),
       "cutover-command-unsupported",
     );
   }

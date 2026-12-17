@@ -46,8 +46,9 @@ function messageStates(
         }
         break;
       case "msg.retained":
+        // Historical retentions replay as open delivered messages.
         if (states.has(id)) {
-          states.set(id, "retained");
+          states.set(id, "delivered");
         }
         break;
     }

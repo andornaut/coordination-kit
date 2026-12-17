@@ -43,8 +43,8 @@ still addressed by ID using their minimal resolution, owner, disposition,
 successor and required deduplication facts. Qualify obsolete transport-only
 events as tombstones where no current reader needs their payload. Retired
 body reads must report retirement once archive recovery is unavailable.
-Carry the latest overdue routing key for each live retained original in the
-reset projection even when its earlier notice, wake or full review record
+Carry the latest historical overdue routing key for each original that is
+still open in the reset projection even when its earlier notice, wake or full review record
 is retired.
 
 Reuse the writer reservation, staged checkpoint, prior writer fence and
@@ -57,7 +57,7 @@ the first new-generation write. After that write, recover and retry on the
 new generation. Never rewind accepted writes.
 
 Qualify a before-and-after inventory, all durable state and active delivery
-proofs, old notice and completion retries, a fresh retained-message
+proofs, old notice and completion retries, a fresh open-message
 transfer, and subsequent ordinary compaction. Interrupt at reservation,
 staging, fencing, selection, first write and partial physical retirement.
 Verify stale writers refuse, the same receipt resumes, and missing or

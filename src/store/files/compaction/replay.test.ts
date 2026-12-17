@@ -165,7 +165,7 @@ function journal(tail: StoredEvent[]): FileProjection {
 function operationalState(store: Store) {
   return {
     closed: recipientMessages(store, RECIPIENT.role, ["handled", "superseded"]),
-    open: recipientMessages(store, RECIPIENT.role, ["delivered", "retained", "sent"]),
+    open: recipientMessages(store, RECIPIENT.role, ["delivered", "sent"]),
     runner: store.index.rows("bus_events").toSorted((a, b) => Number(a.seq) - Number(b.seq)),
     sessions: store.index
       .rows("sessions")
@@ -199,28 +199,27 @@ describe("qualified compacted store replay", () => {
 
         const unchanged = messageStatus(source, ORIGINAL.id);
         expect(messageStatus(store, ORIGINAL.id)).toEqual(unchanged);
-        expect(messageStatus(store, ORIGINAL.id, true)).toEqual({
+        expect(messageWithBody(store, ORIGINAL.id)).toEqual({
           ...unchanged,
           bodyExpired: true,
         });
-        expect(messageWithBody(store, LEGACY, RECIPIENT.role)).toEqual({
+        expect(messageWithBody(store, LEGACY)).toEqual({
           ...messageStatus(source, LEGACY),
           bodyExpired: true,
         });
-        expect(messageWithBody(store, LEGACY_EMPTY, SENDER.role)).toHaveProperty("body", "");
-        expect(messageWithBody(store, LEGACY_EMPTY, SENDER.role)).not.toHaveProperty("bodyExpired");
-        expect(messageWithBody(store, OPEN, RECIPIENT.role)).toEqual(
-          messageWithBody(source, OPEN, RECIPIENT.role),
-        );
+        expect(messageWithBody(store, LEGACY_EMPTY)).toHaveProperty("body", "");
+        expect(messageWithBody(store, LEGACY_EMPTY)).not.toHaveProperty("bodyExpired");
+        expect(messageWithBody(store, OPEN)).toEqual(messageWithBody(source, OPEN));
 
-        const historyEntry = (id: string, includeBody = true) =>
-          messageHistory(store, { includeBody }).find(
+        const historyEntry = (id: string) =>
+          messageHistory(store).find(
             ({ detail, kind }) => kind.startsWith("msg.") && detail.id === id,
           )?.detail;
-        expect(historyEntry(ORIGINAL.id)).toHaveProperty("bodyExpired", true);
-        expect(historyEntry(LEGACY)).toHaveProperty("bodyExpired", true);
-        expect(historyEntry(ORIGINAL.id, false)).not.toHaveProperty("bodyExpired");
-        expect(historyEntry(LEGACY_EMPTY)).toHaveProperty("body", "");
+        // History is metadata only, so an expired body and a present one look the same.
+        for (const id of [ORIGINAL.id, LEGACY, LEGACY_EMPTY]) {
+          expect(historyEntry(id)).not.toHaveProperty("body");
+          expect(historyEntry(id)).not.toHaveProperty("bodyExpired");
+        }
 
         const before = exportSince(source, SINCE);
         const after = exportSince(store, SINCE);
@@ -254,8 +253,8 @@ describe("qualified compacted store replay", () => {
         try {
           expect(reopened.rebuild()).toEqual(source.verify());
           expect(operationalState(reopened)).toEqual(operationalState(source));
-          expect(messageStatus(reopened, ORIGINAL.id, true)).toHaveProperty("bodyExpired", true);
-          expect(messageStatus(reopened, LEGACY_EMPTY, true)).toHaveProperty("body", "");
+          expect(messageWithBody(reopened, ORIGINAL.id)).toHaveProperty("bodyExpired", true);
+          expect(messageWithBody(reopened, LEGACY_EMPTY)).toHaveProperty("body", "");
         } finally {
           reopened.close();
         }

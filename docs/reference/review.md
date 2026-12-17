@@ -271,13 +271,9 @@ The ordering and grouping apply only to the rendered body.
   that is, open across two distinct slots. Each exact ID is compared with the previous brief's
   stalled IDs. New stalls appear first with `newlyStalled: true` in the detailed record, and the
   brief line counts them. Each detailed record carries the original's `sentAt`.
-- `retention-overdue`: a retained original open across two distinct slots whose declared next
-  boundary is due, so the recipient can reconcile the original with its owner. Recognized deadlines are a timezone-qualified
-  ISO instant, `Next scheduled review, <instant>`, and `Next scheduled review`, which is due at the
-  first recorded slot after retention. `msg retain --until ISO_TIMESTAMP` and
-  `msg retain --next-review` record these boundaries explicitly. Other text remains valid for
-  dependencies and holds. The recipient retains control of the original and any hold. The
-  detailed record keeps each original's owner, reason and boundary.
+- `retention-overdue`: recorded only by reviews before Coordination Kit 20, for a retained
+  original whose declared boundary was due. Those briefs still render it. A historical retention
+  now replays as an open `delivered` message and can become `stalled`.
 - `unconfirmed`: an imported uncertain delivery the recipient has not closed;
 - `wake-failed` and `wake-ambiguous`: an outstanding wake with that outcome;
 - `wake-guarded`: a wake-pending recipient whose last wake a guard refused;
@@ -357,8 +353,8 @@ or handling based on these reads. Earlier briefs may omit queue metadata.
 (`current`, `stale`, `missing` or `unreadable`), its `binding`, the recorded `conversation`,
 `pid`, `startedAt` and `version`, and `counts.native.channels` counts each status. The `unread`
 list preserves the slot's exact passive snapshot with the recipient, original ID and wake
-evidence. Recipients can read current unread status with
-`msg inbox --peek`. Earlier briefs retain their original survey scope and may lack these fields.
+evidence. Recipients can read their current open messages with
+`msg peek`. Earlier briefs retain their original survey scope and may lack these fields.
 A missing brief exits 1 with `brief-missing`.
 
 ## Wake files
@@ -413,7 +409,7 @@ lower seq is never announced. A wake present when the channel starts is announce
 may have been written while no channel was watching, and an absent file counts as seq 0. A
 missing, torn or malformed file is skipped until a later poll. The server carries no message
 payload. The recipient collects the originals with
-`coordination-kit msg inbox --role ROLE --include-body`.
+`coordination-kit msg inbox --role ROLE`.
 
 `CLAUDE_BIN` overrides the `claude` executable that `harness ready --harness claude` and `harness doctor` list.
 

@@ -33,10 +33,7 @@ export function collectedMessage(store: Store, role: string, id: string) {
   const row = store.index.get("messages", [id]);
   ensure(row !== undefined, "missing");
   ensure(row.to_role === role, "not-recipient");
-  ensure(
-    row.state === "delivered" || row.state === "retained" || row.state === "sent",
-    "already-closed",
-  );
+  ensure(row.state === "delivered" || row.state === "sent", "already-closed");
   ensure(collectionEvent(store, row, role), "message-collect-required");
   ensure(
     typeof row.body === "string" && row.body_sha256 === sha256(row.body),

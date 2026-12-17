@@ -311,7 +311,7 @@ describe("wake guard", () => {
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
     expect(await send()).toMatchObject({ status: "accepted" });
     expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
-    expect(readInbox(store, TECH_ACTOR).delivered).toBe(3);
+    expect(readInbox(store, TECH_ACTOR).messages.filter(({ body }) => body).length).toBe(3);
     const outcomes = [...store.index.rows("wakes")]
       .sort((a, b) => Number(a.seq) - Number(b.seq))
       .map(({ detail, outcome }) => ({ detail, outcome }));

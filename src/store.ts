@@ -120,10 +120,9 @@ export {
   MESSAGE_KINDS,
   messageHistory,
   messageStatus,
+  messageWithBody,
   readInbox,
   recipientMessages,
-  type RetainInput,
-  retainMessage,
   type SendInput,
   sendMessage,
   type SendResult,
@@ -142,7 +141,8 @@ export {
   storeExport,
   storeHistory,
   storeInbox,
-  storeRetain,
+  storePeek,
+  storePeekMessage,
   storeSend,
   storeStatus,
 } from "./store/messages/service.ts";
@@ -192,6 +192,8 @@ export {
 } from "./store/sessions/handoffs.ts";
 export {
   type CallerOptions,
+  COORDINATION_STORE_ACTOR,
+  COORDINATION_STORE_ROLE,
   DELIVERY_KIT_ACTOR,
   DELIVERY_KIT_ROLE,
   NATIVE_ID_VARIABLES,
@@ -222,7 +224,6 @@ export {
   type MessageView,
   type NativeQuestionIdentity,
   type Projection,
-  type Retention,
   STORE_SCHEMA,
   type StoredEvent,
   StoreError,

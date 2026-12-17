@@ -3,7 +3,11 @@ import { isCanonicalUuid } from "../../../core/ids.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import { verifiedSenderEvent } from "../../messages/decisions.ts";
 import { derivedId } from "../../messages/notices.ts";
-import { DELIVERY_KIT_ROLE } from "../../sessions/identity.ts";
+import {
+  COORDINATION_STORE_ROLE,
+  DELIVERY_KIT_ROLE,
+  systemSender,
+} from "../../sessions/identity.ts";
 import { GENESIS, type JournalHead, type Json, type StoredEvent, StoreError } from "../../types.ts";
 import {
   type LegacyHandledDuplicate,
@@ -59,7 +63,6 @@ type Reason =
   | "already-compacted"
   | "within-window"
   | "open-message"
-  | "retained-message"
   | "ownership-unverified"
   | "close-sequence-unavailable"
   | "delivery-unresolved"
@@ -106,7 +109,6 @@ interface Message {
   readonly original: StoredEvent;
   collected: boolean;
   close: StoredEvent | undefined;
-  retained: boolean;
   invalidClose: boolean;
 }
 
@@ -443,13 +445,12 @@ export function planFileCompaction(
       if (messages.has(id)) {
         throw new StoreError("compaction-duplicate-original");
       }
-      // A terminal import closes at its own sequence until the recipient retains or closes it.
+      // A terminal import closes at its own sequence until a historical retention reopens it.
       messages.set(id, {
         close: kind === "msg.imported" && terminal(payload.state) ? event : undefined,
         collected: false,
         invalidClose: false,
         original: event,
-        retained: payload.state === "retained",
       });
       continue;
     }
@@ -488,7 +489,6 @@ export function planFileCompaction(
     }
     const importedClose = found.close === found.original;
     if (kind === "msg.retained") {
-      found.retained = true;
       if (importedClose) {
         found.close = undefined;
       } else if (found.close !== undefined) {
@@ -610,7 +610,7 @@ export function planFileCompaction(
   for (const [id, message] of [...messages].sort(
     ([, a], [, b]) => (b.close?.seq ?? 0) - (a.close?.seq ?? 0),
   )) {
-    const { close, invalidClose, original, retained } = message;
+    const { close, invalidClose, original } = message;
     const verifyLifecycle = zeroWindow && !alreadyReduced.has(original.seq);
     const sender = text(original.payload.from);
     const recipient = text(original.payload.to);
@@ -620,8 +620,11 @@ export function planFileCompaction(
       recipient !== null &&
       scope.registeredRoles.has(recipient) &&
       sender !== null &&
-      scope.registeredRoles.has(sender) &&
-      (original.kind === "msg.imported" || sender === original.actor.role);
+      ((scope.registeredRoles.has(sender) &&
+        (original.kind === "msg.imported" || sender === original.actor.role)) ||
+        (sender === COORDINATION_STORE_ROLE &&
+          original.kind === "msg.sent" &&
+          systemSender(original.actor, sender)));
     const archival = scope.legacyArchiveMessageIds?.has(id) === true;
     const outsideWindow =
       close !== undefined && !invalidClose && ownershipKnown && outside("messages", source);
@@ -636,7 +639,8 @@ export function planFileCompaction(
     } else if (deliveryUnresolved(unresolved, id, message)) {
       reason = "delivery-unresolved";
     } else if (close === undefined) {
-      reason = retained ? "retained-message" : "open-message";
+      // Historical retained originals replay as open.
+      reason = "open-message";
     } else if (referenced.has(id)) {
       reason = "open-message-reference";
     } else if (

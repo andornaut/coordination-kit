@@ -37,15 +37,23 @@ import {
 import {
   closeMessage,
   messageStatus,
+  messageWithBody,
   readInbox,
-  retainMessage,
   sendMessage,
 } from "../store/messages/messages.ts";
 import { derivedId, storeNotice } from "../store/messages/notices.ts";
 import { storeSend } from "../store/messages/service.ts";
 import { recordSession } from "../store/sessions/handoffs.ts";
 import { DELIVERY_KIT_ACTOR } from "../store/sessions/identity.ts";
-import { ART, COORDINATOR, fakeCodex, GAME, storeFixture, TECH } from "../store/testStore.ts";
+import {
+  ART,
+  COORDINATOR,
+  fakeCodex,
+  GAME,
+  recordHistoricalRetention,
+  storeFixture,
+  TECH,
+} from "../store/testStore.ts";
 import { blockWork, finishWork, readyWork, startWork } from "../store/work-records/work.ts";
 import { deliverReview } from "./deliver.ts";
 import { coordinationEmit } from "./emit.ts";
@@ -284,7 +292,7 @@ describe("stored review brief", () => {
     expect(record.unread).toEqual([expect.objectContaining({ id: uuid(1), to: TECH_ROLE })]);
     expect(record.counts).toMatchObject({ nativeQueues: { complete: 1, queued: 2 }, unread: 1 });
     expect(record.body).toContain("2 queued in complete reads");
-    expect(record.body).toContain("Use msg inbox --peek");
+    expect(record.body).toContain("Use msg peek");
   });
 
   it("stores one brief per (game, slot) and a repeated call returns the recorded result", async () => {
@@ -299,7 +307,7 @@ describe("stored review brief", () => {
       status: "delivered",
     });
     expect(brief(layout, SLOT)).toContain(
-      "Open messages: 2 (unread 2, delivered awaiting disposition 0, retained 0)",
+      "Open messages: 2 (unread 2, delivered awaiting disposition 0); unconfirmed 0",
     );
     const wake = () => wakeSeq(wakeFilePath(layout, TECH_ROLE));
     expect(wake()).toBe(2);
@@ -557,7 +565,7 @@ describe("stored review brief", () => {
     expect(seq(`${GAME}/gameplay`)).toBe("absent");
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
-      expect(messageStatus(store, uuid(801), true)).toMatchObject({
+      expect(messageWithBody(store, uuid(801))).toMatchObject({
         body: "Art 1.",
         from: "[unbound]",
         to: ART_ROLE,
@@ -688,12 +696,12 @@ describe("stored review brief", () => {
       expect(readInbox(store, owner).messages).toContainEqual(
         expect.objectContaining({ id, state: "delivered" }),
       );
-      retainMessage(store, owner, id, {
+      recordHistoricalRetention(store, owner, id, {
         nextBoundary: "Shipping review",
         owner: role,
         reason: "Review pending.",
       });
-      expect(messageStatus(store, id)).toMatchObject({ id, state: "retained" });
+      expect(messageStatus(store, id)).toMatchObject({ id, state: "delivered" });
     } finally {
       store.close();
     }
@@ -809,187 +817,46 @@ describe("stored review brief", () => {
     expect(codex.adds()).toHaveLength(2);
   });
 
-  it("reports a retained original once its declared boundary is due across two slots", async () => {
-    const { base, layout, root } = await storeModeFixture();
+  it("reports historically retained originals as stalled and routes no overdue packet", async () => {
+    const { layout } = await storeModeFixture();
     const game = gameLayout(layout, GAME);
-    await send(layout, 5);
+    await send(layout, 2);
     const held = Store.forLayout(
       { ...TEST_CONTEXT, clock: clockAt("2026-11-18T15:00:00.000Z") },
       layout,
     );
     const actor = { nativeId: TECH, role: TECH_ROLE };
-    const owner = ART_ROLE;
     const reason = "Waiting for the checked capture";
-    const nextBoundary = "Next scheduled review, 2026-11-18T11:30:00-05:00";
     try {
-      retainMessage(held, actor, uuid(1), { nextBoundary, owner, reason });
-      retainMessage(held, actor, uuid(2), {
-        nextBoundary: "Until the user clears the hold",
-        owner,
-        reason,
-      });
-      retainMessage(held, actor, uuid(3), {
-        nextBoundary: "2026-11-18T18:30:00Z",
-        owner,
-        reason,
-      });
-      retainMessage(held, actor, uuid(4), { nextBoundary: "Next scheduled review", owner, reason });
-      retainMessage(held, actor, uuid(5), {
-        nextBoundary: "2026-09-31T16:30:00Z",
-        owner,
-        reason,
-      });
+      for (const n of [1, 2]) {
+        recordHistoricalRetention(held, actor, uuid(n), {
+          nextBoundary: "Next scheduled review",
+          owner: ART_ROLE,
+          reason,
+        });
+      }
     } finally {
       held.close();
     }
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, SLOT);
-    expect(brief(layout, SLOT)).not.toContain("retention-overdue");
     await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, NEXT);
-    await deliverReview({ ...TEST_CONTEXT, env: {} }, layout, game, LATER);
-
-    let out = "";
-    const io = { cwd: base, env: {}, err: () => {}, out: (text: string) => (out += text) };
-    expect(
-      await main(io, [
-        "--root",
-        root,
-        "review",
-        "show",
-        "--app",
-        GAME,
-        "--slot",
-        "2026-11-18T16:30:00Z",
-      ]),
-    ).toBe(EXIT_OK);
-    const shown = JSON.parse(out) as { exceptions: { kind: string }[] };
-    expect(shown.exceptions.filter((exception) => exception.kind === "retention-overdue")).toEqual([
-      {
-        id: uuid(1),
-        kind: "retention-overdue",
-        retention: { at: "2026-11-18T15:00:00.000Z", nextBoundary, owner, reason },
-        role: TECH_ROLE,
-        sentAt: expect.any(String),
-        state: "retained",
-      },
-      expect.objectContaining({ id: uuid(4) }),
-    ]);
     const due = brief(layout, NEXT);
-    expect(due).toContain(`- retention-overdue ${TECH_ROLE}: 2 due, oldest ${uuid(1)}, age `);
-    expect(due).toContain("recipient reconciles each original with its owner");
-    expect(due).toContain("2 newly overdue retained");
-    const later = brief(layout, LATER);
-    expect(later).toContain(`- retention-overdue ${TECH_ROLE}: 2 due, oldest ${uuid(1)}`);
-    expect(later).not.toContain("New review exceptions:");
+    expect(due).not.toContain("retention-overdue");
+    expect(due).not.toContain("retained");
+    expect(due).toContain(`- stalled ${TECH_ROLE}: 2 open across two slots`);
+    expect(due).toContain("Record handling with msg done or msg transfer.");
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
-      expect(store.index.rows("review_briefs")).toHaveLength(3);
-      expect(messageStatus(store, uuid(1))).toMatchObject({
-        retention: { nextBoundary, owner, reason },
-        state: "retained",
-      });
-      const packets = store
-        .events({ kinds: ["msg.sent"] })
-        .filter(({ payload }) =>
-          JSON.stringify(payload.links).includes("review-retention-overdue"),
-        );
-      expect(packets).toHaveLength(1);
-      expect(packets[0]?.payload).toMatchObject({
-        links: expect.arrayContaining([
-          { kind: "message", ref: uuid(1) },
-          { kind: "message", ref: uuid(4) },
-        ]),
-        to: ART_ROLE,
-      });
+      expect(messageStatus(store, uuid(1)).state).toBe("delivered");
+      expect(store.index.rows("review_retention_routes")).toEqual([]);
+      expect(
+        store
+          .events({ kinds: ["msg.sent"] })
+          .filter(({ payload }) => JSON.stringify(payload.links).includes("retention-overdue")),
+      ).toEqual([]);
     } finally {
       store.close();
     }
-  });
-
-  it("keeps overdue routing after the closed packet and its wakes are absent from the restored view", async () => {
-    const { layout } = await storeModeFixture();
-    const { layout: restored } = await storeModeFixture();
-    const game = gameLayout(layout, GAME);
-    const restoredGame = gameLayout(restored, GAME);
-    const recipient = { nativeId: TECH, role: TECH_ROLE };
-    const owner = { nativeId: ART, role: ART_ROLE };
-    const original = uuid(1);
-    const retention = {
-      nextBoundary: "Next scheduled review",
-      owner: owner.role,
-      reason: "Waiting for capture",
-    };
-    await send(layout, 1);
-    const context = { ...TEST_CONTEXT, clock: clockAt("2026-11-18T15:00:00.000Z") };
-    const first = Store.forLayout(context, layout);
-    try {
-      retainMessage(first, recipient, original, retention);
-    } finally {
-      first.close();
-    }
-    await deliverReview(TEST_CONTEXT, layout, game, SLOT);
-    await deliverReview(TEST_CONTEXT, layout, game, NEXT);
-    const before = Store.forLayout(context, layout);
-    const after = Store.forLayout(context, restored);
-    try {
-      const packet = before
-        .events({ kinds: ["msg.sent"] })
-        .find(
-          ({ payload }) =>
-            payload.to === owner.role &&
-            JSON.stringify(payload.links).includes("review-retention-overdue"),
-        );
-      expect(packet).toBeDefined();
-      const packetId = packet!.payload.id as string;
-      closeMessage(before, owner, packetId);
-      expect(messageStatus(before, packetId).state).toBe("handled");
-      expect(before.index.get("review_retention_routes", [original])?.owner).toBe(owner.role);
-      const kept = before
-        .events()
-        .filter(
-          ({ kind, payload }) =>
-            kind === "review.brief" ||
-            ((kind === "msg.sent" || kind === "msg.retained" || kind === "msg.collected") &&
-              payload.id === original) ||
-            (kind === "inbox.read" &&
-              Array.isArray(payload.delivered) &&
-              payload.delivered.includes(original)),
-        );
-      for (const { actor, at, key, kind, payload } of kept) {
-        after.append({ actor, at, key, kind, payload });
-      }
-      expect(after.index.get("messages", [packetId])).toBeUndefined();
-      expect(after.index.rows("wakes")).toHaveLength(0);
-    } finally {
-      before.close();
-      after.close();
-    }
-    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER);
-    const reread = Store.forLayout(
-      { ...TEST_CONTEXT, clock: clockAt("2026-11-18T17:45:00.000Z") },
-      restored,
-    );
-    try {
-      expect(messageStatus(reread, original).state).toBe("retained");
-      const review = reread.event(`review.brief:${GAME}:${LATER}`)!;
-      expect(review.payload.exceptions).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({ id: original, kind: "retention-overdue" }),
-        ]),
-      );
-      expect(review.payload.wakePlan).not.toEqual(
-        expect.arrayContaining([expect.objectContaining({ role: owner.role })]),
-      );
-      expect(reread.index.rows("messages").some((row) => row.to_role === owner.role)).toBe(false);
-      retainMessage(reread, recipient, original, {
-        ...retention,
-        reason: "Waiting for verified build",
-      });
-    } finally {
-      reread.close();
-    }
-    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER + 3600);
-    await deliverReview(TEST_CONTEXT, restored, restoredGame, LATER + 7200);
-    expect(briefs(restored).filter((packet) => packet.to_role === owner.role)).toHaveLength(1);
   });
 
   it("reports a newly stalled ID while an earlier original remains stalled", async () => {
@@ -1406,7 +1273,7 @@ describe("brief exceptions", () => {
     policyHolds: 0,
     readyHandoffs: 0,
     runnerEvents: 0,
-    states: { delivered: 0, retained: 0, sent: 0 },
+    states: { delivered: 0, sent: 0 },
     unconfirmed: 0,
     unread: 0,
     wakes: { ambiguous: 0, failed: 0, guarded: 0, outstanding: 0 },
@@ -1537,7 +1404,7 @@ describe("brief exceptions", () => {
       expect.stringContaining("work-ready repo:work-0001"),
       expect.stringContaining("unconfirmed"),
     ]);
-    expect(body).toContain("Record handling with msg done or keep an item open with msg retain.");
+    expect(body).toContain("Record handling with msg done or msg transfer.");
   });
 
   it("groups only identical visibility causes and fits actions before a large role inventory", () => {
@@ -1555,12 +1422,12 @@ describe("brief exceptions", () => {
       game(),
       SLOT,
       {
-        counts: { ...counts, byRole, open: 6, states: { sent: 1, delivered: 2, retained: 3 } },
+        counts: { ...counts, byRole, open: 3, states: { sent: 1, delivered: 2 } },
         exceptions,
       },
       { titles: false },
     );
-    expect(body).toContain("unread 1, delivered awaiting disposition 2, retained 3");
+    expect(body).toContain("unread 1, delivered awaiting disposition 2); unconfirmed");
     expect(body).not.toContain("Old title");
     expect(body.split("\n").filter((line) => line.startsWith("- "))).toEqual([
       `- question-pending ${ART_ROLE}: turn 3 item 4`,
@@ -1674,12 +1541,12 @@ it("shows ready work under its exact recorded parent without reopening finished 
   const noticeId = derivedId("review-brief", GAME, SLOT);
   const messages = Store.forLayout(TEST_CONTEXT, layout);
   try {
-    expect(messageStatus(messages, noticeId, true)).toMatchObject({
+    expect(messageWithBody(messages, noticeId)).toMatchObject({
       body: expect.stringContaining("review show"),
       links: expect.arrayContaining([{ kind: "work", ref: "art-kit:work-0103" }]),
       to: "game-coordinator",
     });
-    expect(messageStatus(messages, noticeId, true).body).not.toContain("work-0102");
+    expect(messageWithBody(messages, noticeId).body).not.toContain("work-0102");
     closeMessage(messages, { ...ACTOR, nativeId: COORDINATOR }, noticeId);
   } finally {
     messages.close();

@@ -30,14 +30,16 @@ import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import type { CheckpointHead } from "../../store/files/compaction/checkpoint.ts";
 import { readFileJournalFence, readFileJournalReservation } from "../../store/files/journal.ts";
 import { busEventId, CURSOR_FILE, ingestEvents, LOG_FILE } from "../../store/ingest.ts";
-import {
-  closeMessage,
-  messageStatus,
-  retainMessage,
-  sendMessage,
-} from "../../store/messages/messages.ts";
+import { closeMessage, messageWithBody, sendMessage } from "../../store/messages/messages.ts";
 import { recordSession } from "../../store/sessions/handoffs.ts";
-import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
+import {
+  ART,
+  COORDINATOR,
+  GAME,
+  recordHistoricalRetention,
+  storeFixture,
+  TECH,
+} from "../../store/testStore.ts";
 import { StoreError } from "../../store/types.ts";
 import {
   blockWork,
@@ -71,9 +73,9 @@ function activeState(store: Store) {
     bus: store.eventByKey(`bus.event:${BUS_ID}`),
     holds: listHolds(store),
     questions: listQuestions(store),
-    retained: messageStatus(store, RETAINED, true),
+    retained: messageWithBody(store, RETAINED),
     route: store.index.get("review_retention_routes", [RETAINED]),
-    unconfirmed: messageStatus(store, UNCONFIRMED, true),
+    unconfirmed: messageWithBody(store, UNCONFIRMED),
   };
 }
 
@@ -118,7 +120,7 @@ async function fixture({ copyRestore = true } = {}) {
       intent: "queue",
       to: OWNER.role,
     });
-    retainMessage(store, OWNER, RETAINED, {
+    recordHistoricalRetention(store, OWNER, RETAINED, {
       nextBoundary: "Next scheduled review",
       owner: ARTIST.role,
       reason: BLOCK.reason,
@@ -180,11 +182,8 @@ async function fixture({ copyRestore = true } = {}) {
   const review = (slot: number) => deliverReview(context, layout, game, slot);
   await review(START);
   await review(START + 3600);
-  use((store) => {
-    const routes = overdueRoutes(store);
-    expect(routes).toHaveLength(1);
-    closeMessage(store, ARTIST, String(routes[0]!.id));
-  });
+  // CK 20 reviews route no overdue retention, so the historical retention stays open.
+  use((store) => expect(overdueRoutes(store)).toEqual([]));
 
   const target = join(layout.varDir, "coordination");
   const restore = join(base, "independent-restore");
@@ -288,12 +287,12 @@ it("resumes a selected reset and verifies live state after physical retirement",
           state: "pending",
         },
       ],
-      retained: { body: "Source of a live dependency", state: "retained" },
-      route: { owner: ARTIST.role },
+      retained: { body: "Source of a live dependency", state: "delivered" },
+      route: undefined,
       unconfirmed: { body: "Source of an uncertain legacy delivery", unconfirmed: true },
     });
     expect(activeBefore.bus?.payload.id).toBe(BUS_ID);
-    expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
+    expect(messageWithBody(original, RETIRED).body).toBe(RETIRED_BODY);
     const cursorBefore = readFileSync(test.cursor);
     const logBefore = readFileSync(test.log);
     const reviewPath = join(test.base, "external-state", "review-deliver", GAME, `${START}.json`);
@@ -371,11 +370,11 @@ it("resumes a selected reset and verifies live state after physical retirement",
 
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(messageStatus(store, RETIRED, true)).toMatchObject({
+      expect(messageWithBody(store, RETIRED)).toMatchObject({
         bodyExpired: true,
         state: "handled",
       });
-      expect(messageStatus(store, RETIRED, true)).not.toHaveProperty("body");
+      expect(messageWithBody(store, RETIRED)).not.toHaveProperty("body");
       const head = store.head();
       expect(blockWork(store, OWNER, BLOCK).duplicate).toBe(true);
       expect(store.head()).toEqual(head);
@@ -392,12 +391,12 @@ it("resumes a selected reset and verifies live state after physical retirement",
     await test.review(START + 7200);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(overdueRoutes(store)).toHaveLength(1);
+      expect(overdueRoutes(store)).toEqual([]);
       expect(store.events({ kinds: ["bus.event"] })).toHaveLength(1);
       expect(store.events({ kinds: ["work.blocked"] })).toHaveLength(1);
       expect(
         store.eventByKey(`review.brief:${GAME}:${START + 7200}`)?.payload.exceptions,
-      ).toContainEqual(expect.objectContaining({ id: RETAINED, kind: "retention-overdue" }));
+      ).not.toContainEqual(expect.objectContaining({ kind: "retention-overdue" }));
     });
   } finally {
     original.close();
@@ -515,11 +514,11 @@ it("prunes without a restore copy and resumes the same approval after partial re
           state: "pending",
         },
       ],
-      retained: { body: "Source of a live dependency", state: "retained" },
-      route: { owner: ARTIST.role },
+      retained: { body: "Source of a live dependency", state: "delivered" },
+      route: undefined,
       unconfirmed: { unconfirmed: true },
     });
-    expect(messageStatus(original, RETIRED, true).body).toBe(RETIRED_BODY);
+    expect(messageWithBody(original, RETIRED).body).toBe(RETIRED_BODY);
     const plan = await test.json<{ plan: { retirementFiles: number }; planSha256: string }>(
       "history",
       "prune",
@@ -577,7 +576,7 @@ it("prunes without a restore copy and resumes the same approval after partial re
     expect(() => session(original, "stale-prune-writer")).toThrow(StoreError);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(messageStatus(store, RETIRED_LATER, true).body).toBe(RETIRED_LATER_BODY);
+      expect(messageWithBody(store, RETIRED_LATER).body).toBe(RETIRED_LATER_BODY);
       expect(session(store, "pruned-authority-writer").seq).toBe(original.head().seq + 1);
     });
     expect(
@@ -622,11 +621,11 @@ it("prunes without a restore copy and resumes the same approval after partial re
 
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(messageStatus(store, RETIRED, true)).toMatchObject({
+      expect(messageWithBody(store, RETIRED)).toMatchObject({
         bodyExpired: true,
         state: "handled",
       });
-      expect(messageStatus(store, RETIRED, true)).not.toHaveProperty("body");
+      expect(messageWithBody(store, RETIRED)).not.toHaveProperty("body");
       const head = store.head();
       expect(blockWork(store, OWNER, BLOCK).duplicate).toBe(true);
       expect(store.head()).toEqual(head);
@@ -639,11 +638,11 @@ it("prunes without a restore copy and resumes the same approval after partial re
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
       for (const id of [RETIRED, RETIRED_LATER]) {
-        expect(messageStatus(store, id, true)).toMatchObject({
+        expect(messageWithBody(store, id)).toMatchObject({
           bodyExpired: true,
           state: "handled",
         });
-        expect(messageStatus(store, id, true)).not.toHaveProperty("body");
+        expect(messageWithBody(store, id)).not.toHaveProperty("body");
       }
     });
     expect(
@@ -660,7 +659,7 @@ it("prunes without a restore copy and resumes the same approval after partial re
     await test.review(START + 7200);
     test.use((store) => {
       expect(activeState(store)).toEqual(activeBefore);
-      expect(overdueRoutes(store)).toHaveLength(1);
+      expect(overdueRoutes(store)).toEqual([]);
       expect(store.events({ kinds: ["bus.event"] })).toHaveLength(1);
       expect(store.events({ kinds: ["work.blocked"] })).toHaveLength(1);
     });
@@ -726,10 +725,10 @@ it("retires only an exact legacy body while preserving the live work retention",
   });
   await test.json(...args, "--apply", ...APPROVAL, "--plan-sha256", plan.planSha256);
   test.use((store) => {
-    const retired = messageStatus(store, id, true);
+    const retired = messageWithBody(store, id);
     expect(retired).toMatchObject({ bodySha256: digest, id, state: "handled" });
     expect(retired.body).toBeUndefined();
-    expect(messageStatus(store, RETIRED, true).body).toBe(RETIRED_BODY);
+    expect(messageWithBody(store, RETIRED).body).toBe(RETIRED_BODY);
     expect(store.eventByKey(proof.event.key)).toEqual(proof.event);
     expect(readWorkRecord(store, WORK)).toEqual(proof.work);
   });

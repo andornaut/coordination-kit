@@ -143,7 +143,7 @@ describe("file compaction plan", () => {
       { count: 100, reason: "within-window" },
     ]);
     expect(plan.streams.find((stream) => stream.source === SECOND)?.protected).toMatchObject([
-      { count: 1, reason: "retained-message" },
+      { count: 1, reason: "open-message" },
     ]);
     expect(plan.streams.find((stream) => stream.source === "unknown")?.protected).toMatchObject([
       { count: 1, reason: "ownership-unverified" },
@@ -317,8 +317,8 @@ describe("file compaction plan", () => {
     expect(first.eligible.count).toBe(6);
     expect(first.protected).toMatchObject([
       { count: 2, reason: "delivery-unresolved" },
+      { count: 1, reason: "open-message" },
       { count: 2, reason: "open-message-reference" },
-      { count: 1, reason: "retained-message" },
       { count: 100, reason: "within-window" },
     ]);
     expect(plan.streams.find((stream) => stream.source === SECOND)?.protected).toMatchObject([

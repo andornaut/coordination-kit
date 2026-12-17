@@ -6,7 +6,7 @@ runner event ingest, work records, the decision graph and imported requests.
 
 ## Everyday operations
 
-- [Read, handle or retain a message](#message-lifecycle).
+- [Read or close a message](#message-lifecycle).
 - [Check wake outcomes and inbox fallback](#wakes).
 - [Record questions, holds and decisions](#questions-holds-and-decisions).
 - [Track approved work and record evidence](#work-records).
@@ -134,8 +134,8 @@ questions, decisions, approvals, holds and handoffs.
 
 Only handled or superseded originals outside the window enter the replacement check.
 A recipient's terminal close sets the close sequence. An imported original that is already
-handled or superseded closes at its import sequence until the recipient retains or closes it
-again. Open or retained originals, unknown ownership or close order, unresolved delivery and
+handled or superseded closes at its import sequence until a historical `msg.retained` reopens it
+or the recipient closes it again. Open originals, unknown ownership or close order, unresolved delivery and
 dependencies of open or unresolved messages stay protected. A delivery attempt is an unconfirmed
 import or a wake or reminder that no consumption, release or final outcome resolved. It stays
 unresolved until the recipient's valid close follows the latest attempt that includes the message.
@@ -275,9 +275,8 @@ The retained journals and restored copy contain the original bodies. There is no
 
 ## Transferring an unresolved message
 
-The addressed recipient's `msg done` or `msg retain` records collection for
-the exact original in the same transaction if closure or retention comes
-before an inbox pull. Other uncollected originals keep their delivery and
+The addressed recipient's `msg done` records collection for the exact
+original in the same transaction if closure comes before an inbox pull. Other uncollected originals keep their delivery and
 wake state. Retrying a terminal disposition does not create a new receipt.
 A worker-attributed disposition uses an existing collection from the bound
 role owner.
@@ -295,8 +294,8 @@ When the destination belongs to another role, collect that role's
 acceptance addressed from the destination owner to the original recipient. The acceptance
 links the original with `message=ID` and the target with its exact link kind
 and reference, and marks `event-kind=message-transfer-accepted`. Supply its
-ID with `--acceptance`. Keep unresolved originals retained with a named owner
-and a concrete required action.
+ID with `--acceptance`. An unresolved original stays open until the recipient
+closes or transfers it.
 
 The scheduled review queues overdue dependencies in one packet per owner.
 The original, owner and required action identify the dependency. A retry or
@@ -647,7 +646,7 @@ alone leaves the body protected. A handled original needs proof of handling,
 which can come from the durable structured records of a generated review.
 A superseded original needs a verified successor.
 
-Open or retained bodies, unresolved delivery, unverified dispositions, active
+Open bodies, unresolved delivery, unverified dispositions, active
 dependencies and still-needed sole evidence stay protected. A live dependency
 protects its target through closed or already-expired messages. Expiring a body
 preserves the original ID, disposition, links and deduplication information.
@@ -742,8 +741,9 @@ The committed journal is append-only.
 In-memory projection maps derived from committed events:
 
 - `messages`: one row per message with its sender, recipient, intent, body, `body_sha256`, links,
-  state (`sent`, `delivered`, `handled`, `retained` or `superseded`), `unconfirmed`, delivery and
-  close times, work ID, superseding ID, evidence, retention and legacy provenance. Look up messages by recipient, sender or ID.
+  state (`sent`, `delivered`, `handled` or `superseded`), `unconfirmed`, delivery and
+  close times, work ID, superseding ID, evidence and legacy provenance. Historical
+  `msg.retained` events and retained imports replay as `delivered`. Look up messages by recipient, sender or ID.
 - `wake_state`: per recipient, `pending` (a send since its last pull) and the `outstanding` wake.
 - `wake_failures`: per recipient, the sequence of its last `inbox.read` (`read_seq`, 0 before
   any), the count of guarded and failed wakes since then and the latest 20 of their IDs.
@@ -812,18 +812,16 @@ replays the committed events into fresh in-memory maps. `Store.verify()` checks 
 2. It then attempts at most one wake (below). The wake outcome never changes message state.
 3. The recipient's own `msg inbox` records every listed `sent` message as `delivered` in one
    `inbox.read` event, which also clears its pending and outstanding wake. A read with nothing
-   new and no wake state writes nothing.
-4. The recipient records one disposition with `msg done ID` (`handled`, or `superseded` with
-   `--superseded-by`), or `msg retain ID` with an owner, reason and next boundary. A retained
-   message stays open and can be retained again or closed. The next scheduled review is the
-   default boundary. Set an explicit boundary when the workspace has no review schedule. A close or retention of a message
+   new and no wake state writes nothing. It prints every open message with its body.
+4. The message stays open until the recipient records one disposition with `msg done ID`
+   (`handled`, or `superseded` with `--superseded-by`) or `msg transfer ID`. A close of a message
    still `sent` also sets its delivery time, since the recipient acted on it.
 
-Both commands accept repeatable `--evidence REF` links. `msg status ID` exposes the evidence
-alongside the disposition. A retention that omits evidence keeps the existing refs. A retention
-with evidence replaces them with the supplied set.
+`msg done` accepts repeatable `--evidence REF` links. `msg status ID` exposes the evidence
+alongside the disposition. `msg peek` reads the open messages, or one message by ID, without
+recording anything.
 
-Only the recipient can deliver, close or retain its own messages (`not-recipient`). Repeating a
+Only the recipient can deliver or close its own messages (`not-recipient`). Repeating a
 send with the same ID and identical content, or the same close, is a no-op reported with
 `duplicate: true`; any other reuse is `id-conflict` or `already-closed`. A send without an ID
 gets a fresh UUID. Use `msg send UUID` with the same UUID on every retry.
@@ -843,7 +841,7 @@ and body digest along with the prompt, choices and answer. Existing
 `msg decide` receipts remain visible in the inbox and `msg status`.
 Historical declines retain their terminal `handled` state and decision receipt.
 
-`msg send` refuses a body over 1 MiB (`body-too-large`) and a body or retention text that matches
+`msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches
 a secret shape (`secret-shaped-body`). The shapes favour recall over precision; a refused body
 that holds no secret is rephrased:
 
@@ -946,7 +944,7 @@ store and its backups for the people and processes trusted to operate the worksp
 A wake carries no message payload. Both harnesses use the same wording.
 
 > Coordination Kit notice. Collect your durable inbox with
-> `coordination-kit msg inbox --role ROLE --include-body`. Act now on requests
+> `coordination-kit msg inbox --role ROLE`. Act now on requests
 > already within your authority. Prompt the user only if an action requires their decision.
 
 The role is the only substitution. A wake grants no additional authority.
@@ -964,13 +962,15 @@ delivers the notice to the role's current binding:
 
 Definitive Codex outcomes retain a compact proof in the existing journal. An exact retry
 can recover the accepted queue ID or the refusal from that proof after a receipt is removed.
-Ordinary Codex claims record `textFormat: "action-v1"`. Replay preserves the original
-bytes of `neutral` notices and the original count on older claims without a format.
-An unknown format cannot reconstruct a receipt. All three forms suppress another
-wake for the same role in the native queue. Older clients cannot reconstruct
-`action-v1` proofs. Upgrade queue readers before mixing versions.
+Ordinary Codex claims record `textFormat: "action-v2"`, the notice above. Claims from
+releases before 20.0.0 keep `action-v1`, whose notice adds `--include-body` to the inbox
+command, and replay with those exact bytes. Replay preserves the original bytes of `neutral`
+notices and the original count on older claims without a format. An unknown format cannot
+reconstruct a receipt. Every form suppresses another wake for the same role in the native
+queue. Older clients cannot reconstruct `action-v2` proofs. Upgrade queue readers before
+mixing versions.
 
-For a renamed recipient, an `action-address-v1` claim keeps the stored key
+For a renamed recipient, an `action-address-v2` claim (`action-address-v1` before 20.0.0) keeps the stored key
 in `role` and the exact public notice address in `noticeRole`. Reconstruct
 the action notice from that address. Queue guards check both addresses.
 Existing claims and receipts keep their original bytes. Require readers
@@ -1017,8 +1017,8 @@ Each guarded or failed wake counts toward its recipient's streak since its last 
 `wake.guarded` events and `wake.completed` with outcome `guarded` or `failed`. When the streak
 reaches 3, the store sends one message to the workspace coordinator. It names the role, the
 wake IDs and the role's unread message IDs, and links them as `wake` and `message` with
-`event-kind=wake-failure-report`. The sender is `delivery-kit`, as for other notices the kit
-stores. The message ID derives from the role and the `read_seq` of its streak, so later failures
+`event-kind=wake-failure-report`. The sender is the reserved `coordination-store` system sender,
+which no registry role can claim; the report shows `senderVerification: "verified"`. The message ID derives from the role and the `read_seq` of its streak, so later failures
 in the same streak store nothing. The role's next inbox read starts a new streak. The store
 then attempts one guarded wake to the coordinator.
 
@@ -1044,7 +1044,7 @@ role whose own pending question withheld send-time wakes for originals still unr
 
 Wake claims and refusals record the exact unread original IDs. `message_wakes` is an additive
 projection rebuilt from those events. Older events without original IDs yield unknown evidence,
-even when the recipient has other wake records. `msg status`, `msg inbox --peek` and the scheduled
+even when the recipient has other wake records. `msg status`, `msg peek` and the scheduled
 brief expose reason codes and safe references without native payloads. Peek and review leave
 delivery and handling to the recipient. Recorded reason codes from earlier wake guards, such as
 `decision-marker-absent`, stay readable.
@@ -1063,9 +1063,7 @@ pending originals.
 
 ## Message history
 
-`msg history` prints message events in seq order without bodies. With `--include-body`,
-`msg.sent` and `msg.imported` events in the selected history include available bodies.
-Other events stay metadata.
+`msg history` prints message events in seq order, metadata only. Use `msg peek ID` for a body.
 
 ## Questions, holds and decisions
 
@@ -1242,7 +1240,7 @@ role, harness and bound conversation, the registry revision, phase and ownership
 layout, `handoffs/<scope>/current.md` with scope `games/<game>/<role>`, `kits/<kit>` or
 `game-coordinator`),
 counts of pending questions, active holds (including user policy holds for the role or game),
-and open inbox messages (`sent`, `delivered` and `retained`), and each open handoff that
+and open inbox messages (`sent` and `delivered`), and each open handoff that
 includes the role. A role whose phase is `held` or `source-held` is refused `session-held` with
 the phase; an unbound caller gets the fence refusal unless the rebind below applies. Repeating it
 appends another event.
@@ -1645,7 +1643,8 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `store.append({key, kind, actor, payload, at?})` returns `{event, duplicate}` and applies the
   projections; `store.transaction(body)` joins nested calls; `store.events({afterSeq, kinds})`,
   `store.head()`, `store.eventByKey(key)`, `store.verify()` and `store.rebuild()`.
-- Messages: `sendMessage`, `readInbox`, `closeMessage`, `retainMessage`, `messageStatus`,
+- Messages: `sendMessage`, `readInbox`, `peekInbox`, `closeMessage`, `messageStatus`,
+  `messageWithBody`,
   `recipientMessages(store, role, states)`, `messageHistory` and `exportSince`. They trust their
   `Actor`; a caller that is not the CLI resolves it with `resolveCaller(registry, env, options)`
   or passes a role it owns, such as delivery-kit for a stored brief.

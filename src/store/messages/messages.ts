@@ -1,5 +1,5 @@
-// Message lifecycle over the store: sent, delivered on the recipient's own read, then handled,
-// superseded or retained by the recipient. Every function trusts its `actor`; the CLI resolves it
+// Message lifecycle over the store: sent, delivered on the recipient's own read, then handled or
+// superseded by the recipient. Every function trusts its `actor`; the CLI resolves it
 // through the registry fence or marks an unbound sender explicitly. Native wakes are separate
 // and never change message state.
 import { isCanonicalUuid } from "../../core/ids.ts";
@@ -19,7 +19,6 @@ import {
   type MessageState,
   type MessageTransfer,
   type MessageView,
-  type Retention,
   ROLE,
   type StoredEvent,
   UNBOUND_MESSAGE_SENDER,
@@ -32,7 +31,7 @@ import { messageDecision, verifiedSender } from "./decisions.ts";
 /** Legacy message IDs keep their exact form; new sends use canonical UUIDs. */
 export const MESSAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 export const MAX_BODY_BYTES = 1024 * 1024;
-const OPEN: readonly MessageState[] = ["sent", "delivered", "retained"];
+const OPEN: readonly MessageState[] = ["sent", "delivered"];
 
 type Row = ProjectionRow;
 
@@ -74,15 +73,10 @@ function originalOf(row: Row) {
 type Reader = Pick<Store, "index" | "event" | "eventAt"> &
   Partial<Pick<Store, "legacyArchiveMetadata" | "messageBodyRetired">>;
 
-function rowView(
-  store: Reader,
-  row: Row,
-  includeBody: boolean,
-  includeDecisionEvidence = false,
-): MessageView {
+function rowView(store: Reader, row: Row, includeBody: boolean): MessageView {
   const original = originalOf(row);
   const verified = verifiedSender(store, original);
-  const recorded = messageDecision(store, original, includeDecisionEvidence);
+  const recorded = messageDecision(store, original);
   const decision = recorded?.display === "attested" ? recorded : undefined;
   const nullable = (key: string) => (row[key] as string | null) ?? null;
   return {
@@ -97,7 +91,6 @@ function rowView(
     intent: row.intent as MessageIntent,
     legacy: row.legacy == null ? null : parse<LegacyOrigin | null>(row.legacy),
     links: parse<MessageLink[]>(row.links),
-    retention: row.retention == null ? null : parse<Retention>(row.retention),
     senderVerification: verified ? "verified" : "unverified",
     state: row.state as MessageState,
     supersededBy: nullable("superseded_by"),
@@ -199,19 +192,19 @@ export function sendMessage(store: Store, actor: Actor, input: SendInput): SendR
 
 export interface InboxResult {
   readonly role: string;
-  /** Messages this read moved from `sent` to `delivered`. */
-  readonly delivered: number;
   readonly messages: readonly MessageView[];
 }
 
 /**
- * The caller's undelivered and open messages (all of its messages with `all`). Undelivered ones
- * become `delivered` in one event, which also clears the caller's pending and outstanding wake.
+ * The caller's open messages (all of its messages with `all`), each with its body. Undelivered
+ * ones become `delivered` in one event, which also clears the caller's pending and outstanding
+ * wake. A native conversation also collects delivered originals no native conversation has
+ * collected yet. The output depends only on the listed messages, never on earlier reads.
  */
 export function readInbox(
   store: Store,
   actor: Actor,
-  options: { readonly all?: boolean; readonly includeBody?: boolean } = {},
+  options: { readonly all?: boolean } = {},
 ): InboxResult {
   const role = actor.role;
   ensure(role !== null && ROLE.test(role), "invalid-actor");
@@ -221,7 +214,7 @@ export function readInbox(
     const collected = rows
       .filter(
         (row) =>
-          (row.state === "retained" || row.state === "delivered") &&
+          row.state === "delivered" &&
           isCanonicalUuid(actor.nativeId) &&
           actor.worker === undefined &&
           !collectedBy(store, row, role),
@@ -250,12 +243,17 @@ export function readInbox(
         row.state === "sent" && at !== null
           ? { ...row, delivered_at: at, state: "delivered" }
           : row,
-        options.includeBody === true,
         true,
       ),
     );
-    return { delivered: undelivered.length, messages, role };
+    return { messages, role };
   });
+}
+
+/** The role's open messages with bodies, as `readInbox` lists them, recording nothing. */
+export function peekInbox(store: Reader, role: string): InboxResult {
+  ensure(ROLE.test(role), "invalid-actor");
+  return { messages: messageRows(store, role, OPEN).map((row) => rowView(store, row, true)), role };
 }
 
 function recipientRow(store: Store, actor: Actor, id: string): Row {
@@ -316,10 +314,7 @@ export function closeMessage(
       work: input.work ?? null,
     };
     if (row.state === "handled" || row.state === "superseded") {
-      ensure(
-        messageDecision(store, originalOf(row), false)?.status !== "declined",
-        "message-declined",
-      );
+      ensure(messageDecision(store, originalOf(row))?.status !== "declined", "message-declined");
       ensure(
         row.transfer == null &&
           row.state === state &&
@@ -540,83 +535,25 @@ function verifyTransferAcceptance(
       ) &&
       links.some((link) => link.kind === "message" && link.ref === original.id) &&
       links.some((link) => link.kind === target.kind && link.ref === target.ref) &&
-      messageDecision(store, originalOf(row), false)?.status !== "declined",
+      messageDecision(store, originalOf(row))?.status !== "declined",
     "message-transfer-acceptance-required",
   );
 }
 
-export interface RetainInput {
-  readonly owner: string;
-  readonly reason: string;
-  readonly nextBoundary: string;
-  readonly evidence?: readonly string[];
-}
-
-/** Retain the caller's own open message with an owner, reason and next review boundary. */
-export function retainMessage(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: RetainInput,
-): WriteResult {
-  ensure(ROLE.test(input.owner), "invalid-owner");
-  for (const value of [input.reason, input.nextBoundary]) {
-    ensure(
-      typeof value === "string" && value.trim() !== "" && value.length <= 1024,
-      "invalid-retention",
-    );
-    ensure(secretShape(value) === null, "secret-shaped-body");
-  }
-  const evidence = input.evidence === undefined ? undefined : evidenceRefs(input.evidence);
-  return store.transaction(() => {
-    const row = recipientRow(store, actor, id);
-    ensure(row.state !== "handled" && row.state !== "superseded", "already-closed");
-    const current = row.retention == null ? null : parse<Retention>(row.retention);
-    const collected = collectOriginal(store, actor, row);
-    if (
-      row.state === "retained" &&
-      current?.owner === input.owner &&
-      current.reason === input.reason &&
-      current.nextBoundary === input.nextBoundary &&
-      (evidence === undefined ||
-        canonicalJson(parse(row.evidence ?? "[]")) === canonicalJson(evidence))
-    ) {
-      return { duplicate: !collected, message: rowView(store, messageRow(store, id)!, false) };
-    }
-    store.append({
-      actor,
-      key: `msg.retained:${id}:${store.head().seq}`,
-      kind: "msg.retained",
-      payload: {
-        ...(evidence === undefined ? {} : { evidence }),
-        id,
-        nextBoundary: input.nextBoundary,
-        owner: input.owner,
-        reason: input.reason,
-      },
-    });
-    return { duplicate: false, message: rowView(store, messageRow(store, id)!, false) };
-  });
-}
-
-/** One message's metadata, without its body unless asked. */
-export function messageStatus(store: Reader, id: string, includeBody = false): MessageView {
+/** One message's metadata, without its body. */
+export function messageStatus(store: Reader, id: string): MessageView {
   ensure(MESSAGE_ID.test(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
-  return rowView(store, row, includeBody);
+  return rowView(store, row, false);
 }
 
-/** Read one exact original without recording delivery. */
-export function messageWithBody(
-  store: Reader,
-  id: string,
-  viewer: string | null = null,
-): MessageView {
+/** Read one exact original with its body, for any caller, without recording delivery. */
+export function messageWithBody(store: Reader, id: string): MessageView {
   ensure(MESSAGE_ID.test(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
-  return rowView(store, row, true, viewer === row.to_role);
+  return rowView(store, row, true);
 }
 
 /** Messages in one recipient's inbox in the given states, oldest first. A review seam read. */
@@ -646,15 +583,10 @@ export interface HistoryEntry {
   readonly detail: JsonObject;
 }
 
-function historyDetail(
-  event: Pick<StoredEvent, "kind" | "payload">,
-  includeBody: boolean,
-): JsonObject {
+/** History is metadata only; `msg peek ID` reads a body. */
+function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject {
   const { payload } = event;
   if (event.kind === "msg.sent" || event.kind === "msg.imported") {
-    if (includeBody) {
-      return payload.body === undefined ? { ...payload, bodyExpired: true } : payload;
-    }
     const rest: Record<string, Json> = { ...payload };
     delete rest.body;
     return rest;
@@ -681,7 +613,6 @@ export function messageHistory(
     readonly role?: string;
     readonly since?: string;
     readonly limit?: number;
-    readonly includeBody?: boolean;
   } = {},
 ): HistoryEntry[] {
   return historyQuery(
@@ -690,7 +621,6 @@ export function messageHistory(
     options.role ?? null,
     options.since ?? null,
     options.limit ?? 1000,
-    options.includeBody ?? false,
   );
 }
 
@@ -700,7 +630,6 @@ function historyQuery(
   role: string | null,
   since: string | null,
   limit: number,
-  includeBody: boolean,
 ): HistoryEntry[] {
   return store
     .events({ kinds })
@@ -719,7 +648,7 @@ function historyQuery(
     .map((event) => ({
       actor: { role: event.actor.role, worker: event.actor.worker ?? null },
       at: event.at,
-      detail: historyDetail(event, includeBody),
+      detail: historyDetail(event),
       kind: event.kind,
       seq: event.seq,
     }));
@@ -731,11 +660,11 @@ export interface ExportResult {
   readonly messages: readonly JsonObject[];
   /** Metadata for expired originals whose bodies cannot be re-recorded. */
   readonly expiredMessages?: readonly JsonObject[];
-  /** Closes and retentions recorded after `since`, for the recipients to re-record. */
+  /** Closes and historical retentions recorded after `since`, for the recipients to review. */
   readonly closes: readonly JsonObject[];
 }
 
-/** Sends, closes and retentions recorded after `since`, in seq order. Imports are excluded. */
+/** Sends, closes and historical retentions after `since`, in seq order. Imports are excluded. */
 export function exportSince(store: Store, since: string): ExportResult {
   const rows = store.events({ kinds: ["msg.sent", "msg.closed", "msg.retained"] });
   const messages: JsonObject[] = [];

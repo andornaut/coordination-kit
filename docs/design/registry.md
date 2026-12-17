@@ -163,7 +163,7 @@ or a receipt. The same command handlers and services run for both generations.
 - `question list`, `hold list` and `decision list` resolve public `--role`
   before filtering. They translate owners, decision authors and role policy
   targets on output.
-- `msg inbox --peek` uses ordinary message role selection.
+- `msg peek` uses ordinary message role selection.
   Explicit and repository default names use the public spelling. A sole
   configured key and legacy native lookup already identify a stored role.
   Query by that key and display public endpoints without recording delivery.
