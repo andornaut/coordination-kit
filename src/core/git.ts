@@ -52,10 +52,7 @@ export function systemGit(
       throw new GitError(`git-unavailable: ${result.error.message}`);
     }
     if (result.status !== 0) {
-      throw new GitError(
-        `git-failed: ${result.stderr.trim().split("\n")[0] ?? ""}`,
-        result.status,
-      );
+      throw new GitError(`git-failed: ${result.stderr.trim().split("\n")[0] ?? ""}`, result.status);
     }
     return result.stdout;
   };

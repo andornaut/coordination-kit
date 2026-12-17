@@ -130,7 +130,9 @@ describe("standalone init", () => {
       expect(instructions).toContain(`\`work ${verb}`);
     }
     expect(instructions).not.toMatch(/task |session start|project register|work commit/);
-    expect(instructions).toContain("run `work file ID --write`, which\ncreates the item's worktree");
+    expect(instructions).toContain(
+      "run `work file ID --write`, which\ncreates the item's worktree",
+    );
     const several = fixture();
     await run(init, several, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
     expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
@@ -166,9 +168,15 @@ describe("standalone init", () => {
     });
     const entry = "/opt/kit's tools/dist/cli.js";
     let out = "";
-    await init({ cwd: root, entry, env: {}, err: () => {}, out: (line) => (out += line) }, root, []);
+    await init(
+      { cwd: root, entry, env: {}, err: () => {}, out: (line) => (out += line) },
+      root,
+      [],
+    );
     expect(JSON.parse(out)).toMatchObject({
-      scaffold: { next: [`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`] },
+      scaffold: {
+        next: [`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`],
+      },
     });
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: "." } },
