@@ -337,11 +337,11 @@ describe("handoff", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
       apps: {
-        "example-app": { name: "Example", path: "../example-app", roles: ["operator", "scoped"] },
+        "game-coordinator": { path: "." },
+        operator: { name: "Example", path: "../example-app" },
+        scoped: { name: "Example", path: "../example-app" },
       },
-      kits: {},
-      schema: 1,
-      sharedRoles: ["game-coordinator"],
+      schema: 2,
     });
     const layout = loadLayout(root);
     createRegistry(TEST_CLOCK, layout, {

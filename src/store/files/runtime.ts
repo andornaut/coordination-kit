@@ -1,4 +1,4 @@
-import type { Layout } from "../../core/configuration/layout.ts";
+import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -70,9 +70,9 @@ export function recordWriter(
           ? null
           : { recipient: text(row.to_role), sender: text(row.from_role) };
       },
-      ...(layout.project === undefined
+      ...(projectApp(layout) === null
         ? {}
-        : { projectRoles: new Set(layout.project.project.roles) }),
+        : { projectRoles: new Set(layout.config.apps[projectApp(layout)!]!.roles) }),
       questionOwner: (id) => text(priorRow("questions", id, "opened_seq")?.role),
       registeredRoles: new Set(Object.keys(registry.roles)),
       requestOwner: (id) => text(priorRow("requests", id, "imported_seq")?.owner),

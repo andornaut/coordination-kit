@@ -1,11 +1,8 @@
 // Workspace registry schema version 1, shared by coordination-kit, delivery-kit and the game-sessions skills.
 // The skills own every field except operations.*.lastAdoption, reserved for supported resident-adoption recording.
 // Registry state records ownership; it never proves activation on its own.
-import {
-  type GameCoordinatorConfig,
-  ROLE_KEY_PATTERN,
-  roleKeys,
-} from "../core/configuration/layout.ts";
+import { RESERVED_ROLES, ROLE_KEY_PATTERN, slugProblem } from "../core/address.ts";
+import { roleKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
 import {
   checkArray,
   checkEnum,
@@ -16,7 +13,6 @@ import {
   checkRelativePath,
   checkString,
   CONVERSATION_ID_PATTERN,
-  ID_PATTERN,
   Issues,
 } from "../core/validate.ts";
 
@@ -255,7 +251,9 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
   if (checkMap(issues, "/roles", value.roles)) {
     for (const [key, role] of Object.entries(value.roles)) {
       if (!ROLE_KEY_PATTERN.test(key)) {
-        issues.add(`/roles/${key}`, "role key must be a name or a namespaced role key");
+        issues.add(`/roles/${key}`, "role key must be APP or APP/ROLE with slug parts");
+      } else if (RESERVED_ROLES.includes(key)) {
+        issues.add(`/roles/${key}`, "is reserved for Coordination Kit");
       }
       checkRole(issues, `/roles/${key}`, role);
     }
@@ -263,8 +261,9 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
   if (checkMap(issues, "/operations", value.operations)) {
     for (const [app, operation] of Object.entries(value.operations)) {
       const at = `/operations/${app}`;
-      if (!ID_PATTERN.test(app)) {
-        issues.add(at, `app ID must match ${String(ID_PATTERN)}`);
+      const problem = slugProblem(app);
+      if (problem !== null) {
+        issues.add(at, `app ID ${problem}`);
       }
       checkOperation(issues, at, operation);
     }
@@ -278,11 +277,7 @@ function checkStructure(issues: Issues, value: unknown): value is Registry {
 }
 
 /** Check roles, apps and role references against the workspace configuration. */
-function checkAgainstConfig(
-  issues: Issues,
-  config: GameCoordinatorConfig,
-  registry: Registry,
-): void {
+function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: Registry): void {
   const keys = new Set(roleKeys(config));
   for (const key of Object.keys(registry.roles)) {
     if (!keys.has(key)) {
@@ -307,10 +302,7 @@ function checkAgainstConfig(
 }
 
 /** Validate a version 1 registry and check its keys against `config` when supplied. */
-export function validateRegistry(
-  config: GameCoordinatorConfig | undefined,
-  value: unknown,
-): Registry {
+export function validateRegistry(config: WorkspaceConfig | undefined, value: unknown): Registry {
   const issues = new Issues();
   if (checkStructure(issues, value) && config !== undefined) {
     checkAgainstConfig(issues, config, value);

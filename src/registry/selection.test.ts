@@ -8,6 +8,7 @@ import { holdLock, LockBusy } from "../core/files/lock.ts";
 import {
   CLAUDE_TECH,
   CODEX_TECH,
+  coordinatorConfig,
   makeFixture,
   registryInput,
   TEST_CLOCK,
@@ -29,17 +30,13 @@ import {
 function setup() {
   const fixture = makeFixture();
   const original = loadLayout(fixture.root);
-  writeFixtureJson(original.configFile, {
-    ...original.config,
-    apps: {
-      ...original.config.apps,
-      ada: {
-        name: "Ada the Navigator",
-        path: "../ada",
-        roles: ["ada/art", "ada/gameplay", "ada/tech"],
-      },
-    },
-  });
+  const config = coordinatorConfig() as { apps: Record<string, unknown> };
+  config.apps.ada = {
+    name: "Ada the Navigator",
+    path: "../ada",
+    roles: ["art", "gameplay", "tech"],
+  };
+  writeFixtureJson(original.configFile, config);
   const layout = loadLayout(fixture.root);
   const roles = Object.fromEntries(
     roleKeys(layout.config).map((key, index) => [
@@ -81,16 +78,14 @@ describe("resolveSelectedRoles", () => {
   it("selects a configured unprefixed app role using its app selector", () => {
     const { root } = makeFixture();
     writeFixtureJson(join(root, "coordination-kit.json"), {
-      apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
-      kits: {},
-      schema: 1,
-      sharedRoles: [],
+      apps: { operator: { name: "Dashboard", path: "../dashboard" } },
+      schema: 2,
     });
     const layout = loadLayout(root);
     const registry = createRegistry(TEST_CLOCK, layout, {
       harness: "codex",
       host: { nativeProjectId: "project-1", root: "." },
-      operations: { dashboard: { busOwner: "operator" } },
+      operations: { operator: { busOwner: "operator" } },
       roles: {
         operator: {
           conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
@@ -101,9 +96,9 @@ describe("resolveSelectedRoles", () => {
       schema: 1,
       transfers: [],
     });
-    expect(resolveSelectedRoles(layout, registry, { apps: ["dashboard"] })).toEqual(["operator"]);
+    expect(resolveSelectedRoles(layout, registry, { apps: ["operator"] })).toEqual(["operator"]);
     const updated = selectHarness(TEST_CLOCK, layout, registry.revision, {
-      apps: ["dashboard"],
+      apps: ["operator"],
       harness: "claude",
     });
     expect(updated.roles.operator?.harness).toBe("claude");

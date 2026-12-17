@@ -27,7 +27,7 @@ function configure(ws: Workspace): void {
     apps[id!] = {
       name,
       path: `../${id}`,
-      roles: ["art", "gameplay", "tech"].map((role) => `${id}/${role}`),
+      roles: ["art", "gameplay", "tech"],
     };
     for (const role of ["art", "gameplay", "tech"]) {
       roles[`${id}/${role}`] = {

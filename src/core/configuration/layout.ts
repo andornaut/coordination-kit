@@ -1,99 +1,57 @@
-// Committed configuration and ignored state paths for a workspace or standalone Git project.
+// The configuration and ignored state paths of a Coordination Kit root. A single project and a
+// workspace of many apps share one layout.
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
+import { readJson } from "../files/durable.ts";
 import { type GitRunner, systemGit } from "../git.ts";
+import {
+  type AppEntry,
+  CONFIG_FILE_NAME,
+  LEGACY_STATE_DIR,
+  STATE_DIR_NAME,
+  validateConfig,
+  type WorkspaceConfig,
+} from "./config.ts";
 import { externalPaths } from "./externalPaths.ts";
 
+export {
+  type AppEntry,
+  appOfRole,
+  appRoleKeys,
+  CONFIG_FILE_NAME,
+  LEGACY_STATE_DIR,
+  roleKeys,
+  STATE_DIR_NAME,
+  validateConfig,
+  type WorkspaceConfig,
+} from "./config.ts";
 export { defaultExternalRoot, discoverExternalRoot } from "./externalPaths.ts";
 
-import { readJson } from "../files/durable.ts";
-import {
-  checkArray,
-  checkEnum,
-  checkMap,
-  checkName,
-  checkObject,
-  checkRelativePath,
-  ID_PATTERN,
-  isObject,
-  Issues,
-  type Json,
-} from "../validate.ts";
-import { checkReviewStages, type ReviewStage } from "./review.ts";
-import {
-  checkCompactionConfig,
-  checkCoordinator,
-  type CompactionConfig,
-  STANDALONE_CONFIG_FILE,
-  STANDALONE_STATE_DIR,
-  type StandaloneConfig,
-  validateStandaloneConfig,
-} from "./standalone.ts";
-
-/** A role key: `<app>/<role>` or a shared role name. */
-export const ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
-
-export interface AppEntry {
-  /** Display name. */
-  readonly name: string;
-  /** Repository path relative to the workspace. */
-  readonly path: string;
-  readonly roles: readonly string[];
-}
-
-export type GameEntry = AppEntry;
-
-export interface KitEntry {
-  readonly path: string;
-}
-
-export interface GameCoordinatorConfig {
-  readonly schema: 1;
-  /** The role key that receives the store's reports, such as repeated wake failures. */
-  readonly coordinator?: string;
-  readonly compaction?: CompactionConfig;
-  readonly review?: readonly ReviewStage[];
-  readonly apps: Readonly<Record<string, AppEntry>>;
-  /** Preserve existing app bus paths when the workspace state moves out of var/. */
-  readonly appStateRoot?: "var";
-  readonly kits: Readonly<Record<string, KitEntry>>;
-  readonly sharedRoles: readonly string[];
-}
-
-export type WorkspaceConfig = GameCoordinatorConfig;
-
 export interface Layout {
-  /** Absolute workspace root. */
+  /** Absolute root: the directory holding coordination-kit.json. */
   readonly root: string;
+  /** The state directory of an install outside the checkout. */
   readonly externalRoot?: string;
   readonly config: WorkspaceConfig;
-  readonly mode: "app" | "standalone";
   readonly configFile: string;
   readonly varDir: string;
   readonly registryFile: string;
   readonly registryLock: string;
   readonly handoffsDir: string;
-  readonly project?: StandaloneConfig;
 }
 
-export interface GameLayout {
-  readonly id: string;
+/** An app's directories. */
+export interface AppLayout {
+  readonly appId: string;
   readonly name: string;
-  /** Absolute app repository. */
+  /** Absolute app directory. */
   readonly repo: string;
   /** The app's runtime state. */
   readonly stateDir: string;
   /** Delivery Kit's runner state directory. The runner names its files there. */
   readonly busDir: string;
 }
-
-export interface AppLayout extends GameLayout {
-  readonly appId: string;
-}
-
-export const CONFIG_FILE = "config.json";
-export const LEGACY_STATE_DIR = "var";
 
 const WORKSPACE_STATE_FILES = [
   "coordination",
@@ -102,80 +60,7 @@ const WORKSPACE_STATE_FILES = [
   "work-protocol.json",
 ] as const;
 
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-
-function checkApps(issues: Issues, value: unknown): void {
-  if (!checkMap(issues, "/apps", value)) {
-    return;
-  }
-  for (const [id, entry] of Object.entries(value)) {
-    const at = `/apps/${id}`;
-    if (!ID_PATTERN.test(id)) {
-      issues.add(at, `app ID must match ${String(ID_PATTERN)}`);
-    }
-    if (checkObject(issues, at, { required: ["name", "path", "roles"] }, entry)) {
-      checkName(issues, `${at}/name`, NAME_PATTERN, entry.name);
-      checkRelativePath(issues, `${at}/path`, entry.path);
-      if (checkArray(issues, `${at}/roles`, { nonEmpty: true, unique: true }, entry.roles)) {
-        entry.roles.forEach((role, index) =>
-          checkName(issues, `${at}/roles/${index}`, ROLE_KEY_PATTERN, role),
-        );
-      }
-    }
-  }
-}
-
-function checkKits(issues: Issues, value: unknown): void {
-  if (!checkMap(issues, "/kits", value)) {
-    return;
-  }
-  for (const [id, entry] of Object.entries(value)) {
-    const at = `/kits/${id}`;
-    if (!ID_PATTERN.test(id)) {
-      issues.add(at, `kit ID must match ${String(ID_PATTERN)}`);
-    }
-    if (checkObject(issues, at, { required: ["path"] }, entry)) {
-      checkRelativePath(issues, `${at}/path`, entry.path);
-    }
-  }
-}
-
-export function validateWorkspaceConfig(
-  value: unknown,
-  configFile = STANDALONE_CONFIG_FILE,
-): WorkspaceConfig {
-  const issues = new Issues();
-  const shape = {
-    optional: ["appStateRoot", "compaction", "coordinator", "review"],
-    required: ["schema", "apps", "kits", "sharedRoles"],
-  };
-  if (checkObject(issues, "", shape, value)) {
-    const config: Json = value;
-    checkReviewStages(issues, config.review, false);
-    checkCompactionConfig(issues, config.compaction);
-    if (config.schema !== 1) {
-      issues.add("/schema", "must be 1");
-    }
-    if (config.appStateRoot !== undefined) {
-      checkEnum(issues, "/appStateRoot", [LEGACY_STATE_DIR], config.appStateRoot);
-    }
-    checkApps(issues, config.apps);
-    checkKits(issues, config.kits);
-    if (checkArray(issues, "/sharedRoles", { unique: true }, config.sharedRoles)) {
-      config.sharedRoles.forEach((role, index) =>
-        checkName(issues, `/sharedRoles/${index}`, ID_PATTERN, role),
-      );
-    }
-    if (config.coordinator !== undefined && issues.list.length === 0) {
-      checkCoordinator(issues, roleKeys(value as unknown as WorkspaceConfig), config.coordinator);
-    }
-  }
-  issues.throwIfAny(configFile);
-  return value as WorkspaceConfig;
-}
-
-export const validateGameCoordinatorConfig = validateWorkspaceConfig;
-
+/** Refuse coordination state left in `var/` by an unfinished layout migration. */
 function assertNoAlternateWorkspaceState(path: string): void {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat === undefined || (!stat.isDirectory() && !stat.isSymbolicLink())) {
@@ -190,8 +75,8 @@ function assertNoAlternateWorkspaceState(path: string): void {
 
 export function loadLayout(workspaceRoot: string): Layout {
   const root = resolve(workspaceRoot);
-  const configFile = resolve(root, STANDALONE_CONFIG_FILE);
-  return readLayout(root, configFile, resolve(root, STANDALONE_STATE_DIR));
+  assertNoAlternateWorkspaceState(resolve(root, LEGACY_STATE_DIR));
+  return readLayout(root, resolve(root, CONFIG_FILE_NAME), resolve(root, STATE_DIR_NAME));
 }
 
 export function loadExternalLayout(
@@ -201,7 +86,7 @@ export function loadExternalLayout(
 ): Layout {
   const paths = externalPaths(git, sourceRoot, externalRoot);
   const layout = readLayout(paths.binding.root, paths.configFile, paths.varDir, paths.externalRoot);
-  if (layout.project?.integration !== undefined) {
+  if (layout.config.integration !== undefined) {
     throw new Error("external installs do not support forge integration");
   }
   return layout;
@@ -213,37 +98,35 @@ function readLayout(
   varDir: string,
   externalRoot?: string,
 ): Layout {
-  const source = readJson(configFile);
-  const project =
-    externalRoot !== undefined || (isObject(source) && Object.hasOwn(source, "project"))
-      ? validateStandaloneConfig(source)
-      : undefined;
-  const config: WorkspaceConfig =
-    project === undefined
-      ? validateWorkspaceConfig(source, configFile)
-      : {
-          apps: {},
-          ...(project.coordinator === undefined ? {} : { coordinator: project.coordinator }),
-          kits: {},
-          schema: 1,
-          sharedRoles: project.project.roles,
-        };
-  const mode = project === undefined ? "app" : "standalone";
-  if (project === undefined) {
-    assertNoAlternateWorkspaceState(resolve(root, LEGACY_STATE_DIR));
-  }
   return {
-    config,
+    config: validateConfig(readJson(configFile), configFile),
     configFile,
     ...(externalRoot === undefined ? {} : { externalRoot }),
     handoffsDir: resolve(varDir, "handoffs"),
-    mode,
-    ...(project === undefined ? {} : { project }),
     registryFile: resolve(varDir, "registry.json"),
     registryLock: resolve(varDir, "registry.lock"),
     root,
     varDir,
   };
+}
+
+/** The app of a single project: the only configured app, at the root. */
+export function projectApp(layout: Pick<Layout, "config">): string | null {
+  const apps = Object.entries(layout.config.apps);
+  return apps.length === 1 && apps[0]![1].path === "." ? apps[0]![0] : null;
+}
+
+/** A single project's configuration with its app and role keys. */
+export interface ProjectSettings extends WorkspaceConfig {
+  readonly project: { readonly id: string; readonly roles: readonly string[] };
+}
+
+/** The settings of a single project, or undefined for a workspace of several apps. */
+export function projectSettings(layout: Pick<Layout, "config">): ProjectSettings | undefined {
+  const id = projectApp(layout);
+  return id === null
+    ? undefined
+    : { ...layout.config, project: { id, roles: layout.config.apps[id]!.roles } };
 }
 
 export class UnknownApp extends Error {
@@ -256,53 +139,23 @@ export class UnknownApp extends Error {
   }
 }
 
-export class UnknownGame extends Error {
-  readonly game: string;
-
-  constructor(game: string) {
-    super(`unknown game: ${game}`);
-    this.name = "UnknownGame";
-    this.game = game;
-  }
-}
-
-function appStateRoot(root: string, varDir: string, config: WorkspaceConfig): string {
-  return config.appStateRoot === undefined ? varDir : resolve(root, config.appStateRoot);
-}
-
-function layoutForEntry(layout: Layout, appId: string, entry: AppEntry): GameLayout {
-  const repo = resolve(layout.root, entry.path);
-  const stateDir = resolve(appStateRoot(layout.root, layout.varDir, layout.config), "apps", appId);
-  return {
-    busDir: resolve(stateDir, "bus"),
-    id: appId,
-    name: entry.name,
-    repo,
-    stateDir,
-  };
+function appStateRoot(layout: Layout): string {
+  return layout.config.appStateRoot === undefined
+    ? layout.varDir
+    : resolve(layout.root, layout.config.appStateRoot);
 }
 
 export function appLayout(layout: Layout, appId: string): AppLayout {
   if (!Object.hasOwn(layout.config.apps, appId)) {
     throw new UnknownApp(appId);
   }
-  return { ...layoutForEntry(layout, appId, layout.config.apps[appId]!), appId };
-}
-
-export function gameLayout(layout: Layout, game: string): GameLayout {
-  if (!Object.hasOwn(layout.config.apps, game)) {
-    throw new UnknownGame(game);
-  }
-  return layoutForEntry(layout, game, layout.config.apps[game]!);
-}
-
-/** Exact registry role keys for a configured app. */
-export function appRoleKeys(config: GameCoordinatorConfig, app: string): readonly string[] {
-  return Object.hasOwn(config.apps, app) ? config.apps[app]!.roles : [];
-}
-
-/** Every valid registry role key in one workspace. */
-export function roleKeys(config: GameCoordinatorConfig): string[] {
-  const keys = Object.keys(config.apps).flatMap((id) => appRoleKeys(config, id));
-  return [...new Set([...keys, ...config.sharedRoles])];
+  const entry: AppEntry = layout.config.apps[appId]!;
+  const stateDir = resolve(appStateRoot(layout), "apps", appId);
+  return {
+    appId,
+    busDir: resolve(stateDir, "bus"),
+    name: entry.name,
+    repo: resolve(layout.root, entry.path),
+    stateDir,
+  };
 }

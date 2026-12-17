@@ -1,0 +1,137 @@
+import { realpathSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import type { Handler } from "../core/cli/io.ts";
+import { loadLayout } from "../core/configuration/layout.ts";
+import {
+  CLAUDE_COORDINATOR,
+  CLAUDE_TECH,
+  CODEX_TECH,
+  makeFixture,
+  registryInput,
+  TEST_CLOCK,
+} from "../core/testFixtures.ts";
+import { createRegistry, type Registry } from "../registry/index.ts";
+import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./roleList.ts";
+
+const SOCKET = "/run/fixture/codex.sock";
+
+async function run(handler: Handler, root: string, ...args: string[]) {
+  let out = "";
+  let err = "";
+  const io = {
+    cwd: "/",
+    env: { CODEX_CONTROL_SOCKET: SOCKET },
+    err: (text: string) => {
+      err += text;
+    },
+    out: (text: string) => {
+      out += text;
+    },
+  };
+  const code = await handler(io, root, args);
+  return { code, err, json: out === "" ? null : JSON.parse(out) };
+}
+
+function fixture() {
+  const { base, root } = makeFixture();
+  const layout = loadLayout(root);
+  createRegistry(TEST_CLOCK, layout, {
+    ...(registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">),
+    harness: "claude",
+  });
+  return { base: realpathSync(base), layout, root: realpathSync(root) };
+}
+
+describe("role list", () => {
+  it("prints every app and registered role with absolute paths", async () => {
+    const { base, root } = fixture();
+    const result = await run(roleListCommand, root);
+    expect(result).toMatchObject({ code: 0, err: "" });
+    expect(Object.keys(result.json).sort()).toEqual([
+      "apps",
+      "codexControlSocket",
+      "revision",
+      "roles",
+      "root",
+      "stateDir",
+    ]);
+    expect(result.json).toMatchObject({
+      codexControlSocket: SOCKET,
+      revision: 1,
+      root,
+      stateDir: join(root, ".coordination-kit"),
+    });
+    expect(result.json.apps).toEqual([
+      { app: "archies-dog-walks", path: join(base, "archies-dog-walks") },
+      { app: "art-kit", path: join(base, "art-kit") },
+      { app: "chibis-way-home", path: join(base, "chibis-way-home") },
+      { app: "delivery-kit", path: join(base, "delivery-kit") },
+      { app: "game-coordinator", path: root },
+      { app: "game-kit", path: join(base, "game-kit") },
+    ]);
+    expect(result.json.roles).toEqual([
+      {
+        address: "archies-dog-walks/tech",
+        app: "archies-dog-walks",
+        conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
+        cwd: join(base, "archies-dog-walks"),
+        default: true,
+        harness: "claude",
+        role: "tech",
+        worktree: join(base, "archies-dog-walks/.worktrees/tech"),
+      },
+      {
+        address: "game-coordinator",
+        app: "game-coordinator",
+        conversations: { claude: CLAUDE_COORDINATOR, codex: null },
+        cwd: root,
+        default: true,
+        harness: "claude",
+        role: null,
+        worktree: root,
+      },
+    ]);
+  });
+
+  it("selects roles by address and refuses an unknown or malformed one", async () => {
+    const { root } = fixture();
+    const selections = await Promise.all(
+      ["archies-dog-walks", "archies-dog-walks/tech", "archies-dog-walks/*"].map((address) =>
+        run(roleListCommand, root, address),
+      ),
+    );
+    for (const result of selections) {
+      expect(result.json.roles.map(({ address }: { address: string }) => address)).toEqual([
+        "archies-dog-walks/tech",
+      ]);
+    }
+    expect((await run(roleListCommand, root, "game-coordinator")).json.roles).toHaveLength(1);
+    expect(await run(roleListCommand, root, "nobody")).toMatchObject({
+      code: 1,
+      err: "coordination-kit: unknown app: nobody\n",
+    });
+    expect(await run(roleListCommand, root, "Archie/Tech")).toMatchObject({
+      code: 1,
+      err: expect.stringContaining("contains an uppercase letter"),
+    });
+    expect(await run(roleListCommand, root, "game-coordinator/tech")).toMatchObject({
+      code: 1,
+      err: "coordination-kit: app game-coordinator has a single role; address it as game-coordinator\n",
+    });
+  });
+});
+
+describe("wake", () => {
+  it("pauses, reports and resumes workspace wakes", async () => {
+    const { root } = fixture();
+    expect(await run(wakeStatus, root)).toEqual({ code: 0, err: "", json: { paused: false } });
+    expect(await run(wakePause, root)).toEqual({ code: 0, err: "", json: { paused: true } });
+    expect(await run(wakePause, root)).toEqual({ code: 0, err: "", json: { paused: true } });
+    expect(await run(wakeStatus, root)).toEqual({ code: 0, err: "", json: { paused: true } });
+    expect(await run(wakeResume, root)).toEqual({ code: 0, err: "", json: { paused: false } });
+    expect((await run(wakeStatus, root, "--extra")).code).toBe(2);
+  });
+});

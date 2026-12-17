@@ -13,8 +13,8 @@ import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 
 import { externalFileExists } from "../core/configuration/externalPaths.ts";
+import { CONFIG_FILE_NAME } from "../core/configuration/layout.ts";
 import { checkReviewStages, type ReviewStage } from "../core/configuration/review.ts";
-import { STANDALONE_CONFIG_FILE } from "../core/configuration/standalone.ts";
 import { writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
@@ -175,7 +175,7 @@ function policy(input: ReviewInput, gating: boolean) {
   if (input.override === "off") {
     return null;
   }
-  const raw = file(STANDALONE_CONFIG_FILE);
+  const raw = file(CONFIG_FILE_NAME);
   if (raw === undefined) {
     return missing();
   }
@@ -183,12 +183,8 @@ function policy(input: ReviewInput, gating: boolean) {
     const config = JSON.parse(raw) as unknown;
     ensure(isObject(config), "ai-review-invalid-policy");
     const issues = new Issues();
-    checkReviewStages(
-      issues,
-      config.review,
-      input.externalRoot === undefined && isObject(config.project),
-    );
-    issues.throwIfAny(STANDALONE_CONFIG_FILE);
+    checkReviewStages(issues, config.review, input.externalRoot === undefined);
+    issues.throwIfAny(CONFIG_FILE_NAME);
     const stage = (config.review as readonly ReviewStage[] | undefined)?.find(
       ({ type }) => type === "ai",
     );

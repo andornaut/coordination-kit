@@ -26,6 +26,7 @@ import {
   taskWorkFile,
 } from "./commands/project/tasks.ts";
 import { toolsInstall } from "./commands/project/toolInstall.ts";
+import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./commands/roleList.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
@@ -166,7 +167,7 @@ const USAGE = [
   "  Project setup       init, project, skills, tools",
   "  Tasks and work      task, work, docs, status, graph",
   "  Coordination        msg, question, hold, decision",
-  "  Sessions            session, handoff, harness, claude",
+  "  Sessions            session, handoff, harness, claude, role, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
@@ -206,6 +207,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question list": questionList,
   "question open": questionOpen,
   "question project": questionProject,
+  "role list": roleListCommand,
   "session start": sessionStart,
   "skills install": skillsInstall,
   "skills sync": skillsSync,
@@ -227,6 +229,9 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "task verify": taskVerify,
   "task work-file": taskWorkFile,
   "tools install": toolsInstall,
+  "wake pause": wakePause,
+  "wake resume": wakeResume,
+  "wake status": wakeStatus,
   "work block": workBlock,
   "work check": workCheck,
   "work compact": workCompact,

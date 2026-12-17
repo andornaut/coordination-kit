@@ -209,13 +209,7 @@ function real(path: string): string | null {
 /** The configured app or kit repository for the exact role, or the workspace root. */
 function configPath(layout: Layout, role: string): string {
   const app = Object.values(layout.config.apps).find((entry) => entry.roles.includes(role));
-  if (app !== undefined) {
-    return resolve(layout.root, app.path);
-  }
-  if (Object.hasOwn(layout.config.kits, role)) {
-    return resolve(layout.root, layout.config.kits[role]!.path);
-  }
-  return layout.root;
+  return app === undefined ? layout.root : resolve(layout.root, app.path);
 }
 
 /** The distinct repositories behind the registry's roles, resolved through git and deduplicated. */
@@ -244,10 +238,11 @@ export function repositories(
     }
   };
   for (const [id, entry] of Object.entries(layout.config.apps)) {
-    addConfigured("game", id, entry.path, entry.roles);
-  }
-  for (const [id, entry] of Object.entries(layout.config.kits)) {
-    addConfigured("kit", id, entry.path, [id]);
+    if (entry.roles.length > 1) {
+      addConfigured("game", id, entry.path, entry.roles);
+    } else if (entry.path !== ".") {
+      addConfigured("kit", id, entry.path, entry.roles);
+    }
   }
   const coordinator = real(layout.root);
   if (coordinator !== null) {
@@ -820,8 +815,9 @@ function selectScope(
   const delimiter = scope.indexOf(":");
   const type = delimiter === -1 ? null : scope.slice(0, delimiter);
   const id = delimiter === -1 ? scope : scope.slice(delimiter + 1);
-  const app = Object.hasOwn(layout.config.apps, id);
-  const kit = Object.hasOwn(layout.config.kits, id);
+  const entry = Object.hasOwn(layout.config.apps, id) ? layout.config.apps[id]! : undefined;
+  const app = entry !== undefined && entry.roles.length > 1;
+  const kit = entry !== undefined && entry.roles.length === 1 && entry.path !== ".";
   const storedRole = Object.hasOwn(registry.roles, id) ? id : undefined;
   const role = storedRole !== undefined;
   const isApp = (repo: Repository) => repo.kind === "game" && repo.name === id;

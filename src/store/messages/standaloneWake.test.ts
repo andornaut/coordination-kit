@@ -15,16 +15,16 @@ import { ART, COORDINATOR, fakeCodex, TECH, TECH_CODEX } from "../testStore.ts";
 import { sendMessage } from "./messages.ts";
 import { wakeRecipient, wakeState } from "./wake.ts";
 
-const role = "builder";
-const sender = { nativeId: COORDINATOR, role: "reviewer" };
+const role = "sample/builder";
+const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
 
 async function setup(unloaded?: "null" | "missing") {
   const root = mkdtempSync(join(tmpdir(), "standalone-wake-"));
   TEST_GIT(root, ["init", "-q", "-b", "main"]);
   const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
-  expect(await init(io, root, ["--project", "sample", "--role", role, "--role", sender.role])).toBe(
-    0,
-  );
+  expect(
+    await init(io, root, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),
+  ).toBe(0);
   const layout = loadLayout(root);
   const before = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
     draft.roles[role]!.conversations.codex = TECH;
@@ -140,7 +140,7 @@ describe("standalone Codex wake recovery", () => {
       revision: before.revision + 1,
       roles: {
         ...before.roles,
-        builder: { ...before.roles.builder, conversations: { codex: TECH_CODEX } },
+        [role]: { ...before.roles[role], conversations: { codex: TECH_CODEX } },
       },
     });
     expect(readFileSync(checkpoint, "utf8")).toBe("keep");

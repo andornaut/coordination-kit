@@ -10,12 +10,13 @@ import {
   discoverExternalRoot,
   externalFileExists,
 } from "../../core/configuration/externalPaths.ts";
-import { loadExternalLayout, loadLayout } from "../../core/configuration/layout.ts";
 import {
-  STANDALONE_CONFIG_FILE,
-  type StandaloneConfig,
-  validateStandaloneConfig,
-} from "../../core/configuration/standalone.ts";
+  loadExternalLayout,
+  loadLayout,
+  projectApp,
+  type ProjectSettings,
+  projectSettings,
+} from "../../core/configuration/layout.ts";
 import { findNamedWork } from "../../core/discovery.ts";
 import { writeDurable } from "../../core/files/durable.ts";
 import { LockBusy, withLock } from "../../core/files/lock.ts";
@@ -119,7 +120,7 @@ const task = verbFamily("task", (io, root) => {
   }
   const layout =
     externalRoot === undefined ? loadLayout(primary) : loadExternalLayout(primary, externalRoot);
-  const settings = layout.project;
+  const settings = projectSettings(layout);
   ensure(settings !== undefined, "standalone-project-required");
   const branch = settings.defaultBranch ?? "main";
   const remote = settings.remote ?? "origin";
@@ -363,7 +364,7 @@ function hashPolicy(fields: readonly unknown[]): string {
   return createHash("sha256").update(JSON.stringify(fields)).digest("hex");
 }
 
-function targetFields(settings: StandaloneConfig): readonly unknown[] {
+function targetFields(settings: ProjectSettings): readonly unknown[] {
   return [
     settings.remote ?? "origin",
     settings.defaultBranch ?? "main",
@@ -373,11 +374,11 @@ function targetFields(settings: StandaloneConfig): readonly unknown[] {
   ];
 }
 
-function landingMode(settings: StandaloneConfig): "off" | "pr" {
+function landingMode(settings: ProjectSettings): "off" | "pr" {
   return settings.review?.some(({ type }) => type === "pr") ? "pr" : "off";
 }
 
-function policySha(settings: StandaloneConfig): string {
+function policySha(settings: ProjectSettings): string {
   return hashPolicy([
     landingMode(settings),
     ...targetFields(settings),
@@ -390,23 +391,7 @@ function originalTarget(context: Context, candidate: Candidate): void {
   if (candidate.policySha === policySha(context.settings)) {
     return;
   }
-  let target = candidate.targetPolicySha;
-  if (target === undefined && context.layout.externalRoot === undefined) {
-    // Legacy candidates carry only the full policy digest. Their committed base can prove
-    // which target was approved if it contains the exact settings used at readiness.
-    try {
-      const source = context.git(context.layout.root, [
-        "show",
-        `${candidate.baseSha}:${STANDALONE_CONFIG_FILE}`,
-      ]);
-      const prior = validateStandaloneConfig(JSON.parse(source));
-      if (policySha(prior) === candidate.policySha) {
-        target = hashPolicy(targetFields(prior));
-      }
-    } catch {
-      throw new StoreError("project-original-policy-unverified");
-    }
-  }
+  const target = candidate.targetPolicySha;
   ensure(target !== undefined, "project-original-policy-unverified");
   ensure(target === hashPolicy(targetFields(context.settings)), "project-merge-target-changed");
 }
@@ -561,7 +546,7 @@ function dependencyLookup(context: Context, values: Values) {
       external === undefined
         ? loadLayout(projectRoot(git, root))
         : loadExternalLayout(root, external, git);
-    const id = layout.project?.project.id;
+    const id = projectApp(layout);
     ensure(
       id && id !== context.settings.project.id && !roots.has(id),
       "project-task-dependency-root-invalid",

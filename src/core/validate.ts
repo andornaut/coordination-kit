@@ -14,7 +14,6 @@ export class ValidationError extends Error {
 
 export type Json = Record<string, unknown>;
 
-export const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** Anything shaped like a UUID in either case: names must never look like one. */
 export const UUID_PATTERN = new RegExp(CANONICAL_UUID.source, "i");
 /** A conversation ID in the canonical lowercase form native receipts and routes compare. */

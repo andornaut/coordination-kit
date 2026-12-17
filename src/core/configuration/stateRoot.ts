@@ -123,7 +123,6 @@ export function stateRoot(layout: Layout, worktrees?: readonly string[]): string
   const sources = [
     layout.root,
     ...Object.values(layout.config.apps).map((app) => resolve(layout.root, app.path)),
-    ...Object.values(layout.config.kits).map((kit) => resolve(layout.root, kit.path)),
     ...(worktrees?.map((path) => resolve(layout.root, path)) ?? registeredWorktrees(layout)),
   ].map(canonical);
   if (

@@ -10,15 +10,16 @@ export interface CommandSpec {
   readonly options: Options;
   /**
    * The accepted forms. Each lists the options it takes in help order; a trailing `?` marks one
-   * as optional, and an upper-case token such as `ID` is a positional argument. Every option
-   * appears in at least one form.
+   * as optional, and an upper-case token such as `ID`, `[ID]` or `[ADDRESS...]` is a positional
+   * argument. Every option appears in at least one form.
    */
   readonly forms: readonly (readonly string[])[];
 }
 
 function flag(placeholders: Readonly<Record<string, string>>, spec: CommandSpec, token: string) {
-  // An upper-case token such as `ID` names a positional argument and prints as written.
-  if (/^[A-Z][A-Z_]*$/.test(token)) {
+  // An upper-case token such as `ID` or `[ADDRESS...]` names a positional argument and prints as
+  // written.
+  if (/^(?:[A-Z][A-Z_]*|\[[A-Z][A-Z_]*(?:\.\.\.)?\])$/.test(token)) {
     return token;
   }
   const optional = token.endsWith("?");

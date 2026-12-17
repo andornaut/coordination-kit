@@ -30,19 +30,23 @@ export function coordinatorConfig(): Record<string, unknown> {
   return {
     apps: {
       "archies-dog-walks": {
+        defaultRole: "tech",
         name: "Archie",
         path: "../archies-dog-walks",
-        roles: ["archies-dog-walks/art", "archies-dog-walks/gameplay", "archies-dog-walks/tech"],
+        roles: ["art", "gameplay", "tech"],
       },
+      "art-kit": { path: "../art-kit" },
       "chibis-way-home": {
+        defaultRole: "tech",
         name: "Chibi",
         path: "../chibis-way-home",
-        roles: ["chibis-way-home/art", "chibis-way-home/gameplay", "chibis-way-home/tech"],
+        roles: ["art", "gameplay", "tech"],
       },
+      "delivery-kit": { path: "../delivery-kit" },
+      "game-coordinator": { path: "." },
+      "game-kit": { path: "../game-kit" },
     },
-    kits: { "art-kit": { path: "../art-kit" }, "delivery-kit": { path: "../delivery-kit" } },
-    schema: 1,
-    sharedRoles: ["game-coordinator", "art-kit", "delivery-kit", "game-kit"],
+    schema: 2,
   };
 }
 

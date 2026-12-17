@@ -16,11 +16,11 @@ import { taskFind } from "./tasks.ts";
 
 const MAINTAINER = {
   nativeId: "00000000-0000-4000-8000-000000000001",
-  role: "maintainer",
+  role: "product/maintainer",
 };
 const BUILDER = {
   nativeId: "00000000-0000-4000-8000-000000000002",
-  role: "builder",
+  role: "product/builder",
 };
 const roots: string[] = [];
 
@@ -36,9 +36,9 @@ function fixture() {
   execFileSync("git", ["init", "-q", "-b", "main"], { cwd: root });
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   writeFixtureJson(join(root, "coordination-kit.json"), {
-    project: { id: "product", roles: [MAINTAINER.role, BUILDER.role] },
+    apps: { product: { path: ".", roles: ["maintainer", "builder"] } },
     review: [],
-    schema: 1,
+    schema: 2,
   });
   const layout = loadLayout(root);
   const ask = async (...args: string[]) => {

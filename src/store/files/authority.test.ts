@@ -35,9 +35,9 @@ function fixture(mode: "workspace" | "standalone" = "workspace") {
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   if (mode === "standalone") {
     writeFixtureJson(join(root, "coordination-kit.json"), {
-      project: { id: "fixture", roles: ["maintainer"] },
+      apps: { fixture: { path: "." } },
       review: [],
-      schema: 1,
+      schema: 2,
     });
   } else {
     writeFixtureJson(join(root, "coordination-kit.json"), coordinatorConfig());
@@ -146,7 +146,7 @@ describe("activated fleet file authority", () => {
   it("reopens and extends a canonical workspace journal with its app bus in var", () => {
     const { layout, root } = storeFixture();
     writeFileSync(join(root, ".gitignore"), "/var/\n/.coordination-kit/\n");
-    writeFixtureJson(layout.configFile, { ...layout.config, appStateRoot: "var" });
+    writeFixtureJson(layout.configFile, { ...coordinatorConfig(), appStateRoot: "var" });
     const old = loadLayout(root);
     const external = stateRootFixture(old);
     const bus = appLayout(old, GAME).busDir;

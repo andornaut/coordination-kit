@@ -59,7 +59,7 @@ async function fixture() {
         "propose",
         id,
         "--owner",
-        "builder",
+        "sample",
         "--title",
         title,
         "--description",
@@ -68,7 +68,7 @@ async function fixture() {
     return { cwd, git: (...args: string[]) => git(cwd, ...args), invoke, ok, propose };
   };
   const a = clone("first");
-  await a.ok("init", "--project", "sample", "--role", "builder");
+  await a.ok("init", "--project", "sample");
   a.git("add", "coordination-kit.json", ".gitignore");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");
@@ -209,8 +209,12 @@ it("resolves qualified prerequisites from the selected local clone and never sha
   try {
     const file = join(b.cwd, "coordination-kit.json");
     const config = JSON.parse(readFileSync(file, "utf8"));
-    config.project.id = "consumer";
+    config.apps = { consumer: config.apps.sample };
     writeFileSync(file, JSON.stringify(config));
+    const registryFile = join(b.cwd, ".coordination-kit", "registry.json");
+    const registry = JSON.parse(readFileSync(registryFile, "utf8"));
+    registry.roles = { consumer: registry.roles.sample };
+    writeFileSync(registryFile, JSON.stringify(registry));
     await b.ok(
       "task",
       "propose",
@@ -230,7 +234,7 @@ it("resolves qualified prerequisites from the selected local clone and never sha
     );
     const store = Store.forLayout({ clock: () => new Date(), env: process.env }, loadLayout(a.cwd));
     try {
-      const actor = { nativeId: null, role: "builder" };
+      const actor = { nativeId: null, role: "sample" };
       const id = "prerequisite";
       const headSha = "b".repeat(40);
       startProjectTask(store, actor, id);

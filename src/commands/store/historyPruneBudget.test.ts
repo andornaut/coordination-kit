@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 
 import { expect, it, vi } from "vitest";
 
-import { gameLayout, loadLayout } from "../../core/configuration/layout.ts";
+import { appLayout, loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, stateRootFixture } from "../../core/testFixtures.ts";
 import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
 
@@ -50,7 +50,7 @@ it("accounts for actual blocks across managed trees, sparse files and distinct h
   }
   const externalProof = file(join(external, "verification"));
   const previousState = file(join(layout.varDir, "old-receipt"));
-  const { busDir, stateDir } = gameLayout(layout, "archies-dog-walks");
+  const { busDir, stateDir } = appLayout(layout, "archies-dog-walks");
   const runnerBus = directory(busDir);
   const busRecord = file(join(runnerBus, "events.cursor"));
   const extra = file(join(base, "temporary-checkpoint"));
@@ -139,7 +139,7 @@ it("rejects explicit aliases, absent paths and source checkout scope without rea
   expect(() =>
     historyPruneBudget(layout, journal, 0, [file(join(otherCheckout, "unknown"))]),
   ).toThrow(code);
-  const { stateDir } = gameLayout(layout, "archies-dog-walks");
+  const { stateDir } = appLayout(layout, "archies-dog-walks");
   directory(dirname(stateDir));
   symlinkSync(otherCheckout, stateDir);
   expect(() => historyPruneBudget(layout, journal, 0)).toThrow(code);

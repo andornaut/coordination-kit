@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { type Layout, loadLayout, validateWorkspaceConfig } from "../core/configuration/layout.ts";
+import { type Layout, loadLayout, validateConfig } from "../core/configuration/layout.ts";
 import { holdLock, LockBusy, LockError, lockIsFree } from "../core/files/lock.ts";
 import {
   CLAUDE_COORDINATOR,
@@ -87,11 +87,9 @@ describe("createRegistry and readRegistry", () => {
 });
 
 describe("app operations", () => {
-  const config = validateWorkspaceConfig({
-    apps: { dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator"] } },
-    kits: {},
-    schema: 1,
-    sharedRoles: [],
+  const config = validateConfig({
+    apps: { dashboard: { name: "Dashboard", path: "../dashboard" } },
+    schema: 2,
   });
   const operator = {
     conversations: { codex: CODEX_TECH },
@@ -101,9 +99,9 @@ describe("app operations", () => {
   const registry = {
     harness: "codex",
     host: { nativeProjectId: "project-1", root: "." },
-    operations: { dashboard: { busOwner: "operator" } },
+    operations: { dashboard: { busOwner: "dashboard" } },
     revision: 1,
-    roles: { operator },
+    roles: { dashboard: operator },
     schema: 1,
     transfers: [],
     updatedAt: TEST_CLOCK().toISOString(),
@@ -111,6 +109,15 @@ describe("app operations", () => {
 
   it("accepts one operator registered under the exact configured role key", () => {
     expect(RegistrySchema.validate(config, registry)).toEqual(registry);
+    for (const [key, message] of [
+      ["Dashboard", "role key must be APP or APP/ROLE with slug parts"],
+      ["coordination-kit/operator", "is reserved for Coordination Kit"],
+      ["coordination-kit/watchdog", "is reserved for Coordination Kit"],
+    ] as const) {
+      expect(() =>
+        RegistrySchema.validate(undefined, { ...registry, roles: { [key]: operator } }),
+      ).toThrow(`/roles/${key}: ${message}`);
+    }
     expect(() =>
       RegistrySchema.validate(config, {
         ...registry,
@@ -136,7 +143,7 @@ describe("app operations", () => {
     );
     expect(() =>
       RegistrySchema.validate(undefined, { ...registry, operations: { Bad_ID: {} } }),
-    ).toThrow("/operations/Bad_ID: app ID must match");
+    ).toThrow("/operations/Bad_ID: app ID contains an uppercase letter");
   });
 });
 

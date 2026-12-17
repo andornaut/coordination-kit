@@ -530,9 +530,9 @@ describe("store message commands", () => {
     git(project, ["init", "-q", "--initial-branch=main"]);
     const run = cli(project, project, {});
     expect(await run("init")).toMatchObject({ code: EXIT_OK });
-    expect(await run("msg", "send", ID, "--to", "maintainer", "--body", "Local.")).toMatchObject({
+    expect(await run("msg", "send", ID, "--to", "single-app", "--body", "Local.")).toMatchObject({
       code: EXIT_OK,
-      json: { message: { from: "maintainer", senderVerification: "unverified" } },
+      json: { message: { from: "single-app", senderVerification: "unverified" } },
     });
     expect(await run("msg", "peek", "--worker", "fixture")).toMatchObject({
       code: EXIT_INVALID,
@@ -540,7 +540,7 @@ describe("store message commands", () => {
     });
     expect(await run("msg", "inbox")).toMatchObject({
       code: EXIT_OK,
-      json: { role: "maintainer", messages: [{ id: ID, state: "delivered" }] },
+      json: { role: "single-app", messages: [{ id: ID, state: "delivered" }] },
     });
     expect(await run("msg", "done", ID)).toMatchObject({
       code: EXIT_OK,

@@ -11,8 +11,12 @@ import {
 } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { gameLayout, type Layout, LEGACY_STATE_DIR } from "../../core/configuration/layout.ts";
-import { STANDALONE_STATE_DIR } from "../../core/configuration/standalone.ts";
+import {
+  appLayout,
+  type Layout,
+  LEGACY_STATE_DIR,
+  STATE_DIR_NAME,
+} from "../../core/configuration/layout.ts";
 import { storeRoot } from "../../store/db.ts";
 import { ensure, StoreError } from "../../store/types.ts";
 
@@ -163,9 +167,9 @@ function managedRoots(layout: Layout): string[] {
     layout.varDir,
     storeRoot(layout),
     join(layout.root, LEGACY_STATE_DIR),
-    join(layout.root, STANDALONE_STATE_DIR),
+    join(layout.root, STATE_DIR_NAME),
     ...Object.keys(layout.config.apps).flatMap((id) => {
-      const { busDir, stateDir } = gameLayout(layout, id);
+      const { busDir, stateDir } = appLayout(layout, id);
       return [stateDir, busDir];
     }),
   ];
@@ -202,7 +206,6 @@ export function historyPruneBudget(
     const sources = [
       layout.root,
       ...Object.values(layout.config.apps).map(({ path }) => resolve(layout.root, path)),
-      ...Object.values(layout.config.kits).map(({ path }) => resolve(layout.root, path)),
     ];
     ensure(
       managed.every(

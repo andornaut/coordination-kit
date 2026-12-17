@@ -1,27 +1,27 @@
 // @andornaut/coordination-kit/build/registry: the typed public registry module.
 export {
+  AddressError,
+  OPERATOR,
+  parseAddress,
+  RESERVED_ROLES,
+  resolveAddress,
+  resolveAddresses,
+  SLUG_PATTERN,
+  WATCHDOG,
+} from "../core/address.ts";
+export {
   type AppEntry,
   type AppLayout,
   appLayout,
+  appOfRole,
   appRoleKeys,
-  type GameCoordinatorConfig,
-  type GameEntry,
-  type GameLayout,
-  gameLayout,
-  type KitEntry,
   type Layout,
   loadLayout,
+  projectApp,
   roleKeys,
   UnknownApp,
-  UnknownGame,
-  validateGameCoordinatorConfig,
-  validateWorkspaceConfig,
+  validateConfig,
   type WorkspaceConfig,
-} from "../core/configuration/layout.ts";
-// CLEANUP (added 2026-11-13): Retain old public symbols until registry readers use the canonical names.
-export {
-  type GameCoordinatorConfig as GameDevConfig,
-  validateGameCoordinatorConfig as validateGameDevConfig,
 } from "../core/configuration/layout.ts";
 export { LockBusy, LockError } from "../core/files/lock.ts";
 export { ValidationError } from "../core/validate.ts";

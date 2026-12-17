@@ -1,37 +1,23 @@
-import {
-  appendFileSync,
-  existsSync,
-  lstatSync,
-  mkdirSync,
-  readFileSync,
-  realpathSync,
-} from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import { externalFileExists, externalPaths } from "../../core/configuration/externalPaths.ts";
 import {
-  CONFIG_FILE,
+  CONFIG_FILE_NAME,
   defaultExternalRoot,
   loadExternalLayout,
   loadLayout,
-  validateWorkspaceConfig,
+  type ProjectSettings,
+  projectSettings,
+  roleKeys,
+  STATE_DIR_NAME,
+  validateConfig,
 } from "../../core/configuration/layout.ts";
-import {
-  STANDALONE_CONFIG_FILE,
-  STANDALONE_STATE_DIR,
-  type StandaloneConfig,
-  validateStandaloneConfig,
-} from "../../core/configuration/standalone.ts";
-import {
-  JsonFileError,
-  readJson,
-  writeDurable,
-  writeJsonDurable,
-} from "../../core/files/durable.ts";
+import { readJson, writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
-import { CONVERSATION_ID_PATTERN, isObject, ValidationError } from "../../core/validate.ts";
+import { CONVERSATION_ID_PATTERN, ValidationError } from "../../core/validate.ts";
 import { type Harness, HARNESSES, type Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry, updateRegistry } from "../../registry/store.ts";
 import { NATIVE_ID_VARIABLES } from "../../store/sessions/identity.ts";
@@ -139,11 +125,11 @@ function ignoreRuntime(git: GitRunner, root: string): void {
   const path = join(root, ".gitignore");
   const previous = regularFile(path) ? readFileSync(path, "utf8") : "";
   const rules = [];
-  if (!isIgnored(git, root, `${STANDALONE_STATE_DIR}/`)) {
-    rules.push(`/${STANDALONE_STATE_DIR}/`);
+  if (!isIgnored(git, root, `${STATE_DIR_NAME}/`)) {
+    rules.push(`/${STATE_DIR_NAME}/`);
   }
-  if (isIgnored(git, root, STANDALONE_CONFIG_FILE)) {
-    rules.push(`!/${STANDALONE_CONFIG_FILE}`);
+  if (isIgnored(git, root, CONFIG_FILE_NAME)) {
+    rules.push(`!/${CONFIG_FILE_NAME}`);
   }
   if (rules.length > 0) {
     const line = previous.includes("\r\n") ? "\r\n" : "\n";
@@ -152,7 +138,7 @@ function ignoreRuntime(git: GitRunner, root: string): void {
   }
 }
 
-function seed(config: StandaloneConfig): Omit<Registry, "revision" | "updatedAt"> {
+function seed(config: ProjectSettings): Omit<Registry, "revision" | "updatedAt"> {
   return {
     harness: "codex",
     host: { nativeProjectId: config.project.id, root: "." },
@@ -180,16 +166,18 @@ function proposedConfig(
     throw new Usage("--provider and --repository must be supplied together");
   }
   try {
-    const config = validateStandaloneConfig({
+    const app = { path: ".", ...(values.role === undefined ? {} : { roles: values.role }) };
+    const source = {
+      apps: { [project]: app },
       ...(defaultBranch === undefined ? {} : { defaultBranch }),
-      ...(remote === undefined ? {} : { remote }),
       ...(values.provider === undefined
         ? {}
         : { integration: { provider: values.provider, repository: values.repository } }),
-      project: { id: project, roles: values.role ?? ["maintainer"] },
-      schema: 1,
-    });
-    return { config, values };
+      ...(remote === undefined ? {} : { remote }),
+      schema: 2,
+    };
+    const config = projectSettings({ config: validateConfig(source) })!;
+    return { config, source, values };
   } catch (error) {
     if (error instanceof ValidationError) {
       throw new Usage(error.message);
@@ -199,7 +187,7 @@ function proposedConfig(
 }
 
 function sameInit(
-  existing: StandaloneConfig,
+  existing: ProjectSettings,
   requested: ReturnType<typeof proposedConfig>,
 ): boolean {
   const { config, values } = requested;
@@ -217,45 +205,32 @@ function sameInit(
   );
 }
 
-function existingConfig(path: string): StandaloneConfig | undefined {
+function existingConfig(path: string): ProjectSettings | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
-  const source = readJson(path);
-  if (isObject(source) && !Object.hasOwn(source, "project")) {
-    validateWorkspaceConfig(source, path);
+  const settings = projectSettings({ config: validateConfig(readJson(path), path) });
+  if (settings === undefined) {
     throw new Error("this checkout already has a shared workspace layout");
   }
-  return validateStandaloneConfig(source);
+  return settings;
 }
 
 function checkInit(
-  config: StandaloneConfig | undefined,
+  config: ProjectSettings | undefined,
   requested: ReturnType<typeof proposedConfig>,
-): StandaloneConfig | undefined {
+): ProjectSettings | undefined {
   if (config !== undefined && !sameInit(config, requested)) {
-    throw new Error(`${STANDALONE_CONFIG_FILE} conflicts with the requested project settings`);
+    throw new Error(`${CONFIG_FILE_NAME} conflicts with the requested project settings`);
   }
   return config;
-}
-
-function matchesWorkspaceConfig(path: string): boolean {
-  try {
-    validateWorkspaceConfig(readJson(path));
-    return true;
-  } catch (error) {
-    if (error instanceof ValidationError || error instanceof JsonFileError) {
-      return false;
-    }
-    throw error;
-  }
 }
 
 const INSTRUCTIONS = "AGENTS.md";
 const INSTRUCTIONS_BEGIN = "<!-- BEGIN coordination-kit: standalone -->";
 const INSTRUCTIONS_END = "<!-- END coordination-kit: standalone -->";
 
-function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
+function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
   const path = join(repo, INSTRUCTIONS);
   const tracked = git(repo, ["ls-files", "--", INSTRUCTIONS]) !== "";
   const existing = !tracked && regularFile(path) ? readFileSync(path, "utf8") : undefined;
@@ -339,7 +314,7 @@ function scaffoldPlan(git: GitRunner, repo: string, config: StandaloneConfig) {
   };
 }
 
-function projectInstructions(config: StandaloneConfig): string {
+function projectInstructions(config: ProjectSettings): string {
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
@@ -363,7 +338,7 @@ function projectInstructions(config: StandaloneConfig): string {
   ].join("\n");
 }
 
-function applyScaffold(git: GitRunner, repo: string, config: StandaloneConfig) {
+function applyScaffold(git: GitRunner, repo: string, config: ProjectSettings) {
   const { existing, report, tracked, updated } = scaffoldPlan(git, repo, config);
   ensureProjectDirectory(dirname(report.workDirectory));
   ensureProjectDirectory(report.workDirectory);
@@ -451,7 +426,7 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
       ensureProjectDirectory(varDir);
       const project = existing ?? requested.config;
       if (existing === undefined) {
-        writeJsonDurable(configFile, project, { exclusive: true, mode: 0o600 });
+        writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o600 });
       }
       if (!externalFileExists(instructionsFile)) {
         writeDurable(
@@ -513,20 +488,12 @@ export const init: Handler = (io, root, args) => {
         io.externalRoot ?? defaultExternalRoot(git, repo, io.env),
       );
     }
-    const configFile = join(repo, STANDALONE_CONFIG_FILE);
-    const workspaceConfig = join(repo, CONFIG_FILE);
+    const configFile = join(repo, CONFIG_FILE_NAME);
     const configured = existingConfig(configFile);
-    if (
-      configured === undefined &&
-      existsSync(workspaceConfig) &&
-      (existsSync(join(repo, "var", "registry.json")) || matchesWorkspaceConfig(workspaceConfig))
-    ) {
-      throw new Error("this checkout already has a shared workspace layout");
+    if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
+      throw new Error(`${STATE_DIR_NAME}/ already contains tracked files`);
     }
-    if (git(repo, ["ls-files", "--", STANDALONE_STATE_DIR]) !== "") {
-      throw new Error(`${STANDALONE_STATE_DIR}/ already contains tracked files`);
-    }
-    const varDir = join(repo, STANDALONE_STATE_DIR);
+    const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
     checkInit(configured, requested);
     scaffoldPlan(git, repo, configured ?? requested.config);
@@ -540,15 +507,13 @@ export const init: Handler = (io, root, args) => {
         const registryExists = regularFile(join(varDir, "registry.json"));
         regularFile(join(varDir, "registry.lock"));
         if (registryExists && existing === undefined) {
-          throw new Error(
-            `${STANDALONE_STATE_DIR}/registry.json exists without project configuration`,
-          );
+          throw new Error(`${STATE_DIR_NAME}/registry.json exists without project configuration`);
         }
         const current = registryExists ? readRegistry(loadLayout(repo)) : undefined;
         ignoreRuntime(git, repo);
         const project = existing ?? requested.config;
         if (existing === undefined) {
-          writeJsonDurable(configFile, project, { exclusive: true, mode: 0o644 });
+          writeJsonDurable(configFile, requested.source, { exclusive: true, mode: 0o644 });
         }
         const layout = loadLayout(repo);
         const registry = current ?? createRegistry(systemClock, layout, seed(project));
@@ -669,14 +634,14 @@ export const projectRegister: Handler = async (io, root, args) => {
     }
     const git = systemGit(io.env);
     const repo = projectRoot(git, root);
-    if (io.externalRoot === undefined && !regularFile(join(repo, STANDALONE_CONFIG_FILE))) {
+    if (io.externalRoot === undefined && !regularFile(join(repo, CONFIG_FILE_NAME))) {
       throw new Error("run coordination-kit init in this project first");
     }
     const layout =
       io.externalRoot === undefined
         ? loadLayout(repo)
         : loadExternalLayout(repo, io.externalRoot, git);
-    const role = projectRole(values, "role", layout.config.sharedRoles);
+    const role = projectRole(values, "role", roleKeys(layout.config));
     if (!lstatSync(layout.varDir).isDirectory()) {
       throw new Error(`${layout.varDir}: expected a directory`);
     }
@@ -684,7 +649,7 @@ export const projectRegister: Handler = async (io, root, args) => {
     checkFile(layout.registryFile);
     checkFile(layout.registryLock);
     const current = readRegistry(layout);
-    if (!layout.config.sharedRoles.includes(role)) {
+    if (!roleKeys(layout.config).includes(role)) {
       throw new Error(`${role}: is not a declared project role`);
     }
     const binding = Object.hasOwn(current.roles, role) ? current.roles[role] : undefined;

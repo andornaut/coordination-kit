@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 
 import { coordinatorRoot } from "../core/cli/io.ts";
-import { loadLayout } from "../core/configuration/layout.ts";
+import { loadLayout, projectSettings } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import { localGit, repositoryRoot } from "../core/git.ts";
@@ -26,7 +26,7 @@ const journal = verbFamily("work", (io, path) => {
   const root = repositoryRoot(git, path);
   const coordinator = io.coordinatorRoot ?? coordinatorRoot(io.env) ?? root;
   const layout = loadLayout(coordinator);
-  const project = layout.project;
+  const project = projectSettings(layout);
   if (project) {
     try {
       readRegistry(layout);
@@ -57,7 +57,7 @@ function command(action: "compact" | "sync") {
       withStore(context, (store) => {
         const { env, layout, repo, root } = context;
         const repository = repo.name;
-        const project = layout.project;
+        const project = projectSettings(layout);
         const roles = project?.project.roles;
         const path = cursorPath(layout.varDir, repository);
         const git = transport(root, env, project?.remote ?? "origin");

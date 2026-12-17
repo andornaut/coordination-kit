@@ -13,8 +13,7 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
-import { loadLayout } from "../../core/configuration/layout.ts";
-import { validateStandaloneConfig } from "../../core/configuration/standalone.ts";
+import { loadLayout, validateConfig } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
@@ -385,10 +384,11 @@ describe("standalone init", () => {
   it("refuses to initialize a canonical app workspace", async () => {
     const root = fixture();
     const config = {
-      apps: { example: { name: "Example", path: "../example", roles: ["operator"] } },
-      kits: {},
-      schema: 1,
-      sharedRoles: [],
+      apps: {
+        example: { name: "Example", path: "../example" },
+        workspace: { path: "." },
+      },
+      schema: 2,
     };
     const configPath = join(root, "coordination-kit.json");
     writeFileSync(configPath, JSON.stringify(config));
@@ -398,7 +398,7 @@ describe("standalone init", () => {
       err: "coordination-kit: this checkout already has a shared workspace layout\n",
       json: null,
     });
-    expect(loadLayout(root).mode).toBe("app");
+    expect(Object.keys(loadLayout(root).config.apps)).toEqual(["example", "workspace"]);
     expect(readFileSync(configPath, "utf8")).toBe(JSON.stringify(config));
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     expect(existsSync(join(root, ".gitignore"))).toBe(false);
@@ -448,8 +448,8 @@ describe("standalone init", () => {
     writeFileSync(
       config,
       JSON.stringify({
-        project: { id: "sample", roles: ["maintainer", "constructor"] },
-        schema: 1,
+        apps: { sample: { path: ".", roles: ["maintainer", "constructor"] } },
+        schema: 2,
       }),
     );
     const result = await run(
@@ -493,12 +493,15 @@ describe("standalone init", () => {
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
-      config: { apps: {}, kits: {}, sharedRoles: ["maintainer", "reviewer"] },
-      configFile: join(root, "coordination-kit.json"),
-      project: {
-        project: { id: "sample-project", roles: ["maintainer", "reviewer"] },
-        schema: 1,
+      config: {
+        apps: {
+          "sample-project": {
+            path: ".",
+            roles: ["sample-project/maintainer", "sample-project/reviewer"],
+          },
+        },
       },
+      configFile: join(root, "coordination-kit.json"),
       varDir: join(root, ".coordination-kit"),
     });
     expect(stateRoot(layout)).toBe(layout.varDir);
@@ -543,7 +546,7 @@ describe("standalone init", () => {
     const config = readJson(join(root, "coordination-kit.json"));
     expect(config).toMatchObject({
       integration: { provider: "gitlab", repository: "group/subgroup/repo" },
-      project: { id: "sample", roles: ["maintainer"] },
+      apps: { sample: { path: "." } },
     });
     expect(git(root, ["status", "--porcelain"])).toContain("?? coordination-kit.json");
     expect(git(root, ["status", "--porcelain"])).not.toContain(".coordination-kit/");
@@ -600,12 +603,12 @@ describe("standalone init", () => {
 
   it("validates optional forge, branch and remote settings", () => {
     const minimum = {
-      project: { id: "project", roles: ["maintainer"] },
+      apps: { project: { path: "." } },
       review: [{ type: "pr" }],
-      schema: 1,
+      schema: 2,
     };
     expect(
-      validateStandaloneConfig({
+      validateConfig({
         ...minimum,
         defaultBranch: "release/trunk",
         integration: {
@@ -653,7 +656,7 @@ describe("standalone init", () => {
         },
       },
     ]) {
-      expect(() => validateStandaloneConfig({ ...minimum, ...patch })).toThrow(
+      expect(() => validateConfig({ ...minimum, ...patch })).toThrow(
         "coordination-kit.json is invalid",
       );
     }

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, projectSettings } from "../core/configuration/layout.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
@@ -295,7 +295,7 @@ export function checkSharedCandidate(
   id: string,
 ) {
   const { env, layout } = context;
-  const project = layout.project!;
+  const project = projectSettings(layout)!;
   const repository = project.project.id;
   const cursor = readJsonIfExists(cursorPath(layout.varDir, repository)) as
     { firstPushPending?: true; tip: string | null } | undefined;

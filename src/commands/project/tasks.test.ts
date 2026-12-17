@@ -88,7 +88,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "project",
       "register",
       "--role",
-      "maintainer",
+      "product/maintainer",
       "--harness",
       "codex",
       "--native-id",
@@ -100,14 +100,14 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "project",
       "register",
       "--role",
-      "implementation",
+      "product/implementation",
       "--harness",
       "codex",
       "--native-id",
       OWNER,
     );
     expect(JSON.parse(await ok(OWNER, "session", "start")).checkpoint).toBe(
-      ".coordination-kit/handoffs/implementation/current.md",
+      ".coordination-kit/handoffs/product/implementation/current.md",
     );
 
     git("add", ".gitignore", "coordination-kit.json");
@@ -164,7 +164,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "propose",
       TASK,
       "--owner",
-      "implementation",
+      "product/implementation",
       "--title",
       "Fix input",
       "--description",
@@ -172,7 +172,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     );
     const started = await ok(OWNER, "task", "start", TASK);
     expect(JSON.parse(started)).toMatchObject({
-      task: { start: { actor: { nativeId: OWNER, role: "implementation" } } },
+      task: { start: { actor: { nativeId: OWNER, role: "product/implementation" } } },
     });
     git("checkout", "-b", "task/input");
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
@@ -408,13 +408,18 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       );
     }
     expect(JSON.parse(await setup("task", "list"))).toMatchObject({
-      tasks: [{ id: TASK, owner: "implementation", state: "landed" }],
+      tasks: [{ id: TASK, owner: "product/implementation", state: "landed" }],
     });
     if (mode === "ai") {
       await setup("work", "compact");
       await setup("work", "sync");
       const propose = ["task", "propose"] as const;
-      const scope = ["--owner", "implementation", "--description", "Declared scope"] as const;
+      const scope = [
+        "--owner",
+        "product/implementation",
+        "--description",
+        "Declared scope",
+      ] as const;
       await setup(...propose, "old-prerequisite", ...scope, "--title", "Old prerequisite");
       await setup(
         ...propose,
@@ -548,12 +553,12 @@ it("keeps external task files private through readiness and a source-only merge"
       return JSON.parse(result.out);
     };
 
-    await ok("init", "--project", "product", "--role", "maintainer");
+    await ok("init", "--project", "product");
     await ok(
       "project",
       "register",
       "--role",
-      "maintainer",
+      "product",
       "--harness",
       "codex",
       "--native-id",
@@ -564,7 +569,7 @@ it("keeps external task files private through readiness and a source-only merge"
       "propose",
       TASK,
       "--owner",
-      "maintainer",
+      "product",
       "--title",
       "Fix input",
       "--description",

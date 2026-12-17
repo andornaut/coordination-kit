@@ -33,7 +33,7 @@ import {
 } from "../../adapters/codex/rpc.ts";
 import { standaloneWakeBinding } from "../../adapters/codex/wakeBinding.ts";
 import { resolveCodexControlSocket } from "../../adapters/shared/endpoints.ts";
-import type { Layout } from "../../core/configuration/layout.ts";
+import { type Layout, projectApp } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
@@ -581,7 +581,7 @@ function applyBinding(
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
   const { store } = context;
   const wake = randomUUID();
-  const initial = context.layout.mode === "standalone" ? wakeTarget(context, role) : undefined;
+  const initial = projectApp(context.layout) !== null ? wakeTarget(context, role) : undefined;
   const check =
     initial?.harness === "codex" && "conversation" in initial
       ? await checkStandaloneBinding(context, role, initial)

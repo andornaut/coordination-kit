@@ -39,7 +39,6 @@ test("external init binds runtime to one primary checkout", async () => {
     ).toBe(0);
     expect(loadExternalLayout(source, externalRoot, git)).toMatchObject({
       externalRoot,
-      mode: "standalone",
       root: source,
     });
     expect(() => loadExternalLayout(other, externalRoot, git)).toThrow(/not bound/);

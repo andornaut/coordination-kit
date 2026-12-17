@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
-import { TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
+import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../core/testFixtures.ts";
 import { Store } from "../store/db.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { GAME, storeFixture, TECH } from "../store/testStore.ts";
@@ -59,11 +59,12 @@ function work(repo: string, id: string, title: string, owner?: string) {
 function fixture() {
   const { base, layout, root } = storeFixture();
   const game = join(base, GAME);
-  writeFixtureJson(join(root, "coordination-kit.json"), {
-    ...layout.config,
-    apps: { [GAME]: layout.config.apps[GAME] },
-    kits: {},
-  });
+  const config = coordinatorConfig() as { apps: Record<string, unknown> };
+  delete config.apps["chibis-way-home"];
+  for (const kit of ["art-kit", "delivery-kit", "game-kit"]) {
+    delete config.apps[kit];
+  }
+  writeFixtureJson(join(root, "coordination-kit.json"), config);
   writeFileSync(join(root, ".gitignore"), "/.coordination-kit/\n");
   work(root, "sc-0001", "Check preview delivery");
   work(game, "sg-0001", "Check preview delivery");

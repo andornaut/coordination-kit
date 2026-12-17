@@ -1,0 +1,142 @@
+// `role list [ADDRESS...]` and `wake status|pause|resume`: read-only role launch facts and the
+// workspace wake pause, as JSON for Workspace Kit and operators. Neither needs a session.
+import { realpathSync } from "node:fs";
+import { resolve } from "node:path";
+
+import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
+import { resolveAddresses, splitRoleKey } from "../core/address.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { type Layout, loadLayout } from "../core/configuration/layout.ts";
+import {
+  setWorkspaceWakePaused,
+  workspaceWakePaused,
+} from "../core/configuration/workspaceWake.ts";
+import { resolveHarness } from "../registry/resolve.ts";
+import type { Registry } from "../registry/schema.ts";
+import { readRegistry } from "../registry/store.ts";
+import { errorMessage, parseOptions, usageHint } from "./args.ts";
+
+export const ROLE_LIST_OPTIONS = {} as const;
+export const WAKE_OPTIONS = {} as const;
+
+export interface RoleListEntry {
+  readonly address: string;
+  readonly app: string;
+  readonly role: string | null;
+  readonly default: boolean;
+  readonly harness: string;
+  readonly conversations: { readonly claude: string | null; readonly codex: string | null };
+  readonly worktree: string;
+  readonly cwd: string;
+}
+
+export interface RoleList {
+  readonly revision: number;
+  readonly root: string;
+  readonly stateDir: string;
+  readonly codexControlSocket: string | null;
+  readonly apps: readonly { readonly app: string; readonly path: string | null }[];
+  readonly roles: readonly RoleListEntry[];
+}
+
+/** The registered roles selected by `addresses`, or all of them, with their launch facts. */
+export function roleList(
+  layout: Layout,
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  addresses: readonly string[],
+): RoleList {
+  const root = realpathSync(layout.root);
+  const host = resolve(root, registry.host.root);
+  const { apps } = layout.config;
+  const selected =
+    addresses.length === 0
+      ? Object.keys(registry.roles)
+      : resolveAddresses(apps, addresses, { all: true }).filter((key) =>
+          Object.hasOwn(registry.roles, key),
+        );
+  const roles = [...new Set(selected)].sort().map((key): RoleListEntry => {
+    const record = registry.roles[key]!;
+    const { app, role } = splitRoleKey(key);
+    const entry = Object.hasOwn(apps, app) ? apps[app] : undefined;
+    const path = role !== null && entry !== undefined ? resolve(root, entry.path) : host;
+    return {
+      address: key,
+      app,
+      conversations: {
+        claude: record.conversations.claude ?? null,
+        codex: record.conversations.codex ?? null,
+      },
+      cwd: path,
+      default: entry?.defaultRole === key,
+      harness: resolveHarness(registry, key),
+      role,
+      worktree: resolve(root, record.worktree),
+    };
+  });
+  const codex = Object.keys(registry.roles).some(
+    (key) =>
+      resolveHarness(registry, key) === "codex" || registry.roles[key]!.conversations.codex != null,
+  );
+  return {
+    apps: Object.keys(apps)
+      .sort()
+      .map((app) => ({
+        app,
+        path: resolve(root, apps[app]!.path),
+      })),
+    codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
+    revision: registry.revision,
+    roles,
+    root,
+    stateDir: resolve(layout.varDir),
+  };
+}
+
+function usage(command: string, error: unknown, io: Parameters<Handler>[0]): number {
+  io.err(`coordination-kit: invalid_role_options (${command})\n${usageHint(command, {}, error)}`);
+  return EXIT_USAGE;
+}
+
+export const roleListCommand: Handler = (io, root, args) => {
+  let positionals: string[];
+  try {
+    ({ positionals } = parseOptions(ROLE_LIST_OPTIONS, args, args.length));
+  } catch (error) {
+    return usage("role list", error, io);
+  }
+  try {
+    const layout = loadLayout(root);
+    const result = roleList(layout, readRegistry(layout), io.env, positionals);
+    io.out(`${JSON.stringify(result)}\n`);
+    return EXIT_OK;
+  } catch (error) {
+    io.err(`coordination-kit: ${errorMessage(error)}\n`);
+    return EXIT_INVALID;
+  }
+};
+
+function wakeCommand(command: string, paused?: boolean): Handler {
+  return async (io, root, args) => {
+    try {
+      parseOptions(WAKE_OPTIONS, args);
+    } catch (error) {
+      return usage(command, error, io);
+    }
+    try {
+      const layout = loadLayout(root);
+      if (paused !== undefined) {
+        await setWorkspaceWakePaused(layout, paused);
+      }
+      io.out(`${JSON.stringify({ paused: workspaceWakePaused(layout) })}\n`);
+      return EXIT_OK;
+    } catch (error) {
+      io.err(`coordination-kit: ${errorMessage(error)}\n`);
+      return EXIT_INVALID;
+    }
+  };
+}
+
+export const wakeStatus = wakeCommand("wake status");
+export const wakePause = wakeCommand("wake pause", true);
+export const wakeResume = wakeCommand("wake resume", false);

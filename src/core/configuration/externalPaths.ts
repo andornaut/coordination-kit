@@ -6,7 +6,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { readJson } from "../files/durable.ts";
 import type { GitRunner } from "../git.ts";
-import { STANDALONE_CONFIG_FILE, STANDALONE_STATE_DIR } from "./standalone.ts";
+import { CONFIG_FILE_NAME, STATE_DIR_NAME } from "./config.ts";
 import { contains, hasGitAncestor } from "./stateRoot.ts";
 
 export const EXTERNAL_BINDING_FILE = "checkout.json";
@@ -61,12 +61,12 @@ export function externalPaths(git: GitRunner, sourceRoot: string, requested: str
   ) {
     throw new Error("external root must be outside Git checkouts and Git directories");
   }
-  const varDir = join(externalRoot, STANDALONE_STATE_DIR);
+  const varDir = join(externalRoot, STATE_DIR_NAME);
   const runtime = lstatSync(varDir, { throwIfNoEntry: false });
   if (runtime && !runtime.isDirectory()) {
     throw new Error(`${varDir}: expected a directory`);
   }
-  const configFile = join(externalRoot, STANDALONE_CONFIG_FILE);
+  const configFile = join(externalRoot, CONFIG_FILE_NAME);
   const bindingFile = join(externalRoot, EXTERNAL_BINDING_FILE);
   const hasBinding = externalFileExists(bindingFile);
   const hasConfig = externalFileExists(configFile);
@@ -102,7 +102,7 @@ export function discoverExternalRoot(
   if (explicit !== undefined) {
     return externalPaths(git, sourceRoot, explicit).externalRoot;
   }
-  if (lstatSync(join(sourceRoot, STANDALONE_CONFIG_FILE), { throwIfNoEntry: false })) {
+  if (lstatSync(join(sourceRoot, CONFIG_FILE_NAME), { throwIfNoEntry: false })) {
     return undefined;
   }
   let primary: string;
@@ -114,7 +114,7 @@ export function discoverExternalRoot(
     }
     return undefined;
   }
-  if (lstatSync(join(primary, STANDALONE_CONFIG_FILE), { throwIfNoEntry: false })) {
+  if (lstatSync(join(primary, CONFIG_FILE_NAME), { throwIfNoEntry: false })) {
     return undefined;
   }
   const defaultRoot = defaultExternalRoot(git, sourceRoot, env);

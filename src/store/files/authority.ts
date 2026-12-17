@@ -3,11 +3,12 @@ import { lstatSync, mkdirSync, readdirSync, realpathSync, type Stats } from "nod
 import { isAbsolute, join, relative, resolve } from "node:path";
 
 import { rebound } from "../../core/configuration/checkoutBinding.ts";
-import { CONFIG_FILE, type Layout, LEGACY_STATE_DIR } from "../../core/configuration/layout.ts";
 import {
-  STANDALONE_CONFIG_FILE,
-  STANDALONE_STATE_DIR,
-} from "../../core/configuration/standalone.ts";
+  CONFIG_FILE_NAME,
+  type Layout,
+  LEGACY_STATE_DIR,
+  STATE_DIR_NAME,
+} from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import {
   fsyncDirectory,
@@ -226,7 +227,7 @@ function verifiedAuthority(path: string, receipt: CutoverReceipt): ActiveFileAut
 function assertNoLegacyState(layout: Layout, legacyPath: string): void {
   const localPath = join(layout.varDir, "coordination.db");
   const sourcePaths = new Set([legacyPath, localPath]);
-  if (layout.mode !== "standalone" && layout.varDir === join(layout.root, STANDALONE_STATE_DIR)) {
+  if (layout.varDir === join(layout.root, STATE_DIR_NAME)) {
     sourcePaths.add(join(layout.root, LEGACY_STATE_DIR, "coordination.db"));
   }
   for (const path of sourcePaths) {
@@ -262,11 +263,9 @@ export function fileAuthority(
 ): ActiveFileAuthority | null {
   const { root, varDir } = layout;
   const storageRoot = layout.externalRoot ?? root;
-  const canonical = layout.configFile === join(storageRoot, STANDALONE_CONFIG_FILE);
-  const state = canonical ? STANDALONE_STATE_DIR : LEGACY_STATE_DIR;
+  const state = STATE_DIR_NAME;
   if (
-    (!canonical &&
-      (layout.mode === "standalone" || layout.configFile !== join(root, CONFIG_FILE))) ||
+    layout.configFile !== join(storageRoot, CONFIG_FILE_NAME) ||
     varDir !== join(storageRoot, state) ||
     !canonicalAbsolute(legacyPath)
   ) {

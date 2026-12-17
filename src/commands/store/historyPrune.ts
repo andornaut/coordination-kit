@@ -12,7 +12,7 @@ import {
 import { isAbsolute, join, resolve } from "node:path";
 
 import type { Handler } from "../../core/cli/io.ts";
-import { gameLayout, type Layout } from "../../core/configuration/layout.ts";
+import { appLayout, type Layout } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
@@ -138,16 +138,11 @@ function reviewReceiptsDir(layout: Layout, id: string): string {
 
 /** Bind earlier releases' bus cursors, outboxes and review receipts by their exact bytes. */
 function cursorDigest(layout: Layout): string {
-  const id = layout.project?.project.id;
-  if (id !== undefined) {
-    const reviewReceipts = receiptDigests(reviewReceiptsDir(layout, id));
-    return hash(reviewReceipts.length === 0 ? [] : [{ id, reviewReceipts }]);
-  }
   return hash(
     Object.keys(layout.config.apps)
       .sort()
       .map((id) => {
-        const { busDir } = gameLayout(layout, id);
+        const { busDir } = appLayout(layout, id);
         return {
           cursor: digestFile(join(busDir, "events.cursor")),
           id,

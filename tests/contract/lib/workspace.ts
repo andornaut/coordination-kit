@@ -97,16 +97,19 @@ export class Workspace {
     });
     writeFileSync(join(this.coordinator, ".gitignore"), "/.coordination-kit/\n");
     writeJson(join(this.coordinator, "coordination-kit.json"), {
-      schema: 1,
+      schema: 2,
       apps: {
         [this.game]: {
           name: "Fixture",
           path: `../${this.game}`,
-          roles: ["art", "gameplay", "tech"].map((role) => `${this.game}/${role}`),
+          roles: ["art", "gameplay", "tech"],
+          defaultRole: "tech",
         },
+        "game-coordinator": { path: "." },
+        "art-kit": { path: "../art-kit" },
+        "delivery-kit": { path: "../delivery-kit" },
+        "game-kit": { path: "../game-kit" },
       },
-      kits: {},
-      sharedRoles: ["game-coordinator", "art-kit", "delivery-kit", "game-kit"],
     });
     this.writeRegistry({ schema: 1, revision: 1, harness: "claude", roles: {} });
   }
@@ -122,8 +125,8 @@ export class Workspace {
   }
 
   /**
-   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. Role keys
-   * without a game prefix are registered as shared roles in coordination-kit.json, as the skills do.
+   * Write .coordination-kit/registry.json, completing the 1.0 schema fields a case leaves out. A role
+   * key without an app prefix is configured as a single-role app at the workspace root.
    */
   writeRegistry(registry: Registry): void {
     const roles = Object.fromEntries(
@@ -142,12 +145,11 @@ export class Workspace {
     };
     writeJson(join(this.coordinator, ".coordination-kit", "registry.json"), complete);
     const config = this.coordinatorConfig();
-    const shared = new Set(config.sharedRoles as string[]);
-    for (const key of Object.keys(roles)) if (!key.includes("/")) shared.add(key);
-    writeJson(join(this.coordinator, "coordination-kit.json"), {
-      ...config,
-      sharedRoles: [...shared],
-    });
+    const apps = { ...(config.apps as Record<string, unknown>) };
+    for (const key of Object.keys(roles)) {
+      if (!key.includes("/") && !Object.hasOwn(apps, key)) apps[key] = { path: "." };
+    }
+    writeJson(join(this.coordinator, "coordination-kit.json"), { ...config, apps });
   }
 
   registry(): Registry {

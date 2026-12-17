@@ -85,10 +85,8 @@ describe("harness doctor handler", () => {
     });
     expect((await run(root)).code).toBe(2);
     writeFixtureJson(layout.configFile, {
-      apps: {},
-      kits: {},
-      schema: 1,
-      sharedRoles: [role],
+      apps: { [role]: { path: "." } },
+      schema: 2,
     });
     const implicit = await run(root);
     expect(implicit.out).toContain(role);

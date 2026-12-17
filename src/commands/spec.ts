@@ -22,6 +22,7 @@ import {
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
 import { TOOLS_INSTALL_OPTIONS } from "./project/toolInstall.ts";
+import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
 import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
@@ -110,7 +111,9 @@ interface GroupedSpec extends CommandSpec {
     | "status"
     | "work"
     | "docs"
-    | "graph";
+    | "graph"
+    | "role"
+    | "wake";
 }
 const SCOPE = {
   app: { multiple: true, type: "string" },
@@ -523,6 +526,30 @@ export const SPECS = {
       harness: { type: "string" },
     },
     summary: "atomically select harness overrides for an explicit scope without activating roles",
+  },
+  "role list": {
+    forms: [["[ADDRESS...]"]],
+    group: "role",
+    options: ROLE_LIST_OPTIONS,
+    summary: "print registered roles with their launch facts as JSON; needs no session",
+  },
+  "wake status": {
+    forms: [[]],
+    group: "wake",
+    options: WAKE_OPTIONS,
+    summary: "print whether workspace wakes are paused",
+  },
+  "wake pause": {
+    forms: [[]],
+    group: "wake",
+    options: WAKE_OPTIONS,
+    summary: "pause workspace wakes once every wake in progress has finished",
+  },
+  "wake resume": {
+    forms: [[]],
+    group: "wake",
+    options: WAKE_OPTIONS,
+    summary: "resume workspace wakes",
   },
   "claude channel": {
     forms: [["conversation?", "poll-seconds?"]],
