@@ -148,8 +148,9 @@ actual caller, never to a record's owner. `--role` as an actor, `--native-id`, `
 actor-only `--owner` and the Codex worker lineage proof are removed. A session that no role is
 bound to is refused with `caller-unbound`. A Claude subagent runs in its parent's session and acts
 as its parent's role; a Codex child thread acts as its nearest spawn ancestor bound on Codex, read
-from the Codex rollout files. `join`, `msg inbox`, `msg peek`, `question open`, `handoff ready`
-without an address and `wake channel` refuse a plain shell with `session-required`.
+from the Codex rollout files. Both `CLAUDE_CODE_SESSION_ID` and `CODEX_THREAD_ID` set is
+`caller-ambiguous`. `join`, `msg inbox`, `msg peek`, `question open`, `handoff ready` without an
+address and `wake channel` refuse a plain shell with `session-required`.
 
 Selectors are positional addresses: `status ADDRESS`, `question list ADDRESS`,
 `hold list ADDRESS`, `msg history ADDRESS`, `role list ADDRESS...` and
@@ -169,8 +170,13 @@ removed.
   role.
 - `hold set [ID] TARGET` is the one way to set a hold: `APP/ROLE` holds a role, `APP` every role
   of the app (including roles added later), and `APP:WORK_ID` a work item. A role or app hold
-  withholds wakes and refuses `work start` of the held roles' items. `hold release` prints
+  withholds wakes. A hold that covers an item refuses its `work start` (`work-held`), and a
+  pending question that names it in `--depends-on` its start, ready and verify
+  (`work-question-pending`), for proposed and work-file items alike. `hold release` prints
   `wakes: [{role, status}]` for the roles it held.
+- `work cancel` and `work replace-dependency` of a proposed item accept its owner or the operator
+  (`not-owner`), as every other work write does. The operator is not refused for the owner's role
+  or app hold.
 - Historical holds replay: an `app:` hold or `app:` policy hold is an app hold; a `role:` policy
   hold is a role hold owned by that role; a policy hold on a work item holds that item. A hold
   whose target no longer exists holds nothing and stays in `hold list` until released. See

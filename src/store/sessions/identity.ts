@@ -92,13 +92,17 @@ function codexAncestorRoles(
 
 /**
  * The calling session's binding, or the operator without a session. A Codex child thread acts as
- * its nearest spawn ancestor bound on Codex. A session that matches no registered role is
- * `caller-unbound`; one that matches several is `caller-ambiguous`.
+ * its nearest spawn ancestor bound on Codex. Both session variables set, or a session that matches
+ * several roles, is `caller-ambiguous`; a session that matches no registered role is
+ * `caller-unbound`.
  */
 export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Actor {
   const ids = sessionIds(env);
   if (Object.keys(ids).length === 0) {
     return OPERATOR_ACTOR;
+  }
+  if (Object.keys(ids).length > 1) {
+    throw new StoreError("caller-ambiguous");
   }
   let matches = boundRoles(registry, ids);
   if (matches.length === 0) {

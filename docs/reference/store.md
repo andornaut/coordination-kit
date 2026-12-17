@@ -78,8 +78,8 @@ Every write is attributed to the actual caller, which comes only from the sessio
 
 - **Session caller.** The native ID is `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. The caller
   is the registered role whose effective harness conversation equals that ID. An ID that binds no
-  role is `caller-unbound`, and one that matches several roles is `caller-ambiguous`. `join`
-  also refuses both variables set as `caller-ambiguous`.
+  role is `caller-unbound`. Both variables set, or an ID that matches several roles, is
+  `caller-ambiguous`.
 - **Subagents and child threads.** A Claude subagent shares its parent's session ID and so its
   binding. A Codex child thread whose own ID binds no role acts as its nearest spawn ancestor
   bound on Codex, recorded with that ancestor's native ID. The lineage comes from each thread's
@@ -379,9 +379,10 @@ ID again with the same owner, scope and reason while it is active is a no-op; an
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
 the operator (`not-owner` otherwise); a repeat is a no-op.
 
-A role or app hold withholds wakes to each role it holds, refuses `work start` of an item a held
-role owns (`work-held`), and refuses a held role's own work transitions (`project-role-held`). A
-work hold covers its item. Releasing a hold attempts one guarded wake of each role it held.
+A role or app hold withholds wakes to each role it holds, refuses `work start` of an item of either
+kind that a held role owns (`work-held`), and refuses a held role's own transitions of a proposed
+item (`project-role-held`). The operator may still cancel or rewire such an item. A work hold
+covers its item. Releasing a hold attempts one guarded wake of each role it held.
 
 Historical holds replay with whatever effect still maps onto current apps and roles, and are
 released the same way:

@@ -651,8 +651,10 @@ role.
 coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
 ```
 
-Starts an open, unheld item. Starting a proposed item approves it. For a work-file item, `--parent`
-links the parent item and `--dispatch` records where the work runs.
+Starts an open item of either kind. A covering work, role or app hold refuses it (`work-held`), as
+does a pending question that names it in `--depends-on` (`work-question-pending`). Starting a
+proposed item approves it. For a work-file item, `--parent` links the parent item and `--dispatch`
+records where the work runs.
 
 ### work file
 
@@ -749,7 +751,7 @@ coordination-kit work cancel WORK [--reason TEXT]
 ```
 
 Declines or cancels a proposed item (`--reason` required), or closes a work-file item whose file on
-`main` says `cancelled`.
+`main` says `cancelled`. The operator may cancel a proposed item whose owner is held.
 
 ### work replace-dependency
 
@@ -757,7 +759,7 @@ Declines or cancels a proposed item (`--reason` required), or closes a work-file
 coordination-kit work replace-dependency WORK --dependency [APP:]WORK_ID --replacement [APP:]WORK_ID
 ```
 
-Replaces a proposed item's dependency.
+Replaces a proposed item's dependency. The operator may replace it while the owner is held.
 
 ### work compact
 

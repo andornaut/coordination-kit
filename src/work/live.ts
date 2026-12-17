@@ -169,14 +169,28 @@ interface Target {
   readonly owner: string;
 }
 
-function workHolds(context: WorkContext, store: Store, at: Target): readonly CoveringHold[] {
+/** A work item of either kind, as holds and question fences cover it. */
+export interface FencedItem {
+  readonly app: App;
+  readonly ref: WorkRef;
+  readonly owner: string;
+}
+
+function workHolds(context: WorkContext, store: Store, at: FencedItem): readonly CoveringHold[] {
   const holds = (context.holds ?? storeHolds)(store, at.ref, holdCover(at));
   return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
 }
 
 /** A hold covers an item through its owner role and through its app. */
-function holdCover(at: Target): HoldCover {
+function holdCover(at: FencedItem): HoldCover {
   return { appId: at.app.id, owner: at.owner };
+}
+
+/** Refuse an item a work, role or app hold covers (`work-held`). */
+export function requireUnheld(context: WorkContext, store: Store, at: FencedItem): void {
+  if (workHolds(context, store, at).length > 0) {
+    throw new StoreError("work-held");
+  }
 }
 
 function target(context: WorkContext, item: ItemRef): Target {
@@ -307,11 +321,12 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
   }
 }
 
-function pendingWorkQuestions(store: Store, at: Target): string[] {
+function pendingWorkQuestions(store: Store, at: Pick<FencedItem, "ref">): string[] {
   return [...new Set(dependentQuestions(store, at.ref))];
 }
 
-function requireAnsweredDependencies(store: Store, at: Target): void {
+/** Refuse an item a pending `question open --depends-on` fences (`work-question-pending`). */
+export function requireAnsweredDependencies(store: Store, at: Pick<FencedItem, "ref">): void {
   if (pendingWorkQuestions(store, at).length > 0) {
     throw new StoreError("work-question-pending");
   }
@@ -334,10 +349,7 @@ export function workStart(
     }
   }
   return withWorkWrite(context, at, (store, at) => {
-    const holds = workHolds(context, store, at);
-    if (holds.length > 0) {
-      throw new StoreError("work-held");
-    }
+    requireUnheld(context, store, at);
     requireAnsweredDependencies(store, at);
     const prior = parent === null ? null : (readWorkRecord(store, at.ref)?.parent ?? null);
     const parentRef =

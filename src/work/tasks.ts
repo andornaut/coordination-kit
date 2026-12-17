@@ -19,6 +19,7 @@ import { holdGuard } from "../store/decisions/questions.ts";
 import { closeProjectTask, replaceProjectDependency } from "../store/projects/dependencies.ts";
 import {
   type DependencyLookup,
+  isClosedProjectTask,
   landProjectTask,
   linkProjectReview,
   listProjectTasks,
@@ -38,6 +39,7 @@ import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
 import { type App, appNamed, type ItemRef, resolveItem, WORK_ID } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
+import { type FencedItem, requireAnsweredDependencies, requireUnheld } from "./live.ts";
 import { projectBase, projectCandidate, projectLanding } from "./projectGit.ts";
 import { checkSharedCandidate } from "./sync.ts";
 
@@ -108,6 +110,7 @@ function checkRole(
   store: Store,
   app: App,
   role: string,
+  holds = true,
 ): void {
   const binding = Object.hasOwn(roles.roles, role) ? roles.roles[role] : undefined;
   ensure(
@@ -118,19 +121,29 @@ function checkRole(
           binding.phase !== "source-held",
     "project-actor-inactive",
   );
-  const harness = binding === undefined ? null : resolveHarness(roles, role);
-  ensure(holdGuard(store, role, harness).status === "clear", "project-role-held");
+  if (holds) {
+    const harness = binding === undefined ? null : resolveHarness(roles, role);
+    ensure(holdGuard(store, role, harness).status === "clear", "project-role-held");
+  }
 }
 
 /**
+ * Who may run a task transition. `any`: any active, unheld caller. `owner`: the item's owner or
+ * the operator. `start`: as `owner`, with holds left to the start's own `work-held` check.
+ * `close`: as `owner`, and the operator is not refused for the owner's state or holds.
+ */
+type Route = "any" | "owner" | "start" | "close";
+
+/**
  * Run a task transition under the task lock, as the caller: the calling session's role or, from a
- * plain shell, the operator. A session caller must be active and unheld; on an owner verb it must
- * be the item's owner. The owner must be unheld. `proposed` names the owner of a new item.
+ * plain shell, the operator. A session caller must be active and unheld; except on `any` it must
+ * be the item's owner. The owner must be active and unheld. `proposed` names the owner of a new
+ * item.
  */
 async function mutate<T>(
   context: WorkContext,
   item: ItemRef,
-  route: "owner" | "any",
+  route: Route,
   action: (store: Store, actor: ProjectTaskActor, target: Target) => T | Promise<T>,
   proposed?: string,
 ): Promise<T> {
@@ -149,12 +162,14 @@ async function mutate<T>(
         const caller = identifyCaller(roles, context.env) as ProjectTaskActor;
         return withStore(context, async (store) => {
           const role = proposed ?? exactTask(context, store, item).owner;
-          if (!isOperator(caller)) {
-            checkRole(context, roles, store, item.app, caller.role);
+          const holds = route !== "start";
+          const operator = isOperator(caller);
+          if (!operator) {
+            checkRole(context, roles, store, item.app, caller.role, holds);
             ensure(route === "any" || caller.role === role, "not-owner");
           }
-          if (caller.role !== role) {
-            checkRole(context, roles, store, item.app, role);
+          if (caller.role !== role && !(operator && route === "close")) {
+            checkRole(context, roles, store, item.app, role, holds);
           }
           return action(store, caller, target);
         });
@@ -501,14 +516,25 @@ export function taskPropose(
   );
 }
 
+/** A store-proposed item as holds and question fences cover it. */
+function fenced(item: ItemRef, record: ProjectTask): FencedItem {
+  return { app: item.app, owner: record.owner, ref: { id: record.id, repository: item.app.id } };
+}
+
+/** `work start`: refused, as for a work-file item, under a covering hold or a question fence. */
 export function taskStart(context: WorkContext, item: ItemRef) {
-  return mutate(context, item, "owner", (store, actor) =>
-    startProjectTask(store, actor, item.id, dependencyLookup(context, store)),
-  );
+  return mutate(context, item, "start", (store, actor) => {
+    const record = exactTask(context, store, item);
+    if (!isClosedProjectTask(record.state)) {
+      requireUnheld(context, store, fenced(item, record));
+      requireAnsweredDependencies(store, fenced(item, record));
+    }
+    return startProjectTask(store, actor, item.id, dependencyLookup(context, store));
+  });
 }
 
 export function taskCancel(context: WorkContext, item: ItemRef, reason: string) {
-  return mutate(context, item, "any", async (store, actor, target) => {
+  return mutate(context, item, "close", async (store, actor, target) => {
     const record = exactTask(context, store, item);
     const state = record.state === "proposed" ? "declined" : "cancelled";
     if (record.state === "ready") {
@@ -527,7 +553,7 @@ export function taskReplaceDependency(
     input.dependency,
     input.replacement,
   ]) as [string, string];
-  return mutate(context, item, "any", (store, actor) =>
+  return mutate(context, item, "close", (store, actor) =>
     replaceProjectDependency(
       store,
       actor,
@@ -622,6 +648,7 @@ export function taskReady(
 ) {
   return mutate(context, item, "owner", async (store, actor, target) => {
     const record = exactTask(context, store, item);
+    requireAnsweredDependencies(store, fenced(item, record));
     const branch = checkBranch(context, target, input.branch);
     const headSha = input.head;
     const requestedBase = input.base;
@@ -849,6 +876,7 @@ export function taskVerify(context: WorkContext, item: ItemRef, evidence?: strin
     if (record.state === "landed") {
       return { duplicate: true, task: record };
     }
+    requireAnsweredDependencies(store, fenced(item, record));
     const candidate = candidateOf(record);
     originalTarget(context, target, candidate);
     let review: Review | undefined;

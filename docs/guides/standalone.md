@@ -20,7 +20,8 @@ start an item and write its work file. The candidate and landing workflow needs 
 Bind each agent session with `ck join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is
 recorded as such. A session caller must be active and unheld. The owner verbs (`start`, `ready`,
-`pr`, `merge`, `verify`) refuse a session bound to another role with `not-owner`.
+`pr`, `merge`, `verify`, `cancel`, `replace-dependency`) refuse a session bound to another role
+with `not-owner`.
 
 ## Set up an external install
 

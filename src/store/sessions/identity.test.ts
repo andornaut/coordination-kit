@@ -27,14 +27,12 @@ describe("identifyCaller", () => {
       nativeId: ART,
       role: "archies-dog-walks/art",
     });
-    // A variable naming no binding is ignored when the other variable binds a role.
-    expect(
-      identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: TECH_CODEX }),
-    ).toEqual({ nativeId: COORDINATOR, role: "game-coordinator" });
-    // Both variables binding a role is ambiguous.
-    expect(() =>
-      identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART }),
-    ).toThrow("caller-ambiguous");
+    // Both variables set is ambiguous, whether or not each binds a role.
+    for (const codex of [TECH_CODEX, ART]) {
+      expect(() =>
+        identifyCaller(roles, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: codex }),
+      ).toThrow("caller-ambiguous");
+    }
   });
 
   it("is the operator without a session and refuses an unbound session", () => {

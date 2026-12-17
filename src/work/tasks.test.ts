@@ -446,7 +446,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         `product:${PREREQUISITE}`,
       );
       expect(
-        JSON.parse(await setup("work", "cancel", PREREQUISITE, "--reason", "Superseded scope")),
+        JSON.parse(await ok(OWNER, "work", "cancel", PREREQUISITE, "--reason", "Superseded scope")),
       ).toMatchObject({ task: { state: "declined" } });
       expect(await invoke(OWNER, "work", "start", DEPENDENT)).toMatchObject({ code: 3 });
       const replace = [
@@ -459,7 +459,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         `product:${TASK}`,
       ];
       expect(JSON.parse(await ok(OWNER, ...replace))).toMatchObject({ duplicate: false });
-      expect(JSON.parse(await setup(...replace))).toMatchObject({ duplicate: true });
+      expect(JSON.parse(await ok(OWNER, ...replace))).toMatchObject({ duplicate: true });
       expect(JSON.parse(await ok(OWNER, "work", "start", DEPENDENT))).toMatchObject({
         task: { dependsOn: [TASK], state: "in-progress" },
       });
@@ -742,7 +742,7 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     }
     expect(await run(repo, "work", "start", "sample-0001")).toMatchObject({
       code: 3,
-      err: '{"error":"project-role-held"}\n',
+      err: '{"error":"work-held"}\n',
     });
 
     git("add", "coordination-kit.json", ".gitignore");
@@ -759,6 +759,130 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       code: 0,
       json: { items: [{ id: "sample-0001", kind: "proposed", milestone: "proposed" }] },
     });
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+it("fences a proposed item's start like a work-file item and closes it for its owner or the operator", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ck-proposed-"));
+  try {
+    const repo = join(scratch, "sample");
+    mkdirSync(repo);
+    execFileSync("git", ["init", "-q", "-b", "main"], { cwd: repo });
+    const runAs = async (session: NodeJS.ProcessEnv, ...args: string[]) => {
+      let err = "";
+      const code = await main(
+        {
+          cwd: repo,
+          env: { PATH: process.env.PATH, ...session },
+          err: (text) => {
+            err += text;
+          },
+          out: () => undefined,
+        },
+        args,
+      );
+      return { code, err };
+    };
+    const owner = { CODEX_THREAD_ID: OWNER };
+    const other = { CODEX_THREAD_ID: MAINTAINER };
+    const refused = (error: string) => ({ code: 3, err: `{"error":"${error}"}\n` });
+    const ok = { code: 0, err: "" };
+    expect(
+      await runAs({}, "init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
+    ).toMatchObject(ok);
+    for (const [id, ...extra] of [
+      ["sample-0001"],
+      ["sample-0002", "--depends-on", "sample-0001"],
+      ["sample-0003"],
+      ["sample-0004"],
+    ] as [string, ...string[]][]) {
+      // eslint-disable-next-line no-await-in-loop
+      const proposed = await runAs(
+        {},
+        ...["work", "propose", id, "--owner", "sample/reviewer"],
+        ...["--title", "Review", "--description", "Check.", ...extra],
+      );
+      expect(proposed).toMatchObject(ok);
+    }
+    expect(await runAs(owner, "join", "sample/reviewer")).toMatchObject(ok);
+    expect(await runAs(other, "join", "sample/maintainer")).toMatchObject(ok);
+    const replace = ["--dependency", "sample-0001", "--replacement", "sample-0004"];
+
+    // Another role neither cancels nor rewires the owner's item.
+    expect(await runAs(other, "work", "cancel", "sample-0001", "--reason", "No")).toMatchObject(
+      refused("not-owner"),
+    );
+    expect(
+      await runAs(other, "work", "replace-dependency", "sample-0002", ...replace),
+    ).toMatchObject(refused("not-owner"));
+
+    // A work, role or app hold refuses the start for the owner and the operator alike.
+    for (const [index, target] of ["sample:sample-0003", "sample/reviewer", "sample"].entries()) {
+      const hold = `h-test-${index}`;
+      // eslint-disable-next-line no-await-in-loop
+      expect(await runAs({}, "hold", "set", hold, target, "--reason", "Wait")).toMatchObject(ok);
+      for (const caller of [owner, {}]) {
+        // eslint-disable-next-line no-await-in-loop
+        expect(await runAs(caller, "work", "start", "sample-0003")).toMatchObject(
+          refused("work-held"),
+        );
+      }
+      // eslint-disable-next-line no-await-in-loop
+      expect(await runAs({}, "hold", "release", hold)).toMatchObject(ok);
+    }
+
+    // A pending question fences the start until it closes.
+    expect(
+      await runAs(
+        owner,
+        ...["question", "open", "q-fence", "--title", "Proceed", "--option", "Yes"],
+        ...["--option", "No", "--depends-on", "sample-0003"],
+      ),
+    ).toMatchObject(ok);
+    expect(await runAs(owner, "work", "start", "sample-0003")).toMatchObject(
+      refused("work-question-pending"),
+    );
+    expect(await runAs(owner, "question", "cancel", "q-fence", "--reason", "Moot")).toMatchObject(
+      ok,
+    );
+
+    // The owner's role hold refuses its own transitions, but not the operator's cleanup.
+    expect(
+      await runAs({}, "hold", "set", "h-test-role", "sample/reviewer", "--reason", "Wait"),
+    ).toMatchObject(ok);
+    expect(await runAs(owner, "work", "cancel", "sample-0004", "--reason", "No")).toMatchObject(
+      refused("project-role-held"),
+    );
+    expect(await runAs({}, "work", "cancel", "sample-0001", "--reason", "Dropped")).toMatchObject(
+      ok,
+    );
+    expect(await runAs({}, "work", "replace-dependency", "sample-0002", ...replace)).toMatchObject(
+      ok,
+    );
+    expect(await runAs({}, "hold", "release", "h-test-role")).toMatchObject(ok);
+    expect(await runAs(owner, "work", "start", "sample-0003")).toMatchObject(ok);
+
+    // The question fence also holds a started item at ready and verify.
+    expect(
+      await runAs(
+        owner,
+        ...["question", "open", "q-ready", "--title", "Ship", "--option", "Yes"],
+        ...["--option", "No", "--depends-on", "sample-0003"],
+      ),
+    ).toMatchObject(ok);
+    const candidate = ["--branch", "task/review", "--head", "a".repeat(40)];
+    expect(
+      await runAs(
+        owner,
+        ...["work", "ready", "sample-0003", ...candidate],
+        ...["--summary", "Done", "--evidence", "Checked"],
+      ),
+    ).toMatchObject(refused("work-question-pending"));
+    expect(await runAs(owner, "work", "verify", "sample-0003")).toMatchObject(
+      refused("work-question-pending"),
+    );
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }
