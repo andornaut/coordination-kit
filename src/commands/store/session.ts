@@ -20,7 +20,10 @@ import { syncJoinedSkills } from "../managedSkills.ts";
 import { roleCwd } from "../roleList.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
-export const JOIN_OPTIONS = { replace: { type: "boolean" } } as const;
+export const JOIN_OPTIONS = {
+  "default-role": { type: "boolean" },
+  replace: { type: "boolean" },
+} as const;
 export const HANDOFF_OPEN_OPTIONS = {} as const;
 export const HANDOFF_READY_OPTIONS = {} as const;
 export const HANDOFF_ID_OPTIONS = { id: { type: "string" } } as const;
@@ -51,15 +54,20 @@ export const join: Handler = joinVerb(
   JOIN_OPTIONS,
   async (context, values, [address]): Promise<JoinOutput & { skillSync?: unknown }> => {
     const replace = values.replace === true;
+    const defaultRole = values["default-role"] === true;
     if (address === undefined) {
-      if (replace) {
-        throw new Usage("--replace needs ADDRESS");
+      if (replace || defaultRole) {
+        throw new Usage(`--${replace ? "replace" : "default-role"} needs ADDRESS`);
       }
     } else {
       checkAddress(address);
+      if (defaultRole && parseAddress(address).role !== null) {
+        throw new Usage("--default-role needs APP, not APP/ROLE");
+      }
     }
     const joined = await storeJoin(context, {
       cwd: context.cwd,
+      ...(defaultRole ? { defaultRole } : {}),
       replace,
       version: VERSION,
       ...(address === undefined ? {} : { address }),

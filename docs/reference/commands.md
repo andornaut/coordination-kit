@@ -40,13 +40,17 @@ plain shell, with neither variable set, is the operator, recorded as the reserve
 
 ### Addresses
 
-A role is addressed as `APP` or `APP/ROLE`. `APP` is the app's default role: the only role of a
-single-role app, or the configured `defaultRole` of an app with several roles. An app with several
-roles and no default refuses `APP` alone. Selectors that accept several roles also take `APP/*` for
-every role of an app. App IDs and role names are slugs; see
-[apps and roles](configuration.md#apps-and-roles). A malformed address is a usage error (exit 2);
-a well-formed one that names no configured role is a refusal (exit 3, `unknown-address` where the
-command has no more specific code).
+An address is `APP` or `APP/ROLE`. `APP` means every role of the app, including roles added to its
+configuration later; `APP/ROLE` means that one role. A single-role app has one unnamed role,
+addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
+role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner`, `--owner`, the
+configured `coordinator`), `APP` of an app with several roles is refused: `msg send --to`, `join`
+and `handoff ready` refuse it with `role-ambiguous`. `msg send --to APP --default-role` and
+`join APP --default-role` name the app's [default role](configuration.md#apps-and-roles);
+`--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
+[apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
+usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
+`unknown-address` where the command has no more specific code).
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
@@ -110,9 +114,10 @@ coordination-kit init --external [--project ID] [--remote REMOTE] [--default-bra
 ```
 
 Sets up the primary checkout as a single-app project: writes `coordination-kit.json` with one app at
-`.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, else a
-single-role app), creates the registry, `docs/work/` and the ignore rule for `.coordination-kit/`,
-and prints the `join` command for each role. Rerunning it with the same settings is a no-op.
+`.` (its ID from `--project`, else the checkout directory name; several roles from `--role`, the
+first as `defaultRole`, else a single-role app), creates the registry, `docs/work/` and the ignore
+rule for `.coordination-kit/`, and prints the `defaultRole` and the `join` command for each role.
+Rerunning it with the same settings is a no-op.
 `--external` keeps the configuration and state outside the checkout. See
 [standalone projects](../guides/standalone.md).
 
@@ -130,13 +135,16 @@ archives, verifying each digest, and selects them under the ignored `node_module
 
 ```text
 coordination-kit join [ADDRESS]
-coordination-kit join ADDRESS --replace
+coordination-kit join ADDRESS --default-role
+coordination-kit join ADDRESS [--default-role] --replace
 ```
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
 an address, then records the session start and prints the binding, registry phase, checkpoint path,
-counts of pending questions, active holds and open messages, and open handoffs. `APP` addresses a
-single-role app; an app with several roles needs `APP/ROLE` (`role-required`).
+counts of pending questions, active holds and open messages, and open handoffs. The address is
+`APP/ROLE`, `APP` of a single-role app, or `APP --default-role` for the app's default role; `APP`
+alone of an app with several roles is `role-ambiguous`, and `--default-role` with `APP/ROLE` or
+without an address is a usage error.
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
   harness becomes the role's harness. The first bind creates the registry.
@@ -217,7 +225,7 @@ reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}], c
 coordination-kit status [ADDRESS] [--since ISO_TIMESTAMP] [--state STATE ...] [--audit] [--format json|markdown]
 ```
 
-Read-only status of every configured app's work items, or of one app (`APP` or `APP/*`) or role
+Read-only status of every configured app's work items, or of one app (`APP`) or role
 (`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local `main`
 and, when present, `origin/main`, with no fetch, and the store is read once.
 
@@ -297,7 +305,7 @@ malformed address or `--state`, exits 2.
 coordination-kit role list [ADDRESS...]
 ```
 
-Prints the registered roles, or those the addresses select (`APP/*` allowed), with their launch
+Prints the registered roles, or those the addresses select, with their launch
 facts. Needs no session and works while roles are held. An unknown app or role is
 `unknown-address`; a malformed address exits 2.
 
@@ -367,15 +375,17 @@ notification per wake of that role. A process without a Claude session is refuse
 ### msg send
 
 ```text
-coordination-kit msg send --to ADDRESS [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND=REF ...]
-coordination-kit msg send --to ADDRESS [--from ADDRESS] [--key KEY] --body TEXT [--link KIND=REF ...]
+coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND=REF ...]
+coordination-kit msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body TEXT [--link KIND=REF ...]
 ```
 
-Stores a message for the registered role `--to` addresses, then attempts one guarded wake. The
-sender is the session's binding, the operator at a plain shell, or the registered role `--from`
-names. `--key` makes a retry the same message. `--body-file` is read relative to the working
-directory and must be UTF-8. `--link` values are `KIND=REF`, such as `work=ck-0017`. Prints
-`{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
+Stores a message for the one registered role `--to` names, then attempts one guarded wake. The
+recipient is `APP/ROLE`, `APP` of a single-role app, or with `--default-role` the default role of
+`APP`; `--to APP` of an app with several roles is `role-ambiguous`. The sender is the session's
+binding, the operator at a plain shell, or the registered role `--from` names. `--key` makes a
+retry the same message. `--body-file` is read relative to the working directory and must be UTF-8.
+`--link` values are `KIND=REF`, such as `work=ck-0017`. Prints `{schema, message, duplicate, wake}`,
+and exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
 
 ### msg inbox
@@ -430,7 +440,7 @@ coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 ```
 
 Prints message event metadata in order, without bodies, optionally only events touching the
-addressed roles (`APP/*` allowed). `--limit` defaults to 1000.
+addressed roles. `--limit` defaults to 1000.
 
 ## Questions and holds
 
@@ -492,9 +502,12 @@ question's address.
 coordination-kit hold set [HOLD_ID] TARGET --reason TEXT
 ```
 
-Sets a hold owned by the caller on a role (`TARGET` as an address) or a work item (`APP:WORK_ID`).
-Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes as
-dashes. A held role's session start and wakes are withheld until the hold is released.
+Sets a hold owned by the caller. `TARGET` is `APP/ROLE` for one role, `APP` for every role of the
+app (scope `app:APP`, which also holds roles added to the app later), or `APP:WORK_ID` for one work
+item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes as
+dashes. Until it is released, a hold withholds wakes of each role it holds and refuses
+`work start` of each item it covers: the item itself, or any item a held role owns. `join` counts a
+role's active holds.
 
 ### hold release
 
@@ -503,7 +516,8 @@ coordination-kit hold release HOLD_ID
 ```
 
 Releases a hold. Only its owner or the operator releases it (`not-owner`). Attempts one guarded wake
-of the role it held.
+of each role it held: the role of a role hold, every configured role of an app hold's app, none for
+a work hold. Prints `{schema, hold, duplicate, wakes: [{role, status}]}`.
 
 ### hold list
 
@@ -511,7 +525,9 @@ of the role it held.
 coordination-kit hold list [ADDRESS] [--state active|released]
 ```
 
-Lists holds in setting order, optionally only those owned by or holding the addressed roles.
+Lists holds in setting order, optionally only those owned by or holding the addressed roles; an app
+hold holds every role of its app. A historical hold whose target no longer maps onto a configured
+app or role is still listed without the filter.
 
 ## Handoffs
 
@@ -621,9 +637,10 @@ Prints a work-file item's store events in order.
 coordination-kit work propose WORK [--owner ADDRESS] --title TEXT --description TEXT [--depends-on [APP:]WORK_ID ...] [--ai-review required|off]
 ```
 
-Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes an address of the item's
-app, `APP` for its default role or `APP/ROLE`; another value is `project-owner-unconfigured`.
-Without it the owner is the app's default or only role.
+Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role of the item's app,
+`APP/ROLE`, or `APP` for a single-role app; another value is `project-owner-unconfigured`. An app
+with several roles needs `--owner` (a usage error without it); a single-role app defaults to its
+role.
 `--ai-review` overrides the configured [AI review](configuration.md#review) for this item.
 
 ### work start

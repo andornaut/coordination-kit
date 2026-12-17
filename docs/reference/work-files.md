@@ -33,21 +33,21 @@ the [decision-line format](#decision-lines). Front matter identifies and indexes
 References, link to the design page and any related or superseded records using paths relative
 to the work file. Keep their IDs in front matter for tools that read the index.
 
-| Front matter | Content                                                                                                                                                                      |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                                                                                      |
-| `title`      | A short imperative title.                                                                                                                                                    |
-| `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                                                                       |
-| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                                                                    |
-| `design`     | The design area in `docs/design/`.                                                                                                                                           |
-| `related`    | A list of related work IDs.                                                                                                                                                  |
-| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                                                                     |
-| `owner`      | The owning role as an address of the app, `APP` for its default role or `APP/ROLE`, such as `dashboard/builder`, when the app's roles leave it ambiguous; omitted otherwise. |
-| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                                                                 |
-| `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment.                                                |
+| Front matter | Content                                                                                                                                                  |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                                                                  |
+| `title`      | A short imperative title.                                                                                                                                |
+| `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                                                   |
+| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                                                |
+| `design`     | The design area in `docs/design/`.                                                                                                                       |
+| `related`    | A list of related work IDs.                                                                                                                              |
+| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                                                 |
+| `owner`      | The owning role as `APP/ROLE`, such as `dashboard/builder` (or `APP` for a single-role app), when the app's roles leave it ambiguous; omitted otherwise. |
+| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                                             |
+| `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment.                            |
 
 Without `owner`, the item belongs to the app's only role, else to the role named like its
-`design` area, else to the app's default role. `check`, `work start`, `work show`, `work list` and
+`design` area. `check`, `work start`, `work show`, `work list` and
 `work propose --owner` resolve the address the same way; a bare role name such as `builder` names no
 role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
 reports it as `field-invalid`.

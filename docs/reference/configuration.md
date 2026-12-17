@@ -53,13 +53,13 @@ Its key in `apps` is the app ID.
   apps may share a checkout. A project is one app at `"."`.
 - `name`: display name, default the app ID.
 - `roles`: two or more role names. Omit it for a single-role app.
-- `defaultRole`: one of `roles`, the role `APP` alone addresses. Only an app with `roles` takes
-  it.
+- `defaultRole`: one of `roles`, required with `roles`, so adding a role means choosing one. It is
+  the role `msg send --to APP --default-role` and `join APP --default-role` use; nothing else
+  reads it. A single-role app takes no `defaultRole`: its one role is the default.
 
 A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
-one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the
-[addresses](commands.md#addresses) every command takes and the keys of the
-[registry](registry.md).
+one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the
+[registry](registry.md); an [address](commands.md#addresses) `APP` targets every role of the app.
 
 Adding `roles` to a single-role app changes its role key from `APP` to `APP/ROLE`. Until the
 registry follows, every command that reads it refuses with
@@ -79,8 +79,8 @@ ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 
 ## Coordinator
 
-The optional `coordinator` names the role that receives the store's reports, as an address that
-resolves to one configured role. It receives
+The optional `coordinator` names the role that receives the store's reports: `APP/ROLE`, or `APP`
+of a single-role app. It receives
 [wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
 the registry does not bind it, no report is sent.
 

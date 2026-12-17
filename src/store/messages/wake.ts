@@ -67,7 +67,7 @@ import { isCurrentWorkAction } from "./workActions.ts";
 
 /**
  * The store question and hold check, run after the registry checks. The default,
- * `questionHoldGuard`, blocks pending questions and recipient role holds.
+ * `questionHoldGuard`, blocks pending questions and holds on the recipient role or its app.
  */
 export type StoreWakeGuard = (store: Store, role: string, harness?: Harness | null) => WakeGuard;
 

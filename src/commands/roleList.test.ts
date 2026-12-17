@@ -99,7 +99,7 @@ describe("role list", () => {
   it("selects roles by address and refuses an unknown or malformed one", async () => {
     const { root } = fixture();
     const selections = await Promise.all(
-      ["archies-dog-walks", "archies-dog-walks/tech", "archies-dog-walks/*"].map((address) =>
+      ["archies-dog-walks", "archies-dog-walks/tech"].map((address) =>
         run(roleListCommand, root, address),
       ),
     );
@@ -118,7 +118,7 @@ describe("role list", () => {
       code: 3,
       err: '{"error":"unknown-address"}\n',
     });
-    for (const malformed of ["Archie/Tech", "a/b/c"]) {
+    for (const malformed of ["Archie/Tech", "a/b/c", "archies-dog-walks/*"]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(roleListCommand, root, malformed)).toMatchObject({
         code: 2,

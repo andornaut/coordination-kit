@@ -99,7 +99,7 @@ function optional<K extends string>(key: K, value: string | undefined): Partial<
 /** The optional ADDRESS positional of a list verb, well formed. */
 function addresses(values: Values): string[] {
   const value = text(values, "id");
-  return value === undefined ? [] : [wellFormedAddress(value, { all: true })];
+  return value === undefined ? [] : [wellFormedAddress(value)];
 }
 
 /** The answer verbs' context: this host's name and the owner app's main work file. */

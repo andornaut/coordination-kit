@@ -1,10 +1,10 @@
 // Questions, holds and decisions over the store. A question is a pending prompt owned by one role;
 // answering it closes it and records the exact answer, which becomes a typed decision once a work
-// item is linked. A hold is owned by the caller that set it, holds a role or a work item, and only
-// its owner releases it. Every writer trusts its `actor`: the CLI resolves it from the session
-// binding first, and these functions refuse any other owner's record unless the caller is the
-// operator.
-import { SLUG_PATTERN } from "../../core/address.ts";
+// item is linked. A hold is owned by the caller that set it, holds a role, every role of an app or a
+// work item, and only its owner (or the operator) releases it. Every writer trusts its `actor`:
+// the CLI resolves it from the session binding first, and these functions refuse any other owner's
+// record unless the caller is the operator.
+import { SLUG_PATTERN, splitRoleKey } from "../../core/address.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { collectedMessage } from "../messages/collection.ts";
@@ -38,8 +38,8 @@ export interface HoldView {
   /** The owner; null for an imported hold whose ledger names no registered owner. */
   readonly role: string | null;
   /**
-   * `role` (the owner itself), `role:<ROLE>` (another role), `work:<APP>:<WORK_ID>`, or the
-   * historical `work:<id>` and `app:<id>`. An imported hold is `work:` and its `<repository>:<id>`
+   * `role` (the owner itself), `role:<ROLE>` (another role), `app:<APP>` (every role of the app),
+   * `work:<APP>:<WORK_ID>`, or the historical `work:<id>`. An imported hold is `work:` and its `<repository>:<id>`
    * items joined by `,`; a replayed policy hold on work is `work:<repository>:<id>`.
    */
   readonly scope: string;
@@ -826,8 +826,8 @@ export function listDecisions(
 }
 
 /**
- * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `work:<APP>:<WORK_ID>`, or the
- * forms `hold set` no longer writes, `work:<WORK_ID>` and `app:<APP>`.
+ * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `app:<APP>`,
+ * `work:<APP>:<WORK_ID>`, or the historical `work:<WORK_ID>` that `hold set` no longer writes.
  */
 export function holdScope(scope: string): string {
   const [kind, ref, id, ...rest] = scope.split(":");
@@ -850,6 +850,20 @@ export function heldRole(row: ProjectionRow): string | null {
     return (row.role as string | null) ?? null;
   }
   return scope.startsWith("role:") ? scope.slice("role:".length) : null;
+}
+
+/** The app an app hold holds, or null for any other hold. */
+export function heldApp(row: ProjectionRow): string | null {
+  const scope = row.scope as string;
+  return scope.startsWith("app:") ? scope.slice("app:".length) : null;
+}
+
+/**
+ * True when a hold holds `role`: a role hold on it, or an app hold on its app, which covers every
+ * role of the app, including roles added after the hold was set.
+ */
+export function holdsRole(row: ProjectionRow, role: string): boolean {
+  return heldRole(row) === role || heldApp(row) === splitRoleKey(role).app;
 }
 
 function holdRow(store: Reader, id: string): Row | undefined {
@@ -911,11 +925,19 @@ export function setHold(
   });
 }
 
-/** The role a hold holds, if it is a role hold; for the wake after a release. */
-export function holdTargetRole(store: Reader, id: string): string | null {
+/** What a hold holds, for the wakes after a release: one role, every role of an app, or neither. */
+export function holdTarget(
+  store: Reader,
+  id: string,
+): { readonly role: string } | { readonly app: string } | null {
   ensure(HOLD_REF.test(id), "invalid-id");
   const row = holdRow(store, id);
-  return row === undefined ? null : heldRole(row);
+  if (row === undefined) {
+    return null;
+  }
+  const role = heldRole(row);
+  const app = heldApp(row);
+  return role !== null ? { role } : app !== null ? { app } : null;
 }
 
 /** Release the caller's own hold, or any hold for the operator. Repeating a release is a no-op. */
@@ -934,20 +956,23 @@ export function releaseHold(store: Store, actor: Actor, id: string): HoldResult 
   });
 }
 
-/** Holds in setting order, optionally owned by or holding one of `roles`, in the given states. */
+/**
+ * Holds in setting order, optionally owned by or holding one of `roles` (an app hold holds every
+ * role of its app), in the given states.
+ */
 export function listHolds(
   store: Reader,
   filter: { readonly roles?: readonly string[]; readonly states?: readonly HoldState[] } = {},
 ): HoldView[] {
   const states = filter.states ?? HOLD_STATES;
-  const selected = (role: string | null) => role !== null && filter.roles!.includes(role);
+  const roles = filter.roles;
   return store.index
     .rows("holds")
     .filter(
       (row) =>
-        (filter.roles === undefined ||
-          selected((row.role as string | null) ?? null) ||
-          selected(heldRole(row))) &&
+        (roles === undefined ||
+          roles.includes(row.role as string) ||
+          roles.some((role) => holdsRole(row, role))) &&
         states.includes(row.state as HoldState),
     )
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))
@@ -964,8 +989,8 @@ type GuardResult = WakeGuard & {
 };
 
 /**
- * The store wake guard for send-time wakes: a recipient with a pending question or an active `role`
- * hold gets no wake. A wake never answers or clears either.
+ * The store wake guard for send-time wakes: a recipient with a pending question, or an active hold
+ * on its role or its app, gets no wake. A wake never answers or clears either.
  */
 export function questionHoldGuard(
   store: Store,
@@ -993,7 +1018,7 @@ export function questionHoldGuard(
   };
 }
 
-/** The wake guard without the pending-question check: role holds only. */
+/** The wake guard without the pending-question check: role and app holds only. */
 export function holdGuard(store: Store, role: string, harness?: string | null): GuardResult {
   // A handoff hold quiets the source. The target must be woken to release that hold.
   const targetHolds = new Set(
@@ -1009,8 +1034,7 @@ export function holdGuard(store: Store, role: string, harness?: string | null): 
   const hold = store.index
     .rows("holds")
     .filter(
-      (row) =>
-        heldRole(row) === role && row.state === "active" && !targetHolds.has(row.id as string),
+      (row) => holdsRole(row, role) && row.state === "active" && !targetHolds.has(row.id as string),
     )
     .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))[0];
   return hold === undefined
@@ -1024,8 +1048,8 @@ export function holdGuard(store: Store, role: string, harness?: string | null): 
 
 /**
  * The `work start` and `work show` hold port: active holds that cover the item. A `work:` hold
- * covers it by ID (and repository, for an imported hold), a `role` hold when its owner is the
- * item's owner, and an app hold when it matches the item's repository.
+ * covers it by ID (and repository, for an imported hold), a role hold when it holds the item's
+ * owner, and an app hold when it names the item's app or the repository it is stored under.
  */
 export const storeHolds: HoldLookup = (store, ref, cover) => {
   return store.index
@@ -1037,7 +1061,8 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
         return cover?.owner != null && heldRole(row) === cover.owner;
       }
       if (scope.startsWith("app:")) {
-        return cover?.appId != null && scope.slice("app:".length) === cover.appId;
+        const app = scope.slice("app:".length);
+        return app === cover?.appId || app === ref.repository;
       }
       return (JSON.parse(row.work as string) as { id: string; repository: string | null }[]).some(
         (item) =>

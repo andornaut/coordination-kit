@@ -5,8 +5,10 @@ export {
   OPERATOR,
   parseAddress,
   RESERVED_ROLES,
-  resolveAddress,
-  resolveAddresses,
+  resolveRecipient,
+  resolveSingleRole,
+  resolveTargetList,
+  resolveTargets,
   SLUG_PATTERN,
   WATCHDOG,
 } from "../core/address.ts";

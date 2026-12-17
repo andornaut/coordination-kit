@@ -5,17 +5,23 @@
 import { randomUUID } from "node:crypto";
 import { join, relative } from "node:path";
 
-import { AddressError, parseAddress, resolveAddress } from "../../core/address.ts";
+import {
+  AddressError,
+  parseAddress,
+  resolveRecipient,
+  resolveTargetList,
+} from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
 import { applyHarness, switchHarness } from "../../registry/selection.ts";
 import { createRegistry, RevisionConflict, updateRegistry } from "../../registry/store.ts";
+import { refusing } from "../addresses.ts";
 import { optionalRegistry, registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import {
-  heldRole,
+  holdsRole,
   type HoldView,
   listQuestions,
   type QuestionView,
@@ -119,25 +125,27 @@ function held(record: { readonly phase?: string } | undefined): void {
 }
 
 /**
- * The one configured role an address names: `APP` for a single-role app, else `APP/ROLE`. `APP`
- * alone for an app with several roles is `role-required`; an unknown app or role is
- * `role-unconfigured`.
+ * The one configured role an address names; see `resolveRecipient`. `APP` alone of an app with
+ * several roles is `role-ambiguous`; an unknown app or role is `role-unconfigured`. `handoff ready`
+ * has no `--default-role`, so its reason omits the option.
  */
-function configuredRole(context: StoreServiceContext, address: string): string {
-  const { apps } = context.layout.config;
-  const { app, role } = parseAddress(address);
-  if (role === null && Object.hasOwn(apps, app)) {
-    const roles = apps[app]!.roles;
-    if (roles.length !== 1) {
-      throw new ReasonedStoreError("role-required", "address one role as app/role");
-    }
-    return roles[0]!;
-  }
+function configuredRole(
+  context: StoreServiceContext,
+  address: string,
+  options: { readonly defaultRole?: boolean; readonly join?: boolean } = {},
+): string {
   try {
-    return resolveAddress(apps, address)[0]!;
+    return refusing("role-unconfigured", () =>
+      resolveRecipient(context.layout.config.apps, address, {
+        defaultRole: options.defaultRole === true,
+      }),
+    );
   } catch (error) {
-    if (error instanceof AddressError && error.kind === "unknown") {
-      throw new StoreError("role-unconfigured");
+    if (error instanceof ReasonedStoreError && error.code === "role-ambiguous" && !options.join) {
+      throw new ReasonedStoreError(
+        "role-ambiguous",
+        `address one role as ${parseAddress(address).app}/ROLE`,
+      );
     }
     throw error;
   }
@@ -274,6 +282,8 @@ export async function storeJoin(
   context: StoreServiceContext,
   request: {
     readonly address?: string;
+    /** Resolve `APP` to the app's default role. */
+    readonly defaultRole?: boolean;
     readonly replace?: boolean;
     readonly version: string;
     readonly cwd: string;
@@ -286,7 +296,13 @@ export async function storeJoin(
   if (!CONVERSATION_ID_PATTERN.test(session.nativeId)) {
     throw new StoreError("invalid-native-id");
   }
-  const target = request.address === undefined ? null : configuredRole(context, request.address);
+  const target =
+    request.address === undefined
+      ? null
+      : configuredRole(context, request.address, {
+          defaultRole: request.defaultRole === true,
+          join: true,
+        });
   const roles = optionalRegistry(context);
   const current = roles === undefined ? null : sessionRole(roles, context.env);
   if (current !== null) {
@@ -391,11 +407,6 @@ function startSession(
   held(record);
   const actor: SessionActor = { nativeId: resolveConversation(roles, role)!, role };
   const harness = resolveHarness(roles, role);
-  const appScopes = new Set(
-    Object.entries(context.layout.config.apps)
-      .filter(([, app]) => app.roles.includes(role))
-      .map(([id]) => `app:${id}`),
-  );
   return withStore(context, (store) => {
     const previous = (change.rotation ?? change.replaced)?.from;
     const event = recordSession(store, actor, {
@@ -427,11 +438,7 @@ function startSession(
       counts: {
         holds: store.index
           .rows("holds")
-          .filter(
-            (hold) =>
-              hold.state === "active" &&
-              (heldRole(hold) === role || appScopes.has(hold.scope as string)),
-          ).length,
+          .filter((hold) => hold.state === "active" && holdsRole(hold, role)).length,
         inbox: inbox.length,
         questions: store.index
           .rows("questions")
@@ -475,20 +482,9 @@ export interface HandoffOutput extends HandoffResult {
  * app, each `APP/ROLE` that role. An unknown or unregistered role is `role-unregistered`.
  */
 function scopeRoles(context: StoreServiceContext, roles: Registry, addresses: readonly string[]) {
-  const { apps } = context.layout.config;
   let names: string[];
   try {
-    names = [
-      ...new Set(
-        addresses.flatMap((address) => {
-          const { app, role } = parseAddress(address);
-          if (role === null && Object.hasOwn(apps, app)) {
-            return apps[app]!.roles;
-          }
-          return resolveAddress(apps, address);
-        }),
-      ),
-    ];
+    names = resolveTargetList(context.layout.config.apps, addresses);
   } catch (error) {
     if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError("role-unregistered");

@@ -78,7 +78,7 @@ function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): strin
     return "owner must be an address: APP or APP/ROLE";
   }
   if (app !== undefined && ownerAddress(app, owner) === null) {
-    return `owner must name a role of ${app.id}: ${app.id} for its default role or ${app.id}/ROLE`;
+    return `owner must name one role of ${app.id}: ${app.id}/ROLE, or ${app.id} for a single-role app`;
   }
   return null;
 }

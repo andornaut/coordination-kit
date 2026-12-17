@@ -162,6 +162,7 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
     `${JSON.stringify({
       apps: {
         [GAME]: {
+          defaultRole: "tech",
           name: "Sample",
           path: `../${gameDirectory}`,
           roles: ["art", "gameplay", "tech"],
@@ -787,9 +788,7 @@ describe("status", () => {
   });
 
   it("takes one optional address and none of the removed scope options", async () => {
-    expect(run(fixture, { address: `${GAME}/*` }).items).toEqual(
-      run(fixture, { address: GAME }).items,
-    );
+    expect(() => run(fixture, { address: `${GAME}/*` })).toThrow(StatusUsageError);
     const removed = [
       ["--app", GAME],
       ["--kit", KIT],

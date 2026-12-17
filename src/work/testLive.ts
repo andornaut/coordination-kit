@@ -144,7 +144,12 @@ export function liveFixture(
     ".gitignore": "/.coordination-kit/\n",
     "coordination-kit.json": `${JSON.stringify({
       apps: {
-        [GAME]: { name: "Sample", path: `../${GAME}`, roles: ["art", "tech"] },
+        [GAME]: {
+          defaultRole: "tech",
+          name: "Sample",
+          path: `../${GAME}`,
+          roles: ["art", "tech"],
+        },
         [KIT]: { path: `../${KIT}` },
         "game-coordinator": { path: "." },
       },

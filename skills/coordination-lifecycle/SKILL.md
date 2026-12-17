@@ -28,8 +28,8 @@ and each inbox read prints it again.
 
 Record a prompt you present with `question open` and the user's explicit answer with
 `question answer`, which writes the decision into the linked work item; `question link` retries
-that write. Pause a role or work item with `hold set [HOLD_ID] TARGET --reason TEXT` and lift
-your own hold with `hold release HOLD_ID`.
+that write. Pause a role (`APP/ROLE`), every role of an app (`APP`) or a work item (`APP:WORK_ID`)
+with `hold set [HOLD_ID] TARGET --reason TEXT` and lift your own hold with `hold release HOLD_ID`.
 
 ## Resolve the work
 

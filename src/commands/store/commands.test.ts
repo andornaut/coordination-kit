@@ -121,10 +121,20 @@ describe("msg send", () => {
     expect(await tech("msg", "send", "--from", ART_ROLE, "--key", "c", ...body)).toMatchObject({
       json: { message: { from: ART_ROLE, senderVerification: "declared" } },
     });
-    // An app address names the app's default role.
+    // An app with several roles needs APP/ROLE, or --default-role for its default role.
     expect(await shell("msg", "send", "--to", "archies-dog-walks", "--body", "x")).toMatchObject({
+      code: EXIT_REFUSED,
+      err:
+        '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use ' +
+        '--default-role"}\n',
+    });
+    const toDefault = ["msg", "send", "--default-role", "--to", "archies-dog-walks"];
+    expect(await shell(...toDefault, "--body", "x")).toMatchObject({
       json: { message: { to: TECH_ROLE } },
     });
+    expect(
+      (await shell("msg", "send", "--default-role", "--to", TECH_ROLE, "--body", "x")).code,
+    ).toBe(EXIT_USAGE);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       expect(store.events({ kinds: ["msg.sent"] }).map(({ actor }) => actor)).toEqual([
@@ -681,7 +691,8 @@ describe("store message commands", () => {
     }
     expect(help.out).toContain("msg peek [ID]");
     expect((await command("msg", "send", "--help")).out).toContain(
-      "msg send --to ADDRESS [--from ADDRESS] [--key KEY] --body-file FILE [--link KIND=REF ...]",
+      "msg send --to ADDRESS [--default-role] [--from ADDRESS] [--key KEY] --body-file FILE " +
+        "[--link KIND=REF ...]",
     );
     expect(help.out).toContain("msg inbox [--all]");
     expect(help.out).toContain("msg history [ADDRESS]");

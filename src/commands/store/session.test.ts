@@ -250,7 +250,11 @@ describe("join", () => {
     const config = JSON.parse(readFileSync(configPath, "utf8")) as {
       apps: Record<string, Record<string, unknown>>;
     };
-    config.apps[KIT] = { ...config.apps[KIT], roles: ["coordinator", "review"] };
+    config.apps[KIT] = {
+      ...config.apps[KIT],
+      defaultRole: "coordinator",
+      roles: ["coordinator", "review"],
+    };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
     expect(await kit("join", `${KIT}/coordinator`)).toMatchObject({
       code: EXIT_REFUSED,
@@ -325,11 +329,17 @@ describe("join", () => {
       '{"error":"role-bound","reason":"take it over with join --replace"}\n',
     );
     expect((await stranger("join", GAME)).err).toBe(
-      '{"error":"role-required","reason":"address one role as app/role"}\n',
+      '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use --default-role"}\n',
     );
     expect((await stranger("join", GAME, "--replace")).err).toBe(
-      '{"error":"role-required","reason":"address one role as app/role"}\n',
+      '{"error":"role-ambiguous","reason":"address one role as archies-dog-walks/ROLE or use --default-role"}\n',
     );
+    // --default-role resolves the app to its default role, here a bound one.
+    expect((await stranger("join", GAME, "--default-role")).err).toBe(
+      '{"error":"role-bound","reason":"take it over with join --replace"}\n',
+    );
+    expect((await stranger("join", TECH_ROLE, "--default-role")).code).toBe(EXIT_USAGE);
+    expect((await stranger("join", "--default-role")).code).toBe(EXIT_USAGE);
     expect((await stranger("join", "--replace")).code).toBe(EXIT_USAGE);
     expect((await stranger("join", "unknown-app")).err).toBe('{"error":"role-unconfigured"}\n');
     expect((await stranger("join", `${KIT}/tech`)).err).toBe('{"error":"role-unconfigured"}\n');

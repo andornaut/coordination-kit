@@ -102,14 +102,15 @@ facts as one JSON object. It needs no session and runs while roles are held.
 
 - `revision` is the registry revision; `root` and `stateDir` are absolute real paths.
 - `apps` lists every configured app with its absolute path.
-- Each role has its `address` (the role key), `app`, `role` (null for a single-role app),
-  `default` (true when `APP` alone addresses it), effective `harness`, both `conversations`
+- Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
+  `role` (null for a single-role app), `default` (true for the app's default role, and for the
+  role of a single-role app), effective `harness`, both `conversations`
   (including a handoff target), absolute `worktree` and `cwd`. `cwd` is the app's directory for an
   app with several roles, else the registry's host root.
 - `codexControlSocket` is the [Codex control socket](#codex-control-socket) path when any role is
   on Codex or has a Codex conversation, else null.
 
-Addresses select roles; `APP/*` selects every role of an app. Without one, every registered role
+Addresses select roles; `APP` selects every role of the app. Without one, every registered role
 is listed. An unknown app or role is refused with `unknown-address`.
 
 ## role check

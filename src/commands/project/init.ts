@@ -141,7 +141,12 @@ function proposedConfig(
   const defaultBranch = text(values, "default-branch") ?? defaults?.defaultBranch;
   const remote = text(values, "remote") ?? defaults?.remote;
   try {
-    const app = { path: ".", ...(values.role === undefined ? {} : { roles: values.role }) };
+    // Several roles name the first as the default role `msg send --to APP` and `join APP` use.
+    const roles = values.role as string[] | undefined;
+    const app = {
+      path: ".",
+      ...(roles === undefined ? {} : { defaultRole: roles[0], roles }),
+    };
     const source = {
       apps: { [project]: app },
       ...(defaultBranch === undefined ? {} : { defaultBranch }),
@@ -410,6 +415,7 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
       io.out(
         `${JSON.stringify({
           configFile,
+          defaultRole: project.apps[project.project.id]!.defaultRole,
           duplicate: existing !== undefined && registryExists,
           externalRoot,
           instructionsFile,
@@ -484,6 +490,7 @@ export const init: Handler = (io, root, args) => {
         io.out(
           `${JSON.stringify({
             configFile,
+            defaultRole: project.apps[project.project.id]!.defaultRole,
             duplicate: existing !== undefined && registryExists,
             project: project.project.id,
             registryFile: layout.registryFile,

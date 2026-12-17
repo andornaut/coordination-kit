@@ -26,6 +26,7 @@ function setup() {
   const original = loadLayout(fixture.root);
   const config = coordinatorConfig() as { apps: Record<string, unknown> };
   config.apps.ada = {
+    defaultRole: "tech",
     name: "Ada the Navigator",
     path: "../ada",
     roles: ["art", "gameplay", "tech"],

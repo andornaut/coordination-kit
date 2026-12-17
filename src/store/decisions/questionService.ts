@@ -26,7 +26,7 @@ import {
   type DecisionRow,
   getQuestionDecision,
   type HoldState,
-  holdTargetRole,
+  holdTarget,
   type HoldView,
   keepAnswerInStore,
   listHolds,
@@ -71,7 +71,7 @@ interface AnswerProjectionOutput extends QuestionOutput {
   };
 }
 
-interface OwnerWake {
+export interface OwnerWake {
   readonly status: WakeStatus;
   /** When a direct wake could not surface the originals, the caller can pull them when safe. */
   readonly inboxPending?: { readonly count: number; readonly command: "msg inbox" };
@@ -382,7 +382,7 @@ export async function storeQuestionCancel(
 function selection(context: StoreServiceContext, addresses: readonly string[]) {
   return addresses.length === 0
     ? {}
-    : { roles: addressedRoles(context.layout, addresses, "unknown-address", { all: true }) };
+    : { roles: addressedRoles(context.layout, addresses, "unknown-address") };
 }
 
 /** Questions in opening order, optionally owned by the addressed roles. */
@@ -405,13 +405,17 @@ export async function storeQuestionList(
 }
 
 /**
- * The scope a hold target selects: an address names one role (`role` when it is the owner
- * itself), and `APP:WORK_ID` one work item of a configured app.
+ * The scope a hold target selects: `APP` every role of a configured app (`app:<APP>`, which also
+ * covers roles added later), `APP/ROLE` one role (`role` when it is the owner itself), and
+ * `APP:WORK_ID` one work item of a configured app.
  */
 function holdTargetScope(context: StoreServiceContext, owner: string, target: string): string {
   const at = target.indexOf(":");
   if (at < 0) {
     const [role] = addressedRoles(context.layout, [target], "unknown-address");
+    if (splitRoleKey(target).role === null) {
+      return `app:${target}`;
+    }
     return role === owner ? "role" : `role:${role!}`;
   }
   const app = target.slice(0, at);
@@ -419,7 +423,7 @@ function holdTargetScope(context: StoreServiceContext, owner: string, target: st
   return `work:${app}:${target.slice(at + 1)}`;
 }
 
-/** Set a hold owned by the caller on an addressed role or an `APP:WORK_ID` work item. */
+/** Set a hold owned by the caller on an addressed app or role, or an `APP:WORK_ID` work item. */
 export async function storeHoldSet(
   context: StoreServiceContext,
   request: { readonly id?: string; readonly target: string; readonly reason: string },
@@ -436,24 +440,37 @@ export async function storeHoldSet(
   }));
 }
 
-/** Release a hold, then attempt one guarded wake of the role it held, if any. */
+/**
+ * Release a hold, then attempt one guarded wake of each role it held: the role of a role hold,
+ * every configured role of an app hold's app, none for a work hold.
+ */
 export async function storeHoldRelease(
   context: StoreServiceContext,
   id: string,
-): Promise<HoldOutput & { readonly wake: OwnerWake | null }> {
+): Promise<HoldOutput & { readonly wakes: readonly (OwnerWake & { readonly role: string })[] }> {
   const actor = identifyCaller(registry(context), context.env);
   return withStore(context, async (store) => {
     const result = releaseHold(store, actor, id);
-    const held = holdTargetRole(store, id);
-    return {
-      ...result,
-      schema: 1 as const,
-      wake: held === null ? null : await wakeOwner(context, store, held),
-    };
+    const held = holdTarget(store, id);
+    const { apps } = context.layout.config;
+    const roles =
+      held === null
+        ? []
+        : "role" in held
+          ? [held.role]
+          : Object.hasOwn(apps, held.app)
+            ? apps[held.app]!.roles
+            : [];
+    const wakes = [];
+    for (const role of roles) {
+      // eslint-disable-next-line no-await-in-loop
+      wakes.push({ role, ...(await wakeOwner(context, store, role)) });
+    }
+    return { ...result, schema: 1 as const, wakes };
   });
 }
 
-/** Holds in setting order, optionally owned by or holding the addressed roles. */
+/** Holds in setting order, optionally owned by or holding the addressed roles or their apps. */
 export async function storeHoldList(
   context: StoreServiceContext,
   filter: { readonly addresses: readonly string[]; readonly states?: readonly HoldState[] },

@@ -13,7 +13,9 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 
 ## Send a message
 
-[`msg send`](commands.md#msg-send) stores one message for the registered role `--to` addresses.
+[`msg send`](commands.md#msg-send) stores one message for the one registered role `--to` names:
+`APP/ROLE`, `APP` of a single-role app, or with `--default-role` the app's default role.
+`--to APP` of an app with several roles is `role-ambiguous`.
 
 - **Sender:** without `--from`, the sender is the calling session's binding, or the operator
   `coordination-kit/operator` at a plain shell. `--from ADDRESS` names a registered role as the
@@ -44,7 +46,7 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key and an unreadable `--body-file`, 3 for a refusal, and 1 for a transient failure, such as
+or key, `--default-role` with `--to APP/ROLE` and an unreadable `--body-file`, 3 for a refusal, and 1 for a transient failure, such as
 `journal-busy`, `store-unavailable` or `registry-unavailable`, which a retry may clear.
 
 The refusal codes for exit 3 are:
@@ -52,7 +54,8 @@ The refusal codes for exit 3 are:
 | Code                         | Cause                                                                        |
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
-| `message-role-unregistered`  | `--from` names an unknown app or role, or a role with no registry entry.     |
+| `role-ambiguous`             | `--to APP` without `--default-role` names an app with several roles.         |
+| `message-role-unregistered`  | `--from` names no single registered role.                                    |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |

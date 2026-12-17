@@ -120,7 +120,7 @@ export const SPECS = {
     values: { archives: "DIR" },
   },
   join: {
-    forms: [["[ADDRESS]"], ["ADDRESS", "replace"]],
+    forms: [["[ADDRESS]"], ["ADDRESS", "default-role"], ["ADDRESS", "default-role?", "replace"]],
     group: "session",
     options: JOIN_OPTIONS,
     summary:
@@ -129,8 +129,8 @@ export const SPECS = {
   },
   "msg send": {
     forms: [
-      ["to", "from?", "key?", "body-file", "link?"],
-      ["to", "from?", "key?", "body", "link?"],
+      ["to", "default-role?", "from?", "key?", "body-file", "link?"],
+      ["to", "default-role?", "from?", "key?", "body", "link?"],
     ],
     group: "msg",
     options: MSG_SEND_OPTIONS,

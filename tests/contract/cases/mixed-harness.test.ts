@@ -25,6 +25,7 @@ function configure(ws: Workspace): void {
     [ADA, "Ada the Navigator"],
   ]) {
     apps[id!] = {
+      defaultRole: "tech",
       name,
       path: `../${id}`,
       roles: ["art", "gameplay", "tech"],
@@ -124,7 +125,7 @@ suite("mixed harness CLI", () => {
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     try {
       const before = registryText(ws);
-      const archie = await run(ws, ["role", "check", `${ARCHIE}/*`]);
+      const archie = await run(ws, ["role", "check", ARCHIE]);
       expect(archie).toMatchObject({ code: 3, stderr: '{"error":"role-check-failed"}\n' });
       expect(JSON.parse(archie.stdout)).toMatchObject({
         ok: false,
@@ -136,7 +137,7 @@ suite("mixed harness CLI", () => {
       });
       // Claude roles never reach the Codex socket.
       expect(socket.methods()).toEqual([]);
-      const codex = await run(ws, ["role", "check", `${ADA}/*`, `${CHIBI}/art`]);
+      const codex = await run(ws, ["role", "check", ADA, `${CHIBI}/art`]);
       expect(codex.code, codex.stderr).toBe(0);
       expect(JSON.parse(codex.stdout).roles).toHaveLength(4);
       expect(socket.callsOf("thread/read")).toHaveLength(4);

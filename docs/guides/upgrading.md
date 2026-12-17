@@ -26,7 +26,8 @@ and the workspace itself is an entry of `apps`.
 
 - Set `"schema": 2`.
 - An app with roles lists role names, not role keys: `["art", "tech"]`, not
-  `["game/art", "game/tech"]`. Add `defaultRole` to name the role `APP` alone addresses.
+  `["game/art", "game/tech"]`, and names one of them as `defaultRole`, the role
+  `msg send --to APP --default-role` and `join APP --default-role` use.
 - Move each `kits.<id>` into `apps.<id>` with its `path`.
 - Make each `sharedRoles` entry a single-role app with its `path`. The workspace coordinator is
   the app at `"."`.
@@ -112,8 +113,8 @@ role key `maintainer`:
 4. From the project's session, run `coordination-kit join` and confirm it prints the project ID as
    the role.
 
-A project with several roles lists them as `roles` with an optional `defaultRole`, and its registry
-keys become `ID/ROLE`.
+A project with several roles lists them as `roles` with a `defaultRole`, and its registry keys
+become `ID/ROLE`.
 
 A registry key the configuration no longer declares, such as an app ID after the app gained
 `roles`, makes every command that reads the registry refuse with
@@ -155,6 +156,26 @@ Selectors are positional addresses: `status ADDRESS`, `question list ADDRESS`,
 `handoff open HARNESS [ADDRESS...]`. `--app`, `--kit`, `--workspace` and selector `--role` are
 removed.
 
+### Addresses and holds
+
+- `APP` is every role of the app and `APP/ROLE` one role; see
+  [addresses](../reference/commands.md#addresses). There is no `APP/*` and no `all`.
+- `msg send --to` and `join` take one role: `APP/ROLE`, `APP` of a single-role app, or
+  `APP --default-role` for the app's `defaultRole`. `APP` alone of an app with several roles is
+  refused with `role-ambiguous`, which replaces `role-required`.
+- Where one role is required (`--owner`, a work file's `owner`, `msg send --from`,
+  `coordinator`), name it as `APP/ROLE`; `APP` names the role of a single-role app only. A work
+  item of an app with several roles needs an explicit `owner` unless its `design` area names a
+  role.
+- `hold set [ID] TARGET` is the one way to set a hold: `APP/ROLE` holds a role, `APP` every role
+  of the app (including roles added later), and `APP:WORK_ID` a work item. A role or app hold
+  withholds wakes and refuses `work start` of the held roles' items. `hold release` prints
+  `wakes: [{role, status}]` for the roles it held.
+- Historical holds replay: an `app:` hold or `app:` policy hold is an app hold; a `role:` policy
+  hold is a role hold owned by that role; a policy hold on a work item holds that item. A hold
+  whose target no longer exists holds nothing and stays in `hold list` until released. See
+  [holds](../reference/store.md#holds).
+
 The store's reports come from `coordination-kit/watchdog`, which replaces the
 `coordination-store` sender. No app may declare or bind `coordination-kit/operator` or
 `coordination-kit/watchdog`.
@@ -180,7 +201,7 @@ The store's reports come from `coordination-kit/watchdog`, which replaces the
 | `question project`                                             | `question link`                                        |
 | `decision list`                                                | `question list` (with each decision), `graph why`      |
 | `hold set ID --work\|--role\|--app`                            | `hold set [ID] TARGET`                                 |
-| `hold policy-set`, `hold policy-release`                       | Removed; `hold set` on an address                      |
+| `hold policy-set`, `hold policy-release`                       | Removed; `hold set [ID] TARGET`                        |
 | `task propose\|start\|merge\|verify\|show\|replace-dependency` | `work` with the same verb                              |
 | `task ready`, `task review`, `task work-file`                  | `work ready`, `work ai-review`, `work file`            |
 | `task open-review`, `task link-review --number N`              | `work pr`, `work pr --number N`                        |
@@ -234,7 +255,8 @@ Delivery Kit 15 is the matching release.
     --key KEY --body-file FILE
   ```
 
-  The key makes a retry the same message: the first write wins and a retry exits 0 with
+  Send to one game role as `--to APP/ROLE`, or to its default role as `--to APP --default-role`;
+  `--to APP` alone of a game with several roles is `role-ambiguous`. The key makes a retry the same message: the first write wins and a retry exits 0 with
   `duplicate: true`. Retry only on exit 1; exit 3 is a refusal printed as `{"error":CODE}` on
   stderr, and exit 2 a usage error. See
   [send a message](../reference/messages.md#send-a-message). The `delivery-kit` role must be
@@ -252,7 +274,8 @@ Delivery Kit 15 is the matching release.
   `selectHarness`, `gameLayout`, `UnknownGame`, `validateWorkspaceConfig`, `ID_PATTERN`,
   `ROLE_KEY_PATTERN`, `loadReportsConfig` and `appReportRoles`. Use `identifyCaller`,
   `identifySession`, `isOperator` and `OPERATOR_ACTOR` from `./build/store`, and `validateConfig`,
-  `parseAddress`, `resolveAddress`, `resolveAddresses` and `SLUG_PATTERN` from `./build/registry`.
+  `parseAddress`, `resolveTargets`, `resolveTargetList`, `resolveRecipient`, `resolveSingleRole`
+  and `SLUG_PATTERN` from `./build/registry`.
 
 ### Workspace Kit
 
@@ -272,8 +295,9 @@ Delivery Kit 15 is the matching release.
 
 ### Sessions, handoffs and skills
 
-- A new role's session runs `join APP/ROLE`, or `join APP` for a single-role app; the first bind
-  creates the registry, and the role's harness is the harness it first joins from. A role bound
+- A new role's session runs `join APP/ROLE`, `join APP --default-role` for the app's default role,
+  or `join APP` for a single-role app; the first bind creates the registry, and the role's harness
+  is the harness it first joins from. A role bound
   to another conversation is taken over by a Claude `/clear` successor, by
   `join ADDRESS --replace` from a new session on the same harness once the old session has ended,
   or through a handoff to the other harness. Replace a closed session with `join --replace`

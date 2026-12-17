@@ -26,8 +26,8 @@ export interface App {
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly roles: readonly string[];
-  /** The role key `APP` addresses, or null when an app with several roles declares none. */
-  readonly defaultRole: string | null;
+  /** The role key `--default-role` resolves `APP` to; it plays no part in work. */
+  readonly defaultRole: string;
   /** The configuration's former app IDs and role keys with their current names. */
   readonly renamed?: Readonly<Record<string, string>>;
   /** Why the app cannot be read, or null. */

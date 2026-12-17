@@ -7,7 +7,7 @@ import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import {
   isMalformedAddress,
   parseAddress,
-  resolveAddresses,
+  resolveTargetList,
   splitRoleKey,
 } from "../core/address.ts";
 import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
@@ -69,9 +69,7 @@ export function roleList(
   const selected =
     addresses.length === 0
       ? Object.keys(registry.roles)
-      : resolveAddresses(apps, addresses, { all: true }).filter((key) =>
-          Object.hasOwn(registry.roles, key),
-        );
+      : resolveTargetList(apps, addresses).filter((key) => Object.hasOwn(registry.roles, key));
   const roles = [...new Set(selected)].sort().map((key): RoleListEntry => {
     const record = registry.roles[key]!;
     const { app, role } = splitRoleKey(key);
@@ -124,7 +122,7 @@ export function roleUsage(command: string, error: unknown, io: Parameters<Handle
 export function roleAddresses(args: readonly string[]): string[] {
   const { positionals } = parseOptions(ROLE_LIST_OPTIONS, args, args.length);
   for (const address of positionals) {
-    parseAddress(address, { all: true });
+    parseAddress(address);
   }
   return positionals;
 }

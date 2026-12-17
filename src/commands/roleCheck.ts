@@ -6,7 +6,7 @@ import { performance } from "node:perf_hooks";
 
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { resolveAddresses } from "../core/address.ts";
+import { resolveTargetList } from "../core/address.ts";
 import { EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
@@ -53,7 +53,7 @@ export interface RoleCheck {
 function selectedRoles(layout: Layout, registry: Registry, addresses: readonly string[]) {
   return addresses.length === 0
     ? Object.keys(registry.roles).sort()
-    : resolveAddresses(layout.config.apps, addresses, { all: true });
+    : resolveTargetList(layout.config.apps, addresses);
 }
 
 function entry(

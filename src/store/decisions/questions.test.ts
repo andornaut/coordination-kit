@@ -225,7 +225,12 @@ describe("holds", () => {
       ),
     ).toBe("id-conflict");
     expect(listHolds(store, { states: ["active"] }).map((hold) => hold.id)).toEqual(["h-2", "h-3"]);
-    expect(listHolds(store, { roles: [TECH_ROLE] }).map((hold) => hold.id)).toEqual(["h-1", "h-2"]);
+    // The app hold holds every role of the app, so it is listed for Tech too.
+    expect(listHolds(store, { roles: [TECH_ROLE] }).map((hold) => hold.id)).toEqual([
+      "h-1",
+      "h-2",
+      "h-3",
+    ]);
   });
 });
 

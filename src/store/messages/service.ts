@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
-import { registeredRole } from "../addresses.ts";
+import { registeredRecipient, registeredRole } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
 import type { Store } from "../db.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
@@ -68,6 +68,8 @@ function senderActor(context: StoreServiceContext, roles: Registry, from?: strin
 
 interface SendRequest {
   readonly to: string;
+  /** Resolve `--to APP` to the app's default role. */
+  readonly defaultRole?: boolean;
   readonly from?: string;
   readonly key?: string;
   readonly body: string;
@@ -90,7 +92,9 @@ export async function storeSend(
   request: SendRequest,
 ): Promise<SendOutput> {
   const roles = registry(context);
-  const to = registeredRole(context.layout, roles, request.to, "recipient-unregistered");
+  const to = registeredRecipient(context.layout, roles, request.to, "recipient-unregistered", {
+    defaultRole: request.defaultRole === true,
+  });
   const actor = senderActor(context, roles, request.from);
   const id = request.key === undefined ? randomUUID() : keyedMessageId(actor.role!, request.key);
   return withStore(context, async (store) => {

@@ -5,7 +5,7 @@ import {
   AddressError,
   type AppRoles,
   RESERVED_ROLES,
-  resolveAddress,
+  resolveSingleRole,
   ROLE_KEY_PATTERN,
   slugProblem,
 } from "../address.ts";
@@ -144,10 +144,10 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   }
   checkRelativePath(issues, `${at}/path`, value.path);
   let roles: string[] = [id];
-  let defaultRole: string | null = id;
+  let defaultRole = id;
   if (value.roles === undefined) {
     if (value.defaultRole !== undefined) {
-      issues.add(`${at}/defaultRole`, "needs roles; a single-role app has only its default role");
+      issues.add(`${at}/defaultRole`, "needs roles; a single-role app's default is its only role");
     }
   } else if (checkArray(issues, `${at}/roles`, { unique: true }, value.roles)) {
     if (value.roles.length < 2) {
@@ -155,16 +155,18 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     }
     value.roles.forEach((role, index) => checkSlug(issues, `${at}/roles/${index}`, "role", role));
     roles = value.roles.map((role) => `${id}/${String(role)}`);
-    defaultRole = null;
-    if (value.defaultRole !== undefined) {
-      if (
-        checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
-        !value.roles.includes(value.defaultRole)
-      ) {
-        issues.add(`${at}/defaultRole`, `must be one of the roles of ${id}`);
-      }
-      defaultRole = `${id}/${String(value.defaultRole)}`;
+    if (value.defaultRole === undefined) {
+      issues.add(
+        `${at}/defaultRole`,
+        "is required with roles: name the role msg send and join use for APP",
+      );
+    } else if (
+      checkSlug(issues, `${at}/defaultRole`, "role", value.defaultRole) &&
+      !value.roles.includes(value.defaultRole)
+    ) {
+      issues.add(`${at}/defaultRole`, `must be one of the roles of ${id}`);
     }
+    defaultRole = `${id}/${String(value.defaultRole)}`;
   }
   for (const key of roles) {
     if (RESERVED_ROLES.includes(key)) {
@@ -308,7 +310,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       checkString(issues, "/coordinator", null, config.coordinator)
     ) {
       try {
-        coordinator = resolveAddress(apps, config.coordinator)[0];
+        coordinator = resolveSingleRole(apps, config.coordinator);
       } catch (error) {
         if (!(error instanceof AddressError)) {
           throw error;

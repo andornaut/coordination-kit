@@ -186,12 +186,12 @@ function none(values: Values): void {
 }
 
 /**
- * The owner address `APP` or `APP/ROLE`, resolved to a role key of the item's app; without one,
- * the app's default role or its only role.
+ * The owner address, `APP/ROLE` or `APP` of a single-role app, resolved to a role key of the
+ * item's app; without one, the only role of a single-role app.
  */
 function ownerOf(app: App, value: string | undefined): string {
   if (value === undefined) {
-    const owner = app.defaultRole ?? (app.roles.length === 1 ? app.roles[0] : undefined);
+    const owner = app.roles.length === 1 ? app.roles[0] : undefined;
     if (owner === undefined) {
       throw new Usage("--owner is required: the app has several roles", {
         kind: "missing",

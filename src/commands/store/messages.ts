@@ -37,6 +37,7 @@ import { storeContext, storeVerb, workReference } from "./context.ts";
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
   "body-file": { type: "string" },
+  "default-role": { type: "boolean" },
   from: { type: "string" },
   key: { type: "string" },
   link: { multiple: true, type: "string" },
@@ -69,9 +70,9 @@ export const INBOX_OPTIONS = { all: { type: "boolean" } } as const;
 export const MSG_PEEK_OPTIONS = { id: { type: "string" } } as const;
 
 /** A well-formed address, or a usage error. */
-export function wellFormedAddress(value: string, options: { readonly all?: boolean } = {}): string {
+export function wellFormedAddress(value: string): string {
   try {
-    parseAddress(value, options);
+    parseAddress(value);
   } catch (error) {
     if (error instanceof AddressError) {
       throw new Usage(error.message, "option-value");
@@ -115,12 +116,18 @@ function sendRequest(args: readonly string[]) {
     throw new Usage(undefined, "option-value");
   }
   const from = text(values, "from");
+  const to = wellFormedAddress(required(values, "to"));
+  const defaultRole = values["default-role"] === true;
+  if (defaultRole && parseAddress(to).role !== null) {
+    throw new Usage("--default-role needs --to APP", "option-value");
+  }
   return {
     body,
     file,
     send: {
       links: links(values),
-      to: wellFormedAddress(required(values, "to")),
+      to,
+      ...(defaultRole ? { defaultRole } : {}),
       ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
       ...(key === undefined ? {} : { key }),
     },
@@ -235,18 +242,12 @@ export const msgHistory: Handler = storeVerb(
     if (limit !== undefined && !/^[1-9][0-9]{0,5}$/.test(limit)) {
       throw new Usage();
     }
-    const all = { all: true };
     return storeHistory(context, {
       ...(limit === undefined ? {} : { limit: Number(limit) }),
       ...(selected === undefined
         ? {}
         : {
-            roles: addressedRoles(
-              context.layout,
-              [wellFormedAddress(selected, all)],
-              "unknown-address",
-              all,
-            ),
+            roles: addressedRoles(context.layout, [wellFormedAddress(selected)], "unknown-address"),
           }),
       ...(since === undefined ? {} : { since: isoInstant(since) }),
     });

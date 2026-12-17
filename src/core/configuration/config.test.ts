@@ -33,26 +33,32 @@ describe("validateConfig", () => {
       roles: ["delivery-kit"],
     });
     expect(config.coordinator).toBe("games-workspace");
-    expect(validateConfig({ ...GAMES, coordinator: "dogs" }).coordinator).toBe("dogs/tech");
-  });
-
-  it("keeps several roles without a default", () => {
-    const apps = { duo: { path: ".", roles: ["a", "b"] } };
-    expect(validateConfig({ apps, schema: 2 }).apps.duo!.defaultRole).toBeNull();
+    expect(validateConfig({ ...GAMES, coordinator: "dogs/tech" }).coordinator).toBe("dogs/tech");
   });
 
   it.each([
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
     [{ apps: { "Bad App": { path: "." } }, schema: 2 }, 'app ID "Bad App" contains whitespace'],
-    [{ apps: { a: { path: ".", roles: ["x/y", "z"] } }, schema: 2 }, 'role "x/y" contains a slash'],
+    [
+      { apps: { a: { defaultRole: "z", path: ".", roles: ["x/y", "z"] } }, schema: 2 },
+      'role "x/y" contains a slash',
+    ],
     [{ apps: { a: { path: ".", roles: ["solo"] } }, schema: 2 }, "at least two roles"],
+    [
+      { apps: { a: { path: ".", roles: ["x", "y"] } }, schema: 2 },
+      "/apps/a/defaultRole: is required with roles",
+    ],
     [
       { apps: { a: { defaultRole: "c", path: ".", roles: ["x", "y"] } }, schema: 2 },
       "must be one of the roles of a",
     ],
     [{ apps: { a: { defaultRole: "a", path: "." } }, schema: 2 }, "needs roles"],
+    [{ ...GAMES, coordinator: "dogs" }, "/coordinator: app dogs has several roles"],
     [
-      { apps: { "coordination-kit": { path: ".", roles: ["operator", "x"] } }, schema: 2 },
+      {
+        apps: { "coordination-kit": { defaultRole: "x", path: ".", roles: ["operator", "x"] } },
+        schema: 2,
+      },
       "coordination-kit/operator is reserved",
     ],
     [{ ...GAMES, coordinator: "nobody" }, "/coordinator: unknown app: nobody"],

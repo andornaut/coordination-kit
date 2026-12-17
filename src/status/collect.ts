@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 
-import { isMalformedAddress, resolveAddress, splitRoleKey } from "../core/address.ts";
+import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -51,7 +51,7 @@ export class StatusUsageError extends Error {
 }
 
 interface StatusOptions {
-  /** `APP` or `APP/*` for the whole app, `APP/ROLE` for one role; null for every app. */
+  /** `APP` for the whole app, `APP/ROLE` for one role; null for every app. */
   readonly address: string | null;
   readonly since: string | null;
   /** Derived statuses, or `unverified` for done items without their declared shipment. */
@@ -532,8 +532,8 @@ function recordOnlyItem(record: WorkRecord, app: string): StatusItem {
 }
 
 /**
- * The selected apps and, for a single role of a multi-role app, the role whose items are kept.
- * `APP` names the app's default role; `APP/*` and a single-role app select the whole app.
+ * The selected apps and, for `APP/ROLE` of a multi-role app, the role whose items are kept. `APP`
+ * and a single-role app select the whole app.
  */
 function selectScope(
   layout: Layout,
@@ -543,14 +543,9 @@ function selectScope(
   if (address === null) {
     return { apps: new Set(apps), role: null };
   }
-  // A bare app ID selects the whole app, whatever its default role.
-  const named = apps.find(({ id }) => id === address);
-  if (named !== undefined) {
-    return { apps: new Set([named]), role: null };
-  }
   let keys: string[];
   try {
-    keys = resolveAddress(layout.config.apps, address, { all: true });
+    keys = resolveTargets(layout.config.apps, address);
   } catch (error) {
     if (isMalformedAddress(error)) {
       throw new StatusUsageError(error.message);
@@ -648,7 +643,10 @@ export function collectStatus(
           .some((ref) => nameInScope(ref.split(":")[0]!))
       );
     }
-    return hold.role !== null && inScope(hold.role);
+    return (
+      (hold.role !== null && inScope(hold.role)) ||
+      (kind === "role" && id !== undefined && inScope(id))
+    );
   });
   const workItems = reports.flatMap((report) => report.items);
   const attached = new Set(workItems.map((item) => item.store));

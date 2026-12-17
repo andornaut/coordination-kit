@@ -236,7 +236,7 @@ outstanding wake for its current binding. The store then checks, in order:
    `phase` `held` or `source-held`) gets no wake.
 2. The [workspace wake pause](#workspace-wake-pause).
 3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
-   (`recipient-question-pending`) or an active hold on the recipient's role
+   (`recipient-question-pending`) or an active hold on the recipient's role or app
    (`recipient-hold-active`) withholds the wake. A handoff hold does not withhold a wake to the
    handoff's target harness.
 
@@ -362,8 +362,10 @@ until numbering succeeds.
 
 `hold set [HOLD_ID] TARGET --reason TEXT` sets a hold owned by the caller:
 
-- An address (`APP` or `APP/ROLE`) holds that role. A hold on the caller's own role has scope
-  `role`; on another role, `role:<ROLE>`.
+- `APP/ROLE` holds that role. A hold on the caller's own role has scope `role`; on another role,
+  `role:<ROLE>`.
+- `APP` holds every role of the app, scope `app:APP`, including roles added to the app's
+  configuration after the hold was set.
 - `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
   always names its app, because a bare slug is an address.
 
@@ -374,18 +376,29 @@ ID again with the same owner, scope and reason while it is active is a no-op; an
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
 the operator (`not-owner` otherwise); a repeat is a no-op.
 
-A role hold withholds wakes to the held role and covers that role's work at `work start`
-(`work-held`). A work hold covers its item. Historical `app:` and `work:<id>` scopes, imported
-ledger holds and user policy holds (`source: user-policy`) replay with the same effect and are
-released the same way.
+A role or app hold withholds wakes to each role it holds, refuses `work start` of an item a held
+role owns (`work-held`), and refuses a held role's own work transitions (`project-role-held`). A
+work hold covers its item. Releasing a hold attempts one guarded wake of each role it held.
+
+Historical holds replay with whatever effect still maps onto current apps and roles, and are
+released the same way:
+
+- An `app:<id>` hold, set by `hold set --app` or `hold policy-set --app` in earlier releases, is an
+  app hold on `<id>`. It also covers work stored under an app's previous name.
+- A user policy hold (`source: user-policy`) on `role:<ROLE>` is a role hold owned by that role; on
+  `work:<REPOSITORY>:<WORK_ID>`, a work hold on that item.
+- A `work:<WORK_ID>` hold without an app covers that work ID in any app; an imported ledger hold
+  (`source: approval-ledger`) covers its listed items.
+- A hold whose app, role or item no longer exists holds nothing. `hold list` without an address
+  still lists it, and its owner or the operator can release it.
 
 ### Lists
 
 `question list [ADDRESS...]` and `hold list [ADDRESS...]`, with their `--state` filters, take no
 caller and print `{schema, questions}` or `{schema, holds}` in recording order. An address selects
-the questions owned by, or the holds owned by or holding, those roles; `APP/*` selects every role
-of an app. An answered question carries its answer, its latest projection outcome and its
-decision. An absent store reads as empty.
+the questions owned by, or the holds owned by or holding, those roles; `APP` selects every role of
+the app, and so its app holds. An answered question carries its answer, its latest projection
+outcome and its decision. An absent store reads as empty.
 
 ## Sessions and handoffs
 
@@ -474,9 +487,9 @@ checkout's default branch (`defaultBranch`, `main` unless configured). The store
 Commands take `APP:WORK_ID`, or a bare ID in the app holding the working directory or the only app
 (`work-app-required` otherwise). See [work files](work-files.md).
 
-The owner is the front-matter `owner`, an address of the app (`APP` for its default role, or
-`APP/ROLE`); else the app's only role; else the role named by the item's `design` area
-(`APP/<area>`); else the app's default role (`owner-unresolved` when none applies). The owner or the
+The owner is the front-matter `owner`, one role of the app (`APP/ROLE`, or `APP` for a single-role
+app); else the app's only role; else the role named by the item's `design` area (`APP/<area>`)
+(`owner-unresolved` when none applies). The owner or the
 operator writes (`not-owner` otherwise). The work file is read from the checkout's local default
 branch (`work-file-missing` when absent).
 

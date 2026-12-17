@@ -201,7 +201,7 @@ suite("store messages", () => {
       "msg",
       "send",
       "--to",
-      ws.game,
+      `${ws.game}/tech`,
       "--body",
       "From the coordinator.",
     ]);

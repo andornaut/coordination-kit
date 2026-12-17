@@ -7,7 +7,7 @@ explicit subpaths:
 
 | Subpath                                      | Purpose                                                                           | Main symbols                                                                                                                                                        |
 | -------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `@andornaut/coordination-kit/build/registry` | Configuration, addresses and the registry with its guarded writes.                | `loadLayout`, `appLayout`, `resolveAddress`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness` |
+| `@andornaut/coordination-kit/build/registry` | Configuration, addresses and the registry with its guarded writes.                | `loadLayout`, `appLayout`, `resolveTargets`, `roleKeys`, `readRegistry`, `createRegistry`, `updateRegistry`, `resolveRole`, `resolveConversation`, `resolveHarness` |
 | `@andornaut/coordination-kit/build/store`    | The coordination store and its message lifecycle ([guide](store.md#library-api)). | `Store`, `storePath`, `storeSend`, `storeInbox`, `wakeRecipient`, `identifyCaller`, `identifySession`, `OPERATOR_ACTOR`, `PROJECTIONS`, `StoreError`                |
 | `@andornaut/coordination-kit/build/shared`   | The utilities the kits share.                                                     | Durable writes and JSON reads, `flock(1)` locks, the layout, validation, exit codes, help synopses, identifiers and the persisted JSON form                         |
 
@@ -65,11 +65,16 @@ parameters come first and the subject last.
   as role keys.
 - Configured roles: `roleKeys(config)`, `appRoleKeys(config, appId)` and
   `appOfRole(config, role)`.
-- Addresses: `parseAddress(value, {all?})`, `resolveAddress(apps, value, {all?})` and
-  `resolveAddresses(apps, values, {all?})` resolve `APP`, `APP/ROLE` and, with `all`, `APP/*` to
-  role keys, throwing `AddressError` with the bad value. Its `kind` is `malformed` for a value
-  that is not an address (a usage error) and `unknown` for one that names no configured role (a
-  refusal); `isMalformedAddress(error)` tells them apart. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
+- Addresses: `parseAddress(value)` parses `APP` or `APP/ROLE`. `resolveTargets(apps, address)`
+  returns the role keys an address targets (every role of the app for `APP`),
+  `resolveTargetList(apps, addresses)` the distinct keys of several,
+  `resolveRecipient(apps, address, {defaultRole})` the one recipient of `msg send --to` and
+  `join` (`APP` of an app with several roles only with `defaultRole`), and
+  `resolveSingleRole(apps, address)` the one role an `APP/ROLE`, or a single-role `APP`, names.
+  Each throws `AddressError` with the bad value. Its `kind` is `malformed` for a value
+  that is not an address (a usage error), `unknown` for one that names no configured role, and
+  `ambiguous` for a recipient `APP` of an app with several roles (both refusals);
+  `isMalformedAddress(error)` tells a usage error apart. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
   and `RESERVED_ROLES` name the slug rule and the reserved identities.
 - `readRegistry(layout)` returns a validated snapshot carrying its `revision`, throwing
   `RegistryMissing` when absent and `RegistryRoleUnconfigured`, with the `key`, for a role key the

@@ -17,7 +17,12 @@ import {
 const appConfig = {
   apps: {
     coordinator: { path: "." },
-    dashboard: { name: "Dashboard", path: "../dashboard", roles: ["operator", "tech"] },
+    dashboard: {
+      defaultRole: "tech",
+      name: "Dashboard",
+      path: "../dashboard",
+      roles: ["operator", "tech"],
+    },
   },
   schema: 2,
 } as const;

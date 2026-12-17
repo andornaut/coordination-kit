@@ -701,6 +701,9 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       code: 2,
       err: expect.stringContaining("--owner"),
     });
+    expect(
+      await run(repo, "work", "propose", "sample-0001", "--owner", "sample", ...scope),
+    ).toMatchObject({ code: 3, err: '{"error":"project-owner-unconfigured"}\n' });
     // The owner is an address of the item's app, never a bare role name.
     expect(
       await run(repo, "work", "propose", "sample-0001", "--owner", "reviewer", ...scope),

@@ -72,8 +72,8 @@ workspace-wide `ck status` reports tracked work files. See
 
 ## Start and build
 
-Propose a small Ansible change. The owner defaults to the app's default or only role. In an app
-with several roles and no default, pass `--owner APP/ROLE`. To override the AI stage for one item,
+Propose a small Ansible change. The owner defaults to the app's only role. In an app with several
+roles, pass `--owner APP/ROLE`. To override the AI stage for one item,
 pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
 
 ```sh
@@ -223,9 +223,11 @@ later changes the role keys the registry holds. For two agents in a checkout nam
 ck init --role maintainer --role implementation
 ```
 
-To let `ops` alone address one of them, add `"defaultRole": "maintainer"` to the app in
-`coordination-kit.json`. Both agents use the same primary root and installed CLI. Each runs
-`join` once in its own session, which also syncs the managed skills for its harness:
+`init` records the first role, `maintainer`, as the app's `defaultRole`, which
+`msg send --to ops --default-role` and `join ops --default-role` use; elsewhere `ops` means both
+roles. Both agents use the same primary root and
+installed CLI. Each runs `join` once in its own session, which also syncs the managed
+skills for its harness:
 
 ```sh
 ck join ops/maintainer
@@ -235,7 +237,7 @@ ck join ops/maintainer
 ck join ops/implementation
 ```
 
-With several roles and no default, `work propose` needs `--owner APP/ROLE`. After reviewing the
+With several roles, `work propose` needs `--owner APP/ROLE`. After reviewing the
 candidate evidence, the maintainer can send a follow-up to implementation.
 
 ```sh

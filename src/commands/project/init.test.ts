@@ -222,14 +222,24 @@ describe("standalone init", () => {
     const roles = ["sample-project/maintainer", "sample-project/reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
-      json: { duplicate: false, project: "sample-project", revision: 1, roles },
+      json: {
+        defaultRole: "sample-project/maintainer",
+        duplicate: false,
+        project: "sample-project",
+        revision: 1,
+        roles,
+      },
     });
     expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.coordination-kit/\n");
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
-      config: { apps: { "sample-project": { path: ".", roles } } },
+      config: {
+        apps: {
+          "sample-project": { defaultRole: "sample-project/maintainer", path: ".", roles },
+        },
+      },
       configFile: join(root, "coordination-kit.json"),
       varDir: join(root, ".coordination-kit"),
     });
@@ -278,6 +288,7 @@ describe("standalone init", () => {
       ["--provider", "github"],
       ["--repository", "owner/repo"],
       ["--role", "only"],
+      ["--default-role", "sample"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await run(init, root, "--project", "sample", ...args), args[0]).toMatchObject({
@@ -457,10 +468,11 @@ describe("standalone join", () => {
     const reviewer = joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER });
     expect(await maintainer("sample")).toMatchObject({
       code: EXIT_REFUSED,
-      err: '{"error":"role-required","reason":"address one role as app/role"}\n',
+      err: '{"error":"role-ambiguous","reason":"address one role as sample/ROLE or use --default-role"}\n',
     });
     expect(await maintainer()).toMatchObject({ err: '{"error":"caller-unbound"}\n' });
-    expect(await maintainer("sample/maintainer")).toMatchObject({
+    // --default-role joins the app's default role, the first listed.
+    expect(await maintainer("sample", "--default-role")).toMatchObject({
       code: EXIT_OK,
       json: { bound: true, registry: { revision: 2 }, role: "sample/maintainer" },
     });
@@ -489,7 +501,13 @@ describe("standalone join", () => {
     writeFileSync(
       join(root, "coordination-kit.json"),
       JSON.stringify({
-        apps: { sample: { path: ".", roles: ["maintainer", "reviewer", "constructor"] } },
+        apps: {
+          sample: {
+            defaultRole: "maintainer",
+            path: ".",
+            roles: ["maintainer", "reviewer", "constructor"],
+          },
+        },
         schema: 2,
       }),
     );

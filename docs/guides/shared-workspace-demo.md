@@ -31,9 +31,11 @@ printf 'Workspace: %s\nDashboard: %s\n' "$workspace" "$app"
 
 ### Operator: install the kit and configure the roles
 
-The workspace has one app with two roles. `defaultRole` lets `dashboard` alone address the
-builder. The planner is the [coordinator](../reference/configuration.md#coordinator), which
-receives reports about wakes that keep failing.
+The workspace has one app with two roles. `defaultRole` names the builder as the role that
+`msg send --to dashboard --default-role` and `join dashboard --default-role` use; elsewhere
+`dashboard` means both roles. The planner is the
+[coordinator](../reference/configuration.md#coordinator), which receives reports about wakes that
+keep failing.
 
 ```sh
 cd "$workspace"
