@@ -89,6 +89,23 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
   }
 }
 
+// CLEANUP (added 2026-12-17): Coordination Kit 20.3.0 reports each role's brief document, under a
+// field name that is not settled yet. Set it here, and require the field once the peer range starts
+// at 20.3.0.
+const ROLE_BRIEF_FIELD = "brief";
+
+/**
+ * A role's brief document from its `role list` entry: an absolute path, `null` when the role has
+ * none, or `undefined` when Coordination Kit does not report the field. Throws on any other value.
+ */
+export function roleBriefPath(entry: Record<string, unknown>): string | null | undefined {
+  const value = entry[ROLE_BRIEF_FIELD];
+  if (value === undefined || value === null || absolute(value)) {
+    return value;
+  }
+  throw new Error(`invalid ${ROLE_BRIEF_FIELD}`);
+}
+
 /**
  * Normalise `role list` output (Coordination Kit 20.2):
  *
@@ -98,7 +115,8 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role
- * reports its app's. `worktree` and `cwd` are derived and may not exist yet.
+ * reports its app's. `worktree` and `cwd` are derived and may not exist yet. A role may also report
+ * its brief document; see roleBriefPath.
  * Delivery apps resolve their checkout through `apps`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
@@ -169,6 +187,12 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(address);
     }
+    let roleBrief;
+    try {
+      roleBrief = roleBriefPath(entry);
+    } catch (error) {
+      throw invalid(`${address}: ${errorMessage(error)}`);
+    }
     roles[address] = {
       address,
       app: entry.app,
@@ -181,6 +205,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       },
       worktree: entry.worktree,
       cwd: entry.cwd,
+      ...(roleBrief === undefined ? {} : { roleBrief }),
     };
   }
   return { revision, root, stateDir, codexControlSocket, apps, roles };

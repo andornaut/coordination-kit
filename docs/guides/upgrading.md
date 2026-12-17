@@ -41,9 +41,11 @@ Apply these changes during step 4 of the planned downtime. See
    remote pushes without an agent socket. The key is now a settings error that
    tells you to delete it.
 4. Delete `briefs`, the role catalog. The key is now a settings error that
-   tells you to delete it. A startup brief now carries only live facts; see
+   tells you to delete it. A startup brief now carries only live facts, followed
+   by the role's brief document once Coordination Kit reports one; see
    [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
-   Move role responsibilities, boundaries and shared protocol into the
+   Move role responsibilities, boundaries and shared protocol into each role's
+   Markdown brief document (by default `<app>/docs/roles/<role>.md`) or the
    workspace's own documentation. The brief text changes, so each role's brief
    and orientation message ID change once, and the next `start` or
    `brief --send` sends a new orientation.

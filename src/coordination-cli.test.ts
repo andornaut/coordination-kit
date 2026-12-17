@@ -65,6 +65,18 @@ test("role list output is keyed by address and supplies the layout", () => {
     "games-workspace": { app: "games-workspace", path: "/games", short: "games-workspace" },
   });
   assert.equal(list.roles["ada/tech"]?.short, "ada");
+  assert.equal(Object.hasOwn(list.roles["ada/tech"]!, "roleBrief"), false);
+  const [kit, tech] = output().roles;
+  const briefs = normaliseRoleList(
+    output({
+      roles: [
+        { ...kit, brief: null },
+        { ...tech, brief: "/ada/docs/roles/tech.md" },
+      ],
+    }),
+  );
+  assert.equal(briefs.roles["games-workspace"]?.roleBrief, null);
+  assert.equal(briefs.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -96,6 +108,7 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, worktree: "edits" }), /games-workspace/],
+    [roles({ ...kit, brief: "docs/roles/default.md" }), /games-workspace: invalid brief/],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),

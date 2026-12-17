@@ -572,7 +572,12 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
 });
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
-  const { ck, root } = startupFixture(t);
+  const { ck, root, state } = startupFixture(t);
+  // The reviewer's brief document follows its facts verbatim.
+  const document = "# Reviewer\n\nReview each fixture release.\n";
+  mkdirSync(join(root, "docs/roles"), { recursive: true });
+  writeFileSync(join(root, "docs/roles/reviewer.md"), document);
+  state.roles[1]!.brief = join(root, "docs/roles/reviewer.md");
   let output: any;
   await main(
     {
@@ -606,6 +611,9 @@ test("brief CLI writes orientation only and never launches or messages", async (
     "Follow the registered scope and preserve active holds and pending decisions.",
     "Registered contacts include coordinator.",
     "",
+    "## Role brief: docs/roles/reviewer.md",
+    "",
+    document,
   ].join("\n");
   assert.equal(reviewer, expected);
 });

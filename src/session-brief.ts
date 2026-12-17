@@ -25,10 +25,31 @@ function contacts(roleList: RoleList, role: string): string[] {
     });
 }
 
+/** A path relative to the workspace root when it lies below the root, else the path. */
+function fromRoot(root: string, path: string): string {
+  const relativePath = relative(root, path);
+  return relativePath && !relativePath.startsWith("..") ? relativePath : path;
+}
+
+/** A role's brief document, verbatim under a heading that names it, or nothing. */
+function roleBriefSection(root: string, path: string | null | undefined): string {
+  if (typeof path !== "string") {
+    return "";
+  }
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    throw new Error(`Role brief unreadable: ${path}: ${errorMessage(error)}`, { cause: error });
+  }
+  return `\n## Role brief: ${fromRoot(root, path)}\n\n${text}`;
+}
+
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
- * directory, the hold or join instruction and the registered contacts.
+ * directory, the hold or join instruction and the registered contacts. The role's brief document,
+ * when Coordination Kit reports one, follows verbatim.
  */
 export function startupBrief(
   layout: Layout,
@@ -43,12 +64,9 @@ export function startupBrief(
     throw new Error(reason);
   }
   const command = cliCommand(cli, root);
-  const fromRoot = (path: string) => {
-    const relativePath = relative(root, path);
-    return relativePath && !relativePath.startsWith("..") ? relativePath : path;
-  };
   const others = contacts(roleList, session.role);
-  const text = [
+  const { roleBrief } = roleEntry(roleList, session.role);
+  const facts = [
     "Orientation only. Preserve native questions, WIP and independent holds.",
     // A fresh handoff target joins its role before anything else.
     ...(session.registered === false
@@ -60,13 +78,14 @@ export function startupBrief(
     `Role ${session.role} on ${session.harness}. Conversation ${session.id}. ` +
       `Registry revision ${roleList.revision}.`,
     `Use ${command}`,
-    `Checkpoint ${fromRoot(checkpointFor(layout, session.role))}.`,
+    `Checkpoint ${fromRoot(root, checkpointFor(layout, session.role))}.`,
     `Native directory ${session.cwd}. Role worktree ${session.worktree}.`,
     held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",
     "Follow the registered scope and preserve active holds and pending decisions.",
     ...(others.length ? [`Registered contacts include ${others.join(", ")}.`] : []),
     "",
   ].join("\n");
+  const text = facts + roleBriefSection(root, roleBrief);
   const hash = createHash("sha256").update(text).digest("hex");
   const briefsDir = resolve(stateDir, "session-briefs");
   const path = resolve(briefsDir, `${session.id}-${hash}.md`);

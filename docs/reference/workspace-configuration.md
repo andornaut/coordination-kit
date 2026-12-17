@@ -129,6 +129,13 @@ carries only live facts:
 - the registered contacts: the other roles of the role's app and every role of
   a single-role app, such as a kit or the workspace role.
 
+When `role list` reports a brief document for the role, the brief adds it
+verbatim after these facts, under the heading `## Role brief: PATH`, with
+`PATH` relative to the workspace root when it lies below it. Coordination Kit
+resolves the document from `coordination-kit.json`; the Coordination Kit
+releases inside the current peer range do not report it yet, so briefs carry
+the facts alone. A reported document that cannot be read fails the brief.
+
 The text of a brief identifies it: a changed fact produces a new brief and a
 new orientation message.
 

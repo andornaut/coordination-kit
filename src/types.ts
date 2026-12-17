@@ -34,6 +34,11 @@ export interface RoleEntry {
   conversations: Record<Harness, string | null>;
   worktree: string;
   cwd: string;
+  /**
+   * The absolute path of the role's brief document, `null` when the role has none, or absent when
+   * Coordination Kit does not report it. See roleBriefPath.
+   */
+  roleBrief?: string | null;
 }
 
 export interface RoleList {
