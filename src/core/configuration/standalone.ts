@@ -1,6 +1,7 @@
 import {
   checkArray,
   checkEnum,
+  checkMap,
   checkName,
   checkObject,
   checkString,
@@ -18,6 +19,7 @@ export interface StandaloneConfig {
   readonly schema: 1;
   readonly project: { readonly id: string; readonly roles: readonly string[] };
   readonly review?: readonly ReviewStage[];
+  readonly compactionPolicies?: Readonly<Record<string, unknown>>;
   readonly defaultBranch?: string;
   readonly remote?: string;
   readonly integration?: {
@@ -100,7 +102,7 @@ function checkIntegration(issues: Issues, value: unknown): void {
 export function validateStandaloneConfig(value: unknown): StandaloneConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["defaultBranch", "integration", "remote", "review"],
+    optional: ["compactionPolicies", "defaultBranch", "integration", "remote", "review"],
     required: ["schema", "project"],
   };
   if (checkObject(issues, "", shape, value)) {
@@ -118,6 +120,9 @@ export function validateStandaloneConfig(value: unknown): StandaloneConfig {
       }
     }
     checkReviewStages(issues, value.review, true);
+    if (value.compactionPolicies !== undefined) {
+      checkMap(issues, "/compactionPolicies", value.compactionPolicies);
+    }
     if (
       Array.isArray(value.review) &&
       value.review.some((stage) => stage?.type === "pr") &&

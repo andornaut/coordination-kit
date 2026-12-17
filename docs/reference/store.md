@@ -621,41 +621,32 @@ the policy and cites the policy as its approval. The
 Qualifying and activating either form requires an independent restore, evidence, a receipt, and
 replay and writer-custody checks.
 
-Keep the active policy and deployed versions in place until the upgrade is qualified. Upgrade
-the binaries used to record, plan, prepare and activate a zero-window policy. Its journal event
-carries a compatibility window of 100 per recipient and `zeroFloor: true`. Earlier readers can
-replay the event with that floor. Qualifying the zero-window selection requires a reader that
-understands the marker. See [upgrading Coordination Kit](../guides/upgrading.md).
+Define the approved policy in `coordination-kit.json`, keyed by the ID you pass
+to `--policy`.
 
-Use the user's explicit approval to record a policy such as the following.
-
-```sh
-coordination-kit --root "$workspace" store compaction policy set "$policy" \
-  --target all --window 0 --min-age-days 0 --approval "$user_ref"
+```json
+{
+  "compactionPolicies": {
+    "closed-messages": {
+      "all": true,
+      "approval": "decision:42",
+      "minAgeDays": 30,
+      "window": 100
+    }
+  }
+}
 ```
 
-- `--target` is `all`, `role:ROLE` for one registered role, or `app:APP` for the roles of a
-  configured app, read at each run. It covers originals addressed to those recipients.
-- `--window 0 --min-age-days 0` applies no count or age floor. Eligible handled and verified
-  superseded bodies, including eligible generated review summaries, can expire on the next
-  completed pass. The explicit policy approval covers each eligible body without a separate
-  allowance for that original.
-- A structured link to a verified completed or cancelled handoff resolves through its journal
-  record in zero-window mode. Open handoffs, ambiguous history and independent references
-  that need the original body still protect it.
-- A positive `--window` keeps that many recent closed originals per recipient and must be at
-  least 100. In that mode, `--min-age-days` measures from the original's close, or from the
-  original itself if it has no close, to the restore's head event. A handled or superseded legacy
-  import closes at its import.
-- Set appends `compaction.policy-set` with `id`, `issuer`, `scope`, `window`, `minAgeDays`,
-  `approval` and `revision`. Repeating identical terms is a no-op. Different terms for an active
-  policy record the next revision, and receipts prepared under the previous revision refuse with
-  `compaction-policy-changed`.
-- `store compaction policy revoke ID --approval REF` appends `compaction.policy-revoked` with
-  `id`, `issuer` and `approval`. Revocation is final: later plans, preparations and activations
-  refuse with `compaction-policy-revoked`, and the ID cannot be set again.
-- `store compaction policy list` prints `{schema, policies}` with each policy's terms, state,
-  revision, issuer and approval references.
+- Select exactly one of `"all": true`, `"role": "ROLE"`, or `"app": "ID"`.
+  App selection uses the app's configured roles.
+- A positive `window` keeps that many recent closed originals per recipient and
+  must be at least 100. `minAgeDays` measures from close, or the original when
+  there is no close, to the restore's head event.
+- Set `window` and `minAgeDays` to zero to remove the count and age floors for
+  eligible messages. Open handoffs, ambiguous history, and independent references
+  that need the body still protect it.
+- Edit the config to change a policy or remove its entry to retire it. A change
+  to policy terms or selected app membership requires a fresh plan and receipt.
 
 Zero-window qualification requires a verified recipient close. An imported disposition alone
 leaves the body protected. A handled original needs proof of handling, which can come from the
@@ -679,7 +670,7 @@ coordination-kit --root "$workspace" store compaction plan --policy "$policy"
 
 The preview applies the same eligibility rules to the selected checkpoint and active committed
 tail. Record `head` (sequence and hash), `registryRevision`, and the exact policy binding
-(`policy.id`, `policy.revision`, `policy.seq` and `policy.hash`). Review `selectedCount`,
+(`policy.id` and `policy.configSha256`). Review `selectedCount`,
 the selected IDs and the protection reasons in `excluded`. The preview checks for concurrent
 changes to the observed state before returning results. It runs read-only and skips restore
 creation, receipt preparation and replay-equivalence checks.
@@ -690,8 +681,8 @@ evidence required by prepare and activate.
 
 ### Qualify and apply a standing policy
 
-Run each step from the primary workspace checkout. Take the independent restore after the policy
-was recorded, as in the [runbook](#filesystem-compaction-runbook).
+Run each step from the primary workspace checkout. Take the independent
+restore as described in the [runbook](#filesystem-compaction-runbook).
 
 1. Plan with the policy instead of a cohort, review the output and extract the evidence.
 
@@ -701,19 +692,17 @@ was recorded, as in the [runbook](#filesystem-compaction-runbook).
    jq -e '.evidence' "$plan" > "$evidence"
    ```
 
-   The policy must be active at the restore head, and that revision must still be active in the
-   live journal, else `compaction-policy-missing`, `compaction-policy-revoked` or
-   `compaction-policy-changed`. The cohort is every original to a covered recipient that meets the
+   The policy is read from the current configuration. The cohort is every original to a covered recipient that meets the
    age rule. `selected` and `excluded` list only cohort members. Open, retained, referenced,
    within-window and otherwise protected members appear in `excluded` with their reason and are
-   never selected. The output adds `policy`, with the `id`, `revision`, `seq` and `hash` of the
-   binding `compaction.policy-set` event and its terms, and `cohort: {count, sha256}`, the SHA256
-   of the canonical JSON array of selected IDs. The schema 1 recipe in `evidence` has
-   `kind: "closed-history-policy"`, `baseHead`, `cohort`, `cutoverId`, `policy`,
+   never selected. The output adds `policy` with its `id`, `configSha256` and
+   terms. `cohort: {count, sha256}` summarizes the canonical JSON array of
+   selected IDs. The schema 2 recipe in `evidence` has
+   `kind: "closed-history-policy"`, `baseHead`, `cohort`, `cutoverId`, `policy`, `policySnapshot`,
    `registryRevision` and `selected`.
 
-2. Prepare with a fresh receipt path. Prepare checks the policy binding in the live journal again.
-   The schema 2 receipt adds `policy` (`id`, `revision`, `seq` and `hash`) and `cohort`.
+2. Prepare with a fresh receipt path. Prepare checks the policy binding against
+   the current config. The schema 2 receipt records `policy` and `cohort`.
 
    ```sh
    coordination-kit --root "$workspace" store compaction prepare \
@@ -721,10 +710,11 @@ was recorded, as in the [runbook](#filesystem-compaction-runbook).
    ```
 
 3. Activate with the returned receipt ID and no `--approval`. Under the reservation, activation
-   checks that the bound revision is still the active policy in the live journal, else it refuses
-   with `compaction-policy-revoked` or `compaction-policy-changed` and releases the reservation
-   before the fence. It qualifies the selection as the one-time activation does. The output's `approval` is the
-   policy's approval reference.
+   checks the bound config and qualifies the selection. A missing or changed
+   policy refuses a new activation. If the source was already fenced, retry the
+   same activation with its exact evidence and receipt. The retry verifies the
+   saved policy terms against the fenced selection. The output's `approval` is
+   the policy's approval reference.
 
    ```sh
    coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
@@ -782,9 +772,8 @@ In-memory projection maps derived from committed events:
   state, question status, source, named work IDs, reason, required owner and close.
 - `policy_holds`: one row per coordinator-issued user hold with issuer, exact scope and the
   approval references for set and release.
-- `compaction_policies`: one row per [standing closed-history policy](#standing-closed-history-policy)
-  with its issuer, latest revision and its event's `seq` and `hash`, terms, approval, state and
-  revocation.
+- `compaction_policies`: historical rows replayed from journaled policy events.
+  Current [standing policies](#standing-closed-history-policy) are read from config.
 - `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
   covered work items, source, ledger state, reason, state (`active` or `released`) and times.
 - `sessions`: the latest `session.started` per role: harness, native ID, CLI version and time.
@@ -1182,24 +1171,28 @@ to allocate a number. It can still block subsequent answers or record a file fai
 
 ### Holds
 
-`hold set H --target work:W|role|app:A --reason R` records an active hold owned by the
-caller; `role` scopes it to the owner itself. Repeating it with the same owner, scope and reason
-while active is a no-op; any other reuse of the ID, including after release, is `id-conflict`.
+Use `hold set H --reason R` with exactly one of `--work WORK_ID`, `--app ID`, or
+`--role ROLE`. A role hold is owned by the selected role. App and work holds
+use the caller's role by default and accept `--owner ROLE` for explicit attribution.
+Repeating the same owner, target, and reason while the hold is active is a no-op.
+Reusing the ID in any other case returns `id-conflict`.
 `hold release H` releases the caller's own hold, including an imported
 `approval-ledger:<id>` hold it owns; a repeated release is a no-op. Holds also gate `work start`
 ([hold seam](#hold-seam)). Historical `game:G` holds retain their effect and can be released.
 
 ### User policy holds
 
-Use `hold policy-set H --target TARGET --reason R --approval REF` to record an explicit user
-instruction. `REF` cites that instruction. `H` is a distinct `policy-` ID.
-Set appends `hold.policy-set` with the ID, issuer, scope, reason and approval reference.
+Use `hold policy-set H --reason R --approval REF` to record an explicit user
+instruction. Choose one selector below. `REF` cites the instruction. `H` is a
+distinct `policy-` ID. Use `--owner ROLE` to attribute the instruction to a
+specific issuer. Set appends `hold.policy-set` with the ID, issuer, scope,
+reason and approval reference.
 
-| Scope                     | Work starts covered                 | Wakes covered        |
-| ------------------------- | ----------------------------------- | -------------------- |
-| `role:ROLE`               | Items owned by the registered role  | The registered role  |
-| `app:APP`                 | Items in the configured app         | Its registered roles |
-| `work:REPOSITORY:WORK_ID` | That exact repository and work item | None                 |
+| Selector                    | Work starts covered                 | Wakes covered        |
+| --------------------------- | ----------------------------------- | -------------------- |
+| `--role ROLE`               | Items owned by the registered role  | The registered role  |
+| `--app ID`                  | Items in the configured app         | Its registered roles |
+| `--work REPOSITORY:WORK_ID` | That exact repository and work item | None                 |
 
 `hold policy-release H --approval REF` appends `hold.policy-released` for the exact policy
 hold. Release keeps independent questions and holds intact. It attempts existing guarded wakes

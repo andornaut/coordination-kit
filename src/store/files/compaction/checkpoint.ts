@@ -34,6 +34,7 @@ export interface CompactionCheckpoint {
   readonly anchor: CheckpointHead;
   readonly head: CheckpointHead;
   readonly registryRevision: number;
+  readonly policyEvidenceDigest?: string;
   readonly predecessor?: CheckpointSelection;
   /** Detached source provenance for a rebuilt root. */
   readonly conversionSource?: { readonly digest: string; readonly head: CheckpointHead };
@@ -283,6 +284,9 @@ export function prepareCompactionCheckpoint(
     entries,
     ...(prefix?.generationReset === undefined ? {} : { generationReset: prefix.generationReset }),
     head,
+    ...(scope.policyEvidenceDigest === undefined
+      ? {}
+      : { policyEvidenceDigest: scope.policyEvidenceDigest }),
     ...(previous === undefined ? {} : { predecessor: previous.selection }),
     registryRevision: scope.registryRevision,
     schema:
@@ -329,10 +333,19 @@ export function verifyCompactionCheckpoint(
   }
   // Qualification validated every entry against the source, and the trusted digest binds them.
   const checkpoint = value as unknown as CompactionCheckpoint;
-  const { conversionSource, entries, generationReset, resetBoundary, schema } = checkpoint;
+  const {
+    conversionSource,
+    entries,
+    generationReset,
+    policyEvidenceDigest,
+    resetBoundary,
+    schema,
+  } = checkpoint;
   const hasArchive = entries.some((entry) => entry.legacyArchive !== undefined);
   if (
     !sameHead(checkpoint.head, receipt.head) ||
+    (policyEvidenceDigest !== undefined &&
+      (typeof policyEvidenceDigest !== "string" || !/^[a-f0-9]{64}$/.test(policyEvidenceDigest))) ||
     (conversionSource !== undefined &&
       (schema !== 4 ||
         checkpoint.predecessor !== undefined ||

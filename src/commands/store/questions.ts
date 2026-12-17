@@ -8,6 +8,7 @@ import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { registry, roleFilter } from "../../store/context.ts";
 import { HOLD_STATES, type HoldState } from "../../store/decisions/policyHolds.ts";
 import {
   normalizeOptions,
@@ -30,7 +31,8 @@ import {
   storeQuestionOpen,
   storeQuestionProject,
 } from "../../store/decisions/questionService.ts";
-import { StoreError } from "../../store/types.ts";
+import { resolveCaller } from "../../store/sessions/identity.ts";
+import { ensure, StoreError } from "../../store/types.ts";
 import { parseWorkRef } from "../../work/live.ts";
 import { CALLER, callerOf, required, text, Usage, type Values } from "../args.ts";
 import { storeContext, storeVerb } from "./context.ts";
@@ -86,10 +88,13 @@ export const QUESTION_LIST_OPTIONS = {
 } as const;
 
 export const HOLD_SET_OPTIONS = {
-  ...ATTRIBUTION,
+  ...CALLER,
+  app: { type: "string" },
   id: { type: "string" },
+  owner: { type: "string" },
   reason: { type: "string" },
-  target: { type: "string" },
+  role: { type: "string" },
+  work: { type: "string" },
 } as const;
 
 export const HOLD_RELEASE_OPTIONS = { ...ATTRIBUTION, id: { type: "string" } } as const;
@@ -101,9 +106,8 @@ export const POLICY_HOLD_RELEASE_OPTIONS = {
 } as const;
 
 export const POLICY_HOLD_SET_OPTIONS = {
-  ...POLICY_HOLD_RELEASE_OPTIONS,
-  reason: { type: "string" },
-  target: { type: "string" },
+  ...HOLD_SET_OPTIONS,
+  approval: { type: "string" },
 } as const;
 
 export const HOLD_LIST_OPTIONS = QUESTION_LIST_OPTIONS;
@@ -279,13 +283,40 @@ export const questionList: Handler = storeVerb(
   },
 );
 
-export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context, values) =>
-  storeHoldSet(context, attribution(values), {
-    id: required(values, "id"),
-    reason: required(values, "reason"),
-    scope: required(values, "target"),
-  }),
-);
+function holdTarget(values: Values) {
+  const selectors = (["app", "role", "work"] as const).filter((key) => values[key] !== undefined);
+  const [kind] = selectors;
+  if (!kind || selectors.length !== 1) {
+    throw new Usage("choose exactly one of --app, --role or --work");
+  }
+  return { kind, value: required(values, kind) };
+}
+
+export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context, values) => {
+  const { kind, value } = holdTarget(values);
+  const caller = callerOf(values);
+  let owner = text(values, "owner");
+  if (kind === "role") {
+    if (owner !== undefined) {
+      throw new Usage("--role already identifies the hold owner");
+    }
+    if (context.generation || caller.nativeId !== undefined || caller.worker !== undefined) {
+      const actor = resolveCaller(registry(context), context.env, caller);
+      ensure(actor.role === roleFilter(context, { role: value }).role, "not-owner");
+    } else {
+      owner = value;
+    }
+  }
+  return storeHoldSet(
+    context,
+    { ...caller, ...optional("role", owner) },
+    {
+      id: required(values, "id"),
+      reason: required(values, "reason"),
+      scope: kind === "role" ? "role" : `${kind}:${value}`,
+    },
+  );
+});
 
 export const holdRelease: Handler = storeVerb(
   "hold release",
@@ -296,13 +327,16 @@ export const holdRelease: Handler = storeVerb(
 export const policyHoldSet: Handler = storeVerb(
   "hold policy-set",
   POLICY_HOLD_SET_OPTIONS,
-  (context, values) =>
-    storePolicyHoldSet(context, attribution(values), {
+  (context, values) => {
+    const { kind, value } = holdTarget(values);
+    const caller = { ...callerOf(values), ...optional("role", text(values, "owner")) };
+    return storePolicyHoldSet(context, caller, {
       approval: required(values, "approval"),
       id: required(values, "id"),
       reason: required(values, "reason"),
-      scope: required(values, "target"),
-    }),
+      scope: `${kind}:${value}`,
+    });
+  },
 );
 
 export const policyHoldRelease: Handler = storeVerb(

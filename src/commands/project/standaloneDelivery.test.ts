@@ -101,8 +101,8 @@ it("selects delivery in an existing standalone checkout without migrating or ini
       "hold",
       "set",
       "h-input",
-      "--target",
-      "role",
+      "--role",
+      "builder",
       "--reason",
       "Waiting for input.",
     );

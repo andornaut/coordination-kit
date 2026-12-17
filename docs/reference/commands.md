@@ -339,7 +339,6 @@ Named references such as `--work` and `--policy` keep their meanings.
 Use `help store compaction` or `help store history reset` to explore maintenance commands.
 
 - `store compaction plan|reserve|cancel|prepare|activate`
-- `store compaction policy set|revoke|list`
 - `store compaction archive read`
 - `store history prune`
 - `store history reset plan|prepare|activate|retire`
@@ -363,8 +362,8 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
 | `question close-legacy SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                              | Close your own pending question opened under Codex, citing the user approval; see [questions](store.md#questions).                 |
-| `hold set SAFE_ID --target work:WORK_ID\|role\|app:ID --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                        | Holds owned by your role; see [holds](store.md#holds).                                                                             |
-| `hold policy-set SAFE_ID --target TARGET --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                                                      | Record or release an exact user policy hold with policy authority.                                                                 |
+| `hold set SAFE_ID (--work WORK_ID\|--role ROLE\|--app ID) --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                    | Holds owned by your role; see [holds](store.md#holds).                                                                             |
+| `hold policy-set SAFE_ID (--work REPOSITORY:WORK_ID\|--role ROLE\|--app ID) --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                   | Record or release an exact user policy hold with policy authority.                                                                 |
 | `session start`                                                                                                                                                                                                                                                                                           | Record your session start, rebind after Claude `/clear`, print binding and counts; see [sessions](store.md#sessions-and-handoffs). |
 | `handoff open [ID] --role ROLE\|all... --to claude\|codex`, `handoff state ID prepared\|sent\|completed\|cancelled`, `handoff ready [SAFE_ID]`, `handoff active [SAFE_ID]`, `handoff show [ID]`                                                                                                           | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
 | `decision list [--work WORK_ID] [--role ROLE]`                                                                                                                                                                                                                                                            | Read decision records in recording order.                                                                                          |
@@ -567,19 +566,14 @@ See the [one-time runbook](store.md#one-time-closed-history-compaction).
 
 ### Standing closed-history policy
 
-- `store compaction policy set POLICY_ID --target all|role:ROLE|app:APP --window COUNT --min-age-days DAYS --approval USER_APPROVAL_REF`
-  records a policy, or amends an active one as its next revision, and prints
-  `{schema, duplicate, policy}`. Set `--window 0 --min-age-days 0` to opt in to expiring eligible
-  bodies without a count or age floor. Positive windows must be at least 100. A zero window
-  requires a zero minimum age.
-- `store compaction policy revoke POLICY_ID --approval USER_APPROVAL_REF` revokes it
-  permanently.
-- `store compaction policy list` prints `{schema, policies}` and takes no caller.
+Define standing policies in [`coordination-kit.json`](store.md#standing-closed-history-policy).
+Edit or delete an entry to change or retire its policy.
+
 - `store compaction plan --policy POLICY_ID` prints a schema 1 result with
   `kind: "closed-history-compaction-preview"` using the selected checkpoint and committed tail.
   Add `--restore ABSOLUTE_DIR` to run full qualification. See [preview a standing policy](store.md#preview-a-standing-policy).
 - `store compaction plan --policy POLICY_ID --restore ABSOLUTE_DIR` derives the cohort from the
-  policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 1
+  policy and adds `policy` and `cohort: {count, sha256}`. Its recipe in `evidence` is schema 2
   with `kind: "closed-history-policy"`.
 - `store compaction prepare --policy POLICY_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
   writes a schema 2 receipt that adds `policy` and `cohort`.
@@ -654,8 +648,8 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - In either harness, use `question open` before presenting the form and record the user's explicit
   answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
 - `hold policy-set` and `hold policy-release` require the exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
-  target as `role:ROLE`, `app:APP` or `work:REPOSITORY:WORK_ID`. Release names its exact policy
-  ID. See [user policy holds](store.md#user-policy-holds).
+  target with `--role ROLE`, `--app ID`, or `--work REPOSITORY:WORK_ID`. Release uses
+  the exact policy ID. See [user policy holds](store.md#user-policy-holds).
 - `session start`, `handoff ready` and `handoff active` identify the caller through the registry
   fence. Operators use `handoff open` and `handoff state` to manage the transfer.
   `session start` refuses a held role with `session-held: phase held` (or `source-held`).

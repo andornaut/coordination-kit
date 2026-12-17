@@ -269,8 +269,9 @@ export function selectFileCheckpoint(
   restored: string,
   prepared: PreparedFileCheckpoint,
   qualify: FileCheckpointQualifier,
+  assertCurrent?: () => void,
 ): CheckpointSelection {
-  return selectCheckpoint(root, restored, prepared, qualify);
+  return selectCheckpoint(root, restored, prepared, qualify, undefined, assertCurrent);
 }
 
 /** Select the exact approved reset. A later journal append requires a new restore and receipt. */
@@ -289,6 +290,7 @@ function selectCheckpoint(
   prepared: PreparedFileCheckpoint,
   qualify: FileCheckpointQualifier,
   reset?: PreparedFileHistoryReset,
+  assertCurrent?: () => void,
 ): CheckpointSelection {
   const { baseHead, id, registryRevision, restoreDigest } = prepared;
   const retirement = reset?.retirement;
@@ -389,6 +391,7 @@ function selectCheckpoint(
         } else {
           verifyCompactionCheckpoint(staged, receipt);
         }
+        assertCurrent?.();
       },
       () => {
         if (!sameSelection(mustBeSourceOrSelected(), selection)) {

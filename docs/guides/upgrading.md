@@ -7,11 +7,20 @@ policies keep their existing format.
 
 - Use `--app ID`, `--kit ID`, `--role ROLE`, or `--workspace` with
   `status` and `work find`. Omit the selector to search all repositories.
-- Use `--target` with the existing typed target values for holds and standing
-  compaction policies. With `handoff open`, repeat `--role` to select roles or
-  pass `--role all` to select the whole workspace.
+- Select holds with `--app`, `--work`, or `--role`. Use `--owner` when you need
+  explicit attribution for an app, work, or policy hold.
+- With `handoff open`, repeat `--role` to select roles or pass `--role all`
+  to select the whole workspace.
 - Pass the requested change as `--description TEXT` to `task propose`.
   Skill installation and sync already target the project by default.
+
+## Move standing compaction policies to config
+
+Transfer the approved retention terms and approval reference to
+[`compactionPolicies` in `coordination-kit.json`](../reference/store.md#standing-closed-history-policy).
+Do this at a quiet boundary after completing or cancelling any in-flight
+policy run with the old CLI. Prepare new evidence and receipts with the new CLI.
+Prior journal policy events remain readable as history.
 
 ## Migrate review settings
 

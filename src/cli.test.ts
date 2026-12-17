@@ -120,30 +120,33 @@ describe("dispatcher", () => {
   });
 
   it("lists only nested maintenance paths in topic and exact help", async () => {
-    const policy = await dispatch("help", "store", "compaction", "policy");
-    expect(policy.code).toBe(EXIT_OK);
-    expect(policy.out).toContain("store compaction policy set POLICY_ID --target");
-    expect(policy.out).not.toContain("compaction-policy-set");
-    expect(policy.out).not.toContain("--id");
-    const exact = await dispatch("help", "store", "compaction", "policy", "set");
-    expect(exact.out).toContain("store compaction policy set POLICY_ID");
-    expect(exact.out).not.toContain("--id");
-    expect(policy.out).not.toContain("store compaction reserve");
-    expect(await dispatch("store", "compaction", "policy", "-h")).toEqual(policy);
+    const compaction = await dispatch("help", "store", "compaction");
+    expect(compaction.code).toBe(EXIT_OK);
+    expect(compaction.out).toContain("store compaction plan --policy POLICY_ID");
+    expect(compaction.out).not.toContain("store compaction policy set");
+    expect(compaction.out).not.toContain("compaction-policy-set");
+    expect((await dispatch("store", "compaction", "policy", "list")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
   });
 
-  it.each(["hold set", "hold policy-set", "store compaction policy set", "handoff open"] as const)(
+  it.each(["hold set", "hold policy-set", "handoff open"] as const)(
     "rejects the retired scope flag for %s",
     (command) => {
       expect(() => parseOptions(SPECS[command].options, ["--scope", "all"])).toThrow(Usage);
     },
   );
 
+  it.each(["hold set", "hold policy-set"] as const)(
+    "rejects the generic target flag for %s",
+    (command) => {
+      expect(() => parseOptions(SPECS[command].options, ["--target", "role"])).toThrow(Usage);
+    },
+  );
+
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(22);
+    expect(commands).toHaveLength(20);
     for (const [name, { options }] of commands) {
       const rest = name === "handoff state" ? ["prepared"] : [];
       const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
@@ -183,9 +186,6 @@ describe("dispatcher", () => {
     "compaction-prepare",
     "compaction-activate",
     "compaction-archive-read",
-    "compaction-policy-list",
-    "compaction-policy-set",
-    "compaction-policy-revoke",
     "history-prune",
     "history-reset-plan",
     "history-reset-prepare",
@@ -204,7 +204,6 @@ describe("dispatcher", () => {
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
     ["request", "close", "one", "two", "--reason", "done"],
-    ["store", "compaction", "policy", "revoke", "one", "--id", "two", "--approval", "ref"],
     ["status", "--repository-root", "repo"],
     ["work", "find", "id", "--repository-root", "repo"],
     ["docs", "audit", "--coordinator-root", "workspace"],

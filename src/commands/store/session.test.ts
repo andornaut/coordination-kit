@@ -90,7 +90,7 @@ function setup() {
 describe("session start", () => {
   it("records the session and prints binding, checkpoint and counts, repeatably", async () => {
     const { base, coordinator, kit, layout } = setup();
-    await kit("hold", "set", "k-1", "--target", "role", "--reason", "Paused");
+    await kit("hold", "set", "k-1", "--role", KIT, "--reason", "Paused");
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
     const first = await kit("session", "start");
@@ -156,9 +156,9 @@ describe("session start", () => {
       },
     });
     store.close();
-    const set = (id: string, scope: string) =>
-      coordinator("hold", "set", id, "--target", scope, "--reason", "New hold.");
-    expect((await set("new-app", `app:${GAME}`)).code).toBe(EXIT_OK);
+    const set = (id: string, app: string) =>
+      coordinator("hold", "set", id, "--app", app, "--reason", "New hold.");
+    expect((await set("new-app", GAME)).code).toBe(EXIT_OK);
     expect((await set("old-alias", `game:${GAME}`)).err).toContain("invalid-scope");
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 3 } });
     expect((await coordinator("hold", "release", "historical")).code).toBe(EXIT_OK);

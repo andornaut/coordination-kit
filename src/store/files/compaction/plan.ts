@@ -28,6 +28,8 @@ export interface CompactionScope {
   readonly registryRevision: number;
   /** Recent message bodies to retain. Zero opts into proved lifecycle retention. */
   readonly messageWindow?: number;
+  /** Proof bound into a policy checkpoint before the writer fence is committed. */
+  readonly policyEvidenceDigest?: string;
   /** Exact one-time cohort entries authorised to waive the legacy COMPLETE token heuristic. */
   readonly legacyCompleteTokenMessageIds?: ReadonlySet<string>;
   readonly legacyHandledDuplicates?: ReadonlyMap<string, LegacyHandledDuplicate>;
