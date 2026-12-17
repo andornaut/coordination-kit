@@ -2,7 +2,7 @@
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isMain, node, run, workerArguments } from "./check.ts";
+import { isMain, node, run, workerArguments } from "./run.ts";
 
 if (isMain(import.meta.url)) {
   try {

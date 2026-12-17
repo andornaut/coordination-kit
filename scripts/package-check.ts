@@ -14,7 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isMain, node, run } from "./check.ts";
+import { isMain, node, run } from "./run.ts";
 import { packagedDocs } from "./docs-check.ts";
 
 export interface CheckContext {

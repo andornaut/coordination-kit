@@ -8,7 +8,7 @@ import {
 } from "node:fs";
 import { dirname, resolve } from "node:path";
 
-import { isMain } from "./check.ts";
+import { isMain } from "./run.ts";
 import { requireSourcePaths, sourceList } from "./guards.ts";
 
 export function copyCheckSource(root: string, destination: string): void {

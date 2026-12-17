@@ -6,19 +6,12 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { testTargets, workerArguments } from "./check.ts";
 import { checkContext, inspectionContext } from "./package-check.ts";
+import { workerArguments } from "./run.ts";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-describe("test selection", () => {
-  it("focuses source tests without accidentally starting the full contract suite", () => {
-    expect(testTargets(["src/ci.test.ts", "--reporter=dot"])).toEqual({
-      unit: ["src/ci.test.ts", "--reporter=dot"],
-      contract: null,
-    });
-  });
-
+describe("test workers", () => {
   it("caps workers by default, honours smaller counts and rejects larger or percentage counts", () => {
     expect(workerArguments([])).toEqual(["--maxWorkers=4"]);
     expect(workerArguments(["--maxWorkers", "2"])).toEqual(["--maxWorkers", "2"]);
@@ -41,7 +34,7 @@ describe("native argv", () => {
     const args = ["space in filename", `literal $(touch ${marker})`];
     const writer =
       "require('node:fs').writeFileSync(process.argv[1], JSON.stringify(process.argv.slice(2)))";
-    const module = join(root, "scripts/check.ts");
+    const module = join(root, "scripts/run.ts");
     const program = `import { run } from ${JSON.stringify(module)}; run(${JSON.stringify(
       scratch,
     )}, process.execPath, ${JSON.stringify(["-e", writer, output, ...args])});`;

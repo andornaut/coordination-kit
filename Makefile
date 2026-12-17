@@ -10,16 +10,14 @@ DOCKER_RUN := docker run --rm --cpus 4 --memory 4g --pids-limit 512 \
 	--mount type=bind,src="$$snapshot",dst=/source,readonly \
 	--tmpfs /work:exec,size=3g,uid=$(USER_ID),gid=$(GROUP_ID) \
 	--tmpfs /tmp:exec,size=1g,mode=1777 --env HOME=/tmp
-# `check` reads documentation at HEAD, so the copy is committed to a scratch repository.
 NODE_RUN = $(DOCKER_RUN) --env NODE_OPTIONS=--no-experimental-sqlite --workdir /work $(NODE_IMAGE) sh -ec '\
 	cp -a /source/. .; \
-	git init -q -b main; git add -A; \
-	git -c user.name=check -c user.email=check@example.invalid commit -q -m snapshot; \
 	npm ci --ignore-scripts --no-audit --no-fund; \
 	npm --prefix tests/contract ci --ignore-scripts --no-audit --no-fund; \
 	$(1)'
 
-LINT := npm run check && npm run lint:node && npm run lint:markdown && npm run lint:docs
+# The npm scripts name each step; CI runs the same scripts.
+LINT := npm run check && npm run lint
 TEST := npm run build && npm test && npm run contract
 BUILD := npm run build && npm run package:check
 

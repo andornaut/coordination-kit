@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { isMain } from "./check.ts";
+import { isMain } from "./run.ts";
 
 /** The directories whose Markdown files must each be packaged or deliberately excluded. */
 const DOC_DIRS = ["docs", "docs/guides", "docs/reference", "docs/design"];

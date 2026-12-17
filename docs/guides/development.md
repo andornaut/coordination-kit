@@ -6,7 +6,7 @@
 | -------------------- | --------------------------------------------------------------------------------------------------------- |
 | `make`, `make check` | Complete verification: root and contract types, lint, build, unit tests, contracts and package inspection |
 | `make lint`          | Root and contract types, Prettier, ESLint with import rules, Markdown lint and packaged docs              |
-| `make test`          | Build, unit tests and the complete native contract suite                                                  |
+| `make test`          | Build, unit tests and the complete contract suite                                                         |
 | `make build`         | Build, then package inspection                                                                            |
 
 All targets use the Node image pinned by `.nvmrc`. A supported Node version on the host creates a
@@ -14,33 +14,32 @@ temporary working-tree snapshot from tracked files and untracked files Git does 
 includes staged and unstaged edits and omits deleted files. The container mounts that snapshot
 read-only and runs as the host user with four CPUs, a fixed 4 GiB memory ceiling, a read-only
 root filesystem and no capabilities. It copies the snapshot into tmpfs, installs the root and
-contract dependencies with `npm ci`, then runs the native npm checks.
-
-For native checks, use the same Node version as Make. Install dependencies with `npm ci` and
-`npm --prefix tests/contract ci`.
+contract dependencies with `npm ci`, then runs the npm scripts below. `npm run verify` runs
+`make check`; no script runs the suite on the host.
 
 WORKAROUND: a root override keeps `markdownlint-cli2` on a patched `katex` for
 [GHSA-238p-pmpm-9mq7](https://github.com/advisories/GHSA-238p-pmpm-9mq7), because
 `micromark-extension-math` 3.1.0 requires `katex` ^0.16.0. Remove it when upstream resolves a
 patched `katex` without the override.
 
-| Command                 | Checks                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------ |
-| `npm run verify`        | Root and contract types, lint, build, unit tests, full contracts and package inspection.         |
-| `npm run check`         | Root and contract types.                                                                         |
-| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                              |
-| `npm run build`         | Build the CLI and public build API bundles and declarations.                                     |
-| `npm test`              | Unit tests, using at most four workers by default; build first.                                  |
-| `npm run contract`      | Build, contract types and the complete native contract suite.                                    |
+The npm scripts name each check step. The Make targets and CI run them, so the steps are listed
+once, in `package.json`:
+
+| Script                  | Checks                                                                                                |
+| ----------------------- | ----------------------------------------------------------------------------------------------------- |
+| `npm run check`         | Root and contract types.                                                                              |
+| `npm run lint`          | Prettier, ESLint with the import rules, Markdown and packaged docs.                                   |
+| `npm run build`         | Build the CLI and public build API bundles and declarations.                                          |
+| `npm test`              | Unit tests, using at most four workers by default; build first.                                       |
+| `npm run contract`      | Build, contract types and the complete contract suite.                                                |
 | `npm run package:check` | Inspect the extracted CLI, skill sync on `join`, build API subpaths and strict NodeNext declarations. |
 
-Explicit source or contract paths passed to `npm run verify --` select the corresponding suite;
-unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates the contract
-lockfile with native npm. Ordinary Git commits run serial local lint-staged, with direct Prettier
-and ESLint fixes that preserve Git's staged/unstaged workflow.
+`npm run contract -- --lock` regenerates the contract lockfile with npm. Ordinary Git commits run
+serial local lint-staged, with direct Prettier and ESLint fixes that preserve Git's
+staged/unstaged workflow.
 
-CI runs the `make lint` checks and separate `build`, `test`, `contract` and `package` jobs for pull
-requests and pushes to `main`. The runner uses the pinned Node version directly.
+CI runs `npm run check` and `npm run lint` and separate `build`, `test`, `contract` and `package`
+jobs for pull requests and pushes to `main`. The runner uses the pinned Node version directly.
 It skips `build`, `test`, `contract` and `package` only when it can confirm a nonempty diff
 confined to `docs/` against an ancestor base. Forced pushes and new branches run every job.
 
