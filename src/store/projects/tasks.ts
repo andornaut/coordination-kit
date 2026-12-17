@@ -525,12 +525,8 @@ export function mergeProjectTask(
       return duplicate(task);
     }
     ensure(task.state === "ready", "project-task-not-ready");
-    if (review === "chat") {
-      ensure(
-        task.reviewApproval?.candidateRevision === revisionOf(task),
-        "project-review-not-approved",
-      );
-    }
+    // A historical `chat` candidate needs no approval: approvals are no longer recorded, and
+    // `work merge` refuses it until `work ready --refresh-policy` applies the current policy.
     if (review === "pr") {
       ensure(
         task.reviewRequest?.candidateRevision === revisionOf(task),

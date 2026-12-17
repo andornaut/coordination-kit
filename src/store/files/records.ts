@@ -10,6 +10,7 @@ import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
 import { isRecordedOperator } from "../sessions/identity.ts";
 import { type Json, type JsonObject, ROLE, type StoredEvent, StoreError } from "../types.ts";
+import { UPGRADE_KIND } from "../upgrade.ts";
 import type { FileRecord } from "./journal.ts";
 
 interface MessageOwnership {
@@ -418,6 +419,11 @@ function eventRecords(
     return isRecordedOperator(event.actor)
       ? [coordinatorRecord(event, "registry")]
       : [quarantine(event, "registry-operator-unverified")];
+  }
+  if (kind === UPGRADE_KIND) {
+    return reservedActor(event) && event.actor.role === WATCHDOG
+      ? [coordinatorRecord(event, "upgrades")]
+      : [quarantine(event, "maintenance-actor-unverified")];
   }
   if (kind === "store.retired") {
     return isRecordedOperator(event.actor)

@@ -28,6 +28,17 @@ import {
   type StoredEvent,
   StoreError,
 } from "./types.ts";
+import { UPGRADE_ACTOR, UPGRADE_KEY, UPGRADE_KIND } from "./upgrade.ts";
+
+/** Rolls back a transaction whose only event would be the upgrade marker. */
+class Unwritten extends Error {
+  readonly result: unknown;
+
+  constructor(result: unknown) {
+    super("unwritten");
+    this.result = result;
+  }
+}
 
 export const MEMORY = ":memory:";
 
@@ -323,18 +334,44 @@ export class Store {
     return files.journal.withWriter((writer) => {
       this.#replay(writer.events(this.head().seq));
       const before = this.head().seq;
-      return this.#transaction(() => {
-        const result = body();
-        if (result instanceof Promise) {
-          throw new StoreError("async-store-transaction");
+      try {
+        return this.#transaction(() => {
+          const marked = this.#markUpgrade(files);
+          const result = body();
+          if (result instanceof Promise) {
+            throw new StoreError("async-store-transaction");
+          }
+          const events = this.#events.slice(before);
+          if (marked && events.length === 1) {
+            // A transaction that writes nothing else leaves the store unmarked.
+            throw new Unwritten(result);
+          }
+          if (events.length > 0) {
+            writer.commit(events, files.records(this.#index, before, events, this));
+          }
+          return result;
+        });
+      } catch (error) {
+        if (error instanceof Unwritten) {
+          return error.result as T;
         }
-        const events = this.#events.slice(before);
-        if (events.length > 0) {
-          writer.commit(events, files.records(this.#index, before, events, this));
-        }
-        return result;
-      });
+        throw error;
+      }
     });
+  }
+
+  /** Record the upgrade marker ahead of the first write that finds none; see `upgrade.ts`. */
+  #markUpgrade(files: FileProjection): boolean {
+    if (files.upgrade === undefined || this.#keys.has(UPGRADE_KEY)) {
+      return false;
+    }
+    this.append({
+      actor: UPGRADE_ACTOR,
+      key: UPGRADE_KEY,
+      kind: UPGRADE_KIND,
+      payload: files.upgrade,
+    });
+    return true;
   }
 
   #transaction<T>(body: () => T): T {

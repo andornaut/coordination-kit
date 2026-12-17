@@ -3,7 +3,7 @@ import type { CheckpointReceipt } from "./files/compaction/checkpoint.ts";
 import type { FileJournal, FileRecord } from "./files/journal.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
 import type { Renames } from "./renames.ts";
-import type { StoredEvent } from "./types.ts";
+import type { JsonObject, StoredEvent } from "./types.ts";
 
 export interface FileProjection {
   /** Optional replay prefix and its independently qualified receipt. The journal supplies the tail. */
@@ -13,6 +13,8 @@ export interface FileProjection {
   readonly assertCurrent?: () => void;
   /** The configuration's renames, which every read of the journal applies. */
   readonly renames?: Renames;
+  /** The upgrade marker's payload, recorded by the first write that lacks it; see `upgrade.ts`. */
+  readonly upgrade?: JsonObject;
   readonly records: (
     index: ProjectionIndex,
     previousSeq: number,

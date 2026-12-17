@@ -71,7 +71,11 @@ describe("Store", () => {
         id: uuid(1),
         to: RECIPIENT.role,
       });
-      expect(writer.events().map((event) => event.at)).toEqual(["2026-01-02T03:04:05.000Z"]);
+      // The upgrade marker precedes the first write.
+      expect(writer.events().map(({ at, kind }) => [kind, at])).toEqual([
+        ["store.upgraded", "2026-01-02T03:04:05.000Z"],
+        ["msg.sent", "2026-01-02T03:04:05.000Z"],
+      ]);
     } finally {
       writer.close();
     }
@@ -80,7 +84,7 @@ describe("Store", () => {
       expect(() =>
         reader.append({ actor: SENDER, key: "read-only:1", kind: "test.read-only", payload: {} }),
       ).toThrow("store-read-only");
-      expect(reader.events()).toHaveLength(1);
+      expect(reader.events()).toHaveLength(2);
     } finally {
       reader.close();
     }

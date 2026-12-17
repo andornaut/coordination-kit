@@ -172,7 +172,11 @@ describe("activated fleet file authority", () => {
     const reopened = Store.forLayout(TEST_CONTEXT, current);
     try {
       expect(reopened.verify()).toEqual(before);
-      expect(reopened.events()).toEqual([first]);
+      expect(reopened.events().map(({ kind }) => kind)).toEqual([
+        "store.upgraded",
+        "session.started",
+      ]);
+      expect(reopened.events().at(-1)).toEqual(first);
       const added = record(reopened, "after-move");
       expect(added.prevHash).toBe(before.head.hash);
       expect(reopened.verify().head).toEqual({ hash: added.hash, seq: before.head.seq + 1 });

@@ -64,7 +64,7 @@ Sequence numbers and IDs below are illustrative. Directories appear as records a
 | `journal/batches/<first-seq>.json`     | Immutable commit manifest: the event range, hash chain and exact companion path digests. The name is the first sequence padded to 16 digits.                                          |
 | `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and the journal writer lock. An interrupted transaction may leave preparation files in `journal/` for the next writer to recover.                         |
 | `roles/<encoded-role>/`                | Each role's records: originals it sent, dispositions and inbox reads of its messages, wakes, sessions, questions, decisions, holds, work and proposed items. `%2F` encodes the slash. |
-| `coordinator/`                         | Handoff records, and replayed historical records such as policy holds, runner events and review briefs.                                                                               |
+| `coordinator/`                         | Handoff records, the upgrade marker, and replayed historical records such as policy holds, runner events and review briefs.                                                           |
 | `legacy/quarantine/`                   | Events, or parts of events, whose owner or scope could not be verified, kept as evidence with their reason.                                                                           |
 
 A companion path carries authority only when a committed batch names its exact digest. Use the
@@ -133,6 +133,7 @@ Coordination Kit writes these kinds:
 | Holds     | `hold.set`, `hold.released`                                                                                                                        |
 | Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                              |
 | Work      | `work.started`, `work.evidence`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items |
+| Store     | `store.upgraded`, the [upgrade marker](#upgrade-marker)                                                                                            |
 
 Journals also hold kinds that earlier releases wrote, such as imported messages and requests,
 runner events, review briefs, policy holds, compaction policies, artifact records and per-role
@@ -158,6 +159,23 @@ Projections, rebuilt from the events:
 
 `store rebuild` verifies the selected checkpoint and tail, or the whole hash chain, and replays
 the events into fresh projections. It prints `{schema, verified, events, head}`.
+
+## Upgrade marker
+
+The first write of Coordination Kit 20 to a store records `store.upgraded`, key
+`store.upgraded:20`, once, as the watchdog and ahead of that write's own events; a transaction that
+writes nothing else does not record it. Its payload `{app}` names the app at `"."`, or null when
+no single app is there. Its companion record is under `coordinator/upgrades/`.
+
+History before the marker predates Coordination Kit 20 on the store:
+
+- A declared `deployment` or `release` that landed or closed as done before the marker's time
+  counts as deployed in [status](commands.md#status) and [work verify](commands.md#work-verify).
+  A store that holds events and no marker has not been written by Coordination Kit 20, so all of
+  its history counts. A store whose first event is the marker, and an absent or empty store, have
+  none.
+- A proposal recorded without an `app` belongs to the marker's `app`, read through
+  [renamed](configuration.md#renamed); before the marker, to the current app at `"."`.
 
 ## Message lifecycle
 

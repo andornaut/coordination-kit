@@ -105,7 +105,7 @@ describe("standalone project tasks", () => {
     expect(listProjectTasks(store.index).map(({ id }) => id)).toEqual(["first", "second"]);
   });
 
-  it("requires a historical chat approval for the exact candidate and clears it on revision", () => {
+  it("merges a historical chat candidate without an approval and clears a replayed one on revision", () => {
     begin(store, "change");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "short" }),
@@ -115,13 +115,10 @@ describe("standalone project tasks", () => {
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "f".repeat(64) }),
     ).toThrow("project-candidate-conflict");
-    expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
-      "project-review-not-approved",
-    );
-    approved(store, "change", FIRST);
+    expect(approved(store, "change", FIRST).reviewApproval).toMatchObject({ headSha: FIRST });
     mergeProjectTask(store, OWNER, "change", FIRST, MERGED);
     expect(readyProjectTask(store, OWNER, "change", candidate(SECOND)).task).toMatchObject({
-      candidate: { headSha: SECOND },
+      candidate: { headSha: SECOND, review: "chat" },
       mergedSha: null,
       reviewApproval: null,
       reviewRequest: null,
@@ -130,16 +127,17 @@ describe("standalone project tasks", () => {
     expect(() => landProjectTask(store, OWNER, "change", FIRST, MERGED, EVIDENCE)).toThrow(
       "project-candidate-stale",
     );
-    expect(() => mergeProjectTask(store, OWNER, "change", SECOND, MERGED)).toThrow(
-      "project-review-not-approved",
-    );
-    approved(store, "change", SECOND);
+    // Approvals are no longer recorded, so the chat policy no longer gates the merge.
     mergeProjectTask(store, OWNER, "change", SECOND, MERGED);
     expect(() => landProjectTask(store, OWNER, "change", SECOND, BASE, EVIDENCE)).toThrow(
       "project-merge-stale",
     );
     const landed = landProjectTask(store, OWNER, "change", SECOND, MERGED, EVIDENCE).task;
-    expect(landed).toMatchObject({ landingEvidence: EVIDENCE, state: "landed" });
+    expect(landed).toMatchObject({
+      landingEvidence: EVIDENCE,
+      reviewApproval: null,
+      state: "landed",
+    });
     expect(landProjectTask(store, OWNER, "change", SECOND, MERGED, EVIDENCE).duplicate).toBe(true);
     const before = store.verify();
     store.rebuild();
@@ -195,9 +193,6 @@ describe("standalone project tasks", () => {
     });
     expect(refreshed.candidateRevision).not.toEqual(initial.candidateRevision);
     expect(readyProjectTask(store, OWNER, "change", policyB, true).duplicate).toBe(true);
-    expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
-      "project-review-not-approved",
-    );
     store.rebuild();
     expect(readProjectTask(store.index, "change")).toEqual(refreshed);
   });

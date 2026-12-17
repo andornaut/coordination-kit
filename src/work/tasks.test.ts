@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   lstatSync,
@@ -18,6 +19,7 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { Store } from "../store/db.ts";
 import { setHold } from "../store/decisions/questions.ts";
+import { readyProjectTask } from "../store/projects/tasks.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const OWNER = "00000000-0000-4000-8000-000000000002";
@@ -883,6 +885,108 @@ it("fences a proposed item's start like a work-file item and closes it for its o
     expect(await runAs(owner, "work", "verify", "sample-0003")).toMatchObject(
       refused("work-question-pending"),
     );
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
+it("merges a historical chat candidate under the current review policy after a policy refresh", async () => {
+  vi.resetAllMocks();
+  const scratch = mkdtempSync(join(tmpdir(), "ck-chat-"));
+  try {
+    const repo = join(scratch, "product");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+    const invoke = async (...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await main(
+        {
+          cwd: repo,
+          env: { CODEX_THREAD_ID: MAINTAINER, PATH: process.env.PATH },
+          err: (text) => {
+            err += text;
+          },
+          out: (text) => {
+            out += text;
+          },
+        },
+        args,
+      );
+      return { code, err, out };
+    };
+    const ok = async (...args: string[]) => {
+      const result = await invoke(...args);
+      expect(result).toMatchObject({ code: 0, err: "" });
+      return JSON.parse(result.out);
+    };
+    git("init", "-q", "-b", "main");
+    git("init", "-q", "--bare", join(scratch, "remote"));
+    git("config", "user.name", "Test Maintainer");
+    git("config", "user.email", "maintainer@example.test");
+    git("remote", "add", "origin", join(scratch, "remote"));
+    await ok("init", "--project", "product");
+    await ok("join", "product");
+    git("add", ".gitignore", "coordination-kit.json");
+    git("commit", "-qm", "Set up product");
+    git("push", "-q", "-u", "origin", "main");
+    await ok(
+      "work",
+      "propose",
+      TASK,
+      "--owner",
+      "product",
+      "--title",
+      "Fix input",
+      "--description",
+      "Reject blank input.",
+    );
+    await ok("work", "start", TASK);
+    git("checkout", "-q", "-b", "task/input");
+    mkdirSync(join(repo, "docs", "work"), { recursive: true });
+    const rendered = (await invoke("work", "file", TASK)).out;
+    writeFileSync(
+      join(repo, "docs", "work", `${TASK}.md`),
+      `${rendered.slice(0, rendered.indexOf("\n\n## Verification\n\n"))}\n`,
+    );
+    writeFileSync(join(repo, "input.txt"), "fixed\n");
+    git("add", "docs/work", "input.txt");
+    git("commit", "-qm", "Fix input");
+    const head = git("rev-parse", "HEAD");
+    // A candidate readied under the removed chat review, which needed an approval.
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(repo));
+    try {
+      readyProjectTask(store, { nativeId: MAINTAINER, role: "product" }, TASK, {
+        baseSha: git("rev-parse", "origin/main"),
+        branch: "task/input",
+        evidence: "checks:focused",
+        headSha: head,
+        policySha: "e".repeat(64),
+        review: "chat",
+        summary: "Input validated",
+        // The target digest the candidate recorded: remote, branch and no forge.
+        targetPolicySha: createHash("sha256")
+          .update(JSON.stringify(["origin", "main", null, null, null]))
+          .digest("hex"),
+      });
+    } finally {
+      store.close();
+    }
+    expect(await invoke("work", "merge", TASK)).toMatchObject({
+      code: 3,
+      err: '{"error":"project-review-policy-changed"}\n',
+    });
+    const ready = ["work", "ready", TASK, "--branch", "task/input", "--head", head];
+    const text = ["--summary", "Input validated", "--evidence", "checks:focused"];
+    expect(await ok(...ready, ...text, "--refresh-policy")).toMatchObject({
+      task: { candidate: { headSha: head, review: "off" }, state: "ready" },
+    });
+    expect(await ok("work", "merge", TASK)).toMatchObject({ submitted: true });
+    expect(git("rev-parse", "origin/main")).toBe(head);
+    expect(await ok("work", "verify", TASK)).toMatchObject({
+      task: { mergedSha: head, state: "landed" },
+    });
   } finally {
     rmSync(scratch, { force: true, recursive: true });
   }

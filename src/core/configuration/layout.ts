@@ -154,6 +154,12 @@ function readLayout(
   };
 }
 
+/** The app at the root (`"."`), or null when none or several are there. */
+export function rootApp(layout: Pick<Layout, "config">): string | null {
+  const apps = Object.entries(layout.config.apps).filter(([, app]) => app.path === ".");
+  return apps.length === 1 ? apps[0]![0] : null;
+}
+
 /** The app of a single project: the only configured app, at the root. */
 export function projectApp(layout: Pick<Layout, "config">): string | null {
   const apps = Object.entries(layout.config.apps);

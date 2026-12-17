@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
@@ -312,7 +312,6 @@ export function checkSharedCandidate(
   context: {
     readonly layout: Layout;
     readonly env: NodeJS.ProcessEnv;
-    readonly apps: readonly unknown[];
   },
   target: {
     readonly app: { readonly id: string; readonly within: string };
@@ -338,7 +337,7 @@ export function checkSharedCandidate(
   const git = transport(target.checkout, env, target.remote, journalBranch(target.app));
   const remote = git.read(git.fetch(cursor.tip)).get(id);
   const local = localItems(store, repository, {
-    legacyTaskApp: context.apps.length === 1 ? repository : null,
+    rootApp: rootApp(layout),
   }).get(id);
   if (!local || !remote || !same(local, remote)) {
     throw new ReasonedStoreError(

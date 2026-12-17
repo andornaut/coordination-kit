@@ -1,4 +1,4 @@
-import type { Layout } from "../../core/configuration/layout.ts";
+import { type Layout, rootApp } from "../../core/configuration/layout.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
@@ -6,6 +6,7 @@ import { payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
 import { configRenames } from "../renames.ts";
 import { ensure } from "../types.ts";
+import { upgradePayload } from "../upgrade.ts";
 import {
   assertCurrentJournal,
   readRegular,
@@ -47,6 +48,7 @@ export function fileLayoutProjection(
       checkBinding();
       return readRegistry(layout);
     }),
+    upgrade: upgradePayload(rootApp(layout)),
   };
 }
 

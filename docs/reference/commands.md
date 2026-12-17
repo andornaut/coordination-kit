@@ -255,7 +255,9 @@ and, when present, `origin/main`, with no fetch, and the store is read once.
 - **Deployment:** `deployed` or `published` stage evidence recorded with
   [work commit](#work-commit), or, for `shipment: release`, the first release tag
   (`vMAJOR.MINOR.PATCH`) containing the landing. Store evidence is preferred to Git, and
-  `deliverySource` names which one applied.
+  `deliverySource` names which one applied. A declared `deployment` or `release` that landed or
+  closed as done before the store's [upgrade marker](store.md#upgrade-marker) counts as deployed,
+  with `deliverySource.deployment: "history"`.
 - **Verification:** `deliveryVerified` is true with deployment or verified source evidence, false
   for a `done` item whose declared [shipment](work-files.md#close-on-shipment) lacks it, else null.
 
@@ -744,8 +746,9 @@ coordination-kit work verify WORK [--evidence REF]
 Closes an item after observing its merge on the configured `defaultBranch` (`main` unless set)
 and, when the configuration lists [required checks](configuration.md#integration), their success
 for that commit (`work-checks-unverified`). The merge and verification are recorded as stage
-evidence first. A `superseded` item needs a successor on that branch that names it. A declared shipment needs its evidence
-(`work-shipment-unverified`).
+evidence first. A `superseded` item needs a successor on that branch that names it. A declared
+shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
+[upgrade marker](store.md#upgrade-marker).
 
 ### work cancel
 

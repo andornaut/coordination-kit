@@ -7,7 +7,7 @@ import { join } from "node:path";
 
 import { createForge, ForgeError } from "../adapters/forge/index.ts";
 import { externalFileExists } from "../core/configuration/externalPaths.ts";
-import type { Layout } from "../core/configuration/layout.ts";
+import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
@@ -33,6 +33,7 @@ import {
 } from "../store/projects/tasks.ts";
 import { identifyCaller, isOperator } from "../store/sessions/identity.ts";
 import { ensure, StoreError } from "../store/types.ts";
+import { legacyProposalApp } from "../store/upgrade.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { proseLines } from "../workfiles/docsAudit.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
@@ -64,22 +65,23 @@ function targetOf(context: WorkContext, app: App): Target {
   return { app, branch, checkout, external, ref: `refs/remotes/${remote}/${branch}`, remote };
 }
 
-/** The app a store-proposed item belongs to: its recorded app, else the store's only app. */
-function taskApp(context: Pick<WorkContext, "apps">, task: ProjectTask): string | null {
-  if (task.app !== undefined) {
-    return task.app;
-  }
-  return context.apps.length === 1 ? context.apps[0]!.id : null;
+/** The app a store-proposed item belongs to: its recorded app, else the legacy binding. */
+function taskApp(
+  context: Pick<WorkContext, "layout">,
+  store: Pick<Store, "eventByKey">,
+  task: ProjectTask,
+): string | null {
+  return task.app ?? legacyProposalApp(store, rootApp(context.layout));
 }
 
 /** The store-proposed item `item` names, or null when the store has none for its app. */
 export function findTask(
-  context: Pick<WorkContext, "apps">,
-  store: Pick<Store, "index">,
+  context: Pick<WorkContext, "layout">,
+  store: Pick<Store, "eventByKey" | "index">,
   item: ItemRef,
 ): ProjectTask | null {
   const task = readProjectTask(store.index, item.id);
-  return task !== null && taskApp(context, task) === item.app.id ? task : null;
+  return task !== null && taskApp(context, store, task) === item.app.id ? task : null;
 }
 
 function exactTask(context: WorkContext, store: Store, item: ItemRef): ProjectTask {
@@ -98,7 +100,10 @@ export function listTasks(
   context: WorkContext,
   store: Store,
 ): (ProjectTask & { readonly appId: string | null })[] {
-  return listProjectTasks(store.index).map((task) => ({ ...task, appId: taskApp(context, task) }));
+  return listProjectTasks(store.index).map((task) => ({
+    ...task,
+    appId: taskApp(context, store, task),
+  }));
 }
 
 function checkRole(

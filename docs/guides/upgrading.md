@@ -276,7 +276,8 @@ Delivery Kit 15 is the matching release.
   as `bus/` under it. Coordination Kit does not create it.
 - **Deployment evidence:** Coordination Kit no longer reads runner state or events. Record each
   deployment with `work commit APP:WORK_ID SHA --stage deployed`, or `--stage published` for a
-  release, so [status](../reference/commands.md#status) and `work verify` can read it.
+  release, so [status](../reference/commands.md#status) and `work verify` can read it. Work that
+  landed before the upgrade needs no record; see [work history](#work-history).
 - **Build APIs:** see [libraries](../reference/libraries.md). Removed exports include
   `resolveCaller`, `DELIVERY_KIT_ACTOR`, `DELIVERY_KIT_ROLE`, `COORDINATOR_ROLE`, `ingestEvents`
   and the event log helpers, `rearmWake`, `reportsRecipient`, `storeSessionStart`,
@@ -286,6 +287,31 @@ Delivery Kit 15 is the matching release.
   `identifySession`, `isOperator` and `OPERATOR_ACTOR` from `./build/store`, and `validateConfig`,
   `parseAddress`, `resolveTargets`, `resolveTargetList`, `resolveRecipient`, `resolveSingleRole`
   and `SLUG_PATTERN` from `./build/registry`.
+
+### Work history
+
+The first write of Coordination Kit 20 to a store records the
+[upgrade marker](../reference/store.md#upgrade-marker), ahead of that write's own events. Nothing
+needs to be run or configured for it.
+
+- **Deployments:** an item with a declared `deployment` or `release` shipment that landed (its
+  recorded merge) or closed as done (its work file set to `done` on `main`, or its recorded
+  finish) before the marker counts as delivered: `status` reports `deliveryVerified: true` with
+  `deliverySource.deployment: "history"`, and `work verify` needs no recorded deployment. Its
+  deployment was recorded where Coordination Kit no longer reads. Work that lands after the marker
+  needs `work commit APP:WORK_ID SHA --stage deployed`, or `--stage published` for a release.
+  Until Coordination Kit 20 writes the store, all of its history counts; a store Coordination Kit
+  20 created has none.
+- **Proposed items without an app:** before Coordination Kit 20 only a standalone project proposed
+  items in its store, and the proposals record no app. They belong to the app at `"."` that the
+  marker records, read through `renamed`, whatever the configuration later becomes; before the
+  marker, to the current app at `"."`. A marker that found no single app there leaves them without
+  an app.
+- **`chat` review candidates:** review approvals are no longer recorded, so a candidate readied
+  under the removed `chat` review needs none. `work merge` refuses it with
+  `project-review-policy-changed`; run `work ready` again with the same head and
+  `--refresh-policy` to record it under the current review policy, then merge. `work verify`
+  closes one that already landed, provided the candidate recorded its merge target.
 
 ### Workspace Kit
 

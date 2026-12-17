@@ -6,6 +6,7 @@ import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
 import { renamePayload, type Renames } from "../store/renames.ts";
 import { ensure, type JsonObject, ReasonedStoreError, ROLE } from "../store/types.ts";
+import { legacyProposalApp } from "../store/upgrade.ts";
 import {
   checkRef,
   evidenceKey,
@@ -105,23 +106,20 @@ function portable(kind: string, payload: JsonObject): JsonObject {
 
 /**
  * The app's items from the local store. A store-proposed item belongs to the app its proposal
- * records; one proposed before Coordination Kit 20 belongs to `legacyTaskApp`, the store's only
- * app, if any.
+ * records; one proposed before Coordination Kit 20 belongs to the app `legacyProposalApp` binds.
  */
 export function localItems(
   store: Store,
   repository: string,
-  options: { readonly legacyTaskApp: string | null },
+  options: { readonly rootApp: string | null },
 ): Journal {
   const items: Journal = new Map();
+  const legacyApp = legacyProposalApp(store, options.rootApp);
   const taskApps = new Map<string, string | null>();
   for (const event of store.events({ kinds: Object.keys(fields) })) {
     const { actor, at, kind, payload } = event;
     if (kind === "project-task.proposed") {
-      taskApps.set(
-        payload.id as string,
-        typeof payload.app === "string" ? payload.app : options.legacyTaskApp,
-      );
+      taskApps.set(payload.id as string, typeof payload.app === "string" ? payload.app : legacyApp);
     }
     if (
       PROJECT_TASK_KINDS.has(kind)
@@ -387,10 +385,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
         case "project-task.merged":
           ensure(
             (item.receipt ||
-              (head !== undefined &&
-                head === p.headSha &&
-                (policy !== "chat" || reviewed) &&
-                (policy !== "pr" || linked))) &&
+              (head !== undefined && head === p.headSha && (policy !== "pr" || linked))) &&
               typeof p.landedSha === "string" &&
               /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(p.landedSha),
             invalid,

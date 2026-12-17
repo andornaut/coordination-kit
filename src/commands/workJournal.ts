@@ -2,6 +2,7 @@
 // of the app's checkout. APP defaults to the app holding the working directory, else the only app.
 import { join } from "node:path";
 
+import { rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import { readRegistry, RegistryMissing } from "../registry/store.ts";
@@ -84,7 +85,7 @@ function command(action: "compact" | "sync") {
             ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
             const read = () => {
               const items = localItems(store, repository, {
-                legacyTaskApp: context.apps.length === 1 ? repository : null,
+                rootApp: rootApp(layout),
               });
               for (const [id, receipt] of Object.entries(cursor.receipts)) {
                 const item = items.get(id);

@@ -128,7 +128,8 @@ export interface StatusItem {
   /** Which evidence set `landed` and `deployed`: store stage evidence is preferred to Git. */
   readonly deliverySource: {
     readonly landing: "store" | "git" | null;
-    readonly deployment: "store" | "git" | null;
+    /** `history` for a deployment that predates Coordination Kit 20 on the store. */
+    readonly deployment: "store" | "git" | "history" | null;
   };
   readonly delivery: {
     readonly landing: Landing | null;
@@ -317,8 +318,18 @@ function appItems(
       work,
     });
     const replacement = supersededBy.get(work.id) ?? null;
+    // A declared deployment or release that landed or closed before Coordination Kit 20 first
+    // wrote the store counts as delivered: its deployment was recorded outside the store.
+    const history =
+      !shipment.deployed &&
+      (work.shipment === "deployment" || work.shipment === "release") &&
+      [
+        shipment.landedAt,
+        work.status === "done" ? doneAt.get(work.file.path)?.at : null,
+        record?.finishedStatus === "done" ? record.finishedAt : null,
+      ].some((at) => at != null && storeWork.predatesUpgrade(at));
     const derived = deriveWorkFile({
-      deployed: shipment.deployed,
+      deployed: shipment.deployed || history,
       frontMatter:
         work.status === "approved" && record?.finishedStatus === "done" ? "done" : work.status,
       landed: shipment.landed,
@@ -349,7 +360,7 @@ function appItems(
       completedAt,
       delivery: shipment.delivery,
       deliveryEvidence: derived.deliveryEvidence,
-      deliverySource: shipment.source,
+      deliverySource: history ? { ...shipment.source, deployment: "history" } : shipment.source,
       deliveryVerified: derived.deliveryVerified,
       id: work.id,
       // Edits to a closed item's work file do not count as new activity.

@@ -1,6 +1,12 @@
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
+import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
+import { clockAt, TEST_CLOCK, TEST_CONTEXT } from "../core/testFixtures.ts";
+import { Store } from "../store/db.ts";
+import { recordEvidence } from "../store/work-records/work.ts";
 import {
   workBlock,
   workCommit,
@@ -9,7 +15,17 @@ import {
   workUnblock,
   workVerify,
 } from "../work/live.ts";
-import { commit, GAME, IDS, itemOf, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
+import {
+  commit,
+  GAME,
+  git,
+  IDS,
+  itemOf,
+  KIT,
+  live,
+  liveFixture,
+  workFile,
+} from "../work/testLive.ts";
 import { collectStatus, type StatusItem } from "./collect.ts";
 
 const PASSED = () => Promise.resolve("passed" as const);
@@ -132,6 +148,74 @@ describe("status with store work records", () => {
       status: "in-progress",
       store: { state: "started" },
       workFile: null,
+    });
+  });
+
+  it("counts deployments that landed or closed before Coordination Kit 20 first wrote the store", async () => {
+    const shipped = (id: string, title: string, state: string) =>
+      workFile(id, title, state).replace(
+        `status: ${state}`,
+        `status: ${state}\nshipment: deployment`,
+      );
+    const fixture = liveFixture({
+      kit: {
+        "sk-0001": shipped("sk-0001", "Closed before the upgrade", "done"),
+        "sk-0002": shipped("sk-0002", "Landed before the upgrade", "approved"),
+        "sk-0003": shipped("sk-0003", "Landed after the upgrade", "approved"),
+      },
+    });
+    const landed = commit(fixture.kit, "Implement the change", { "src/a.ts": "a\n" });
+    // Without a store there is no history to trust.
+    expect(item(fixture.root, "sk-0001")).toMatchObject({ deliveryVerified: false });
+
+    // A journal an earlier release wrote: events and no upgrade marker.
+    Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root)).close();
+    const legacy = Store.open(TEST_CLOCK, join(fixture.root, ".coordination-kit", "coordination"));
+    try {
+      recordEvidence(
+        legacy,
+        { nativeId: IDS.kit, role: KIT },
+        {
+          evidenceRef: null,
+          ref: { id: "sk-0002", repository: KIT },
+          sha: landed,
+          stage: "merged",
+        },
+      );
+    } finally {
+      legacy.close();
+    }
+    const history = { deliveryEvidence: "deployed", deliveryVerified: true };
+    expect(item(fixture.root, "sk-0001")).toMatchObject({
+      ...history,
+      deliverySource: { deployment: "history" },
+      status: "done",
+    });
+    expect(item(fixture.root, "sk-0002")).toMatchObject({
+      ...history,
+      deliverySource: { deployment: "history", landing: "store" },
+      status: "deployed",
+    });
+
+    // The first Coordination Kit 20 write records the marker; later landings need a deployment.
+    const upgradedAt = new Date(
+      Date.parse(git(fixture.kit, "log", "-1", "--format=%cI")) + 1000,
+    ).toISOString();
+    const kit = { ...live(fixture, IDS.kit), clock: clockAt(upgradedAt) };
+    const after = itemOf(kit, KIT, "sk-0003");
+    workStart(kit, after);
+    const later = commit(fixture.kit, "Implement sk-0003", { "src/b.ts": "b\n" });
+    workCommit(kit, after, { sha: later, stage: "merged" });
+    expect(item(fixture.root, "sk-0003")).toMatchObject({
+      deliverySource: { deployment: null, landing: "store" },
+      status: "landed",
+    });
+    await expect(workVerify(kit, after, PASSED)).rejects.toThrow("work-shipment-unverified");
+    expect(item(fixture.root, "sk-0001")).toMatchObject(history);
+    await workVerify(kit, itemOf(kit, KIT, "sk-0002"), PASSED);
+    expect(item(fixture.root, "sk-0002")).toMatchObject({
+      ...history,
+      store: { state: "finished" },
     });
   });
 

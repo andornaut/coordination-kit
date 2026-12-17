@@ -215,7 +215,7 @@ it("exports one lifecycle for work recorded under a former and the current app I
     }
     const renames = configRenames({ renamed: { "old-kit": KIT } })!;
     const renamed = Store.fromEvents(() => new Date(), store.events(), renames);
-    const items = localItems(renamed, KIT, { legacyTaskApp: null });
+    const items = localItems(renamed, KIT, { rootApp: null });
     validate(items, KIT, [KIT]);
     expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([
       ["work.started", undefined],
