@@ -108,7 +108,7 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, worktree: "edits" }), /games-workspace/],
-    [roles({ ...kit, brief: "docs/roles/default.md" }), /games-workspace: invalid brief/],
+    [roles({ ...kit, brief: "docs/roles/games-workspace.md" }), /games-workspace: invalid brief/],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),

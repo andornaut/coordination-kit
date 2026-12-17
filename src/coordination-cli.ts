@@ -89,8 +89,9 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
   }
 }
 
-// CLEANUP (added 2026-12-17): Coordination Kit 20.3.0 reports each role's brief document, under a
-// field name that is not settled yet. Set it here, and require the field once the peer range starts
+// CLEANUP (added 2026-12-17): Coordination Kit 20.3.0 reports each role's resolved brief document,
+// <briefRoot>/docs/roles/<role>.md or <briefRoot>/docs/roles/<app>.md for a single-role app, under
+// a field name that is not settled yet. Set it here, and require the field once the peer range starts
 // at 20.3.0.
 const ROLE_BRIEF_FIELD = "brief";
 

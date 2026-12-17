@@ -598,7 +598,6 @@ test("brief CLI writes orientation only and never launches or messages", async (
   const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
   assert.match(coordinator, /^Role coordinator on codex\./m);
-  assert.doesNotMatch(coordinator, /Registered contacts/);
   const command = cliCommand(installedMessaging(root).cli!, root);
   const dir = dirname(root);
   const expected = [
@@ -609,7 +608,6 @@ test("brief CLI writes orientation only and never launches or messages", async (
     `Native directory ${dir}/reporting. Role worktree ${dir}/reporting/.worktrees/reviewer.`,
     "Preserve the handoff hold.",
     "Follow the registered scope and preserve active holds and pending decisions.",
-    "Registered contacts include coordinator.",
     "",
     "## Role brief: docs/roles/reviewer.md",
     "",

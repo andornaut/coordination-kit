@@ -52,8 +52,9 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (Object.hasOwn(metadata, "briefs")) {
     throw new Error(
       `${file}: briefs is no longer supported; delete it. A role's brief text now comes from ` +
-        "the Markdown file that Coordination Kit resolves for the role (coordination-kit.json " +
-        "roles[].brief, default <app>/docs/roles/<role>.md)",
+        "the Markdown file that Coordination Kit resolves for the role: " +
+        "<briefRoot>/docs/roles/<role>.md, or <briefRoot>/docs/roles/<app>.md for a single-role " +
+        "app, where briefRoot in coordination-kit.json defaults to the app's checkout",
     );
   }
   const extra = unknownKeys(metadata, ["schema", "sessions", "delivery"]);

@@ -234,7 +234,7 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   );
   assert.throws(
     () => settings({ schema: 2, briefs: {} }),
-    /briefs is no longer supported; delete it\. .* <app>\/docs\/roles\/<role>\.md\)/,
+    /briefs is no longer supported; delete it\. .* <briefRoot>\/docs\/roles\/<role>\.md/,
   );
 });
 

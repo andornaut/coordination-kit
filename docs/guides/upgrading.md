@@ -45,8 +45,11 @@ Apply these changes during step 4 of the planned downtime. See
    by the role's brief document once Coordination Kit reports one; see
    [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
    Move role responsibilities, boundaries and shared protocol into each role's
-   Markdown brief document (by default `<app>/docs/roles/<role>.md`) or the
-   workspace's own documentation. The brief text changes, so each role's brief
+   Markdown brief document, `<briefRoot>/docs/roles/<role>.md` or, for a
+   single-role app, `<briefRoot>/docs/roles/<app>.md`, where `briefRoot`
+   defaults to the app's checkout, or into the workspace's own documentation.
+   A brief no longer lists registered contacts; sessions read the other roles
+   from `coordination-kit role list`. The brief text changes, so each role's brief
    and orientation message ID change once, and the next `start` or
    `brief --send` sends a new orientation.
 5. Update report readers. `status`, `brief` and `start` no longer report a

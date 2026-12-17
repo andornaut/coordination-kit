@@ -4,25 +4,10 @@ import { relative, resolve } from "node:path";
 
 import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
 import { cliCommand, installedMessaging } from "./installed-kits.ts";
-import { appForRole } from "./session-plan.ts";
 import type { Brief, Layout, Orientation, Ports, RoleList, Session } from "./types.ts";
 
 export function checkpointFor({ handoffsDir }: Pick<Layout, "handoffsDir">, role: string): string {
   return resolve(handoffsDir, role, "current.md");
-}
-
-/**
- * The roles a role's brief names as contacts: the other roles of its app and every role of a
- * single-role app, such as a kit or the workspace role.
- */
-function contacts(roleList: RoleList, role: string): string[] {
-  const app = appForRole(roleEntry(roleList, role));
-  return Object.keys(roleList.roles)
-    .sort()
-    .filter((other) => {
-      const otherApp = appForRole(roleEntry(roleList, other));
-      return other !== role && (otherApp === null || otherApp === app);
-    });
 }
 
 /** A path relative to the workspace root when it lies below the root, else the path. */
@@ -48,7 +33,7 @@ function roleBriefSection(root: string, path: string | null | undefined): string
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
- * directory, the hold or join instruction and the registered contacts. The role's brief document,
+ * directory and the hold or join instruction. The role's brief document,
  * when Coordination Kit reports one, follows verbatim.
  */
 export function startupBrief(
@@ -64,7 +49,6 @@ export function startupBrief(
     throw new Error(reason);
   }
   const command = cliCommand(cli, root);
-  const others = contacts(roleList, session.role);
   const { roleBrief } = roleEntry(roleList, session.role);
   const facts = [
     "Orientation only. Preserve native questions, WIP and independent holds.",
@@ -82,7 +66,6 @@ export function startupBrief(
     `Native directory ${session.cwd}. Role worktree ${session.worktree}.`,
     held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",
     "Follow the registered scope and preserve active holds and pending decisions.",
-    ...(others.length ? [`Registered contacts include ${others.join(", ")}.`] : []),
     "",
   ].join("\n");
   const text = facts + roleBriefSection(root, roleBrief);
