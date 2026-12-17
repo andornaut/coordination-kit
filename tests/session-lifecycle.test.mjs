@@ -856,11 +856,11 @@ test("session help lists only applicable options without inspecting the workspac
   assert.match(output, /--role ROLE/);
   assert.doesNotMatch(output, /--dispatch|--new|--handoff-marker/);
   await main(ports, ["brief", "-h", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: sessions\.mjs brief/);
+  assert.match(output, /Usage: workspace-kit brief/);
   assert.match(output, /--dispatch/);
   assert.doesNotMatch(output, /--new|--handoff-marker/);
   await main(ports, ["resume", "--help", "--root", "/nonexistent-coordinator"]);
-  assert.match(output, /Usage: sessions\.mjs resume/);
+  assert.match(output, /Usage: workspace-kit resume/);
   assert.match(output, /--new/);
   assert.match(output, /--handoff-marker TEXT/);
   assert.doesNotMatch(output, /--dispatch/);

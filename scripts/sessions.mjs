@@ -332,7 +332,7 @@ const sessionOptions = {
     parser: { type: "string", multiple: true },
     value: "ROLE",
     description:
-      "Select a registered role. Plan and check default to all roles.",
+      "Select a registered role. Plan and check default to all roles unless using --harness or --held.",
   },
   root: {
     parser: { type: "string" },
@@ -383,8 +383,8 @@ function sessionHelp(command) {
       ? "--role ROLE"
       : "[--role ROLE]";
   const usage = command
-    ? `Usage: sessions.mjs ${command} ${scope} [options]`
-    : "Usage: sessions.mjs COMMAND [--role ROLE] [options]";
+    ? `Usage: workspace-kit ${command} ${scope} [options]`
+    : "Usage: workspace-kit COMMAND [--role ROLE] [options]";
   const summary = command
     ? [sessionCommands[command]]
     : [
@@ -393,7 +393,7 @@ function sessionHelp(command) {
           ([name, description]) => `  ${name.padEnd(8)} ${description}`,
         ),
         "",
-        "Run sessions.mjs COMMAND --help for command-specific options.",
+        "Run workspace-kit COMMAND --help for command-specific options.",
       ];
   const options = Object.entries(sessionOptions)
     .filter(([, option]) => !option.command || option.command === command)
@@ -430,7 +430,7 @@ export async function main(
   }
   if (positionals.length !== 1 || !Object.hasOwn(sessionCommands, command))
     throw new Error(
-      "Usage: sessions.mjs plan|check|brief|resume [--role ROLE] [options]. Run sessions.mjs --help for options.",
+      "Usage: workspace-kit plan|check|brief|resume [--role ROLE] [options]. Run workspace-kit --help for options.",
     );
   for (const [name, option] of Object.entries(sessionOptions)) {
     if (
@@ -648,7 +648,7 @@ export async function main(
                     : "Existing owner preserved",
                 ...(started
                   ? {
-                      nextAction: `Verify the exact live binding, then run node scripts/sessions.mjs brief --dispatch --role ${slot.role} from the coordinator checkout`,
+                      nextAction: `Verify the exact live binding, then run ./node_modules/.bin/workspace-kit brief --dispatch --role ${slot.role} from the coordinator checkout`,
                     }
                   : {}),
               };
