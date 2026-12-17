@@ -15,18 +15,12 @@ import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import { fsyncDirectory, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { isIgnored, systemGit } from "../../core/git.ts";
+import { SHA_PATTERN, SHA256_HEX } from "../../core/ids.ts";
 import { isObject } from "../../core/validate.ts";
 import { ReasonedStoreError, StoreError } from "../../store/types.ts";
 import { fail, parseOptions, required, Usage } from "../args.ts";
 import { ensureProjectDirectory, projectRoot } from "./init.ts";
-import {
-  type ArchiveFile,
-  archiveFiles,
-  digest,
-  regularBytes,
-  SHA256,
-  SOURCE_COMMIT,
-} from "./toolArchive.ts";
+import { type ArchiveFile, archiveFiles, digest, regularBytes } from "./toolArchive.ts";
 
 export const INSTALL_OPTIONS = { archives: { type: "string" } } as const;
 
@@ -78,9 +72,9 @@ function readPins(bytes: Buffer): Pin[] {
       !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value.version) ||
       value.archive !== `${name}-${value.version}.tgz` ||
       typeof value.sha256 !== "string" ||
-      !SHA256.test(value.sha256) ||
+      !SHA256_HEX.test(value.sha256) ||
       typeof value.sourceCommit !== "string" ||
-      !SOURCE_COMMIT.test(value.sourceCommit)
+      !SHA_PATTERN.test(value.sourceCommit)
     ) {
       throw new ReasonedStoreError("tool-pins-invalid", "invalid archive tool pin");
     }
@@ -181,7 +175,7 @@ function installed(scope: string, name: Tool): string | null {
   }
   const link = readlinkSync(target);
   const sha256 = link.split("/")[2];
-  if (sha256 === undefined || !SHA256.test(sha256) || link !== placement({ name, sha256 })) {
+  if (sha256 === undefined || !SHA256_HEX.test(sha256) || link !== placement({ name, sha256 })) {
     throw new ReasonedStoreError("install-not-archive-managed", name);
   }
   const content = join(scope, link);

@@ -8,8 +8,16 @@ export const NAMESPACE_DNS = "6ba7b810-9dad-11d1-80b4-00c04fd430c8";
 
 /** A UUID in the canonical lowercase form native receipts, routes and the registry compare. */
 export const CANONICAL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-/** A full lowercase Git commit SHA. */
+/** A full lowercase SHA-1 Git commit ID: 40 hex characters. */
 export const SHA_PATTERN = /^[0-9a-f]{40}$/;
+/** A full lowercase Git object ID in either object format: 40 (SHA-1) or 64 (SHA-256) hex characters. */
+export const GIT_OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+/** A lowercase SHA-256 digest: 64 hex characters. */
+export const SHA256_HEX = /^[0-9a-f]{64}$/;
+/** A work item ID as a pattern source: a prefix, `-` and a sequence of at least four digits. */
+export const WORK_ID_SOURCE = "[a-z][a-z0-9]*-[0-9]{4,}";
+/** A work item ID, such as `ck-0001`. */
+export const WORK_ID = new RegExp(`^${WORK_ID_SOURCE}$`);
 
 export function uuid5(namespace: string, name: string): string {
   const hash = createHash("sha1")

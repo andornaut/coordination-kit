@@ -1,4 +1,5 @@
 import type { GitRunner } from "../core/git.ts";
+import { WORK_ID_SOURCE } from "../core/ids.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
   exactRefs,
@@ -18,13 +19,12 @@ import {
   parseFrontMatter,
   STATUSES,
   tableCells,
-  WORK_ID,
   WORK_PATH,
 } from "./files.ts";
 
 const DESIGN_PATH = /^docs\/design\/([A-Za-z0-9_-]+)\.md$/;
 const AREA = /^[A-Za-z0-9_-]+$/;
-const MARKER = new RegExp(`^ {0,3}<!-- compact: superseded by (${WORK_ID}) -->[ \\t]*$`);
+const MARKER = new RegExp(`^ {0,3}<!-- compact: superseded by (${WORK_ID_SOURCE}) -->[ \\t]*$`);
 const TERMINAL = new Set(["cancelled", "declined", "done", "superseded"]);
 
 interface Heading {

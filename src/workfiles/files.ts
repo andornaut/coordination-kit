@@ -3,8 +3,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-export const WORK_ID = "[a-z][a-z0-9]*-[0-9]{4,}";
-export const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID})\\.md$`);
+import { WORK_ID_SOURCE } from "../core/ids.ts";
+
+export const WORK_PATH = new RegExp(`^docs/work/(${WORK_ID_SOURCE})\\.md$`);
 export const WORK_DIR = join("docs", "work");
 export const DESIGN_DIR = join("docs", "design");
 const WORK_INDEX_DIR = join(WORK_DIR, "index");

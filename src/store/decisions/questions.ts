@@ -5,6 +5,7 @@
 // the CLI resolves it from the session binding first, and these functions refuse any other owner's
 // record unless the caller is the operator.
 import { SLUG_PATTERN, splitRoleKey } from "../../core/address.ts";
+import { WORK_ID } from "../../core/ids.ts";
 import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
@@ -22,7 +23,6 @@ import {
   type WakeGuard,
   type WorkRef,
 } from "../types.ts";
-import { WORK_ID } from "../work-records/work.ts";
 import {
   type CodexQuestion,
   normalizeCodexQuestion,

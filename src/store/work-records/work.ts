@@ -4,6 +4,7 @@
 // progress. Every function trusts its `actor`: the CLI identifies the caller and applies the owner
 // check first (src/work/live.ts).
 
+import { WORK_ID } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { payloadText as text, sha256 } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -17,8 +18,6 @@ export type WorkState = "recorded" | "started" | "blocked" | "ready" | "finished
 /** The statuses a closed work-file item records; a finish without a recorded status is `done`. */
 export const FINISH_STATUSES = ["done", "superseded", "cancelled"] as const;
 export type FinishStatus = (typeof FINISH_STATUSES)[number];
-/** `<prefix>-` and a zero-padded sequence, as in the work-file convention. */
-export const WORK_ID = /^[a-z][a-z0-9]*-\d{4,}$/;
 const REPOSITORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 /** A Git object name: abbreviated (7 or more) up to a full SHA-1 or SHA-256, lower case. */
 export const SHA = /^[0-9a-f]{7,64}$/;

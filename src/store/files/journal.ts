@@ -17,7 +17,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { fsyncDirectory, tempPrefix, writeDurable } from "../../core/files/durable.ts";
 import { holdLock, LockBusy } from "../../core/files/lock.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
 import { canonicalJson, eventHash, sha256 } from "../eventCodec.ts";
 import {
   ensure,
@@ -75,7 +75,6 @@ export interface JournalBaseline {
 const ROOTS = new Set(["roles", "coordinator", "legacy"]);
 const SAFE_SEGMENT = /^(?:[A-Za-z0-9_~.-]|%[0-9A-F]{2})+$/;
 const BATCH_FILE = /^\d{16}\.json$/;
-const HEX = /^[a-f0-9]{64}$/;
 const CHECKPOINT_FENCE = "checkpoint-fence.json";
 const RESERVATION = "compaction-reservation.json";
 const EMPTY_BASELINE: JournalBaseline = { head: { hash: GENESIS, seq: 0 }, keys: new Set() };
@@ -210,9 +209,9 @@ function isEvent(value: unknown): value is StoredEvent {
     /^[a-z][a-z0-9-]*(?:\.[a-z][a-z0-9-]*)+$/.test(value.kind) &&
     typeof value.at === "string" &&
     typeof value.prevHash === "string" &&
-    HEX.test(value.prevHash) &&
+    SHA256_HEX.test(value.prevHash) &&
     typeof value.hash === "string" &&
-    HEX.test(value.hash) &&
+    SHA256_HEX.test(value.hash) &&
     isRecord(value.payload) &&
     isRecord(value.actor) &&
     nullableText(value.actor.role) &&
@@ -269,7 +268,7 @@ function parseBatch(bytes: Buffer, filename?: string): Batch {
       isRecord(record) &&
         safeRecordPath(record.path) &&
         typeof record.sha256 === "string" &&
-        HEX.test(record.sha256) &&
+        SHA256_HEX.test(record.sha256) &&
         !seen.has(record.path),
       "journal-corrupt",
     );
@@ -554,7 +553,7 @@ function validReservationRequest(value: unknown): value is FileJournalReservatio
     isRecord(value.head) &&
     Object.keys(value.head).sort().join(",") === "hash,seq" &&
     typeof value.head.hash === "string" &&
-    HEX.test(value.head.hash) &&
+    SHA256_HEX.test(value.head.hash) &&
     value.head.hash !== GENESIS &&
     typeof value.head.seq === "number" &&
     Number.isSafeInteger(value.head.seq) &&
@@ -821,8 +820,8 @@ export function fenceFileJournal<T>(
 ): T {
   ensure(
     isCanonicalUuid(fence.id) &&
-      HEX.test(fence.digest) &&
-      HEX.test(fence.head.hash) &&
+      SHA256_HEX.test(fence.digest) &&
+      SHA256_HEX.test(fence.head.hash) &&
       Number.isSafeInteger(fence.head.seq) &&
       fence.head.seq > 0,
     "checkpoint-fence-invalid",
@@ -884,7 +883,10 @@ export function openFileJournal(
 ): FileJournal {
   const { hash, seq } = baseline.head;
   ensure(
-    Number.isSafeInteger(seq) && seq >= 0 && HEX.test(hash) && (seq === 0) === (hash === GENESIS),
+    Number.isSafeInteger(seq) &&
+      seq >= 0 &&
+      SHA256_HEX.test(hash) &&
+      (seq === 0) === (hash === GENESIS),
     "journal-baseline-invalid",
   );
   const journal = paths(resolve(root), { head: { hash, seq }, keys: new Set(baseline.keys) });

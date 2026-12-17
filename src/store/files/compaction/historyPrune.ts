@@ -4,6 +4,7 @@ import { join, relative } from "node:path";
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, tempPrefix, writeDurable } from "../../../core/files/durable.ts";
 import { holdLock } from "../../../core/files/lock.ts";
+import { SHA256_HEX } from "../../../core/ids.ts";
 import { canonicalJson } from "../../eventCodec.ts";
 import { derivedId } from "../../messages/notices.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../../types.ts";
@@ -57,8 +58,6 @@ import {
   retirementAllocatedBytes,
   unlinkHistoryRetirementFiles,
 } from "./retirement.ts";
-
-const HEX = /^[a-f0-9]{64}$/;
 
 /** A prune that refuses before the fence leaves no reservation behind. */
 function releaseAfterRefusal(
@@ -148,7 +147,7 @@ function validPrunePlan(value: unknown): value is FileHistoryPrunePlan {
     return false;
   }
   const { digest: expected, ...bound } = value;
-  return typeof expected === "string" && HEX.test(expected) && digest(bound) === expected;
+  return typeof expected === "string" && SHA256_HEX.test(expected) && digest(bound) === expected;
 }
 
 function parsePruneIntent(value: unknown): PruneIntent | undefined {
@@ -244,7 +243,7 @@ function pruneCandidate(
   policy: FileHistoryPrunePolicy,
   expected?: FileHistoryPrunePlan,
 ) {
-  ensure(HEX.test(custody), "history-prune-custody-invalid");
+  ensure(SHA256_HEX.test(custody), "history-prune-custody-invalid");
   const selected = activeSelection(root);
   if (expected !== undefined) {
     ensure(
@@ -529,7 +528,7 @@ export function applyFileHistoryPrune(
   qualify: FileHistoryPruneQualifier,
   options: FileHistoryPruneOptions,
 ): FileHistoryPruneResult {
-  ensure(HEX.test(options.planDigest), "history-prune-plan-invalid");
+  ensure(SHA256_HEX.test(options.planDigest), "history-prune-plan-invalid");
   const directory = metadata(root);
   // Separate from all per-generation writer locks, and does not create a filesystem entry.
   const lease = holdLock(directory, { readOnly: true, timeoutSeconds: 5 });

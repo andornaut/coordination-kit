@@ -1,6 +1,7 @@
 // Portable item history. Only these fields cross the repository boundary. Local events keep
 // their original identity, private references, ordering, and links to operational records.
 import { OPERATOR } from "../core/address.ts";
+import { GIT_OBJECT_ID, SHA256_HEX } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
@@ -217,7 +218,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
       invalid,
     );
     ensure(
-      !item.receipt || (/^[a-f0-9]{64}$/.test(item.receipt) && item.entries.some(terminal)),
+      !item.receipt || (SHA256_HEX.test(item.receipt) && item.entries.some(terminal)),
       invalid,
     );
     let closed = false,
@@ -346,12 +347,12 @@ export function validate(items: Journal, repository: string, roles: readonly str
           const c = p.candidate as JsonObject;
           ensure(
             started &&
-              /^[a-f0-9]{64}$/.test(p.revision as string) &&
+              SHA256_HEX.test(p.revision as string) &&
               ["off", "chat", "pr"].includes(c.review as string),
             invalid,
           );
           for (const name of ["baseSha", "headSha", "policySha"]) {
-            ensure(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(c[name] as string), invalid);
+            ensure(GIT_OBJECT_ID.test(c[name] as string), invalid);
           }
           safe(c.summary);
           safe(c.branch);
@@ -387,7 +388,7 @@ export function validate(items: Journal, repository: string, roles: readonly str
             (item.receipt ||
               (head !== undefined && head === p.headSha && (policy !== "pr" || linked))) &&
               typeof p.landedSha === "string" &&
-              /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(p.landedSha),
+              GIT_OBJECT_ID.test(p.landedSha),
             invalid,
           );
           landed = p.landedSha;

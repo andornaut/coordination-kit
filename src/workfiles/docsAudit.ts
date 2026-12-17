@@ -2,8 +2,9 @@ import { realpathSync } from "node:fs";
 import { posix } from "node:path";
 
 import type { GitRunner } from "../core/git.ts";
+import { GIT_OBJECT_ID, WORK_ID_SOURCE } from "../core/ids.ts";
 import { parseDecisions } from "./decisions.ts";
-import { parseFrontMatter, WORK_ID, WORK_PATH } from "./files.ts";
+import { parseFrontMatter, WORK_PATH } from "./files.ts";
 
 type FindingCode = "broken-anchor" | "broken-link" | "broken-work-ref" | "duplicate-rule";
 type EvidenceKind = "decision" | "external" | "local" | "work";
@@ -63,12 +64,11 @@ interface Document {
   readonly rules: readonly Rule[];
 }
 
-const OID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const MARKDOWN = /\.md$/i;
 const SCHEME = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|\/\/)/;
 const RULE_ID = /^rule-[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const DECISION = "D[1-9][0-9]*";
-const WORK_REF = new RegExp(`(?<!\`)\`(${WORK_ID})(?:/(${DECISION}))?\`(?!\`)`, "g");
+const WORK_REF = new RegExp(`(?<!\`)\`(${WORK_ID_SOURCE})(?:/(${DECISION}))?\`(?!\`)`, "g");
 
 function sensitivePath(path: string): boolean {
   return path
@@ -110,7 +110,7 @@ export function snapshot(
     throw new Error("the documentation check requires a full local Git checkout");
   }
   const head = run("rev-parse", "--verify", "HEAD^{commit}").trim();
-  if (!OID.test(head)) {
+  if (!GIT_OBJECT_ID.test(head)) {
     throw new Error("the documentation check could not resolve a local HEAD commit");
   }
   const dirty =
@@ -131,7 +131,7 @@ export function snapshot(
     }
     const [, mode = "", oid = "", path = ""] =
       /^(\d{6}) \w+ ([0-9a-f]+)\t([\s\S]+)$/.exec(row) ?? [];
-    if (!OID.test(oid)) {
+    if (!GIT_OBJECT_ID.test(oid)) {
       throw new Error("invalid Git tree for the documentation check");
     }
     if (path.startsWith(prefix)) {

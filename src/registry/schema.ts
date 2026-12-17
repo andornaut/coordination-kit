@@ -3,6 +3,7 @@
 // Registry state records ownership; it never proves activation on its own.
 import { RESERVED_ROLES, ROLE_KEY_PATTERN, slugProblem } from "../core/address.ts";
 import { roleKeys, type WorkspaceConfig } from "../core/configuration/config.ts";
+import { SHA256_HEX } from "../core/ids.ts";
 import {
   checkArray,
   checkEnum,
@@ -95,7 +96,6 @@ export type RegistryDraft = Mutable<Registry>;
 
 const TOKEN_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const ISO_UTC_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/;
-const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
 function checkTimestamp(issues: Issues, at: string, value: unknown): void {
   if (checkString(issues, at, ISO_UTC_PATTERN, value) && Number.isNaN(Date.parse(value))) {
@@ -185,7 +185,7 @@ function checkOperation(issues: Issues, at: string, value: unknown): void {
   if (adoption !== undefined && checkObject(issues, `${at}/lastAdoption`, shape, adoption)) {
     checkTimestamp(issues, `${at}/lastAdoption/at`, adoption.at);
     checkString(issues, `${at}/lastAdoption/version`, TOKEN_PATTERN, adoption.version);
-    checkString(issues, `${at}/lastAdoption/cliSha256`, SHA256_PATTERN, adoption.cliSha256);
+    checkString(issues, `${at}/lastAdoption/cliSha256`, SHA256_HEX, adoption.cliSha256);
     if (adoption.evidenceRef !== undefined) {
       checkString(
         issues,

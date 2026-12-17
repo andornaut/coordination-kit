@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 
+import { GIT_OBJECT_ID } from "../../core/ids.ts";
 import { ForgeError, type ForgeRunner } from "./types.ts";
 
 export type Api = (
@@ -79,7 +80,7 @@ export function number(value: unknown): number {
 }
 
 export function isSha(value: unknown): value is string {
-  return typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
+  return typeof value === "string" && GIT_OBJECT_ID.test(value);
 }
 
 export function sha(value: unknown): string {

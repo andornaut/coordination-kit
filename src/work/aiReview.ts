@@ -17,12 +17,12 @@ import { checkReviewStages, type ReviewStage } from "../core/configuration/revie
 import { writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
 import type { GitRunner } from "../core/git.ts";
+import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { isObject, Issues } from "../core/validate.ts";
 import { type Harness, HARNESSES } from "../registry/schema.ts";
 import { NATIVE_ID_VARIABLES } from "../store/sessions/identity.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 
-const commitId = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
 
 export type AiReviewOverride = "required" | "off";
@@ -204,11 +204,11 @@ function candidate(input: ReviewInput, tip: string) {
   const { git, id, root } = input;
   const sha = input.head ?? git(root, ["rev-parse", "--verify", "HEAD"]).trim();
   ensure(
-    commitId.test(sha) && git(root, ["cat-file", "-t", sha]).trim() === "commit",
+    GIT_OBJECT_ID.test(sha) && git(root, ["cat-file", "-t", sha]).trim() === "commit",
     "ai-review-invalid-candidate",
   );
   const base = input.base ?? git(root, ["merge-base", tip, sha]).trim();
-  ensure(commitId.test(base) && base !== sha, "ai-review-empty-candidate");
+  ensure(GIT_OBJECT_ID.test(base) && base !== sha, "ai-review-empty-candidate");
   const common = git(root, ["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim();
   ensure(/^[a-zA-Z0-9][a-zA-Z0-9-]*$/u.test(id), "ai-review-invalid-work-id");
   const path = `docs/work/${id}.md`;

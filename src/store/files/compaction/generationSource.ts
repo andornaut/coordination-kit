@@ -3,7 +3,7 @@ import { join, relative } from "node:path";
 
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { readJson } from "../../../core/files/durable.ts";
-import { isCanonicalUuid } from "../../../core/ids.ts";
+import { isCanonicalUuid, SHA256_HEX } from "../../../core/ids.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import { GENESIS, StoreError } from "../../types.ts";
@@ -28,7 +28,6 @@ import type { RetiredGeneration } from "./retirement.ts";
 
 export const ACTIVE = "active-checkpoint.json";
 export const INITIAL_HEAD: CheckpointHead = { hash: GENESIS, seq: 0 };
-const HEX = /^[a-f0-9]{64}$/;
 
 type JournalSnapshot = ReturnType<FileJournal["snapshot"]>;
 
@@ -64,10 +63,10 @@ export function selector(value: unknown): CheckpointSelection {
     value.schema !== 2 ||
     !isCanonicalUuid(value.id) ||
     typeof value.digest !== "string" ||
-    !HEX.test(value.digest) ||
+    !SHA256_HEX.test(value.digest) ||
     !isRecord(value.head) ||
     typeof value.head.hash !== "string" ||
-    !HEX.test(value.head.hash) ||
+    !SHA256_HEX.test(value.head.hash) ||
     typeof value.head.seq !== "number" ||
     !Number.isSafeInteger(value.head.seq) ||
     value.head.seq <= 0 ||

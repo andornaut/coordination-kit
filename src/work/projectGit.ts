@@ -1,9 +1,9 @@
 // Standalone project proof reads only local objects and exact refs.
 import type { GitRunner } from "../core/git.ts";
+import { GIT_OBJECT_ID } from "../core/ids.ts";
 import { secretShape } from "../store/secrets.ts";
 import { StoreError } from "../store/types.ts";
 
-const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const TRACKING_BRANCH = /^refs\/remotes\/[^/]+\/(?!HEAD$).+$/;
 const UNSAFE_PATH = /[\p{Cc}\p{Cf}\uFFFD]/u;
 
@@ -48,7 +48,7 @@ function requireLocalObjects(git: GitRunner, repository: string): void {
 }
 
 function requireCommit(git: GitRunner, repository: string, sha: string, reason: string): string {
-  if (!FULL_SHA.test(sha)) {
+  if (!GIT_OBJECT_ID.test(sha)) {
     throw new StoreError(reason);
   }
   const resolved = read(git, repository, ["rev-parse", "--verify", `${sha}^{commit}`], reason);

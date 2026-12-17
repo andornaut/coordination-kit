@@ -19,6 +19,7 @@ import type { Io } from "../core/cli/io.ts";
 import { VERSION } from "../core/cli/version.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
+import { SHA256_HEX } from "../core/ids.ts";
 
 export const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as const;
 /** The bundled skills `join` keeps in sync. */
@@ -33,7 +34,6 @@ export const MANAGED_SKILLS = {
 export type SkillHarness = keyof typeof SKILL_DIRECTORIES;
 type Skill = keyof typeof MANAGED_SKILLS;
 const SKILLS = Object.keys(MANAGED_SKILLS) as Skill[];
-const SHA256 = /^[0-9a-f]{64}$/;
 /** Manifest keys of skills no longer bundled. Sync drops them and leaves their files in place. */
 const RETIRED_SKILLS = new Set(["handoff", "recovery"]);
 const MANIFEST = ".coordination-kit.json";
@@ -195,7 +195,7 @@ function object(value: unknown): value is Record<string, unknown> {
 }
 
 function sha(value: unknown): value is string {
-  return typeof value === "string" && SHA256.test(value);
+  return typeof value === "string" && SHA256_HEX.test(value);
 }
 
 function manifestOf(path: string, bytes: Buffer | null): Manifest {

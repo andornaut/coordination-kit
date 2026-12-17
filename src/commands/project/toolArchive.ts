@@ -8,8 +8,6 @@ import { ReasonedStoreError } from "../../store/types.ts";
 
 const MAX_ARCHIVE = 64 * 1024 * 1024;
 const BLOCK = 512;
-export const SHA256 = /^[a-f0-9]{64}$/;
-export const SOURCE_COMMIT = /^[a-f0-9]{40}$/;
 
 export function digest(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");

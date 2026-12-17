@@ -1,4 +1,5 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
+import { SHA256_HEX } from "../../../core/ids.ts";
 import { canonicalJson, eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
 import type { LegacyArchiveMetadata } from "../../legacyArchive.ts";
 import {
@@ -237,7 +238,7 @@ export function verifyCompactionCheckpoint(
   if (
     !sameHead(checkpoint.head, receipt.head) ||
     (policyEvidenceDigest !== undefined &&
-      (typeof policyEvidenceDigest !== "string" || !/^[a-f0-9]{64}$/.test(policyEvidenceDigest))) ||
+      (typeof policyEvidenceDigest !== "string" || !SHA256_HEX.test(policyEvidenceDigest))) ||
     (conversionSource !== undefined &&
       (schema !== 4 ||
         checkpoint.predecessor !== undefined ||
@@ -245,11 +246,11 @@ export function verifyCompactionCheckpoint(
         !isRecord(conversionSource) ||
         Object.keys(conversionSource).sort().join(",") !== "digest,head" ||
         typeof conversionSource.digest !== "string" ||
-        !/^[a-f0-9]{64}$/.test(conversionSource.digest) ||
+        !SHA256_HEX.test(conversionSource.digest) ||
         !isRecord(conversionSource.head) ||
         Object.keys(conversionSource.head).sort().join(",") !== "hash,seq" ||
         typeof conversionSource.head.hash !== "string" ||
-        !/^[a-f0-9]{64}$/.test(conversionSource.head.hash) ||
+        !SHA256_HEX.test(conversionSource.head.hash) ||
         conversionSource.head.seq !== checkpoint.head.seq)) ||
     (schema !== 4 &&
       (hasArchive !== (schema === 3) ||

@@ -19,7 +19,7 @@ import {
 } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, isIgnored } from "../../core/git.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
 import { sha256 } from "../eventCodec.ts";
 import { GENESIS, StoreError } from "../types.ts";
 
@@ -27,7 +27,6 @@ const MARKER = "coordination-authority.json";
 const LOCK = "coordination-authority.lock";
 const TARGET = "coordination";
 const WITNESS = "source-fence.json";
-const SHA256 = /^[a-f0-9]{64}$/;
 const NATIVE_ORIGIN = sha256("coordination-kit-native-file-authority-v1");
 /** The SQLite store of releases before file authority. Its bytes are never opened. */
 const LEGACY_STORE = "coordination.db";
@@ -86,10 +85,10 @@ function readReceipt(path: string): CutoverReceipt | undefined {
       !Number.isSafeInteger(value.head.seq) ||
       value.head.seq < 0 ||
       typeof value.head.hash !== "string" ||
-      !SHA256.test(value.head.hash) ||
+      !SHA256_HEX.test(value.head.hash) ||
       (value.head.seq === 0) !== (value.head.hash === GENESIS) ||
       typeof value.proof !== "string" ||
-      !SHA256.test(value.proof)
+      !SHA256_HEX.test(value.proof)
     ) {
       throw new StoreError("file-authority-selector-invalid");
     }

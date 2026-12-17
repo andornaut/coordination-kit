@@ -1,6 +1,6 @@
 import type { CodexQueueProof } from "../../adapters/codex/queue.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
+import { isCanonicalUuid, SHA256_HEX } from "../../core/ids.ts";
 import type { StoredEvent } from "../types.ts";
 
 /** A definitive native result in its own durable system completion. */
@@ -20,9 +20,9 @@ export function codexWakeProof(event: StoredEvent | undefined): CodexQueueProof 
     !isRecord(receipt) ||
     !isCanonicalUuid(receipt.recipient) ||
     typeof receipt.receiptSha256 !== "string" ||
-    !/^[0-9a-f]{64}$/.test(receipt.receiptSha256) ||
+    !SHA256_HEX.test(receipt.receiptSha256) ||
     typeof receipt.textSha256 !== "string" ||
-    !/^[0-9a-f]{64}$/.test(receipt.textSha256)
+    !SHA256_HEX.test(receipt.textSha256)
   ) {
     return undefined;
   }

@@ -1,5 +1,6 @@
 // Standalone task commitments and progress, replayable from the same journal as the inbox.
 import { SLUG } from "../../core/address.ts";
+import { GIT_OBJECT_ID, SHA256_HEX } from "../../core/ids.ts";
 import type { Store } from "../db.ts";
 import { canonicalJson } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -98,8 +99,6 @@ const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 export const QUALIFIED_TASK = new RegExp(`^${SLUG}:${TASK_ID.source.slice(1, -1)}$`);
 /** The state of a dependency in another app, `APP:WORK_ID`, or null when it is unknown. */
 export type DependencyLookup = (ref: string) => { readonly state: ProjectTaskState } | null;
-const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
-const SHA256 = /^[0-9a-f]{64}$/;
 export const PROJECT_TASK_DISPOSITIONS = {
   closed: "project-task.closed",
   dependencyReplaced: "project-task.dependency-replaced",
@@ -395,12 +394,12 @@ export function startProjectTask(
 function checkedCandidate(candidate: ProjectTaskCandidate): JsonObject {
   const { baseSha, headSha, policySha, review, targetPolicySha } = candidate;
   ensure(
-    FULL_SHA.test(baseSha) && FULL_SHA.test(headSha) && baseSha !== headSha,
+    GIT_OBJECT_ID.test(baseSha) && GIT_OBJECT_ID.test(headSha) && baseSha !== headSha,
     "invalid-project-task-sha",
   );
-  ensure(SHA256.test(policySha), "invalid-project-policy-sha");
+  ensure(SHA256_HEX.test(policySha), "invalid-project-policy-sha");
   ensure(
-    targetPolicySha === undefined || SHA256.test(targetPolicySha),
+    targetPolicySha === undefined || SHA256_HEX.test(targetPolicySha),
     "invalid-project-target-policy-sha",
   );
   ensure(review === "off" || review === "chat" || review === "pr", "invalid-project-review-policy");
@@ -462,7 +461,7 @@ export function readyProjectTask(
 
 function candidateFor(task: ProjectTask, headSha: string): ProjectTaskCandidate {
   ensure(!isClosedProjectTask(task.state), "project-task-closed");
-  ensure(FULL_SHA.test(headSha), "invalid-project-task-sha");
+  ensure(GIT_OBJECT_ID.test(headSha), "invalid-project-task-sha");
   ensure(task.candidate?.headSha === headSha, "project-candidate-stale");
   return task.candidate;
 }
@@ -516,7 +515,7 @@ export function mergeProjectTask(
   landedSha: string,
 ): TaskWrite {
   checkActor(actor);
-  ensure(FULL_SHA.test(landedSha), "invalid-project-task-sha");
+  ensure(GIT_OBJECT_ID.test(landedSha), "invalid-project-task-sha");
   return store.transaction(() => {
     const task = requiredTask(store.index, id);
     const { review } = candidateFor(task, headSha);

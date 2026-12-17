@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../core/address.ts";
+import { WORK_ID } from "../core/ids.ts";
 import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
@@ -21,7 +22,6 @@ import {
   shipmentPath,
   STATUSES,
   WORK_DIR,
-  WORK_ID,
   type WorkFile,
 } from "./files.ts";
 import { ownerAddress, type OwnerApp } from "./owner.ts";
@@ -65,8 +65,6 @@ interface WorkCheck {
   readonly findings: readonly Finding[];
 }
 
-/** `<prefix>-` and a zero-padded sequence of at least four digits, for example ck-0001. */
-const ID_PATTERN = new RegExp(`^${WORK_ID}$`);
 const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
   "home-path": "contains a home-directory absolute path",
   "host-name": "contains this machine's host name",
@@ -153,7 +151,7 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
   }
   const id = field(file, "id");
   if (id !== undefined && id !== "") {
-    if (!ID_PATTERN.test(id)) {
+    if (!WORK_ID.test(id)) {
       findings.push({
         code: "id-invalid",
         message: "id must be a prefix and a zero-padded sequence, such as ck-0001",

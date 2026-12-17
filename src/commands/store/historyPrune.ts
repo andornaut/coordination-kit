@@ -15,6 +15,7 @@ import type { Handler } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
+import { SHA256_HEX } from "../../core/ids.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
@@ -30,8 +31,6 @@ import { ensure, StoreError } from "../../store/types.ts";
 import { required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
 import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
-
-const HASH = /^[a-f0-9]{64}$/;
 
 export const HISTORY_PRUNE_OPTIONS = {
   "account-path": { multiple: true, type: "string" },
@@ -61,7 +60,7 @@ function fileJournalAuthority(context: StoreServiceContext) {
 
 function expectedHash(values: Values, key: string): string {
   const value = required(values, key);
-  if (!HASH.test(value)) {
+  if (!SHA256_HEX.test(value)) {
     throw new Usage();
   }
   return value;

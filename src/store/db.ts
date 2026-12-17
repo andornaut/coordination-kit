@@ -5,6 +5,7 @@ import type { Clock } from "../core/clock.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { stateDirectory } from "../core/configuration/stateDirectory.ts";
 import { systemGit } from "../core/git.ts";
+import { SHA256_HEX } from "../core/ids.ts";
 import { canonicalJson, eventHash, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
 import { assertCheckoutBinding, fileAuthority } from "./files/authority.ts";
@@ -148,7 +149,7 @@ export class Store {
           completionFingerprints.some(
             (value, index) =>
               typeof value !== "string" ||
-              !/^[0-9a-f]{64}$/.test(value) ||
+              !SHA256_HEX.test(value) ||
               (index > 0 && completionFingerprints[index - 1]! >= value),
           ) ||
           (event.kind === "msg.sent" &&

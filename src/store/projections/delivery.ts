@@ -1,5 +1,6 @@
 // Runner events, COMPLETE records, recorded work IDs and stored review briefs.
 import { isRecord } from "../../core/encoding/pyjson.ts";
+import { SHA256_HEX } from "../../core/ids.ts";
 import { payloadJson as json, payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { type Projection, ROLE, type StoredEvent } from "../types.ts";
@@ -93,7 +94,7 @@ const reviewBrief = (index: ProjectionIndex, event: StoredEvent): void => {
           typeof route.owner === "string" &&
           ROLE.test(route.owner) &&
           typeof route.episode === "string" &&
-          /^[a-f0-9]{64}$/.test(route.episode)
+          SHA256_HEX.test(route.episode)
         ) {
           index.put("review_retention_routes", [route.id], {
             episode: route.episode,

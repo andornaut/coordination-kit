@@ -9,8 +9,6 @@ import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.t
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 
-/** Work IDs: `<prefix>-` and a zero-padded sequence, such as `ck-0001`. */
-export const WORK_ID = /^[a-z][a-z0-9]*-\d{4,}$/;
 /** The IDs an item may carry, including tasks proposed before Coordination Kit 20. */
 export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 

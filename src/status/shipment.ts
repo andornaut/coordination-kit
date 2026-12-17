@@ -1,5 +1,6 @@
 // Match tracked work against recorded stages, Git history and release tags.
 import type { GitRunner, History } from "../core/git.ts";
+import { GIT_OBJECT_ID } from "../core/ids.ts";
 import type { WorkEvidence } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
 import {
@@ -48,9 +49,8 @@ export function createShipmentMatcher(
     return matches.length === 1 ? matches[0] : undefined;
   };
   const retainedAncestry = new Map<string, boolean>();
-  const fullSha = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
   const retainedCommitCovers = (merge: string, deployment: string): boolean => {
-    if (!fullSha.test(merge) || !fullSha.test(deployment)) {
+    if (!GIT_OBJECT_ID.test(merge) || !GIT_OBJECT_ID.test(deployment)) {
       return false;
     }
     const key = `${merge}:${deployment}`;

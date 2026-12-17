@@ -3,6 +3,7 @@ import { join } from "node:path";
 
 import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
+import { GIT_OBJECT_ID } from "../core/ids.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError } from "../store/types.ts";
@@ -27,7 +28,6 @@ export function journalBranch(app: { readonly id: string; readonly within: strin
     ? "refs/heads/coordination-kit-work"
     : `refs/heads/coordination-kit-work-${app.id}`;
 }
-const oid = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 export function prefix(left: Entry[], right: Entry[]) {
   return left.length <= right.length && same(left, right.slice(0, left.length));
@@ -203,7 +203,7 @@ export function transport(
     if (commit === null) {
       return items;
     }
-    ensure(oid.test(commit), "work-journal-tip-invalid");
+    ensure(GIT_OBJECT_ID.test(commit), "work-journal-tip-invalid");
     if (cache.has(commit)) {
       return cache.get(commit)!;
     }
@@ -233,7 +233,7 @@ export function transport(
   function fetch(base: string | null) {
     const tip = git(["ls-remote", "--refs", remote, branch]).split("\t")[0] || null;
     if (tip) {
-      ensure(oid.test(tip), "work-journal-tip-invalid");
+      ensure(GIT_OBJECT_ID.test(tip), "work-journal-tip-invalid");
       git([
         "fetch",
         "--no-tags",
@@ -291,7 +291,7 @@ export function transport(
     return commit;
   }
   function pin(tip: string) {
-    ensure(oid.test(tip), "work-journal-tip-invalid");
+    ensure(GIT_OBJECT_ID.test(tip), "work-journal-tip-invalid");
     // Keep the reconciled tip reachable locally, one pin per journal branch.
     git([
       "update-ref",
