@@ -45,19 +45,44 @@ export function readWorkspaceSettings(root, readFile = readFileSync) {
 
 function parseSettings(root, file, metadata) {
   if (!object(metadata)) throw new Error(`${file}: expected an object`);
+  const { schema, sessions = {}, delivery } = metadata;
+  if (schema !== undefined && schema !== 1)
+    throw new Error(`${file}: unsupported schema`);
+  const nested = Object.hasOwn(metadata, "delivery");
+  if (nested) {
+    if (
+      Object.hasOwn(metadata, "deliveryStartup") ||
+      Object.hasOwn(metadata, "deliverySshAgent")
+    )
+      throw new Error(`${file}: mixed flat and nested delivery settings`);
+    if (schema !== 1) throw new Error(`${file}: delivery requires schema 1`);
+    if (
+      !object(delivery) ||
+      Object.keys(delivery).some((key) => !["startup", "sshAgent"].includes(key))
+    )
+      throw new Error(
+        `${file}: delivery must contain only startup and sshAgent settings`,
+      );
+  }
   const {
-    sessions = {},
-    deliveryStartup = {},
-    deliverySshAgent = "inherit",
-  } = metadata;
+    startup: deliveryStartup = {},
+    sshAgent: deliverySshAgent = "inherit",
+  } = nested
+    ? delivery
+    : {
+        startup: metadata.deliveryStartup,
+        sshAgent: metadata.deliverySshAgent,
+      };
+  const startupField = nested ? "delivery.startup" : "deliveryStartup";
+  const sshAgentField = nested ? "delivery.sshAgent" : "deliverySshAgent";
   if (!object(deliveryStartup))
-    throw new Error(`${file}: deliveryStartup must be an object`);
+    throw new Error(`${file}: ${startupField} must be an object`);
   for (const [app, mode] of Object.entries(deliveryStartup)) {
     if (mode !== "coordinator" && mode !== "external")
       throw new Error(`${file}: invalid delivery startup mode for ${app}`);
   }
   if (!["inherit", "checkout", "desktop"].includes(deliverySshAgent))
-    throw new Error(`${file}: invalid deliverySshAgent`);
+    throw new Error(`${file}: invalid ${sshAgentField}`);
   if (!object(sessions)) throw new Error(`${file}: sessions must be an object`);
   if (Object.hasOwn(sessions, "roleAliases"))
     throw new Error(

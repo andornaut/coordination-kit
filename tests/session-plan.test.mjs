@@ -156,6 +156,50 @@ test("requires an exact registered role while preserving the existing pane bindi
   ]);
 });
 
+test("reads schema 1 delivery settings with the same defaults and values as flat settings", () => {
+  const settings = (metadata) =>
+    readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
+  const startup = { example: "coordinator", elsewhere: "external" };
+  assert.deepEqual(
+    settings({ schema: 1, delivery: { startup, sshAgent: "checkout" } }),
+    settings({ deliveryStartup: startup, deliverySshAgent: "checkout" }),
+  );
+  assert.deepEqual(settings({ schema: 1, delivery: {} }), settings({}));
+  assert.deepEqual(settings({ schema: 1 }), settings({}));
+  assert.equal(
+    settings({ schema: 1, delivery: { startup } }).deliverySshAgent,
+    "inherit",
+  );
+});
+
+test("rejects invalid and mixed delivery settings before normalizing them", () => {
+  const settings = (metadata) =>
+    readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
+  for (const flat of [{ deliveryStartup: {} }, { deliverySshAgent: "inherit" }])
+    assert.throws(
+      () => settings({ schema: 1, delivery: {}, ...flat }),
+      /mixed flat and nested delivery settings/,
+    );
+  assert.throws(() => settings({ delivery: {} }), /delivery requires schema 1/);
+  assert.throws(() => settings({ schema: 2, delivery: {} }), /unsupported schema/);
+  assert.throws(
+    () => settings({ schema: 1, delivery: null }),
+    /delivery must contain/,
+  );
+  assert.throws(
+    () => settings({ schema: 1, delivery: { startup: [] } }),
+    /delivery\.startup/,
+  );
+  assert.throws(
+    () => settings({ schema: 1, delivery: { startup: { example: "other" } } }),
+    /invalid delivery startup mode for example/,
+  );
+  assert.throws(
+    () => settings({ schema: 1, delivery: { sshAgent: null } }),
+    /invalid delivery\.sshAgent/,
+  );
+});
+
 test("rejects ambiguous app membership and duplicate launch targets", () => {
   const ambiguous = {
     apps: {

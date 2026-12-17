@@ -6,6 +6,14 @@ the configured adapter, and delivery lane scope. For selected workspace-owned
 lanes, Delivery Kit reports lock, idle, and drain state, attested package
 provenance, and known CI and deployment outcomes for the last push.
 
+| Command | When `--role` is omitted |
+| --- | --- |
+| `plan`, `check` | Inspect all registered roles, including unbound slots. Use explicit roles with `--harness` or `--held`. |
+| `start` | Select all registered roles and their workspace-managed runners. A supplied `--harness` must match every selected role. |
+| `brief`, `resume` | Require at least one explicit role. |
+| `stop` | Operates on the whole workspace. |
+| `migrate-session-markers` | Inspects existing panes across the workspace. |
+
 ## Start and recover sessions
 
 Use `workspace-kit start` to resume registered roles and start missing runners
@@ -14,7 +22,7 @@ for the selected app owners. Pass `--role ROLE` to limit the scope and
 the configured control socket.
 
 Use `workspace-kit resume --role ROLE` for an individual session.
-`brief` and `resume` require explicit roles. If a resumed frontend becomes
+If a resumed frontend becomes
 visible after the startup check, verify the exact live binding before dispatching
 its brief.
 

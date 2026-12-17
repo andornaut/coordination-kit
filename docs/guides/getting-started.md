@@ -28,7 +28,7 @@ harnesses. Run the setup from the workspace's primary Git checkout.
    The pair above was tested with Delivery Kit 13.0.0. Install the same
    Delivery Kit pin in the workspace and each managed app checkout, then
    [configure which runners Workspace Kit starts](../reference/workspace-configuration.md#delegated-runner-startup).
-   For sessions only, omit `deliveryStartup`. For independent delivery, use
+   For sessions only, omit delivery settings. For independent delivery, use
    [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v13.0.0/docs/guides/single-app.md#delivery-kit-alone).
 
 ## Check, start, and stop

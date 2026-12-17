@@ -13,12 +13,15 @@ runner startup for one app.
 
 ```json
 {
+  "schema": 1,
   "sessions": {
     "namespace": "example",
     "windows": { "maintainer": "editor" }
   },
-  "deliveryStartup": { "example": "coordinator" },
-  "deliverySshAgent": "checkout"
+  "delivery": {
+    "startup": { "example": "coordinator" },
+    "sshAgent": "checkout"
+  }
 }
 ```
 
@@ -26,7 +29,13 @@ runner startup for one app.
   to prefix the title on the next launch. Set `claudeModel` and `claudeChannel`
   under `sessions` as needed.
 - Delivery startup inherits the caller's SSH agent by default. Set
-  `deliverySshAgent` to `checkout` to clear the inherited socket.
+  `delivery.sshAgent` to `checkout` to clear the inherited socket.
+
+Use schema 1 with nested delivery settings for new configurations. The reader
+accepts flat `deliveryStartup` and `deliverySshAgent` during the adoption window.
+Keep the flat fields on Workspace Kit 0.9.0. After upgrading the reader, move
+both into `delivery` in one change. Removing the flat reader is a separate
+release step after consumers migrate.
 
 Host integrations use the `@andornaut/workspace-kit/sessions` and
 `@andornaut/workspace-kit/start` exports.
@@ -34,9 +43,9 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 ## Delegated runner startup
 
 Install the exact Delivery Kit archive in the workspace and each managed app
-checkout. Configure the app's bus owner and set its `deliveryStartup` value to
+checkout. Configure the app's bus owner and set its `delivery.startup` value to
 `coordinator`. Use `external` or omit the entry for lanes managed elsewhere.
-Omit `deliveryStartup` entirely for a sessions-only workspace.
+Omit `delivery` entirely for a sessions-only workspace.
 
 Workspace Kit's adapter forwards to the installed Delivery Kit adapter. To use
 that entry point, set `path` in `delivery-adapter.json` to
