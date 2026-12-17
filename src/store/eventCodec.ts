@@ -1,7 +1,6 @@
 // Canonical JSON, chained event hashes and normalized link sets.
 import { createHash } from "node:crypto";
 
-import type { Store } from "./db.ts";
 import {
   ensure,
   type JsonObject,
@@ -79,11 +78,4 @@ export function eventHash(event: Omit<StoredEvent, "hash">): string {
       seq: event.seq,
     })}`,
   );
-}
-
-export function latestStoreReview(
-  history: Pick<Store, "events">,
-  throughSeq = Number.MAX_SAFE_INTEGER,
-): StoredEvent | undefined {
-  return history.events({ kinds: ["review.brief"] }).findLast(({ seq }) => seq <= throughSeq);
 }

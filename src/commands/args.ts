@@ -1,4 +1,4 @@
-// What the command handlers share: the caller options, the one option parser, the one verb wrapper
+// What the command handlers share: the one option parser, the one verb wrapper
 // for the store, `work` and `graph` verbs, reading parsed values, and turning an error into its
 // printed message or refusal code. The real clock is read here and in the entry points only.
 import { parseArgs } from "node:util";
@@ -7,19 +7,7 @@ import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../cor
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CheckoutBindingError } from "../core/configuration/checkoutBinding.ts";
-import type { CallerOptions } from "../store/sessions/identity.ts";
 import { StoreError } from "../store/types.ts";
-
-/** The options every store writer takes to name its caller. */
-export const CALLER = {
-  "native-id": { type: "string" },
-  worker: { type: "string" },
-} as const;
-
-export const FORMAT_OPTIONS = {
-  format: { type: "string" },
-  json: { type: "boolean" },
-} as const;
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -268,15 +256,6 @@ export function required(values: Values, key: string): string {
     throw new Usage(`--${key} is required`, { kind: "missing", name: key });
   }
   return value;
-}
-
-export function callerOf(values: Values): CallerOptions {
-  const nativeId = text(values, "native-id");
-  const worker = text(values, "worker");
-  return {
-    ...(nativeId === undefined ? {} : { nativeId }),
-    ...(worker === undefined ? {} : { worker }),
-  };
 }
 
 export function errorMessage(error: unknown): string {

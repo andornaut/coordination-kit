@@ -252,11 +252,7 @@ const EXTERNAL_WORK = new Set<Command>([
 ]);
 
 function externalCommand(command: Command): boolean {
-  return (
-    EXTERNAL_WORK.has(command) ||
-    command === "join" ||
-    command === "install"
-  );
+  return EXTERNAL_WORK.has(command) || command === "join" || command === "install";
 }
 
 export async function main(io: Io, argv: readonly string[]): Promise<number> {

@@ -81,25 +81,59 @@ describe("filesystem role records", () => {
   });
 
   it("files the operator's work and task events under their configured or registered owner", () => {
+    // Configured but unregistered roles: an app's roles own its work before any session joins.
+    const GAMEPLAY = "chibis-way-home/gameplay";
     const operator = { nativeId: null, role: "coordination-kit/operator" };
     const records = recordMap(
       [
-        event(1, "work.started", null, { id: "cw-0001", owner: TECH, repository: "chibis-way-home" }, operator),
-        event(2, "work.evidence", null, { id: "cw-0001", repository: "chibis-way-home", sha: "a".repeat(40), stage: "merged" }, operator),
-        event(3, "project-task.proposed", null, { id: "cw-0002", owner: "chibis-way-home/art" }, operator),
-        event(4, "work.started", null, { id: "cw-0003", owner: "nobody/role", repository: "nobody" }, operator),
-        event(5, "work.started", null, { id: "cw-0004", owner: TECH, repository: "chibis-way-home" }, { ...operator, nativeId: PARENT_ID }),
+        event(
+          1,
+          "work.started",
+          null,
+          { id: "cw-0001", owner: GAMEPLAY, repository: "chibis-way-home" },
+          operator,
+        ),
+        event(
+          2,
+          "work.evidence",
+          null,
+          { id: "cw-0001", repository: "chibis-way-home", sha: "a".repeat(40), stage: "merged" },
+          operator,
+        ),
+        event(
+          3,
+          "project-task.proposed",
+          null,
+          { id: "cw-0002", owner: "chibis-way-home/art" },
+          operator,
+        ),
+        event(
+          4,
+          "work.started",
+          null,
+          { id: "cw-0003", owner: "nobody/role", repository: "nobody" },
+          operator,
+        ),
+        event(
+          5,
+          "work.started",
+          null,
+          { id: "cw-0004", owner: TECH, repository: "chibis-way-home" },
+          { ...operator, nativeId: PARENT_ID },
+        ),
       ],
-      { ...CONTEXT, configuredRoles: new Set([TECH, "chibis-way-home/art"]) },
+      { ...CONTEXT, configuredRoles: new Set([GAMEPLAY, "chibis-way-home/art"]) },
     );
     expect(Object.keys(records)).toEqual([
-      `${TECH_PATH}/work/chibis-way-home/cw-0001/1.json`,
-      `${TECH_PATH}/work/chibis-way-home/cw-0001/2.json`,
+      "roles/chibis-way-home%2Fgameplay/work/chibis-way-home/cw-0001/1.json",
+      "roles/chibis-way-home%2Fgameplay/work/chibis-way-home/cw-0001/2.json",
       "roles/chibis-way-home%2Fart/project-tasks/cw-0002/3.json",
       "legacy/quarantine/4.json",
       "legacy/quarantine/5.json",
     ]);
-    expect(records["legacy/quarantine/4.json"]).toMatchObject({ quarantine: "work-owner-unverified" });
+    expect(records["legacy/quarantine/4.json"]).toMatchObject({
+      quarantine: "work-owner-unverified",
+    });
   });
 
   it("preserves operator attribution after a role leaves the registry", () => {

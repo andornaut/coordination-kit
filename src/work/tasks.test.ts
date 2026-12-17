@@ -656,13 +656,13 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
     const git = (...args: string[]) =>
       execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
     git("init", "-q", "-b", "main");
-    const run = async (cwd: string, ...args: string[]) => {
+    const runAs = async (session: NodeJS.ProcessEnv, cwd: string, ...args: string[]) => {
       let out = "";
       let err = "";
       const code = await main(
         {
           cwd,
-          env: { PATH: process.env.PATH },
+          env: { PATH: process.env.PATH, ...session },
           err: (text) => {
             err += text;
           },
@@ -674,6 +674,7 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       );
       return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
     };
+    const run = (cwd: string, ...args: string[]) => runAs({}, cwd, ...args);
     const scope = ["--title", "Review", "--description", "Check."];
     expect(
       await run(repo, "init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
@@ -698,19 +699,9 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       code: 1,
       err: "coordination-kit: work-file-missing\n",
     });
-    expect(
-      await run(
-        repo,
-        "project",
-        "register",
-        "--role",
-        "sample/reviewer",
-        "--harness",
-        "codex",
-        "--native-id",
-        OWNER,
-      ),
-    ).toMatchObject({ code: 0 });
+    expect(await runAs({ CODEX_THREAD_ID: OWNER }, repo, "join", "sample/reviewer")).toMatchObject({
+      code: 0,
+    });
     const store = Store.forLayout(TEST_CONTEXT, loadLayout(repo));
     try {
       setHold(

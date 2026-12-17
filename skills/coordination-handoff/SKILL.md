@@ -5,44 +5,35 @@ description: Transfer authorized roles between harnesses in a shared Coordinatio
 
 # Coordination handoff
 
-Use the pinned Coordination Kit CLI with the shared coordinator as `--root`. Follow the
-project’s existing procedures for native session operations. For resuming a role on its
-current harness, use coordination-recovery.
+Use the pinned Coordination Kit CLI with the primary checkout as `--root`. Follow the project's
+existing procedures for native session operations. For resuming a role on its current harness,
+use coordination-recovery.
 
 Link disposable artifacts to the existing handoff operation. When creating or consuming them, follow
 [Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
 in the pinned package's `docs/reference/store.md`.
 
-## Prepare and accept
-
-1. Resolve the authorized roles and exact source and target bindings in the registry. Preserve
-   the original selection for rollback. Open with `handoff open --role ROLE --to TARGET`, repeating
-   `--role` for each selected role. Use `all` only if explicitly authorized. Recheck the exact
-   handoff with `handoff show ID` before continuing or retrying.
+1. Resolve the authorized roles and exact source bindings with `role list` and `role check`.
+   Open with `handoff open HARNESS ADDRESS...`, naming the target harness (`claude` or `codex`)
+   and each selected role (`APP/*` for every role of an app). Use `all` only if explicitly
+   authorized. Recheck the exact handoff with `handoff show ID` before continuing or retrying.
 2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
-   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID`. READY sets its hold.
-   The source stays idle. Once every selected role is READY, the operator records
-   `handoff state ID prepared`.
-3. Verify that each exact registered target session accepted its role and checkpoint and will
-   stay idle until activation. Native presence and a delivered notice are separate from acceptance.
-   Record the acceptance evidence and advance with `handoff state ID sent`.
+   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID` in its source
+   session. Ready sets its handoff hold and the source stays idle. Once every selected role is
+   ready, the operator runs `handoff send ID`.
+3. Each exact target session runs `join ROLE`. It registers the session as the role's target
+   conversation and starts nothing: the role stays on its source harness until completion.
+   Verify that each target accepted its role and checkpoint and will stay idle. Native presence
+   and a delivered notice are separate from acceptance.
+4. Recheck scope, bindings, and acceptance, then run `handoff complete ID`. It requires a target
+   conversation for every role, makes the target harness effective, releases the handoff holds
+   and wakes each role once. Each target then runs `join` to record its session start and
+   verifies its role, harness, and bound conversation. Reconcile the checkpoint, open questions,
+   holds, inbox, and outstanding work. Honour independent holds and resume only approved work.
+5. Verify the result in `handoff show ID` and `role check`. Report readiness, acceptance,
+   completion, and session start separately, including any unavailable scope.
 
-## Select and activate
-
-1. Recheck scope, bindings, and acceptance against the current registry. Select with
-   `harness select --harness TARGET --expected-revision N --role ROLE`, repeating `--role` for the
-   exact scope. On revision conflict, reread and requalify before retrying. Selection fences out
-   the old source and admits the target. Activation still needs its own receipt.
-2. Each target runs `session start` and verifies its role, harness, and bound conversation.
-   Stop on a fence or phase refusal. Reconcile the checkpoint, open questions, holds, inbox,
-   and outstanding work. Run `handoff active ID` to release only that role's handoff hold.
-   Honour independent holds and resume only approved work.
-3. Verify each target activation in `handoff show ID` before recording
-   `handoff state ID completed`. Report READY, acceptance, selection, and activation
-   separately, including any unavailable scope.
-
-Before completion, `handoff state ID cancelled` releases the remaining handoff holds.
-If selection changed, verify current scope and work and quiesce affected targets through the
-project's procedure. Reconcile any work they performed, then restore the exact source routing
-under authorization with a fresh registry revision before releasing holds. A completed
-transfer needs a separately approved handoff to move ownership again.
+Before completion, `handoff cancel ID` keeps each role on its source harness, releases the
+handoff holds and wakes each role. If targets performed work, verify scope, quiesce them through
+the project's procedure and reconcile their work first. A completed transfer needs a separately
+approved handoff to move ownership again.

@@ -1,5 +1,4 @@
 import type { Layout } from "../core/configuration/layout.ts";
-import { resolveRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
@@ -25,14 +24,6 @@ export async function withStore<T>(
   } finally {
     store.close();
   }
-}
-
-/** Role names as the store records them and as commands print them, which are the same. */
-export function roleAddress(_context: StoreServiceContext, roles: Registry) {
-  return {
-    publicName: (role: string) => role,
-    storedRole: (name: string) => resolveRole(roles, name),
-  };
 }
 
 export function registry(context: StoreServiceContext): Registry {

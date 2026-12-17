@@ -5,10 +5,16 @@ description: Recover a Coordination Kit role in its exact registered session or 
 
 # Coordination session
 
-Use the pinned Coordination Kit CLI with the primary standalone checkout or shared coordinator
-as `--root`. Resolve the authorized roles, effective harnesses, bound conversations, worktrees
-and phases from the registry. Follow the project's native session procedures. Preserve WIP,
+Use the pinned Coordination Kit CLI with the primary checkout as `--root`. Resolve the
+authorized roles, effective harnesses, bound conversations, worktrees and phases with
+`role list` and `role check`. Follow the project's native session procedures. Preserve WIP,
 pending questions and independent holds throughout.
+
+## Bind a new session
+
+A session with no binding runs `join ROLE` once. It binds a role that has no conversation on its
+effective harness, records the session start and syncs the managed skills. A role bound to
+another conversation is refused: move it with a handoff, or recover the bound session.
 
 ## Recover on the current harness
 
@@ -16,46 +22,53 @@ Recovery authorizes reuse of the current binding only. A new or replacement conv
 needs separate approval. Stop if the binding conflicts with the live session or cannot be
 verified. A harness change requires the handoff procedure below.
 
-1. Verify the exact conversation and checkout. Reuse a live frontend. If none is live,
-   verify resumability before resuming the same ID in the recorded worktree and branch.
-2. The recovered role runs `session start` in that session. Check the role, harness,
-   conversation, registry phase and checkpoint. Refer a fence or held phase refusal to
-   its owner. Leave holds in place.
-3. Reconcile the checkpoint, work, inbox originals and pending prompts. Preserve visible
-   native questions and report unknown visibility. When a prompt needs presenting again,
-   its owner repeats the exact wording and options and waits for an explicit user answer.
-   Resume only approved work whose gates allow it.
+1. Verify the exact native session and its checkout through the project's existing session
+   procedure. Reuse it if already live. If no frontend is live, resume the exact conversation
+   after verifying it is resumable. Preserve the recorded worktree, branch, and WIP. A
+   conflicting or unverifiable session is a blocker. A new or replacement ID needs separate
+   authority. Use the handoff workflow for a harness change.
+2. The recovered role runs `join` from the verified session. It resumes the session's existing
+   binding and records the session start. Check the role, harness, conversation, registry phase,
+   and checkpoint it prints against the requested binding. `role check ROLE` verifies the
+   binding and its conversation without a session. A held role or a binding refusal needs
+   resolution from the authorized owner. Keep the existing holds in place.
+3. Read the checkpoint and reconcile existing work, inbox originals (`msg peek`), and pending
+   prompts (`question list --state pending`). Preserve a visible native question. If its
+   visibility is unknown, report that separately. If a recorded pending question needs to be
+   presented again, its owner presents the exact wording and options and waits for the user's
+   explicit answer. Preserve independent holds and continue approved work only when its own
+   gates allow it.
 
-Report each role as already live, recovered or blocked. Cite session-start evidence and
-identify unknowns. Verify other services separately.
+Report each role as already live, recovered or blocked. Cite the `join` output and identify
+unknowns. Verify other services separately.
 
 ## Transfer across harnesses
 
-Use only in a shared workspace with explicit transfer authority for the exact scope.
-Preparation permits no activation. Link disposable artifacts to the handoff operation
-and follow the temporary artifact rules in the pinned package's `docs/reference/store.md`.
+Use only with explicit transfer authority for the exact scope. Preparation permits no
+activation. Link disposable artifacts to the handoff operation and follow the temporary
+artifact rules in the pinned package's `docs/reference/store.md`.
 
-1. Verify source and target bindings and preserve the original selection for rollback.
-   Run `handoff open --role ROLE --to TARGET`, repeating `--role` for each role.
-   Use `all` only with explicit authority. Check `handoff show ID` before advancing or retrying.
-2. Each source owner checkpoints worktrees, WIP, questions, holds, inbox IDs and next action,
-   runs `handoff ready ID` and stays idle under its handoff hold. Once every selected source
-   is ready, the operator runs `handoff state ID prepared`.
-3. Verify each exact target session accepted its role and checkpoint and will remain idle.
-   Presence or delivery alone cannot establish acceptance. Record that evidence before
-   `handoff state ID sent`.
-4. Recheck scope, bindings and acceptance. Run
-   `harness select --harness TARGET --expected-revision N --role ROLE`, repeating `--role`
-   for the exact scope. On revision conflict, reread and requalify. Selection fences the
-   source and admits the target. Activation still needs its own receipt.
-5. Each target runs `session start` and verifies its role, harness and bound conversation.
-   Stop on a fence or phase refusal. Reconcile the checkpoint, questions, holds, inbox and
-   work. Run `handoff active ID` to release only that role's handoff hold. Honour independent
-   holds and resume only approved work.
-6. Verify each activation in `handoff show ID` before `handoff state ID completed`. Report
-   readiness, acceptance, selection, activation and unavailable scope separately.
+1. Resolve the authorized roles and exact source bindings with `role list` and `role check`.
+   Open with `handoff open HARNESS ADDRESS...`, naming the target harness (`claude` or `codex`)
+   and each selected role (`APP/*` for every role of an app). Use `all` only if explicitly
+   authorized. Recheck the exact handoff with `handoff show ID` before continuing or retrying.
+2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
+   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID` in its source
+   session. Ready sets its handoff hold and the source stays idle. Once every selected role is
+   ready, the operator runs `handoff send ID`.
+3. Each exact target session runs `join ROLE`. It registers the session as the role's target
+   conversation and starts nothing: the role stays on its source harness until completion.
+   Verify that each target accepted its role and checkpoint and will stay idle. Native presence
+   and a delivered notice are separate from acceptance.
+4. Recheck scope, bindings, and acceptance, then run `handoff complete ID`. It requires a target
+   conversation for every role, makes the target harness effective, releases the handoff holds
+   and wakes each role once. Each target then runs `join` to record its session start and
+   verifies its role, harness, and bound conversation. Reconcile the checkpoint, open questions,
+   holds, inbox, and outstanding work. Honour independent holds and resume only approved work.
+5. Verify the result in `handoff show ID` and `role check`. Report readiness, acceptance,
+   completion, and session start separately, including any unavailable scope.
 
-Before completion, `handoff state ID cancelled` releases remaining handoff holds. If routing
-changed, first verify scope and work, quiesce affected targets, reconcile their work and
-restore the exact source routing under authorization with a fresh registry revision.
-After completion, moving ownership again requires a separately approved handoff.
+Before completion, `handoff cancel ID` keeps each role on its source harness, releases the
+handoff holds and wakes each role. If targets performed work, verify scope, quiesce them through
+the project's procedure and reconcile their work first. A completed transfer needs a separately
+approved handoff to move ownership again.

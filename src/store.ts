@@ -132,11 +132,11 @@ export {
   requireHandoff,
 } from "./store/sessions/handoffs.ts";
 export {
-  type CallerOptions,
-  DELIVERY_KIT_ACTOR,
-  DELIVERY_KIT_ROLE,
+  identifyCaller,
+  identifySession,
+  isOperator,
   NATIVE_ID_VARIABLES,
-  resolveCaller,
+  OPERATOR_ACTOR,
 } from "./store/sessions/identity.ts";
 export {
   type HandoffMoveOutput,

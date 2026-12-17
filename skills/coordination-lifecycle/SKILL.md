@@ -5,51 +5,55 @@ description: Handle durable inbox wakes and start or resume implementation from 
 
 # Coordination lifecycle
 
-Use the project's pinned Coordination Kit CLI. Run standalone commands from the primary checkout
-or pass its path with `--root`. In a shared workspace use its coordinator and repository roots.
-The installed package's `docs/guides/standalone.md` and `docs/reference/store.md` cover the two
-workflows.
+Use the project's pinned Coordination Kit CLI. Run commands from the primary checkout or pass
+its path with `--root`; `COORDINATION_KIT_ROOT` sets the same root. A plain shell acts as the
+operator. A session acts as the role `join` bound it to. Work refs are `APP:WORK_ID`; a bare ID
+names the app at the working directory, or the only app.
 
 ## Handle an inbox wake
 
-Collect the durable originals with `coordination-kit msg inbox --role ROLE`
-for the role named in the notice. On pins before 20.0.0, add `--include-body`; on older pins
-without `msg inbox`, use `coordination-kit inbox --include-body` from the recipient's bound
-session.
-One notice can cover several originals. Collection records delivery only.
+Collect the durable originals with `coordination-kit msg inbox` from the recipient's bound
+session. One notice can cover several originals. Collection records delivery only. Use
+`msg peek ID` to reread one original without recording anything.
 
 Read each original and check its linked work, approvals and holds. Act now on requests
 already within your authority. Prompt the user only if an action requires their decision.
 Keep existing questions and holds in force and continue independent work. A wake supplies
 no new authority.
 
-After verifying handling or supersession, record `msg done ID` against the exact original
+After verifying handling or supersession, record `msg close ID` against the exact original
 with evidence, or `msg transfer ID` to its canonical home. Until then the original stays open
-and each inbox read prints it again. Use the same recipient role for each disposition.
+and each inbox read prints it again.
+
+Record a prompt you present with `question open` and the user's explicit answer with
+`question answer`, which writes the decision into the linked work item; `question link` retries
+that write. Pause a role or work item with `hold set [HOLD_ID] TARGET --reason TEXT` and lift
+your own hold with `hold release HOLD_ID`.
 
 ## Resolve the work
 
-Search the user's description or supplied exact ID with `task find "description"` for standalone
-tasks or `work find "description"` from the shared coordinator. Narrow by `--owner ROLE` and, for
-shared records, one of `--app ID`, `--kit ID`, `--role ROLE` or `--workspace`. On older installs use
-`task list` and `task show ID`, or scoped `status --format json` and `work show ID` in the owning
-repository. Read applicable pending questions and holds before starting or resuming.
+Search the user's description or supplied exact ID with `work list "description"`. It reports
+`match`, `ambiguous`, `no-match` or `unavailable` with each item's app, kind, owner and
+milestone. Use `work show WORK` for exact detail and `status [ADDRESS]` for an app or role's
+inventory. Read `question list --state pending` and `hold list --state active` before starting
+or resuming.
 
-For a `match`, confirm the exact ID, record type, repository, owner, approved scope, and current
-stage. If `ambiguous`, narrow by existing scope and owner evidence. Ask the user when the
-remaining candidates would change the work or when required approval is missing. An
-`unavailable` read leaves the record unknown. On a confirmed `no-match`, record a proposal if
+For a `match`, confirm the exact ID, app, kind, owner, approved scope, and current stage. If
+`ambiguous`, narrow by existing scope and owner evidence. Ask the user when the remaining
+candidates would change the work or when required approval is missing. An `unavailable` read
+leaves the record unknown. On a confirmed `no-match`, record a proposal with `work propose` if
 the request calls for new work.
 
-On resume, inspect and reuse the branch and worktree already associated with the task. Preserve
+On resume, inspect and reuse the branch and worktree already associated with the item. Preserve
 uncommitted changes and unpushed commits. Check the project's authorized push owner and procedure
 before publishing a candidate or integrated commit. When another owner pushes, hand off the exact
 revision and keep following it through verification.
 
 Follow the [work-file format](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/work-files.md#work-item-structure)
-when planning verification and recording evidence.
+when planning verification and recording evidence. Run `check` before committing work-file or
+documentation changes.
 
-When creating or consuming a temporary artifact, link it to the existing work or task. Follow
+When creating or consuming a temporary artifact, link it to the existing work item. Follow
 [Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
 in the pinned package's `docs/reference/store.md`.
 
@@ -62,36 +66,37 @@ for discretionary reviews. Batch low-risk iterations. Review the exact
 candidate after checks pass and before ready. Repeat required review after
 changing the commit.
 
-## Standalone project
+## Proposed items
 
-1. Use `task propose` with `--ai-review required` or `--ai-review off` when
-   overriding the project default. The assigned owner runs `task start ID`
-   after prerequisites land; starting a proposed task is its approval. Resume
+1. Use `work propose WORK` with `--ai-review required` or `--ai-review off` when
+   overriding the project default. The owner runs `work start WORK` after
+   prerequisites land; starting a proposed item is its approval. Resume
    existing work from its recorded stage.
-2. Use `task work-file ID --write` and commit the work file with the change.
-   For external installs, use the external configuration and keep the work
-   file private. Run checks, then `task review ID --head SHA` when required.
-   Use the same base, head and caller for `task ready`. Record the branch,
-   summary and check evidence.
-3. For a PR stage, publish the candidate when authorized. Run
-   `task open-review ID` or `task link-review ID --number N` for an existing
-   PR or MR. The forge controls approvals and merge. Follow the forge merge
-   or use `task merge ID` when authorized. Without a PR stage, an authorized
-   `task merge ID` pushes the exact candidate by fast-forward. External
-   installs support AI only and keep the team's normal source workflow.
-4. Run `task verify ID` after merge. Confirm `task show ID` reports `landed`
-   with the verified SHA. Follow required CI and applicable delivery.
+2. Use `work file WORK --write` and commit the work file with the change. For
+   external installs, keep the work file private. Run checks, then
+   `work ai-review WORK --head SHA` when required. Use the same base and head
+   for `work ready WORK --branch BRANCH --head SHA --summary TEXT --evidence TEXT`.
+3. For a PR stage, publish the candidate when authorized. Run `work pr WORK`,
+   or `work pr WORK --number N` for an existing PR or MR. The forge comes from
+   the remote URL and controls approvals and merge. Follow the forge merge or
+   use `work merge WORK` when authorized. Without a PR stage, an authorized
+   `work merge WORK` pushes the exact candidate by fast-forward. External
+   installs support AI review only and keep the team's normal source workflow.
+4. Run `work verify WORK` after merge. It observes the merge on main and the
+   required checks, then records the item `landed`. Follow applicable delivery.
 
-## Shared workspace
+## Work-file items
 
-Read the owning repository's review configuration and approved work file
-on local `main`. Apply the file's `ai-review` override when present. Run
-`work review ID` on the candidate before `work ready ID` when required.
-The workspace's forge review stays outside Coordination Kit.
+Read the app's review configuration and the approved work file on local `main`. Apply the
+file's `ai-review` override when present. The owner runs `work start WORK`, records stage
+commits with `work commit WORK SHA`, and records a blocker with `work block WORK --reason TEXT`
+until `work unblock WORK`. From the app's checkout, run `work ai-review WORK` on the candidate
+before `work ready WORK` when required.
 
-Use the owning repository's work file, registry role, and store record. Run its work verbs with the
-repository as `--root` and the coordinator as `COORDINATION_KIT_ROOT`. Follow the existing
-`work start`, evidence, READY handoff, integration, and `work finish` flow. Use the project's
+After integration, mark the work file done, superseded or cancelled on `main`. Close a done or
+superseded item with `work verify WORK`, which observes its merge on main and required checks,
+and a cancelled one with `work cancel WORK`. Record delivery with
+`work commit WORK SHA --stage deployed` (or `published` for a release). Use the project's
 review and delivery paths with their assigned owners. Track the exact integrated commit through
-its required CI and applicable delivery. Record actual evidence at each stage and follow up
-with the responsible owner when a gate is pending or fails.
+its required CI and applicable delivery, and follow up with the responsible owner when a gate
+is pending or fails.

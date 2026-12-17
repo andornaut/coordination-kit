@@ -60,6 +60,7 @@ export function recordWriter(
       return typeof position === "number" && position <= throughSeq ? row : undefined;
     }
     return fileRecords(events, {
+      configuredRoles: new Set(Object.values(layout.config.apps).flatMap((app) => app.roles)),
       holdOwner: (id) => text(priorRow("holds", id, "set_seq")?.role),
       messageOwner: (id) => {
         const row = priorRow("messages", id, "sent_seq");
@@ -67,7 +68,6 @@ export function recordWriter(
           ? null
           : { recipient: text(row.to_role), sender: text(row.from_role) };
       },
-      configuredRoles: new Set(Object.values(layout.config.apps).flatMap((app) => app.roles)),
       questionOwner: (id) => text(priorRow("questions", id, "opened_seq")?.role),
       registeredRoles: new Set(Object.keys(registry.roles)),
       requestOwner: (id) => text(priorRow("requests", id, "imported_seq")?.owner),

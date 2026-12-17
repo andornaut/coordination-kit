@@ -48,24 +48,19 @@ const BINARY = "coordination-kit";
 const VALUES: Readonly<Record<string, string>> = {
   also: "ID",
   app: "ID",
-  at: "ISO_TIMESTAMP",
   body: "TEXT",
   "body-file": "FILE",
   by: "user|ROLE",
-  conversation: "UUID",
   "depends-on": "APP:WORK_ID",
   evidence: "REF",
   from: "ADDRESS",
   id: "SAFE_ID",
-  intent: "queue|unblock",
   key: "KEY",
   limit: "N",
   link: "KIND=REF",
-  "native-id": "ID",
   option: "LABEL",
   "option-json": "JSON",
   owner: "ROLE",
-  parent: "ROLE|UUID",
   "poll-seconds": "SECONDS",
   reason: "TEXT",
   role: "ROLE",
@@ -76,7 +71,6 @@ const VALUES: Readonly<Record<string, string>> = {
   title: "TEXT",
   to: "ADDRESS",
   work: "WORK_ID",
-  worker: "NAME",
 };
 interface GroupedSpec extends CommandSpec {
   readonly group:
@@ -84,7 +78,6 @@ interface GroupedSpec extends CommandSpec {
     | "store"
     | "decisions"
     | "session"
-    | "harness"
     | "project"
     | "status"
     | "work"
