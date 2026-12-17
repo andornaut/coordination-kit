@@ -126,3 +126,4 @@ Reference: [libraries](../reference/libraries.md),
 | ck-0181 | Adopt canonical app and role metadata                                   | [ck-0181.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0181.md) |
 | ck-0184 | Address apps and roles, identify sessions and simplify the command tree | [ck-0184.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0184.md) |
 | ck-0185 | Record a new role's linked worktree on its first join                   | [ck-0185.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0185.md) |
+| ck-0186 | Apply the CK 20.1 review fixes                                          | [ck-0186.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0186.md) |
