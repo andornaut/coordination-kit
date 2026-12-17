@@ -151,6 +151,8 @@ export interface Session {
   shell?: boolean;
   marker?: string;
   create?: boolean;
+  /** False for a fresh handoff target that Coordination Kit has not registered yet. */
+  registered?: false;
   channelConfig?: string;
   channelServer?: string;
   action?: string;

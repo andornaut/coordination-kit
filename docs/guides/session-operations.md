@@ -77,6 +77,25 @@ handoff hold. With
 target. `--new` creates a Claude conversation with its registered ID, and
 `--handoff-marker TEXT` records the original handoff marker on the pane.
 
+### Prepare a handoff target
+
+Coordination Kit 20 registers a handoff target only when `coordination-kit join
+ADDRESS` runs inside the target session. Prepare a Claude target in this order:
+
+1. `coordination-kit handoff open TARGET ADDRESS`, then `coordination-kit handoff ready`.
+2. `workspace-kit start ADDRESS --harness claude --no-brief --new`. A role with no
+   Claude conversation gets a fresh one, launched with `--session-id`. The start
+   report shows it as `conversation` with `registered: false`, and the held brief
+   tells the session to run `coordination-kit join ADDRESS` first and keep the
+   handoff hold.
+3. `coordination-kit handoff send ID`. The target session runs `join ADDRESS`.
+4. `coordination-kit handoff complete ID`.
+
+Workspace Kit cannot create a Codex thread. For a Codex target with no
+registered conversation, `start` refuses; launch Codex in the role's tmux window
+and run `coordination-kit join ADDRESS` there. Without both `--no-brief` and
+`--new`, a role with no conversation on the target harness is refused as before.
+
 If a launched frontend becomes visible after the startup check, verify the
 exact live binding before sending its brief.
 

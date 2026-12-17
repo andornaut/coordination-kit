@@ -224,6 +224,8 @@ export interface RoleResult {
   reason?: string;
   roleCheck?: unknown;
   prompt?: string | undefined;
+  conversation?: string | null;
+  registered?: false;
 }
 
 interface LaunchOptions {
@@ -279,6 +281,7 @@ export async function launchRole(
     state: session.observedState ?? session.state,
     action: session.action,
     pane: session.pane,
+    ...(session.registered === false ? { conversation: session.id, registered: false } : {}),
   };
 }
 

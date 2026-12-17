@@ -435,6 +435,49 @@ test("held preparation launches another harness without runners or wakes", async
   );
 });
 
+test("start reports the fresh conversation of an unregistered handoff target", async (t) => {
+  const ports = workspacePorts(t, roleState);
+  const conversation = "0f0e0d0c-0b0a-4908-8706-050403020100";
+  // No pane, so start does not wait for a channel prompt.
+  const output: string[] = [];
+  const result = await main(
+    {
+      ...ports,
+      readFile: () => JSON.stringify({ schema: 2 }),
+      sessions: ({ output: write }, request) => {
+        write!(
+          JSON.stringify({
+            sessions: [
+              {
+                role: request.addresses[0],
+                harness: "claude",
+                id: conversation,
+                registered: false,
+                state: "missing",
+                observedState: "unverified",
+                action: "launch-requested",
+              },
+            ],
+          }),
+        );
+      },
+      output: (text) => output.push(text),
+    },
+    ["--root", ports.root, "--harness", "claude", "--no-brief", "--new", "coordinator"],
+  );
+  assert.equal(result, 0);
+  assert.deepEqual(JSON.parse(output[0]!).sessions, [
+    {
+      role: "coordinator",
+      harness: "claude",
+      state: "unverified",
+      action: "launch-requested",
+      conversation,
+      registered: false,
+    },
+  ]);
+});
+
 test("start launches only roles whose role check passes, one check per role", async (t) => {
   const ports = workspacePorts(t, roleState);
   const ck = failingRoleCheck(ports.ck, ["reporting/operator"]);

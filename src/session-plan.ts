@@ -153,6 +153,9 @@ export interface PlanOptions {
   harness?: string | undefined;
   held?: boolean;
   includeUnbound?: boolean;
+  /** --no-brief --new: create conversations, with a fresh ID per unregistered role. */
+  create?: boolean;
+  fresh?: Record<string, string>;
   settings?: SessionSettings | undefined;
   previousSession?: Session | undefined;
 }
@@ -180,7 +183,9 @@ export function plan(
     if (harness !== effective && !options.held) {
       throw new Error(`${role}: --no-brief required for a different target harness`);
     }
-    const id = record.conversations[harness];
+    const registered = record.conversations[harness];
+    const freshId = registered ? undefined : options.fresh?.[role];
+    const id = registered ?? freshId;
     const { cwd, worktree } = record;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
@@ -201,6 +206,7 @@ export function plan(
       worktree,
       tmuxSession,
       name,
+      ...(freshId ? { registered: false as const } : {}),
       ...(settings?.claudeModel !== undefined ? { claudeModel: settings.claudeModel } : {}),
       ...(settings?.remoteControl === true ? { remoteControl: true } : {}),
       ...(harness === "claude" && settings?.remoteControl === true && titlePrefix
@@ -209,7 +215,12 @@ export function plan(
     };
     // Coordination Kit owns bindings: an unbound role has no session to inspect.
     if (!id) {
-      const reason = `no registered ${harness} conversation`;
+      const reason =
+        options.create && harness === "codex"
+          ? "no registered codex conversation, and Workspace Kit cannot create a Codex thread. " +
+            "Launch Codex in the role's tmux window and run " +
+            `coordination-kit join ${role} there`
+          : `no registered ${harness} conversation`;
       if (!options.includeUnbound) {
         throw new Error(`${role}: ${reason}`);
       }

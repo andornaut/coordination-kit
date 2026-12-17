@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import {
   closeSync,
   existsSync,
@@ -317,10 +318,24 @@ export async function runSessions(
   const socketPath = controlSocket(roleList);
   const catalog = loadCatalog(root);
   const settings = workspaceSettings.sessions;
+  const roles = addresses.length
+    ? resolveAddresses(roleList, addresses)
+    : Object.keys(roleList.roles).sort();
+  // A held handoff target with no Claude conversation on the target harness gets a
+  // fresh ID; Coordination Kit registers it when that session runs join.
+  const create = command === "launch" && request.newConversation && request.noBrief;
+  const fresh: Record<string, string> = {};
+  for (const role of create ? roles : []) {
+    const entry = roleEntry(roleList, role);
+    const harness = request.harness ?? entry.harness;
+    if (harness === "claude" && entry.conversations.claude === null) {
+      fresh[role] = randomUUID();
+    }
+  }
   const options = {
-    roles: addresses.length
-      ? resolveAddresses(roleList, addresses)
-      : Object.keys(roleList.roles).sort(),
+    roles,
+    create,
+    fresh,
     // Coordination Kit's role check reports unbound roles; status lists them.
     includeUnbound: command === "status",
     harness: request.harness,

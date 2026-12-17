@@ -59,7 +59,14 @@ export function startupBrief(
       unavailableContacts.push(role);
     }
   }
-  const text = `Orientation only. Preserve native questions, WIP and independent holds.\n${renderBrief(
+  // A fresh handoff target joins its role before anything else.
+  const join =
+    session.registered === false
+      ? "This conversation is not registered yet. " +
+        `First run coordination-kit --root ${root} join ${session.role}, ` +
+        "and keep the handoff hold.\n"
+      : "";
+  const text = `Orientation only. Preserve native questions, WIP and independent holds.\n${join}${renderBrief(
     catalog,
     {
       root,

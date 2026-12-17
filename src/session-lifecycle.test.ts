@@ -251,6 +251,59 @@ test("--new is limited to launching Claude sessions", async (t) => {
   assert.doesNotMatch(launches[0], /'--resume'/);
 });
 
+test("--no-brief --new launches a fresh Claude handoff target that joins first", async (t) => {
+  const { ck, root, state } = startupFixture(t);
+  // The coordinator is registered on Codex only; Claude is the handoff target.
+  state.roles[0]!.conversations = { codex: id, claude: null };
+  const launches: string[] = [];
+  let report: any;
+  const ports: Ports = {
+    ck,
+    tools: availableTools,
+    processes: () => [],
+    panes: () => [],
+    tmux: (args) => {
+      if (args[0] === "new-session") {
+        launches.push(String(args.at(-1)));
+      }
+      return args[0] === "new-session" ? "%1" : "";
+    },
+    output: (text) => (report = JSON.parse(text)),
+  };
+  const held = ["--harness", "claude", "--no-brief", "--root", root, "coordinator"];
+  await assert.rejects(
+    launch({ ...ports, tmux: () => assert.fail("unchanged refusal touched tmux") }, held),
+    /coordinator: no registered claude conversation/,
+  );
+  await launch(ports, ["--new", ...held]);
+  const [session] = report.sessions;
+  assert.match(session.id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+  assert.equal(session.registered, false);
+  assert.equal(launches.length, 1);
+  assert.match(launches[0]!, new RegExp(`'--session-id' '${session.id}'`));
+  assert.doesNotMatch(launches[0]!, /'--resume'/);
+  const brief = readFileSync(session.brief.path, "utf8");
+  assert.ok(brief.includes(`First run coordination-kit --root ${root} join coordinator,`));
+  assert.match(brief, /keep the handoff hold/);
+  assert.equal(session.orientation.state, "not-sent");
+
+  // A Codex target cannot be created, and --new needs --no-brief.
+  state.roles[0]!.conversations = { codex: null, claude: target };
+  await assert.rejects(
+    launch(ports, ["--new", "--no-brief", "--harness", "codex", "--root", root, "coordinator"]),
+    new RegExp(
+      "cannot create a Codex thread\\. Launch Codex in the role's tmux window " +
+        "and run coordination-kit join coordinator there",
+    ),
+  );
+  state.roles[0]!.harness = "claude";
+  state.roles[0]!.conversations = { codex: id, claude: null };
+  await assert.rejects(
+    launch(ports, ["--new", "--root", root, "coordinator"]),
+    /coordinator: no registered claude conversation$/,
+  );
+});
+
 test("Bash wrapper descendants are inspected without pane_start_command or terminal contents", () => {
   const all = [
     { pid: 40, ppid: 1 },
