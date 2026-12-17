@@ -35,7 +35,7 @@ This example shows the review field to add to the existing configuration.
 Set `runByDefault` to `true` to review work by default or `false` to opt in per
 item. Set `blockOnFail` to `true` to block READY if findings remain after the
 last round or `false` to record the findings and allow READY. Both are required
-booleans. Choose one to five rounds and one to eight reviewers.
+booleans. Set `maxRounds` from one to five and list one to eight reviewers.
 
 ```json
 {
@@ -44,7 +44,7 @@ booleans. Choose one to five rounds and one to eight reviewers.
       "type": "ai",
       "runByDefault": true,
       "blockOnFail": true,
-      "rounds": 2,
+      "maxRounds": 2,
       "reviewers": [
         {
           "name": "correctness",

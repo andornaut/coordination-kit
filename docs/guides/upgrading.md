@@ -6,7 +6,7 @@ Move candidate review into the top-level `review` array in `coordination-kit.jso
 For an external install, edit the configuration in the external directory.
 
 1. If you used `coordination-kit-review.json`, move its fields into the first
-   stage and add `"type": "ai"`. Preserve `rounds` and `reviewers`. Copy the old
+   stage and add `"type": "ai"`. Rename `rounds` to `maxRounds` and keep the reviewers. Copy the old
    `required` value to `runByDefault` or set it to `true` if omitted. Set
    `blockOnFail` to `false` if the old `onExhausted` was `advisory`, or `true`
    otherwise. Keep per-item overrides.

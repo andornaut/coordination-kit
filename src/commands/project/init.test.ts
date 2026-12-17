@@ -600,7 +600,7 @@ describe("standalone init", () => {
           {
             reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
             blockOnFail: true,
-            rounds: 1,
+            maxRounds: 1,
             type: "ai",
           },
         ],
@@ -613,7 +613,7 @@ describe("standalone init", () => {
             blockOnFail: true,
             runByDefault: true,
             reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
-            rounds: 1,
+            maxRounds: 1,
             type: "ai",
           },
         ],

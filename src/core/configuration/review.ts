@@ -11,7 +11,7 @@ import {
 export interface AiReviewStage {
   readonly type: "ai";
   readonly runByDefault: boolean;
-  readonly rounds: number;
+  readonly maxRounds: number;
   readonly blockOnFail: boolean;
   readonly reviewers: readonly {
     readonly name: string;
@@ -29,11 +29,11 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     issues,
     at,
     {
-      required: ["type", "runByDefault", "blockOnFail", "rounds", "reviewers"],
+      required: ["type", "runByDefault", "blockOnFail", "maxRounds", "reviewers"],
     },
     stage,
   );
-  checkInteger(issues, `${at}/rounds`, { max: 5, min: 1 }, stage.rounds);
+  checkInteger(issues, `${at}/maxRounds`, { max: 5, min: 1 }, stage.maxRounds);
   checkBoolean(issues, `${at}/runByDefault`, stage.runByDefault);
   checkBoolean(issues, `${at}/blockOnFail`, stage.blockOnFail);
   const reviewers = `${at}/reviewers`;

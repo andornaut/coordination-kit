@@ -366,7 +366,7 @@ describe("work verbs", () => {
             blockOnFail: true,
             runByDefault: true,
             reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
-            rounds: 1,
+            maxRounds: 1,
           },
         ],
       }),

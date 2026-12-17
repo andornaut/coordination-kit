@@ -195,7 +195,7 @@ function policy(input: ReviewInput, gating: boolean) {
     if (stage?.type !== "ai") {
       return missing();
     }
-    const { blockOnFail, rounds, runByDefault } = stage;
+    const { blockOnFail, maxRounds, runByDefault } = stage;
     if (gating && input.override === undefined && !runByDefault) {
       return null;
     }
@@ -230,9 +230,9 @@ function policy(input: ReviewInput, gating: boolean) {
     });
     return {
       failureStatus: blockOnFail ? ("needs-decision" as const) : ("advisory" as const),
-      policyDigest: digest({ blockOnFail, reviewers, rounds }),
+      maxRounds,
+      policyDigest: digest({ blockOnFail, reviewers, rounds: maxRounds }),
       reviewers,
-      rounds,
       tip,
     };
   } catch (error) {
@@ -471,7 +471,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
     lock,
     () => {
       const results = readResults(directory, input.externalRoot);
-      const { policyDigest, rounds } = settings;
+      const { maxRounds, policyDigest } = settings;
       const same = (entry: Result) =>
         entry.sha === sha &&
         entry.base === base &&
@@ -489,13 +489,13 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
       );
       const round =
         previous.length - previous.findLastIndex((result) => result.status === "passed");
-      if (round > rounds) {
+      if (round > maxRounds) {
         return {
           base,
           policyDigest,
           previous: previous.at(-1),
           reports: [],
-          round: rounds,
+          round: maxRounds,
           scopeDigest,
           sha,
           status: "needs-decision",
@@ -578,7 +578,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
             report.findings.some((finding) => finding.severity === "blocking"),
         )
       ) {
-        status = round === rounds ? settings.failureStatus : "findings";
+        status = round === maxRounds ? settings.failureStatus : "findings";
       }
       const result = {
         base,

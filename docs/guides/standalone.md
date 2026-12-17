@@ -177,7 +177,7 @@ uses a specific method.
       "type": "ai",
       "runByDefault": true,
       "blockOnFail": true,
-      "rounds": 2,
+      "maxRounds": 2,
       "reviewers": [
         {
           "name": "correctness",
