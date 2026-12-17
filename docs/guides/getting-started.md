@@ -26,7 +26,7 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 4. For delegated runners, follow
    [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#one-app-with-coordination-kit).
    The pair above was tested with Delivery Kit 14.0.0. Install the same
-   Delivery Kit pin in each delivery app checkout, then
+   Delivery Kit pin at the workspace root, beside Coordination Kit, then
    [configure which runners Workspace Kit starts](../reference/workspace-configuration.md#delegated-runner-startup).
    For sessions only, omit delivery settings. For independent delivery, use
    [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#delivery-kit-alone).

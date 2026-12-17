@@ -1,8 +1,8 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes roles and app checkouts from `coordination-kit role list`
-and delivery apps from the `delivery.startup` keys in `workspace-kit.json`.
+Workspace Kit takes roles from `coordination-kit role list` and delivery apps
+from the `delivery.startup` keys in `workspace-kit.json`.
 Command arguments take an `APP` address for all of the app's roles or an
 `APP/ROLE` address for one role. Use the registered role address for
 `sessions.windows`, panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
@@ -46,21 +46,22 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 ## Delegated runner startup
 
 Each key of `delivery.startup` is a delivery app. It must name an app in
-`coordination-kit role list` with a checkout path. Set the value to
-`coordinator` for a runner that Workspace Kit starts and stops, or
-`external` for a runner managed elsewhere. Omit `delivery` entirely for a
-sessions-only workspace. Install the exact Delivery Kit archive in each
-delivery app's checkout.
+`coordination-kit role list`. Set the value to `coordinator` for a runner
+that Workspace Kit starts and stops, or `external` for a runner managed
+elsewhere. Omit `delivery` entirely for a sessions-only workspace.
 
-Workspace Kit runs the Delivery Kit installed in the app's checkout once per
-app, with absolute paths and no Delivery Kit or Coordination Kit environment
-variables:
+Delivery Kit requires Coordination Kit. Install the exact Delivery Kit archive
+at the workspace root, beside Coordination Kit. App checkouts do not need it.
+Workspace Kit runs that install once per app, addressing the app by name. It
+passes no paths and no Delivery Kit or Coordination Kit environment variables.
+Delivery Kit resolves the app's checkout through Coordination Kit and refuses
+an app without one. A missing install fails each Delivery Kit call.
 
-| Command | Delivery Kit call                                                       |
-| ------- | ----------------------------------------------------------------------- |
-| `check` | `check --repo PATH` and, for selected `coordinator` apps, `status`      |
-| `start` | `status --repo PATH`, then `start --repo PATH --coordination-root ROOT` |
-| `stop`  | `stop --repo PATH`                                                      |
+| Command | Delivery Kit call                                                      |
+| ------- | ---------------------------------------------------------------------- |
+| `check` | `check APP --root ROOT` and, for selected `coordinator` apps, `status` |
+| `start` | `status APP --root ROOT`, then `start APP --root ROOT`                 |
+| `stop`  | `stop APP --root ROOT`                                                 |
 
 `ROOT` is the workspace root from `role list`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each

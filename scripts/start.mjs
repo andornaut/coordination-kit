@@ -18,11 +18,11 @@ import {
   deliveryApps,
   dkCommand,
   dkJson,
-  installedDk,
   isRunnerPid,
   managedRunners,
   runnerEnv,
   runnerStatus,
+  workspaceDk,
 } from "./delivery-runner.mjs";
 import { observeRegisteredSessions } from "./session-observation.mjs";
 import { resumeLock, runSessions } from "./sessions.mjs";
@@ -218,7 +218,7 @@ export function reconcileRunner(ports, target) {
         "Delivery Kit status does not confirm both runner locks are free",
       );
 
-    const started = dkJson(ports, target, dkCommand.start(target), env);
+    const started = dkJson(ports, dkCommand.start(target), env);
     if (
       started.schema !== 1 ||
       started.appId !== app ||
@@ -333,7 +333,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
     .map((item) => ({ ...item, channel: settings.claudeChannel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
   const runnerPorts = {
-    dk: installedDk(targets),
+    dk: workspaceDk(root),
     ...ports,
     socket:
       deliverySshAgent === "desktop"

@@ -36,11 +36,11 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. Delivery apps are the `delivery.startup` keys, resolved to checkouts
-   through `coordination-kit role list`. Workspace Kit runs each app's own
-   Delivery Kit with `--repo PATH`, and `start` adds `--coordination-root`
-   and one `--notify` per `delivery.notify` entry. Delete
-   `delivery-workspace.json` and the workspace-root Delivery Kit install. Set
+2. Delivery apps are the `delivery.startup` keys, which must be apps in
+   `coordination-kit role list`. Workspace Kit runs the Delivery Kit installed
+   at the workspace root as `COMMAND APP --root ROOT`, and `start` adds one
+   `--notify` per `delivery.notify` entry. Keep Delivery Kit at the workspace
+   root. App checkouts no longer need it. Delete `delivery-workspace.json`. Set
    `delivery.notify` (or flat `deliveryNotify`) to the extra recipients, and
    give each app's `delivery-kit.json` the `app`, `name` and
    `schedule.timezone` that Delivery Kit 15 requires. While runners are

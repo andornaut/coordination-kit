@@ -536,11 +536,13 @@ export async function runSessions(ports, request, expectedRevision) {
     } catch (error) {
       issues.push(error.message);
     }
-    configuration = deliveryCheck(ports, targets);
+    configuration = deliveryCheck(ports, root, targets);
     for (const result of configuration)
       if (result.ok !== true)
         issues.push(
-          `delivery-kit check failed for ${result.appId ?? result.app}`,
+          result.error
+            ? `delivery-kit check failed for ${result.app}: ${result.error}`
+            : `delivery-kit check failed for ${result.appId}`,
         );
   }
   (ports.output ?? console.log)(
@@ -556,6 +558,8 @@ export async function runSessions(ports, request, expectedRevision) {
               delivery: {
                 check: configuration,
                 ...deliveryDiagnostics(
+                  ports,
+                  root,
                   targets,
                   addresses.length
                     ? appsForRoles(
@@ -563,7 +567,6 @@ export async function runSessions(ports, request, expectedRevision) {
                         sessions.map((session) => session.role),
                       )
                     : undefined,
-                  ports,
                 ),
               },
             }

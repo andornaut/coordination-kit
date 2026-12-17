@@ -8,10 +8,10 @@ import {
 } from "./coordination-cli.mjs";
 import {
   deliveryApps,
-  installedDk,
   managedRunners,
   stopCommandTimeout,
   stopManagedRunner,
+  workspaceDk,
 } from "./delivery-runner.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
@@ -108,7 +108,7 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   const targets = deliveryApps(roleList, workspaceSettings);
   const runnerTargets = managedRunners(targets);
   const runnerPorts = {
-    dk: ports.dk ?? installedDk(targets, stopCommandTimeout),
+    dk: ports.dk ?? workspaceDk(root, stopCommandTimeout),
     env: ports.env ?? process.env,
   };
   const currentRoleList = () => {

@@ -50,8 +50,9 @@ function workspace(t) {
     setWakePaused: async (_, paused) => {
       calls.push(["wakes", paused]);
     },
-    dk: (app, args, env) => {
-      assert.deepEqual(args, ["stop", "--repo", root]);
+    dk: (args, env) => {
+      const app = args[1];
+      assert.deepEqual(args, ["stop", app, "--root", root]);
       assert.equal(env.DELIVERY_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
@@ -257,7 +258,8 @@ test("start clears the fence only after full exact restart", async (t) => {
         JSON.stringify({ sessions: [{ harness: "codex", state: "live" }] }),
       );
     },
-    dk: (app, args) => {
+    dk: (args) => {
+      const app = args[1];
       calls.push([args[0], app]);
       return {
         status: 0,

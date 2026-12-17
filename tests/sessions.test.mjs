@@ -183,8 +183,9 @@ test("check reports installed kits and selected delivery without blocking sessio
         probe: () => ({ status: "available" }),
       }),
     output: (text) => (output = JSON.parse(text)),
-    dk: (app, args) => {
-      calls.push([app, ...args.slice(0, 3)]);
+    dk: (args) => {
+      const app = args[1];
+      calls.push(args);
       if (args[0] === "check")
         return {
           status: checkProblems.length ? 1 : 0,
@@ -251,8 +252,8 @@ test("check reports installed kits and selected delivery without blocking sessio
   write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
   await sessions(ports, ["check", "--root", root]);
   assert.deepEqual(calls, [
-    ["example", "check", "--repo", root],
-    ["example", "status", "--repo", root],
+    ["check", "example", "--root", root],
+    ["status", "example", "--root", root],
   ]);
   assert.deepEqual(output.delivery.check, [
     { appId: "example", ok: true, problems: [] },
@@ -264,7 +265,6 @@ test("check reports installed kits and selected delivery without blocking sessio
       app: "example",
       startup: "coordinator",
       selectedForStartup: true,
-      installedDeliveryKit: "14.0.0",
       runner: {
         status: "running",
         runnerLockHeld: true,

@@ -1,9 +1,8 @@
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { installedVersion } from "./role-tools.mjs";
-
-// Delivery Kit takes its paths as arguments, so the environment only carries
+// Delivery Kit takes the app and the workspace as arguments, so the environment only carries
 // the SSH agent choice and never the caller's native session identity.
 export function runnerEnv(base, socket) {
   const env = { ...base };
@@ -17,11 +16,10 @@ export function runnerEnv(base, socket) {
 const DK_CLI = "node_modules/@andornaut/delivery-kit/dist/cli.js";
 
 /**
- * The delivery apps: each key of the deliveryStartup setting, resolved against
- * the role list's apps. Returns [{app, path, root, notify, startup}] sorted by
- * app, with absolute paths. Delivery Kit owns each app's state, in the app's
- * `.delivery-kit/bus`. An unknown app, an app without a path or an unknown
- * deliveryNotify address is an error.
+ * The delivery apps: each key of the deliveryStartup setting, checked against
+ * the role list's apps. Returns [{app, root, notify, startup}] sorted by app.
+ * Delivery Kit resolves each app's checkout through Coordination Kit and owns
+ * its state. An unknown app or an unknown deliveryNotify address is an error.
  */
 export function deliveryApps(roleList, settings) {
   const { deliveryStartup = {}, deliveryNotify = [] } = settings;
@@ -36,14 +34,8 @@ export function deliveryApps(roleList, settings) {
     .map((app) => {
       if (!Object.hasOwn(roleList.apps, app))
         throw new Error(`Unknown app in deliveryStartup: ${app}`);
-      const { path } = roleList.apps[app];
-      if (path === null)
-        throw new Error(
-          `deliveryStartup app ${app} has no path in coordination-kit role list`,
-        );
       return {
         app,
-        path,
         root: roleList.root,
         notify: deliveryNotify,
         startup: deliveryStartup[app],
@@ -52,29 +44,38 @@ export function deliveryApps(roleList, settings) {
 }
 
 /** Delivery Kit 15 command lines for one delivery app. Every Delivery Kit call takes its arguments from here. */
+// Delivery Kit takes the workspace root the same way Coordination Kit does.
+const rootFlag = "--root";
+const appCommand = (command, target) => [
+  command,
+  target.app,
+  rootFlag,
+  target.root,
+];
 export const dkCommand = {
-  check: (target) => ["check", "--repo", target.path],
-  status: (target) => ["status", "--repo", target.path],
+  check: (target) => appCommand("check", target),
+  status: (target) => appCommand("status", target),
   start: (target) => [
-    "start",
-    "--repo",
-    target.path,
-    "--coordination-root",
-    target.root,
+    ...appCommand("start", target),
     ...target.notify.flatMap((address) => ["--notify", address]),
   ],
-  stop: (target) => ["stop", "--repo", target.path],
+  stop: (target) => appCommand("stop", target),
 };
 
 /**
  * Run `delivery-kit check` for each delivery app. Returns [{appId, ok, problems}],
  * or {app, error} when the call fails, exits 2 or prints unexpected output.
  */
-export function deliveryCheck(ports, targets) {
-  const dk = ports.dk ?? installedDk(targets, 30000);
+export function deliveryCheck(ports, root, targets) {
+  const dk = ports.dk ?? workspaceDk(root, 30000);
   const env = runnerEnv(ports.env ?? process.env, undefined);
   return targets.map((target) => {
-    const result = dk(target.app, dkCommand.check(target), env);
+    let result;
+    try {
+      result = dk(dkCommand.check(target), env);
+    } catch (error) {
+      return { app: target.app, error: error.message };
+    }
     if (!result.error && [0, 1].includes(result.status)) {
       try {
         const output = JSON.parse(result.stdout);
@@ -129,29 +130,35 @@ export function currentRunnerPid(status) {
     : null;
 }
 
-/** Run the Delivery Kit installed in each delivery app's checkout. */
-export function installedDk(targets, timeout = 300000) {
-  const paths = Object.fromEntries(targets.map(({ app, path }) => [app, path]));
-  return (app, args, env) =>
-    spawnSync(process.execPath, [resolve(paths[app], DK_CLI), ...args], {
+/**
+ * Run the Delivery Kit installed at the workspace root. A missing install
+ * fails each call, so every delivery app reports it.
+ */
+export function workspaceDk(root, timeout = 300000) {
+  const cli = resolve(root, DK_CLI);
+  return (args, env) => {
+    if (!existsSync(cli))
+      throw new Error(`Workspace Delivery Kit CLI missing: ${cli}`);
+    return spawnSync(process.execPath, [cli, ...args], {
       env,
       encoding: "utf8",
       timeout,
       stdio: ["ignore", "pipe", "pipe"],
     });
+  };
 }
 
-export function dkJson(ports, target, args, env) {
-  const result = ports.dk(target.app, args, env);
+export function dkJson(ports, args, env) {
+  const result = ports.dk(args, env);
   if (result.status !== 0)
     throw new Error(
-      `delivery-kit ${args[0]} failed for ${target.app}: ${result.stderr.trim()}`,
+      `delivery-kit ${args[0]} ${args[1]} failed: ${result.stderr.trim()}`,
     );
   return JSON.parse(result.stdout);
 }
 
 export function runnerStatus(ports, target, env) {
-  const status = dkJson(ports, target, dkCommand.status(target), env);
+  const status = dkJson(ports, dkCommand.status(target), env);
   if (status?.appId !== target.app)
     throw new Error(`Delivery Kit status did not identify app ${target.app}`);
   return status;
@@ -164,7 +171,7 @@ export function stopManagedRunner(ports, target) {
   const { app } = target;
   const env = runnerEnv(ports.env, undefined);
   try {
-    const receipt = dkJson(ports, target, dkCommand.stop(target), env);
+    const receipt = dkJson(ports, dkCommand.stop(target), env);
     if (
       receipt.schema !== 1 ||
       receipt.appId !== app ||
@@ -262,27 +269,19 @@ function observeRunner(ports, target, env) {
   }
 }
 
-export function deliveryDiagnostics(targets, selectedApps, ports) {
+export function deliveryDiagnostics(ports, root, targets, selectedApps) {
   const env = runnerEnv(process.env, process.env.SSH_AUTH_SOCK);
-  const runnerPorts = { dk: ports.dk ?? installedDk(targets, 3000) };
+  const runnerPorts = { dk: ports.dk ?? workspaceDk(root, 3000) };
   return {
     apps: targets.map((target) => {
-      const installedDeliveryKit = installedVersion(
-        target.path,
-        "@andornaut/delivery-kit",
-      );
       const selectedForStartup = isSelectedForStartup(target, selectedApps);
-      let runner = { status: "not-observed" };
-      if (selectedForStartup)
-        runner = installedDeliveryKit
-          ? observeRunner(runnerPorts, target, env)
-          : { status: "unavailable" };
       return {
         app: target.app,
         startup: target.startup,
         selectedForStartup,
-        installedDeliveryKit,
-        runner,
+        runner: selectedForStartup
+          ? observeRunner(runnerPorts, target, env)
+          : { status: "not-observed" },
       };
     }),
   };

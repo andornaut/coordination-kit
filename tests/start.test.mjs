@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,7 +14,11 @@ import {
   selectRoles,
   usage,
 } from "../scripts/start.mjs";
-import { deliveryApps, managedRunners } from "../scripts/delivery-runner.mjs";
+import {
+  deliveryApps,
+  managedRunners,
+  workspaceDk,
+} from "../scripts/delivery-runner.mjs";
 import {
   coordinationKit,
   failingRoleCheck,
@@ -25,12 +29,11 @@ const app = "sample";
 const root = "/workspace";
 const target = {
   app,
-  path: "/sample",
   root,
   notify: ["games-workspace"],
   startup: "coordinator",
 };
-const repo = ["--repo", "/sample"];
+const named = [app, "--root", root];
 const nativeEnv = {
   CLAUDE_CODE_SESSION_ID: "fixture-claude",
   CODEX_THREAD_ID: "fixture-codex",
@@ -82,8 +85,8 @@ function runnerPorts(replies) {
     calls,
     socket: "/desktop/socket",
     env: { ...nativeEnv, SSH_AUTH_SOCK: "/caller/socket", PATH: "/bin" },
-    dk: (target, args, env) => {
-      assert.equal(target, app);
+    dk: (args, env) => {
+      assert.equal(args[1], app);
       calls.push({ args, env });
       assert.ok(replies.length, `unexpected Delivery Kit call: ${args}`);
       return { status: 0, stdout: JSON.stringify(replies.shift()) };
@@ -101,7 +104,7 @@ test("startup preserves busy and idle incumbents and never invokes runner contro
     });
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
-      [["status", ...repo]],
+      [["status", ...named]],
     );
   }
 });
@@ -131,16 +134,9 @@ test("a missing runner starts through Delivery Kit with configured SSH and witho
   assert.deepEqual(
     ports.calls.map(({ args }) => args),
     [
-      ["status", ...repo],
-      [
-        "start",
-        ...repo,
-        "--coordination-root",
-        root,
-        "--notify",
-        "games-workspace",
-      ],
-      ["status", ...repo],
+      ["status", ...named],
+      ["start", ...named, "--notify", "games-workspace"],
+      ["status", ...named],
     ],
   );
   for (const { env } of ports.calls)
@@ -232,9 +228,9 @@ test("workspace metadata selects managed runners and SSH independently of sessio
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
       [
-        ["status", ...repo],
-        ["start", ...repo, "--coordination-root", "/"],
-        ["status", ...repo],
+        ["status", app, "--root", "/"],
+        ["start", app, "--root", "/"],
+        ["status", app, "--root", "/"],
       ],
     );
     for (const { env } of ports.calls)
@@ -570,7 +566,25 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   );
 });
 
-test("delivery apps are the deliveryStartup keys resolved through the role list", () => {
+test("Delivery Kit runs from the workspace root install and a missing install fails the call", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "workspace-kit-dk-"));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const dk = workspaceDk(dir, 30000);
+  assert.throws(
+    () => dk(["status", app], {}),
+    /Workspace Delivery Kit CLI missing/,
+  );
+  const dist = join(dir, "node_modules/@andornaut/delivery-kit/dist");
+  mkdirSync(dist, { recursive: true });
+  writeFileSync(
+    join(dist, "cli.js"),
+    "console.log(JSON.stringify(process.argv.slice(2)));",
+  );
+  const result = dk(["status", app, "--root", dir], {});
+  assert.deepEqual(JSON.parse(result.stdout), ["status", app, "--root", dir]);
+});
+
+test("delivery apps are the deliveryStartup keys checked against the role list", () => {
   const settings = {
     deliveryStartup: { reporting: "coordinator" },
     deliveryNotify: ["coordinator", "reporting"],
@@ -579,7 +593,6 @@ test("delivery apps are the deliveryStartup keys resolved through the role list"
   assert.deepEqual(targets, [
     {
       app: "reporting",
-      path: "/reporting",
       root: "/",
       notify: ["coordinator", "reporting"],
       startup: "coordinator",
@@ -595,10 +608,6 @@ test("delivery apps are the deliveryStartup keys resolved through the role list"
     [
       { deliveryStartup: { missing: "coordinator" } },
       /Unknown app in deliveryStartup: missing/,
-    ],
-    [
-      { deliveryStartup: { coordinator: "coordinator" } },
-      /coordinator has no path/,
     ],
     [
       { deliveryNotify: ["nobody"] },
