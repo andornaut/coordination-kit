@@ -121,7 +121,7 @@ export function buildGraph(
     const directory = workDirectory(app);
     let read;
     try {
-      read = readMainFiles(git, app.checkout, directory);
+      read = readMainFiles(git, app.branch, app.checkout, directory);
     } catch {
       unavailable.push(app.id);
       continue;

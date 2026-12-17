@@ -245,8 +245,10 @@ coordination-kit status [ADDRESS] [--since ISO_TIMESTAMP] [--state STATE ...] [-
 ```
 
 Read-only status of every configured app's work items, or of one app (`APP`) or role
-(`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local `main`
-and, when present, `origin/main`, with no fetch, and the store is read once.
+(`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local
+default branch and, when present, that branch on the remote, with no fetch, and the store is read
+once. The [configuration](configuration.md) names the branch (`defaultBranch`, `main` unless set)
+and the remote (`remote`, `origin` unless set); this section writes `main` and `origin/main`.
 
 - **Apps:** every configured app with its checkout, roles, availability and the `main` and
   `origin/main` commits. Several apps may share a checkout.

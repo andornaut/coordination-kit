@@ -125,7 +125,7 @@ finish supplies the done status in `status`.
 2. With `requiredChecks` configured, the forge must report them passed for that commit.
    Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
-   that declares `shipment` also needs that shipment: `source` needs the merge on `origin/main`,
+   that declares `shipment` also needs that shipment: `source` needs the merge on the remote's default branch (`origin/main` unless configured),
    `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and `deployment`
    `deployed` evidence, each covering the merge. Record an exact published or deployed revision
    with `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`. Missing shipment

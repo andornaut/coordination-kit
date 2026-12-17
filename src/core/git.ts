@@ -1,6 +1,6 @@
-// Read-only Git access for `status`: repository resolution, one history pass over local `main` and
-// `origin/main`, and one pass over the work files on `main`. Every call reads local refs and objects
-// only; nothing fetches, checks out or writes.
+// Read-only Git access for `status`: repository resolution, one history pass over the local default
+// branch and its remote-tracking ref, and one pass over the work files on the default branch. Every
+// call reads local refs and objects only; nothing fetches, checks out or writes.
 import { spawnSync } from "node:child_process";
 import { dirname } from "node:path";
 
@@ -126,8 +126,21 @@ export interface Commit {
 export interface History {
   /** Newest first, parents after children. */
   readonly commits: readonly Commit[];
+  /** The local default branch's commit. */
   readonly main: string | null;
+  /** The default branch's remote-tracking commit. */
   readonly originMain: string | null;
+}
+
+/** The default branch and the remote that publishes it. */
+export interface BranchRefs {
+  readonly branch: string;
+  readonly remote: string;
+}
+
+/** A glob matching exactly `ref`: a bracket keeps it from implying a trailing /*. */
+function exactGlob(ref: string): string {
+  return `${ref.slice(0, -1)}[${ref.slice(-1)}]`;
 }
 
 const RECORD = "\x1e";
@@ -152,26 +165,28 @@ function parseChanges(text: string): Change[] {
 }
 
 /**
- * Every commit reachable from local `main` or `origin/main`, with its changes against the first
- * parent, rename detection and release-tag decorations: one `git log`. `origin/main` is matched by
- * a glob so that a repository without it still reads.
+ * Every commit reachable from the local default branch or its remote-tracking ref, with its changes
+ * against the first parent, rename detection and release-tag decorations: one `git log`. The
+ * remote-tracking ref is matched by a glob so that a repository without it still reads.
  */
-export function readHistory(git: GitRunner, repository: string): History {
+export function readHistory(git: GitRunner, refs: BranchRefs, repository: string): History {
+  const local = `refs/heads/${refs.branch}`;
+  const tracking = `refs/remotes/${refs.remote}/${refs.branch}`;
   const output = git(repository, [
     "log",
     "--topo-order",
     "--no-color",
     "--decorate=full",
     "--decorate-refs=refs/tags/",
-    "--decorate-refs=refs/heads/main",
-    "--decorate-refs=refs/remotes/origin/main",
+    `--decorate-refs=${local}`,
+    `--decorate-refs=${tracking}`,
     "--diff-merges=first-parent",
     "--name-status",
     "-M",
     `--format=${RECORD}%H${FIELD}%P${FIELD}%cI${FIELD}%D${FIELD}%B${FIELD}`,
-    "refs/heads/main",
-    // A bracket keeps the glob from implying a trailing /*; an absent ref matches nothing.
-    "--glob=refs/remotes/origin/mai[n]",
+    local,
+    // An absent ref matches nothing.
+    `--glob=${exactGlob(tracking)}`,
     "--",
   ]);
   let main: string | null = null;
@@ -186,9 +201,9 @@ export function readHistory(git: GitRunner, repository: string): History {
     const tags: string[] = [];
     for (const raw of decorations.split(", ")) {
       const ref = raw.replace(/^HEAD -> /, "").trim();
-      if (ref === "refs/heads/main") {
+      if (ref === local) {
         main = sha;
-      } else if (ref === "refs/remotes/origin/main") {
+      } else if (ref === tracking) {
         originMain = sha;
       } else if (ref.startsWith("tag: refs/tags/")) {
         const tag = ref.slice("tag: refs/tags/".length);
@@ -213,7 +228,7 @@ export function readHistory(git: GitRunner, repository: string): History {
 interface MainFile {
   readonly path: string;
   readonly text: string;
-  /** The newest first-parent commit on `main` that changed the file. */
+  /** The newest first-parent commit on the branch that changed the file. */
   readonly commit: string;
   readonly at: string;
 }
@@ -228,7 +243,7 @@ export interface MainFiles {
   /** The latest first-parent status transition for each current path. */
   readonly statusAt: ReadonlyMap<string, CommitRef>;
   /**
-   * The oldest first-parent commit on `main` whose change sets each file's front-matter `status`
+   * The oldest first-parent commit on the branch whose change sets each file's front-matter `status`
    * to `done`: added as `done`, or changed from another status.
    */
   readonly doneAt: ReadonlyMap<string, CommitRef>;
@@ -252,12 +267,17 @@ function frontMatterStatus(lines: readonly string[]): string | null {
 }
 
 /**
- * Every file under `directory` on `main`, from one first-parent `git log -p` with unbounded
+ * Every file under `directory` on `branch`, from one first-parent `git log -p` with unbounded
  * context: each diff holds the whole old and new text, so the newest diff of a path gives its
  * current text (a path whose newest diff deletes it is absent) and each diff shows whether it set
  * the front-matter status to `done`.
  */
-export function readMainFiles(git: GitRunner, repository: string, directory: string): MainFiles {
+export function readMainFiles(
+  git: GitRunner,
+  branch: string,
+  repository: string,
+  directory: string,
+): MainFiles {
   const output = git(repository, [
     "log",
     "--first-parent",
@@ -271,7 +291,7 @@ export function readMainFiles(git: GitRunner, repository: string, directory: str
     "--unified=100000000",
     "-p",
     `--format=${RECORD}%H${FIELD}%cI${FIELD}`,
-    "refs/heads/main",
+    `refs/heads/${branch}`,
     "--",
     `${directory}/`,
   ]);

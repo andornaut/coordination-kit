@@ -933,3 +933,35 @@ describe("status", () => {
     expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
   });
 });
+
+describe("status with a configured default branch and remote", () => {
+  it("reads the configured branch and its remote-tracking ref, not main", () => {
+    const base = mkdtempSync(join(tmpdir(), "status-branch-"));
+    const root = join(base, "project");
+    mkdirSync(root, { recursive: true });
+    git(root, "init", "-q", "-b", "trunk");
+    const landed = commit(root, "Approve sp-0001", {
+      ".gitignore": "/.coordination-kit/\n",
+      "coordination-kit.json": `${JSON.stringify({
+        apps: { project: { path: "." } },
+        defaultBranch: "trunk",
+        remote: "upstream",
+        schema: 2,
+      })}\n`,
+      "docs/work/sp-0001.md": work("sp-0001", "On the trunk", "approved"),
+    });
+    const local = commit(root, "Add the trunk change (sp-0001)", { "src/a.ts": "a\n" });
+    git(root, "update-ref", "refs/remotes/upstream/trunk", landed);
+    git(root, "branch", "main", landed);
+    git(root, "update-ref", "refs/remotes/origin/main", landed);
+
+    const report = collectStatus({ git: systemGit({}), io: { env: {} } }, root, ALL);
+    expect(report.apps).toMatchObject([
+      { app: "project", main: local, originMain: landed, status: "available" },
+    ]);
+    expect(item(report, "sp-0001").delivery).toMatchObject({
+      landing: { rule: "id", sha: local },
+      onOrigin: false,
+    });
+  });
+});

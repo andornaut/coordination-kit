@@ -21,6 +21,8 @@ export interface App {
   readonly checkout: string | null;
   /** The checkout's default branch, `main` unless the configuration names another. */
   readonly branch: string;
+  /** The remote that publishes the default branch, `origin` unless the configuration names another. */
+  readonly remote: string;
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly roles: readonly string[];
@@ -98,6 +100,7 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
         id,
         name: entry.name,
         path,
+        remote: layout.config.remote ?? "origin",
         roles: entry.roles,
         ...(renamed === undefined ? {} : { renamed }),
       };

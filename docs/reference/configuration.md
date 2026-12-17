@@ -35,7 +35,7 @@ schema 2.
 | `review`        | No       | Review stages for work items; see [review](#review).                            |
 | `integration`   | No       | Required checks and the GitHub merge method; see [integration](#integration).   |
 | `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
-| `remote`        | No       | The Git remote for the work journal and the forge, default `origin`.            |
+| `remote`        | No       | The Git remote for the work journal, the forge and `status`, default `origin`.  |
 | `renamed`       | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas

@@ -425,7 +425,7 @@ function readApp(
   let history = histories.get(app.checkout);
   if (history === undefined) {
     try {
-      history = readHistory(git, app.checkout);
+      history = readHistory(git, app, app.checkout);
     } catch (error) {
       history = error instanceof Error ? error : new Error(String(error));
     }
@@ -436,7 +436,7 @@ function readApp(
     if (history instanceof Error) {
       throw history;
     }
-    mainFiles = readMainFiles(git, app.checkout, workDirectory(app));
+    mainFiles = readMainFiles(git, app.branch, app.checkout, workDirectory(app));
   } catch (error) {
     return {
       items: [],
