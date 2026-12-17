@@ -22,23 +22,26 @@ function workspace(t) {
       deliveryStartup: { example: "coordinator", external: "external" },
     }),
   );
-  const config = {
-    apps: {
-      example: { path: ".", roles: ["operator"] },
-      external: { path: ".", roles: [] },
-    },
-  };
   const state = {
     revision: 4,
+    stateDir: varDir,
+    apps: [
+      { app: "example", path: root },
+      { app: "external", path: root },
+    ],
     roles: [
-      roleEntry("operator", { app: "example", conversations: { codex: id } }),
+      roleEntry("operator", {
+        app: "example",
+        conversations: { codex: id },
+        worktree: root,
+        cwd: root,
+      }),
     ],
     questions: [],
   };
   const calls = [];
   const output = [];
   const ports = {
-    loadLayout: () => ({ root, varDir, config }),
     ck: coordinationKit(state),
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
@@ -107,7 +110,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
   for (const harness of ["codex", "claude"]) {
     const { root, state, ports, calls, output, frontend, pane } = workspace(t);
     state.roles[0].harness = harness;
-    state.roles[0].conversations = { [harness]: id };
+    state.roles[0].conversations = { claude: null, codex: null, [harness]: id };
     frontend.harness = harness;
     let live = true;
     const unmarked = {

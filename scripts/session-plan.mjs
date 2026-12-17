@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { resolve } from "node:path";
 import { requireRole } from "./coordination-cli.mjs";
 
 export const verification =
@@ -17,12 +16,9 @@ export function sessionNamespace(settings) {
   return tmuxName(settings?.namespace ?? "workspace", "workspace namespace");
 }
 
-/** A role-list entry belongs to a configured app, or to the workspace (null). */
+/** A role belongs to a listed app. Kits and the workspace role are named after the role. */
 export function appForRole(config, entry) {
-  return typeof entry.app === "string" &&
-    Object.hasOwn(config.apps ?? {}, entry.app)
-    ? entry.app
-    : null;
+  return Object.hasOwn(config.apps, entry.app) ? entry.app : null;
 }
 
 export function windowName(config, entry, settings) {
@@ -136,7 +132,7 @@ export function identity(socket, argv) {
   return null;
 }
 
-export function plan(root, roleList, options, panes, processes) {
+export function plan(roleList, options, panes, processes) {
   if (!options.roles?.length) throw new Error("Select at least one --role");
   if (options.harness && !["codex", "claude"].includes(options.harness))
     throw new Error("Invalid harness");
@@ -156,9 +152,8 @@ export function plan(root, roleList, options, panes, processes) {
         `${role}: --held required for a different target harness`,
       );
     const id = record.conversations[harness];
-    const worktree = resolve(root, record.worktree);
+    const { worktree, cwd } = record;
     const appId = appForRole(config, record);
-    const cwd = resolve(root, record.cwd);
     const session = `${harness}-${namespace}`;
     const name = windowName(config, record, settings);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;

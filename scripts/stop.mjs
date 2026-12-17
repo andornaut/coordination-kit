@@ -2,7 +2,11 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { parseArgs } from "node:util";
-import { pendingQuestionRoles, readRoleList } from "./coordination-cli.mjs";
+import {
+  pendingQuestionRoles,
+  readRoleList,
+  workspaceLayout,
+} from "./coordination-cli.mjs";
 import {
   installedDk,
   managedRunnerApps,
@@ -13,7 +17,7 @@ import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import { observeRegisteredSlots, runTmux } from "./session-observation.mjs";
 import { resumeLock } from "./sessions.mjs";
 import { classifyPane, formatReport } from "./start.mjs";
-import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
+import { readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
@@ -106,8 +110,8 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   const root = realpathSync(values.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
   const wake = workspaceWakeControl(root, ports);
-  const layout = (ports.loadLayout ?? loadLayout)(root);
   const roleList = readRoleList(ports, root);
+  const layout = workspaceLayout(roleList);
   const { sessions, deliveryStartup } = readWorkspaceSettings(
     root,
     ports.readFile,

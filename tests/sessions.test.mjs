@@ -49,7 +49,7 @@ test("entry points refuse leftover admission pins before loading a workspace", a
     ["workspace-kit-admission.json", (path) => symlinkSync("absent", path)],
     ["delivery-kit-admission.json", (path) => mkdirSync(path)],
   ];
-  const ports = { loadLayout: () => assert.fail("workspace was loaded") };
+  const ports = { ck: () => assert.fail("workspace was loaded") };
   for (const [pin, create] of pins) {
     const { root, varDir } = workspace(t);
     mkdirSync(varDir);
@@ -62,7 +62,7 @@ test("entry points refuse leftover admission pins before loading a workspace", a
 });
 
 test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
-  const ports = { loadLayout: () => assert.fail("workspace was loaded") };
+  const ports = { ck: () => assert.fail("workspace was loaded") };
   const owner = {};
   await assert.rejects(
     sessions(ports, ["check"], owner),
@@ -146,14 +146,6 @@ test("check reports installed kits and selected delivery without blocking sessio
   mkdirSync(varDir);
   const write = (file, value) =>
     writeFileSync(join(root, file), JSON.stringify(value));
-  write("coordination-kit.json", {
-    schema: 1,
-    timezone: "America/Toronto",
-    wakeMinutes: [],
-    apps: { example: { name: "Example", path: ".", roles: ["operator"] } },
-    kits: {},
-    sharedRoles: [],
-  });
   installMessagingFixture(layout, "19.0.0");
   mkdirSync(join(root, "node_modules/@andornaut/workspace-kit"));
   write("node_modules/@andornaut/workspace-kit/package.json", {
@@ -169,11 +161,14 @@ test("check reports installed kits and selected delivery without blocking sessio
   const ports = {
     ck: coordinationKit({
       revision: 1,
+      codexControlSocket: "/run/codex.sock",
+      apps: [{ app: "example", path: root }],
       roles: [
         roleEntry("operator", {
           app: "example",
           conversations: { codex: "12345678-1234-1234-1234-123456789abc" },
-          controlSocket: "/run/codex.sock",
+          worktree: root,
+          cwd: root,
         }),
       ],
     }),
@@ -357,7 +352,6 @@ test("start passes the registered role key to the nested session command", async
   const messages = [];
   const exit = await start(
     {
-      loadLayout: () => ({ ...layout, config: { apps: {} } }),
       ck: coordinationKit(roles),
       readFile: () => "{}",
       sessions: ({ output }, args, retiredOwner, revision) => {

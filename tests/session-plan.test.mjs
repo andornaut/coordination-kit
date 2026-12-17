@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
+import {
+  normaliseRoleList,
+  workspaceLayout,
+} from "../scripts/coordination-cli.mjs";
 import {
   appForRole,
   launchArgs,
@@ -9,40 +12,39 @@ import {
   windowName,
 } from "../scripts/session-plan.mjs";
 import { markPane, resumeSlot } from "../scripts/sessions.mjs";
-import {
-  loadLayout,
-  readWorkspaceSettings,
-} from "../scripts/workspace-settings.mjs";
+import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
 import { roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const root = "/fixture";
 const socket = "/tmp/control.sock";
 const roles = ["maintainer", "other/editor", "ops"];
 const apps = { maintainer: "first", "other/editor": "second" };
-const paths = { first: "project-a", second: "project-b" };
+const paths = { first: "/fixture/project-a", second: "/fixture/project-b" };
 const roleList = normaliseRoleList({
   revision: 3,
+  root,
+  stateDir: "/fixture/.coordination-kit",
+  codexControlSocket: socket,
+  apps: Object.entries(paths).map(([app, path]) => ({ app, path })),
   roles: roles.map((role, index) =>
     roleEntry(role, {
-      app: apps[role] ?? null,
-      worktree: `edits/${index}`,
-      cwd: paths[apps[role]] ?? ".",
+      app: apps[role] ?? role,
+      worktree: `/fixture/edits/${index}`,
+      cwd: paths[apps[role]] ?? root,
       conversations: {
         codex: `10000000-0000-4000-8000-00000000000${index}`,
       },
     }),
   ),
 });
-const config = {
-  apps: { first: { path: "project-a" }, second: { path: "project-b" } },
-};
+const { config } = workspaceLayout(roleList);
 
 test("uses exact app membership and independent workspace presentation", () => {
   const settings = {
     namespace: "team",
     windows: { "other/editor": "editor" },
   };
-  const slots = plan(root, roleList, { roles, config, settings }, [], []);
+  const slots = plan(roleList, { roles, config, settings }, [], []);
   assert.deepEqual(
     slots.map(({ role, appId, cwd, worktree, session, name }) => ({
       role,
@@ -82,43 +84,49 @@ test("uses exact app membership and independent workspace presentation", () => {
   const editor = roleList.roles["other/editor"];
   assert.equal(windowName(config, editor), "app_second_other_editor");
   assert.equal(appForRole(config, editor), "second");
-  assert.equal(
-    appForRole({ apps: {} }, editor),
-    null,
-    "an app outside the configuration is a workspace role",
-  );
+  assert.equal(appForRole(config, roleList.roles.ops), null);
 });
 
-test("reads app paths from coordination-kit.json and requires registered role names", () => {
-  const layout = (source) =>
-    loadLayout(root, (file) => {
-      assert.equal(file, "/fixture/coordination-kit.json");
-      return JSON.stringify(source);
-    });
-  assert.deepEqual(layout({ schema: 1, apps: { first: { path: "a" } } }), {
-    root,
-    configFile: "/fixture/coordination-kit.json",
-    config: { apps: { first: { path: "a" } } },
-    varDir: "/fixture/.coordination-kit",
-    handoffsDir: "/fixture/.coordination-kit/handoffs",
-  });
-  const project = { schema: 1, project: { id: "solo", roles: ["dev"] } };
-  assert.deepEqual(layout(project).config.apps, {});
-  assert.deepEqual(layout({ ...project, events: {} }).config.apps, {
-    solo: { path: "." },
-  });
-  assert.throws(() => layout({ schema: 1 }), /canonical apps or project/);
-  assert.throws(
-    () => layout({ apps: { first: { path: 1 } } }),
-    /invalid path for app first/,
-  );
-  assert.throws(
-    () =>
-      loadLayout(root, () => {
-        throw Object.assign(new Error("absent"), { code: "ENOENT" });
+test("kits, the workspace role and game roles keep their window names", () => {
+  const games = normaliseRoleList({
+    revision: 1,
+    root: "/games",
+    stateDir: "/games/.coordination-kit",
+    codexControlSocket: null,
+    apps: [{ app: "archies-dog-walks", path: "/archies-dog-walks" }],
+    roles: [
+      roleEntry("delivery-kit", { cwd: "/games" }),
+      roleEntry("games-workspace", { cwd: "/games" }),
+      roleEntry("archies-dog-walks/tech", {
+        app: "archies-dog-walks",
+        role: "tech",
+        default: false,
+        cwd: "/archies-dog-walks",
       }),
-    /coordination-kit\.json: missing/,
-  );
+    ],
+  });
+  const names = (settings) =>
+    Object.values(games.roles).map((entry) =>
+      windowName(workspaceLayout(games).config, entry, settings),
+    );
+  assert.deepEqual(names(), [
+    "role_delivery-kit",
+    "role_games-workspace",
+    "app_archies-dog-walks_archies-dog-walks_tech",
+  ]);
+  const windows = {
+    "delivery-kit": "delivery-kit",
+    "games-workspace": "games-workspace",
+    "archies-dog-walks/tech": "archie-tech",
+  };
+  assert.deepEqual(names({ windows }), [
+    "delivery-kit",
+    "games-workspace",
+    "archie-tech",
+  ]);
+});
+
+test("workspace settings require registered role keys", () => {
   assert.throws(
     () =>
       readWorkspaceSettings(root, () =>
@@ -131,7 +139,7 @@ test("reads app paths from coordination-kit.json and requires registered role na
 test("requires an exact registered role while preserving the existing pane binding", () => {
   const settings = { windows: { ops: "workspace" } };
   assert.throws(
-    () => plan(root, roleList, { roles: ["former-operator"], config }, [], []),
+    () => plan(roleList, { roles: ["former-operator"], config }, [], []),
     /no registered role named/,
   );
 
@@ -148,7 +156,6 @@ test("requires an exact registered role while preserving the existing pane bindi
     frontends: [frontend],
   };
   const slots = plan(
-    root,
     roleList,
     {
       roles: ["ops"],
@@ -226,7 +233,6 @@ test("rejects duplicate launch targets", () => {
   assert.throws(
     () =>
       plan(
-        root,
         roleList,
         {
           roles,
@@ -253,7 +259,7 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
     dead: false,
     frontends: [],
   };
-  assert.equal(plan(root, roleList, options, [other], [])[0].state, "missing");
+  assert.equal(plan(roleList, options, [other], [])[0].state, "missing");
   const owner = {
     harness: "codex",
     id: nativeId,
@@ -261,17 +267,17 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
     remoteRequested: true,
   };
   assert.match(
-    plan(root, roleList, options, [other], [owner])[0].reason,
+    plan(roleList, options, [other], [owner])[0].reason,
     /outside a verified live pane/,
   );
   const pane = { ...other, id: nativeId, frontends: [owner] };
-  assert.equal(plan(root, roleList, options, [pane], [owner])[0].state, "live");
+  assert.equal(plan(roleList, options, [pane], [owner])[0].state, "live");
   assert.match(
-    plan(root, roleList, options, [pane], [owner, owner])[0].reason,
+    plan(roleList, options, [pane], [owner, owner])[0].reason,
     /Multiple candidate panes or frontend processes/,
   );
   assert.equal(
-    plan(root, roleList, options, [{ ...pane, role: "ops" }], [owner])[0].state,
+    plan(roleList, options, [{ ...pane, role: "ops" }], [owner])[0].state,
     "blocked",
   );
 });
@@ -341,7 +347,6 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
     ).sessions;
   const select = (settings, panes = [], processes = []) =>
     plan(
-      root,
       bindings,
       { config, roles: ["maintainer", "ops"], settings },
       panes,

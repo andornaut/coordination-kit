@@ -9,6 +9,7 @@ import {
   appsForRoles,
   readRoleList,
   requireRole,
+  workspaceLayout,
 } from "./coordination-cli.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
@@ -22,7 +23,7 @@ import {
 } from "./delivery-runner.mjs";
 import { observeRegisteredSlots } from "./session-observation.mjs";
 import { main as sessions, resumeLock } from "./sessions.mjs";
-import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
+import { readWorkspaceSettings } from "./workspace-settings.mjs";
 import {
   withWorkspaceLifecycle,
   workspaceWakeControl,
@@ -277,7 +278,6 @@ function mergePrompts(roles, prompts) {
 
 function defaultPorts() {
   return {
-    loadLayout: (root) => loadLayout(root),
     readFile: readFileSync,
     sessions,
     tmux: (args) => {
@@ -308,15 +308,15 @@ export async function main(
   }
   const root = realpathSync(options.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
-  const layout = ports.loadLayout(root);
+  const roleList = readRoleList(ports, root);
+  const layout = workspaceLayout(roleList);
   const wake = workspaceWakeControl(root, ports);
   return withWorkspaceLifecycle(layout, () =>
-    startWorkspace(ports, root, layout, options, wake),
+    startWorkspace(ports, root, layout, options, wake, roleList),
   );
 }
 
-async function startWorkspace(ports, root, layout, options, wake) {
-  const roleList = readRoleList(ports, root);
+async function startWorkspace(ports, root, layout, options, wake, roleList) {
   const wakesWerePaused = wake.paused?.(layout) === true;
   const {
     sessions: settings,

@@ -37,7 +37,6 @@ export function startupBrief(
       if (!workspaceScope && contactApp !== null && contactApp !== app)
         continue;
       const { harness, id, cwd, worktree } = plan(
-        root,
         roleList,
         { roles: [role], config, settings },
         [],

@@ -1,21 +1,22 @@
 import { spawnSync } from "node:child_process";
-import { isAbsolute } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { installedMessaging } from "./role-tools.mjs";
 
 // Workspace Kit reads Coordination Kit state only through the installed CLI.
 // Each normalise function below is the one place that knows a command's JSON shape.
-// CLEANUP (added 2026-12-17): the role list and wakes shapes are assumptions. Confirm
-// them against the Coordination Kit 20 candidate, then remove the "Assumed" notes.
+// CLEANUP (added 2026-12-17): confirm against the Coordination Kit 20 candidate archive
+// that role list `apps` omits kits and the workspace role, and that `root` is the
+// real path given to --root. Then remove this note.
 
 const HARNESSES = ["claude", "codex"];
 const object = (value) =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value) => typeof value === "string" && value.length > 0;
-const optionalText = (value) =>
-  value === undefined || value === null || text(value);
+const absolute = (value) => text(value) && isAbsolute(value);
 
 /** The default CLI port: run the workspace's installed Coordination Kit. */
-export function installedCk(timeout = 30000) {
+// `wake pause` waits up to 30 seconds for in-flight wakes before it answers.
+export function installedCk(timeout = 60000) {
   return (root, args, env) => {
     const messaging = installedMessaging(root);
     if (messaging.status !== "available") throw new Error(messaging.reason);
@@ -64,61 +65,94 @@ export function ckJson(ports, root, args) {
 }
 
 /**
- * Normalise `role list` output. Assumed Coordination Kit 20 shape:
+ * Normalise `role list` output (Coordination Kit 20):
  *
- *   {"revision": N, "roles": [{"address", "app", "role", "default", "harness",
- *     "conversations": {"claude", "codex"}, "worktree", "cwd", "controlSocket"}]}
+ *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
+ *    "apps": [{"app", "path": ABS}],
+ *    "roles": [{"address", "app", "role", "default", "harness",
+ *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
- * `app` and `role` may be null, conversation IDs may be null or absent, and
- * `controlSocket` is optional. Returns `{revision, roles}` keyed by address.
+ * Returns the same fields with `apps` and `roles` keyed by ID and address.
  */
 export function normaliseRoleList(raw) {
   const invalid = (detail) =>
     new Error(`Unexpected coordination-kit role list output: ${detail}`);
   if (!object(raw) || !Number.isSafeInteger(raw.revision) || raw.revision < 0)
     throw invalid("revision");
+  for (const field of ["root", "stateDir"])
+    if (!absolute(raw[field])) throw invalid(field);
+  if (raw.codexControlSocket !== null && !absolute(raw.codexControlSocket))
+    throw invalid("codexControlSocket");
+  if (!Array.isArray(raw.apps)) throw invalid("apps");
   if (!Array.isArray(raw.roles)) throw invalid("roles");
+  const apps = {};
+  for (const entry of raw.apps) {
+    if (!object(entry) || !text(entry.app) || !absolute(entry.path))
+      throw invalid("app");
+    if (Object.hasOwn(apps, entry.app)) throw invalid(`duplicate ${entry.app}`);
+    apps[entry.app] = { path: entry.path };
+  }
   const roles = {};
   for (const entry of raw.roles) {
     if (!object(entry) || !text(entry.address)) throw invalid("address");
     const { address, conversations } = entry;
     if (Object.hasOwn(roles, address)) throw invalid(`duplicate ${address}`);
     if (
-      !optionalText(entry.app) ||
-      !optionalText(entry.role) ||
+      !text(entry.app) ||
+      !(entry.role === null || text(entry.role)) ||
       typeof entry.default !== "boolean" ||
       !HARNESSES.includes(entry.harness) ||
       !object(conversations) ||
-      !HARNESSES.every((harness) => optionalText(conversations[harness])) ||
-      !text(entry.worktree) ||
-      !text(entry.cwd) ||
-      !(
-        entry.controlSocket == null ||
-        (text(entry.controlSocket) && isAbsolute(entry.controlSocket))
-      )
+      !HARNESSES.every(
+        (harness) =>
+          conversations[harness] === null || text(conversations[harness]),
+      ) ||
+      !absolute(entry.worktree) ||
+      !absolute(entry.cwd)
     )
       throw invalid(address);
     roles[address] = {
       address,
-      app: entry.app ?? null,
-      role: entry.role ?? null,
+      app: entry.app,
+      role: entry.role,
       default: entry.default,
       harness: entry.harness,
       conversations: {
-        claude: conversations.claude ?? null,
-        codex: conversations.codex ?? null,
+        claude: conversations.claude,
+        codex: conversations.codex,
       },
       worktree: entry.worktree,
       cwd: entry.cwd,
-      controlSocket: entry.controlSocket ?? null,
     };
   }
-  return { revision: raw.revision, roles };
+  return {
+    revision: raw.revision,
+    root: raw.root,
+    stateDir: raw.stateDir,
+    codexControlSocket: raw.codexControlSocket,
+    apps,
+    roles,
+  };
 }
 
-/** Read the role list. Callers fence on its revision by reading it again. */
+/** Read the role list for this workspace. Callers fence on its revision by reading it again. */
 export function readRoleList(ports, root) {
-  return normaliseRoleList(ckJson(ports, root, ["role", "list"]));
+  const roleList = normaliseRoleList(ckJson(ports, root, ["role", "list"]));
+  if (roleList.root !== root)
+    throw new Error(
+      `coordination-kit role list reported root ${roleList.root} for ${root}`,
+    );
+  return roleList;
+}
+
+/** Paths and apps for the workspace, all taken from the role list. */
+export function workspaceLayout(roleList) {
+  return {
+    root: roleList.root,
+    varDir: roleList.stateDir,
+    handoffsDir: resolve(roleList.stateDir, "handoffs"),
+    config: { apps: roleList.apps },
+  };
 }
 
 export function requireRole(roleList, role) {
@@ -129,29 +163,16 @@ export function requireRole(roleList, role) {
 
 /** The apps that selected roles belong to. */
 export function appsForRoles(roleList, roles) {
-  return [
-    ...new Set(
-      roles.map((role) => roleList.roles[role]?.app).filter((app) => app),
-    ),
-  ].sort();
+  return [...new Set(roles.map((role) => roleList.roles[role].app))].sort();
 }
 
-/** The one Codex control socket the role list reports, or null without Codex roles. */
+/** The Codex control socket, or null when Coordination Kit reports none. */
 export function controlSocket(roleList) {
-  const sockets = new Set(
-    Object.values(roleList.roles)
-      .map((entry) => entry.controlSocket)
-      .filter((socket) => socket !== null),
-  );
-  if (sockets.size > 1)
-    throw new Error(
-      "Coordination Kit reported more than one Codex control socket",
-    );
-  return [...sockets][0] ?? null;
+  return roleList.codexControlSocket;
 }
 
 /**
- * Normalise `question list` output. Coordination Kit 19 prints
+ * Normalise `question list` output. Coordination Kit 19 and 20 print
  * `{"schema": 1, "questions": [{"id", "role", "state", ...}]}`.
  */
 export function normaliseQuestionList(raw) {
@@ -183,20 +204,20 @@ export function pendingQuestionRoles(ports, root) {
 }
 
 /**
- * Normalise workspace wake output. Assumed Coordination Kit 20 commands
- * `wakes status`, `wakes pause` and `wakes resume` each print `{"paused": BOOLEAN}`.
+ * Normalise workspace wake output. `wake status`, `wake pause` and `wake resume`
+ * each print `{"paused": BOOLEAN}`. `wake pause` waits for in-flight wakes.
  */
 export function normaliseWakeState(raw) {
   if (!object(raw) || typeof raw.paused !== "boolean")
-    throw new Error("Unexpected coordination-kit wakes output");
+    throw new Error("Unexpected coordination-kit wake output");
   return raw.paused;
 }
 
 export function wakeControl(ports, root) {
   return {
-    paused: () => normaliseWakeState(ckJson(ports, root, ["wakes", "status"])),
+    paused: () => normaliseWakeState(ckJson(ports, root, ["wake", "status"])),
     set: (_layout, paused) => {
-      const args = ["wakes", paused ? "pause" : "resume"];
+      const args = ["wake", paused ? "pause" : "resume"];
       if (normaliseWakeState(ckJson(ports, root, args)) !== paused)
         throw new Error(`coordination-kit ${args.join(" ")} was not confirmed`);
     },

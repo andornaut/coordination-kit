@@ -9,53 +9,79 @@ import {
   pendingQuestionRoles,
   readRoleList,
   wakeControl,
+  workspaceLayout,
 } from "../scripts/coordination-cli.mjs";
 import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
+const output = (fields = {}) => ({
+  revision: 7,
+  root: "/games",
+  stateDir: "/games/.coordination-kit",
+  codexControlSocket: "/run/codex.sock",
+  apps: [{ app: "ada", path: "/ada" }],
+  roles: [
+    roleEntry("games-workspace", {
+      conversations: { claude: id },
+      worktree: "/games",
+      cwd: "/games",
+    }),
+    roleEntry("ada/tech", {
+      app: "ada",
+      role: "tech",
+      default: false,
+      conversations: { codex: id },
+      worktree: "/ada/.worktrees/tech",
+      cwd: "/ada",
+    }),
+  ],
+  ...fields,
+});
 
-test("role list output is keyed by address with explicit null fields", () => {
-  const list = normaliseRoleList({
-    revision: 7,
-    roles: [
-      roleEntry("games-workspace", { conversations: { claude: id } }),
-      roleEntry("ada/tech", {
-        app: "ada",
-        role: "tech",
-        default: false,
-        conversations: { codex: id, claude: null },
-        worktree: "../ada/.worktrees/tech",
-        cwd: "../ada",
-        controlSocket: "/run/codex.sock",
-      }),
-    ],
-  });
+test("role list output is keyed by app and address and supplies the layout", () => {
+  const list = normaliseRoleList(output());
   assert.equal(list.revision, 7);
   assert.deepEqual(Object.keys(list.roles), ["games-workspace", "ada/tech"]);
   assert.deepEqual(list.roles["games-workspace"].conversations, {
     claude: id,
     codex: null,
   });
-  assert.equal(list.roles["games-workspace"].controlSocket, null);
-  assert.equal(list.roles["ada/tech"].app, "ada");
+  assert.equal(list.roles["games-workspace"].app, "games-workspace");
   assert.deepEqual(appsForRoles(list, ["ada/tech", "games-workspace"]), [
     "ada",
+    "games-workspace",
   ]);
   assert.equal(controlSocket(list), "/run/codex.sock");
+  assert.equal(
+    controlSocket(normaliseRoleList(output({ codexControlSocket: null }))),
+    null,
+  );
+  assert.deepEqual(workspaceLayout(list), {
+    root: "/games",
+    varDir: "/games/.coordination-kit",
+    handoffsDir: "/games/.coordination-kit/handoffs",
+    config: { apps: { ada: { path: "/ada" } } },
+  });
 });
 
-test("role list output that breaks the assumed shape is refused", () => {
-  const valid = roleEntry("kit");
+test("role list output that breaks the contract is refused", () => {
+  const [kit] = output().roles;
+  const roles = (...entries) => output({ roles: entries });
   for (const [raw, detail] of [
-    [{ roles: [] }, /revision/],
-    [{ revision: -1, roles: [] }, /revision/],
-    [{ revision: 1, roles: {} }, /roles/],
-    [{ revision: 1, roles: [valid, valid] }, /duplicate kit/],
-    [{ revision: 1, roles: [{ ...valid, harness: "other" }] }, /kit/],
-    [{ revision: 1, roles: [{ ...valid, default: "yes" }] }, /kit/],
-    [{ revision: 1, roles: [{ ...valid, conversations: null }] }, /kit/],
-    [{ revision: 1, roles: [{ ...valid, cwd: "" }] }, /kit/],
-    [{ revision: 1, roles: [{ ...valid, controlSocket: "rel.sock" }] }, /kit/],
+    [output({ revision: -1 }), /revision/],
+    [output({ root: "games" }), /root/],
+    [output({ stateDir: undefined }), /stateDir/],
+    [output({ codexControlSocket: undefined }), /codexControlSocket/],
+    [output({ apps: {} }), /apps/],
+    [output({ apps: [{ app: "ada", path: "ada" }] }), /app/],
+    [output({ roles: {} }), /roles/],
+    [roles(kit, kit), /duplicate games-workspace/],
+    [roles({ ...kit, app: null }), /games-workspace/],
+    [roles({ ...kit, harness: "other" }), /games-workspace/],
+    [roles({ ...kit, default: "yes" }), /games-workspace/],
+    [roles({ ...kit, conversations: { claude: id } }), /games-workspace/],
+    [roles({ ...kit, cwd: "." }), /games-workspace/],
+    [roles({ ...kit, worktree: "edits" }), /games-workspace/],
   ])
     assert.throws(
       () => normaliseRoleList(raw),
@@ -65,38 +91,23 @@ test("role list output that breaks the assumed shape is refused", () => {
     );
 });
 
-test("the control socket is absent without Codex roles and must be unique", () => {
-  const list = (...sockets) =>
-    normaliseRoleList({
-      revision: 1,
-      roles: sockets.map((socket, index) =>
-        roleEntry(`role-${index}`, { controlSocket: socket }),
-      ),
-    });
-  assert.equal(controlSocket(list(null, undefined)), null);
-  assert.equal(controlSocket(list("/a.sock", "/a.sock", null)), "/a.sock");
-  assert.throws(
-    () => controlSocket(list("/a.sock", "/b.sock")),
-    /more than one Codex control socket/,
-  );
-});
-
 test("the CLI port runs as the workspace operator and reports failures", () => {
   const seen = [];
   const ports = {
     env: { PATH: "/bin", CLAUDE_CODE_SESSION_ID: "a", CODEX_THREAD_ID: "b" },
     ck: (root, args, env) => {
       seen.push({ root, args, env });
-      return { status: 0, stdout: '{"revision":2,"roles":[]}' };
+      return { status: 0, stdout: JSON.stringify(output()) };
     },
   };
-  assert.deepEqual(readRoleList(ports, "/workspace"), {
-    revision: 2,
-    roles: {},
-  });
+  assert.equal(readRoleList(ports, "/games").revision, 7);
   assert.deepEqual(seen, [
-    { root: "/workspace", args: ["role", "list"], env: { PATH: "/bin" } },
+    { root: "/games", args: ["role", "list"], env: { PATH: "/bin" } },
   ]);
+  assert.throws(
+    () => readRoleList(ports, "/elsewhere"),
+    /reported root \/games for \/elsewhere/,
+  );
   assert.throws(
     () =>
       ckJson(
@@ -153,7 +164,7 @@ test("wake control requires Coordination Kit to confirm each transition", () => 
   wake.set(undefined, false);
   assert.deepEqual(
     ck.calls.map(({ args }) => args.join(" ")),
-    ["wakes status", "wakes pause", "wakes status", "wakes resume"],
+    ["wake status", "wake pause", "wake status", "wake resume"],
   );
   const stuck = wakeControl(
     { ck: () => ({ status: 0, stdout: '{"paused":true}' }) },

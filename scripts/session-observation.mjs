@@ -141,7 +141,6 @@ export function observeRegisteredSlots(
   )();
   const panes = (ports.panes ?? inspectPanes)(all);
   return plan(
-    layout.root,
     roleList,
     {
       roles,

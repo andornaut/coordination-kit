@@ -1,8 +1,7 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit reads only the app IDs and paths from that file. A standalone
-project is a delivery lane only when it declares `events`.
+Workspace Kit takes app IDs and paths from `coordination-kit role list`.
 Use the registered role key for `--role`, `sessions.windows`, panes, and
 checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
 shared contracts through `roleTypes`.
@@ -58,19 +57,22 @@ roles belong to.
 ## Coordination Kit interface
 
 Workspace Kit runs the workspace's installed Coordination Kit CLI with
-`--root` set to the workspace and without the caller's native session IDs. It
-imports no Coordination Kit modules and never reads the registry file.
+`--root` set to the workspace and without the caller's native session IDs, so
+Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
+imports no Coordination Kit modules and reads none of its files.
 
-| Command                                       | Workspace Kit uses                                                                                                      |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                   | Revision, role addresses, apps, effective harnesses, conversations, worktrees, launch directories, Codex control socket |
-| `question list --state pending`               | Roles whose frontends `stop` must leave open                                                                            |
-| `wakes status`, `wakes pause`, `wakes resume` | The workspace wake pause around `stop` and a full `start`                                                               |
+| Command                                    | Workspace Kit uses                                                                                                                |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                                | Revision, workspace root, state directory, app paths, Codex control socket, and each role's app, harness, conversations and paths |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                      |
+| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                         |
 
 `start`, `stop` and the session commands read `role list` again before each
-change and refuse when its revision has changed. A role belongs to an app when
-its `app` is configured in `coordination-kit.json`. That membership selects
-the role's delivery lane and its default window name.
+change and refuse when its revision has changed. Checkpoints and Workspace Kit
+locks live under the reported state directory. A role whose `app` is listed
+in `apps` belongs to that app: membership selects its delivery lane and its
+default window name, `app_<app>_<role>`. Kits and the workspace role use
+`role_<role>` unless `sessions.windows` names them.
 
 ## Compatibility
 

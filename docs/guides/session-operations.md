@@ -38,7 +38,7 @@ harnesses with `coordination-kit role list`; see the
 ## Stop and restart a workspace
 
 Use `workspace-kit stop --root .` before a reboot or to stop coordinated
-activity. The wake pause uses `coordination-kit wakes pause` from the
+activity. The wake pause uses `coordination-kit wake pause` from the
 [supported peer range](../reference/workspace-configuration.md#compatibility),
 which wake publishers and Claude channels of the same workspace observe.
 

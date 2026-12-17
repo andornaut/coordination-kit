@@ -11,7 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { normaliseRoleList } from "../scripts/coordination-cli.mjs";
+import {
+  normaliseRoleList,
+  workspaceLayout,
+} from "../scripts/coordination-cli.mjs";
 import {
   inspectPanes,
   main,
@@ -26,21 +29,16 @@ import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const target = "abcdefab-1234-1234-1234-123456789abc";
-const config = {
-  apps: {
-    reporting: {
-      name: "Reporting",
-      path: "../reporting",
-      roles: ["reporting/reviewer"],
-    },
-  },
-};
-const roleState = () => ({
+// The coordinator checkout is DIR/repo and the reporting app is DIR/reporting.
+const roleState = (dir = "/fixture") => ({
   revision: 14,
+  codexControlSocket: "/run/codex/control.sock",
+  apps: [{ app: "reporting", path: join(dir, "reporting") }],
   roles: [
     roleEntry("coordinator", {
       conversations: { codex: id, claude: target },
-      controlSocket: "/run/codex/control.sock",
+      worktree: join(dir, "repo"),
+      cwd: join(dir, "repo"),
     }),
     roleEntry("reporting/reviewer", {
       app: "reporting",
@@ -48,8 +46,8 @@ const roleState = () => ({
       default: false,
       harness: "claude",
       conversations: { claude: target, codex: id },
-      worktree: "../reporting/.worktrees/reviewer",
-      cwd: "../reporting",
+      worktree: join(dir, "reporting/.worktrees/reviewer"),
+      cwd: join(dir, "reporting"),
     }),
   ],
 });
@@ -165,9 +163,14 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
   const calls = [];
   const state = roleState();
   state.roles.push(roleEntry("tools-kit"));
+  const roleList = normaliseRoleList({
+    ...state,
+    root: "/fixture/repo",
+    stateDir: "/fixture/repo/.coordination-kit",
+  });
   sortWindows(
-    normaliseRoleList(state),
-    config,
+    roleList,
+    workspaceLayout(roleList).config,
     slot(),
     (args) => {
       calls.push(args);
@@ -326,17 +329,6 @@ function startupFixture(t, { linkDependencies = true } = {}) {
     JSON.stringify({ schema: 1, protocol: ["Preserve fixture work."] }),
   );
   writeFileSync(
-    join(root, "coordination-kit.json"),
-    JSON.stringify({
-      schema: 1,
-      timezone: "America/Toronto",
-      wakeMinutes: [],
-      ...config,
-      kits: {},
-      sharedRoles: ["coordinator"],
-    }),
-  );
-  writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({ sessions: settings }),
   );
@@ -346,7 +338,7 @@ function startupFixture(t, { linkDependencies = true } = {}) {
       join(root, "node_modules"),
       "dir",
     );
-  const state = roleState();
+  const state = roleState(dir);
   return { root, state, ck: coordinationKit(state) };
 }
 

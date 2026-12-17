@@ -18,6 +18,7 @@ import {
   appsForRoles,
   controlSocket,
   readRoleList,
+  workspaceLayout,
 } from "./coordination-cli.mjs";
 import { deliveryDiagnostics } from "./delivery-runner.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
@@ -47,7 +48,7 @@ import {
   queueOrientation,
   startupBrief,
 } from "./session-brief.mjs";
-import { loadLayout, readWorkspaceSettings } from "./workspace-settings.mjs";
+import { readWorkspaceSettings } from "./workspace-settings.mjs";
 
 export {
   checkpointFor,
@@ -56,7 +57,11 @@ export {
   startupBrief,
 } from "./session-brief.mjs";
 
-export { controlSocket, readRoleList } from "./coordination-cli.mjs";
+export {
+  controlSocket,
+  readRoleList,
+  workspaceLayout,
+} from "./coordination-cli.mjs";
 
 export { inspectPanes, processes, socketAvailable };
 
@@ -383,8 +388,8 @@ export async function main(
     throw new Error("Select at least one --role");
   const root = realpathSync(values.root ?? process.cwd());
   assertOrdinaryWorkspace(root);
-  const layout = (ports.loadLayout ?? loadLayout)(root);
   const roleList = readRoleList(ports, root);
+  const layout = workspaceLayout(roleList);
   const socketPath = controlSocket(roleList);
   const catalog = loadCatalog(root);
   const { sessions: settings, deliveryStartup = {} } = (
@@ -409,7 +414,7 @@ export async function main(
     const all = (ports.processes ?? (() => processes("/proc", socketPath)))();
     const panes = (ports.panes ?? inspectPanes)(all);
     const current = exactRoleList();
-    return current ? plan(root, current, options, panes, all) : null;
+    return current ? plan(current, options, panes, all) : null;
   };
   const observeSlot = (role) => snapshot()?.find((slot) => slot.role === role);
   const currentCatalog = () =>

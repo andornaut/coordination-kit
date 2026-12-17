@@ -46,13 +46,16 @@ const receipt = {
   status: { running: true },
 };
 
-// Ports for a workspace at "/" whose layout and wake lock live in a scratch directory.
+// A role list for the workspace at "/" whose state directory is scratch space.
 function workspacePorts(t, apps, state) {
-  const varDir = mkdtempSync(join(tmpdir(), "workspace-kit-start-"));
-  t.after(() => rmSync(varDir, { recursive: true }));
+  const stateDir = mkdtempSync(join(tmpdir(), "workspace-kit-start-"));
+  t.after(() => rmSync(stateDir, { recursive: true }));
   return {
-    loadLayout: () => ({ root: "/", varDir, config: { apps } }),
-    ck: coordinationKit(state),
+    ck: coordinationKit({
+      ...state,
+      stateDir,
+      apps: apps.map((app) => ({ app, path: `/${app}` })),
+    }),
   };
 }
 
@@ -169,7 +172,7 @@ test("workspace metadata selects managed runners and SSH independently of sessio
     const code = await main(
       {
         ...ports,
-        ...workspacePorts(t, { sample: {}, other: {} }, state),
+        ...workspacePorts(t, ["sample", "other"], state),
         readFile: () =>
           JSON.stringify({
             deliverySshAgent: mode,
@@ -231,8 +234,8 @@ const reportingRole = (role, harness) =>
     default: false,
     harness,
     conversations: { claude: claudeId, codex: codexId },
-    worktree: `../reporting/.worktrees/${role}`,
-    cwd: "../reporting",
+    worktree: `/reporting/.worktrees/${role}`,
+    cwd: "/reporting",
   });
 const roleState = {
   revision: 3,
@@ -245,7 +248,13 @@ const roleState = {
     reportingRole("reviewer", "codex"),
   ],
 };
-const roleList = normaliseRoleList(roleState);
+const roleList = normaliseRoleList({
+  ...roleState,
+  root: "/",
+  stateDir: "/.coordination-kit",
+  codexControlSocket: null,
+  apps: [{ app: "reporting", path: "/reporting" }],
+});
 const dialog = (option = "❯ 1. I am using this for local development") =>
   [
     " WARNING: Loading development channels",
@@ -363,7 +372,7 @@ test("channel confirmation sends one Enter and never answers other prompts", asy
 test("start refuses a harness mismatch before touching sessions or runners", async (t) => {
   const touched = [];
   const ports = {
-    ...workspacePorts(t, { reporting: {} }, roleState),
+    ...workspacePorts(t, ["reporting"], roleState),
     readFile: () => "{}",
     sessions: () => touched.push("sessions"),
     dk: () => touched.push("dk"),
@@ -379,7 +388,7 @@ test("a selected role does not start its externally managed runner", async (t) =
   const role = "reporting/operator";
   const result = await main(
     {
-      ...workspacePorts(t, { reporting: {} }, roleState),
+      ...workspacePorts(t, ["reporting"], roleState),
       readFile: () =>
         JSON.stringify({ deliveryStartup: { reporting: "external" } }),
       dk: () => assert.fail("start contacted an externally managed runner"),
@@ -396,7 +405,7 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   await assert.rejects(
     main(
       {
-        ...workspacePorts(t, { reporting: {} }, roleState),
+        ...workspacePorts(t, ["reporting"], roleState),
         dk: () =>
           assert.fail("start contacted Delivery Kit with invalid metadata"),
         readFile: () =>
@@ -424,7 +433,7 @@ test("unscoped runner selection follows startup mode and role scope follows app 
 });
 
 test("start passes the role list revision on and skips lanes of unselected apps", async (t) => {
-  const ports = workspacePorts(t, { reporting: {} }, roleState);
+  const ports = workspacePorts(t, ["reporting"], roleState);
   const revisions = [];
   const result = await main(
     {
@@ -447,7 +456,7 @@ test("start passes the role list revision on and skips lanes of unselected apps"
     ports.ck.calls.map(({ root, args }) => [root, ...args]),
     [
       ["/", "role", "list"],
-      ["/", "wakes", "status"],
+      ["/", "wake", "status"],
     ],
   );
 });
