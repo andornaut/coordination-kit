@@ -4,14 +4,12 @@
 import { realpathSync } from "node:fs";
 
 import type { Layout } from "../core/configuration/layout.ts";
-import { StateRootError } from "../core/configuration/stateRoot.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
 import { workShipmentVerified } from "../status/collect.ts";
 import { registeredRole } from "../store/addresses.ts";
-import { withStore as withStoreService } from "../store/context.ts";
+import { registry, withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
 import {
@@ -51,6 +49,8 @@ import { workOwner } from "../workfiles/owner.ts";
 import { aiReviewOverride, requireAiReview } from "./aiReview.ts";
 import {
   type App,
+  appCheckout,
+  appGitFailed,
   appNamed,
   type ItemRef,
   listApps,
@@ -115,9 +115,7 @@ export function openWorkTransferTarget(
   } catch {
     throw new StoreError("app-unknown");
   }
-  if (app.reason !== null) {
-    throw new StoreError("app-unavailable");
-  }
+  appCheckout(app);
   const file = readMainWorkFile(git, app, ref.id);
   if (file === null || !isOpen(file.status)) {
     throw new StoreError("message-transfer-target-not-live");
@@ -141,8 +139,8 @@ function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
   let listing: string;
   try {
     listing = git(app.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
-  } catch {
-    throw new StoreError("app-unavailable");
+  } catch (error) {
+    throw appGitFailed(error);
   }
   const stems = listing
     .split("\0")
@@ -194,15 +192,8 @@ export function requireUnheld(context: WorkContext, store: Store, at: FencedItem
 }
 
 function target(context: WorkContext, item: ItemRef): Target {
-  let roles: Registry;
-  try {
-    roles = readRegistry(context.layout);
-  } catch {
-    throw new StoreError("registry-unavailable");
-  }
-  if (item.app.reason !== null) {
-    throw new StoreError("app-unavailable");
-  }
+  const roles = registry(context);
+  appCheckout(item.app);
   const ref = checkRef({ id: item.id, repository: item.app.id });
   const file = readMainWorkFile(context.git, item.app, item.id);
   if (file === null) {
@@ -233,17 +224,9 @@ function withWorkWrite<T>(
 }
 
 function withStore<T>(context: WorkContext, body: (store: Store) => T, createMissing = true): T {
-  let store: Store;
-  try {
-    store = createMissing
-      ? Store.forLayout(context, context.layout)
-      : (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY));
-  } catch (error) {
-    if (error instanceof StateRootError) {
-      throw new StoreError("store-unavailable");
-    }
-    throw error;
-  }
+  const store = createMissing
+    ? Store.forLayout(context, context.layout)
+    : (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY));
   try {
     return body(store);
   } finally {

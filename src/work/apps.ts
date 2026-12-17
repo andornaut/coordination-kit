@@ -5,9 +5,9 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { currentName, type Layout } from "../core/configuration/layout.ts";
-import { type GitRunner, repositoryRoot } from "../core/git.ts";
+import { type GitRunner, outsideRepository, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
-import { StoreError } from "../store/types.ts";
+import { ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 
 /** Work IDs: `<prefix>-` and a zero-padded sequence, such as `ck-0001`. */
 export const WORK_ID = /^[a-z][a-z0-9]*-\d{4,}$/;
@@ -32,6 +32,31 @@ export interface App {
   readonly renamed?: Readonly<Record<string, string>>;
   /** Why the app cannot be read, or null. */
   readonly reason: string | null;
+  /**
+   * Whether `reason` is a Git failure reading an app directory inside a repository, which a retry
+   * may clear.
+   */
+  readonly gitFailed?: boolean;
+}
+
+/** A Git failure reading an app's checkout: the transient `app-git-failed`. */
+export function appGitFailed(error: unknown): ReasonedStoreError {
+  const text = error instanceof Error ? error.message : String(error);
+  return new ReasonedStoreError("app-git-failed", reasonLine(text));
+}
+
+/**
+ * The app's checkout. A Git failure reading it is the transient `app-git-failed`; an app directory
+ * that is missing, outside every repository or outside its checkout is `app-unavailable`.
+ */
+export function appCheckout(app: App): string {
+  if (app.reason === null && app.checkout !== null) {
+    return app.checkout;
+  }
+  if (app.gitFailed === true) {
+    throw appGitFailed(app.reason);
+  }
+  throw new StoreError("app-unavailable");
 }
 
 function real(path: string): string | null {
@@ -81,11 +106,17 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
       let checkout: string | null = null;
       let top: string | null = null;
       let reason: string | null = null;
-      try {
-        checkout = real(repositoryRoot(git, path));
-        top = real(git(path, ["rev-parse", "--show-toplevel"]).trim());
-      } catch (error) {
-        reason = error instanceof Error ? error.message : String(error);
+      let gitFailed = false;
+      if (!existsSync(path)) {
+        reason = "app-path-missing";
+      } else {
+        try {
+          checkout = real(repositoryRoot(git, path));
+          top = real(git(path, ["rev-parse", "--show-toplevel"]).trim());
+        } catch (error) {
+          reason = error instanceof Error ? error.message : String(error);
+          gitFailed = !outsideRepository(error);
+        }
       }
       const inside = checkout === null || top === null ? null : within(top, path);
       if (reason === null && (checkout === null || inside === null)) {
@@ -94,6 +125,7 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
       return {
         ...base,
         checkout: reason === null ? checkout : null,
+        ...(gitFailed ? { gitFailed } : {}),
         reason,
         within: inside ?? "",
       };
@@ -177,15 +209,12 @@ export function resolveItem(
 
 /**
  * `<app path>/docs/work/<work>.md` in the main checkout of `app`, where `question answer` writes a
- * decision line. Refuses `app-unavailable` when Git cannot resolve the checkout,
- * `main-checkout-not-main` when that checkout is not on the default branch, and
- * `work-file-missing` when the file is absent.
+ * decision line. Refuses as appCheckout does when the checkout cannot be read,
+ * `app-unavailable` when its branch cannot be read, `main-checkout-not-main` when that checkout is
+ * not on the default branch, and `work-file-missing` when the file is absent.
  */
 export function mainWorkFile(git: GitRunner, app: App, work: string): WorkFileTarget {
-  const { checkout } = app;
-  if (app.reason !== null || checkout === null) {
-    throw new StoreError("app-unavailable");
-  }
+  const checkout = appCheckout(app);
   let branch: string;
   try {
     branch = git(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim();

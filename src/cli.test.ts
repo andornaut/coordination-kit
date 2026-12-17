@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -8,7 +9,7 @@ import { SPECS } from "./commands/spec.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
-import { makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
+import { coordinatorConfig, makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
 import { createRegistry, type Registry } from "./registry/index.ts";
 
 async function dispatch(...argv: string[]): Promise<{ code: number; out: string; err: string }> {
@@ -310,6 +311,50 @@ describe("role check", () => {
     const malformed = await run(root, "role", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be APP or APP/ROLE");
+  });
+});
+
+describe("configuration and registry refusals", () => {
+  it("refuses an invalid configuration with config-invalid and its issues on one line", async () => {
+    const { root } = makeFixture();
+    const configFile = join(root, "coordination-kit.json");
+    writeFileSync(configFile, "{");
+    expect(await run(root, "role", "list")).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"config-invalid","reason":"/: invalid JSON"}\n',
+      out: "",
+    });
+    writeFileSync(configFile, JSON.stringify({ ...coordinatorConfig(), extra: 1, other: 2 }));
+    expect(await run(root, "msg", "inbox")).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"config-invalid","reason":"/extra: unknown key; /other: unknown key"}\n',
+      out: "",
+    });
+  });
+
+  it("refuses a missing or invalid registry instead of reporting it as transient", async () => {
+    const { root } = makeFixture();
+    const send = () => run(root, "msg", "send", "--to", "game-coordinator", "--body", "Hi.");
+    expect(await send()).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"registry-missing"}\n',
+      out: "",
+    });
+    withRegistry(root);
+    const registryFile = loadLayout(root).registryFile;
+    writeFileSync(registryFile, "{");
+    expect(await send()).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"registry-invalid","reason":"/: invalid JSON"}\n',
+      out: "",
+    });
+    writeFileSync(registryFile, "{}");
+    const invalid = await run(root, "role", "list");
+    expect(invalid).toMatchObject({ code: EXIT_REFUSED, out: "" });
+    expect(JSON.parse(invalid.err)).toMatchObject({
+      error: "registry-invalid",
+      reason: expect.stringContaining("/schema: "),
+    });
   });
 });
 

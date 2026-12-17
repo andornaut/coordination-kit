@@ -1,4 +1,5 @@
 // Standalone task commitments and progress, replayable from the same journal as the inbox.
+import { SLUG } from "../../core/address.ts";
 import type { Store } from "../db.ts";
 import { canonicalJson } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -93,7 +94,8 @@ export interface TaskWrite {
 }
 
 const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-export const QUALIFIED_TASK = /^[a-z0-9][a-z0-9-]{0,63}:[a-z0-9][a-z0-9-]{0,63}$/;
+/** A dependency in another app: `APP:WORK_ID`. */
+export const QUALIFIED_TASK = new RegExp(`^${SLUG}:${TASK_ID.source.slice(1, -1)}$`);
 /** The state of a dependency in another app, `APP:WORK_ID`, or null when it is unknown. */
 export type DependencyLookup = (ref: string) => { readonly state: ProjectTaskState } | null;
 const FULL_SHA = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;

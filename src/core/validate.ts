@@ -12,6 +12,9 @@ export class ValidationError extends Error {
   }
 }
 
+/** The issues of a file that does not parse as JSON. */
+export const INVALID_JSON: readonly string[] = ["/: invalid JSON"];
+
 export type Json = Record<string, unknown>;
 
 /** Anything shaped like a UUID in either case: names must never look like one. */

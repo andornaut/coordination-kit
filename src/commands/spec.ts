@@ -311,7 +311,8 @@ export const SPECS = {
     group: "role",
     options: ROLE_CHECK_OPTIONS,
     summary:
-      "check each role's binding, its conversation on its harness and the Codex control socket; exit 1 unless all pass",
+      "check each role's binding, its conversation on its harness and the Codex control socket; " +
+      "refuse role-check-failed unless all pass",
   },
   "wake status": {
     forms: [[]],

@@ -136,9 +136,11 @@ Every command now follows the [exit status rule](../reference/commands.md#output
 stderr line, `{"error":CODE}`. Refusals that exited 1 with `coordination-kit: CODE` now exit 3
 with the JSON line; a refusal's reason moves into its `reason` field. `check` with findings exits
 3 with `check-failed` and `role check` with a failing role exits 3 with `role-check-failed`, each
-after its stdout report; `check` no longer prints its findings on stderr. Callers that treated any
-nonzero exit as failure need no change. Callers that retried on exit 1 now retry only transient
-failures.
+after its stdout report; `check` no longer prints its findings on stderr. An invalid
+`coordination-kit.json` or registry refuses with `config-invalid` or `registry-invalid`, listing
+its problems in `reason`, and a missing registry with `registry-missing`. A Git failure reading an
+app's checkout is the transient `app-git-failed`. Callers that treated any nonzero exit as failure
+need no change. Callers that retried on exit 1 now retry only transient failures.
 
 ### Identify callers by session
 

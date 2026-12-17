@@ -6,6 +6,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
@@ -19,11 +20,10 @@ interface Wake {
 }
 
 const KEYS = ["count", "role", "schema", "seq"];
-const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 
 /** The wake file of `role`: under the state root. */
 export function wakeFilePath(layout: Layout, role: string, root?: string): string {
-  if (!ROLE.test(role)) {
+  if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("wake needs a role name");
   }
   return join(root ?? stateRoot(layout), "wake", "roles", `${role}.json`);
@@ -51,7 +51,7 @@ export function readWakeFile(path: string): Wake | "absent" | "invalid" {
     !positive(value.seq) ||
     !positive(value.count) ||
     typeof value.role !== "string" ||
-    !ROLE.test(value.role)
+    !ROLE_KEY_PATTERN.test(value.role)
   ) {
     return "invalid";
   }
@@ -69,7 +69,7 @@ export function writeWakeFile(
   root?: string,
   beforePublish?: () => void,
 ): number {
-  if (!ROLE.test(wake.role) || !positive(wake.count)) {
+  if (!ROLE_KEY_PATTERN.test(wake.role) || !positive(wake.count)) {
     throw new Error("wake needs a role name and a positive message count");
   }
   const path = wakeFilePath(layout, wake.role, root);

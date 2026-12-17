@@ -9,11 +9,13 @@ import { roleKeys } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
+  JsonSyntaxError,
   readJsonIfExists,
   tempPrefix,
   writeJsonDurable,
 } from "../core/files/durable.ts";
 import { LockError, type LockHandle, withLock } from "../core/files/lock.ts";
+import { INVALID_JSON, ValidationError } from "../core/validate.ts";
 import { type Registry, type RegistryDraft, validateRegistry } from "./schema.ts";
 
 export interface UpdateOptions {
@@ -55,6 +57,14 @@ export class RegistryRoleUnconfigured extends Error {
   }
 }
 
+/** A registry file that does not parse or validate; `issues` names each problem. */
+export class RegistryInvalid extends ValidationError {
+  constructor(path: string, issues: readonly string[]) {
+    super(path, issues);
+    this.name = "RegistryInvalid";
+  }
+}
+
 export class RegistryExists extends Error {
   readonly path: string;
 
@@ -80,19 +90,35 @@ export class RevisionConflict extends Error {
 const DEFAULT_TIMEOUT_SECONDS = 30;
 
 function readValidated(layout: Layout): Registry | undefined {
-  const value = readJsonIfExists(layout.registryFile);
+  const path = layout.registryFile;
+  let value: unknown;
+  try {
+    value = readJsonIfExists(path);
+  } catch (error) {
+    throw error instanceof JsonSyntaxError ? new RegistryInvalid(path, INVALID_JSON) : error;
+  }
   if (value === undefined) {
     return undefined;
   }
-  const keys = new Set(roleKeys(layout.config));
-  const stale = Object.keys(validateRegistry(undefined, value).roles).find((key) => !keys.has(key));
-  if (stale !== undefined) {
-    throw new RegistryRoleUnconfigured(layout.registryFile, stale);
+  try {
+    const keys = new Set(roleKeys(layout.config));
+    const stale = Object.keys(validateRegistry(undefined, value).roles).find(
+      (key) => !keys.has(key),
+    );
+    if (stale !== undefined) {
+      throw new RegistryRoleUnconfigured(path, stale);
+    }
+    return validateRegistry(layout.config, value);
+  } catch (error) {
+    throw error instanceof ValidationError ? new RegistryInvalid(path, error.issues) : error;
   }
-  return validateRegistry(layout.config, value);
 }
 
-/** A validated snapshot. Its `revision` is the expected revision for a later update. */
+/**
+ * A validated snapshot. Its `revision` is the expected revision for a later update. Throws
+ * RegistryMissing without a registry file, RegistryInvalid when it does not parse or validate,
+ * RegistryRoleUnconfigured for a stale role key and JsonFileError when it cannot be read.
+ */
 export function readRegistry(layout: Layout): Registry {
   const registry = readValidated(layout);
   if (registry === undefined) {

@@ -162,6 +162,34 @@ describe("rename", () => {
     });
   });
 
+  it("maps a historical app compaction policy to an app ID with an underscore", async () => {
+    const { append, operator, read } = setup();
+    // Historical: nothing writes compaction policies any more.
+    append({ nativeId: null, role: null }, [
+      {
+        key: "compaction.policy-set:standing",
+        kind: "compaction.policy-set",
+        payload: {
+          approval: "decision:fixture",
+          id: "standing",
+          issuer: null,
+          minAgeDays: 0,
+          revision: 1,
+          scope: "app:art-kit",
+          window: 100,
+        },
+      },
+    ]);
+    const renamed = await operator("rename", "art-kit", "art_kit");
+    expect(renamed.code, renamed.err).toBe(EXIT_OK);
+    read((store) => {
+      expect(store.index.get("compaction_policies", ["standing"])).toMatchObject({
+        scope: "app:art_kit",
+        state: "active",
+      });
+    });
+  });
+
   it("finishes a rename the configuration already records", async () => {
     const { configFile, operator, root } = setup();
     const config = JSON.parse(readFileSync(configFile, "utf8"));

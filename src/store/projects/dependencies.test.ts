@@ -9,6 +9,7 @@ import {
   landProjectTask,
   mergeProjectTask,
   proposeProjectTask,
+  QUALIFIED_TASK,
   readProjectTask,
   readyProjectTask,
   startProjectTask,
@@ -250,4 +251,11 @@ describe("standalone project task dispositions", () => {
       restored.close();
     }
   });
+});
+
+it("names a dependency in another app by any app ID slug", () => {
+  expect(QUALIFIED_TASK.test("art_kit:ak-0001")).toBe(true);
+  expect(QUALIFIED_TASK.test("art-kit:ak-0001")).toBe(true);
+  expect(QUALIFIED_TASK.test("art_kit:ak_0001")).toBe(false);
+  expect(QUALIFIED_TASK.test("Art:ak-0001")).toBe(false);
 });

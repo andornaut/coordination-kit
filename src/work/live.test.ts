@@ -1,12 +1,22 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
+import { classify } from "../commands/args.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
+import type { GitRunner } from "../core/git.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { updateRegistry } from "../registry/index.ts";
 import { Store } from "../store/db.ts";
@@ -21,6 +31,7 @@ import { readInbox } from "../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
 import { fakeCodex } from "../store/testStore.ts";
 import { StoreError } from "../store/types.ts";
+import { listApps } from "./apps.ts";
 import {
   wakeWorkNotice,
   workBlock,
@@ -723,6 +734,67 @@ describe("work commands", () => {
     const outside = liveIo(fixture, fixture.base);
     expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
     expect(outside.output().err).toBe('{"error":"work-app-required"}\n');
+  });
+
+  it("refuses configuration problems and reports Git failures as transient", async () => {
+    const fixture = kitFixture();
+    const layout = loadLayout(fixture.root);
+    const run = async (...argv: string[]) => {
+      const io = liveIo(fixture, fixture.root);
+      const exit = await main(io, argv);
+      return { exit, ...io.output() };
+    };
+    const show = () => run("work", "show", `${KIT}:sk-0001`);
+    expect((await show()).exit).toBe(EXIT_OK);
+
+    const registry = readFileSync(layout.registryFile, "utf8");
+    const stale = JSON.parse(registry);
+    stale.roles["old-kit"] = stale.roles[KIT];
+    writeFileSync(layout.registryFile, JSON.stringify(stale));
+    expect(await show()).toMatchObject({
+      err: '{"error":"registry-role-unconfigured","reason":"old-kit"}\n',
+      exit: EXIT_REFUSED,
+    });
+    rmSync(layout.registryFile);
+    expect(await show()).toMatchObject({
+      err: '{"error":"registry-missing"}\n',
+      exit: EXIT_REFUSED,
+    });
+    writeFileSync(layout.registryFile, registry);
+
+    const protocol = join(layout.varDir, "work-protocol.json");
+    writeFileSync(protocol, '{"schema":99}');
+    expect(await run("work", "start", `${KIT}:sk-0001`)).toMatchObject({
+      err: '{"error":"invalid-state-root-config"}\n',
+      exit: EXIT_REFUSED,
+    });
+    rmSync(protocol);
+
+    // A Git failure inside the app's repository is transient; no repository or no directory is not.
+    const context = live(fixture);
+    const kit = realpathSync(fixture.kit);
+    const broken: GitRunner = (cwd, args) => {
+      if (cwd.startsWith(kit)) {
+        throw new Error("git-failed: fatal: index file corrupt");
+      }
+      return context.git(cwd, args);
+    };
+    const failing = { ...context, apps: listApps(broken, layout), git: broken };
+    let failure: unknown;
+    try {
+      workShow(failing, itemOf(failing, KIT, "sk-0001"));
+    } catch (error) {
+      failure = error;
+    }
+    expect(classify(failure)).toEqual({
+      exit: EXIT_INVALID,
+      message: "app-git-failed: git-failed: fatal: index file corrupt",
+    });
+    const unavailable = { err: '{"error":"app-unavailable"}\n', exit: EXIT_REFUSED };
+    renameSync(join(fixture.kit, ".git"), join(fixture.base, "kit.git"));
+    expect(await show()).toMatchObject(unavailable);
+    renameSync(fixture.kit, join(fixture.base, "moved-kit"));
+    expect(await show()).toMatchObject(unavailable);
   });
 
   it("lists every item with its milestone, or those matching a description", async () => {

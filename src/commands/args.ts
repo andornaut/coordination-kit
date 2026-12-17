@@ -17,17 +17,23 @@ import {
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CheckoutBindingError } from "../core/configuration/checkoutBinding.ts";
-import { ConfigMissing, UnknownApp, WorkspaceStateConflict } from "../core/configuration/layout.ts";
+import {
+  ConfigInvalid,
+  ConfigMissing,
+  UnknownApp,
+  WorkspaceStateConflict,
+} from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
 import { UnknownRole } from "../registry/resolve.ts";
 import {
   RegistryExists,
+  RegistryInvalid,
   RegistryMissing,
   RegistryRoleUnconfigured,
   RevisionConflict,
 } from "../registry/store.ts";
 import { StatusUsageError } from "../status/collect.ts";
-import { type JsonObject, StoreError } from "../store/types.ts";
+import { type JsonObject, reasonLine, StoreError } from "../store/types.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -268,10 +274,12 @@ export function errorMessage(error: unknown): string {
 
 /**
  * Refusal codes a retry may clear: a busy, unavailable or concurrently changed store, registry or
- * forge, or a report that could not read every source. They exit 1, not 3.
+ * forge, a failed Git read of an app's checkout, or a report that could not read every source.
+ * They exit 1, not 3.
  */
 export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
+  "app-git-failed",
   "codex-receipt-lock-busy",
   "config-conflict",
   "forge-cli-unavailable",
@@ -283,7 +291,6 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "registry-conflict",
   "registry-unavailable",
   "status-incomplete",
-  "store-unavailable",
   "work-git-failed",
   "work-push-unconfirmed",
 ]);
@@ -310,6 +317,12 @@ function refusalOf(
   }
   if (error instanceof ConfigMissing) {
     return { code: "config-missing" };
+  }
+  if (error instanceof ConfigInvalid) {
+    return { code: "config-invalid", reason: reasonLine(error.issues.join("; ")) };
+  }
+  if (error instanceof RegistryInvalid) {
+    return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };
   }
   if (error instanceof WorkspaceStateConflict) {
     return { code: "workspace-state-conflict" };

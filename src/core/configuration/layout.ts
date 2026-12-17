@@ -3,8 +3,9 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { JsonFileError, readJson } from "../files/durable.ts";
+import { JsonFileError, JsonSyntaxError, readJson } from "../files/durable.ts";
 import { type GitRunner, systemGit } from "../git.ts";
+import { INVALID_JSON, ValidationError } from "../validate.ts";
 import {
   type AppEntry,
   CONFIG_FILE_NAME,
@@ -101,6 +102,29 @@ export function loadExternalLayout(
   return layout;
 }
 
+/** A configuration file that does not parse or validate; `issues` names each problem. */
+export class ConfigInvalid extends ValidationError {
+  constructor(path: string, issues: readonly string[]) {
+    super(path, issues);
+    this.name = "ConfigInvalid";
+  }
+}
+
+/** The validated configuration in `configFile`, else ConfigInvalid. A read failure is a JsonFileError. */
+export function readConfig(configFile: string): WorkspaceConfig {
+  let value: unknown;
+  try {
+    value = readJson(configFile);
+  } catch (error) {
+    throw error instanceof JsonSyntaxError ? new ConfigInvalid(configFile, INVALID_JSON) : error;
+  }
+  try {
+    return validateConfig(value, configFile);
+  } catch (error) {
+    throw error instanceof ValidationError ? new ConfigInvalid(configFile, error.issues) : error;
+  }
+}
+
 /** A root without its configuration file: not a Coordination Kit root. */
 export class ConfigMissing extends JsonFileError {
   constructor(path: string) {
@@ -119,7 +143,7 @@ function readLayout(
     throw new ConfigMissing(configFile);
   }
   return {
-    config: validateConfig(readJson(configFile), configFile),
+    config: readConfig(configFile),
     configFile,
     ...(externalRoot === undefined ? {} : { externalRoot }),
     handoffsDir: resolve(varDir, "handoffs"),

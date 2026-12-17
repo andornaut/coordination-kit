@@ -41,6 +41,15 @@ export class ReasonedStoreError extends StoreError {
   }
 }
 
+/** `text` as a refusal reason: one line of printable ASCII, at most 260 characters. */
+export function reasonLine(text: string): string {
+  const line = text
+    .replace(/\s+/gu, " ")
+    .replace(/[^\x20-\x7e]/gu, "?")
+    .trim();
+  return line.length > 260 ? `${line.slice(0, 257)}...` : line;
+}
+
 export function ensure(condition: unknown, code: string): asserts condition {
   if (!condition) {
     throw new StoreError(code);

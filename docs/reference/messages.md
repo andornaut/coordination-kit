@@ -49,7 +49,7 @@ Without `--key` each send stores a new message with a random ID.
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
 or key, `--default-role` with `--to APP/ROLE` and an unreadable `--body-file`, 3 for a refusal, and 1 for a transient failure, such as
-`journal-busy`, `store-unavailable` or `registry-unavailable`, which a retry may clear.
+`journal-busy` or `registry-unavailable`, which a retry may clear.
 
 The refusal codes for exit 3 are:
 

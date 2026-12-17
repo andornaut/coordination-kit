@@ -1,5 +1,6 @@
 // Replay of historical standing closed-history compaction policies. Nothing writes these events
 // any more; the projection keeps each policy with its original issuer and latest revision.
+import { SLUG_PATTERN } from "../../core/address.ts";
 import { REF } from "../eventCodec.ts";
 import type { ProjectionIndex } from "../projectionIndex.ts";
 import { ensure, type Projection, ROLE, type StoredEvent } from "../types.ts";
@@ -12,7 +13,6 @@ const ZERO_FLOOR_REPLAY_WINDOW = 100;
 /** The smallest positive window a policy could record. */
 const MIN_WINDOW = 100;
 const POLICY_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
-const APP = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const MAX_AGE_DAYS = 36_500;
 
 export const COMPACTION_POLICIES_TABLE = "compaction_policies";
@@ -41,7 +41,7 @@ function checkScope(scope: unknown): asserts scope is string {
     scope === "all" ||
       (value !== undefined &&
         rest.length === 0 &&
-        ((kind === "role" && ROLE.test(value)) || (kind === "app" && APP.test(value)))),
+        ((kind === "role" && ROLE.test(value)) || (kind === "app" && SLUG_PATTERN.test(value)))),
     "compaction-policy-scope-invalid",
   );
 }

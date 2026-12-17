@@ -54,6 +54,13 @@ export function systemGit(
   };
 }
 
+/** Whether `error` is Git finding no repository at a directory: a lasting state, not a failure. */
+export function outsideRepository(error: unknown): boolean {
+  return (
+    error instanceof GitError && error.message.startsWith("git-failed: fatal: not a git repository")
+  );
+}
+
 /** Keep object reads local even in a partial clone. */
 export function localGit(env: NodeJS.ProcessEnv): GitRunner {
   return systemGit(env, undefined, undefined, { localOnly: true });

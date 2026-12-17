@@ -8,13 +8,12 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
+import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { readJsonIfExists, writeJsonDurable } from "../../core/files/durable.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-
-const ROLE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}(?:\/[A-Za-z0-9][A-Za-z0-9._-]{0,63})?$/;
 
 interface ChannelStatus {
   readonly schema: 2;
@@ -30,7 +29,7 @@ interface ChannelStatus {
 }
 
 function channelStatusPath(layout: Layout, role: string, root?: string): string {
-  if (!ROLE.test(role)) {
+  if (!ROLE_KEY_PATTERN.test(role)) {
     throw new Error("channel status needs a role name");
   }
   return join(root ?? stateRoot(layout), "channel", "roles", `${role}.json`);

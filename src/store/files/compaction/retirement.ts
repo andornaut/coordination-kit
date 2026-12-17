@@ -62,7 +62,8 @@ function projectionPath(path: string): boolean {
   if (scope === "coordinator") {
     return owner !== undefined && COORDINATOR_PROJECTIONS.has(owner) && parts.length > 0;
   }
-  if (scope !== "roles" || owner === undefined || !/^[a-z0-9-]+(?:%2F[a-z0-9-]+)?$/.test(owner)) {
+  // A role's directory is its encoded role key; slug characters need no encoding.
+  if (scope !== "roles" || owner === undefined || !ROLE.test(owner.replace("%2F", "/"))) {
     return false;
   }
   return parts.length > 1 && parts[0] !== undefined && ROLE_PROJECTIONS.has(parts[0]);

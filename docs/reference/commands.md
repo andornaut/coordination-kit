@@ -81,8 +81,9 @@ These codes are transient and exit 1 rather than 3:
 
 | Code                                                       | Cause                                                                 |
 | ---------------------------------------------------------- | --------------------------------------------------------------------- |
-| `journal-busy`, `store-unavailable`                        | The store is locked by another writer or cannot be opened.            |
+| `journal-busy`                                             | The store is locked by another writer.                                |
 | `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.           |
+| `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.     |
 | `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).             |
 | `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                           |
 | `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                       |
@@ -92,11 +93,13 @@ These codes are transient and exit 1 rather than 3:
 | `ai-review-provider-failure`                               | The reviewer could not be run.                                        |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
-`config-missing` (the root has no `coordination-kit.json`), `registry-missing`,
-`registry-role-unconfigured`, `unknown-address`, `app-unknown`, `role-unregistered`,
-`project-primary-root-required`, `workspace-state-conflict` (an unfinished layout migration left
-state in `var/`) or `external-install-unsupported` (the command does not run in an external
-install).
+`config-missing` (the root has no `coordination-kit.json`), `config-invalid` (it does not parse or
+validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
+(an app's directory is missing or outside its checkout), `unknown-address`, `app-unknown`,
+`role-unregistered`, `project-primary-root-required`, `workspace-state-conflict` (an unfinished
+layout migration left state in `var/`) or `external-install-unsupported` (the command does not run
+in an external install). The `reason` of `config-invalid` and `registry-invalid` lists each problem,
+such as `/apps/sample/path: is required`, separated by semicolons.
 
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
 or a single-value option given twice is a usage error. Only options shown with `...` repeat.

@@ -36,7 +36,7 @@ import { ensure, StoreError } from "../store/types.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { proseLines } from "../workfiles/docsAudit.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
-import { type App, appNamed, type ItemRef, resolveItem, WORK_ID } from "./apps.ts";
+import { type App, appCheckout, appNamed, type ItemRef, resolveItem, WORK_ID } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import { type FencedItem, requireAnsweredDependencies, requireUnheld } from "./live.ts";
@@ -58,10 +58,7 @@ interface Target {
 
 function targetOf(context: WorkContext, app: App): Target {
   const external = context.layout.externalRoot !== undefined;
-  const checkout = external ? context.layout.root : app.checkout;
-  if (checkout === null) {
-    throw new StoreError("app-unavailable");
-  }
+  const checkout = external ? context.layout.root : appCheckout(app);
   const branch = context.layout.config.defaultBranch ?? "main";
   const remote = context.layout.config.remote ?? "origin";
   return { app, branch, checkout, external, ref: `refs/remotes/${remote}/${branch}`, remote };

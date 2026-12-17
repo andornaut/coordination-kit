@@ -12,10 +12,11 @@ import {
   loadLayout,
   type ProjectSettings,
   projectSettings,
+  readConfig,
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
-import { readJson, writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
+import { writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
@@ -183,7 +184,7 @@ function existingConfig(path: string): ProjectSettings | undefined {
   if (!regularFile(path)) {
     return undefined;
   }
-  const settings = projectSettings({ config: validateConfig(readJson(path), path) });
+  const settings = projectSettings({ config: readConfig(path) });
   if (settings === undefined) {
     throw new StoreError("shared-workspace-layout");
   }

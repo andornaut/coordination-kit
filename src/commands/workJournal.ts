@@ -9,7 +9,7 @@ import { withStore } from "../store/context.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { configRenames } from "../store/renames.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
-import { type App, appAt, appNamed } from "../work/apps.ts";
+import { type App, appAt, appCheckout, appNamed } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
 import {
   appendEntries,
@@ -47,9 +47,7 @@ function selectApp(context: WorkContext, name: string | undefined): App {
   if (app === undefined) {
     throw new StoreError("work-app-required");
   }
-  if (app.reason !== null) {
-    throw new StoreError("app-unavailable");
-  }
+  appCheckout(app);
   return app;
 }
 

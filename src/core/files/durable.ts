@@ -102,11 +102,19 @@ export class JsonFileError extends Error {
   }
 }
 
+/** A JSON file that was read but does not parse. */
+export class JsonSyntaxError extends JsonFileError {
+  constructor(path: string) {
+    super(path, "invalid JSON");
+    this.name = "JsonSyntaxError";
+  }
+}
+
 function parseJson(path: string, text: string): unknown {
   try {
     return JSON.parse(text) as unknown;
   } catch {
-    throw new JsonFileError(path, "invalid JSON");
+    throw new JsonSyntaxError(path);
   }
 }
 
