@@ -23,13 +23,18 @@
 
 ## Upgrade to 0.15.0
 
-Rename `sessions.remoteControl` to `sessions.claudeRemoteControl` in
-`workspace-kit.json` during step 4 of the planned downtime. The value and the
-`true` default are unchanged, and it still controls only Claude's
-`--remote-control`. Codex Remote Control belongs to the Codex app-server daemon,
-which Workspace Kit does not manage. The old key is now a settings error that
-tells you to rename it. See
+Apply these changes to `workspace-kit.json` during step 4 of the planned
+downtime. See
 [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
+
+1. Rename `sessions.remoteControl` to `sessions.claudeRemoteControl`. The value
+   and the `true` default are unchanged, and it still controls only Claude's
+   `--remote-control`. Codex Remote Control belongs to the Codex app-server
+   daemon, which Workspace Kit does not manage. The old key is now a settings
+   error that tells you to rename it.
+2. Delete `sessions.claudeModel`. `start` no longer passes `--model` to Claude;
+   choose the model in Claude's own settings or with `/model`. The key is now a
+   settings error that tells you to delete it.
 
 A workspace that upgrades from 0.13 straight to 0.15.0 also applies
 [Upgrade to 0.14.0](#upgrade-to-0140), including deleting `sessions.windows`.

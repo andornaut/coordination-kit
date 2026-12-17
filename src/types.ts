@@ -55,7 +55,6 @@ export interface SessionSettings {
   namespace?: string;
   claudeRemoteControl?: boolean;
   claudeRemoteControlTitlePrefix?: string | undefined;
-  claudeModel?: string | undefined;
 }
 
 export interface WorkspaceSettings {
@@ -143,7 +142,6 @@ export interface Session {
   worktree: string;
   tmuxSession?: string;
   name?: string;
-  claudeModel?: string;
   remoteControl?: boolean;
   remoteControlTitle?: string;
   state?: SessionState;

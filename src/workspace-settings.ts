@@ -92,11 +92,16 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
         "sessions.claudeRemoteControl, which controls only Claude Remote Control",
     );
   }
+  if (Object.hasOwn(sessions, "claudeModel")) {
+    throw new Error(
+      `${file}: sessions.claudeModel is no longer supported; delete it. Choose the model ` +
+        "in Claude's own settings or with /model",
+    );
+  }
   const extraSessions = unknownKeys(sessions, [
     "namespace",
     "claudeRemoteControl",
     "claudeRemoteControlTitlePrefix",
-    "claudeModel",
   ]);
   if (extraSessions.length) {
     throw new Error(`${file}: unknown session settings ${extraSessions.join(", ")}`);
@@ -106,7 +111,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     typeof value === "string" && TMUX_NAME.test(value);
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   const {
-    claudeModel,
     claudeRemoteControl = true,
     claudeRemoteControlTitlePrefix,
     namespace = tmuxName(inferred) ? inferred : "workspace",
@@ -127,7 +131,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     claudeRemoteControlTitlePrefix,
     "Claude Remote Control title prefix",
   );
-  const model = optionalToken(claudeModel, "Claude model");
   try {
     validateCatalog(briefs);
   } catch (error) {
@@ -138,7 +141,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
       namespace,
       claudeRemoteControl,
       claudeRemoteControlTitlePrefix: titlePrefix,
-      claudeModel: model,
     },
     deliveryManaged: managed,
     deliverySshAgent: sshAgent,

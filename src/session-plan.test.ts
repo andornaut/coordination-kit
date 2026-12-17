@@ -171,7 +171,6 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
         namespace: "workspace",
         claudeRemoteControl: true,
         claudeRemoteControlTitlePrefix: undefined,
-        claudeModel: undefined,
       },
       deliveryManaged: true,
       deliverySshAgent: "checkout",
@@ -236,6 +235,10 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   assert.throws(
     () => settings({ schema: 2, sessions: { claudeRemoteControl: "yes" } }),
     /sessions\.claudeRemoteControl must be true or false/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, sessions: { claudeModel: "opus" } }),
+    /sessions\.claudeModel is no longer supported; delete it\. .* Claude's own settings or with \/model/,
   );
   assert.throws(
     () => settings({ schema: 2, briefs: { schema: 1 } }),
@@ -323,7 +326,6 @@ test("uses normal harness permission modes and explicit Claude features", () => 
         ...session,
         harness: "claude",
         remoteControl: true,
-        claudeModel: "opus",
         channelConfig: "/fixture/channel.json",
         channelServer: "coordination",
       },
@@ -333,8 +335,6 @@ test("uses normal harness permission modes and explicit Claude features", () => 
       ...defaults,
       "--remote-control",
       session.name,
-      "--model",
-      "opus",
       "--mcp-config",
       "/fixture/channel.json",
       "--dangerously-load-development-channels",

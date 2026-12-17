@@ -34,7 +34,6 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                                                                                  |
 | `sessions.claudeRemoteControl`            | `true`                    | Launch Claude with `--remote-control`. Codex is unaffected.                                                                                         |
 | `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                                                                              |
-| `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                                                                             |
 | `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.                                                                     |
 | `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                                                                                |
 | `delivery.sshAgent`                       | `inherit`                 | The runner's `SSH_AUTH_SOCK` when `start` starts it: `inherit` keeps the caller's, `checkout` unsets it and `desktop` sets `/run/user/UID/gcr/ssh`. |
@@ -57,6 +56,10 @@ Codex Remote Control is a property of the Codex app-server daemon, which serves
 every Codex role. Workspace Kit does not enable or disable it; manage it on the
 daemon, for example with `codex app-server daemon enable-remote-control`. A `sessions.remoteControl` key is
 a settings error that asks you to rename it to `sessions.claudeRemoteControl`.
+
+Workspace Kit does not choose the Claude model. Set it in Claude's own settings
+or with `/model`. A `sessions.claudeModel` key is a settings error that asks
+you to delete it.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel`. The channel

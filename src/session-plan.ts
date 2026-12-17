@@ -83,15 +83,6 @@ export function launchArgs(session: LaunchTarget, socket: string | null): string
   if (session.remoteControl) {
     args.push("--remote-control", session.remoteControlTitle ?? name);
   }
-  if (session.claudeModel !== undefined) {
-    if (
-      typeof session.claudeModel !== "string" ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/.test(session.claudeModel)
-    ) {
-      throw new Error("Invalid Claude model");
-    }
-    args.push("--model", session.claudeModel);
-  }
   if (session.channelConfig || session.channelServer) {
     if (!session.channelConfig || !session.channelServer) {
       throw new Error("Claude channel needs a configuration and server name");
@@ -210,7 +201,6 @@ export function plan(
       tmuxSession,
       name,
       ...(freshId ? { registered: false as const } : {}),
-      ...(settings?.claudeModel !== undefined ? { claudeModel: settings.claudeModel } : {}),
       ...(settings?.claudeRemoteControl === true ? { remoteControl: true } : {}),
       ...(harness === "claude" && settings?.claudeRemoteControl === true && titlePrefix
         ? { remoteControlTitle: `${titlePrefix}: ${name}` }
