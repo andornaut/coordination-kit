@@ -185,8 +185,9 @@ Every command now follows the [exit status rule](../reference/commands.md#output
 printed as exactly one stderr line, `{"error":CODE}`. Refusals that exited 1 with
 `coordination-kit: CODE` now exit 3 with the JSON line; a refusal's reason moves into its `reason`
 field. `check` with findings, `role check` with a failing role, `work ai-review` with findings or
-`needs-decision` and `work sync` with conflicts exit 1 after their stdout report with nothing on
-stderr; `check` no longer prints its findings on stderr. An invalid
+`needs-decision`, `work verify` with required checks that have not passed (from 20.2.0, in place
+of `work-checks-unverified`) and `work sync` with conflicts exit 1 after their stdout report with
+nothing on stderr; `check` no longer prints its findings on stderr. An invalid
 `coordination-kit.json` or registry refuses with `config-invalid` or `registry-invalid`, listing
 its problems in `reason`, and a missing registry with `registry-missing`. A Git failure reading an
 app's checkout is the transient `app-git-failed`. Callers that treated any nonzero exit as failure
