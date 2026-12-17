@@ -260,14 +260,14 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
   );
   const { runner } = JSON.parse(String(output.at(-1)));
   assert.equal(runner.action, "blocked");
-  assert.match(runner.reason, /drained stop \(it returned no drained stop receipt\)/);
+  assert.match(runner.reason, /idle stop \(it returned no stop receipt with the locks free\)/);
   await stop({ ...ports, dk: () => ({ status: 1, stdout: "", stderr: "runner lock busy" }) }, [
     "--root",
     root,
   ]);
   assert.match(
     JSON.parse(String(output.at(-1))).runner.reason,
-    /drained stop \(delivery-kit stop failed: runner lock busy\)/,
+    /idle stop \(delivery-kit stop failed: runner lock busy\)/,
   );
 });
 

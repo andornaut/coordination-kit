@@ -228,12 +228,14 @@ test("check validates configuration and kit installs without inspecting sessions
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
+  for (const version of ["15.1.0", "17.0.0"]) {
+    installPackage(root, "@andornaut/delivery-kit", version);
+    check(ports, args);
+    assert.deepEqual(report.problems, [
+      `Workspace Delivery Kit ${version} is outside the peer range >=16.0.0 <17.0.0`,
+    ]);
+  }
   installPackage(root, "@andornaut/delivery-kit", "16.0.0");
-  check(ports, args);
-  assert.deepEqual(report.problems, [
-    "Workspace Delivery Kit 16.0.0 is outside the peer range >=15.0.0 <16.0.0",
-  ]);
-  installPackage(root, "@andornaut/delivery-kit", "15.1.0");
   dkCalls.length = 0;
   assert.equal(check(ports, args), 0);
   assert.deepEqual(dkCalls, [["check", "--root", root]]);
@@ -296,6 +298,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   let output: any;
   let includeLegacyIdentity = false;
   let runnerFields = true;
+  let notify: unknown = ["games-workspace", "example/tech"];
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls: string[][] = [];
@@ -331,14 +334,15 @@ test("status reports the workspace's delivery runner and each app's last outcome
                 runner_lock_held: true,
                 loop_lock_held: true,
                 idle: true,
-                drained: false,
-                identity_status: "current",
+                // Delivery Kit 15 reported drained, which Delivery Kit 16 drops.
                 ...(includeLegacyIdentity
-                  ? { identity: { pid: 123, token: "fixture-token" } }
-                  : {}),
+                  ? { identity: { pid: 123, token: "fixture-token" }, drained: false }
+                  : { identity: { pid: 123 } }),
+                identity_status: "current",
+                notify,
                 provenance: {
                   resident_status: "attested",
-                  resident: { version: "15.0.0" },
+                  resident: { version: "16.0.0" },
                 },
               }
             : {},
@@ -367,9 +371,9 @@ test("status reports the workspace's delivery runner and each app's last outcome
     runnerLockHeld: true,
     loopLockHeld: true,
     idle: true,
-    drained: false,
+    notify: ["games-workspace", "example/tech"],
     identityStatus: "current",
-    deliveryKitVersion: "15.0.0",
+    deliveryKitVersion: "16.0.0",
   };
   assert.deepEqual(output.delivery, {
     managed: true,
@@ -390,6 +394,15 @@ test("status reports the workspace's delivery runner and each app's last outcome
   includeLegacyIdentity = true;
   await sessions(ports, ["status", "--root", root]);
   assert.deepEqual(output.delivery.runner, runner);
+  includeLegacyIdentity = false;
+
+  // A runner that is not current reports null notify; a malformed value is not passed on.
+  for (const value of [null, "games-workspace", [1]]) {
+    notify = value;
+    // eslint-disable-next-line no-await-in-loop
+    await sessions(ports, ["status", "--root", root]);
+    assert.equal(output.delivery.runner.notify, null);
+  }
 
   runnerFields = false;
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);

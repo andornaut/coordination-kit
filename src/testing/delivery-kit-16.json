@@ -1,0 +1,47 @@
+{
+  "dk-check": {
+    "status": 0,
+    "stdout": "{\"schema\": 1, \"apps\": [{\"appId\": \"qual\", \"config\": \"/workspace/app/delivery-kit.json\", \"problems\": []}], \"ok\": true, \"problems\": []}\n",
+    "stderr": ""
+  },
+  "dk-check-runtime-error": {
+    "status": 1,
+    "stdout": "",
+    "stderr": "delivery-kit: Coordination Kit is not installed: /empty/node_modules/@andornaut/coordination-kit/dist/cli.js is missing"
+  },
+  "dk-status-stopped": {
+    "status": 0,
+    "stdout": "{\"schema\": 1, \"apps\": [{\"appId\": \"qual\", \"config\": \"/workspace/app/delivery-kit.json\", \"config_status\": null, \"control\": {\"desired\": null, \"desired_state\": \"unknown\", \"desired_status\": \"missing\", \"draining\": false, \"migration_required\": false, \"mismatch\": null, \"mismatch_reason\": \"control_missing\", \"observed\": null, \"observed_status\": \"missing\"}, \"delivery\": {\"ci\": null, \"deployment\": null, \"last_deployed_sha\": null, \"push_sha\": null}, \"deployment_receipt_blockers\": [], \"gate_failed\": [], \"identity\": null, \"identity_status\": \"absent\", \"idle\": true, \"idle_blockers\": [], \"loop_lock_held\": false, \"outbox_parked\": 0, \"outbox_pending\": 0, \"problems\": [], \"repo\": \"/workspace/app\", \"runner_lock_held\": false, \"state\": \"/workspace/.delivery-kit/apps/qual/bus\", \"status\": \"not running\"}], \"runner\": {\"deployment_receipt_blockers\": [], \"identity\": null, \"identity_status\": \"absent\", \"idle\": true, \"loop_lock_held\": false, \"notify\": null, \"provenance\": {\"archive\": {\"reason\": \"no_independent_verification\", \"status\": \"unknown\"}, \"comparison\": {\"cli_sha256\": \"unknown\", \"source_commit\": \"unknown\", \"version\": \"unknown\"}, \"installed\": {\"cli_sha256\": \"90c9812645c78c1c6fb49434424cd96c61d929a3f1b0b75b51694bf7551b650e\", \"source_commit\": \"b360c4e0690eaa879cc4720a7bdc3b9b10b300e4\", \"version\": \"16.0.0\"}, \"resident\": {\"cli_sha256\": null, \"source_commit\": null, \"version\": null}, \"resident_status\": \"unknown\"}, \"runner_lock_held\": false, \"state\": \"/workspace/.delivery-kit\", \"status\": \"not running\"}}\n",
+    "stderr": ""
+  },
+  "dk-start": {
+    "status": 0,
+    "stdout": "{\"method\": \"spawn\", \"pid\": 143, \"schema\": 1, \"started\": true, \"status\": {\"idle\": true, \"running\": true}}\n",
+    "stderr": ""
+  },
+  "dk-status-running": {
+    "status": 0,
+    "stdout": "{\"schema\": 1, \"apps\": [{\"appId\": \"qual\", \"config\": \"/workspace/app/delivery-kit.json\", \"config_status\": \"loaded\", \"control\": {\"desired\": {\"reason\": \"enabled on first claim\", \"requester\": null, \"revision\": 1, \"state\": \"enabled\", \"updatedAt\": \"2026-12-17T19:03:00.000Z\"}, \"desired_state\": \"enabled\", \"desired_status\": \"valid\", \"draining\": false, \"migration_required\": false, \"mismatch\": false, \"mismatch_reason\": null, \"observed\": {\"sha\": null, \"state\": \"idle\", \"updatedAt\": \"2026-12-17T19:03:00.000Z\"}, \"observed_status\": \"current\"}, \"delivery\": {\"ci\": null, \"deployment\": null, \"last_deployed_sha\": null, \"push_sha\": null}, \"deployment_receipt_blockers\": [], \"gate_failed\": [], \"identity\": {\"pid\": 143}, \"identity_status\": \"current\", \"idle\": true, \"idle_blockers\": [], \"loop_lock_held\": true, \"outbox_parked\": 2, \"outbox_pending\": 0, \"problems\": [], \"repo\": \"/workspace/app\", \"runner_lock_held\": true, \"state\": \"/workspace/.delivery-kit/apps/qual/bus\", \"status\": \"running\"}], \"runner\": {\"deployment_receipt_blockers\": [], \"identity\": {\"pid\": 143}, \"identity_status\": \"current\", \"idle\": true, \"loop_lock_held\": true, \"notify\": [\"ws\"], \"provenance\": {\"archive\": {\"reason\": \"no_independent_verification\", \"status\": \"unknown\"}, \"comparison\": {\"cli_sha256\": \"match\", \"source_commit\": \"match\", \"version\": \"match\"}, \"installed\": {\"cli_sha256\": \"90c9812645c78c1c6fb49434424cd96c61d929a3f1b0b75b51694bf7551b650e\", \"source_commit\": \"b360c4e0690eaa879cc4720a7bdc3b9b10b300e4\", \"version\": \"16.0.0\"}, \"resident\": {\"cli_sha256\": \"90c9812645c78c1c6fb49434424cd96c61d929a3f1b0b75b51694bf7551b650e\", \"source_commit\": \"b360c4e0690eaa879cc4720a7bdc3b9b10b300e4\", \"version\": \"16.0.0\"}, \"resident_status\": \"attested\"}, \"runner_lock_held\": true, \"state\": \"/workspace/.delivery-kit\", \"status\": \"running\"}}\n",
+    "stderr": ""
+  },
+  "dk-start-again": {
+    "status": 3,
+    "stdout": "",
+    "stderr": "delivery-kit: start: the root runner is already running; nothing started"
+  },
+  "dk-stop-signal": {
+    "status": 0,
+    "stdout": "{\"locksFree\": true, \"method\": \"signal\", \"pid\": 396, \"schema\": 1, \"stopped\": true}\n",
+    "stderr": ""
+  },
+  "dk-stop-none": {
+    "status": 0,
+    "stdout": "{\"locksFree\": true, \"method\": \"none\", \"pid\": null, \"schema\": 1, \"stopped\": true}\n",
+    "stderr": ""
+  },
+  "dk-unknown": {
+    "status": 2,
+    "stdout": "",
+    "stderr": "delivery-kit: unknown command: bogus"
+  }
+}

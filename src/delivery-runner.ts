@@ -28,7 +28,7 @@ export function assertNotifyAddresses(roleList: RoleList, notify: string[]): voi
 const rootFlag = "--root";
 
 /**
- * Delivery Kit 15 command lines for the workspace's one runner. Every Delivery
+ * Delivery Kit 16 command lines for the workspace's one runner. Every Delivery
  * Kit call takes its arguments from here.
  */
 export const dkCommand = {
@@ -44,8 +44,10 @@ export const dkCommand = {
 };
 
 /**
- * Run `delivery-kit check --root ROOT` once. Returns its JSON output, or
- * {error} when the call fails, exits 2 or prints unexpected output.
+ * Run `delivery-kit check --root ROOT` once. Returns its JSON report, or
+ * {error} when the call fails, exits other than 0 or 1, or prints no report
+ * whose `ok` matches the exit. Delivery Kit 16 also exits 1 on a runtime error,
+ * with no report on stdout.
  */
 export function deliveryCheck(ports: Ports, root: string): Json {
   const dk = ports.dk ?? workspaceDk(root, 30000);
@@ -91,14 +93,14 @@ export interface RunnerStatus {
   identity_status?: unknown;
   identity?: { pid?: unknown } | null;
   idle?: unknown;
-  drained?: unknown;
+  notify?: unknown;
   provenance?: { resident_status?: unknown; resident?: { version?: unknown } } | null;
 }
 
 /**
- * The root runner from Delivery Kit 15 `status --root`: its `status`
+ * The root runner from Delivery Kit 16 `status --root`: its `status`
  * ("running" or "not running"), `runner_lock_held`, `loop_lock_held`,
- * `identity_status` and `identity.pid`.
+ * `identity_status`, `identity.pid`, `idle` and `notify`.
  */
 export function rootRunner(status: unknown): RunnerStatus {
   const runner = isObject(status) ? status.runner : undefined;
@@ -113,7 +115,7 @@ export function rootRunner(status: unknown): RunnerStatus {
   return { ...runner, running: runner.status === "running" } as unknown as RunnerStatus;
 }
 
-export function startReceiptPid(receipt: unknown): number | null {
+function startReceiptPid(receipt: unknown): number | null {
   return isObject(receipt) &&
     receipt.schema === 1 &&
     receipt.started === true &&
@@ -121,6 +123,36 @@ export function startReceiptPid(receipt: unknown): number | null {
     isRunnerPid(receipt.pid)
     ? receipt.pid
     : null;
+}
+
+// Delivery Kit exits 3 when `start` finds a root runner holding the root's locks.
+const startRefused = 3;
+
+/**
+ * Run `delivery-kit start` and return the PID of its exact startup receipt.
+ * Throws when Delivery Kit refuses (a runner holds the locks), fails or prints
+ * no receipt.
+ */
+export function startRunner(
+  ports: { dk: DkPort },
+  root: string,
+  notify: string[],
+  env: Env,
+): number {
+  const args = dkCommand.start(root, notify);
+  const result = ports.dk(args, env);
+  if (!result.error && result.status === startRefused) {
+    throw new Error(
+      `Delivery Kit refused to start: a root runner holds the root's locks (${
+        result.stderr?.trim() || `exit ${result.status}`
+      })`,
+    );
+  }
+  const pid = startReceiptPid(parseDkResult(args, result));
+  if (pid === null) {
+    throw new Error("Delivery Kit did not return an exact startup receipt");
+  }
+  return pid;
 }
 
 export interface RunnerResult {
@@ -165,8 +197,7 @@ export function workspaceDk(root: string, timeout = 300000): DkPort {
   return (args, env) => runKit(installedCli(root, deliveryCli), args, env, timeout);
 }
 
-export function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
-  const result = ports.dk(args, env);
+function parseDkResult(args: string[], result: ProcessResult): unknown {
   if (result.error || result.status !== 0) {
     throw new Error(
       `delivery-kit ${args[0]} failed: ${
@@ -181,17 +212,22 @@ export function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown
   }
 }
 
+/** Run one Delivery Kit command and parse its JSON stdout; throw unless it exits 0. */
+export function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
+  return parseDkResult(args, ports.dk(args, env));
+}
+
 /** The root runner's status fields. */
 export function runnerStatus(ports: { dk: DkPort }, root: string, env: Env): RunnerStatus {
   return rootRunner(dkJson(ports, dkCommand.status(root), env));
 }
 
-// Delivery Kit allows 900 seconds to drain and 150 more for the locks to clear.
+// Delivery Kit waits 900 seconds for every app to be idle and 150 more for the locks to clear.
 export const stopCommandTimeout = 1_080_000;
 
 export function stopManagedRunner(ports: { dk: DkPort; env: Env }, root: string): RunnerResult {
   const env = runnerEnv(ports.env, undefined);
-  let cause = "it returned no drained stop receipt";
+  let cause = "it returned no stop receipt with the locks free";
   try {
     const result = stopReceiptResult(dkJson(ports, dkCommand.stop(root), env));
     if (result) {
@@ -203,7 +239,7 @@ export function stopManagedRunner(ports: { dk: DkPort; env: Env }, root: string)
   return {
     action: "blocked",
     reason:
-      `Delivery Kit did not verify a drained stop (${cause}). ` +
+      `Delivery Kit did not verify an idle stop (${cause}). ` +
       "Check delivery-kit status before retrying",
   };
 }
@@ -264,7 +300,10 @@ function observeRunner(runner: RunnerStatus) {
     runnerLockHeld: runner.runner_lock_held,
     loopLockHeld: runner.loop_lock_held,
     idle: typeof runner.idle === "boolean" ? runner.idle : null,
-    drained: typeof runner.drained === "boolean" ? runner.drained : null,
+    notify:
+      Array.isArray(runner.notify) && runner.notify.every((address) => typeof address === "string")
+        ? (runner.notify as string[])
+        : null,
     identityStatus: identityStatuses.includes(runner.identity_status)
       ? runner.identity_status
       : "unknown",

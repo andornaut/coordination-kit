@@ -14,13 +14,11 @@ import {
 import {
   assertNotifyAddresses,
   currentRunnerPid,
-  dkCommand,
-  dkJson,
   runnerEnv,
   type RunnerResult,
   type RunnerStatus,
   runnerStatus,
-  startReceiptPid,
+  startRunner,
   workspaceDk,
 } from "./delivery-runner.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
@@ -302,10 +300,7 @@ export function reconcileRunner(ports: RunnerPorts, root: string, notify: string
       throw new Error("Delivery Kit status does not confirm both runner locks are free");
     }
 
-    const pid = startReceiptPid(dkJson(ports, dkCommand.start(root, notify), env));
-    if (pid === null) {
-      throw new Error("Delivery Kit did not return an exact startup receipt");
-    }
+    const pid = startRunner(ports, root, notify, env);
 
     const problems = verifyStarted(runnerStatus(ports, root, env), pid);
     if (problems.length) {

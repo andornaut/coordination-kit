@@ -8,8 +8,8 @@
    with the installed Delivery Kit's `stop --root ROOT` (`runner stop --app ID`
    for each app before Delivery Kit 15). Verify the resident
    exited, both locks are free, and admitted gates, CI watches, and reporting
-   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v15.0.0/docs/reference/runner.md#supervision)
-   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v15.0.0/docs/guides/upgrading.md).
+   have drained. See the [Delivery Kit supervision reference](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/reference/runner.md#supervision)
+   and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/guides/upgrading.md).
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
    migration.
@@ -20,6 +20,27 @@
 5. Resume the recorded bindings. Use `workspace-kit start` for managed runners
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
+
+## Upgrade to 0.13.0
+
+Workspace Kit 0.13.0 requires Delivery Kit 16. Apply the
+[Delivery Kit 16.0 upgrade](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/guides/upgrading.md#upgrading-to-160)
+during the planned downtime: stop the runner with Workspace Kit 0.12.0 and
+Delivery Kit 15, install Delivery Kit 16 and Workspace Kit 0.13.0 together,
+and pause each app that has a `delivery-kit.json` and no control record but
+must not deliver yet, because Delivery Kit 16 enables it when the runner first
+claims it. Then run `workspace-kit check` and `start`. Update report readers
+for these changes:
+
+1. `status` reports `delivery.runner` without `drained`; read `idle`. It adds
+   `notify`, the runner's `--notify` addresses, or `null` unless its identity
+   is current.
+2. When Delivery Kit refuses `start` (exit 3) because a runner already holds
+   the root's locks, `start` reports the runner as `blocked` with a reason
+   that starts `Delivery Kit refused to start` and quotes Delivery Kit's
+   stderr.
+3. A blocked runner `stop` reason says `did not verify an idle stop` instead
+   of `did not verify a drained stop`.
 
 ## Upgrade to 0.12.0
 

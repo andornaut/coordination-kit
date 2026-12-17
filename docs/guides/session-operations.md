@@ -47,7 +47,7 @@ outcome. When the Delivery Kit status call fails, `delivery.runner` is
 they would launch on that harness, which handoff preparation uses to inspect
 the target. A role without a conversation on its harness is reported as
 `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use
-Delivery Kit status for runner lock, idle, and drain state, attested package
+Delivery Kit status for runner lock and idle state, attested package
 provenance, and known CI and deployment outcomes for the last push.
 
 Pass addresses as positional `ADDRESS` arguments, as
@@ -152,7 +152,7 @@ report has `runner` and `wakes` set to `null`. The wake pause uses `coordination
 which wake publishers and Claude channels of the same workspace observe.
 
 `stop` pauses automatic wakes and, when the workspace manages it, asks
-Delivery Kit to drain and stop the runner. It requests a normal exit from each verified
+Delivery Kit to stop the runner once every app is idle. It requests a normal exit from each verified
 frontend on the role's effective harness. A verified exit is reported as
 stopped. Registered IDs, queued input, recorded questions, and delivery
 controls are preserved. Known pending prompts stay open: frontends of roles

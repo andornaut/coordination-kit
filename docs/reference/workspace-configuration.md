@@ -111,14 +111,21 @@ manage the runner when `delivery.managed` is `true`. `start` adds one
 entry must be an app or role address in `role list`. Without entries the
 runner messages each app's default role. `start` keeps a verified running
 runner and reports a single `runner` entry (`kept`, `started` or `blocked`),
-or `null` when it left the runner alone. `stop` reports `stopped`,
-`already-stopped` or `blocked`, keeps Delivery Kit's default drain timeout
-and waits up to 1080 seconds for the command.
+or `null` when it left the runner alone. When Delivery Kit refuses `start`
+(exit 3) because a runner already holds the root's locks, `start` reports
+`blocked` with that reason. `stop` reports `stopped`, `already-stopped` or
+`blocked`, keeps Delivery Kit's default 900-second wait for every app to be
+idle and waits up to 1080 seconds for the command.
 
 `check` reports `delivery` as `managed` and `check` (Delivery Kit's check
 output, or `{error}` when the call fails). A failed call or a check that is not
-ok is a problem. `status` reports `delivery` as `managed`, `runner` and each
-app's last `outcome`. When the Delivery Kit status call fails, `runner` is
+ok is a problem. Delivery Kit exits 0 or 1 with a check report, or 1 without
+one on a runtime error, which is reported as `{error}`. `status` reports
+`delivery` as `managed`, `runner` and each app's last `outcome`. `runner` has
+`status`, `runnerLockHeld`, `loopLockHeld`, `idle`, `notify` (the runner's
+`--notify` addresses, or `null` unless its identity is current),
+`identityStatus` and `deliveryKitVersion` (the attested resident version, or
+`null`). When the Delivery Kit status call fails, `runner` is
 `{"status": "unavailable", "reason": REASON}` and `status` adds the problem
 `delivery-kit status unavailable: REASON`. A blocked `stop` names the Delivery
 Kit failure in its `reason`.
@@ -167,7 +174,7 @@ underscores, and `sessions.windows` overrides either name.
 ## Compatibility
 
 Package peers are Coordination Kit `>=20.0.0 <21.0.0` and Delivery Kit
-`>=15.0.0 <16.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+`>=16.0.0 <17.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or
 out-of-range install. `check` reports a kit that is missing at the workspace

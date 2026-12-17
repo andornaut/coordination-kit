@@ -120,7 +120,7 @@ export const commands: Record<string, CommandSpec> = {
     title: "Pause wakes, stop the delivery runner and exit sessions.",
     description:
       "Without ADDRESS, pause workspace wakes, stop the workspace's Delivery Kit runner " +
-      "after it drains if this workspace manages it, and exit every registered session. " +
+      "once every app is idle if this workspace manages it, and exit every registered session. " +
       "With ADDRESS, exit only those sessions and leave wakes and the runner alone. " +
       "Sessions with a pending prompt stay open.",
   },
