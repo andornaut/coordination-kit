@@ -12,7 +12,7 @@ export function workspaceWakeControl(root, ports) {
 // Keep the whole start/stop operation outside the narrower session resume lock.
 export function withWorkspaceLifecycle(layout, operation) {
   return resumeLock(
-    resolve(layout.varDir, "workspace-lifecycle.lock"),
+    resolve(layout.stateDir, "workspace-lifecycle.lock"),
     operation,
   );
 }

@@ -28,7 +28,7 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 4. For delegated runners, follow
    [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#one-app-with-coordination-kit).
    Then
-   [configure which runners Workspace Kit starts](../reference/workspace-configuration.md#delegated-runner-startup).
+   [configure whether Workspace Kit starts the runner](../reference/workspace-configuration.md#delegated-runner-startup).
    For sessions only, omit delivery settings. For independent delivery, use
    [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#delivery-kit-alone).
 
@@ -41,7 +41,7 @@ The read-only check prints one report and exits nonzero if it finds issues.
 npx --no-install workspace-kit check --root .
 ```
 
-Start the registered sessions and any missing delegated runners.
+Start the registered sessions and, when delegated, the missing runner.
 
 ```sh
 npx --no-install workspace-kit start --root .

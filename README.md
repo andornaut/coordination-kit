@@ -1,8 +1,8 @@
 # Workspace Kit
 
 Workspace Kit checks, starts, stops, and recovers registered agent sessions for
-one or more apps. It can also start Delivery Kit runners delegated to the
-workspace. [Games Workspace](https://github.com/andornaut/games-workspace) is one instance.
+one or more apps. It can also start the workspace's Delivery Kit
+runner. [Games Workspace](https://github.com/andornaut/games-workspace) is one instance.
 
 ## Install in a workspace
 

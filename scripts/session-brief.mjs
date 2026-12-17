@@ -26,7 +26,7 @@ export function startupBrief(
   write = false,
   settings,
 ) {
-  const { root, varDir } = layout;
+  const { root, stateDir } = layout;
   const workspaceScope =
     roleContract(catalog, session.role).scope === "workspace";
   const app = appForRole(roleList.roles[session.role]);
@@ -74,9 +74,9 @@ export function startupBrief(
       ? `Unavailable role contacts: ${unavailableContacts.join(", ")}. Use supported owner reconciliation.\n`
       : "");
   const hash = createHash("sha256").update(text).digest("hex");
-  const briefsDir = resolve(varDir, "session-briefs");
+  const briefsDir = resolve(stateDir, "session-briefs");
   const path = resolve(briefsDir, `${session.id}-${hash}.md`);
-  if (write) writeBrief([varDir, briefsDir], path, text);
+  if (write) writeBrief([stateDir, briefsDir], path, text);
   return { path, hash };
 }
 

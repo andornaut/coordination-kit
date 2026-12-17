@@ -28,28 +28,34 @@
 
 ## Upgrade to the next release
 
-The next release requires Coordination Kit 20 and, for delegated runners,
-Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
+The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
 
 1. Install both kits before restarting. Workspace Kit reads roles, the state
    directory, pending questions and the wake pause only through the
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. Delivery apps are the `delivery.startup` keys, which must be apps in
-   `coordination-kit role list`. Workspace Kit runs the Delivery Kit installed
-   at the workspace root as `COMMAND APP --root ROOT`, and `start` adds one
-   `--notify` per `delivery.notify` entry. Keep Delivery Kit at the workspace
-   root. App checkouts no longer need it. Delete `delivery-workspace.json`. Set
-   `delivery.notify` (or flat `deliveryNotify`) to the extra recipients, and
-   give each app's `delivery-kit.json` the `app`, `name` and
-   `schedule.timezone` that Delivery Kit 15 requires. Buses stay in
-   `var/apps/APP/bus`. Delivery Kit is now a required peer, and `check`
-   reports a missing install as an issue and no longer reports
-   `kits.deliveryKitOptional`. See
+2. One Delivery Kit runner per workspace schedules every delivery app.
+   Replace the per-app `delivery.startup` map with one value, `coordinator`
+   or `external`; the map is refused. Workspace Kit runs the Delivery Kit
+   installed at the workspace root as `COMMAND --root ROOT`, and `start` adds
+   one `--notify` per `delivery.notify` entry. Keep Delivery Kit at the
+   workspace root. App checkouts no longer need it. Delete
+   `delivery-workspace.json`. Set `delivery.notify` (or flat
+   `deliveryNotify`) to the extra recipients. Give each app's
+   `delivery-kit.json` the `app` and `name` that Delivery Kit 15 requires,
+   and remove its `schedule.timezone` and report recipients. Delivery Kit is
+   now a required peer, and `check` reports a missing install as an issue and
+   no longer reports `kits.deliveryKitOptional`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
-3. `start ADDRESS...` and `check ADDRESS...` select the delivery apps of the
-   selected roles. Workspace Kit no longer uses the registry's
+3. Move kit state to sibling folders at the root, following
+   [State and configuration](../reference/workspace-configuration.md#state-and-configuration).
+   With runners stopped, move each `var/apps/APP/bus` to
+   `.delivery-kit/apps/APP/bus`. With sessions stopped, delete Workspace Kit's
+   old `workspace-lifecycle.lock`, `session-resume.lock`, `session-briefs/`
+   and `session-frontends/` from `.coordination-kit/`; `start` writes them
+   again under `.workspace-kit/`. Ignore `/.*-kit/` (or `.delivery-kit/` and
+   `.workspace-kit/`) in Git. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
 4. Host integrations that call `startupBrief` or `sortWindows` from the
    `sessions` export pass the result of `readRoleList` instead of a registry,
@@ -68,14 +74,15 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    | `brief --dispatch`                | `brief --send`                                    |
 
    An `APP` address selects all of the app's roles and `APP/ROLE` selects
-   one role. `start --no-brief` starts no runners and leaves wakes paused. Host
+   one role. `start ADDRESS...` and `start --no-brief` leave the runner alone,
+   and `start --no-brief` leaves wakes paused. Host
    integrations replace `resumeRole` from the `start` export with
    `launchRole(ports, root, options, revision, role)`, and the `sessions`
    export's `resumeSlot` with `launchSession`.
 
-6. `check` runs `coordination-kit role check` and each app's
-   `delivery-kit check` and reports them as `roleCheck` and the per-app list
-   `delivery.check`. Workspace Kit no longer
+6. `check` runs `coordination-kit role check` and `delivery-kit check` and
+   reports them as `roleCheck` and `delivery.check`, with the runner as
+   `delivery.runner`. Workspace Kit no longer
    probes the Codex control socket: the report's `socket` object is now the
    path `codexControlSocket`, and the `sessions` export no longer provides
    `socketAvailable`. Socket and binding failures still block `start` and
@@ -96,10 +103,9 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
 
 8. Claude frontends receive wakes through `coordination-kit wake channel`
    instead of `claude channel`, and the orientation follow-up names
-   `msg peek ID` instead of `msg status ID`. While the sessions are stopped,
-   delete the `session-frontends/*.mcp.json` files under the state directory
-   so that `start` writes them again.
-9. `start` and `stop` print a JSON report (`sessions`, `runners` and
+   `msg peek ID` instead of `msg status ID`. Step 3 removes the old frontend
+   configurations, so `start` writes them again.
+9. `start` and `stop` print a JSON report (`sessions`, `runner` and
    `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
    Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or
    `COORDINATION_KIT_ROOT`.

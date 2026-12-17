@@ -10,11 +10,10 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
-  appsForRoles,
   controlSocket,
   readRoleList,
   resolveAddresses,
@@ -23,7 +22,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
-  deliveryApps,
+  assertNotifyAddresses,
   deliveryCheck,
   deliveryDiagnostics,
 } from "./delivery-runner.mjs";
@@ -72,6 +71,7 @@ export {
 export { inspectPanes, processes };
 
 export async function resumeLock(path, action) {
+  mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const fd = openSync(path, "a", 0o600);
   try {
     // flock's duplicated descriptor shares this open-file description until close/exit.
@@ -109,11 +109,11 @@ async function observeStartup(launched, observe, wait = delay) {
   return observed;
 }
 
-export function roleChannel({ root, varDir }, write, session, server) {
+export function roleChannel({ root, stateDir }, write, session, server) {
   if (session.harness !== "claude" || server === undefined) return session;
   const messaging = installedMessaging(root);
   if (messaging.status !== "available") throw new Error(messaging.reason);
-  const frontendsDir = resolve(varDir, "session-frontends");
+  const frontendsDir = resolve(stateDir, "session-frontends");
   const path = resolve(frontendsDir, `${session.id}.mcp.json`);
   const content = `${JSON.stringify(
     {
@@ -449,7 +449,7 @@ export async function runSessions(ports, request, expectedRevision) {
   }
   if (command === "launch") {
     if (issues.length) throw new Error(issues.join("; "));
-    const lockPath = resolve(layout.varDir, "session-resume.lock");
+    const lockPath = resolve(layout.stateDir, "session-resume.lock");
     await resumeLock(lockPath, async () => {
       for (const [index, session] of sessions.entries()) {
         let fresh = observeSession(session.role);
@@ -520,9 +520,8 @@ export async function runSessions(ports, request, expectedRevision) {
   }
   // Check adds Coordination Kit's identity checks and Delivery Kit's
   // configuration check to the process, pane and version facts above.
-  let targets = [];
   let identity = null;
-  let configuration = [];
+  let configuration = null;
   const kits = command === "check" ? kitVersions(root) : null;
   if (command === "check") {
     if (kits.installed.deliveryKit === null)
@@ -537,18 +536,15 @@ export async function runSessions(ports, request, expectedRevision) {
       issues.push(error.message);
     }
     try {
-      targets = deliveryApps(roleList, workspaceSettings);
+      assertNotifyAddresses(roleList, workspaceSettings.deliveryNotify);
     } catch (error) {
       issues.push(error.message);
     }
-    configuration = deliveryCheck(ports, root, targets);
-    for (const result of configuration)
-      if (result.ok !== true)
-        issues.push(
-          result.error
-            ? `delivery-kit check failed for ${result.app}: ${result.error}`
-            : `delivery-kit check failed for ${result.appId}`,
-        );
+    configuration = deliveryCheck(ports, root);
+    if (configuration.error)
+      issues.push(`delivery-kit check failed: ${configuration.error}`);
+    else if (!configuration.ok)
+      issues.push("delivery-kit check reported problems");
   }
   (ports.output ?? console.log)(
     JSON.stringify(
@@ -561,18 +557,9 @@ export async function runSessions(ports, request, expectedRevision) {
               roleCheck: identity,
               kits,
               delivery: {
+                startup: workspaceSettings.deliveryStartup,
                 check: configuration,
-                ...deliveryDiagnostics(
-                  ports,
-                  root,
-                  targets,
-                  addresses.length
-                    ? appsForRoles(
-                        roleList,
-                        sessions.map((session) => session.role),
-                      )
-                    : undefined,
-                ),
+                ...deliveryDiagnostics(ports, root),
               },
             }
           : {}),

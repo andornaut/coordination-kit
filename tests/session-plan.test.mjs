@@ -186,11 +186,20 @@ test("requires an exact registered role while preserving the existing pane bindi
 test("reads schema 1 delivery settings with the same defaults and values as flat settings", () => {
   const settings = (metadata) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  const startup = { example: "coordinator", elsewhere: "external" };
+  const startup = "coordinator";
+  const notify = ["games-workspace"];
   assert.deepEqual(
-    settings({ schema: 1, delivery: { startup, sshAgent: "checkout" } }),
-    settings({ deliveryStartup: startup, deliverySshAgent: "checkout" }),
+    settings({
+      schema: 1,
+      delivery: { startup, sshAgent: "checkout", notify },
+    }),
+    settings({
+      deliveryStartup: startup,
+      deliverySshAgent: "checkout",
+      deliveryNotify: notify,
+    }),
   );
+  assert.equal(settings({}).deliveryStartup, "external");
   assert.deepEqual(settings({ schema: 1, delivery: {} }), settings({}));
   assert.deepEqual(settings({ schema: 1 }), settings({}));
   assert.equal(
@@ -202,7 +211,10 @@ test("reads schema 1 delivery settings with the same defaults and values as flat
 test("rejects invalid and mixed delivery settings before normalizing them", () => {
   const settings = (metadata) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const flat of [{ deliveryStartup: {} }, { deliverySshAgent: "inherit" }])
+  for (const flat of [
+    { deliveryStartup: "external" },
+    { deliverySshAgent: "inherit" },
+  ])
     assert.throws(
       () => settings({ schema: 1, delivery: {}, ...flat }),
       /mixed flat and nested delivery settings/,
@@ -221,8 +233,12 @@ test("rejects invalid and mixed delivery settings before normalizing them", () =
     /delivery\.startup/,
   );
   assert.throws(
-    () => settings({ schema: 1, delivery: { startup: { example: "other" } } }),
-    /invalid delivery startup mode for example/,
+    () => settings({ deliveryStartup: { example: "coordinator" } }),
+    /deliveryStartup is one value .* not a map of apps/,
+  );
+  assert.throws(
+    () => settings({ schema: 1, delivery: { startup: "other" } }),
+    /delivery\.startup must be "coordinator" or "external"/,
   );
   assert.throws(
     () => settings({ schema: 1, delivery: { sshAgent: null } }),

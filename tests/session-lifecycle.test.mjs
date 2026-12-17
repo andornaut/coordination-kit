@@ -113,6 +113,10 @@ test("check reports Coordination Kit's role check beside the session facts", asy
     tools: availableTools,
     processes: () => [],
     panes: () => [],
+    dk: () => ({
+      status: 0,
+      stdout: JSON.stringify({ schema: 1, ok: true, apps: [], problems: [] }),
+    }),
     output: (text) => (report = JSON.parse(text)),
   };
   await main(ports, ["check", "--root", root, "coordinator"]);
@@ -142,7 +146,7 @@ test("Claude channel refuses a symlink config without changing its target", (t) 
   assert.throws(
     () =>
       roleChannel(
-        { root, varDir: join(root, "var") },
+        { root, stateDir: join(root, "var") },
         true,
         {
           ...session(),

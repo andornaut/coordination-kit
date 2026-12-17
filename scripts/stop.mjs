@@ -7,8 +7,6 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
-  deliveryApps,
-  managedRunners,
   stopCommandTimeout,
   stopManagedRunner,
   workspaceDk,
@@ -103,10 +101,10 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
-  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
-  const settings = workspaceSettings.sessions;
-  const targets = deliveryApps(roleList, workspaceSettings);
-  const runnerTargets = managedRunners(targets);
+  const { sessions: settings, deliveryStartup } = readWorkspaceSettings(
+    root,
+    ports.readFile,
+  );
   const runnerPorts = {
     dk: ports.dk ?? workspaceDk(root, stopCommandTimeout),
     env: ports.env ?? process.env,
@@ -120,13 +118,14 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   };
 
   return withWorkspaceLifecycle(layout, () =>
-    resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
+    resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
       currentRoleList();
       await wake.set(layout, true);
-      const runners = runnerTargets.map((target) => {
-        currentRoleList();
-        return stopManagedRunner(runnerPorts, target);
-      });
+      currentRoleList();
+      const runner =
+        deliveryStartup === "coordinator"
+          ? stopManagedRunner(runnerPorts, root)
+          : null;
       const observe = (previousSession) => {
         const sessions = observeRegisteredSessions(
           currentRoleList(),
@@ -155,10 +154,9 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
             pending,
           ),
         );
-      output(formatReport(report, runners, { paused: true }));
-      return [...report, ...runners].some(
-        (item) => item.state === "blocked" || item.action === "blocked",
-      )
+      output(formatReport(report, runner, { paused: true }));
+      return report.some((item) => item.state === "blocked") ||
+        runner?.action === "blocked"
         ? 1
         : 0;
     }),

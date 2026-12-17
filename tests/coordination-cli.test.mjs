@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
-  appsForRoles,
   ckJson,
   controlSocket,
   normaliseQuestionList,
@@ -50,10 +49,6 @@ test("role list output is keyed by address and supplies the layout", () => {
     codex: null,
   });
   assert.equal(list.roles["games-workspace"].app, "games-workspace");
-  assert.deepEqual(appsForRoles(list, ["ada/tech", "games-workspace"]), [
-    "ada",
-    "games-workspace",
-  ]);
   assert.equal(controlSocket(list), "/run/codex.sock");
   assert.equal(
     controlSocket(normaliseRoleList(output({ codexControlSocket: null }))),
@@ -61,7 +56,7 @@ test("role list output is keyed by address and supplies the layout", () => {
   );
   assert.deepEqual(workspaceLayout(list), {
     root: "/games",
-    varDir: "/games/.coordination-kit",
+    stateDir: "/games/.workspace-kit",
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {

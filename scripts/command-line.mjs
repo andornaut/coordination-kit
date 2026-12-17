@@ -56,16 +56,16 @@ export const commands = {
   start: {
     addresses: "optional",
     options: ["harness", "no-brief", "new", "handoff-marker"],
-    title: "Launch sessions and start managed delivery runners.",
+    title: "Launch sessions and start the managed delivery runner.",
     description:
-      "Keep live sessions, launch missing or exited ones and send each launched session its brief. Start the missing delivery runners of the selected roles' apps that this workspace manages. Without ADDRESS, select every role and resume workspace wakes after verifying them all.",
+      "Keep live sessions, launch missing or exited ones and send each launched session its brief. Without ADDRESS, select every role, start the workspace's Delivery Kit runner if this workspace manages it and is missing, and resume workspace wakes after verifying them all. With ADDRESS, leave the runner alone.",
   },
   stop: {
     addresses: "none",
     options: [],
-    title: "Pause wakes, stop delivery runners and exit sessions.",
+    title: "Pause wakes, stop the delivery runner and exit sessions.",
     description:
-      "Pause workspace wakes, stop every managed delivery runner after it drains and exit every registered session. Sessions with a pending prompt stay open.",
+      "Pause workspace wakes, stop the workspace's Delivery Kit runner after it drains if this workspace manages it, and exit every registered session. Sessions with a pending prompt stay open.",
   },
 };
 

@@ -10,8 +10,8 @@ shared contracts through `roleTypes`.
 
 ## Workspace Kit settings
 
-Set names and startup policy in `workspace-kit.json`. This example delegates
-runner startup for one app.
+Set names and startup policy in `workspace-kit.json`. This example lets
+Workspace Kit start and stop the workspace's Delivery Kit runner.
 
 ```json
 {
@@ -21,7 +21,7 @@ runner startup for one app.
     "windows": { "maintainer": "editor" }
   },
   "delivery": {
-    "startup": { "example": "coordinator" },
+    "startup": "coordinator",
     "sshAgent": "checkout",
     "notify": ["example/maintainer"]
   }
@@ -45,46 +45,50 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 
 ## Delegated runner startup
 
-Each key of `delivery.startup` is a delivery app. It must name an app in
-`coordination-kit role list`. Set the value to `coordinator` for a runner
-that Workspace Kit starts and stops, or `external` for a runner managed
-elsewhere. A workspace without `delivery` settings has no delivery apps and starts no runners.
+A workspace has one Delivery Kit runner, which schedules every delivery app.
+Delivery Kit decides which apps deliver: the `role list` apps whose checkout
+has a `delivery-kit.json`. Set `delivery.startup` to `coordinator` for a
+runner that Workspace Kit starts and stops, or `external` (the default) for a
+runner managed elsewhere. A per-app map is refused.
 
 Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
 Kit. Install the exact Delivery Kit archive at the workspace root, beside
-Coordination Kit. App checkouts do not need it. `check` reports a missing
-install as an issue.
-Workspace Kit runs that install once per app, addressing the app by name. It
-passes no paths and no Delivery Kit or Coordination Kit environment variables.
-Delivery Kit resolves the app's checkout through Coordination Kit and refuses
-an app without one. A missing install fails each Delivery Kit call.
+Coordination Kit. App checkouts do not need it. Workspace Kit runs that install
+with the workspace root and no Delivery Kit or Coordination Kit environment
+variables. A missing install fails each call, and `check` reports it as an
+issue.
 
-| Command | Delivery Kit call                                                      |
-| ------- | ---------------------------------------------------------------------- |
-| `check` | `check APP --root ROOT` and, for selected `coordinator` apps, `status` |
-| `start` | `status APP --root ROOT`, then `start APP --root ROOT`                 |
-| `stop`  | `stop APP --root ROOT`                                                 |
+| Command                             | Delivery Kit call                                        |
+| ----------------------------------- | -------------------------------------------------------- |
+| `check`                             | `check --root ROOT`, then `status --root ROOT`           |
+| `start` without ADDRESS             | `status --root ROOT`, then `start --root ROOT` if needed |
+| `stop`                              | `stop --root ROOT`                                       |
+| `start ADDRESS`, `start --no-brief` | None                                                     |
 
-`ROOT` is the workspace root from `role list`. `start` adds one
+`ROOT` is the workspace root from `role list`. `start` and `stop` only
+manage the runner when `delivery.startup` is `coordinator`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
 entry must be an app or role address in `role list`. Without entries the
-runner messages the app's default role.
+runner messages each app's default role. `start` keeps a verified running
+runner and reports a single `runner` entry (`kept`, `started` or `blocked`),
+or `null` when it left the runner alone. `stop` reports `stopped`,
+`already-stopped` or `blocked`, keeps Delivery Kit's default drain timeout
+and waits up to 1080 seconds for the command.
 
-Delivery Kit owns runner state and obtains its location from Coordination
-Kit: the workspace's per-app state folder (`var/apps/APP/bus`, ignored) in a
-shared workspace, or `.delivery-kit/` in a standalone project's checkout.
-Workspace Kit passes nothing for state. Configuration stays tracked:
-`delivery-kit.json` in the app's repository, and `coordination-kit.json` and
-`workspace-kit.json` in the workspace repository.
+`check` reports `delivery` as `startup`, `check` (Delivery Kit's check
+output, or `{error}` when the call fails), `runner` and each app's last
+`outcome`. A failed call or a check that is not ok is an issue.
 
-`check` reports `delivery.check` as a list with `{appId, ok, problems}` per
-app, or `{app, error}` when the call fails. Any app that is not ok is an
-issue. `stop` keeps Delivery Kit's default drain timeout and waits up to
-1080 seconds for the command.
+## State and configuration
 
-`stop` and an unscoped `start` manage every `coordinator` app. With
-addresses, `start` and `check` select only the delivery apps of the selected
-roles. `start --no-brief` starts no runners.
+Each kit keeps its configuration in `<root>/<kit>.json` and its state in
+`<root>/.<kit>/`, where the root is the workspace root from `role list`.
+Workspace Kit keeps its locks, briefs and frontend configurations in
+`.workspace-kit/`. Delivery Kit keeps its runner locks and each app's bus in
+`.delivery-kit/`, and Workspace Kit passes nothing for it. Checkpoints stay in
+Coordination Kit's state. Ignore the state folders in Git. Configuration stays
+tracked: `delivery-kit.json` in each app's repository, and
+`coordination-kit.json` and `workspace-kit.json` in the workspace repository.
 
 ## Coordination Kit interface
 

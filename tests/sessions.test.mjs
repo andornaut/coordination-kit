@@ -28,7 +28,8 @@ import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 function workspace(test) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
   test.after(() => rmSync(root, { recursive: true }));
-  return { root, varDir: join(root, ".coordination-kit") };
+  const varDir = join(root, ".coordination-kit");
+  return { root, varDir, stateDir: join(root, ".workspace-kit") };
 }
 
 test("the launcher requires migration of old workspace settings", (t) => {
@@ -143,7 +144,7 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
   }
 });
 
-test("check reports installed kits and selected delivery without blocking sessions", async (t) => {
+test("check reports installed kits and the workspace's delivery without blocking sessions", async (t) => {
   const layout = workspace(t);
   const { root, varDir } = layout;
   mkdirSync(varDir);
@@ -156,8 +157,8 @@ test("check reports installed kits and selected delivery without blocking sessio
     version: "0.5.1",
   });
   let output;
-  let observedApp = "example";
   let includeLegacyIdentity = false;
+  let runnerFields = true;
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls = [];
@@ -166,7 +167,6 @@ test("check reports installed kits and selected delivery without blocking sessio
     ck: coordinationKit({
       revision: 1,
       codexControlSocket: "/run/codex.sock",
-      apps: [{ app: "example", path: root }],
       roles: [
         roleEntry("operator", {
           app: "example",
@@ -184,41 +184,51 @@ test("check reports installed kits and selected delivery without blocking sessio
       }),
     output: (text) => (output = JSON.parse(text)),
     dk: (args) => {
-      const app = args[1];
       calls.push(args);
-      if (args[0] === "check")
+      if (args[0] === "check") {
+        const ok = !checkProblems.length;
         return {
-          status: checkProblems.length ? 1 : 0,
+          status: ok ? 0 : 1,
           stdout: JSON.stringify({
             schema: 1,
-            ok: !checkProblems.length,
-            appId: app,
-            problems: checkProblems,
+            ok,
+            apps: [{ appId: "example", config: root, problems: checkProblems }],
+            problems: [],
           }),
         };
+      }
       return {
         status: 0,
         stdout: JSON.stringify({
-          appId: observedApp,
-          status: "running",
-          runner_lock_held: true,
-          loop_lock_held: true,
-          idle: true,
-          drained: false,
-          identity_status: "current",
-          ...(includeLegacyIdentity
-            ? { identity: { pid: 123, token: "fixture-token" } }
-            : {}),
-          provenance: {
-            resident_status: "attested",
-            resident: { version: "14.0.0" },
-          },
-          delivery: {
-            push_sha: pushSha,
-            ci: "success",
-            deployment: "pending",
-            last_deployed_sha: lastDeployedSha,
-          },
+          schema: 1,
+          runner: runnerFields
+            ? {
+                running: true,
+                runner_lock_held: true,
+                loop_lock_held: true,
+                idle: true,
+                drained: false,
+                identity_status: "current",
+                ...(includeLegacyIdentity
+                  ? { identity: { pid: 123, token: "fixture-token" } }
+                  : {}),
+                provenance: {
+                  resident_status: "attested",
+                  resident: { version: "15.0.0" },
+                },
+              }
+            : {},
+          apps: [
+            {
+              appId: "example",
+              delivery: {
+                push_sha: pushSha,
+                ci: "success",
+                deployment: "pending",
+                last_deployed_sha: lastDeployedSha,
+              },
+            },
+          ],
         }),
       };
     },
@@ -233,8 +243,7 @@ test("check reports installed kits and selected delivery without blocking sessio
     `Workspace Delivery Kit missing (peer range ${output.kits.peerRanges.deliveryKit})`,
   ]);
   process.exitCode = exitCode;
-  assert.equal(Object.hasOwn(output, "runners"), false);
-  assert.deepEqual(calls, []);
+  assert.equal(Object.hasOwn(output, "runner"), false);
   assert.equal(output.kits.installed.coordinationKit, "19.0.0");
   assert.equal(output.kits.installed.deliveryKit, null);
   assert.equal(output.kits.installed.workspaceKit, "0.5.1");
@@ -242,39 +251,45 @@ test("check reports installed kits and selected delivery without blocking sessio
     output.sessions[0].tools.launch.messaging.peerRange,
     output.kits.peerRanges.coordinationKit,
   );
-  assert.deepEqual(output.delivery, { check: [], apps: [] });
   assert.equal(output.roleCheck.passed, true);
 
   const dependency = "node_modules/@andornaut/delivery-kit";
   mkdirSync(join(root, dependency), { recursive: true });
   write(`${dependency}/package.json`, {
     name: "@andornaut/delivery-kit",
-    version: "14.0.0",
+    version: "15.0.0",
   });
-  write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
+  write("workspace-kit.json", { deliveryStartup: "coordinator" });
+  calls.length = 0;
   await sessions(ports, ["check", "--root", root]);
+  assert.deepEqual(output.issues, []);
+  assert.equal(process.exitCode, exitCode);
   assert.deepEqual(calls, [
-    ["check", "example", "--root", root],
-    ["status", "example", "--root", root],
+    ["check", "--root", root],
+    ["status", "--root", root],
   ]);
-  assert.deepEqual(output.delivery.check, [
-    { appId: "example", ok: true, problems: [] },
-  ]);
-  assert.equal(output.kits.installed.deliveryKit, "14.0.0");
-  assert.equal(Object.hasOwn(output.delivery, "adapter"), false);
-  assert.deepEqual(output.delivery.apps, [
-    {
-      app: "example",
-      startup: "coordinator",
-      selectedForStartup: true,
-      runner: {
-        status: "running",
-        runnerLockHeld: true,
-        loopLockHeld: true,
-        idle: true,
-        drained: false,
-        identityStatus: "current",
-        deliveryKitVersion: "14.0.0",
+  assert.equal(output.kits.installed.deliveryKit, "15.0.0");
+  const runner = {
+    status: "running",
+    runnerLockHeld: true,
+    loopLockHeld: true,
+    idle: true,
+    drained: false,
+    identityStatus: "current",
+    deliveryKitVersion: "15.0.0",
+  };
+  assert.deepEqual(output.delivery, {
+    startup: "coordinator",
+    check: {
+      schema: 1,
+      ok: true,
+      apps: [{ appId: "example", config: root, problems: [] }],
+      problems: [],
+    },
+    runner,
+    apps: [
+      {
+        app: "example",
         outcome: {
           pushSha,
           ci: "success",
@@ -282,26 +297,23 @@ test("check reports installed kits and selected delivery without blocking sessio
           lastDeployedSha,
         },
       },
-    },
-  ]);
+    ],
+  });
 
-  const redacted = output.delivery.apps[0].runner;
   includeLegacyIdentity = true;
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.apps[0].runner, redacted);
+  assert.deepEqual(output.delivery.runner, runner);
 
-  observedApp = "wrong-app";
+  runnerFields = false;
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.apps[0].runner, { status: "unavailable" });
+  assert.deepEqual(output.delivery.runner, { status: "unavailable" });
   assert.deepEqual(output.issues, []);
   assert.equal(process.exitCode, exitCode);
 
-  checkProblems = ["delivery-kit.json: schedule.timezone is required"];
+  checkProblems = ["delivery-kit.json: schedule must be an object"];
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.check, [
-    { appId: "example", ok: false, problems: checkProblems },
-  ]);
-  assert.deepEqual(output.issues, ["delivery-kit check failed for example"]);
+  assert.equal(output.delivery.check.ok, false);
+  assert.deepEqual(output.issues, ["delivery-kit check reported problems"]);
   assert.equal(process.exitCode, 1);
 });
 
@@ -408,7 +420,7 @@ test("start passes the registered role key to the nested session command", async
   assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
   assert.deepEqual(JSON.parse(messages[0]), {
     sessions: [{ role: "workspace-coordinator", state: "live" }],
-    runners: [],
+    runner: null,
     wakes: { paused: false, resumed: false },
   });
 });

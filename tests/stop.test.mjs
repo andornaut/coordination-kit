@@ -19,16 +19,12 @@ function workspace(t) {
     join(root, "workspace-kit.json"),
     JSON.stringify({
       sessions: { namespace: "fixture" },
-      deliveryStartup: { example: "coordinator", external: "external" },
+      deliveryStartup: "coordinator",
     }),
   );
   const state = {
     revision: 4,
     stateDir: varDir,
-    apps: [
-      { app: "example", path: root },
-      { app: "external", path: root },
-    ],
     roles: [
       roleEntry("operator", {
         app: "example",
@@ -51,17 +47,15 @@ function workspace(t) {
       calls.push(["wakes", paused]);
     },
     dk: (args, env) => {
-      const app = args[1];
-      assert.deepEqual(args, ["stop", app, "--root", root]);
+      assert.deepEqual(args, ["stop", "--root", root]);
       assert.equal(env.DELIVERY_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
-      calls.push([args[0], app]);
+      calls.push([args[0]]);
       return {
         status: 0,
         stdout: JSON.stringify({
           schema: 1,
-          appId: app,
           method: "none",
           pid: null,
           stopped: true,
@@ -97,9 +91,9 @@ test("stop fences wakes before draining exact managed apps and retries without c
   assert.equal(await stop(ports, args), 0);
   assert.deepEqual(calls, [
     ["wakes", true],
-    ["stop", "example"],
+    ["stop"],
     ["wakes", true],
-    ["stop", "example"],
+    ["stop"],
   ]);
   assert.deepEqual(JSON.parse(output.at(-1)), {
     sessions: [
@@ -110,7 +104,7 @@ test("stop fences wakes before draining exact managed apps and retries without c
         action: "already-stopped",
       },
     ],
-    runners: [{ app: "example", action: "already-stopped" }],
+    runner: { action: "already-stopped" },
     wakes: { paused: true },
   });
   await assert.rejects(
@@ -151,10 +145,7 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
       ),
       0,
     );
-    assert.deepEqual(calls.slice(0, 2), [
-      ["wakes", true],
-      ["stop", "example"],
-    ]);
+    assert.deepEqual(calls.slice(0, 2), [["wakes", true], ["stop"]]);
     assert.equal(calls.length, 3);
     assert.equal(calls[2][3], pane.pane);
     assert.match(calls[2][4], new RegExp(harness));
@@ -229,11 +220,10 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
           status: 0,
           stdout: JSON.stringify({
             schema: 1,
-            appId: "external",
             method: "none",
             pid: null,
             stopped: true,
-            locksFree: true,
+            locksFree: false,
           }),
         }),
       },
@@ -241,7 +231,7 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
     ),
     1,
   );
-  const [runner] = JSON.parse(output.at(-1)).runners;
+  const { runner } = JSON.parse(output.at(-1));
   assert.equal(runner.action, "blocked");
   assert.match(runner.reason, /drained stop/);
 });
@@ -259,17 +249,17 @@ test("start clears the fence only after full exact restart", async (t) => {
       );
     },
     dk: (args) => {
-      const app = args[1];
-      calls.push([args[0], app]);
+      calls.push([args[0]]);
       return {
         status: 0,
         stdout: JSON.stringify({
-          appId: app,
-          status: "running",
-          identity_status: "current",
-          identity: { pid: 42 },
-          runner_lock_held: true,
-          loop_lock_held: true,
+          runner: {
+            running: true,
+            identity_status: "current",
+            identity: { pid: 42 },
+            runner_lock_held: true,
+            loop_lock_held: true,
+          },
         }),
       };
     },
@@ -279,21 +269,14 @@ test("start clears the fence only after full exact restart", async (t) => {
     await start({ ...starting, panes: () => [] }, ["--root", root]),
     1,
   );
-  assert.deepEqual(calls, [
-    ["status", "example"],
-    ["status", "example"],
-  ]);
+  assert.deepEqual(calls, [["status"]]);
   assert.deepEqual(JSON.parse(output.at(-1)).wakes, {
     paused: true,
     resumed: false,
     reason: "Could not verify every registered session is live",
   });
   assert.equal(await start(starting, ["--root", root]), 0);
-  assert.deepEqual(calls.slice(-3), [
-    ["status", "example"],
-    ["status", "example"],
-    ["wakes", false],
-  ]);
+  assert.deepEqual(calls.slice(-3), [["status"], ["status"], ["wakes", false]]);
 });
 
 test("start cannot reconcile runners concurrently with stop", async (t) => {

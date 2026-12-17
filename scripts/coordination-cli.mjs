@@ -150,11 +150,15 @@ export function readRoleList(ports, root) {
   return roleList;
 }
 
-/** Workspace paths, all taken from the role list. */
+/**
+ * Workspace paths, all taken from the role list. Each kit keeps its state in
+ * `<root>/.<kit>/`, so Workspace Kit's is `<root>/.workspace-kit`.
+ * Checkpoints are Coordination Kit's.
+ */
 export function workspaceLayout(roleList) {
   return {
     root: roleList.root,
-    varDir: roleList.stateDir,
+    stateDir: resolve(roleList.root, ".workspace-kit"),
     handoffsDir: resolve(roleList.stateDir, "handoffs"),
   };
 }
@@ -177,11 +181,6 @@ export function resolveAddresses(roleList, addresses) {
     for (const entry of members) roles.add(entry.address);
   }
   return [...roles].sort();
-}
-
-/** The apps that selected roles belong to. */
-export function appsForRoles(roleList, roles) {
-  return [...new Set(roles.map((role) => roleList.roles[role].app))].sort();
 }
 
 /** The Codex control socket, or null when Coordination Kit reports none. */

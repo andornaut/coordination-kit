@@ -5,7 +5,6 @@ import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import {
-  appsForRoles,
   readRoleList,
   resolveAddresses,
   roleCheckBlock,
@@ -14,14 +13,13 @@ import {
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
+  assertNotifyAddresses,
   currentRunnerPid,
-  deliveryApps,
   dkCommand,
   dkJson,
-  isRunnerPid,
-  managedRunners,
   runnerEnv,
   runnerStatus,
+  startReceiptPid,
   workspaceDk,
 } from "./delivery-runner.mjs";
 import { observeRegisteredSessions } from "./session-observation.mjs";
@@ -74,7 +72,7 @@ export function runnerRunning(status) {
 
 export function verifyStarted(status, expectedPid) {
   const problems = [];
-  if (status.status !== "running") problems.push(`status is ${status.status}`);
+  if (status.running !== true) problems.push("runner is not running");
   if (status.runner_lock_held !== true)
     problems.push("runner lock is not held");
   if (status.loop_lock_held !== true) problems.push("loop lock is not held");
@@ -196,55 +194,47 @@ export async function launchRole(ports, root, options, revision, role) {
   };
 }
 
-export function reconcileRunner(ports, target) {
-  const { app } = target;
+/** Keep a verified running runner, or start the workspace's runner and verify it. */
+export function reconcileRunner(ports, root, notify) {
   const env = runnerEnv(ports.env, ports.socket);
   try {
-    const status = runnerStatus(ports, target, env);
+    const status = runnerStatus(ports, root, env);
     if (runnerRunning(status)) {
       const pid = currentRunnerPid(status);
       if (pid === null)
         throw new Error(
           "Delivery Kit reports an incomplete runner identity or lock state",
         );
-      return { app, pid, action: "kept" };
+      return { pid, action: "kept" };
     }
-    if (
-      status.status !== "not running" ||
-      status.runner_lock_held !== false ||
-      status.loop_lock_held !== false
-    )
+    if (status.running !== false)
       throw new Error(
         "Delivery Kit status does not confirm both runner locks are free",
       );
 
-    const started = dkJson(ports, dkCommand.start(target), env);
-    if (
-      started.schema !== 1 ||
-      started.appId !== app ||
-      started.method !== "spawn" ||
-      started.status?.running !== true ||
-      !isRunnerPid(started.pid)
-    )
+    const pid = startReceiptPid(
+      dkJson(ports, dkCommand.start(root, notify), env),
+    );
+    if (pid === null)
       throw new Error("Delivery Kit did not return an exact startup receipt");
 
-    const problems = verifyStarted(
-      runnerStatus(ports, target, env),
-      started.pid,
-    );
+    const problems = verifyStarted(runnerStatus(ports, root, env), pid);
     if (problems.length)
       throw new Error(
         `Started runner failed verification: ${problems.join("; ")}`,
       );
-    return { app, pid: started.pid, action: "started" };
+    return { pid, action: "started" };
   } catch (error) {
-    return { app, action: "blocked", reason: error.message };
+    return { action: "blocked", reason: error.message };
   }
 }
 
-/** The JSON report of start and stop: {sessions, runners, wakes}. */
-export function formatReport(sessions, runners, wakes) {
-  return JSON.stringify({ sessions, runners, wakes }, null, 2);
+/**
+ * The JSON report of start and stop: {sessions, runner, wakes}. The runner is
+ * null when the command left the workspace's Delivery Kit runner alone.
+ */
+export function formatReport(sessions, runner, wakes) {
+  return JSON.stringify({ sessions, runner, wakes }, null, 2);
 }
 
 function mergePrompts(roles, prompts) {
@@ -299,17 +289,20 @@ export async function main(
 
 async function startWorkspace(ports, root, layout, options, wake, roleList) {
   const wakesWerePaused = wake.paused?.(layout) === true;
-  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
-  const { sessions: settings, deliverySshAgent } = workspaceSettings;
+  const {
+    sessions: settings,
+    deliveryStartup,
+    deliverySshAgent,
+    deliveryNotify,
+  } = readWorkspaceSettings(root, ports.readFile);
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
-  const targets = deliveryApps(roleList, workspaceSettings);
-  const managed = managedRunners(
-    targets,
-    options.roles.length ? appsForRoles(roleList, roles) : undefined,
-  );
-  // Held preparation starts sessions only.
-  const runnerTargets = options.noBrief ? [] : managed;
+  assertNotifyAddresses(roleList, deliveryNotify);
+  // Only an unscoped start manages the runner. Held preparation starts sessions only.
+  const manageRunner =
+    deliveryStartup === "coordinator" &&
+    !options.roles.length &&
+    !options.noBrief;
   const roleResults = [];
   for (const role of roles) {
     const entry = roleList.roles[role];
@@ -342,18 +335,17 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           ? ports.env.SSH_AUTH_SOCK
           : undefined,
   };
-  if (runnerTargets.length) assertOrdinaryWorkspace(root);
-  const runners = runnerTargets.map((target) =>
-    reconcileRunner(runnerPorts, target),
-  );
+  if (manageRunner) assertOrdinaryWorkspace(root);
+  const runner = manageRunner
+    ? reconcileRunner(runnerPorts, root, deliveryNotify)
+    : null;
   const report = mergePrompts(roleResults, prompts);
   const finish = (wakes, code) => {
-    ports.output(formatReport(report, runners, wakes));
+    ports.output(formatReport(report, runner, wakes));
     return code;
   };
   const blocked =
-    report.some((r) => r.state === "blocked") ||
-    runners.some((r) => r.action === "blocked");
+    report.some((r) => r.state === "blocked") || runner?.action === "blocked";
   if (
     wakesWerePaused &&
     !options.roles.length &&
@@ -362,7 +354,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
   ) {
     try {
       await resumeLock(
-        resolve(layout.varDir, "session-resume.lock"),
+        resolve(layout.stateDir, "session-resume.lock"),
         async () => {
           assertOrdinaryWorkspace(root);
           const current = readRoleList(ports, root);
@@ -381,11 +373,11 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
             throw new Error(
               "Could not verify every registered session is live",
             );
-          const env = runnerEnv(runnerPorts.env, runnerPorts.socket);
-          for (const [index, runner] of runners.entries()) {
-            const status = runnerStatus(runnerPorts, runnerTargets[index], env);
+          if (runner) {
+            const env = runnerEnv(runnerPorts.env, runnerPorts.socket);
+            const status = runnerStatus(runnerPorts, root, env);
             if (verifyStarted(status, runner.pid).length)
-              throw new Error(`Could not verify runner ${runner.app}`);
+              throw new Error("Could not verify the Delivery Kit runner");
           }
           if (readRoleList(ports, root).revision !== roleList.revision)
             throw new Error("Registry changed; retry start");

@@ -45,7 +45,7 @@ function parseSettings(root, file, metadata) {
       );
   }
   const {
-    startup: deliveryStartup = {},
+    startup: deliveryStartup = "external",
     sshAgent: deliverySshAgent = "inherit",
     notify: deliveryNotify = [],
   } = nested
@@ -68,12 +68,14 @@ function parseSettings(root, file, metadata) {
     throw new Error(
       `${file}: ${notifyField} must be a list of distinct addresses`,
     );
-  if (!object(deliveryStartup))
-    throw new Error(`${file}: ${startupField} must be an object`);
-  for (const [app, mode] of Object.entries(deliveryStartup)) {
-    if (mode !== "coordinator" && mode !== "external")
-      throw new Error(`${file}: invalid delivery startup mode for ${app}`);
-  }
+  if (object(deliveryStartup))
+    throw new Error(
+      `${file}: ${startupField} is one value for the workspace's Delivery Kit runner, "coordinator" or "external", not a map of apps`,
+    );
+  if (deliveryStartup !== "coordinator" && deliveryStartup !== "external")
+    throw new Error(
+      `${file}: ${startupField} must be "coordinator" or "external"`,
+    );
   if (!["inherit", "checkout", "desktop"].includes(deliverySshAgent))
     throw new Error(`${file}: invalid ${sshAgentField}`);
   if (!object(sessions)) throw new Error(`${file}: sessions must be an object`);
