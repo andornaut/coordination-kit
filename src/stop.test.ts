@@ -49,16 +49,22 @@ function workspace(t: TestContext) {
   const ck = coordinationKit(state);
   const ports = {
     ck,
-    env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
+    env: {
+      CODEX_THREAD_ID: id,
+      CLAUDE_CODE_SESSION_ID: "unrelated",
+      COORDINATION_KIT_ROOT: "/elsewhere",
+      DELIVERY_KIT_ROOT: "/elsewhere",
+    },
     processes: () => [],
     panes: () => [],
     sleep: async () => {},
-    setWakePaused: async (_: unknown, paused: boolean) => {
+    setWakePaused: async (paused: boolean) => {
       calls.push(["wakes", paused]);
     },
     dk: (args: string[], env: Env = {}) => {
       assert.deepEqual(args, ["stop", "--root", root]);
       assert.equal(env.DELIVERY_KIT_ROOT, undefined);
+      assert.equal(env.COORDINATION_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
       calls.push([args[0]]);
@@ -254,7 +260,15 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
   );
   const { runner } = JSON.parse(String(output.at(-1)));
   assert.equal(runner.action, "blocked");
-  assert.match(runner.reason, /drained stop/);
+  assert.match(runner.reason, /drained stop \(it returned no drained stop receipt\)/);
+  await stop({ ...ports, dk: () => ({ status: 1, stdout: "", stderr: "runner lock busy" }) }, [
+    "--root",
+    root,
+  ]);
+  assert.match(
+    JSON.parse(String(output.at(-1))).runner.reason,
+    /drained stop \(delivery-kit stop failed: runner lock busy\)/,
+  );
 });
 
 test("start clears the fence only after full exact restart", async (t) => {

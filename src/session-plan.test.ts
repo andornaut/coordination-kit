@@ -3,7 +3,14 @@ import assert from "node:assert/strict";
 import { test } from "vitest";
 
 import { normaliseRoleList, readRoleList } from "./coordination-cli.ts";
-import { appForRole, launchArgs, marker, plan, windowName } from "./session-plan.ts";
+import {
+  appForRole,
+  launchArgs,
+  marker,
+  plan,
+  sessionNamespace,
+  windowName,
+} from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
 import type { Pane, ProcessInfo, Session, SessionSettings } from "./types.ts";
@@ -230,6 +237,23 @@ test("rejects other schemas, unknown keys and invalid values", () => {
     () => settings({ schema: 2, briefs: { schema: 1 } }),
     /briefs: Unknown role catalog keys: schema/,
   );
+});
+
+test("settings apply the tmux name rule to the namespace and window names", () => {
+  const settings = (root: string, sessions: unknown = {}) =>
+    readWorkspaceSettings(root, () => JSON.stringify({ schema: 2, sessions })).sessions;
+  assert.throws(
+    () => settings("/workspace", { namespace: "my.app" }),
+    /invalid sessions\.namespace: use letters, digits, hyphens or underscores/,
+  );
+  assert.throws(
+    () => settings("/workspace", { windows: { maintainer: "ada.tech" } }),
+    /invalid sessions\.windows name for maintainer/,
+  );
+  const inferred = settings("/srv/my.app");
+  assert.equal(inferred.namespace, "my-app");
+  assert.equal(sessionNamespace(inferred), "my-app");
+  assert.equal(settings("/srv/.app").namespace, "workspace");
 });
 
 test("rejects duplicate launch targets", () => {

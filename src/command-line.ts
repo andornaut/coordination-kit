@@ -1,7 +1,7 @@
 import { realpathSync } from "node:fs";
 import { parseArgs } from "node:util";
 
-import { errorMessage } from "./coordination-cli.ts";
+import { errorMessage, isHarness } from "./coordination-cli.ts";
 import type { Request } from "./types.ts";
 
 // One table defines every command, its options and its help text.
@@ -252,7 +252,7 @@ export function parseCommand(argv: string[]): Request {
   if (command === "status" && request.harness && !positionals.length) {
     throw usage("--harness needs at least one ADDRESS");
   }
-  if (request.harness && !["claude", "codex"].includes(request.harness)) {
+  if (request.harness && !isHarness(request.harness)) {
     throw usage("--harness must be claude or codex");
   }
   if (request.send && request.noBrief) {

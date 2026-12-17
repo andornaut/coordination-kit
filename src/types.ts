@@ -191,8 +191,8 @@ export interface RoleCheckResult {
 }
 
 export interface WakeControl {
-  paused: ((layout: Layout) => boolean) | undefined;
-  set: ((layout: Layout, paused: boolean) => void | Promise<void>) | undefined;
+  paused: (() => boolean) | undefined;
+  set: ((paused: boolean) => void | Promise<void>) | undefined;
 }
 
 export type Tmux = (args: string[]) => string;
@@ -218,9 +218,8 @@ export interface Ports {
     contract: RoleContract,
     ports: { probe: (command: string, args: string[]) => ToolResult },
   ) => ToolSummary;
-  message?: (args: string[]) => unknown;
-  wakePaused?: (layout: Layout) => boolean;
-  setWakePaused?: (layout: Layout, paused: boolean) => void | Promise<void>;
+  wakePaused?: () => boolean;
+  setWakePaused?: (paused: boolean) => void | Promise<void>;
   pendingRoles?: (ports: Ports, root: string) => Set<string>;
   startupWait?: Sleep;
   sleep?: Sleep;

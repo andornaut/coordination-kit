@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 
-import { controlSocket } from "./coordination-cli.ts";
+import { isHarness } from "./coordination-cli.ts";
 import { identity, plan } from "./session-plan.ts";
 import type {
   Pane,
@@ -54,7 +54,7 @@ export function processes(proc: string, socket: string | null): ProcessInfo[] {
     const ppid = Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1]);
     const comm = stat.slice(stat.indexOf("(") + 1, stat.lastIndexOf(")"));
     const entry = { pid: Number(pid), ppid };
-    if (!["codex", "claude"].includes(comm)) {
+    if (!isHarness(comm)) {
       all.push(entry);
       continue;
     }
@@ -156,7 +156,7 @@ export function observeRegisteredSessions(
   if (!roles.length) {
     return [];
   }
-  const all = (ports.processes ?? (() => processes("/proc", controlSocket(roleList))))();
+  const all = (ports.processes ?? (() => processes("/proc", roleList.codexControlSocket)))();
   const panes = (ports.panes ?? inspectPanes)(all);
   return plan(
     roleList,

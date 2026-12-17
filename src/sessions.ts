@@ -14,7 +14,6 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
-  controlSocket,
   errorMessage,
   failingRoles,
   readRoleList,
@@ -47,6 +46,25 @@ import type {
 } from "./types.ts";
 import { loadCatalog, readWorkspaceSettings } from "./workspace-settings.ts";
 
+// flock --nonblock exits 1 when another descriptor holds the lock.
+const FLOCK_CONFLICT = 1;
+
+/** The error for a failed `flock`: contention, a missing flock, or another flock failure. */
+export function lockFailure(path: string, error: unknown): Error {
+  const { code, status, stderr } = error as NodeJS.ErrnoException & {
+    status?: number | null;
+    stderr?: Buffer | string;
+  };
+  if (status === FLOCK_CONFLICT) {
+    return new Error(`Resume lock unavailable: another Workspace Kit command holds ${path}`);
+  }
+  if (code === "ENOENT") {
+    return new Error("Resume lock failed: flock is not installed or not on PATH");
+  }
+  const detail = String(stderr ?? "").trim() || errorMessage(error);
+  return new Error(`Resume lock failed: flock could not lock ${path}: ${detail}`);
+}
+
 export async function resumeLock<T>(path: string, action: () => T | Promise<T>): Promise<T> {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const fd = openSync(path, "a", 0o600);
@@ -56,8 +74,8 @@ export async function resumeLock<T>(path: string, action: () => T | Promise<T>):
       execFileSync("flock", ["--nonblock", "3"], {
         stdio: ["ignore", "pipe", "pipe", fd],
       });
-    } catch {
-      throw new Error("Resume lock unavailable: another helper is active, or flock is unavailable");
+    } catch (error) {
+      throw lockFailure(path, error);
     }
     return await action();
   } finally {
@@ -276,11 +294,7 @@ export function launchSession(
 export async function main(
   ports: Ports = {},
   argv: string[] = process.argv.slice(2),
-  retiredOwner?: unknown,
 ): Promise<number> {
-  if (retiredOwner != null) {
-    throw new Error("The selected launcher owner interface has been retired");
-  }
   const output = ports.output ?? console.log;
   if (!argv.length || ["--help", "-h"].includes(argv[0] ?? "")) {
     output(helpText());
@@ -315,7 +329,7 @@ export async function runSessions(
   const workspaceSettings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
-  const socketPath = controlSocket(roleList);
+  const socketPath = roleList.codexControlSocket;
   const catalog = loadCatalog(root);
   const settings = workspaceSettings.sessions;
   const roles = addresses.length
@@ -464,7 +478,7 @@ export async function runSessions(
         observedState: fresh?.state ?? "unverified",
         orientation:
           eligible && fresh
-            ? queueOrientation(root, fresh, brief, ports.message)
+            ? queueOrientation(ports, root, fresh, brief)
             : {
                 id: orientationId(session, brief),
                 state: "not-sent",
@@ -532,7 +546,7 @@ export async function runSessions(
           observed.remoteRequested &&
           exactRoleList() &&
           currentCatalog()
-            ? queueOrientation(root, observed, brief, ports.message)
+            ? queueOrientation(ports, root, observed, brief)
             : {
                 id: orientationId(fresh, brief),
                 state: "not-sent",
@@ -577,17 +591,18 @@ export async function runSessions(
     }
     let paused: boolean | null = null;
     try {
-      paused = ports.wakePaused ? ports.wakePaused(layout) : wakeControl(ports, root).paused();
+      paused = ports.wakePaused ? ports.wakePaused() : wakeControl(ports, root).paused();
     } catch (error) {
       problems.push(errorMessage(error));
+    }
+    const delivery = deliveryDiagnostics(ports, root);
+    if (delivery.runner.status === "unavailable") {
+      problems.push(`delivery-kit status unavailable: ${String(delivery.runner.reason)}`);
     }
     status = {
       roleCheck: identity,
       wakes: { paused },
-      delivery: {
-        managed: workspaceSettings.deliveryManaged,
-        ...deliveryDiagnostics(ports, root),
-      },
+      delivery: { managed: workspaceSettings.deliveryManaged, ...delivery },
     };
   }
   (ports.output ?? console.log)(

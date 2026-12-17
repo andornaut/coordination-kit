@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
-import { installedMessaging, roleTools } from "./role-tools.ts";
+import { coordinationCli, installedCli, installedMessaging, roleTools } from "./role-tools.ts";
 import {
   operatorMessageId,
   orientationId,
@@ -28,13 +28,6 @@ function workspace(test: TestContext) {
   const varDir = join(root, ".coordination-kit");
   return { root, varDir, stateDir: join(root, ".workspace-kit") };
 }
-
-test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
-  const ports = { ck: () => assert.fail("workspace was loaded") };
-  const owner = {};
-  await assert.rejects(sessions(ports, ["status"], owner), /owner interface has been retired/);
-  await assert.rejects(start(ports, [], owner), /owner interface has been retired/);
-});
 
 test("the CLI rejects retired commands and runner process inspection", () => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
@@ -145,6 +138,16 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
     assert.match(String(messaging.reason), /stable peer range >=20\.0\.0 <21\.0\.0/);
+  }
+  // The lookup applies the whole peer range, not only its major versions.
+  const floor = { ...coordinationCli, range: ">=20.1.0 <21.0.0" };
+  for (const [version, status] of [
+    ["20.0.9", "missing"],
+    ["20.1.0", "available"],
+    ["20.2.3", "available"],
+  ]) {
+    installMessagingFixture(layout, version);
+    assert.equal(installedCli(layout.root, floor).status, status, version);
   }
 });
 
@@ -372,8 +375,13 @@ test("status reports the workspace's delivery runner and each app's last outcome
 
   runnerFields = false;
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
-  assert.deepEqual(output.delivery.runner, { status: "unavailable" });
-  assert.deepEqual(output.problems, []);
+  assert.deepEqual(output.delivery.runner, {
+    status: "unavailable",
+    reason: "Delivery Kit status did not describe the runner",
+  });
+  assert.deepEqual(output.problems, [
+    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+  ]);
 });
 
 test("the wake channel runs the exact installed CLI for the workspace root", (t) => {
@@ -398,7 +406,6 @@ test("the wake channel runs the exact installed CLI for the workspace root", (t)
 
 test("orientation reports sender verification independently of its wake outcome", (t) => {
   const layout = workspace(t);
-  const cli = installMessagingFixture(layout);
   const session = { role: "recipient", harness: "claude" as Harness, id: "recipient-id" };
   const body = "Orientation fixture";
   const brief = {
@@ -411,22 +418,23 @@ test("orientation reports sender verification independently of its wake outcome"
     message: { state: "sent", senderVerification },
     wake: { status: "guarded" },
   });
-  const result = queueOrientation(layout.root, session, brief, (args: string[]) => {
-    assert.deepEqual(args, [
-      cli,
-      "--root",
-      layout.root,
-      "msg",
-      "send",
-      "--to",
-      session.role,
-      "--key",
-      orientationKey(session, brief),
-      "--body-file",
-      brief.path,
-    ]);
-    return receipt("unverified");
-  });
+  const ports: Ports = {
+    ck: (root, args) => {
+      assert.equal(root, layout.root);
+      assert.deepEqual(args, [
+        "msg",
+        "send",
+        "--to",
+        session.role,
+        "--key",
+        orientationKey(session, brief),
+        "--body-file",
+        brief.path,
+      ]);
+      return { status: 0, stdout: JSON.stringify(receipt("unverified")) };
+    },
+  };
+  const result = queueOrientation(ports, layout.root, session, brief);
   assert.deepEqual(result, {
     id,
     state: "sent",

@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { isAbsolute, resolve } from "node:path";
 
 import { UnknownAddress } from "./refusal.ts";
-import { installedMessaging } from "./role-tools.ts";
+import { type InstalledCli, installedMessaging } from "./role-tools.ts";
 import type {
   AppEntry,
   CkPort,
@@ -25,32 +25,40 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const absolute = (value: unknown): value is string => text(value) && isAbsolute(value);
-const isHarness = (value: unknown): value is Harness =>
+export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
 
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
+/** Run an installed kit CLI with this Node.js. A missing or unsupported install fails the call. */
+export function runKit(
+  kit: InstalledCli,
+  args: string[],
+  env: Env | undefined,
+  timeout: number,
+): ProcessResult {
+  if (kit.cli === undefined) {
+    throw new Error(kit.reason);
+  }
+  return spawnSync(process.execPath, [kit.cli, ...args], {
+    encoding: "utf8",
+    env,
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout,
+  });
+}
+
 /** The default CLI port: run the workspace's installed Coordination Kit. */
 // `wake pause` waits up to 30 seconds for in-flight wakes before it answers.
 export function installedCk(timeout = 60000): CkPort {
-  return (root, args, env) => {
-    const messaging = installedMessaging(root);
-    if (messaging.cli === undefined) {
-      throw new Error(messaging.reason);
-    }
-    return spawnSync(process.execPath, [messaging.cli, "--root", root, ...args], {
-      encoding: "utf8",
-      env,
-      maxBuffer: 16 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout,
-    });
-  };
+  return (root, args, env) =>
+    runKit(installedMessaging(root), ["--root", root, ...args], env, timeout);
 }
 
-// Workspace Kit acts for the workspace, never as the calling conversation.
-function operatorEnv(env: Env): Env {
+/** Workspace Kit acts for the workspace, never as the calling conversation. */
+export function operatorEnv(env: Env): Env {
   const result = { ...env };
   delete result.CLAUDE_CODE_SESSION_ID;
   delete result.CODEX_THREAD_ID;
@@ -220,11 +228,6 @@ export function resolveAddresses(roleList: RoleList, addresses: string[]): strin
   return [...roles].sort();
 }
 
-/** The Codex control socket, or null when Coordination Kit reports none. */
-export function controlSocket(roleList: RoleList): string | null {
-  return roleList.codexControlSocket;
-}
-
 export interface Question {
   id: string;
   role: string;
@@ -270,16 +273,16 @@ export function normaliseWakeState(raw: unknown): boolean {
   return raw.paused;
 }
 
-/** Wake control through the CLI. The layout argument is unused: the root names the workspace. */
+/** Wake control through the CLI. */
 export interface CkWakeControl {
-  paused: (layout?: Layout) => boolean;
-  set: (layout: Layout | undefined, paused: boolean) => void;
+  paused: () => boolean;
+  set: (paused: boolean) => void;
 }
 
 export function wakeControl(ports: Ports, root: string): CkWakeControl {
   return {
     paused: () => normaliseWakeState(ckJson(ports, root, ["wake", "status"])),
-    set: (_layout, paused) => {
+    set: (paused) => {
       const args = ["wake", paused ? "pause" : "resume"];
       if (normaliseWakeState(ckJson(ports, root, args)) !== paused) {
         throw new Error(`coordination-kit ${args.join(" ")} was not confirmed`);

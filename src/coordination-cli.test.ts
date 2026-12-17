@@ -4,7 +4,6 @@ import { test } from "vitest";
 
 import {
   ckJson,
-  controlSocket,
   coordinationCheck,
   failingRoles,
   normaliseQuestionList,
@@ -54,8 +53,8 @@ test("role list output is keyed by address and supplies the layout", () => {
     codex: null,
   });
   assert.equal(list.roles["games-workspace"]?.app, "games-workspace");
-  assert.equal(controlSocket(list), "/run/codex.sock");
-  assert.equal(controlSocket(normaliseRoleList(output({ codexControlSocket: null }))), null);
+  assert.equal(list.codexControlSocket, "/run/codex.sock");
+  assert.equal(normaliseRoleList(output({ codexControlSocket: null })).codexControlSocket, null);
   assert.deepEqual(workspaceLayout(list), {
     root: "/games",
     stateDir: "/games/.workspace-kit",
@@ -147,15 +146,15 @@ test("wake control requires Coordination Kit to confirm each transition", () => 
   const ck = coordinationKit({ paused: false });
   const wake = wakeControl({ ck }, "/");
   assert.equal(wake.paused(), false);
-  wake.set(undefined, true);
+  wake.set(true);
   assert.equal(wake.paused(), true);
-  wake.set(undefined, false);
+  wake.set(false);
   assert.deepEqual(
     ck.calls.map(({ args }) => args.join(" ")),
     ["wake status", "wake pause", "wake status", "wake resume"],
   );
   const stuck = wakeControl({ ck: () => ({ status: 0, stdout: '{"paused":true}' }) }, "/");
-  assert.throws(() => stuck.set(undefined, false), /was not confirmed/);
+  assert.throws(() => stuck.set(false), /was not confirmed/);
 });
 
 test("role check passes or fails by exit status and refuses other exits", () => {

@@ -10,6 +10,7 @@ import { loadCatalog } from "./workspace-settings.ts";
 
 const roleContext = {
   root: "/workspace",
+  cli: "/workspace/node_modules/@andornaut/coordination-kit/dist/cli.js",
   role: "reports/publisher",
   harness: "codex",
   id: "fixture-conversation",
@@ -40,6 +41,10 @@ test("an absent catalog supplies a minimal brief for a single registered role", 
   assert.match(brief, /Preserve the handoff hold/);
   assert.match(brief, /reports\/\.worktrees\/publisher/);
   assert.match(brief, /^Checkpoint \.coordination-kit\/handoffs\//m);
+  assert.match(
+    brief,
+    /^Use node '\/workspace\/node_modules\/@andornaut\/coordination-kit\/dist\/cli\.js' --root '\/workspace'$/m,
+  );
   assert.doesNotMatch(brief, /registry\.json/);
   assert.doesNotMatch(brief, /undefined|game policies|delivery operator|Workspace Kit opens/);
 });

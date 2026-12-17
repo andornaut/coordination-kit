@@ -8,17 +8,23 @@ import { test, type TestContext } from "vitest";
 
 import { parseCommand } from "./command-line.ts";
 import { normaliseRoleList } from "./coordination-cli.ts";
-import { queueOrientation } from "./session-brief.ts";
+import { operatorMessageId, queueOrientation } from "./session-brief.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
   launchSession,
+  lockFailure,
   main,
   resumeLock,
   roleChannel,
   runSessions,
   sortWindows,
 } from "./sessions.ts";
-import { coordinationKit, failingRoleCheck, roleEntry } from "./testing/coordination-kit.ts";
+import {
+  coordinationKit,
+  failingRoleCheck,
+  roleEntry,
+  sendingKit,
+} from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo, Session, SessionSettings } from "./types.ts";
 
 // The launch step that start runs for each selected role.
@@ -109,7 +115,8 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(report.schema, 1);
   assert.equal(report.codexControlSocket, "/run/codex/control.sock");
   assert.deepEqual(report.wakes, { paused: false });
-  assert.deepEqual(report.delivery.runner, { status: "unavailable" });
+  assert.equal(report.delivery.runner.status, "unavailable");
+  assert.match(report.delivery.runner.reason, /Delivery Kit status did not describe the runner/);
   assert.deepEqual(report.roleCheck, {
     passed: true,
     report: {
@@ -129,7 +136,9 @@ test("status reports Coordination Kit's role check and wakes beside the session 
       ],
     },
   });
-  assert.deepEqual(report.problems, []);
+  assert.deepEqual(report.problems, [
+    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
+  ]);
   assert.deepEqual(
     ck.calls.slice(-2).map(({ args }) => args),
     [
@@ -143,6 +152,7 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(report.sessions[0].state, "unbound");
   assert.deepEqual(report.problems, [
     "coordination-kit role check reported failing roles: coordinator (unbound)",
+    "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
   ]);
 });
 
@@ -173,10 +183,24 @@ test("resume lock excludes concurrent helpers across an await and releases on de
     await Promise.resolve();
     await assert.rejects(
       () => resumeLock(path, () => assert.fail("duplicate lock")),
-      /lock unavailable/,
+      /Resume lock unavailable: another Workspace Kit command holds/,
     );
   });
   assert.equal(await resumeLock(path, () => "released"), "released");
+});
+
+test("a lock failure tells contention from a missing or failing flock", () => {
+  const failure = (fields: object) =>
+    lockFailure("/state/lock", Object.assign(new Error("Command failed: flock"), fields)).message;
+  assert.match(failure({ status: 1 }), /^Resume lock unavailable: another Workspace Kit command/);
+  assert.equal(
+    failure({ code: "ENOENT" }),
+    "Resume lock failed: flock is not installed or not on PATH",
+  );
+  assert.equal(
+    failure({ status: 64, stderr: Buffer.from("flock: bad descriptor\n") }),
+    "Resume lock failed: flock could not lock /state/lock: flock: bad descriptor",
+  );
 });
 
 test("alphabetical insertion swaps only known windows and leaves unknown windows fixed", () => {
@@ -283,7 +307,9 @@ test("--no-brief --new launches a fresh Claude handoff target that joins first",
   assert.match(launches[0]!, new RegExp(`'--session-id' '${session.id}'`));
   assert.doesNotMatch(launches[0]!, /'--resume'/);
   const brief = readFileSync(session.brief.path, "utf8");
-  assert.ok(brief.includes(`First run coordination-kit --root ${root} join coordinator,`));
+  const ckCommand = `node '${join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js")}' --root '${root}'`;
+  assert.ok(brief.includes(`First run ${ckCommand} join coordinator,`));
+  assert.ok(brief.includes(`\nUse ${ckCommand}\n`));
   assert.match(brief, /keep the handoff hold/);
   assert.equal(session.orientation.state, "not-sent");
 
@@ -291,10 +317,11 @@ test("--no-brief --new launches a fresh Claude handoff target that joins first",
   state.roles[0]!.conversations = { codex: null, claude: target };
   await assert.rejects(
     launch(ports, ["--new", "--no-brief", "--harness", "codex", "--root", root, "coordinator"]),
-    new RegExp(
-      "cannot create a Codex thread\\. Launch Codex in the role's tmux window " +
-        "and run coordination-kit join coordinator there",
-    ),
+    (error: Error) =>
+      error.message.endsWith(
+        "cannot create a Codex thread. Launch Codex in the role's tmux window " +
+          `and run ${ckCommand} join coordinator there`,
+      ),
   );
   state.roles[0]!.harness = "claude";
   state.roles[0]!.conversations = { codex: id, claude: null };
@@ -512,38 +539,48 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   await assert.rejects(main(ports, ["brief", "--root", root]), /needs at least one ADDRESS/);
 });
 
-test("orientation reuses its ID and reports an ambiguous send without private output", (t) => {
-  const { root } = startupFixture(t);
+test("orientation reuses its ID and reports an ambiguous send with its cause", (t) => {
+  const { ck, root } = startupFixture(t);
   const calls: any[] = [];
   const brief = {
     hash: "brief-hash",
     path: "/repo/var/session-briefs/brief.md",
   };
-  const send = (args: string[]) => {
+  const sending = sendingKit(ck, (args) => {
     calls.push(args);
     return {
       duplicate: calls.length > 1,
       message: { state: "sent" },
       wake: { status: "accepted" },
     };
+  });
+  const ports: Ports = {
+    env: { CODEX_THREAD_ID: id },
+    ck: (workspace, args, env) => {
+      assert.equal(env?.CODEX_THREAD_ID, undefined, "sends as the operator");
+      return sending(workspace, args, env);
+    },
   };
-  const first = queueOrientation(root, session(), brief, send);
-  const second = queueOrientation(root, session(), brief, send);
+  const first = queueOrientation(ports, root, session(), brief);
+  const second = queueOrientation(ports, root, session(), brief);
   assert.equal(first.id, second.id);
+  assert.equal(first.state, "sent");
   assert.equal(calls.length, 2, "one send per orientation, no dispatch");
   for (const flag of ["dispatch", "message", "--from", "unblock"]) {
     assert.equal(calls.flat().includes(flag), false, flag);
   }
-  const failure = queueOrientation(root, session(), brief, () => {
-    throw new Error("private output");
-  });
+  const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
+  const failure = queueOrientation(failing, root, session(), brief);
   assert.equal(failure.id, first.id);
   assert.equal(failure.state, "unavailable");
+  assert.equal(
+    failure.reason,
+    "The store send outcome is unverified: coordination-kit msg send failed: store locked",
+  );
   assert.equal(
     failure.nextAction,
     `Check coordination-kit msg peek ${first.id} with the canonical coordinator root before any retry`,
   );
-  assert.equal(JSON.stringify(failure).includes("private output"), false);
 });
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
@@ -556,12 +593,11 @@ test("brief CLI writes orientation only and never launches or messages", async (
   let output: any;
   await main(
     {
-      ck,
+      ck: sendingKit(ck, () => assert.fail("artifact command sent message")),
       processes: () => [],
       panes: () => [],
       tools: availableTools,
       tmux: () => assert.fail("artifact command launched frontend"),
-      message: () => assert.fail("artifact command sent message"),
       output: (text) => {
         output = JSON.parse(text);
       },
@@ -594,7 +630,10 @@ for (const mode of [
     const calls: any[] = [];
     const currentFrontend = { ...frontend, cwd: root };
     const ports: Ports = {
-      ck,
+      ck: sendingKit(ck, (args) => {
+        calls.push(args);
+        return { message: { state: "sent" }, wake: { status: "accepted" } };
+      }),
       tools: () => ({
         capabilities: [],
         launchIssues: mode === "missing-core" ? ["missing core CLI"] : [],
@@ -630,10 +669,6 @@ for (const mode of [
         }
         return "";
       },
-      message: (args) => {
-        calls.push(args);
-        return { message: { state: "sent" }, wake: { status: "accepted" } };
-      },
       output: (text) => {
         output = JSON.parse(text);
       },
@@ -665,17 +700,16 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   const messages: any[] = [];
   const stored = new Map();
   const ports: Ports = {
-    ck,
     tools: availableTools,
     processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
     panes: () => (visible ? [{ ...pane, frontends: [{ ...frontend, cwd: root }] }] : []),
     startupWait: async () => {},
     tmux: (args) => (args[0] === "new-session" ? "%1" : ""),
-    message: (args) => {
+    ck: sendingKit(ck, (args) => {
       messages.push(args);
       // The store send seam: a repeated ID with identical content stores nothing new.
       const option = (name: string) => String(args[args.indexOf(name) + 1]);
-      const id = args[5];
+      const id = operatorMessageId(option("--key"));
       const record = {
         id,
         to: option("--to"),
@@ -691,7 +725,7 @@ test("delayed frontend visibility requires explicit guarded orientation completi
         message: { id, state: "sent" },
         wake: { status: "accepted" },
       };
-    },
+    }),
     output: (text) => {
       output = JSON.parse(text);
     },
@@ -736,7 +770,7 @@ for (const mode of [
     const ck = mode === "role-check" ? failingRoleCheck(fixture.ck, ["coordinator"]) : fixture.ck;
     let snapshots = 0;
     const ports: Ports = {
-      ck,
+      ck: sendingKit(ck, () => assert.fail("ineligible owner messaged")),
       tools: availableTools,
       processes: () => {
         if (++snapshots === 2 && mode === "changed-registry") {
@@ -766,7 +800,6 @@ for (const mode of [
               },
             ],
       tmux: () => assert.fail("brief send touched tmux"),
-      message: () => assert.fail("ineligible owner messaged"),
       output: (text) => {
         const [session] = JSON.parse(text).sessions;
         const result = session.orientation;
@@ -798,7 +831,10 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   let output: any;
   await main(
     {
-      ck,
+      ck: sendingKit(ck, (args) => {
+        messages.push(args);
+        return { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } };
+      }),
       tools: availableTools,
       processes: () => [claude],
       panes: () => [
@@ -811,14 +847,6 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
         },
       ],
       tmux: () => assert.fail("brief send touched tmux"),
-      message: (args) => {
-        messages.push(args);
-        return {
-          duplicate: false,
-          message: { id: args[5], state: "sent" },
-          wake: { status: "accepted" },
-        };
-      },
       output: (text) => {
         output = JSON.parse(text);
       },

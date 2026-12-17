@@ -1,24 +1,19 @@
-import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-
-import { errorMessage, isObject } from "./coordination-cli.ts";
+import { errorMessage, isObject, operatorEnv, runKit } from "./coordination-cli.ts";
+import { deliveryCli, installedCli } from "./role-tools.ts";
 import type { DkPort, Env, Json, Ports, ProcessResult, RoleList } from "./types.ts";
 
-// Delivery Kit takes the workspace root as an argument, so the environment only
-// carries the SSH agent choice and never the caller's native session identity.
+// Delivery Kit takes the workspace root as an argument, so the environment carries
+// no kit root and only the SSH agent choice, and never the caller's native session identity.
 export function runnerEnv(base: Env, socket: string | undefined): Env {
-  const env = { ...base };
+  const env = operatorEnv(base);
+  delete env.DELIVERY_KIT_ROOT;
+  delete env.COORDINATION_KIT_ROOT;
   delete env.SSH_AUTH_SOCK;
   if (socket !== undefined) {
     env.SSH_AUTH_SOCK = socket;
   }
-  delete env.CLAUDE_CODE_SESSION_ID;
-  delete env.CODEX_THREAD_ID;
   return env;
 }
-
-const DK_CLI = "node_modules/@andornaut/delivery-kit/dist/cli.js";
 
 /** Fail on a delivery.notify entry that is neither a role address nor an app. */
 export function assertNotifyAddresses(roleList: RoleList, notify: string[]): void {
@@ -167,26 +162,23 @@ export function currentRunnerPid(status: RunnerStatus): number | null {
  * each call.
  */
 export function workspaceDk(root: string, timeout = 300000): DkPort {
-  const cli = resolve(root, DK_CLI);
-  return (args, env) => {
-    if (!existsSync(cli)) {
-      throw new Error(`Workspace Delivery Kit CLI missing: ${cli}`);
-    }
-    return spawnSync(process.execPath, [cli, ...args], {
-      encoding: "utf8",
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout,
-    });
-  };
+  return (args, env) => runKit(installedCli(root, deliveryCli), args, env, timeout);
 }
 
 export function dkJson(ports: { dk: DkPort }, args: string[], env: Env): unknown {
   const result = ports.dk(args, env);
-  if (result.status !== 0) {
-    throw new Error(`delivery-kit ${args[0]} failed: ${result.stderr?.trim()}`);
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      `delivery-kit ${args[0]} failed: ${
+        result.stderr?.trim() || result.error?.message || `exit ${result.status}`
+      }`,
+    );
   }
-  return JSON.parse(result.stdout ?? "");
+  try {
+    return JSON.parse(result.stdout ?? "");
+  } catch {
+    throw new Error(`delivery-kit ${args[0]} printed invalid JSON`);
+  }
 }
 
 /** The root runner's status fields. */
@@ -199,17 +191,20 @@ export const stopCommandTimeout = 1_080_000;
 
 export function stopManagedRunner(ports: { dk: DkPort; env: Env }, root: string): RunnerResult {
   const env = runnerEnv(ports.env, undefined);
+  let cause = "it returned no drained stop receipt";
   try {
     const result = stopReceiptResult(dkJson(ports, dkCommand.stop(root), env));
     if (result) {
       return result;
     }
-  } catch {
-    // Every failure is reported as the same blocked stop.
+  } catch (error) {
+    cause = errorMessage(error);
   }
   return {
     action: "blocked",
-    reason: "Delivery Kit did not verify a drained stop. Check delivery-kit status before retrying",
+    reason:
+      `Delivery Kit did not verify a drained stop (${cause}). ` +
+      "Check delivery-kit status before retrying",
   };
 }
 
@@ -280,10 +275,11 @@ function observeRunner(runner: RunnerStatus) {
 /**
  * Observe the workspace runner and each delivery app's last outcome with one
  * `status --root ROOT`. Returns {runner, apps}; the runner is
- * {status: "unavailable"} when the call or its output fails.
+ * {status: "unavailable", reason} when the call or its output fails.
  */
 export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json; apps: Json[] } {
-  const env = runnerEnv(process.env, process.env.SSH_AUTH_SOCK);
+  const base = ports.env ?? process.env;
+  const env = runnerEnv(base, base.SSH_AUTH_SOCK);
   try {
     const status = dkJson({ dk: ports.dk ?? workspaceDk(root, 3000) }, dkCommand.status(root), env);
     const runner = observeRunner(rootRunner(status));
@@ -299,7 +295,7 @@ export function deliveryDiagnostics(ports: Ports, root: string): { runner: Json;
           return { app: appId, ...(outcome ? { outcome } : {}) };
         }),
     };
-  } catch {
-    return { runner: { status: "unavailable" }, apps: [] };
+  } catch (error) {
+    return { runner: { status: "unavailable", reason: errorMessage(error) }, apps: [] };
   }
 }

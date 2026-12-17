@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import { resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { isHarness, resolveAddresses, roleEntry } from "./coordination-cli.ts";
+import { coordinationCommand } from "./role-tools.ts";
 import type {
   Harness,
   Pane,
@@ -16,9 +17,13 @@ export const verification =
   "Native project, pending questions, quota, HOLD and Remote Control connection " +
   "require supported native verification by the caller.";
 
+/** A tmux session or window name Workspace Kit accepts: no `.` or `:`, which tmux targets use. */
+export const TMUX_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_-]*$/;
+export const TMUX_NAME_RULE = "use letters, digits, hyphens or underscores";
+
 function tmuxName(value: unknown, label: string): string {
-  if (typeof value !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/.test(value)) {
-    throw new Error(`Invalid ${label}: use letters, digits, hyphens or underscores`);
+  if (typeof value !== "string" || !TMUX_NAME.test(value)) {
+    throw new Error(`Invalid ${label}: ${TMUX_NAME_RULE}`);
   }
   return value;
 }
@@ -169,7 +174,7 @@ export function plan(
   if (!options.roles?.length) {
     throw new Error("Select at least one ADDRESS");
   }
-  if (options.harness && !["codex", "claude"].includes(options.harness)) {
+  if (options.harness && !isHarness(options.harness)) {
     throw new Error("Invalid harness");
   }
   const { settings } = options;
@@ -219,7 +224,7 @@ export function plan(
         options.create && harness === "codex"
           ? "no registered codex conversation, and Workspace Kit cannot create a Codex thread. " +
             "Launch Codex in the role's tmux window and run " +
-            `coordination-kit join ${role} there`
+            `${coordinationCommand(roleList.root)} join ${role} there`
           : `no registered ${harness} conversation`;
       if (!options.includeUnbound) {
         throw new Error(`${role}: ${reason}`);

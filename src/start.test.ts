@@ -583,9 +583,18 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const dk = workspaceDk(dir, 30000);
   assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
-  const dist = join(dir, "node_modules/@andornaut/delivery-kit/dist");
-  mkdirSync(dist, { recursive: true });
-  writeFileSync(join(dist, "cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
+  const kit = join(dir, "node_modules/@andornaut/delivery-kit");
+  mkdirSync(join(kit, "dist"), { recursive: true });
+  writeFileSync(join(kit, "dist/cli.js"), "console.log(JSON.stringify(process.argv.slice(2)));");
+  assert.throws(() => dk(["status"], {}), /Workspace Delivery Kit CLI missing/);
+  writeFileSync(
+    join(kit, "package.json"),
+    JSON.stringify({
+      name: "@andornaut/delivery-kit",
+      version: "15.0.0",
+      bin: { "delivery-kit": "dist/cli.js" },
+    }),
+  );
   const result = dk(["status", "--root", dir], {});
   assert.deepEqual(JSON.parse(String(result.stdout)), ["status", "--root", dir]);
 });

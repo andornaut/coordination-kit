@@ -1,16 +1,16 @@
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { isObject, roleEntry } from "./coordination-cli.ts";
+import { ckJson, errorMessage, isObject, roleEntry } from "./coordination-cli.ts";
 import { renderBrief, roleContract } from "./role-catalog.ts";
-import { installedMessaging } from "./role-tools.ts";
+import { cliCommand, installedMessaging } from "./role-tools.ts";
 import { appForRole, plan } from "./session-plan.ts";
 import type {
   Brief,
   Layout,
   Orientation,
+  Ports,
   RoleList,
   Session,
   SessionSettings,
@@ -32,6 +32,10 @@ export function startupBrief(
   settings?: SessionSettings,
 ): Brief {
   const { root, stateDir } = layout;
+  const { cli, reason } = installedMessaging(root);
+  if (cli === undefined) {
+    throw new Error(reason);
+  }
   const workspaceScope = roleContract(catalog, session.role).scope === "workspace";
   const app = appForRole(roleEntry(roleList, session.role));
   const contacts = [];
@@ -63,13 +67,14 @@ export function startupBrief(
   const join =
     session.registered === false
       ? "This conversation is not registered yet. " +
-        `First run coordination-kit --root ${root} join ${session.role}, ` +
+        `First run ${cliCommand(cli, root)} join ${session.role}, ` +
         "and keep the handoff hold.\n"
       : "";
   const text = `Orientation only. Preserve native questions, WIP and independent holds.\n${join}${renderBrief(
     catalog,
     {
       root,
+      cli,
       role: session.role,
       harness: session.harness,
       id: session.id,
@@ -154,39 +159,17 @@ export function orientationId(
   return operatorMessageId(orientationKey(session, brief));
 }
 
-// Workspace Kit sends as the operator, never as the calling conversation.
-const sendJson = (args: string[]): unknown => {
-  const env = { ...process.env };
-  delete env.CLAUDE_CODE_SESSION_ID;
-  delete env.CODEX_THREAD_ID;
-  return JSON.parse(
-    execFileSync(process.execPath, args, {
-      encoding: "utf8",
-      env,
-      maxBuffer: 65536,
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: 30000,
-    }),
-  );
-};
-
+/** Send a role its orientation as the operator, through the Coordination Kit port. */
 export function queueOrientation(
+  ports: Ports,
   root: string,
   session: Pick<Session, "harness" | "id" | "role">,
   brief: Brief,
-  invoke: (args: string[]) => unknown = sendJson,
 ): Orientation {
   const id = orientationId(session, brief);
   try {
-    const messaging = installedMessaging(root);
-    if (messaging.cli === undefined) {
-      throw new Error(messaging.reason);
-    }
     // msg send stores the brief before attempting the guarded wake.
-    const sent = invoke([
-      messaging.cli,
-      "--root",
-      root,
+    const sent = ckJson(ports, root, [
       "msg",
       "send",
       "--to",
@@ -205,12 +188,12 @@ export function queueOrientation(
       wake: (wake.status as string | undefined) ?? "unknown",
       handling: "unverified",
     };
-  } catch {
+  } catch (error) {
     return {
       id,
       state: "unavailable",
       handling: "unverified",
-      reason: "The store send outcome is unverified",
+      reason: `The store send outcome is unverified: ${errorMessage(error)}`,
       nextAction: `Check coordination-kit msg peek ${id} with the canonical coordinator root before any retry`,
     };
   }

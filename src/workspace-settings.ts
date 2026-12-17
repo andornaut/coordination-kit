@@ -4,6 +4,7 @@ import { basename, resolve } from "node:path";
 import { isObject } from "./coordination-cli.ts";
 import { Refusal } from "./refusal.ts";
 import { type Catalog, validateCatalog } from "./role-catalog.ts";
+import { TMUX_NAME, TMUX_NAME_RULE } from "./session-plan.ts";
 import type { WorkspaceSettings } from "./types.ts";
 
 const token = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/;
@@ -89,22 +90,27 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (extraSessions.length) {
     throw new Error(`${file}: unknown session settings ${extraSessions.join(", ")}`);
   }
-  const inferred = basename(root).replaceAll(/[^A-Za-z0-9_.-]/g, "-");
+  // tmux session and window names follow one rule, so start accepts every name check accepts.
+  const tmuxName = (value: unknown): value is string =>
+    typeof value === "string" && TMUX_NAME.test(value);
+  const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
   const {
     claudeModel,
     claudeRemoteControlTitlePrefix,
-    namespace = token.test(inferred) ? inferred : "workspace",
+    namespace = tmuxName(inferred) ? inferred : "workspace",
     remoteControl = true,
     windows = {},
   } = sessions;
-  if (
-    typeof namespace !== "string" ||
-    !token.test(namespace) ||
-    typeof remoteControl !== "boolean" ||
-    !isObject(windows) ||
-    !Object.values(windows).every((name) => typeof name === "string" && token.test(name))
-  ) {
+  if (typeof remoteControl !== "boolean" || !isObject(windows)) {
     throw new Error(`${file}: invalid session settings`);
+  }
+  if (!tmuxName(namespace)) {
+    throw new Error(`${file}: invalid sessions.namespace: ${TMUX_NAME_RULE}`);
+  }
+  for (const [role, name] of Object.entries(windows)) {
+    if (!tmuxName(name)) {
+      throw new Error(`${file}: invalid sessions.windows name for ${role}: ${TMUX_NAME_RULE}`);
+    }
   }
   const optionalToken = (value: unknown, label: string): string | undefined => {
     if (value !== undefined && (typeof value !== "string" || !token.test(value))) {

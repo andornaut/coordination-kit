@@ -12,7 +12,7 @@ import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-r
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
 import { CHANNEL_SERVER, resumeLock } from "./sessions.ts";
 import { classifyPane, formatReport } from "./start.ts";
-import type { Ports, Session, SessionSettings, Tmux } from "./types.ts";
+import type { Ports, Session, Tmux } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
@@ -38,7 +38,6 @@ async function stopFrontend(
   session: Session,
   observe: (previous: Session) => Session | undefined,
   ports: Ports,
-  settings: SessionSettings,
   pending: Set<string>,
 ): Promise<StopResult> {
   const { harness, id, pane, reason, role, state } = session;
@@ -143,7 +142,7 @@ export async function main(
     resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
       currentRoleList();
       if (!scoped) {
-        await wake.set!(layout, true);
+        await wake.set!(true);
         currentRoleList();
       }
       const runner = !scoped && deliveryManaged ? stopManagedRunner(runnerPorts, root) : null;
@@ -169,7 +168,6 @@ export async function main(
             session,
             (previous) => observe(previous).find((current) => current.role === session.role),
             ports,
-            settings,
             pending,
           ),
         );

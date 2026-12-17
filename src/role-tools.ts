@@ -15,8 +15,6 @@ import type {
 const coordinationKit = "@andornaut/coordination-kit";
 const deliveryKit = "@andornaut/delivery-kit";
 const coordinationPeer = workspacePackage.peerDependencies[coordinationKit];
-const [, coordinationMajorFloor = NaN, coordinationMajorLimit = NaN] =
-  /^>=(\d+)\.0\.0 <(\d+)\.0\.0$/.exec(coordinationPeer)?.map(Number) ?? [];
 
 interface InstalledPackage {
   name: string;
@@ -75,7 +73,8 @@ export function kitVersions(root: string): KitVersions {
   };
 }
 
-const stable = /^(\d+)\.(\d+)\.(\d+)$/;
+// A stable semantic version: no prerelease, no build and no leading zeros.
+const stable = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 
 function compareVersions(left: number[], right: number[]): number {
   for (let index = 0; index < 3; index++) {
@@ -154,21 +153,45 @@ export function probeBinary(command: string, args: string[], env: Env = process.
   }
 }
 
-export interface Messaging {
+/** A kit CLI found at the workspace root, or why none was. */
+export interface InstalledCli {
   status: "available" | "missing";
   cli?: string;
   version?: string;
   reason?: string;
 }
 
-export function installedMessaging(root: string): Messaging {
-  const directory = resolve(root, "node_modules", coordinationKit);
+/** A kit package and the `bin` entry Workspace Kit runs. */
+export interface KitCli {
+  name: string;
+  bin: string;
+  label: string;
+  /** The peer range the installed version must satisfy, when Workspace Kit enforces one. */
+  range?: string;
+}
+
+export const coordinationCli: KitCli = {
+  name: coordinationKit,
+  bin: "coordination-kit",
+  label: "Coordination Kit",
+  range: coordinationPeer,
+};
+
+// `check` reports a Delivery Kit outside its peer range; runner calls do not enforce it.
+export const deliveryCli: KitCli = {
+  name: deliveryKit,
+  bin: "delivery-kit",
+  label: "Delivery Kit",
+};
+
+/** The CLI a kit installed at the workspace root declares in its package `bin`. */
+export function installedCli(root: string, kit: KitCli): InstalledCli {
+  const directory = resolve(root, "node_modules", kit.name);
   try {
-    const pkg = installedPackage(root, coordinationKit);
-    const bin = pkg.bin?.["coordination-kit"];
-    const major = Number(/^([1-9]\d*)\.\d+\.\d+$/.exec(pkg.version)?.[1]);
+    const pkg = installedPackage(root, kit.name);
+    const bin = pkg.bin?.[kit.bin];
     if (
-      !(major >= coordinationMajorFloor && major < coordinationMajorLimit) ||
+      (kit.range !== undefined && !inPeerRange(kit.range, pkg.version)) ||
       typeof bin !== "string" ||
       !bin ||
       isAbsolute(bin)
@@ -183,14 +206,37 @@ export function installedMessaging(root: string): Messaging {
   } catch {
     return {
       status: "missing",
-      reason: `Workspace Coordination Kit CLI missing or incompatible (stable peer range ${coordinationPeer})`,
+      reason:
+        kit.range === undefined
+          ? `Workspace ${kit.label} CLI missing or invalid in ${directory}`
+          : `Workspace ${kit.label} CLI missing or incompatible (stable peer range ${kit.range})`,
     };
   }
 }
 
+export function installedMessaging(root: string): InstalledCli {
+  return installedCli(root, coordinationCli);
+}
+
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+
+/** The quoted shell command that runs a Coordination Kit CLI for a workspace root. */
+export function cliCommand(cli: string, root: string): string {
+  return `node ${shellQuote(cli)} --root ${shellQuote(root)}`;
+}
+
+/** The quoted shell command that runs the workspace's installed Coordination Kit CLI. */
+export function coordinationCommand(root: string): string {
+  const { cli, reason } = installedMessaging(root);
+  if (cli === undefined) {
+    throw new Error(reason);
+  }
+  return cliCommand(cli, root);
+}
+
 export interface RoleToolPorts {
   probe?: (command: string, args: string[]) => ToolResult;
-  messaging?: (root: string) => Messaging;
+  messaging?: (root: string) => InstalledCli;
 }
 
 export function roleTools(

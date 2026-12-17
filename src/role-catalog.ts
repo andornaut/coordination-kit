@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
-import { relative, resolve } from "node:path";
+import { relative } from "node:path";
 
+import { isHarness } from "./coordination-cli.ts";
+import { cliCommand } from "./role-tools.ts";
 import type { Harness, RoleContract, ToolSelection } from "./types.ts";
 
 type Json = Record<string, unknown>;
@@ -198,6 +200,8 @@ interface ToolObservation {
 /** The explicit startup context a brief is rendered from. */
 export interface BriefContext {
   root: string;
+  /** The installed Coordination Kit CLI. */
+  cli: string;
   role: string;
   harness: Harness;
   id: string;
@@ -213,10 +217,10 @@ export interface BriefContext {
 function requireContext(context: unknown): asserts context is BriefContext {
   if (
     !record(context) ||
-    !["root", "role", "harness", "id", "cwd", "worktree", "checkpoint"].every((key) =>
+    !["root", "cli", "role", "harness", "id", "cwd", "worktree", "checkpoint"].every((key) =>
       text(context[key]),
     ) ||
-    !["claude", "codex"].includes(context.harness as string) ||
+    !isHarness(context.harness) ||
     typeof context.registryRevision !== "number" ||
     !Number.isSafeInteger(context.registryRevision) ||
     context.registryRevision < 0 ||
@@ -260,8 +264,6 @@ export function renderBrief(input: unknown, context: unknown): string {
     throw new Error("Invalid role contacts");
   }
   const observations = observedTools(catalog, context.tools ?? []);
-  const quote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
-  const ck = resolve(context.root, "node_modules/@andornaut/coordination-kit/dist/cli.js");
   const workspacePath = (path: string) => {
     const fromRoot = relative(context.root, path);
     return fromRoot && !fromRoot.startsWith("..") ? fromRoot : path;
@@ -277,7 +279,7 @@ export function renderBrief(input: unknown, context: unknown): string {
   return [
     `Role ${context.role} on ${context.harness}. Conversation ${context.id}. ` +
       `Registry revision ${context.registryRevision}.`,
-    `Use COORDINATION_KIT_ROOT=${quote(context.root)} node ${quote(ck)}`,
+    `Use ${cliCommand(context.cli, context.root)}`,
     `Checkpoint ${workspacePath(context.checkpoint)}.`,
     `Native directory ${context.cwd}. Role worktree ${context.worktree}.`,
     context.held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",

@@ -91,8 +91,6 @@ export function assertHarness(
   }
 }
 
-export { runnerEnv };
-
 export function runnerRunning(status: RunnerStatus): boolean {
   return status.runner_lock_held || status.loop_lock_held;
 }
@@ -372,11 +370,7 @@ function defaultPorts(): StartPorts {
 export async function main(
   overrides: Ports = {},
   argv: string[] = process.argv.slice(2),
-  retiredOwner?: unknown,
 ): Promise<number> {
-  if (retiredOwner != null) {
-    throw new Error("The selected launcher owner interface has been retired");
-  }
   const ports: StartPorts = { ...defaultPorts(), ...overrides } as StartPorts;
   const options = parseStartArgs(argv);
   if (options.help) {
@@ -411,7 +405,7 @@ async function startWorkspace(
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
   assertNotifyAddresses(roleList, deliveryNotify);
-  const wakesWerePaused = wake.paused?.(layout) === true;
+  const wakesWerePaused = wake.paused?.() === true;
   // Only an unscoped start manages the runner. Held preparation starts sessions only.
   const manageRunner = deliveryManaged && !options.roles.length && !options.noBrief;
   const roleResults: RoleResult[] = [];
@@ -480,7 +474,7 @@ async function startWorkspace(
         if (readRoleList(ports, root).revision !== roleList.revision) {
           throw new Error("Registry changed; retry start");
         }
-        await wake.set!(layout, false);
+        await wake.set!(false);
       });
     } catch (error) {
       return finish({ paused: true, resumed: false, reason: errorMessage(error) }, 1);

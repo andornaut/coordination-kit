@@ -157,3 +157,11 @@ export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { ch
   };
   return Object.assign(port, { checks });
 }
+
+/** Wrap a Coordination Kit port so that `msg send` prints the JSON that send returns. */
+export function sendingKit(ck: CkPort, send: (args: string[]) => unknown): CkPort {
+  return (root, args, env) =>
+    args[0] === "msg" && args[1] === "send"
+      ? { status: 0, stdout: JSON.stringify(send(args)), stderr: "" }
+      : ck(root, args, env);
+}
