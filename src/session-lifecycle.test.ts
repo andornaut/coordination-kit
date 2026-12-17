@@ -739,7 +739,7 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   ports.tmux = () => assert.fail("live completion mutated tmux");
   await launch(ports, selection);
   assert.deepEqual(messages, []);
-  await main(ports, ["brief", "--send", ...selection]);
+  assert.equal(await main(ports, ["brief", "--send", ...selection]), 0);
   const first = output.sessions[0].orientation;
   assert.equal(first.state, "sent");
   assert.equal(first.wake, "accepted");
@@ -816,7 +816,7 @@ for (const mode of [
         }
       },
     };
-    await main(ports, ["brief", "--send", "--root", root, "coordinator"]);
+    assert.equal(await main(ports, ["brief", "--send", "--root", root, "coordinator"]), 1);
     if (mode === "role-check") {
       assert.deepEqual((ck as { checks?: string[][] }).checks, [["coordinator"]]);
     }
@@ -829,7 +829,7 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
   const messages: any[] = [];
   let output: any;
-  await main(
+  const exit = await main(
     {
       ck: sendingKit(ck, (args) => {
         messages.push(args);
@@ -856,6 +856,7 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   assert.equal(output.sessions[0].harness, "claude");
   assert.equal(output.sessions[0].orientation.state, "sent");
   assert.equal(messages.length, 1);
+  assert.equal(exit, 0);
 });
 
 test("send flag cannot add messaging to other commands", async () => {

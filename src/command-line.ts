@@ -101,7 +101,8 @@ export const commands: Record<string, CommandSpec> = {
     title: "Write the startup brief of each selected role.",
     description:
       "Write each brief under the state directory and print the JSON report. " +
-      "--send also sends it to a verified live session.",
+      "--send also sends it to a verified live session, and exits 1 when it reports " +
+      "a brief as not-sent.",
   },
   start: {
     addresses: "optional",

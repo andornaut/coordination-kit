@@ -63,7 +63,7 @@ export async function main(args: string[], entry: string): Promise<number> {
     return await sessions({}, args);
   } catch (error) {
     if (error instanceof Refusal) {
-      console.error(JSON.stringify({ schema: 1, error: error.code, ...error.detail }));
+      console.error(JSON.stringify({ error: error.code, ...error.detail }));
       return EXIT_REFUSED;
     }
     console.error(`workspace-kit: ${errorMessage(error)}`);

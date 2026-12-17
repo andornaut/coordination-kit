@@ -1,5 +1,5 @@
 /**
- * A refusal: the CLI prints `{schema: 1, error: CODE, ...detail}` on stderr and exits 3, like a
+ * A refusal: the CLI prints `{error: CODE, ...detail}` on stderr and exits 3, like a
  * Delivery Kit or Coordination Kit refusal.
  */
 export class Refusal extends Error {

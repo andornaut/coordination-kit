@@ -83,7 +83,6 @@ test("the CLI takes --root, then COORDINATION_KIT_ROOT, and exits 3 without work
       });
       assert.equal(result.status, 3, `${command} exits 3`);
       assert.deepEqual(JSON.parse(result.stderr), {
-        schema: 1,
         error: "config-missing",
         path: join(expected, "workspace-kit.json"),
       });
@@ -112,7 +111,6 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     });
     assert.equal(result.status, 3, `${command} exits 3: ${result.stderr}`);
     assert.deepEqual(JSON.parse(result.stderr), {
-      schema: 1,
       error: "unknown-address",
       address: "nobody",
     });

@@ -12,7 +12,7 @@ import {
 import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
+import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   errorMessage,
   failingRoles,
@@ -290,7 +290,10 @@ export function launchSession(
   return { ...session, pane, action: "launch-requested" };
 }
 
-/** Run `status` or `brief`. Both print one JSON report and exit 0. */
+/**
+ * Run `status` or `brief`. Both print one JSON report and exit 0, except that `brief --send`
+ * exits 1 when it did not send a requested brief.
+ */
 export async function main(
   ports: Ports = {},
   argv: string[] = process.argv.slice(2),
@@ -308,19 +311,20 @@ export async function main(
   if (!["status", "brief"].includes(request.command)) {
     throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
-  await runSessions(ports, request);
-  return EXIT_OK;
+  const sessions = await runSessions(ports, request);
+  const unsent = sessions.some((session) => session.orientation?.state === "not-sent");
+  return request.command === "brief" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
 
 /**
- * Run status, brief or the internal launch step of start for a parsed request.
- * Start passes the role list revision it planned with as expectedRevision.
+ * Run status, brief or the internal launch step of start for a parsed request, print the report
+ * and return its sessions. Start passes the role list revision it planned with as expectedRevision.
  */
 export async function runSessions(
   ports: Ports,
   request: Request,
   expectedRevision?: number,
-): Promise<void> {
+): Promise<Session[]> {
   const { addresses, command } = request;
   if (!addresses.length && command !== "status") {
     throw new Error("Select at least one ADDRESS");
@@ -620,4 +624,5 @@ export async function runSessions(
       2,
     ),
   );
+  return sessions;
 }

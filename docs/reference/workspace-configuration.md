@@ -45,10 +45,12 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | `delivery.sshAgent`                       | `inherit`                 | The runner's `SSH_AUTH_SOCK` when `start` starts it: `inherit` keeps the caller's, `checkout` unsets it and `desktop` sets `/run/user/UID/gcr/ssh`. |
 | `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                                                                                |
 
-The session namespace and every window name, including a namespace inferred
-from the root's directory name, must be valid tmux names: a letter or digit
-followed by letters, digits, hyphens or underscores, with no `.`. `check`
-reports a name that breaks this rule.
+`sessions.namespace` and every `sessions.windows` name must be valid tmux
+names: a letter or digit followed by letters, digits, hyphens or underscores.
+Any other character, including `.`, is a settings error, which `check` reports.
+Without `sessions.namespace`, Workspace Kit takes the root's directory name and
+replaces every other character with a hyphen, so `my.app` becomes `my-app`. It
+uses `workspace` when the result does not start with a letter or digit.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel`. The channel
@@ -117,7 +119,9 @@ and waits up to 1080 seconds for the command.
 output, or `{error}` when the call fails). A failed call or a check that is not
 ok is a problem. `status` reports `delivery` as `managed`, `runner` and each
 app's last `outcome`. When the Delivery Kit status call fails, `runner` is
-`{"status": "unavailable"}` and `status` adds a problem.
+`{"status": "unavailable", "reason": REASON}` and `status` adds the problem
+`delivery-kit status unavailable: REASON`. A blocked `stop` names the Delivery
+Kit failure in its `reason`.
 
 ## State and configuration
 
@@ -163,6 +167,9 @@ underscores, and `sessions.windows` overrides either name.
 ## Compatibility
 
 Package peers are Coordination Kit `>=20.0.0 <21.0.0` and Delivery Kit
-`>=15.0.0 <16.0.0`. Role tooling checks the installed Coordination Kit CLI, and `check` reports
-a kit that is missing at the workspace root or outside its peer range.
+`>=15.0.0 <16.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
+of the package installed at the workspace root. It runs Coordination Kit only
+inside the peer range, so commands and briefs fail with a missing or
+out-of-range install. `check` reports a kit that is missing at the workspace
+root or outside its peer range.
 Qualify the exact package set before upgrading.

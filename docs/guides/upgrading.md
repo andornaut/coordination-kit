@@ -21,6 +21,38 @@
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
+## Upgrade to 0.12.0
+
+Workspace Kit 0.12.0 needs a configuration change only for a session name that
+breaks the tmux name rule. Update scripts and report readers for these changes:
+
+1. A refusal prints `{"error": CODE, ...}` on stderr without `schema`, as
+   Coordination Kit and Delivery Kit do, for example
+   `{"error": "unknown-address", "address": "nobody"}`. It still exits 3.
+2. `brief --send` exits 1 when it reports a brief as `not-sent`.
+3. `workspace-kit.json` applies the
+   [tmux name rule](../reference/workspace-configuration.md#workspace-kit-settings)
+   to `sessions.namespace` and `sessions.windows`. A `.` in either is a
+   settings error that `check` reports, where `start` and `status` used to
+   fail. A namespace inferred from the root's directory name replaces `.` with
+   a hyphen: a root named `my.app` uses `my-app`.
+4. Briefs print the Coordination Kit command as `node 'CLI' --root 'ROOT'`
+   instead of `COORDINATION_KIT_ROOT='ROOT' node 'CLI'`. The join step for a
+   fresh handoff target and the refusal for a Codex target use the same form.
+   The brief text changes, so each role's brief and orientation message ID
+   change once, and the next `start` or `brief --send` sends a new orientation.
+5. Writing a brief needs the Coordination Kit CLI installed at the workspace
+   root inside the peer range. Without it, `brief` and `start` fail with the
+   reason instead of printing a path.
+6. Delivery Kit no longer inherits `COORDINATION_KIT_ROOT` or
+   `DELIVERY_KIT_ROOT` from the caller. Workspace Kit runs it with `--root`.
+7. When the Delivery Kit status call fails, `status` reports
+   `delivery.runner` as `{"status": "unavailable", "reason": REASON}` and adds
+   the problem `delivery-kit status unavailable: REASON`. A blocked runner stop
+   and an `unavailable` orientation also name the failure in `reason`.
+8. `workspace-kit --version` prints the package version, and
+   `--version --json` adds the CLI digest.
+
 ## Upgrade to 0.11.1
 
 Workspace Kit 0.11.1 needs no configuration change. `start ADDRESS --harness
@@ -134,25 +166,9 @@ and the
 
 ## Upgrade to 0.10.0
 
-Workspace Kit 0.10.0 requires Coordination Kit 19 and, for delegated runners,
-Delivery Kit 14. Apply these changes during step 4 of the planned downtime.
-
-1. Move each app's delivery routing roles into Coordination Kit `events`, as
-   described in the
-   [Coordination Kit upgrade guide](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/guides/upgrading.md#move-routing-roles-into-events).
-2. Add `delivery-workspace.json` with the existing app IDs, paths and bus
-   location, as described in the
-   [Delivery Kit 14.0 upgrade](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md#upgrading-to-140).
-3. Remove `delivery-adapter.json`. Workspace Kit no longer ships
-   `scripts/delivery-adapter.mjs`, and Delivery Kit 14 never starts
-   Coordination Kit.
-4. Update host scripts for the Coordination Kit 19 commands:
-   `harness ready --harness claude|codex`, `question cancel --approval`, and
-   JSON-only `graph`.
-
-`check` no longer reports `delivery.adapter`. `stop` and an unscoped `start`
-manage every app whose `delivery.startup` is `coordinator`, whatever its
-registry bus owner.
+To upgrade from 0.9.x, follow the
+[Workspace Kit 0.10.0 upgrade](https://github.com/andornaut/workspace-kit/blob/v0.10.0/docs/guides/upgrading.md#upgrade-to-0100)
+with the 0.10.0 release during step 4, then upgrade to 0.11.0.
 
 ## Migrate existing tmux markers
 
