@@ -9,9 +9,11 @@ import {
   CLAUDE_COORDINATOR,
   CLAUDE_TECH,
   CODEX_TECH,
+  coordinatorConfig,
   makeFixture,
   registryInput,
   TEST_CLOCK,
+  writeFixtureJson,
 } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
 import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./roleList.ts";
@@ -68,26 +70,32 @@ describe("role list", () => {
       {
         app: "archies-dog-walks",
         path: join(base, "archies-dog-walks"),
+        short: "archies-dog-walks",
       },
       {
         app: "art-kit",
         path: join(base, "art-kit"),
+        short: "art-kit",
       },
       {
         app: "chibis-way-home",
         path: join(base, "chibis-way-home"),
+        short: "chibis-way-home",
       },
       {
         app: "delivery-kit",
         path: join(base, "delivery-kit"),
+        short: "delivery-kit",
       },
       {
         app: "game-coordinator",
         path: root,
+        short: "game-coordinator",
       },
       {
         app: "game-kit",
         path: join(base, "game-kit"),
+        short: "game-kit",
       },
     ]);
     expect(result.json.roles).toEqual([
@@ -99,6 +107,7 @@ describe("role list", () => {
         default: true,
         harness: "claude",
         role: "tech",
+        short: "archies-dog-walks",
         worktree: join(base, "archies-dog-walks/.worktrees/tech"),
       },
       {
@@ -109,8 +118,26 @@ describe("role list", () => {
         default: true,
         harness: "claude",
         role: null,
+        short: "game-coordinator",
         worktree: root,
       },
+    ]);
+  });
+
+  it("reports each app's configured short name on the app and its roles", async () => {
+    const { root } = fixture();
+    const config = coordinatorConfig() as { apps: Record<string, Record<string, unknown>> };
+    config.apps["archies-dog-walks"]!.short = "archie";
+    writeFixtureJson(join(root, "coordination-kit.json"), config);
+    const { json } = await run(roleListCommand, root);
+    expect(json.apps.find(({ app }: { app: string }) => app === "archies-dog-walks")).toMatchObject(
+      { short: "archie" },
+    );
+    expect(
+      json.roles.map(({ address, short }: { address: string; short: string }) => [address, short]),
+    ).toEqual([
+      ["archies-dog-walks/tech", "archie"],
+      ["game-coordinator", "game-coordinator"],
     ]);
   });
 

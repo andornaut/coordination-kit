@@ -22,6 +22,8 @@ export const WAKE_OPTIONS = {} as const;
 export interface RoleListEntry {
   readonly address: string;
   readonly app: string;
+  /** The app's short name. */
+  readonly short: string;
   readonly role: string | null;
   readonly default: boolean;
   readonly harness: string;
@@ -38,6 +40,7 @@ export interface RoleList {
   readonly apps: readonly {
     readonly app: string;
     readonly path: string | null;
+    readonly short: string;
   }[];
   readonly roles: readonly RoleListEntry[];
 }
@@ -83,6 +86,7 @@ export function roleList(
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       role,
+      short: entry?.short ?? app,
       worktree: resolve(root, record.worktree),
     };
   });
@@ -96,6 +100,7 @@ export function roleList(
       .map((app) => ({
         app,
         path: resolve(root, apps[app]!.path),
+        short: apps[app]!.short,
       })),
     codexControlSocket: codex ? resolveCodexControlSocket({ env }).path : null,
     revision: registry.revision,

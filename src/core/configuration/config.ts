@@ -39,6 +39,8 @@ export interface Integration {
 export interface AppEntry extends AppRoles {
   /** Display name, defaulting to the app ID. */
   readonly name: string;
+  /** Short name for other tools' labels, a slug defaulting to the app ID. */
+  readonly short: string;
   /** The app's directory relative to the configuration root, inside some Git checkout. */
   readonly path: string;
 }
@@ -134,12 +136,15 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   const at = `/apps/${id}`;
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
-  const shape = { optional: ["name", "roles", "defaultRole"], required: ["path"] };
+  const shape = { optional: ["name", "short", "roles", "defaultRole"], required: ["path"] };
   if (!checkObject(issues, at, shape, value)) {
     return undefined;
   }
   if (value.name !== undefined) {
     checkName(issues, `${at}/name`, NAME_PATTERN, value.name);
+  }
+  if (value.short !== undefined) {
+    checkSlug(issues, `${at}/short`, "short name", value.short);
   }
   checkRelativePath(issues, `${at}/path`, value.path);
   let roles: string[] = [id];
@@ -180,7 +185,25 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     name: (value.name as string | undefined) ?? id,
     path: value.path as string,
     roles,
+    short: (value.short as string | undefined) ?? id,
   };
+}
+
+/** Each short name is unique and names no other app. */
+function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): void {
+  const owners = new Map<string, string>();
+  for (const [id, app] of Object.entries(apps)) {
+    const other = owners.get(app.short);
+    if (other !== undefined) {
+      issues.add(
+        `/apps/${id}/short`,
+        `${JSON.stringify(app.short)} is also the short name of ${other}`,
+      );
+    } else if (app.short !== id && Object.hasOwn(apps, app.short)) {
+      issues.add(`/apps/${id}/short`, `${JSON.stringify(app.short)} is the ID of another app`);
+    }
+    owners.set(app.short, id);
+  }
 }
 
 /**
@@ -281,6 +304,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
         }
       }
     }
+    checkShorts(issues, apps);
     checkReviewStages(issues, config.review);
     if (
       config.defaultBranch !== undefined &&

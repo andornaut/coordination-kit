@@ -10,6 +10,7 @@ const GAMES = {
       name: "Dogs",
       path: "../dogs",
       roles: ["art", "gameplay", "tech"],
+      short: "dg",
     },
     "games-workspace": { path: "." },
   },
@@ -25,12 +26,14 @@ describe("validateConfig", () => {
       name: "Dogs",
       path: "../dogs",
       roles: ["dogs/art", "dogs/gameplay", "dogs/tech"],
+      short: "dg",
     });
     expect(config.apps["delivery-kit"]).toEqual({
       defaultRole: "delivery-kit",
       name: "delivery-kit",
       path: "../delivery-kit",
       roles: ["delivery-kit"],
+      short: "delivery-kit",
     });
     expect(config.coordinator).toBe("games-workspace");
     expect(validateConfig({ ...GAMES, coordinator: "dogs/tech" }).coordinator).toBe("dogs/tech");
@@ -78,6 +81,22 @@ describe("validateConfig", () => {
     [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
     [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],
     [{ ...GAMES, renamed: { cats: "dogs/tech" } }, "must name an app for an app"],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "Cats" } } },
+      'short name "Cats" contains an uppercase letter',
+    ],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "dg" } } },
+      '/apps/cats/short: "dg" is also the short name of dogs',
+    ],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "dogs" } } },
+      '/apps/cats/short: "dogs" is the ID of another app',
+    ],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats" }, dg: { path: "../dg" } } },
+      '/apps/dg/short: "dg" is also the short name of dogs',
+    ],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);
   });

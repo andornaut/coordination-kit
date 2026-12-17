@@ -182,6 +182,7 @@ suite("mixed harness CLI", () => {
     expect(list.apps.find(({ app }) => app === ARCHIE)).toEqual({
       app: ARCHIE,
       path: realpathSync(ws.repo),
+      short: ARCHIE,
     });
     ws.updateCoordinatorConfig({ appStateRoot: "var" });
     const refused = await run(ws, ["role", "list"]);

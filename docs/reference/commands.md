@@ -335,11 +335,12 @@ folder; other kits derive theirs from `root`. See [role list](registry.md#role-l
 
 ```text
 {revision, root, stateDir, codexControlSocket,
- apps:  [{app, path}],
- roles: [{address, app, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
+ apps:  [{app, path, short}],
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, worktree, cwd}]}
 ```
 
-`role` is null for a single-role app. `cwd` is the app's directory for an app with several roles,
+`short` is the app's configured [short name](configuration.md#apps-and-roles), default its ID;
+a role reports its app's. `role` is null for a single-role app. `cwd` is the app's directory for an app with several roles,
 else the registry host root. `codexControlSocket` is the control socket path when any role uses
 Codex, else null. All paths are absolute.
 
