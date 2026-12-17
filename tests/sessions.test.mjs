@@ -93,7 +93,7 @@ test("the CLI rejects retired commands and runner process inspection", () => {
     const result = spawnSync(process.execPath, [cli, ...args], {
       encoding: "utf8",
     });
-    assert.equal(result.status, 1);
+    assert.equal(result.status, 2, "usage errors exit 2");
     assert.match(result.stderr, error);
   }
 });
@@ -399,5 +399,9 @@ test("start passes the registered role key to the nested session command", async
   );
   assert.equal(exit, 0);
   assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
-  assert.match(messages[0], /^role workspace-coordinator\b/);
+  assert.deepEqual(JSON.parse(messages[0]), {
+    sessions: [{ role: "workspace-coordinator", state: "live" }],
+    runners: [],
+    wakes: { paused: false, resumed: false },
+  });
 });

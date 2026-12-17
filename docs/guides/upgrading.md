@@ -91,6 +91,11 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    `msg peek ID` instead of `msg status ID`. While the sessions are stopped,
    delete the `session-frontends/*.mcp.json` files under the state directory
    so that `start` writes them again.
+9. `start` and `stop` print a JSON report (`sessions`, `runners` and
+   `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
+   Delivery Kit runs with `COORDINATION_KIT_ROOT` set to the workspace as well
+   as `DELIVERY_KIT_ROOT`, because Coordination Kit 20 no longer falls back to
+   `DELIVERY_KIT_ROOT`.
 
 ## Upgrade to 0.10.0
 

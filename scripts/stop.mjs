@@ -126,7 +126,6 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
       currentRoleList();
       await wake.set(layout, true);
-      output("Workspace wakes paused");
       const runners = runnerApps.map((app) => {
         currentRoleList();
         return stopManagedRunner(runnerPorts, root, app);
@@ -159,7 +158,7 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
             pending,
           ),
         );
-      output(formatReport(report, runners));
+      output(formatReport(report, runners, { paused: true }));
       return [...report, ...runners].some(
         (item) => item.state === "blocked" || item.action === "blocked",
       )

@@ -1,8 +1,20 @@
 # Session operations
 
 Run Workspace Kit from the workspace root or pass `--root DIR`.
-`check` is read-only. It prints one report and exits nonzero if it finds
-issues. The report combines `coordination-kit role check`, which checks
+
+Every command prints one JSON report on stdout. Only `--help` prints text.
+Usage errors and failures print `workspace-kit: MESSAGE` on stderr and exit 2
+for a usage error and 1 otherwise. `check` exits 1 when its report lists
+issues, and `start` and `stop` exit 1 when an entry is blocked.
+
+| Command | Report                                                                                     |
+| ------- | ------------------------------------------------------------------------------------------ |
+| `check` | `revision`, `codexControlSocket`, `roleCheck`, `kits`, `delivery`, `sessions` and `issues` |
+| `brief` | `revision`, `codexControlSocket`, `sessions` with each brief, and `issues`                 |
+| `start` | `sessions`, `runners` and `wakes` (`paused`, `resumed` and any `reason`)                   |
+| `stop`  | `sessions`, `runners` and `wakes`                                                          |
+
+`check` is read-only and exits 1 if it finds issues. The report combines `coordination-kit role check`, which checks
 bindings, conversations and the Codex socket, with sessions, panes and
 processes, installed kit versions, peer ranges, `delivery-kit check`, and
 delivery scope. A role without a conversation on its harness is reported

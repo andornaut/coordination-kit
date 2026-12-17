@@ -4,10 +4,12 @@ import { isAbsolute, resolve } from "node:path";
 
 import { installedVersion } from "./role-tools.mjs";
 
+// Delivery Kit and the Coordination Kit calls it makes both resolve the workspace from here.
 export function runnerEnv(base, root, socket) {
   const env = {
     ...base,
     DELIVERY_KIT_ROOT: root,
+    COORDINATION_KIT_ROOT: root,
   };
   delete env.SSH_AUTH_SOCK;
   if (socket !== undefined) env.SSH_AUTH_SOCK = socket;

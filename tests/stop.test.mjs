@@ -56,6 +56,7 @@ function workspace(t) {
     },
     dk: (app, args, env) => {
       assert.equal(env.DELIVERY_KIT_ROOT, root);
+      assert.equal(env.COORDINATION_KIT_ROOT, root);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
       calls.push(args);
@@ -103,7 +104,18 @@ test("stop fences wakes before draining exact managed apps and retries without c
     ["wakes", true],
     ["stop", "example"],
   ]);
-  assert.match(output.join("\n"), /runner example .*already-stopped/);
+  assert.deepEqual(JSON.parse(output.at(-1)), {
+    sessions: [
+      {
+        role: "operator",
+        harness: "codex",
+        state: "stopped",
+        action: "already-stopped",
+      },
+    ],
+    runners: [{ app: "example", action: "already-stopped" }],
+    wakes: { paused: true },
+  });
   await assert.rejects(
     stop(ports, [...args, "operator"]),
     /stop takes no ADDRESS/,
@@ -150,7 +162,13 @@ test("stop verifies a normal exit when draft and question visibility is unavaila
     assert.equal(calls[2][3], pane.pane);
     assert.match(calls[2][4], new RegExp(harness));
     assert.equal(calls[2][5], "send-keys -t %1 C-d");
-    assert.match(output.join("\n"), /operator.*stopped/);
+    assert.deepEqual(
+      JSON.parse(output.at(-1)).sessions.map(({ role, state }) => [
+        role,
+        state,
+      ]),
+      [["operator", "stopped"]],
+    );
     assert.doesNotMatch(output.join("\n"), /blocked|unavailable/);
   }
 });
@@ -172,7 +190,7 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
   ];
   assert.equal(await stop(resident, args), 1);
   assert.equal(calls.length, 2);
-  assert.match(output.join("\n"), /pending prompt/);
+  assert.match(JSON.parse(output.at(-1)).sessions[0].reason, /pending prompt/);
   assert.deepEqual(ports.ck.calls.at(-1).args, [
     "question",
     "list",
@@ -186,7 +204,7 @@ test("stop preserves known prompts and reports a genuine exit failure", async (t
     ["send-keys -t %1 C-d", "send-keys -t %1 C-d"],
   );
   assert.match(
-    output.join("\n"),
+    JSON.parse(output.at(-1)).sessions[0].reason,
     /Pane %1, conversation .*Graceful exit did not complete/,
   );
 });
@@ -226,7 +244,9 @@ test("stop preserves all apps when the fence fails and reports an unverified sto
     ),
     1,
   );
-  assert.match(output.join("\n"), /runner example .*blocked.*drained stop/);
+  const [runner] = JSON.parse(output.at(-1)).runners;
+  assert.equal(runner.action, "blocked");
+  assert.match(runner.reason, /drained stop/);
 });
 
 test("start clears the fence only after full exact restart", async (t) => {
@@ -265,7 +285,11 @@ test("start clears the fence only after full exact restart", async (t) => {
     ["status", "example"],
     ["status", "example"],
   ]);
-  assert.match(output.join("\n"), /Workspace wakes remain paused/);
+  assert.deepEqual(JSON.parse(output.at(-1)).wakes, {
+    paused: true,
+    resumed: false,
+    reason: "Could not verify every registered session is live",
+  });
   assert.equal(await start(starting, ["--root", root]), 0);
   assert.deepEqual(calls.slice(-3), [
     ["status", "example"],

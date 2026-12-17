@@ -1,6 +1,9 @@
 import { parseArgs } from "node:util";
 
 // One table defines every command, its options and its help text.
+
+/** A command line Workspace Kit cannot accept. The CLI exits 2 for it and 1 for other errors. */
+export class UsageError extends Error {}
 export const options = {
   harness: {
     type: "string",
@@ -129,13 +132,13 @@ export function helpText(command) {
 export function parseCommand(argv) {
   const [command, ...args] = argv;
   if (!Object.hasOwn(commands, command ?? ""))
-    throw new Error(
+    throw new UsageError(
       `Unknown command: ${command ?? "(none)"}. Run workspace-kit --help.`,
     );
   const spec = commands[command];
   const names = [...spec.options, "root", "help"];
   const usage = (problem) =>
-    new Error(`${problem}. Run workspace-kit ${command} --help.`);
+    new UsageError(`${problem}. Run workspace-kit ${command} --help.`);
   for (const arg of args) {
     if (arg === "--") break;
     const name = arg.startsWith("--")

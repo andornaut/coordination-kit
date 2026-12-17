@@ -240,28 +240,9 @@ export function reconcileRunner(ports, root, app) {
   }
 }
 
-export function formatReport(roles, runners) {
-  const lines = roles.map((r) =>
-    [
-      `role ${r.role}`,
-      r.harness ?? "-",
-      r.state,
-      r.action ?? "-",
-      ...(r.prompt ? [r.prompt] : []),
-      ...(r.reason ? [`blocked: ${r.reason}`] : []),
-      ...(r.roleCheck ? [`role check: ${JSON.stringify(r.roleCheck)}`] : []),
-    ].join("  "),
-  );
-  for (const r of runners)
-    lines.push(
-      [
-        `runner ${r.app}`,
-        `pid ${r.pid ?? "-"}`,
-        r.action,
-        ...(r.reason ? [`blocked: ${r.reason}`] : []),
-      ].join("  "),
-    );
-  return lines.join("\n");
+/** The JSON report of start and stop: {sessions, runners, wakes}. */
+export function formatReport(sessions, runners, wakes) {
+  return JSON.stringify({ sessions, runners, wakes }, null, 2);
 }
 
 function mergePrompts(roles, prompts) {
@@ -368,7 +349,10 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
     reconcileRunner(runnerPorts, root, app),
   );
   const report = mergePrompts(roleResults, prompts);
-  ports.output(formatReport(report, runners));
+  const finish = (wakes, code) => {
+    ports.output(formatReport(report, runners, wakes));
+    return code;
+  };
   const blocked =
     report.some((r) => r.state === "blocked") ||
     runners.some((r) => r.action === "blocked");
@@ -410,13 +394,12 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           await wake.set(layout, false);
         },
       );
-      ports.output("Workspace wakes resumed");
     } catch (error) {
-      ports.output(`Workspace wakes remain paused: ${error.message}`);
-      return 1;
+      return finish({ paused: true, resumed: false, reason: error.message }, 1);
     }
+    return finish({ paused: false, resumed: true }, blocked ? 1 : 0);
   }
-  return blocked ? 1 : 0;
+  return finish({ paused: wakesWerePaused, resumed: false }, blocked ? 1 : 0);
 }
 
 if (

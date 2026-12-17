@@ -129,6 +129,7 @@ test("a missing runner starts through Delivery Kit with configured SSH and witho
   for (const { env } of ports.calls)
     assert.deepEqual(env, {
       DELIVERY_KIT_ROOT: root,
+      COORDINATION_KIT_ROOT: root,
       PATH: "/bin",
       SSH_AUTH_SOCK: "/desktop/socket",
     });
@@ -227,11 +228,13 @@ test("workspace metadata selects managed runners and SSH independently of sessio
     for (const { env } of ports.calls)
       assert.deepEqual(env, {
         DELIVERY_KIT_ROOT: "/",
+        COORDINATION_KIT_ROOT: "/",
         PATH: "/bin",
         ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
       });
-    assert.match(output[0], /runner sample  pid 5151  started/);
-    assert.doesNotMatch(output[0], /runner other/);
+    assert.deepEqual(JSON.parse(output[0]).runners, [
+      { app: "sample", pid: 5151, action: "started" },
+    ]);
   }
 });
 
@@ -467,11 +470,18 @@ test("start launches only roles whose role check passes, one check per role", as
   assert.equal(code, 1);
   assert.deepEqual(ck.checks, [["coordinator"], ["reporting/operator"]]);
   assert.deepEqual(launched, ["coordinator"]);
-  assert.match(output[0], /role coordinator  -  live/);
-  assert.match(
-    output[0],
-    /role reporting\/operator  -  blocked  -  blocked: coordination-kit role check failed  role check: \{"failing":\["reporting\/operator"\],"reason":"socket unavailable"\}/,
-  );
+  assert.deepEqual(JSON.parse(output[0]).sessions, [
+    { role: "coordinator", state: "live" },
+    {
+      role: "reporting/operator",
+      state: "blocked",
+      reason: "coordination-kit role check failed",
+      roleCheck: {
+        failing: ["reporting/operator"],
+        reason: "socket unavailable",
+      },
+    },
+  ]);
 });
 
 test("an unscoped start skips unbound roles and a selected one is blocked", async (t) => {
@@ -501,12 +511,12 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   };
   assert.equal(await main(ports, ["--root", "/"]), 0);
   assert.equal(launched.includes("unbound"), false);
-  assert.match(output[0], /role unbound  codex  unbound  none/);
-  assert.equal(await main(ports, ["--root", "/", "unbound"]), 1);
-  assert.match(
-    output[1],
-    /role unbound .*blocked: coordination-kit role check failed/,
+  assert.deepEqual(
+    JSON.parse(output[0]).sessions.find(({ role }) => role === "unbound"),
+    { role: "unbound", harness: "codex", state: "unbound", action: "none" },
   );
+  assert.equal(await main(ports, ["--root", "/", "unbound"]), 1);
+  assert.equal(JSON.parse(output[1]).sessions[0].state, "blocked");
 });
 
 test("a selected role does not start its externally managed runner", async (t) => {
@@ -517,7 +527,7 @@ test("a selected role does not start its externally managed runner", async (t) =
       readFile: () =>
         JSON.stringify({ deliveryStartup: { reporting: "external" } }),
       dk: () => assert.fail("start contacted an externally managed runner"),
-      output: (text) => assert.doesNotMatch(text, /runner /),
+      output: (text) => assert.deepEqual(JSON.parse(text).runners, []),
       sessions: ({ output }) =>
         output(JSON.stringify({ sessions: [{ role, state: "live" }] })),
     },
@@ -553,7 +563,14 @@ test("delivery apps come from the workspace Delivery Kit status listing", () => 
     [{ app: "sample", path: "/sample" }],
   );
   assert.deepEqual(workspaceDk.calls, [
-    { args: ["status"], env: { DELIVERY_KIT_ROOT: root, PATH: "/bin" } },
+    {
+      args: ["status"],
+      env: {
+        DELIVERY_KIT_ROOT: root,
+        COORDINATION_KIT_ROOT: root,
+        PATH: "/bin",
+      },
+    },
   ]);
   assert.deepEqual(listDeliveryApps({ workspaceDk: null }, root), []);
   const reply = (status, stdout, stderr = "") => ({

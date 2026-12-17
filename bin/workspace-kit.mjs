@@ -1,5 +1,9 @@
 #!/usr/bin/env node
-import { helpText, parseCommand } from "../scripts/command-line.mjs";
+import {
+  helpText,
+  parseCommand,
+  UsageError,
+} from "../scripts/command-line.mjs";
 import { main as sessions } from "../scripts/sessions.mjs";
 import { main as start } from "../scripts/start.mjs";
 
@@ -20,6 +24,7 @@ try {
     }
   }
 } catch (error) {
+  // Reports go to stdout as JSON; usage errors and failures go to stderr as text.
   console.error(`workspace-kit: ${error.message}`);
-  process.exitCode = 1;
+  process.exitCode = error instanceof UsageError ? 2 : 1;
 }
