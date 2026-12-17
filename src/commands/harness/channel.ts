@@ -1,8 +1,8 @@
 // `coordination-kit claude channel`: the stdio MCP server that the recipient Claude session launches
 // from game-coordinator's node_modules. It watches its role's wake file and emits one notification
 // per seq increase. The role is the one whose Claude conversation is `--conversation UUID`, else
-// the one reports.recipient that every game (or each `--app`) names. The wake file and the
-// channel status file are keyed by role, so the channel keeps serving the role, and the doctor
+// the one events or reports recipient that every game (or each `--app`) names. The wake file and
+// the channel status file are keyed by role, so the channel keeps serving the role, and the doctor
 // and the review keep finding its status, after `session start` rebinds it after /clear.
 import { writeSync } from "node:fs";
 

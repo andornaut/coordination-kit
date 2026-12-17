@@ -1,6 +1,7 @@
 // Events this kit produces itself, such as review health (`review-stuck`). Each goes straight to the
-// store as a message from delivery-kit to the game's reports.recipient; it is never written to
-// the runner's events.jsonl. The recipient is woken by the next send to it or the next review.
+// store as a message from delivery-kit to the app's events or reports recipient; it is never
+// written to the runner's events.jsonl. The recipient is woken by the next send to it or the next
+// review.
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { Store, type StoreContext } from "../store/db.ts";
 import {

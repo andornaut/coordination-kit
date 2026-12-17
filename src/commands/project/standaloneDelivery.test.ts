@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 import { main } from "../../cli.ts";
 import { appLayout, loadLayout, reviewScope, UnknownApp } from "../../core/configuration/layout.ts";
 import { systemGit } from "../../core/git.ts";
+import { busEventId, derivedId } from "../../store/messages/notices.ts";
 
 const PROJECT = "example";
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
@@ -172,6 +173,66 @@ it("selects delivery in an existing standalone checkout without migrating or ini
     expect(() => appLayout(loadLayout(root), PROJECT)).toThrow(UnknownApp);
     expect(await read()).toEqual(records);
     expect(snapshot(root)).toEqual(before);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+it("routes runner events from a configured events source without delivery-kit.json roles", async () => {
+  const { cli, root } = checkout();
+  try {
+    await cli(
+      MAINTAINER,
+      "init",
+      "--project",
+      PROJECT,
+      "--role",
+      "maintainer",
+      "--role",
+      "builder",
+    );
+    await cli(MAINTAINER, "project", "register", "--role", "maintainer");
+    await cli(BUILDER, "project", "register", "--role", "builder");
+    await cli(BUILDER, "session", "start");
+    const configFile = join(root, "coordination-kit.json");
+    const config = JSON.parse(readFileSync(configFile, "utf8")) as Record<string, unknown>;
+    const events = { path: "runner/bus", recipient: "builder", workerParents: ["maintainer"] };
+    writeFileSync(configFile, JSON.stringify({ ...config, events }));
+    // Delivery Kit 14 keeps only scheduledTicks in reports.
+    writeFileSync(
+      join(root, "delivery-kit.json"),
+      JSON.stringify({ reports: { scheduledTicks: true }, schema: 1 }),
+    );
+    const layout = loadLayout(root);
+    expect(appLayout(layout, PROJECT)).toMatchObject({
+      busDir: join(root, "runner/bus"),
+      events,
+    });
+    const id = busEventId(PROJECT, "blocked-gate", "a1");
+    const event = {
+      schema: 1,
+      id,
+      appId: PROJECT,
+      kind: "gate",
+      type: "blocked-gate",
+      key: "a1",
+      at: "2026-11-18T15:00:00Z",
+      sha: null,
+      status: "blocked",
+      detail: "lint failed",
+      work: null,
+    };
+    mkdirSync(join(root, "runner/bus"), { recursive: true });
+    writeFileSync(join(root, "runner/bus/events.jsonl"), `${JSON.stringify(event)}\n`);
+    expect(await cli(MAINTAINER, "events", "ingest", "--app", PROJECT)).toMatchObject({
+      appId: PROJECT,
+      delivered: 1,
+      status: "delivered",
+    });
+    expect(await cli(BUILDER, "msg", "inbox", "--peek")).toMatchObject({
+      role: "builder",
+      unread: [{ id: derivedId("bus-event", id) }],
+    });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

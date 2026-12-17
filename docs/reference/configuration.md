@@ -64,6 +64,7 @@ coordination state in `var/`, including a journal, registry, route or state-root
   `wakeMinutes` schedules no review.
 - `apps.<id>`: report `name`, repository `path` and explicit registry `roles`, such as
   `operator` or `dashboard/tech`. The app ID need not be part of a role key.
+- `apps.<id>.events`: the optional [event source](#event-source) for the app's runner.
 - `kits.<id>.path` and `sharedRoles`. Put the workspace coordinator's role key in
   `sharedRoles` and bind that exact key in the registry.
 - By default, per-app runtime state is in `.coordination-kit/apps/` and shared review
@@ -73,10 +74,56 @@ coordination state in `var/`, including a journal, registry, route or state-root
 Registry entries, review routes and recipient references use the exact configured role keys.
 Keep GitHub workflows, issue forms and pull request templates in their native `.github/` paths.
 
+## Event source
+
+The optional `events` object names a runner's bus directory and the roles that receive its
+events. A shared workspace sets it on `apps.<id>`. A standalone project sets it at the top level,
+which also configures the project as an app for `events ingest`. All three fields are required.
+
+- `path`: the bus directory, relative to the checkout root. It must stay inside the checkout.
+  The runner writes its event logs there, and `events ingest` keeps its cursor, quarantine and
+  lock there.
+- `recipient`: a registered role key. It receives the app's events and, when the app hosts the
+  route, its scheduled reviews. `claude channel` defaults to it.
+- `workerParents`: a list of unique role keys, possibly empty.
+
+```json
+{
+  "apps": {
+    "dashboard": {
+      "name": "Dashboard",
+      "path": "../dashboard",
+      "roles": ["operator", "dashboard/tech"],
+      "events": {
+        "path": "var/apps/dashboard/bus",
+        "recipient": "operator",
+        "workerParents": ["dashboard/tech"]
+      }
+    }
+  }
+}
+```
+
+A standalone project uses the same object at the top level:
+
+```json
+{
+  "schema": 1,
+  "project": { "id": "dashboard", "roles": ["maintainer", "builder"] },
+  "events": { "path": "runner/bus", "recipient": "maintainer", "workerParents": [] }
+}
+```
+
+With `events` present, Coordination Kit takes routing roles only from it and never reads the
+app's `delivery-kit.json`. Without it, routing roles come from `delivery-kit.json` `reports` and
+the bus stays at `apps/<id>/bus/` under the app state root. `events ingest` remains an explicit
+one-shot command with no schedule. See [move routing roles into events](../guides/upgrading.md#move-routing-roles-into-events).
+
 ## App `delivery-kit.json`
 
-Delivery Kit owns and validates the full `delivery-kit.json` file. Coordination Kit reads
-`schema` and `reports` for runner events and shared schema 2 review routes. For a project
+Delivery Kit owns and validates the full `delivery-kit.json` file. For an app without an
+[event source](#event-source), Coordination Kit reads `schema` and `reports` for runner events
+and shared schema 2 review routes. For a project
 or app that only coordinates agents, use a [direct review route](review.md#review-route).
 That route carries its recipient in Coordination Kit configuration.
 
@@ -196,7 +243,7 @@ their local coordination state. The previous `taskStore` option requires offline
 | `delivery-kit.json` and app work files                                                               | Tracked              | Delivery and reporting configuration, work definitions and decision lines.                              |
 | `registry.json`, `registry.lock`, `route.json`, `handoffs/` in the state directory                   | Ignored              | Native bindings, review routing and role checkpoints.                                                   |
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock.   |
-| `apps/<id>/bus/` under the app state root                                                            | Ignored              | Runner state and event logs, ingest cursor and quarantine, review result receipts and decision markers. |
+| `apps/<id>/bus/` under the app state root, or `events.path`                                          | Ignored              | Runner state and event logs, ingest cursor and quarantine, review result receipts and decision markers. |
 | `reviews/` under the app state root for shared workspaces                                            | Ignored              | Local review and inbox diagnostics, acknowledgements and retentions.                                    |
 | `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                  |
 | External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts, retirement archives and retained backups.                                   |

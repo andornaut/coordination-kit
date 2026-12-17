@@ -3,6 +3,7 @@ import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { type GitRunner, systemGit } from "../git.ts";
+import { checkEventSource, type EventSource, ROLE_KEY_PATTERN } from "./events.ts";
 import { externalPaths } from "./externalPaths.ts";
 
 export { defaultExternalRoot, discoverExternalRoot } from "./externalPaths.ts";
@@ -33,6 +34,8 @@ import {
 } from "./standalone.ts";
 
 export interface AppEntry {
+  /** Runner event source and routing roles. Without it, delivery-kit.json reports apply. */
+  readonly events?: EventSource;
   /** Display name used in reports. */
   readonly name: string;
   /** Repository path relative to the workspace. */
@@ -79,6 +82,8 @@ export interface Layout {
 }
 
 export interface GameLayout {
+  /** The configured event source, when routing roles come from coordination-kit.json. */
+  readonly events?: EventSource;
   readonly id: string;
   readonly name: string;
   /** Absolute app repository. */
@@ -87,7 +92,7 @@ export interface GameLayout {
   readonly configFile: string;
   /** The app's runtime state. */
   readonly stateDir: string;
-  /** The bus state directory; delivery-kit names its runner files there. */
+  /** The bus state directory: `events.path` when configured. The runner names its files there. */
   readonly busDir: string;
 }
 
@@ -109,7 +114,7 @@ const WORKSPACE_STATE_FILES = [
 ] as const;
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-export const ROLE_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
+export { type EventSource, ROLE_KEY_PATTERN };
 
 function checkApps(issues: Issues, value: unknown): void {
   if (!checkMap(issues, "/apps", value)) {
@@ -120,7 +125,9 @@ function checkApps(issues: Issues, value: unknown): void {
     if (!ID_PATTERN.test(id)) {
       issues.add(at, `app ID must match ${String(ID_PATTERN)}`);
     }
-    if (checkObject(issues, at, { required: ["name", "path", "roles"] }, entry)) {
+    const shape = { optional: ["events"], required: ["name", "path", "roles"] };
+    if (checkObject(issues, at, shape, entry)) {
+      checkEventSource(issues, `${at}/events`, entry.events);
       checkName(issues, `${at}/name`, NAME_PATTERN, entry.name);
       checkRelativePath(issues, `${at}/path`, entry.path);
       if (checkArray(issues, `${at}/roles`, { nonEmpty: true, unique: true }, entry.roles)) {
@@ -234,10 +241,12 @@ function readLayout(
       ? validateWorkspaceConfig(source, configFile)
       : {
           apps:
-            externalRoot === undefined &&
-            lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false })
+            project.events !== undefined ||
+            (externalRoot === undefined &&
+              lstatSync(resolve(root, DELIVERY_ADAPTER_FILE), { throwIfNoEntry: false }))
               ? {
                   [project.project.id]: {
+                    ...(project.events === undefined ? {} : { events: project.events }),
                     name: project.project.id,
                     path: ".",
                     roles: project.project.roles,
@@ -299,7 +308,8 @@ function layoutForEntry(layout: Layout, appId: string, entry: AppEntry): GameLay
   const stateDir = resolve(appStateRoot(layout.root, layout.varDir, layout.config), "apps", appId);
   const busDir = resolve(stateDir, "bus");
   return {
-    busDir,
+    busDir: entry.events === undefined ? busDir : resolve(layout.root, entry.events.path),
+    ...(entry.events === undefined ? {} : { events: entry.events }),
     configFile: resolve(repo, PROJECT_CONFIG_FILE),
     id: appId,
     name: entry.name,
@@ -323,6 +333,7 @@ export function reviewScope(layout: Layout, id: string): GameLayout {
   const stateDir = resolve(layout.varDir, "reviews", id);
   return {
     busDir: stateDir,
+    ...(layout.project.events === undefined ? {} : { events: layout.project.events }),
     configFile: layout.configFile,
     id,
     name: id,

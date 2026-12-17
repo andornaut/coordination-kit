@@ -1,7 +1,7 @@
 // Review routes name roles. Each send resolves their current harness through the registry.
 import { existsSync } from "node:fs";
 
-import { loadReportsConfig } from "../../core/configuration/delivery.ts";
+import { appReportRoles } from "../../core/configuration/delivery.ts";
 import {
   appLayout,
   appRoleKeys,
@@ -100,7 +100,7 @@ export function configuredReviewRecipient(
 ): string {
   let recipient: string;
   try {
-    recipient = loadReportsConfig(appLayout(layout, appId).configFile).reports.recipient;
+    recipient = appReportRoles(appLayout(layout, appId)).recipient;
   } catch {
     throw new RouteError(`the route host ${appId} has no readable reports.recipient`);
   }

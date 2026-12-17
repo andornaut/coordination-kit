@@ -1,7 +1,7 @@
 // Messages this kit stores on the runner's behalf: runner events, review briefs and
 // review health. The sender is `delivery-kit`, the runner's registry role; IDs derive from what
 // the message is about, so a repeated call stores nothing new.
-import { loadReportsConfig } from "../../core/configuration/delivery.ts";
+import { appReportRoles } from "../../core/configuration/delivery.ts";
 import type { GameLayout, Layout } from "../../core/configuration/layout.ts";
 import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import { resolveRole } from "../../registry/resolve.ts";
@@ -77,9 +77,9 @@ export function busEventId(game: string, type: string, key: string): string {
   return sha256(`${game}\n${type}\n${key}`);
 }
 
-/** The game's `reports.recipient`, resolved through the registry when it can be read. */
+/** The app's events or reports recipient, resolved through the registry when it can. */
 export function reportsRecipient(layout: Layout, game: GameLayout): string {
-  const role = loadReportsConfig(game.configFile).reports.recipient;
+  const role = appReportRoles(game).recipient;
   try {
     return resolveRole(readRegistry(layout), role);
   } catch {

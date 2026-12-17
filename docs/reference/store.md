@@ -1305,7 +1305,9 @@ to look across apps.
 
 The runner alone writes `apps/<id>/bus/events.jsonl`, or
 `games/<id>/bus/events.jsonl` with the `games` state directory name, under the
-[app state root](configuration.md#workspace-configuration)
+[app state root](configuration.md#workspace-configuration). An
+[event source](configuration.md#event-source) replaces that directory with its `path` and
+supplies the recipient
 (one JSON object per line, `\n`-terminated, one
 `O_APPEND` write under 4096 bytes) and rotates it to `events.<epochSeconds>.jsonl` when the cursor
 offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
@@ -1348,7 +1350,8 @@ offset equals its size and the size exceeds 1 MiB. Ingest is the only reader:
   carries the exact full `sha` for the verified gate snapshot or docs-only pinned push.
 - Routine slot status, attempts, progress and passing stage outcomes stay in the
   event history. Failed, blocked and timed-out outcomes, runner startup and pin
-  mismatch notices go to `reports.recipient` with IDs derived from the event IDs.
+  mismatch notices go to `events.recipient`, or `reports.recipient` without an event source,
+  with IDs derived from the event IDs.
 - The events, actionable notices and completion records commit in one transaction.
   A new notice can wake the recipient. Ingest then appends quarantined lines,
   writes the cursor atomically and deletes rotated files the cursor has passed.

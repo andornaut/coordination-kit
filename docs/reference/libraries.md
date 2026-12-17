@@ -37,7 +37,9 @@ Selected exports from `@andornaut/coordination-kit/build/shared` include the fol
 - validation: `Issues`, `ValidationError`, the `check*` helpers and the ID, UUID and secret-key
   patterns;
 - app reporting configuration: `loadReportsConfig`, `validateReportsConfig`, `addressedRoles`,
-  `gameRecipients` and `ReportsConfig`;
+  `gameRecipients` and `ReportsConfig`. `appReportRoles` returns an app's `ReportRoles` from its
+  [event source](configuration.md#event-source) or, without one, its `delivery-kit.json` reports.
+  `checkEventSource` validates an event source and `EventSource` is its type;
 - the command contract: `EXIT_OK`, `EXIT_INVALID`, `EXIT_USAGE`, `EXIT_REFUSED`, `Io`, `Handler`,
   `coordinatorRoot`, and the help synopsis helpers `formSynopsis`, `usageText`, `CommandSpec`;
 - identifiers: `isCanonicalUuid`, `CANONICAL_UUID`, `SHA_PATTERN`, `uuid5`, `slotRequestId`,

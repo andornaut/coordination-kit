@@ -105,6 +105,47 @@ describe("workspace layout", () => {
   });
 });
 
+describe("events source", () => {
+  const events = {
+    path: "var/apps/dashboard/bus",
+    recipient: "operator",
+    workerParents: ["dashboard/tech"],
+  };
+
+  it("resolves a workspace app's bus and roles from events", () => {
+    const { root } = makeFixture();
+    const dashboard = { ...appConfig.apps.dashboard, events };
+    writeFixtureJson(join(root, "coordination-kit.json"), { ...appConfig, apps: { dashboard } });
+    const layout = loadLayout(root);
+    expect(appLayout(layout, "dashboard")).toMatchObject({
+      busDir: join(root, "var/apps/dashboard/bus"),
+      events,
+      stateDir: join(root, ".coordination-kit/apps/dashboard"),
+    });
+    expect(gameLayout(layout, "dashboard").events).toEqual(events);
+  });
+
+  it("opts a standalone project into an app with its own bus", () => {
+    const { root } = makeFixture();
+    const project = { id: "dashboard", roles: ["operator"] };
+    writeFixtureJson(join(root, "coordination-kit.json"), {
+      events: { ...events, path: "runner/bus", workerParents: [] },
+      project,
+      schema: 1,
+    });
+    const layout = loadLayout(root);
+    expect(layout.config.apps.dashboard).toMatchObject({ path: ".", roles: ["operator"] });
+    expect(appLayout(layout, "dashboard")).toMatchObject({
+      busDir: join(root, "runner/bus"),
+      events: { path: "runner/bus", recipient: "operator", workerParents: [] },
+      repo: root,
+    });
+    expect(reviewScope(layout, "dashboard").stateDir).toBe(
+      join(root, ".coordination-kit/reviews/dashboard"),
+    );
+  });
+});
+
 describe("standalone layout", () => {
   it("preserves unqualified roles and keeps the opted-in bus separate from review state", () => {
     const { root } = makeFixture();

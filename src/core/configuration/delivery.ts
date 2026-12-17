@@ -1,7 +1,8 @@
-// Coordination Kit reads the reports section of a game's committed delivery-kit.json.
+// Coordination Kit reads the reports section of a game's committed delivery-kit.json, unless the
+// app configures its routing roles in coordination-kit.json `events`.
 import { readJson } from "../files/durable.ts";
 import { checkArray, checkBoolean, checkName, checkObject, isObject, Issues } from "../validate.ts";
-import { gameLayout, type Layout } from "./layout.ts";
+import { type GameLayout, gameLayout, type Layout } from "./layout.ts";
 
 export interface ReportsConfig {
   readonly schema: 1;
@@ -63,15 +64,24 @@ export function loadReportsConfig(path: string): ReportsConfig {
   return validateReportsConfig(readJson(path), path);
 }
 
+/** The routing roles an app's events and reviews use. */
+export type ReportRoles = Pick<ReportsConfig["reports"], "recipient" | "workerParents">;
+
+/**
+ * The app's configured `events` roles, else its delivery-kit.json reports. With `events`
+ * configured, delivery-kit.json is not read.
+ */
+export function appReportRoles(game: GameLayout): ReportRoles {
+  return game.events ?? loadReportsConfig(game.configFile).reports;
+}
+
 /** Every role name the configuration addresses, for resolution against the registry. */
-export function addressedRoles(config: Pick<ReportsConfig, "reports">): string[] {
+export function addressedRoles(config: { readonly reports: ReportRoles }): string[] {
   return [...new Set([config.reports.recipient, ...config.reports.workerParents])];
 }
 
-/** The reports.recipient of each of `games`, each role once, in the order given. */
+/** The routing recipient of each of `games`, each role once, in the order given. */
 export function gameRecipients(layout: Layout, games: readonly string[]): string[] {
-  const recipients = games.map(
-    (game) => loadReportsConfig(gameLayout(layout, game).configFile).reports.recipient,
-  );
+  const recipients = games.map((game) => appReportRoles(gameLayout(layout, game)).recipient);
   return [...new Set(recipients)];
 }

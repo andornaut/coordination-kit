@@ -8,6 +8,7 @@ import {
   ID_PATTERN,
   Issues,
 } from "../validate.ts";
+import { checkEventSource, type EventSource } from "./events.ts";
 import { checkReviewStages, type ReviewStage } from "./review.ts";
 
 export const STANDALONE_CONFIG_FILE = "coordination-kit.json";
@@ -32,6 +33,7 @@ export function checkCompactionConfig(issues: Issues, value: unknown): void {
 
 export interface StandaloneConfig {
   readonly schema: 1;
+  readonly events?: EventSource;
   readonly project: { readonly id: string; readonly roles: readonly string[] };
   readonly review?: readonly ReviewStage[];
   readonly compaction?: CompactionConfig;
@@ -117,7 +119,7 @@ function checkIntegration(issues: Issues, value: unknown): void {
 export function validateStandaloneConfig(value: unknown): StandaloneConfig {
   const issues = new Issues();
   const shape = {
-    optional: ["compaction", "defaultBranch", "integration", "remote", "review"],
+    optional: ["compaction", "defaultBranch", "events", "integration", "remote", "review"],
     required: ["schema", "project"],
   };
   if (checkObject(issues, "", shape, value)) {
@@ -134,6 +136,7 @@ export function validateStandaloneConfig(value: unknown): StandaloneConfig {
         );
       }
     }
+    checkEventSource(issues, "/events", value.events);
     checkReviewStages(issues, value.review, true);
     checkCompactionConfig(issues, value.compaction);
     if (

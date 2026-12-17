@@ -12,8 +12,18 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { type GameLayout, gameLayout, type Layout } from "../core/configuration/layout.ts";
-import { clockAt, TEST_CONTEXT } from "../core/testFixtures.ts";
+import {
+  type GameLayout,
+  gameLayout,
+  type Layout,
+  loadLayout,
+} from "../core/configuration/layout.ts";
+import {
+  clockAt,
+  coordinatorConfig,
+  TEST_CONTEXT,
+  writeFixtureJson,
+} from "../core/testFixtures.ts";
 import { MEMORY, Store } from "./db.ts";
 import { canonicalJson, sha256 } from "./eventCodec.ts";
 import type { FileProjection } from "./fileProjection.ts";
@@ -735,5 +745,59 @@ describe("events ingest", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("events ingest with a configured events source", () => {
+  const events = {
+    path: "runner/archies/bus",
+    recipient: `${GAME}/tech`,
+    workerParents: ["game-coordinator"],
+  };
+
+  function configured(source: typeof events | undefined): Setup {
+    const { layout: initial } = storeFixture();
+    const config = coordinatorConfig();
+    const apps = config.apps as Record<string, Record<string, unknown>>;
+    apps[GAME] = { ...apps[GAME], ...(source === undefined ? {} : { events: source }) };
+    writeFixtureJson(initial.configFile, config);
+    const layout = loadLayout(initial.root);
+    const game = gameLayout(layout, GAME);
+    // Delivery Kit 14 keeps only scheduledTicks in reports.
+    writeFixtureJson(game.configFile, { reports: { scheduledTicks: true }, schema: 1 });
+    mkdirSync(game.busDir, { recursive: true });
+    return {
+      context: { clock: clockAt("2026-11-18T16:00:00.000Z"), env: {}, layout },
+      game,
+      layout,
+      log: join(game.busDir, LOG_FILE),
+    };
+  }
+
+  it("reads the configured bus and routes to the events recipient", async () => {
+    const test = configured(events);
+    expect(test.game.busDir).toBe(join(test.layout.root, events.path));
+    const blocked = line("blocked-gate", "a1", "gate", "blocked", { detail: "lint failed" });
+    writeFileSync(test.log, text(blocked));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      delivered: 1,
+      ingested: 1,
+      status: "delivered",
+    });
+    expect(readCursor(test.game.busDir)?.lastId).toBe(blocked.id);
+    expect(messages(test.layout)).toEqual([
+      expect.objectContaining({ from_role: "delivery-kit", to_role: `${GAME}/tech` }),
+    ]);
+  });
+
+  it("keeps deferring a Delivery Kit 14 app without events", async () => {
+    const test = configured(undefined);
+    writeFileSync(test.log, text(line("runner.started", "start1", "runner", null)));
+    expect(await ingestEvents(test.context, test.game)).toMatchObject({
+      ingested: 0,
+      reason: "recipient-unavailable",
+      status: "deferred",
+    });
+    expect(existsSync(join(test.game.busDir, CURSOR_FILE))).toBe(false);
   });
 });

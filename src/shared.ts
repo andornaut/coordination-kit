@@ -11,11 +11,14 @@ export * from "./core/cli/usage.ts";
 export * from "./core/clock.ts";
 export {
   addressedRoles,
+  appReportRoles,
   gameRecipients,
   loadReportsConfig,
+  type ReportRoles,
   type ReportsConfig,
   validateReportsConfig,
 } from "./core/configuration/delivery.ts";
+export { checkEventSource } from "./core/configuration/events.ts";
 export * from "./core/configuration/layout.ts";
 export { setWorkspaceWakePaused, workspaceWakePaused } from "./core/configuration/workspaceWake.ts";
 export * from "./core/encoding/pyjson.ts";

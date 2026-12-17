@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 import { readRoleRoute, routeRecipient } from "../adapters/shared/route.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
-import { loadReportsConfig } from "../core/configuration/delivery.ts";
+import { appReportRoles } from "../core/configuration/delivery.ts";
 import {
   appLayout,
   appRoleKeys,
@@ -44,9 +44,7 @@ function routing(layout: Layout) {
   const review = route === null ? null : { ...route, recipient: routeRecipient(layout, route) };
   const reports = Object.keys(layout.config.apps).map((app) => {
     try {
-      const { recipient, workerParents } = loadReportsConfig(
-        appLayout(layout, app).configFile,
-      ).reports;
+      const { recipient, workerParents } = appReportRoles(appLayout(layout, app));
       return { app, recipient, workerParents };
     } catch {
       return { app, recipient: null, workerParents: [] as string[] };

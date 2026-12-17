@@ -1,9 +1,17 @@
+import { rmSync } from "node:fs";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
-import { projectConfig, writeFixtureJson } from "../testFixtures.ts";
+import { coordinatorConfig, projectConfig, writeFixtureJson } from "../testFixtures.ts";
 import { ValidationError } from "../validate.ts";
-import { addressedRoles, gameRecipients, validateReportsConfig } from "./delivery.ts";
-import { gameLayout, loadLayout } from "./layout.ts";
+import {
+  addressedRoles,
+  appReportRoles,
+  gameRecipients,
+  validateReportsConfig,
+} from "./delivery.ts";
+import { gameLayout, type Layout, loadLayout } from "./layout.ts";
 import { makeWorkspaceFixture } from "./testWorkspace.ts";
 
 type Json = Record<string, unknown>;
@@ -119,5 +127,54 @@ describe("gameRecipients", () => {
     section(config, "reports").workerParents = "game-coordinator";
     writeFixtureJson(gameLayout(layout, "archies-dog-walks").configFile, config);
     expect(() => gameRecipients(layout, games)).toThrow("/reports/workerParents");
+  });
+});
+
+describe("appReportRoles", () => {
+  const GAME = "archies-dog-walks";
+  const events = {
+    path: "var/apps/archies-dog-walks/bus",
+    recipient: "archies-dog-walks/tech",
+    workerParents: ["game-coordinator"],
+  };
+  // Delivery Kit 14 keeps only scheduledTicks in reports.
+  const deliveryKit14 = { reports: { scheduledTicks: true }, schema: 1 };
+
+  function withEvents(): Layout {
+    const { root } = makeWorkspaceFixture();
+    const config = coordinatorConfig();
+    const apps = config.apps as Record<string, Json>;
+    apps[GAME] = { ...apps[GAME], events };
+    writeFixtureJson(join(root, "coordination-kit.json"), config);
+    const layout = loadLayout(root);
+    writeFixtureJson(gameLayout(layout, GAME).configFile, deliveryKit14);
+    return layout;
+  }
+
+  it("takes configured events roles without reading delivery-kit.json", () => {
+    const layout = withEvents();
+    expect(appReportRoles(gameLayout(layout, GAME))).toEqual(events);
+    expect(addressedRoles({ reports: appReportRoles(gameLayout(layout, GAME)) })).toEqual([
+      "archies-dog-walks/tech",
+      "game-coordinator",
+    ]);
+    expect(gameRecipients(layout, [GAME, "chibis-way-home"])).toEqual([
+      "archies-dog-walks/tech",
+      "game-coordinator",
+    ]);
+    rmSync(gameLayout(layout, GAME).configFile);
+    expect(appReportRoles(gameLayout(layout, GAME)).recipient).toBe("archies-dog-walks/tech");
+  });
+
+  it("falls back to delivery-kit.json reports without events", () => {
+    const layout = loadLayout(makeWorkspaceFixture().root);
+    const game = gameLayout(layout, GAME);
+    expect(game.events).toBeUndefined();
+    expect(appReportRoles(game)).toMatchObject({
+      recipient: "game-coordinator",
+      workerParents: ["game-coordinator"],
+    });
+    writeFixtureJson(game.configFile, deliveryKit14);
+    expect(() => appReportRoles(game)).toThrow("/reports/recipient: is required");
   });
 });

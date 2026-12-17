@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { appLayout, gameLayout, type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import {
+  coordinatorConfig,
   makeFixture,
   projectConfig,
   registryInput,
@@ -12,7 +13,7 @@ import {
   writeFixtureJson,
 } from "../../core/testFixtures.ts";
 import { createRegistry, type Registry, updateRegistry } from "../../registry/index.ts";
-import { readRoleRoute, RouteError, routeRecipient } from "./route.ts";
+import { configuredReviewRecipient, readRoleRoute, RouteError, routeRecipient } from "./route.ts";
 
 const CODEX_COORDINATOR = "00000000-0000-4000-8000-000000000004";
 
@@ -156,6 +157,37 @@ describe("app review routes", () => {
     writeFixtureJson(layout.routeFile, { ...route, targets: ["operator"] });
     expect(() => routeRecipient(layout, readRoleRoute(layout)!)).toThrow(
       "active route targets must not include the recipient operator",
+    );
+  });
+});
+
+describe("configuredReviewRecipient", () => {
+  it("takes the events recipient and ignores Delivery Kit 14 reports", () => {
+    const { root } = makeFixture();
+    const config = coordinatorConfig();
+    const apps = config.apps as Record<string, Record<string, unknown>>;
+    const events = { path: "var/bus", recipient: "archies-dog-walks/tech", workerParents: [] };
+    apps["archies-dog-walks"] = { ...apps["archies-dog-walks"], events };
+    writeFixtureJson(join(root, "coordination-kit.json"), config);
+    const layout = loadLayout(root);
+    const deliveryKit14 = { reports: { scheduledTicks: true }, schema: 1 };
+    writeFixtureJson(gameLayout(layout, "archies-dog-walks").configFile, deliveryKit14);
+    writeFixtureJson(gameLayout(layout, "chibis-way-home").configFile, deliveryKit14);
+    expect(configuredReviewRecipient(layout, "archies-dog-walks")).toBe("archies-dog-walks/tech");
+    expect(() => configuredReviewRecipient(layout, "chibis-way-home")).toThrow(
+      "the route host chibis-way-home has no readable reports.recipient",
+    );
+  });
+
+  it("refuses an events recipient from another app", () => {
+    const { root } = makeFixture();
+    const config = coordinatorConfig();
+    const apps = config.apps as Record<string, Record<string, unknown>>;
+    const events = { path: "var/bus", recipient: "chibis-way-home/tech", workerParents: [] };
+    apps["archies-dog-walks"] = { ...apps["archies-dog-walks"], events };
+    writeFixtureJson(join(root, "coordination-kit.json"), config);
+    expect(() => configuredReviewRecipient(loadLayout(root), "archies-dog-walks")).toThrow(
+      "is not a role in app archies-dog-walks or sharedRoles",
     );
   });
 });

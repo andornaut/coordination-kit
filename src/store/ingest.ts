@@ -17,7 +17,7 @@ import {
 import { join } from "node:path";
 
 import type { ReasonToken, SeamStatus } from "../core/cli/outcome.ts";
-import { loadReportsConfig } from "../core/configuration/delivery.ts";
+import { appReportRoles } from "../core/configuration/delivery.ts";
 import type { GameLayout, Layout } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { holdLock, LockBusy, type LockHandle } from "../core/files/lock.ts";
@@ -575,7 +575,7 @@ export async function ingestEvents(
       to =
         admission === undefined || selected === undefined
           ? reportsRecipient(context.layout, game)
-          : deliveryRole(admission, selected, loadReportsConfig(game.configFile).reports.recipient);
+          : deliveryRole(admission, selected, appReportRoles(game).recipient);
     } catch {
       return result("deferred", "recipient-unavailable", "reports.recipient does not resolve");
     }

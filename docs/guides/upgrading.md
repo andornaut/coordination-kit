@@ -20,6 +20,23 @@ keep their existing format.
 - Pass the requested change as `--description TEXT` to `task propose`.
   Skill installation and sync already target the project by default.
 
+## Move routing roles into events
+
+Delivery Kit 14 keeps only `scheduledTicks` in the `reports` section of `delivery-kit.json`.
+Before adopting it, move each app's routing roles into an
+[event source](../reference/configuration.md#event-source) in `coordination-kit.json`.
+
+1. For each app, add `events` to `apps.<id>`, or at the top level of a standalone project.
+   Copy `reports.recipient` to `recipient` and `reports.workerParents` to `workerParents`.
+2. Set `path` to the runner's current bus directory relative to the checkout root, such as
+   `var/apps/<id>/bus` with `appStateRoot: "var"` or `.coordination-kit/apps/<id>/bus` by
+   default. Keeping the existing directory preserves the event logs and ingest cursor.
+3. Confirm that the next `events ingest --app ID` reports the expected counts and that its
+   notices reach the recipient. Then adopt Delivery Kit 14, which drops `recipient`,
+   `workerParents` and `project` from `reports`.
+
+Apps without `events` keep reading `delivery-kit.json` `reports` unchanged.
+
 ## Upgrade standing compaction
 
 1. Resolve pending runs with the old CLI and configuration before switching.
