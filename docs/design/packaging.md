@@ -56,3 +56,4 @@ Reference: [libraries](../reference/libraries.md), [upgrading](../guides/upgradi
 | ck-0157 | Prepare and verify a stable coordinator role identity            | [ck-0157.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0157.md) |
 | ck-0158 | Simplify CLI help and stage command consolidation                | [ck-0158.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0158.md) |
 | ck-0161 | Install pinned tool archives and refresh managed skills          | [ck-0161.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0161.md) |
+| ck-0187 | Remove the build API subpaths no kit imports                     | [ck-0187.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0187.md) |

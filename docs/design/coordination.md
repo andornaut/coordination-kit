@@ -128,3 +128,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0184 | Address apps and roles, identify sessions and simplify the command tree | [ck-0184.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0184.md) |
 | ck-0185 | Record a new role's linked worktree on its first join                   | [ck-0185.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0185.md) |
 | ck-0186 | Apply the CK 20.1 review fixes                                          | [ck-0186.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0186.md) |
+| ck-0188 | Remove the prune machinery written for approval waits                   | [ck-0188.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0188.md) |

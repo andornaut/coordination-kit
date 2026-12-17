@@ -60,3 +60,4 @@ Reference: [messages](../reference/messages.md), [store](../reference/store.md#m
 | ck-0159 | Trust journaled messages and select routine role addresses             | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |
 | ck-0160 | Act on authorized handoffs and reconcile exact message batches         | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
 | ck-0164 | Prioritize actionable scheduled review items                           | [ck-0164.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0164.md) |
+| ck-0189 | Store a question's work dependencies under their own key               | [ck-0189.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0189.md) |
