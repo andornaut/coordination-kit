@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 
 const scratches: string[] = [];
 
@@ -116,7 +116,7 @@ it("reports work-file and documentation findings per app, by app ID or for all",
     "docs/work/al-0001.md": work("al-0001", "shipped"),
   });
   const all = await check(root);
-  expect(all).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
+  expect(all).toMatchObject({ code: EXIT_INVALID, err: "" });
   expect(all.json.ok).toBe(false);
   expect(all.json.apps[0].findings).toContainEqual(
     expect.objectContaining({ code: "status-invalid", path: "docs/work/al-0001.md" }),
@@ -125,7 +125,7 @@ it("reports work-file and documentation findings per app, by app ID or for all",
     expect.objectContaining({ line: 3, path: "docs/guide.md" }),
   );
   const beta = await check(root, "beta");
-  expect(beta).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
+  expect(beta).toMatchObject({ code: EXIT_INVALID, err: "" });
   expect(beta.json.apps.map(({ app }: { app: string }) => app)).toEqual(["beta"]);
 });
 
@@ -161,7 +161,7 @@ it("reports an app other than the root that has its own coordination-kit.json", 
   git("-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-qm", "Fixture");
 
   const result = await check(root);
-  expect(result).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
+  expect(result).toMatchObject({ code: EXIT_INVALID, err: "" });
   const conflict = (app: string, path: string) => ({
     code: "app-root-conflict",
     message: `app ${app} has its own coordination-kit.json; an app belongs to exactly one root`,

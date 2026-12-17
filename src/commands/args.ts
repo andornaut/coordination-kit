@@ -193,11 +193,17 @@ export function optionalPositional<const O extends Options>(
 export type Family = "store" | "work" | "graph";
 
 /**
+ * What a printed result means for the exit code: nothing (0), problems the result reports (1,
+ * nothing on stderr), or an error `fail` reports after it.
+ */
+export type Outcome = "problems" | Error | undefined;
+
+/**
  * The one wrapper for the store, `work` and `graph` verbs. It parses with `parseOptions`, also
  * refusing a blank option value or positional, builds the family's context and runs `action`. A
- * string result prints as is; any other result prints as one JSON line. The default result exit
- * code is 0, or `outcome`'s negative finding reported by `fail` after the result. A `Usage`
- * error prints `coordination-kit: invalid_FAMILY_options (COMMAND)` with a hint and exits 2; any
+ * string result prints as is; any other result prints as one JSON line. The result exits 0, or by
+ * its `outcome`: 1 with nothing on stderr for `"problems"`, or an error reported by `fail`. A
+ * `Usage` error prints `coordination-kit: invalid_FAMILY_options (COMMAND)` with a hint and exits 2; any
  * other error goes to `fail`.
  */
 export function verbFamily<C>(
@@ -208,7 +214,7 @@ export function verbFamily<C>(
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
   positionals?: number | "optional",
-  outcome?: (result: Awaited<Result>) => Error | undefined,
+  outcome?: (result: Awaited<Result>) => Outcome,
 ) => Handler {
   const usage = (io: Io, command: string, options: Options, error: unknown): number => {
     const hint = usageHint(command, options, error);
@@ -245,10 +251,13 @@ export function verbFamily<C>(
           parsed.positionals,
         );
         io.out(typeof result === "string" ? result : `${JSON.stringify(result)}\n`);
-        const finding = outcome?.(result);
-        return finding === undefined
-          ? EXIT_OK
-          : fail(io, finding, (error) => usage(io, command, options, error));
+        const after = outcome?.(result);
+        if (after === undefined) {
+          return EXIT_OK;
+        }
+        return after === "problems"
+          ? EXIT_INVALID
+          : fail(io, after, (error) => usage(io, command, options, error));
       } catch (error) {
         return fail(io, error, (error) => usage(io, command, options, error));
       }
@@ -360,10 +369,11 @@ function refusalOf(
 }
 
 /**
- * The one exit-code rule. A usage error (bad arguments, a malformed address) is 2. A refusal (a
- * `StoreError`, including `ReasonedStoreError`, or another domain refusal such as an unknown
- * address, app or role) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such as an
- * I/O, lock, Git or validation failure, is 1.
+ * The one exit-code rule for errors. A usage error (bad arguments, a malformed address) is 2. A
+ * refusal (a `StoreError`, including `ReasonedStoreError`, or another domain refusal such as an
+ * unknown address, app or role) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such
+ * as an I/O, lock, Git or validation failure, is 1. A command whose report finds problems exits 1
+ * after it without an error.
  */
 export function classify(error: unknown): Failure {
   if (error instanceof Usage || error instanceof StatusUsageError || isMalformedAddress(error)) {

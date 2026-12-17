@@ -64,15 +64,17 @@ command follows one exit status rule:
 | Exit | Meaning                                                                                      | Stderr                                                                 |
 | ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
 | 0    | Success.                                                                                     | Nothing.                                                               |
+| 1    | Problems reported in the command's stdout report.                                            | Nothing.                                                               |
 | 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.    |
 | 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: ...` with a `Hint:` line naming the command's help. |
 | 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                      |
 
-Retry only on exit 1. A refusal line may add `reason`, a short hint such as
-`{"error":"session-held","reason":"phase held"}`; `question answer` also adds `pending`. A
-command that finds problems prints its report on stdout before its refusal line:
-[check](#check) refuses with `check-failed` and [role check](#role-check) with
-`role-check-failed`.
+Commands whose normal result can be negative print their report and exit 1 with nothing on
+stderr: [check](#check) with findings, [role check](#role-check) with a failing role,
+[work ai-review](#work-ai-review) with findings or `needs-decision`, and [work sync](#work-sync)
+with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
+`reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
+also adds `pending`.
 
 These codes are transient and exit 1 rather than 3:
 
@@ -181,7 +183,7 @@ matter and design index tables in the working tree, and local links in the app's
 top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
-findings, rules, candidates}]}` and refuses with `check-failed` when any app has a finding. An app
+findings, rules, candidates}]}` and exits 1 when any app has a finding. An app
 other than the root that has its own `coordination-kit.json` is an `app-root-conflict` finding; see
 [one root per app](configuration.md#one-root-per-app). See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
@@ -337,8 +339,8 @@ conversation (a Claude transcript, or a Codex thread read through the control so
 Codex control socket answer. Sends nothing and needs no session. Prints
 `{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
 where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
-`socket-unavailable` or null. Exits 0 when every role passes, else refuses with
-`role-check-failed` after the report. An unknown app or role is `unknown-address`. Process and
+`socket-unavailable` or null. Exits 0 when every role passes, else 1 after the report. An unknown
+app or role is `unknown-address`. Process and
 terminal facts belong to Workspace Kit.
 
 ### wake status
@@ -705,8 +707,8 @@ coordination-kit work ai-review WORK --head SHA [--base SHA]
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
 item, or of a proposed item's candidate. Exits 0 when the review passes, is advisory, or is turned
-off by the configuration or the item (`{"status":"off"}`). Otherwise it prints the result and
-refuses with `ai-review-findings` or `ai-review-needs-decision`, or exits 1 with the transient
+off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
+prints the result and exits 1 with nothing on stderr; a provider failure is the transient
 `ai-review-provider-failure`.
 
 ### work ready
@@ -782,9 +784,10 @@ coordination-kit work sync [APP]
 ```
 
 Exchanges an app's work journal through its checkout's remote on the journal branch:
-`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. A
-`work-journal-conflict` refusal after the output means the IDs in `conflicts` were isolated and the
-other items synced. See
+`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
+with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
+items synced. A `work-journal-conflict` refusal names in `reason` an item whose receipt has no
+local record. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 
 ## Graph

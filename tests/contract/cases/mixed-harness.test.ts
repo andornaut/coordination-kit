@@ -126,7 +126,7 @@ suite("mixed harness CLI", () => {
     try {
       const before = registryText(ws);
       const archie = await run(ws, ["role", "check", ARCHIE]);
-      expect(archie).toMatchObject({ code: 3, stderr: '{"error":"role-check-failed"}\n' });
+      expect(archie).toMatchObject({ code: 1, stderr: "" });
       expect(JSON.parse(archie.stdout)).toMatchObject({
         ok: false,
         roles: [
@@ -142,7 +142,7 @@ suite("mixed harness CLI", () => {
       expect(JSON.parse(codex.stdout).roles).toHaveLength(4);
       expect(socket.callsOf("thread/read")).toHaveLength(4);
       const all = await run(ws, ["role", "check"]);
-      expect(all).toMatchObject({ code: 3, stderr: '{"error":"role-check-failed"}\n' });
+      expect(all).toMatchObject({ code: 1, stderr: "" });
       expect(
         JSON.parse(all.stdout)
           .roles.filter((row: { ok: boolean }) => !row.ok)

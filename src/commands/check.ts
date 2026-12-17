@@ -4,11 +4,11 @@
 // and are not checked. It lists marked rules to verify against code and the documentation that
 // could be shortened (finished items and superseded sections). An app other than the root with its
 // own coordination-kit.json is a finding: an app belongs to exactly one root. Prints one JSON
-// object; exits 0 when no app has a finding, else refuses with `check-failed` after printing it.
+// object; exits 0 when no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 
-import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
 import { CONFIG_FILE_NAME, type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
@@ -16,7 +16,7 @@ import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
 import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
 import { field, OPEN_STATUSES, readWorkFiles } from "../workfiles/files.ts";
-import { errorMessage, fail, optionalPositional, refuse, usageHint } from "./args.ts";
+import { errorMessage, fail, optionalPositional, usageHint } from "./args.ts";
 
 export const CHECK_OPTIONS = {} as const;
 
@@ -143,5 +143,5 @@ export const check: Handler = (io, root, args) => {
   const checked = apps.map((app) => checkApp(git, layout, app));
   const ok = checked.every((app) => app.ok);
   io.out(`${JSON.stringify({ apps: checked, ok, schema: 1 })}\n`);
-  return ok ? EXIT_OK : refuse(io, "check-failed");
+  return ok ? EXIT_OK : EXIT_INVALID;
 };

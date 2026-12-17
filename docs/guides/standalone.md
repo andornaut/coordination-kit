@@ -254,7 +254,7 @@ identity and landing proof. Repeating compaction does not reopen or discard acti
 
 ### Resolve divergent work
 
-Read the JSON `conflicts` array even when sync refuses with `work-journal-conflict`. Sync leaves each conflicting item and its
+Read the JSON `conflicts` array when sync exits 1. Sync leaves each conflicting item and its
 dependents unchanged on both sides while exchanging unrelated items. A rejected push leaves the
 local journal intact. Retry `ck work sync` to fetch the winning commit.
 

@@ -82,7 +82,7 @@ ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 An app belongs to exactly one root. An app whose directory is not the root itself must not have
 its own `coordination-kit.json`, either in its directory or at the top of its checkout: that would
 make it a second root with its own journal and registry. [check](commands.md#check) reports such an
-app with an `app-root-conflict` finding naming it and refuses with `check-failed`. Remove the
+app with an `app-root-conflict` finding naming it and exits 1. Remove the
 app's own file, or remove the app from one of the two configurations.
 
 ## Coordinator

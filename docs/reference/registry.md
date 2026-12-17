@@ -149,7 +149,7 @@ role, without sending anything or needing a session:
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
 `$HOME/.claude/projects`. Codex roles share one control connection, opened only when a selected
 bound role is on Codex. The command exits 0 when every role passes. Otherwise it prints the report
-and refuses with `role-check-failed`; an unknown address is `unknown-address`, a missing registry
+and exits 1; an unknown address is `unknown-address`, a missing registry
 `registry-missing`, and a malformed address a usage error. See
 [exit status](commands.md#output-and-exit-status).
 

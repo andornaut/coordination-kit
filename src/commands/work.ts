@@ -50,7 +50,15 @@ import {
   taskWorkFile,
 } from "../work/tasks.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
-import { required, systemClock, text, Usage, type Values, verbFamily } from "./args.ts";
+import {
+  type Outcome,
+  required,
+  systemClock,
+  text,
+  Usage,
+  type Values,
+  verbFamily,
+} from "./args.ts";
 
 export const WORK_PROPOSE_OPTIONS = {
   "ai-review": { type: "string" },
@@ -155,7 +163,7 @@ function verb(
   options: Options,
   actions: { readonly proposed?: Action; readonly file?: Action },
   positionals = 1,
-  outcome?: (result: unknown) => Error | undefined,
+  outcome?: (result: unknown) => Outcome,
 ) {
   return work(
     command,
@@ -326,7 +334,14 @@ export const workAiReview = verb(
   1,
   (result) => {
     const { status } = result as { status: string };
-    return aiReviewSucceeded({ status }) ? undefined : new StoreError(`ai-review-${status}`);
+    if (aiReviewSucceeded({ status })) {
+      return undefined;
+    }
+    // A provider failure is transient; findings and needs-decision are problems the result reports.
+    if (status === "provider-failure") {
+      return new StoreError("ai-review-provider-failure");
+    }
+    return "problems";
   },
 );
 

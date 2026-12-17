@@ -194,8 +194,8 @@ function command(action: "compact" | "sync") {
       }),
     "optional",
     (result) =>
-      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length
-        ? new StoreError("work-journal-conflict")
+      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length > 0
+        ? "problems"
         : undefined,
   );
 }

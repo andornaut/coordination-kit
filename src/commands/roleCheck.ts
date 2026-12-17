@@ -7,14 +7,13 @@ import { performance } from "node:perf_hooks";
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import { resolveTargetList } from "../core/address.ts";
-import { EXIT_OK, type Handler } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { claudeProjectsDir, transcriptPath } from "../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { refuse } from "./args.ts";
 import { roleAddresses, roleFailure, roleUsage } from "./roleList.ts";
 
 export const ROLE_CHECK_OPTIONS = {} as const;
@@ -154,8 +153,8 @@ export async function roleCheck(
 }
 
 /**
- * Exit 0 when every selected role passes, else refuse with `role-check-failed` after the report. An
- * unknown app or role refuses with `unknown-address`; a malformed address is usage.
+ * Exit 0 when every selected role passes, else 1 after the report. An unknown app or role refuses
+ * with `unknown-address`; a malformed address is usage.
  */
 export const roleCheckCommand: Handler = async (io, root, args) => {
   let positionals: string[];
@@ -172,5 +171,5 @@ export const roleCheckCommand: Handler = async (io, root, args) => {
     return roleFailure("role check", io, error);
   }
   io.out(`${JSON.stringify(result)}\n`);
-  return result.ok ? EXIT_OK : refuse(io, "role-check-failed");
+  return result.ok ? EXIT_OK : EXIT_INVALID;
 };

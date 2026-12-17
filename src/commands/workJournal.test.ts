@@ -106,7 +106,7 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
       "sample:sample-0002",
     );
     const result = await b.invoke("work", "sync");
-    expect(result).toMatchObject({ code: 3, err: '{"error":"work-journal-conflict"}\n' });
+    expect(result).toMatchObject({ code: 1, err: "" });
     expect(JSON.parse(result.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
     await a.ok("work", "sync");
     expect((await a.ok("work", "show", "sample-0003")).task.title).toBe("sample-0003");
@@ -158,8 +158,8 @@ it("shares work evidence without dispatch, private references or unrelated coord
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
     const stale = liveIo(b, b.kit, IDS.kit);
-    expect(await main(stale, ["work", "sync"])).toBe(3);
-    expect(stale.output().err).toBe('{"error":"work-journal-conflict"}\n');
+    expect(await main(stale, ["work", "sync"])).toBe(1);
+    expect(stale.output().err).toBe("");
     expect(JSON.parse(stale.output().out).conflicts).toEqual([id]);
     commit(b.kit, "Catch up", { [`docs/work/${id}.md`]: files.kit[id]! });
     await run(b, "sync");

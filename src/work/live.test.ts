@@ -254,7 +254,7 @@ describe("work verbs on work-file items", () => {
     expect(workShow(operator, sg("sg-0002")).owner).toBe(ROLES.art);
     expect(workStart(operator, itemOf(operator, KIT, "sk-0001")).owner).toBe(KIT);
     const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_REFUSED);
+    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_INVALID);
     const findings = (
       JSON.parse(io.output().out).apps[0].findings as { code: string; path: string }[]
     ).filter(({ code }) => code === "field-invalid");
@@ -352,6 +352,66 @@ describe("work verbs on work-file items", () => {
     const io = liveIo(fixture, fixture.kit);
     expect(await main(io, ["work", "ai-review", "sk-0001"]), io.output().err).toBe(EXIT_OK);
     expect(JSON.parse(io.output().out)).toEqual({ status: "off" });
+  });
+
+  it("exits 1 after an AI review with blocking findings, with nothing on stderr", async () => {
+    const fixture = kitFixture();
+    commit(fixture.kit, "Enable review on main", {
+      "SKILL.md": "Trusted criteria",
+      "coordination-kit.json": JSON.stringify({
+        review: [
+          {
+            type: "ai",
+            blockOnFail: true,
+            runByDefault: true,
+            reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+            maxRounds: 2,
+          },
+        ],
+      }),
+    });
+    git(fixture.kit, "checkout", "-b", "candidate");
+    commit(fixture.kit, "Candidate", { "change.txt": "candidate diff" });
+    const finding = {
+      description: "Wrong",
+      evidence: "change.txt",
+      id: "f1",
+      location: "change.txt:1",
+      severity: "blocking",
+    };
+    const bin = join(fixture.root, "bin");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "codex"),
+      [
+        "#!/usr/bin/env node",
+        'import("node:fs").then((fs) => {',
+        "const args = process.argv.slice(2);",
+        'fs.readFileSync(0, "utf8");',
+        `fs.writeFileSync(args[args.indexOf("--output-last-message") + 1], ${JSON.stringify(
+          JSON.stringify({ findings: [finding] }),
+        )});`,
+        "});",
+      ].join("\n"),
+      { mode: 0o700 },
+    );
+    const kit = live(fixture, undefined, fixture.kit);
+    workStart(kit, itemOf(kit, KIT, "sk-0001"));
+    const io = liveIo(fixture, fixture.kit);
+    const withProvider = {
+      ...io,
+      env: { ...io.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${io.env.PATH}` },
+    };
+    expect(await main(withProvider, ["work", "ai-review", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(io.output().err).toBe("");
+    expect(JSON.parse(io.output().out)).toMatchObject({ status: "findings" });
+    // A provider failure stays transient: exit 1 with its code on stderr.
+    commit(fixture.kit, "Fix", { "change.txt": "fixed diff" });
+    writeFileSync(join(bin, "codex"), "#!/usr/bin/env node\nprocess.exit(1);\n", { mode: 0o700 });
+    const failed = liveIo(fixture, fixture.kit);
+    const env = { ...failed.env, CODEX_THREAD_ID: IDS.kit, PATH: `${bin}:${failed.env.PATH}` };
+    expect(await main({ ...failed, env }, ["work", "ai-review", "sk-0001"])).toBe(EXIT_INVALID);
+    expect(failed.output().err).toBe("coordination-kit: ai-review-provider-failure\n");
   });
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {

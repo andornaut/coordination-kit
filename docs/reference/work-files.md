@@ -170,8 +170,8 @@ Stdout is one JSON object, `{"schema": 1, "ok", "apps"}`. Each app entry has `ap
 `workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
 `candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
 has its `path`, optional `line`, `code` and `message`. A finding never echoes the matched path or
-UUID. The command exits 0 with no findings, else refuses with `check-failed` (exit 3) after the
-report, and exits 2 on a usage error.
+UUID. The command exits 0 with no findings, else 1 after the report, and exits 2 on a usage
+error.
 
 ## Decision lines
 
