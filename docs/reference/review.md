@@ -415,7 +415,7 @@ missing, torn or malformed file is skipped until a later poll. The server carrie
 payload. The recipient collects the originals with
 `coordination-kit msg inbox --role ROLE --include-body`.
 
-`CLAUDE_BIN` overrides the `claude` executable that `claude ready` and `harness doctor` list.
+`CLAUDE_BIN` overrides the `claude` executable that `harness ready --harness claude` and `harness doctor` list.
 
 ## Channel status file
 

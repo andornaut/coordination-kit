@@ -1,6 +1,7 @@
 // Readiness probes send nothing and change no registry or activation state.
 
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
+import { formSynopsis, usageText } from "../../core/cli/usage.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { pyJsonDumps } from "../../core/encoding/pyjson.ts";
 import { resolveRole } from "../../registry/resolve.ts";
@@ -11,8 +12,7 @@ import {
   harnessReadiness,
   type ReadinessScope,
 } from "../../review/readiness.ts";
-import { errorMessage, parseOptions } from "../args.ts";
-import { commandUsage, SPECS } from "../spec.ts";
+import { errorMessage, parseOptions, Usage } from "../args.ts";
 
 async function readiness(
   io: Io,
@@ -79,29 +79,40 @@ async function readiness(
   return report.ready ? EXIT_OK : EXIT_INVALID;
 }
 
-function ready(harness: Harness | "mixed"): Handler {
-  return (io, root, args) => {
-    const command =
-      harness === "mixed" ? "harness ready" : harness === "claude" ? "claude ready" : "codex ready";
-    let values;
-    try {
-      ({ values } = parseOptions(SPECS[command].options, args));
-    } catch (error) {
-      io.err(`coordination-kit: ${errorMessage(error)}\n${commandUsage(command)}\n`);
-      return EXIT_USAGE;
-    }
-    const { app, role } = values;
-    const scope =
-      app === undefined && role === undefined
-        ? undefined
-        : {
-            ...(app === undefined ? {} : { apps: app }),
-            ...(role === undefined ? {} : { roles: role }),
-          };
-    return readiness(io, root, harness, scope);
-  };
-}
+export const HARNESS_READY_OPTIONS = {
+  app: { multiple: true, type: "string" },
+  harness: { type: "string" },
+  role: { multiple: true, type: "string" },
+} as const;
 
-export const claudeReady = ready("claude");
-export const codexReady = ready("codex");
-export const harnessReady = ready("mixed");
+export const HARNESS_READY_SPEC = {
+  forms: [["harness?", "app?", "role?"]],
+  group: "harness",
+  options: HARNESS_READY_OPTIONS,
+  summary: "probe the requested or effective harness without sending or activating",
+  values: { app: "ID", harness: "claude|codex", role: "ROLE" },
+} as const;
+
+export const harnessReady: Handler = (io, root, args) => {
+  const command = "harness ready";
+  let values;
+  try {
+    ({ values } = parseOptions(HARNESS_READY_OPTIONS, args));
+    if (values.harness !== undefined && values.harness !== "claude" && values.harness !== "codex") {
+      throw new Usage("--harness must be claude or codex");
+    }
+  } catch (error) {
+    const usage = usageText("coordination-kit", formSynopsis({}, command, HARNESS_READY_SPEC));
+    io.err(`coordination-kit: ${errorMessage(error)}\n${usage}\n`);
+    return EXIT_USAGE;
+  }
+  const { app, harness, role } = values;
+  const scope =
+    app === undefined && role === undefined
+      ? undefined
+      : {
+          ...(app === undefined ? {} : { apps: app }),
+          ...(role === undefined ? {} : { roles: role }),
+        };
+  return readiness(io, root, harness ?? "mixed", scope);
+};

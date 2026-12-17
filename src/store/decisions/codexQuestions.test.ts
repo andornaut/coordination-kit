@@ -9,7 +9,6 @@ import type { NativeQuestionIdentity } from "../types.ts";
 import { dependentQuestions } from "./codexQuestions.ts";
 import {
   cancelQuestion,
-  closeLegacyQuestion,
   listQuestions,
   openQuestion,
   questionHoldGuard,
@@ -163,7 +162,7 @@ describe("Codex question lifecycle", () => {
     });
     const rotated = { nativeId: ROTATED, role: actor.role };
     const close = (id: string, who = rotated, approval = "user-2026-11-25") =>
-      closeLegacyQuestion(store, who, { approval, id, reason: "Closed after the move." });
+      cancelQuestion(store, who, id, "Closed after the move.", approval);
     for (const [id, who, approval, code] of [
       ["q-palette", { nativeId: COORDINATOR, role: "game-coordinator" }, "r", "not-owner"],
       ["q-palette", rotated, " ", "invalid-approval"],
@@ -188,6 +187,8 @@ describe("Codex question lifecycle", () => {
     const before = listQuestions(store);
     store.rebuild();
     expect(listQuestions(store)).toEqual(before);
+    expect(close("q-palette").duplicate).toBe(true);
+    expect(() => close("q-palette", rotated, "other")).toThrow("already-closed");
     store.close();
   });
 });

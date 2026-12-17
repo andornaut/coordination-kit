@@ -319,13 +319,14 @@ describe("question commands", () => {
     });
   });
 
-  it("rejects question attach, reask and reconcile as unknown commands", async () => {
+  it("rejects removed question commands", async () => {
     const { art } = setup();
     expect((await art("question", "open", "q-gone", "--title", "Gone?")).code).toBe(EXIT_OK);
     for (const argv of [
       ["attach", "q-gone", "--turn", "t", "--item", "i", "--index", "0"],
       ["reask", "q-gone"],
       ["reconcile", "q-gone"],
+      ["close-legacy", "q-gone", "--reason", "Closed.", "--approval", "user-1"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await art("question", ...argv);
@@ -333,7 +334,7 @@ describe("question commands", () => {
     }
   });
 
-  it("lets the same role answer, cancel and close its Codex questions after a move to Claude", async () => {
+  it("lets the owner answer or cancel Codex questions with or without evidence after moving", async () => {
     const { art, base, coordinator, layout, root } = setup();
     const open = (id: string) =>
       art("question", "open", id, "--title", `${id}?`, "--depends-on", `${GAME}:ag-0001`);
@@ -350,7 +351,7 @@ describe("question commands", () => {
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", "ag-0001", "--text", "Yes."],
       ["cancel", "q-cancel", "--reason", "Not needed."],
-      ["close-legacy", "q-legacy", "--reason", "Closed.", "--approval", "user-1"],
+      ["cancel", "q-legacy", "--reason", "Closed.", "--approval", "user-1"],
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
@@ -358,9 +359,6 @@ describe("question commands", () => {
       "coordination-kit: not-owner\n",
       "coordination-kit: not-owner\n",
     ]);
-    expect((await moved("question", "close-legacy", "q-legacy", "--reason", "x")).code).toBe(
-      EXIT_USAGE,
-    );
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
     expect(results.map(({ code, err }) => [code, err])).toEqual(verbs.map(() => [EXIT_OK, ""]));
     expect(results.map(({ json }) => (json!.question as { state: string }).state)).toEqual([
@@ -368,10 +366,15 @@ describe("question commands", () => {
       "cancelled",
       "cancelled",
     ]);
+    expect(results[1]!.json).not.toHaveProperty("approval");
     expect(results[2]!.json).toMatchObject({ approval: "user-1", duplicate: false });
+    const retry = await moved("question", ...verbs[2]!);
+    expect(retry.json).toMatchObject({ approval: "user-1", duplicate: true });
+    const changed = await moved("question", ...verbs[1]!, "--approval", "user-1");
+    expect(changed.err).toBe("coordination-kit: already-closed\n");
   });
 
-  it("records --depends-on on Claude and keeps Claude questions out of the legacy close", async () => {
+  it("rejects cancellation approval on Claude questions even with --depends-on", async () => {
     const { layout, tech } = setup();
     const opened = await tech(
       "question",
@@ -389,7 +392,7 @@ describe("question commands", () => {
     await tech("question", "open", "q-plain", "--title", "Plain?");
     const refused = await Promise.all(
       ["q-depends", "q-plain"].map((id) =>
-        tech("question", "close-legacy", id, "--reason", "x", "--approval", "r"),
+        tech("question", "cancel", id, "--reason", "x", "--approval", "r"),
       ),
     );
     expect(refused.map(({ err }) => err)).toEqual([

@@ -42,7 +42,6 @@ import {
   type AnswerRequest,
   assignAnswerWork,
   cancelQuestion,
-  closeLegacyQuestion,
   type DecisionRow,
   getQuestionDecision,
   keepAnswerInStore,
@@ -484,32 +483,12 @@ export async function storeQuestionCancel(
   options: AttributionOptions,
   id: string,
   reason: string,
-): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
+  approval?: string,
+): Promise<QuestionOutput & { readonly approval?: string; readonly wake: OwnerWake }> {
   const roles = registry(context);
   return withStore(context, async (store) => {
     const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
-    const result = cancelQuestion(store, actor, id, reason);
-    return {
-      ...result,
-      question: displayQuestion(context, result.question),
-      schema: 1 as const,
-      wake: await wakeOwner(context, store, actor.role),
-    };
-  });
-}
-
-/** CLEANUP (added 2026-11-25): see `closeLegacyQuestion`. */
-export async function storeQuestionCloseLegacy(
-  context: StoreServiceContext,
-  options: AttributionOptions,
-  request: { readonly id: string; readonly reason: string; readonly approval: string },
-): Promise<QuestionOutput & { readonly approval: string; readonly wake: OwnerWake }> {
-  const roles = registry(context);
-  return withStore(context, async (store) => {
-    const actor = attributedActor(context, roles, options, false, () =>
-      questionOwner(store, request.id),
-    );
-    const result = closeLegacyQuestion(store, actor, request);
+    const result = cancelQuestion(store, actor, id, reason, approval);
     return {
       ...result,
       question: displayQuestion(context, result.question),

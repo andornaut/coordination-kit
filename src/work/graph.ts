@@ -356,33 +356,6 @@ export function graphJson(graph: Graph): GraphJson {
   };
 }
 
-function quote(text: string): string {
-  return `"${text.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
-}
-
-/** Graphviz DOT: one node per key, labelled with its ID and title, one edge per relation. */
-export function graphDot(graph: Graph): string {
-  const json = graphJson(graph);
-  const lines = ["digraph coordination {", "  rankdir=LR;"];
-  for (const node of json.nodes) {
-    const title = node.attrs.title ?? null;
-    const label = title === null ? `${node.type} ${node.id}` : `${node.id}\\n${title}`;
-    lines.push(`  ${quote(node.key)} [label=${quote(label)}, shape=${shape(node.type)}];`);
-  }
-  for (const edge of json.edges) {
-    const label = edge.detail === null ? edge.kind : `${edge.kind} (${edge.detail})`;
-    lines.push(`  ${quote(edge.from)} -> ${quote(edge.to)} [label=${quote(label)}];`);
-  }
-  lines.push("}");
-  return `${lines.join("\n")}\n`;
-}
-
-function shape(type: NodeType): string {
-  return { commit: "note", decision: "diamond", question: "ellipse", role: "house", work: "box" }[
-    type
-  ];
-}
-
 interface WhyStep {
   readonly key: string;
   readonly decision: string;

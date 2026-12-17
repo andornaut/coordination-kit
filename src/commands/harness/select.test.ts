@@ -232,7 +232,7 @@ describe("scoped and mixed readiness", () => {
   it("reports unavailable adapters and missing selected conversations, and rejects invalid scopes", async () => {
     const test = setup();
     test.env.CLAUDE_BIN = "/unavailable/claude";
-    const missing = await run(test, "claude", "ready", "--app", ADA);
+    const missing = await run(test, "harness", "ready", "--harness", "claude", "--app", ADA);
     expect(missing.code).toBe(1);
     expect(JSON.parse(missing.out)).toMatchObject({
       ready: false,
@@ -251,6 +251,7 @@ describe("scoped and mixed readiness", () => {
     });
     expect((await run(test, "harness", "ready", "--app", "unknown")).code).toBe(1);
     expect((await run(test, "harness", "ready", "--game", CHIBI)).code).toBe(2);
-    expect((await run(test, "codex", "ready", "--unknown")).code).toBe(2);
+    expect((await run(test, "harness", "ready", "--harness", "codex", "--unknown")).code).toBe(2);
+    expect((await run(test, "harness", "ready", "--harness", "mixed")).code).toBe(2);
   });
 });

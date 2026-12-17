@@ -1,4 +1,4 @@
-// The question, hold and decision verbs: `question open|answer|project|cancel|close-legacy|list`,
+// The question, hold and decision verbs: `question open|answer|project|cancel|list`,
 // `hold set|release|list` and `decision list`. Writes attribute a workspace role and preserve
 // record ownership. Selected operations keep the native caller fence. Each prints one JSON object on stdout; a refusal
 // prints `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
@@ -26,7 +26,6 @@ import {
   storePolicyHoldSet,
   storeQuestionAnswer,
   storeQuestionCancel,
-  storeQuestionCloseLegacy,
   storeQuestionList,
   storeQuestionOpen,
   storeQuestionProject,
@@ -72,14 +71,9 @@ export const QUESTION_PROJECT_OPTIONS = {
 
 export const QUESTION_CANCEL_OPTIONS = {
   ...ATTRIBUTION,
+  approval: { type: "string" },
   id: { type: "string" },
   reason: { type: "string" },
-} as const;
-
-/** CLEANUP (added 2026-11-25): see `closeLegacyQuestion`. */
-export const QUESTION_CLOSE_LEGACY_OPTIONS = {
-  ...QUESTION_CANCEL_OPTIONS,
-  approval: { type: "string" },
 } as const;
 
 export const QUESTION_LIST_OPTIONS = {
@@ -256,19 +250,8 @@ export const questionCancel: Handler = storeVerb(
       attribution(values),
       required(values, "id"),
       required(values, "reason"),
+      text(values, "approval"),
     ),
-);
-
-/** CLEANUP (added 2026-11-25): see `closeLegacyQuestion`. */
-export const questionCloseLegacy: Handler = storeVerb(
-  "question close-legacy",
-  QUESTION_CLOSE_LEGACY_OPTIONS,
-  (context, values) =>
-    storeQuestionCloseLegacy(context, attribution(values), {
-      approval: required(values, "approval"),
-      id: required(values, "id"),
-      reason: required(values, "reason"),
-    }),
 );
 
 export const questionList: Handler = storeVerb(

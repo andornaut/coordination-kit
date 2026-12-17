@@ -361,7 +361,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `msg history --include-body [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                                            | Message events with available message bodies; see [store](store.md#message-history).                                               |
 | `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
-| `question close-legacy SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                              | Close your own pending question opened under Codex, citing the user approval; see [questions](store.md#questions).                 |
+| `question cancel SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                                    | Cite explicit user approval for cancelling a Codex question. See [questions](store.md#questions).                                  |
 | `hold set SAFE_ID (--work WORK_ID\|--role ROLE\|--app ID) --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                    | Holds owned by your role; see [holds](store.md#holds).                                                                             |
 | `hold policy-set SAFE_ID (--work REPOSITORY:WORK_ID\|--role ROLE\|--app ID) --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                   | Record or release an exact user policy hold with policy authority.                                                                 |
 | `session start`                                                                                                                                                                                                                                                                                           | Record your session start, rebind after Claude `/clear`, print binding and counts; see [sessions](store.md#sessions-and-handoffs). |
@@ -371,8 +371,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `store retire [--dry-run]`, `store retire --apply`                                                                                                                                                                                                                                                        | Import open requests and archive frozen protocol state; see [retirement](store.md#retirement).                                     |
 | `request close SAFE_ID --reason TEXT [--work WORK_ID]`                                                                                                                                                                                                                                                    | Close your own imported request; see [requests](store.md#requests).                                                                |
 | `store import --approval-ledger FILE [--dry-run]`                                                                                                                                                                                                                                                         | Map the approval ledger to work evidence, retained items and holds; see [approval-ledger import](store.md#approval-ledger-import). |
-| `claude ready [--app ID]... [--role ROLE]...`, `codex ready [--app ID]... [--role ROLE]...`                                                                                                                                                                                                               | The handoff readiness probe, optionally scoped; see [readiness](registry.md#readiness-probe).                                      |
-| `harness ready [--app ID]... [--role ROLE]...`                                                                                                                                                                                                                                                            | Read-only readiness using each selected role's effective harness.                                                                  |
+| `harness ready [--harness claude\|codex] [--app ID]... [--role ROLE]...`                                                                                                                                                                                                                                  | Read-only readiness for the requested harness or each selected role's effective harness.                                           |
 | `harness select --harness claude\|codex\|default --expected-revision N [--app ID]... [--role ROLE]...`                                                                                                                                                                                                    | Atomic selection for at least one explicit app or role, without activation.                                                        |
 | `harness doctor --app ID ... [--role ROLE ...]`, `harness doctor --role ROLE ...`                                                                                                                                                                                                                         | Diagnose explicitly selected roles without sending or activating.                                                                  |
 | `claude channel [--app ID]... [--conversation UUID] [--poll-seconds N]`                                                                                                                                                                                                                                   | The stdio MCP server the Claude recipient session starts.                                                                          |
@@ -384,7 +383,7 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
 | `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.                                   |
 | `work show ID`, `work history ID`                                                                                                                                                                                                                                                                         | Read an item's owner, store record and covering holds, or its work events.                                                         |
-| `graph [--work [REPOSITORY:]ID] [--depth N] [--format json\|dot]`, `graph why --decision ID`                                                                                                                                                                                                              | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
+| `graph [--work [REPOSITORY:]ID] [--depth N]`, `graph why --decision ID`                                                                                                                                                                                                                                   | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
 | `help`, `--help`, `--version`, `--version --json`                                                                                                                                                                                                                                                         | Usage, the version, and the version with the `dist/cli.js` sha256 as one JSON line.                                                |
 
 ## Standalone setup and work files
@@ -504,7 +503,7 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
 - **Refusals:** exit 1 with `coordination-kit: CODE` on stderr, where `CODE` is the store refusal
   code, else `FAMILY_operation_failed`. A refusal that carries a short reason prints it after the
   code, such as `coordination-kit: session-held: phase held`.
-- **Output:** one JSON object on stdout, or DOT for `graph --format dot`.
+- **Output:** one JSON object on stdout.
 
 ## Filesystem compaction commands
 
@@ -634,7 +633,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   requires an explicit boundary.
 - `msg status ID --include-body` and `msg history --include-body` read available bodies
   without marking originals delivered.
-- `question open|answer|project|cancel|close-legacy`, `hold set|release` identify the caller
+- `question open|answer|project|cancel`, `hold set|release` identify the caller
   through the same registry fence. Only the owning role answers, projects, cancels or releases its
   own records (`not-owner`), from whichever binding the registry currently holds for it, on either
   harness. `question answer` records the answer and closes the question before Markdown writeback,
@@ -644,12 +643,12 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   writeback. Before using `--store-only`, [upgrade every writer offline](store.md#store-only-upgrade).
   A refused `question answer` on a pending question adds a `Hint:` line saying the
   question stays pending and withholds wakes to its role. A changed work file is left unstaged for the role's next commit. `question cancel`,
-  `question close-legacy`, `question answer` and `hold release` attempt one guarded wake for the
+  `question answer` and `hold release` attempt one guarded wake for the
   caller, since the write may clear its last wake guard. `--option LABEL` is repeatable, 1 to 8
   labels. Repeated `--depends-on REPOSITORY:WORK_ID` fences those work items until the question
   closes, on either harness. The list verbs take no caller and read an absent store as empty.
-- `question close-legacy` closes only a pending question opened under a Codex binding and cites
-  the explicit user approval in `--approval`.
+- On `question cancel`, use `--approval REF` only to cite explicit user approval for
+  cancelling a question opened under a Codex binding.
 - In either harness, use `question open` before presenting the form and record the user's explicit
   answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
 - `hold policy-set` and `hold policy-release` require the exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
@@ -698,7 +697,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
 - `work finish ID --previous-repository REPOSITORY` finishes compatible dual records after a
   verified checkout rebind. Use the exact previous repository name and mark the file `done`
   on `main` first. See [work record continuity](store.md#finish).
-- `graph`: `--root` names the coordinator. `graph --format dot` prints DOT instead of JSON.
+- `graph`: `--root` names the coordinator.
 
 ## status
 

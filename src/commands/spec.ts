@@ -5,6 +5,7 @@ import { CALLER } from "./args.ts";
 import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
 import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { DOCTOR_OPTIONS } from "./harness/doctor.ts";
+import { HARNESS_READY_SPEC } from "./harness/ready.ts";
 import { INIT_OPTIONS, PROJECT_REGISTER_OPTIONS } from "./project/init.ts";
 import {
   TASK_AI_REVIEW_OPTIONS,
@@ -70,7 +71,6 @@ import {
   POLICY_HOLD_SET_OPTIONS,
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
-  QUESTION_CLOSE_LEGACY_OPTIONS,
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
   QUESTION_PROJECT_OPTIONS,
@@ -152,13 +152,6 @@ const SCOPE = {
   app: { multiple: true, type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
-const READY = {
-  forms: [["app?", "role?"]],
-  group: "harness",
-  options: SCOPE,
-  summary:
-    "probe whether this harness can deliver now; prints one JSON line, exits 0 when ready, 1 when not",
-} as const satisfies GroupedSpec;
 const INBOX = {
   forms: [
     ["include-body?", "all?", "role?", "native-id?", "worker?"],
@@ -679,17 +672,10 @@ export const SPECS = {
       "link or retry an answer, or permanently keep a linked unnumbered answer in the store only",
   },
   "question cancel": {
-    forms: [["id", "reason", "role?", "native-id?", "worker?"]],
+    forms: [["id", "reason", "approval?", "role?", "native-id?", "worker?"]],
     group: "decisions",
     options: QUESTION_CANCEL_OPTIONS,
     summary: "cancel your own pending question",
-  },
-  // CLEANUP (added 2026-11-25): see `closeLegacyQuestion`.
-  "question close-legacy": {
-    forms: [["id", "reason", "approval", "role?", "native-id?", "worker?"]],
-    group: "decisions",
-    options: QUESTION_CLOSE_LEGACY_OPTIONS,
-    summary: "close your own pending question opened under Codex, citing the user's approval",
   },
   "question list": {
     forms: [["role?", "state?"]],
@@ -836,20 +822,13 @@ export const SPECS = {
     options: REQUEST_CLOSE_OPTIONS,
     summary: "close your own imported request, optionally naming the work item that carries it",
   },
-  "claude ready": READY,
-  "codex ready": READY,
   "harness doctor": {
     forms: [["app", "role?"], ["role"], []],
     group: "harness",
     options: DOCTOR_OPTIONS,
     summary: "diagnose selected roles or the sole configured role without sending or activating",
   },
-  "harness ready": {
-    forms: [["app?", "role?"]],
-    group: "harness",
-    options: SCOPE,
-    summary: "probe each selected role's effective harness without sending or activating",
-  },
+  "harness ready": HARNESS_READY_SPEC,
   "harness select": {
     forms: [
       ["harness", "expected-revision", "app", "role?", "native-id?"],
@@ -1002,12 +981,11 @@ export const SPECS = {
     summary: "print a work item's store events in order",
   },
   graph: {
-    forms: [["format?"], ["work", "depth?", "format?"]],
+    forms: [[], ["work", "depth?"]],
     group: "graph",
     options: GRAPH_OPTIONS,
-    summary:
-      "print the decision graph or a work item's neighbourhood (defaults to JSON and depth 2)",
-    values: { depth: "N", format: "json|dot", work: "[REPOSITORY:]WORK_ID" },
+    summary: "print the decision graph or a work item's neighbourhood as JSON (depth 2 by default)",
+    values: { depth: "N", work: "[REPOSITORY:]WORK_ID" },
   },
   "graph why": {
     forms: [["decision"]],

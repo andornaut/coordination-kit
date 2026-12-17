@@ -56,7 +56,7 @@ After explicit approval and the reader upgrades, probe the selected target and a
 revision-checked selection, using the freshly read registry revision for `N`:
 
 ```sh
-coordination-kit claude ready \
+coordination-kit harness ready --harness claude \
   --app archies-dog-walks \
   --app chibis-way-home
 coordination-kit harness select \
@@ -459,7 +459,7 @@ field names without exposing their values. The kit does not write it.
 
 ## Readiness probe
 
-`claude ready` and `codex ready` send nothing and report whether that adapter can deliver now:
+`harness ready --harness claude|codex` probes the requested adapter and its conversation bindings without sending:
 
 - Claude: `claude agents --json` returns a listing.
 - Codex: the endpoint selected by the [shared resolver](#scoped-harness-doctor) accepts a
@@ -478,7 +478,7 @@ Output is one JSON line:
 }
 ```
 
-Unscoped `claude ready` and `codex ready` retain this output and probe every route role against
+A forced probe without `--app` or `--role` uses this output and probes every route role against
 the requested target harness. With `--app` or `--role`, they probe only the selected roles and
 add `current_harness` and `probed_harness` to each role row. Unselected games and kits need no
 conversation ID for that target. Scopes never create or modify a registry entry.

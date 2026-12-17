@@ -78,7 +78,7 @@ async function run(made: ReturnType<typeof fixture>, ...argv: string[]) {
   return {
     err,
     exit,
-    json: exit === EXIT_OK && !argv.includes("dot") ? JSON.parse(out) : null,
+    json: exit === EXIT_OK ? JSON.parse(out) : null,
     out,
   };
 }
@@ -139,7 +139,7 @@ describe("graph", () => {
     });
   });
 
-  it("limits a work item's neighbourhood by depth and prints DOT", async () => {
+  it("limits a work item's neighbourhood by depth and returns JSON", async () => {
     const made = fixture();
     const near = await run(made, "graph", "--work", "sg-0001", "--depth", "1");
     expect(near.exit, near.err).toBe(EXIT_OK);
@@ -148,10 +148,19 @@ describe("graph", () => {
       `work:${GAME}:sg-0001`,
       `work:${KIT}:sk-0002`,
     ]);
-    const dot = await run(made, "graph", "--work", `${KIT}:sk-0002`, "--format", "dot");
-    expect(dot.exit, dot.err).toBe(EXIT_OK);
-    expect(dot.out).toMatch(/^digraph coordination \{/);
-    expect(dot.out).toContain(`"work:${KIT}:sk-0002" -> "work:${GAME}:sg-0001" [label="parent"];`);
+    const qualified = await run(made, "graph", "--work", `${KIT}:sk-0002`);
+    expect(qualified.exit, qualified.err).toBe(EXIT_OK);
+    expect(qualified.json.edges).toContainEqual(
+      expect.objectContaining({
+        from: `work:${KIT}:sk-0002`,
+        kind: "parent",
+        to: `work:${GAME}:sg-0001`,
+      }),
+    );
+    expect(await run(made, "graph", "--format", "dot")).toMatchObject({
+      exit: EXIT_USAGE,
+      out: "",
+    });
     expect((await run(made, "graph", "--work", "sk-0404")).err).toBe(
       "coordination-kit: work-unknown\n",
     );

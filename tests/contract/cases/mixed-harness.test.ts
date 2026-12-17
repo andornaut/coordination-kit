@@ -54,7 +54,7 @@ suite("mixed harness CLI", () => {
       const before = structuredClone(ws.registry());
       const control = ws.read("delivery-control.json");
       const target = await execute(
-        impl.bare(ws, ["claude", "ready", "--app", ARCHIE, "--app", CHIBI]),
+        impl.bare(ws, ["harness", "ready", "--harness", "claude", "--app", ARCHIE, "--app", CHIBI]),
       );
       expect(target.code, target.stderr).toBe(0);
       expect(JSON.parse(target.stdout).roles).toHaveLength(6);
@@ -140,7 +140,9 @@ suite("mixed harness CLI", () => {
       expect(readFileSync(join(ws.coordinator, ".coordination-kit", "registry.json"), "utf8")).toBe(
         before,
       );
-      const unavailable = await execute(impl.bare(ws, ["claude", "ready", "--app", ADA]));
+      const unavailable = await execute(
+        impl.bare(ws, ["harness", "ready", "--harness", "claude", "--app", ADA]),
+      );
       expect(unavailable.code).toBe(1);
       expect(
         JSON.parse(unavailable.stdout).roles.every(

@@ -1089,10 +1089,12 @@ its durable answer.
 - `question cancel Q --reason R` cancels the caller's pending question. Answering or
   cancelling a closed question is a no-op when it repeats the recorded close, else
   `already-closed`. Neither requires native evidence.
-- `question close-legacy Q --reason R --approval REF` closes the caller's pending question
-  opened under a Codex binding, citing the explicit user approval for the close as policy holds
-  do. It appends `question.cancelled` with the reason and `approval`. A question opened on Claude
-  is `legacy-question-required`; repeating the same close is a no-op.
+- For a question opened under Codex, use `question cancel Q --reason R --approval REF`
+  to cite explicit user approval even after moving to another harness. The
+  `question.cancelled` event and command result include `approval`. Retry with the same
+  reason and reference. Adding or changing evidence after cancellation returns
+  `already-closed`. Supplying `--approval` for a question opened on Claude returns
+  `legacy-question-required`.
 - `--depends-on REPOSITORY:WORK_ID` on `question open` fences that exact work item at start, ready
   and finish on either harness. New `question.opened` events record the opener's `harness`.
 
@@ -1571,9 +1573,8 @@ questions through `listQuestions` ([questions, holds and decisions](#questions-h
 a work-file line wins over a store record of the same decision. A bare work ID resolves within its own repository first, else to the
 one repository that holds it.
 
-- `graph [--work [REPOSITORY:]ID] [--depth N] [--format json|dot]` prints every node and edge, or
-  the nodes within `--depth` edges (default 2, either direction) of one item, as JSON or Graphviz
-  DOT. `work-unknown` and `work-ambiguous` refuse an ID.
+- `graph [--work [REPOSITORY:]ID] [--depth N]` prints every node and edge, or
+  the nodes within `--depth` edges (default 2, either direction) of one item, as JSON. `work-unknown` and `work-ambiguous` refuse an ID.
 - `graph why --decision [REPOSITORY:]WORK_ID/Dn` prints the decision, the older decisions it
   supersedes and the newer ones that supersede it (nearest first), each with its work item's
   approval reference, and `current`, the newest of the chain.

@@ -6,7 +6,7 @@ import { docsAudit, docsCompact } from "./commands/documentation.ts";
 import { graph, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
 import { harnessDoctor } from "./commands/harness/doctor.ts";
-import { claudeReady, codexReady, harnessReady } from "./commands/harness/ready.ts";
+import { harnessReady } from "./commands/harness/ready.ts";
 import { harnessSelect } from "./commands/harness/select.ts";
 import { init, projectRegister } from "./commands/project/init.ts";
 import {
@@ -72,7 +72,6 @@ import {
   policyHoldSet,
   questionAnswer,
   questionCancel,
-  questionCloseLegacy,
   questionList,
   questionOpen,
   questionProject,
@@ -194,7 +193,7 @@ const USAGE = [
   "  Project setup       init, project, skills, tools",
   "  Tasks and work      task, work, docs, status, graph",
   "  Coordination        msg, question, hold, decision, request, review",
-  "  Sessions            session, handoff, role, harness, claude, codex",
+  "  Sessions            session, handoff, role, harness, claude",
   "  Maintenance         store, artifact",
   "  Delivery            events",
   "",
@@ -208,8 +207,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "artifact list": artifactList,
   "artifact track": artifactTrack,
   "claude channel": channel,
-  "claude ready": claudeReady,
-  "codex ready": codexReady,
   "decision list": decisionList,
   "docs audit": docsAudit,
   "docs compact": docsCompact,
@@ -240,7 +237,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "project register": projectRegister,
   "question answer": questionAnswer,
   "question cancel": questionCancel,
-  "question close-legacy": questionCloseLegacy,
   "question list": questionList,
   "question open": questionOpen,
   "question project": questionProject,

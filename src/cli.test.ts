@@ -146,7 +146,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(20);
+    expect(commands).toHaveLength(19);
     for (const [name, { options }] of commands) {
       const rest = name === "handoff state" ? ["prepared"] : [];
       const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
@@ -294,6 +294,8 @@ describe("retired commands", () => {
       ["inbox", "ack"],
       ["events", "flush"],
       ["store", "cutover"],
+      ["claude", "ready"],
+      ["codex", "ready"],
     ]) {
       // eslint-disable-next-line no-await-in-loop
       const result = await run("/nonexistent", ...argv);
@@ -306,17 +308,25 @@ describe("retired commands", () => {
   });
 });
 
-describe("claude ready and codex ready", () => {
+describe("harness ready", () => {
   it("reports a missing registry or an unreadable layout as not ready, not as a usage error", async () => {
     const { base, root } = makeFixture();
-    const absent = await run(root, "codex", "ready");
+    const absent = await run(root, "harness", "ready", "--harness", "codex");
     expect(absent.code).toBe(EXIT_INVALID);
     expect(absent.out).toBe("");
     expect(absent.err).toMatch(/^coordination-kit: /);
-    const missing = await run(join(base, "no-game-coordinator"), "claude", "ready");
+    const missing = await run(
+      join(base, "no-game-coordinator"),
+      "harness",
+      "ready",
+      "--harness",
+      "claude",
+    );
     expect(missing.code).toBe(EXIT_INVALID);
     expect(missing.err).toMatch(/^coordination-kit: /);
-    expect((await run(root, "claude", "ready", "--extra")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "harness", "ready", "--harness", "claude", "--extra")).code).toBe(
+      EXIT_USAGE,
+    );
   });
 });
 

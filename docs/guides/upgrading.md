@@ -11,6 +11,12 @@ keep their existing format.
   explicit attribution for an app, work, or policy hold.
 - With `handoff open`, repeat `--role` to select roles or pass `--role all`
   to select the whole workspace.
+- Replace `question close-legacy` with `question cancel`, keeping the same question ID,
+  `--reason` and `--approval` reference. Existing cancellation records replay unchanged.
+  Ordinary cancellation still takes only the ID and `--reason`.
+- Use `harness ready --harness claude` or `harness ready --harness codex` for a forced
+  readiness probe. Omit `--harness` to probe each role's effective harness.
+- Read JSON from `graph` directly. Remove `--format` from graph invocations.
 - Pass the requested change as `--description TEXT` to `task propose`.
   Skill installation and sync already target the project by default.
 

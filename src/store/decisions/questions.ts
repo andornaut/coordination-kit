@@ -744,71 +744,48 @@ export function recordQuestionProjection(
 
 /**
  * Cancel the caller's own pending question with a reason. The owning role cancels from any
- * binding; native evidence never gates it. Repeating the same cancel is a no-op.
+ * binding. Only a question opened under Codex can carry explicit approval evidence.
  */
 export function cancelQuestion(
   store: Store,
   actor: Actor,
   id: string,
   reason: string,
-): QuestionResult {
+  approval?: string,
+): QuestionResult & { readonly approval?: string } {
   const why = storeText(reason, 1000, "invalid-reason");
+  const evidence =
+    approval === undefined ? {} : { approval: storeText(approval, 1000, "invalid-approval") };
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
-    if (row.state !== "pending") {
-      ensure(row.state === "cancelled" && row.reason === why, "already-closed");
-      return { duplicate: true, question: questionView(store, row) };
+    if (approval !== undefined) {
+      ensure(
+        readCodexQuestion(store, id) !== undefined &&
+          store.eventByKey(`question.opened:${id}`)?.payload.harness !== "claude",
+        "legacy-question-required",
+      );
     }
-    store.append({
-      actor,
-      key: `question.cancelled:${id}`,
-      kind: "question.cancelled",
-      payload: { id, reason: why },
-    });
-    return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
-  });
-}
-
-/**
- * CLEANUP (added 2026-11-25): remove `question close-legacy` once no pending question opened
- * under a Codex binding remains in the live store.
- *
- * Close the caller's own pending question opened under a Codex binding, citing the explicit user
- * approval for the close. It appends `question.cancelled` with the reason and the approval
- * reference. A question opened on Claude is `legacy-question-required`. Repeating the same close
- * is a no-op.
- */
-export function closeLegacyQuestion(
-  store: Store,
-  actor: Actor,
-  input: { readonly id: string; readonly reason: string; readonly approval: string },
-): QuestionResult & { readonly approval: string } {
-  const why = storeText(input.reason, 1000, "invalid-reason");
-  const approval = storeText(input.approval, 1000, "invalid-approval");
-  const { id } = input;
-  return store.transaction(() => {
-    const row = ownQuestion(store, actor, id);
-    ensure(
-      readCodexQuestion(store, id) !== undefined &&
-        store.eventByKey(`question.opened:${id}`)?.payload.harness !== "claude",
-      "legacy-question-required",
-    );
     if (row.state !== "pending") {
       ensure(
         row.state === "cancelled" &&
           row.reason === why &&
-          store.eventByKey(`question.cancelled:${id}`)?.payload.approval === approval,
+          (approval === undefined ||
+            store.eventByKey(`question.cancelled:${id}`)?.payload.approval === evidence.approval),
         "already-closed",
       );
-      return { approval, duplicate: true, question: questionView(store, row) };
+      return { ...evidence, duplicate: true, question: questionView(store, row) };
     }
     store.append({
       actor,
       key: `question.cancelled:${id}`,
       kind: "question.cancelled",
-      payload: { approval, id, reason: why },
+      payload: { ...evidence, id, reason: why },
     });
-    return { approval, duplicate: false, question: questionView(store, questionRow(store, id)!) };
+    return {
+      ...evidence,
+      duplicate: false,
+      question: questionView(store, questionRow(store, id)!),
+    };
   });
 }
 
