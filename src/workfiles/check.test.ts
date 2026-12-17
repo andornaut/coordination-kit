@@ -92,7 +92,12 @@ describe("checkWork", () => {
   });
 
   it("accepts delivery-kit's own design indexes and work files", () => {
-    expect(checkWork(NO_HOST, FIXTURE)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
+    expect(checkWork(NO_HOST, FIXTURE)).toEqual({
+      designAreas: 7,
+      findings: [],
+      ok: true,
+      workItems: 18,
+    });
   });
 
   it("resolves optional area indexes from their own directory without changing either count", () => {
@@ -100,7 +105,12 @@ describe("checkWork", () => {
     edit(root, "docs/design/runner.md", (text) => text.replace(/^\| dk-0016 .*\n/m, ""));
     index(root, "runner", ["| dk-0016 | Moved | [Task](../dk-0016.md#scope) |"]);
 
-    expect(checkWork(NO_HOST, root)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
+    expect(checkWork(NO_HOST, root)).toEqual({
+      designAreas: 7,
+      findings: [],
+      ok: true,
+      workItems: 18,
+    });
   });
 
   it("counts the same direct work file across both layouts and checks its design area", () => {
@@ -330,7 +340,9 @@ describe("checkWork", () => {
           ].join("\n"),
         ),
     );
-    const findings = checkWork(NO_HOST, root).findings.filter((f) => f.path === "docs/work/dk-0004.md");
+    const findings = checkWork(NO_HOST, root).findings.filter(
+      (f) => f.path === "docs/work/dk-0004.md",
+    );
     expect(findings.map((finding) => finding.code)).toEqual([
       "field-invalid",
       "decision-invalid",
@@ -352,7 +364,9 @@ describe("checkWork", () => {
           text.replace(/^(?:owner: .*\n)?design: (.*)$/m, `owner: ${owner}\ndesign: $1`),
         ),
       );
-      return checkWork(NO_HOST, root, app).findings.filter((finding) => finding.code === "field-invalid");
+      return checkWork(NO_HOST, root, app).findings.filter(
+        (finding) => finding.code === "field-invalid",
+      );
     };
     expect(owners("dk/tech", "dk/play_test")).toEqual([]);
     edit(root, "docs/work/dk-0003.md", (text) =>
