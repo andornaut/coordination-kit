@@ -147,7 +147,7 @@ export function renderMarkdown(report: StatusReport, summarizeClosedGaps = true)
   );
   section(
     out,
-    "Unmatched legacy requests",
+    "Requests without a work file",
     fromStore(
       report.unmatchedRequests.map(
         ({ id, owner, state, summary, work }) =>

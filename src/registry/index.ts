@@ -1,6 +1,7 @@
 // @andornaut/coordination-kit/build/registry: the typed public registry module.
 export {
   AddressError,
+  isMalformedAddress,
   OPERATOR,
   parseAddress,
   RESERVED_ROLES,
@@ -49,6 +50,7 @@ export {
   readRegistry,
   RegistryExists,
   RegistryMissing,
+  RegistryRoleUnconfigured,
   RevisionConflict,
   type UpdateOptions,
   updateRegistry,

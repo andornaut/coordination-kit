@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import type { Clock } from "../core/clock.ts";
 import { assertRegistryCheckout } from "../core/configuration/checkoutBinding.ts";
+import { roleKeys } from "../core/configuration/config.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import {
   type DurableStage,
@@ -36,6 +37,23 @@ export class RegistryMissing extends Error {
   }
 }
 
+/**
+ * A registry role key the configuration no longer declares, such as an app ID after the app gained
+ * `roles`. Renaming the key to the role it now names, such as `APP/ROLE`, repairs the registry.
+ */
+export class RegistryRoleUnconfigured extends Error {
+  readonly key: string;
+
+  constructor(path: string, key: string) {
+    super(
+      `${path}: role key ${key} is not a configured role; rename it to the role it now names, ` +
+        "such as APP/ROLE",
+    );
+    this.name = "RegistryRoleUnconfigured";
+    this.key = key;
+  }
+}
+
 export class RegistryExists extends Error {
   readonly path: string;
 
@@ -62,7 +80,15 @@ const DEFAULT_TIMEOUT_SECONDS = 30;
 
 function readValidated(layout: Layout): Registry | undefined {
   const value = readJsonIfExists(layout.registryFile);
-  return value === undefined ? undefined : validateRegistry(layout.config, value);
+  if (value === undefined) {
+    return undefined;
+  }
+  const keys = new Set(roleKeys(layout.config));
+  const stale = Object.keys(validateRegistry(undefined, value).roles).find((key) => !keys.has(key));
+  if (stale !== undefined) {
+    throw new RegistryRoleUnconfigured(layout.registryFile, stale);
+  }
+  return validateRegistry(layout.config, value);
 }
 
 /** A validated snapshot. Its `revision` is the expected revision for a later update. */

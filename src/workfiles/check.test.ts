@@ -341,6 +341,50 @@ describe("checkWork", () => {
     );
   });
 
+  it("takes owner as an address of the app, with underscores in slugs", () => {
+    const root = copy();
+    const app = {
+      defaultRole: "dk/tech",
+      id: "dk",
+      roles: ["dk/play_test", "dk/tech"],
+    };
+    const owners = (...values: string[]) => {
+      values.forEach((owner, index) =>
+        edit(root, `docs/work/dk-000${index + 2}.md`, (text) =>
+          text.replace(/^(?:owner: .*\n)?design: (.*)$/m, `owner: ${owner}\ndesign: $1`),
+        ),
+      );
+      return checkWork(root, app).findings.filter((finding) => finding.code === "field-invalid");
+    };
+    expect(owners("dk", "dk/tech", "dk/play_test")).toEqual([]);
+    edit(root, "docs/work/dk-0003.md", (text) =>
+      text.concat("\n## Decisions\n\n- D1 (dk/play_test, 2026-11-18): Keep it.\n"),
+    );
+    expect(checkWork(root, app).findings).toEqual([]);
+    expect(owners("tech", "dk/art", "other/tech")).toEqual([
+      {
+        code: "field-invalid",
+        message: "owner must name a role of dk: dk for its default role or dk/ROLE",
+        path: "docs/work/dk-0002.md",
+      },
+      {
+        code: "field-invalid",
+        message: "owner must name a role of dk: dk for its default role or dk/ROLE",
+        path: "docs/work/dk-0003.md",
+      },
+      {
+        code: "field-invalid",
+        message: "owner must name a role of dk: dk for its default role or dk/ROLE",
+        path: "docs/work/dk-0004.md",
+      },
+    ]);
+    expect(owners("Dk/Tech").map((finding) => finding.message)).toEqual([
+      "owner must be an address: APP or APP/ROLE",
+      "owner must name a role of dk: dk for its default role or dk/ROLE",
+      "owner must name a role of dk: dk for its default role or dk/ROLE",
+    ]);
+  });
+
   it("accepts an approved line on any item but never requires it", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) => text.replace(/^approved: .*\n/m, ""));

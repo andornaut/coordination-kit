@@ -157,7 +157,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "propose",
       TASK,
       "--owner",
-      "implementation",
+      "product/implementation",
       "--title",
       "Fix input",
       "--description",
@@ -401,7 +401,12 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       await setup("work", "compact");
       await setup("work", "sync");
       const propose = ["work", "propose"] as const;
-      const scope = ["--owner", "implementation", "--description", "Declared scope"] as const;
+      const scope = [
+        "--owner",
+        "product/implementation",
+        "--description",
+        "Declared scope",
+      ] as const;
       await setup(...propose, PREREQUISITE, ...scope, "--title", "Old prerequisite");
       expect(
         await invoke(MAINTAINER, ...propose, "other", ...scope, "--title", "Unnumbered"),
@@ -415,9 +420,19 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           "--title",
           "Dependent work",
           "--depends-on",
-          PREREQUISITE,
+          "Not A Ref",
         ),
       ).toMatchObject({ code: 1, err: "coordination-kit: invalid-project-task-dependency\n" });
+      // A bare dependency resolves in the sole app, like `product:ID`.
+      await setup(
+        ...propose,
+        DEPENDENT,
+        ...scope,
+        "--title",
+        "Dependent work",
+        "--depends-on",
+        PREREQUISITE,
+      );
       await setup(
         ...propose,
         DEPENDENT,
@@ -683,8 +698,15 @@ it("defaults the owner, honours the owner's holds and refuses a linked root", as
       code: 2,
       err: expect.stringContaining("--owner"),
     });
+    // The owner is an address of the item's app, never a bare role name.
     expect(
       await run(repo, "work", "propose", "sample-0001", "--owner", "reviewer", ...scope),
+    ).toMatchObject({ code: 1, err: "coordination-kit: project-owner-unconfigured\n" });
+    expect(
+      await run(repo, "work", "propose", "sample-0001", "--owner", "sample/Reviewer", ...scope),
+    ).toMatchObject({ code: 2, err: expect.stringContaining("contains an uppercase letter") });
+    expect(
+      await run(repo, "work", "propose", "sample-0001", "--owner", "sample/reviewer", ...scope),
     ).toMatchObject({
       code: 0,
       json: {

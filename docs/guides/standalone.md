@@ -73,7 +73,7 @@ workspace-wide `ck status` reports tracked work files. See
 ## Start and build
 
 Propose a small Ansible change. The owner defaults to the app's default or only role. In an app
-with several roles and no default, pass `--owner ROLE`. To override the AI stage for one item,
+with several roles and no default, pass `--owner APP/ROLE`. To override the AI stage for one item,
 pass `--ai-review required` or `--ai-review off`. The PR stage still applies.
 
 ```sh
@@ -124,10 +124,10 @@ ck work show ops-0001
 against the configured remote-tracking branch and requires the committed work file to match the
 item.
 
-Use repeatable `--depends-on APP:WORK_ID` at proposal time for existing prerequisites, such as
-`--depends-on ops:ops-0001`. A dependent item can start once its prerequisites land. Use
+Use repeatable `--depends-on [APP:]WORK_ID` at proposal time for existing prerequisites, such as
+`--depends-on ops-0001`. A dependent item can start once its prerequisites land. Use
 `work cancel ID --reason TEXT` to decline or cancel an item, and
-`work replace-dependency ID --dependency APP:WORK_ID --replacement APP:WORK_ID` to replace a
+`work replace-dependency ID --dependency [APP:]WORK_ID --replacement [APP:]WORK_ID` to replace a
 prerequisite.
 
 ## Review and merge
@@ -235,7 +235,7 @@ ck join ops/maintainer
 ck join ops/implementation
 ```
 
-With several roles and no default, `work propose` needs `--owner ROLE`. After reviewing the
+With several roles and no default, `work propose` needs `--owner APP/ROLE`. After reviewing the
 candidate evidence, the maintainer can send a follow-up to implementation.
 
 ```sh

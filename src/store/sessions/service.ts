@@ -111,7 +111,7 @@ function configuredRole(context: StoreServiceContext, address: string): string {
   try {
     return resolveAddress(context.layout.config.apps, address)[0]!;
   } catch (error) {
-    if (error instanceof AddressError) {
+    if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError("role-unconfigured");
     }
     throw error;
@@ -437,7 +437,7 @@ export async function storeHandoffOpen(
       ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
       : resolveAddresses(context.layout.config.apps, request.addresses, { all: true });
   } catch (error) {
-    if (error instanceof AddressError) {
+    if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError("role-unregistered");
     }
     throw error;

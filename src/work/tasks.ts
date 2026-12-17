@@ -35,7 +35,7 @@ import { ensure, StoreError } from "../store/types.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { proseLines } from "../workfiles/docsAudit.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
-import { type App, appNamed, type ItemRef, parseItemRef, storeNames, WORK_ID } from "./apps.ts";
+import { type App, appNamed, type ItemRef, resolveItem, storeNames, WORK_ID } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import { projectBase, projectCandidate, projectLanding } from "./projectGit.ts";
@@ -417,11 +417,17 @@ export async function taskWorkFile(
   return { app: item.app.id, id: record.id, path };
 }
 
-/** Resolve `APP:WORK_ID` dependencies: the item's own app keeps the stored bare ID. */
+/** Resolve work references as dependencies: the item's own app keeps the stored bare ID. */
 function dependencyIds(context: WorkContext, app: App, values: readonly string[]): string[] {
   return values.map((value) => {
-    const ref = parseItemRef(context.apps, value, "invalid-project-task-dependency");
-    return ref.app === app.id ? ref.id : `${ref.app}:${ref.id}`;
+    const ref = resolveItem(
+      context.git,
+      context.apps,
+      context.cwd,
+      value,
+      "invalid-project-task-dependency",
+    );
+    return ref.app.id === app.id ? ref.id : `${ref.app.id}:${ref.id}`;
   });
 }
 

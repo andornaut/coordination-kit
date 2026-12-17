@@ -42,30 +42,31 @@ Without `--key` each send stores a new message with a random ID.
 
 ### Exit status
 
-| Exit | Meaning                                                                                      | Retry |
-| ---- | -------------------------------------------------------------------------------------------- | ----- |
-| 0    | Stored, or a duplicate of a stored message. Stdout is `{schema, message, duplicate, wake}`.  | No    |
-| 2    | Usage: a missing, unknown, blank or repeated option, a malformed address or key.             | No    |
-| 3    | A permanent refusal. Stderr is one line, `{"error":"CODE"}`.                                 | No    |
-| 1    | Anything else, such as a busy journal or an unreadable store, as `coordination-kit: REASON`. | Yes   |
+| Exit | Meaning                                                                                                          | Retry |
+| ---- | ---------------------------------------------------------------------------------------------------------------- | ----- |
+| 0    | Stored, or a duplicate of a stored message. Stdout is `{schema, message, duplicate, wake}`.                      | No    |
+| 2    | Usage: a missing, unknown, blank or repeated option, a malformed address or key, or an unreadable `--body-file`. | No    |
+| 3    | A permanent refusal. Stderr is one line, `{"error":"CODE"}`.                                                     | No    |
+| 1    | Anything else, such as a busy journal or an unreadable store, as `coordination-kit: REASON`.                     | Yes   |
 
 The refusal codes for exit 3 are:
 
-| Code                        | Cause                                                                        |
-| --------------------------- | ---------------------------------------------------------------------------- |
-| `recipient-unregistered`    | `--to` names an unknown app or role, or a role with no registry entry.       |
-| `message-role-unregistered` | `--from` names an unknown app or role, or a role with no registry entry.     |
-| `caller-unbound`            | Without `--from`, the session matches no registered role.                    |
-| `caller-ambiguous`          | Without `--from`, both session variables are set or the session binds twice. |
-| `id-conflict`               | The key's message ID is stored for another recipient or sender.              |
-| `empty-body`                | The body file is empty.                                                      |
-| `invalid-body-encoding`     | The body file is not valid UTF-8.                                            |
-| `body-too-large`            | The body is larger than 1 MiB.                                               |
-| `secret-shaped-body`        | The body matches a secret shape.                                             |
-| `invalid-link`              | A link kind or reference is malformed.                                       |
+| Code                         | Cause                                                                        |
+| ---------------------------- | ---------------------------------------------------------------------------- |
+| `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
+| `message-role-unregistered`  | `--from` names an unknown app or role, or a role with no registry entry.     |
+| `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
+| `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
+| `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
+| `empty-body`                 | The body file is empty.                                                      |
+| `invalid-body-encoding`      | The body file is not valid UTF-8.                                            |
+| `body-too-large`             | The body is larger than 1 MiB.                                               |
+| `secret-shaped-body`         | The body matches a secret shape.                                             |
+| `invalid-link`               | A link kind or reference is malformed.                                       |
+| `registry-role-unconfigured` | The registry has a role key the configuration no longer declares.            |
 
-Exit 1 covers `journal-busy`, `store-unavailable`, `registry-unavailable`, an unreadable
-configuration and an unreadable body file.
+Exit 1 covers `journal-busy`, `store-unavailable`, `registry-unavailable` and an unreadable
+configuration.
 
 A runner without a session sends as its own registered role:
 

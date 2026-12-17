@@ -111,6 +111,12 @@ role key `maintainer`:
 A project with several roles lists them as `roles` with an optional `defaultRole`, and its registry
 keys become `ID/ROLE`.
 
+A registry key the configuration no longer declares, such as an app ID after the app gained
+`roles`, makes every command that reads the registry refuse with
+`registry-role-unconfigured: KEY`. Rename that key in `.coordination-kit/registry.json` to the role
+it now names, keeping its record, as in step 2; see
+[apps and roles](../reference/configuration.md#apps-and-roles).
+
 ### Use one root
 
 Every command reads `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working directory.

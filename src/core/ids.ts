@@ -29,16 +29,6 @@ export function uuid5(namespace: string, name: string): string {
   ].join("-");
 }
 
-/** Slot request ID shared by the Claude spool and the Codex steer. */
-export function slotRequestId(recipient: string, slot: number): string {
-  return uuid5(NAMESPACE_URL, `hourly-unblock:${recipient}:${slot}`);
-}
-
-/** Event request ID shared by both harnesses. */
-export function eventRequestId(eventId: string, recipient: string): string {
-  return uuid5(NAMESPACE_URL, `bus-event:${eventId}:${recipient}`);
-}
-
 export function isCanonicalUuid(value: unknown): value is string {
   return typeof value === "string" && CANONICAL_UUID.test(value);
 }

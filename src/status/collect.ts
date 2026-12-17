@@ -4,7 +4,7 @@
 import { realpathSync } from "node:fs";
 import { basename } from "node:path";
 
-import { AddressError, resolveAddress, splitRoleKey } from "../core/address.ts";
+import { isMalformedAddress, resolveAddress, splitRoleKey } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -605,7 +605,7 @@ function selectScope(
   try {
     keys = resolveAddress(layout.config.apps, address, { all: true });
   } catch (error) {
-    if (error instanceof AddressError) {
+    if (isMalformedAddress(error)) {
       throw new StatusUsageError(error.message);
     }
     throw error;

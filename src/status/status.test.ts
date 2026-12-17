@@ -779,7 +779,8 @@ describe("status", () => {
     expect(future.recentCompletions).toEqual([]);
     const kit = run(fixture, { address: KIT });
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
-    expect(() => run(fixture, { address: "nowhere" })).toThrow(StatusUsageError);
+    expect(() => run(fixture, { address: "nowhere" })).toThrow("unknown app: nowhere");
+    expect(() => run(fixture, { address: "No/where" })).toThrow(StatusUsageError);
   });
 
   it("takes one optional address and none of the removed scope options", async () => {
@@ -794,11 +795,14 @@ describe("status", () => {
       ["--scope", "all"],
       ["--verify-since", AT],
       ["--json"],
-      ["missing"],
+      ["Missing"],
       [GAME, KIT],
     ];
     const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
     expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
+    const unknown = await cli(fixture, "missing");
+    expect(unknown).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(unknown.err).toBe("coordination-kit: unknown-address: unknown app: missing\n");
   });
 
   it("scopes approved work by its owner, then by its design area", async () => {
@@ -882,14 +886,15 @@ describe("status", () => {
     expect(under("Waiting on the user")).toEqual(["- sg-0001:", "- sg-0002:", "- sg-0006:"]);
     expect(digest.out).toContain("## Recorded pending questions");
     expect(digest.out).toContain("## Active holds");
-    expect(digest.out).toContain("## Unmatched legacy requests");
+    expect(digest.out).toContain("## Requests without a work file");
     expect(await cli(fixture, "--state", "shipped")).toMatchObject({
       code: EXIT_USAGE,
       err: expect.stringContaining("--state must be one of"),
       out: "",
     });
     expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
-    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_USAGE);
+    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_INVALID);
+    expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {

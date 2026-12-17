@@ -7,7 +7,9 @@
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
+import { splitRoleKey } from "../../core/address.ts";
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { systemGit } from "../../core/git.ts";
 import {
   HOLD_STATES,
   type HoldState,
@@ -17,6 +19,7 @@ import {
   RECORD_ID,
 } from "../../store/decisions/questions.ts";
 import {
+  type AnswerContext,
   storeHoldList,
   storeHoldRelease,
   storeHoldSet,
@@ -28,9 +31,9 @@ import {
   storeQuestionOpen,
 } from "../../store/decisions/questionService.ts";
 import { StoreError } from "../../store/types.ts";
-import { parseWorkRef } from "../../work/live.ts";
+import { appNamed, listApps, mainWorkFile } from "../../work/apps.ts";
 import { required, text, Usage, type Values } from "../args.ts";
-import { storeContext, storeVerb } from "./context.ts";
+import { storeContext, storeVerb, workItem, workReference } from "./context.ts";
 import { wellFormedAddress } from "./messages.ts";
 
 export const QUESTION_OPEN_OPTIONS = {
@@ -99,6 +102,19 @@ function addresses(values: Values): string[] {
   return value === undefined ? [] : [wellFormedAddress(value, { all: true })];
 }
 
+/** The answer verbs' context: this host's name and the owner app's main work file. */
+function answerContext(context: ReturnType<typeof storeContext>): AnswerContext {
+  return {
+    ...context,
+    hostname: hostname(),
+    workFile: (owner, work) => {
+      const git = systemGit(context.env);
+      const app = appNamed(listApps(git, context.layout), splitRoleKey(owner).app);
+      return mainWorkFile(git, app, work);
+    },
+  };
+}
+
 /**
  * Record the visible prompt and choices with `question open --title TEXT --option LABEL ...`,
  * optionally linking a collected original with `--message UUID`, then `question answer ID --text
@@ -124,12 +140,20 @@ export const questionOpen: Handler = storeVerb(
       }
     }
     const options = entries === undefined ? undefined : normalizeOptions(entries);
+    const work = text(values, "work");
     return storeQuestionOpen(context, {
-      ...(Array.isArray(dependencies) ? { dependsOn: dependencies.map(parseWorkRef) } : {}),
+      ...(Array.isArray(dependencies)
+        ? {
+            dependsOn: dependencies.map((value) => {
+              const { app, id } = workItem(context, value);
+              return { id, repository: app };
+            }),
+          }
+        : {}),
       ...optional("message", text(values, "message")),
       title: required(values, "title"),
       ...optional("id", text(values, "id")),
-      ...optional("work", text(values, "work")),
+      ...(work === undefined ? {} : { work: workItem(context, work) }),
       ...(options === undefined ? {} : { options }),
     });
   },
@@ -179,17 +203,14 @@ function pendingQuestionHint(handler: Handler): Handler {
 
 export const questionAnswer: Handler = pendingQuestionHint(
   storeVerb("question answer", QUESTION_ANSWER_OPTIONS, async (context, values) => {
+    const work = text(values, "work");
     try {
-      return await storeQuestionAnswer(
-        { ...context, hostname: hostname() },
-        required(values, "id"),
-        {
-          text: required(values, "text"),
-          ...optional("by", text(values, "by")),
-          ...optional("supersedes", text(values, "supersedes")),
-          ...optional("work", text(values, "work")),
-        },
-      );
+      return await storeQuestionAnswer(answerContext(context), required(values, "id"), {
+        text: required(values, "text"),
+        ...optional("by", text(values, "by")),
+        ...optional("supersedes", text(values, "supersedes")),
+        ...(work === undefined ? {} : { work: workItem(context, work) }),
+      });
     } catch (error) {
       // Only `--supersedes` needs a work ID before one is recorded.
       if (error instanceof StoreError && error.code === "question-work-required") {
@@ -203,13 +224,15 @@ export const questionAnswer: Handler = pendingQuestionHint(
 export const questionLink: Handler = storeVerb(
   "question link",
   QUESTION_LINK_OPTIONS,
-  (context, values) =>
-    storeQuestionLink(
-      { ...context, hostname: hostname() },
+  (context, values) => {
+    const work = text(values, "work");
+    return storeQuestionLink(
+      answerContext(context),
       required(values, "id"),
-      text(values, "work"),
+      work === undefined ? undefined : workItem(context, work),
       values["store-only"] === true,
-    ),
+    );
+  },
 );
 
 export const questionCancel: Handler = storeVerb(
@@ -237,7 +260,8 @@ export const holdSet: Handler = storeVerb(
   (context, values, [target]) =>
     storeHoldSet(context, {
       reason: required(values, "reason"),
-      target: target!.includes(":") ? target! : wellFormedAddress(target!),
+      // A work target always names its app: a bare slug is an address.
+      target: target!.includes(":") ? workReference(context, target!) : wellFormedAddress(target!),
       ...optional("id", text(values, "id")),
     }),
   1,

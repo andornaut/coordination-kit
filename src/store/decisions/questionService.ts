@@ -4,7 +4,7 @@
 // separately onto the question owner's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
 
-import { systemGit } from "../../core/git.ts";
+import { splitRoleKey } from "../../core/address.ts";
 import { resolveHarness } from "../../registry/resolve.ts";
 import { addressedRoles } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -12,12 +12,11 @@ import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
 import { identifyCaller, identifySession } from "../sessions/identity.ts";
-import { type Actor, ensure, StoreError, type WorkRef } from "../types.ts";
+import { type Actor, ensure, StoreError, type WorkItem, type WorkRef } from "../types.ts";
 import {
   appendDecisionLine,
   decisionLine,
   fileDecisionNumbers,
-  mainWorkFile,
   type WorkFileTarget,
 } from "./decisionLine.ts";
 import {
@@ -35,6 +34,7 @@ import {
   numberRecordedAnswer,
   openQuestion,
   type QuestionOption,
+  questionOwner,
   type QuestionState,
   type QuestionView,
   type RecordedAnswer,
@@ -44,9 +44,14 @@ import {
   setHold,
 } from "./questions.ts";
 
-/** The answer verbs' context: the host name decision text must not contain. */
+/**
+ * The answer verbs' context: the host name decision text must not contain, and the work file a
+ * decision line of `owner`'s question goes to: `<app path>/docs/work/<work>.md` in the main
+ * checkout of the owner's app.
+ */
 export interface AnswerContext extends StoreServiceContext {
   readonly hostname: string;
+  readonly workFile: (owner: string, work: string) => WorkFileTarget;
 }
 
 export interface QuestionOutput {
@@ -105,6 +110,16 @@ export async function wakeOwner(
   };
 }
 
+/**
+ * The work ID of `work` for a question owned by `owner`: a question's work item, and the work
+ * file its decision lines go to, belong to the owner's app. Another app's item is
+ * `work-app-mismatch`.
+ */
+function ownedWork(owner: string, work: WorkItem): string {
+  ensure(splitRoleKey(owner).app === work.app, "work-app-mismatch");
+  return work.id;
+}
+
 /** Record a question owned by the calling session's role. */
 export async function storeQuestionOpen(
   context: StoreServiceContext & { readonly reservedQuestionId?: string },
@@ -112,7 +127,7 @@ export async function storeQuestionOpen(
     readonly id?: string;
     readonly message?: string;
     readonly title: string;
-    readonly work?: string;
+    readonly work?: WorkItem;
     readonly options?: readonly QuestionOption[];
     readonly dependsOn?: readonly WorkRef[];
   },
@@ -120,9 +135,10 @@ export async function storeQuestionOpen(
   const roles = registry(context);
   const actor = identifySession(roles, context.env);
   const harness = resolveHarness(roles, actor.role);
-  const { dependsOn, ...question } = request;
+  const { dependsOn, work, ...question } = request;
   const input = {
     ...question,
+    ...(work === undefined ? {} : { work: ownedWork(actor.role, work) }),
     harness,
     ...(harness === "codex" || dependsOn !== undefined
       ? { codex: { dependsOn: dependsOn ?? [], thread: actor.nativeId } }
@@ -240,29 +256,48 @@ function skippedProjection(result: {
   };
 }
 
+/** An answer request whose work reference names its app. */
+export type AnswerWorkRequest = Omit<AnswerRequest, "work"> & { readonly work?: WorkItem };
+
 function answerProjection(
   context: AnswerContext,
   id: string,
-  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: true },
+  step: { readonly request?: AnswerWorkRequest; readonly work?: WorkItem; readonly wake: true },
 ): Promise<AnswerOutput>;
 function answerProjection(
   context: AnswerContext,
   id: string,
-  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: false },
+  step: { readonly request?: AnswerWorkRequest; readonly work?: WorkItem; readonly wake: false },
 ): Promise<AnswerProjectionOutput>;
 function answerProjection(
   context: AnswerContext,
   id: string,
-  step: { readonly request?: AnswerRequest; readonly work?: string; readonly wake: boolean },
+  step: {
+    readonly request?: AnswerWorkRequest;
+    readonly work?: WorkItem;
+    readonly wake: boolean;
+  },
 ): Promise<AnswerProjectionOutput | AnswerOutput> {
   const roles = registry(context);
   const actor = identifyCaller(roles, context.env);
   return withStore(context, async (store) => {
-    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, step.request);
+    // An unknown question is refused by the answer itself.
+    const questionRole = questionOwner(store, id);
+    const workOf = (work: WorkItem) =>
+      questionRole === null ? work.id : ownedWork(questionRole, work);
+    let request: AnswerRequest | undefined;
+    if (step.request !== undefined) {
+      const { work, ...rest } = step.request;
+      request = { ...rest, ...(work === undefined ? {} : { work: workOf(work) }) };
+    }
+    const recorded = recordQuestionAnswer(context.hostname, store, actor, id, request);
     const result =
       step.work === undefined
         ? recorded
-        : { ...recorded, question: assignAnswerWork(store, actor, id, step.work).question };
+        : {
+            ...recorded,
+            question: assignAnswerWork(store, actor, id, workOf(step.work)).question,
+          };
     const owner = result.question.role;
     const work = result.question.answer!.work;
     if (work === null && !step.wake) {
@@ -271,9 +306,7 @@ function answerProjection(
     const projected =
       work === null || result.question.answer!.projection.status === "store-only"
         ? skippedProjection(result)
-        : projectAnswer(store, actor, result, () =>
-            mainWorkFile(systemGit(context.env), context.layout, roles, owner, work),
-          );
+        : projectAnswer(store, actor, result, () => context.workFile(owner, work));
     return step.wake ? { ...projected, wake: await wakeOwner(context, store, owner) } : projected;
   });
 }
@@ -281,12 +314,13 @@ function answerProjection(
 /**
  * Record the explicit answer, then independently attempt its Markdown projection and a wake of the
  * question's owner. An answer with no work item closes the question and waits for
- * `question link --work`.
+ * `question link --work`. The decision line goes to `<app path>/docs/work/<id>.md` in the main
+ * checkout of the owner's app.
  */
 export function storeQuestionAnswer(
   context: AnswerContext,
   id: string,
-  request: AnswerRequest,
+  request: AnswerWorkRequest,
 ): Promise<AnswerOutput> {
   return answerProjection(context, id, { request, wake: true });
 }
@@ -299,14 +333,17 @@ export function storeQuestionAnswer(
 export function storeQuestionLink(
   context: AnswerContext,
   id: string,
-  work?: string,
+  work?: WorkItem,
   storeOnly = false,
 ): Promise<AnswerProjectionOutput> {
   if (storeOnly) {
     const actor = identifyCaller(registry(context), context.env);
-    return withStore(context, (store) =>
-      skippedProjection(keepAnswerInStore(store, actor, id, work)),
-    );
+    return withStore(context, (store) => {
+      const role = questionOwner(store, id);
+      const linked =
+        work === undefined ? undefined : role === null ? work.id : ownedWork(role, work);
+      return skippedProjection(keepAnswerInStore(store, actor, id, linked));
+    });
   }
   return answerProjection(context, id, { wake: false, ...(work === undefined ? {} : { work }) });
 }

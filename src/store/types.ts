@@ -157,6 +157,12 @@ export interface WorkRef {
   readonly id: string;
 }
 
+/** A work item resolved from a command's work reference: its app ID and work ID. */
+export interface WorkItem {
+  readonly app: string;
+  readonly id: string;
+}
+
 export interface NativeQuestionIdentity {
   readonly turn: string;
   readonly item: string;

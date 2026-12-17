@@ -10,7 +10,6 @@ export {
   decisionLine,
   type DecisionLineInput,
   fileDecisionNumbers,
-  mainWorkFile,
   type WorkFileTarget,
 } from "./store/decisions/decisionLine.ts";
 export {
@@ -105,7 +104,6 @@ export {
   type WakeStatus,
 } from "./store/messages/wake.ts";
 export { PROJECTIONS } from "./store/projections.ts";
-export { DELIVERY_PROJECTION } from "./store/projections/delivery.ts";
 export { handoffHoldId, HANDOFFS_PROJECTION } from "./store/projections/handoffs.ts";
 export { MESSAGES_PROJECTION } from "./store/projections/messages.ts";
 export { QUESTIONS_PROJECTION } from "./store/projections/questions.ts";
@@ -191,3 +189,4 @@ export {
   type WorkStage,
   type WorkState,
 } from "./store/work-records/work.ts";
+export { mainWorkFile } from "./work/apps.ts";

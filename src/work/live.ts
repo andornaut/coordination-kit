@@ -1,6 +1,6 @@
-// Work-file items: the work file on the app's local `main` names the owner and status, and the
-// store records live progress. Each write is the caller's: the calling session's role, which must
-// be the item's owner, or from a plain shell the operator.
+// Work-file items: the work file on the app's local default branch (`main` unless configured)
+// names the owner and status, and the store records live progress. Each write is the caller's:
+// the calling session's role, which must be the item's owner, or from a plain shell the operator.
 import { realpathSync } from "node:fs";
 
 import type { Layout } from "../core/configuration/layout.ts";
@@ -10,6 +10,7 @@ import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { workShipmentVerified } from "../status/collect.ts";
+import { registeredRole } from "../store/addresses.ts";
 import { withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
@@ -54,7 +55,7 @@ import {
   appNamed,
   type ItemRef,
   listApps,
-  parseItemRef,
+  resolveItem,
   storeNames,
   workDirectory,
   workFilePath,
@@ -69,7 +70,7 @@ interface MainWorkFile {
   readonly title: string | null;
 }
 
-/** `<app path>/docs/work/<id>.md` as committed on the checkout's local `main`, or null. */
+/** `<app path>/docs/work/<id>.md` as committed on the checkout's default branch, or null. */
 export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWorkFile | null {
   const path = workFilePath(app, id);
   if (app.checkout === null) {
@@ -77,7 +78,7 @@ export function readMainWorkFile(git: GitRunner, app: App, id: string): MainWork
   }
   let text: string;
   try {
-    text = git(app.checkout, ["show", `refs/heads/main:${path}`]);
+    text = git(app.checkout, ["show", `refs/heads/${app.branch}:${path}`]);
   } catch {
     return null;
   }
@@ -100,15 +101,6 @@ export function canonicalOwner(app: App, { fields }: MainWorkFile): string | nul
 
 function isOpen(status: string | null | undefined): boolean {
   return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
-}
-
-/** `APP:WORK_ID`, syntactically; `invalid-parent` otherwise. */
-export function parseWorkRef(value: string): WorkRef {
-  const at = value.lastIndexOf(":");
-  if (at <= 0) {
-    throw new StoreError("invalid-parent");
-  }
-  return checkRef({ id: value.slice(at + 1), repository: value.slice(0, at) });
 }
 
 /** The canonical owner of an open work item at the time of a message transfer. */
@@ -140,26 +132,17 @@ export function openWorkTransferTarget(
 }
 
 /**
- * The work files on the app's local `main` whose `supersedes` (one ID or a list) names `id`, in ID
+ * The work files on the app's local default branch whose `supersedes` (one ID or a list) names `id`, in ID
  * order. One `git grep` for the ID narrows the candidates, which are then parsed. The item's own
  * file always matches, so a failing grep is a checkout error.
  */
 function mainSuccessors(git: GitRunner, app: App, id: string): string[] {
-  const prefix = "refs/heads/main:";
+  const branch = `refs/heads/${app.branch}`;
+  const prefix = `${branch}:`;
   const directory = `${workDirectory(app)}/`;
   let listing: string;
   try {
-    listing = git(app.checkout!, [
-      "grep",
-      "-z",
-      "-l",
-      "-F",
-      "-e",
-      id,
-      "refs/heads/main",
-      "--",
-      directory,
-    ]);
+    listing = git(app.checkout!, ["grep", "-z", "-l", "-F", "-e", id, branch, "--", directory]);
   } catch {
     throw new StoreError("app-unavailable");
   }
@@ -374,12 +357,10 @@ export function workStart(
   requireStatus(at, OPEN_STATUSES, "work-not-open");
   let parent: { id: string; app: App } | null = null;
   if (input.parent !== undefined) {
-    const ref = parseItemRef(context.apps, input.parent, "invalid-parent");
-    const app = appNamed(context.apps, ref.app);
-    if (readMainWorkFile(context.git, app, ref.id) === null) {
+    parent = resolveItem(context.git, context.apps, context.cwd, input.parent, "invalid-parent");
+    if (readMainWorkFile(context.git, parent.app, parent.id) === null) {
       throw new StoreError("parent-missing");
     }
-    parent = { app, id: ref.id };
   }
   return withWorkWrite(context, at, (store, at) => {
     const holds = workHolds(context, store, at);
@@ -440,10 +421,10 @@ export function workBlock(
 ): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);
-  const owner = input.owner ?? null;
-  if (owner !== null && !Object.hasOwn(at.registry.roles, owner)) {
-    throw new StoreError("owner-unregistered");
-  }
+  const owner =
+    input.owner === undefined
+      ? null
+      : registeredRole(context.layout, at.registry, input.owner, "owner-unregistered");
   return withWorkWrite(context, at, (store, at) => {
     const written = blockWork(store, actor, { owner, reason: input.reason, ref: at.ref });
     return workActionNotice(store, at, actor, written, "blocked", owner);
@@ -553,7 +534,7 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
             "--format=%H",
             "-G",
             "^status: *done",
-            "refs/heads/main",
+            `refs/heads/${at.app.branch}`,
             "--",
             at.file.path,
           ])
@@ -565,11 +546,11 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
   if (sha === null) {
     throw new ReasonedStoreError(
       "work-merge-unobserved",
-      "integrate the item into main or record its merge with work commit",
+      "integrate the item into its default branch or record its merge with work commit",
     );
   }
   try {
-    context.git(checkout, ["merge-base", "--is-ancestor", sha, "refs/heads/main"]);
+    context.git(checkout, ["merge-base", "--is-ancestor", sha, `refs/heads/${at.app.branch}`]);
   } catch {
     throw new StoreError("work-merge-not-on-main");
   }
@@ -577,9 +558,9 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
 }
 
 /**
- * `work verify`: close an item. A done or open item needs its merge on `main`; with required
+ * `work verify`: close an item. A done or open item needs its merge on the default branch; with required
  * checks, `checks` must report them passed for that commit. The merge and verification are
- * recorded as stage evidence before the finish. A superseded item needs a successor on `main`.
+ * recorded as stage evidence before the finish. A superseded item needs a successor there.
  */
 export async function workVerify(
   context: WorkContext,
@@ -637,7 +618,7 @@ export async function workVerify(
   });
 }
 
-/** `work cancel`: close an item whose work file on `main` says cancelled. */
+/** `work cancel`: close an item whose work file on the default branch says cancelled. */
 export function workCancel(context: WorkContext, item: ItemRef): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);

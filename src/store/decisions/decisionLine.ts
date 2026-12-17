@@ -1,63 +1,21 @@
 // The work-file half of `question answer`: the decision line `- D<n> (by, YYYY-MM-DD; answers Q[;
-// supersedes Dk]): text`, appended to docs/work/<id>.md in the main checkout of the caller's role
-// repository. The file is left unstaged for the role's next commit; nothing is staged or
-// committed, and no checkout other than one on `main` is touched.
-import { existsSync, lstatSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+// supersedes Dk]): text`, appended to the item's work file in the main checkout of its app. The
+// file is left unstaged for the role's next commit; nothing is staged or committed.
+import { lstatSync, readFileSync } from "node:fs";
 
-import type { Layout } from "../../core/configuration/layout.ts";
 import { writeDurable } from "../../core/files/durable.ts";
-import { type GitRunner, repositoryRoot } from "../../core/git.ts";
-import type { Registry } from "../../registry/schema.ts";
 import { StoreError } from "../types.ts";
 
 export interface WorkFileTarget {
-  /** The main checkout of the role's repository. */
-  readonly repository: string;
-  /** Absolute path of docs/work/<id>.md in it. */
+  /** The main checkout holding the app. */
+  readonly checkout: string;
+  /** Absolute path of `<app path>/docs/work/<id>.md` in it. */
   readonly path: string;
 }
 
 const HEADING = /^## Decisions\s*$/;
 const D_LINE = /^- D([1-9][0-9]{0,5}) \(/;
 const PLACEHOLDER = /^None yet\.?\s*$/;
-
-/**
- * docs/work/<work>.md in the main checkout of `role`'s repository, found from its registered
- * worktree. Refuses `worktree-unavailable` when Git cannot resolve it, `main-checkout-not-main`
- * when that checkout is not on `main`, and `work-file-missing` when the file is absent.
- */
-export function mainWorkFile(
-  git: GitRunner,
-  layout: Layout,
-  registry: Registry,
-  role: string,
-  work: string,
-): WorkFileTarget {
-  const record = registry.roles[role];
-  if (record === undefined) {
-    throw new StoreError("caller-unbound");
-  }
-  let repository: string;
-  let branch: string;
-  try {
-    repository = repositoryRoot(git, resolve(layout.root, record.worktree));
-    branch = git(repository, ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim();
-  } catch {
-    throw new StoreError("worktree-unavailable");
-  }
-  if (branch !== "main") {
-    throw new StoreError("main-checkout-not-main");
-  }
-  const path = join(repository, "docs", "work", `${work}.md`);
-  if (!existsSync(path)) {
-    throw new StoreError("work-file-missing");
-  }
-  if (!lstatSync(path).isFile()) {
-    throw new StoreError("work-file-not-regular");
-  }
-  return { path, repository };
-}
 
 function decisionsSection(lines: readonly string[]): { start: number; end: number } {
   const start = lines.findIndex((line) => HEADING.test(line));

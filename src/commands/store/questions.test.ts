@@ -174,7 +174,14 @@ describe("question commands", () => {
     expect((await stranger("question", "open", "--title", "Ship it?")).err).toContain(
       "caller-unbound",
     );
-    const opened = await tech("question", "open", "--title", "Ship it?", "--work", "ag-0001");
+    const opened = await tech(
+      "question",
+      "open",
+      "--title",
+      "Ship it?",
+      "--work",
+      `${GAME}:ag-0001`,
+    );
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       duplicate: false,
@@ -183,11 +190,11 @@ describe("question commands", () => {
     });
     const id = "q-archies-dog-walks-tech-1";
     const refusals = await Promise.all([
-      coordinator("question", "answer", id, "--work", "ag-0001", "--text", "Yes."),
+      coordinator("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", "Yes."),
       coordinator("question", "cancel", id, "--reason", "Not needed"),
     ]);
     expect(
-      await coordinator("question", "answer", id, "--work", "ag-0001", "--text", "Yes."),
+      await coordinator("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", "Yes."),
     ).toEqual(refusals[0]);
     expect(refusals.map(({ code }) => code)).toEqual([EXIT_INVALID, EXIT_INVALID]);
     expect(refusals.map(({ err }) => err)).toEqual([
@@ -328,7 +335,7 @@ describe("question commands", () => {
     });
     const moved = cli(root, base, { CLAUDE_CODE_SESSION_ID: ROTATED, PATH: process.env.PATH });
     const verbs: readonly (readonly string[])[] = [
-      ["answer", "q-answer", "--work", "ag-0001", "--text", "Yes."],
+      ["answer", "q-answer", "--work", `${GAME}:ag-0001`, "--text", "Yes."],
       ["cancel", "q-cancel", "--reason", "Not needed."],
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
@@ -357,7 +364,7 @@ describe("question commands", () => {
       "answer",
       "q-palette",
       "--work",
-      "ag-0001",
+      `${GAME}:ag-0001`,
       "--text",
       "Use the warm palette.",
     );
@@ -374,7 +381,7 @@ describe("question commands", () => {
       "answer",
       "q-palette-2",
       "--work",
-      "ag-0001",
+      `${GAME}:ag-0001`,
       "--text",
       "Use the cool palette.",
       "--supersedes",
@@ -401,7 +408,7 @@ describe("question commands", () => {
       "answer",
       "q-palette",
       "--work",
-      "ag-0001",
+      `${GAME}:ag-0001`,
       "--text",
       "Use the warm palette.",
     );
@@ -422,7 +429,7 @@ describe("question commands", () => {
   it("defaults answer work only from the exact owned question or its recorded answer", async () => {
     const { base, coordinator, reader, tech } = setup();
     gameRepository(base);
-    await tech("question", "open", "q-linked", "--title", "Palette?", "--work", "ag-0001");
+    await tech("question", "open", "q-linked", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
     await tech("question", "open", "q-unlinked", "--title", "Font?");
     const linked = ["question", "answer", "q-linked", "--text", "Warm."];
     const unlinked = ["question", "answer", "q-unlinked", "--text", "Keep it."];
@@ -430,7 +437,7 @@ describe("question commands", () => {
       code: EXIT_INVALID,
       err: expect.stringContaining("not-owner"),
     });
-    expect(await tech(...linked, "--work", "ag-0002")).toMatchObject({
+    expect(await tech(...linked, "--work", `${GAME}:ag-0002`)).toMatchObject({
       code: EXIT_INVALID,
       err: expect.stringContaining("work-mismatch"),
     });
@@ -458,7 +465,7 @@ describe("question commands", () => {
         question: { answer: { work: "ag-0001" } },
       },
     });
-    expect(await tech(...unlinked, "--work", "ag-0001")).toMatchObject({
+    expect(await tech(...unlinked, "--work", `${GAME}:ag-0001`)).toMatchObject({
       code: EXIT_OK,
       json: {
         decision: { id: "ag-0001/D2" },
@@ -498,7 +505,7 @@ describe("question commands", () => {
       code: EXIT_INVALID,
       err: "coordination-kit: question-work-required\n",
     });
-    expect(await project("--work", "ag-0001")).toMatchObject({
+    expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
       code: EXIT_OK,
       json: {
         decision: { id: "ag-0001/D1", question: "q-free" },
@@ -508,11 +515,11 @@ describe("question commands", () => {
     });
     const written = readFileSync(path, "utf8");
     expect(written).toMatch(/- D1 \(user, .*; answers q-free\): Use the warm palette\./);
-    expect(await project("--work", "ag-0001")).toMatchObject({
+    expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
       code: EXIT_OK,
       json: { decision: { id: "ag-0001/D1" }, workFile: { written: false } },
     });
-    expect(await project("--work", "ag-0002")).toMatchObject({
+    expect(await project("--work", `${GAME}:ag-0002`)).toMatchObject({
       code: EXIT_INVALID,
       err: "coordination-kit: work-mismatch\n",
     });
@@ -544,12 +551,12 @@ describe("question commands", () => {
     });
   });
 
-  it("persists an exact answer without a role worktree, then projects in receipt order", async () => {
+  it("persists an exact answer without its app's checkout, then projects in receipt order", async () => {
     const { base, coordinator, reader, tech } = setup();
-    await tech("question", "open", "q-a", "--title", "Palette?", "--work", "ag-0001");
-    await tech("question", "open", "q-b", "--title", "Font?", "--work", "ag-0001");
+    await tech("question", "open", "q-a", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
+    await tech("question", "open", "q-b", "--title", "Font?", "--work", `${GAME}:ag-0001`);
     const answer = (id: string, text: string) =>
-      tech("question", "answer", id, "--work", "ag-0001", "--text", text);
+      tech("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", text);
     expect((await answer("q-a", "See /home/fixture/notes.")).err).toContain("text-not-public");
     expect(
       (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued work.")).json,
@@ -560,7 +567,7 @@ describe("question commands", () => {
       decision: null,
       question: {
         answer: {
-          projection: { reason: "worktree-unavailable", status: "failed" },
+          projection: { reason: "app-unavailable", status: "failed" },
           text: "Use the warm palette.",
           work: "ag-0001",
         },
@@ -614,7 +621,7 @@ describe("question commands", () => {
     const { base, coordinator, reader, tech } = setup();
     const path = join(gameRepository(base), "docs", "work", "ag-0001.md");
     const record = async (id: string, text: string) => {
-      await tech("question", "open", id, "--title", "Which shade?", "--work", "ag-0001");
+      await tech("question", "open", id, "--title", "Which shade?", "--work", `${GAME}:ag-0001`);
       return tech("question", "answer", id, "--text", text);
     };
     for (let n = 1; n <= 9; n++) {
@@ -640,7 +647,7 @@ describe("question commands", () => {
       workFile: { reason: "decision-predecessor-pending" },
     });
     const project = (...args: string[]) => reader("question", "link", id, ...args);
-    const kept = await project("--store-only", "--work", "ag-0001");
+    const kept = await project("--store-only", "--work", `${GAME}:ag-0001`);
     expect(kept.json).toMatchObject({
       decision: null,
       duplicate: false,
@@ -682,18 +689,20 @@ describe("question commands", () => {
     expect((await keep("q-test", "--work", "")).code).toBe(EXIT_USAGE);
     expect((await keep("q-test")).err).toContain("missing");
     await tech("question", "open", "q-test", "--title", "Colour?");
-    expect((await keep("q-test", "--work", "bad")).err).toContain("invalid-work");
+    expect((await keep("q-test", "--work", `${GAME}:bad`)).err).toContain("invalid-work");
     expect((await keep("q-test")).err).toContain("question-unanswered");
     await tech("question", "answer", "q-test", "--text", "Green.");
-    expect((await keep("q-test", "--work", "ag-0001")).err).toContain("question-work-required");
-    await tech("question", "link", "q-test", "--work", "ag-0002");
-    expect((await keep("q-test", "--work", "ag-0001")).err).toContain("work-mismatch");
+    expect((await keep("q-test", "--work", `${GAME}:ag-0001`)).err).toContain(
+      "question-work-required",
+    );
+    await tech("question", "link", "q-test", "--work", `${GAME}:ag-0002`);
+    expect((await keep("q-test", "--work", `${GAME}:ag-0001`)).err).toContain("work-mismatch");
     expect((await coordinator("question", "link", "q-test", "--store-only")).err).toContain(
       "not-owner",
     );
     expect((await keep("q-test")).json).toMatchObject({ duplicate: false });
     gameRepository(base);
-    await tech("question", "open", "q-other", "--title", "Font?", "--work", "ag-0001");
+    await tech("question", "open", "q-other", "--title", "Font?", "--work", `${GAME}:ag-0001`);
     await tech("question", "answer", "q-other", "--text", "Sans.");
     expect((await keep("q-other")).err).toContain("question-already-numbered");
   });
@@ -702,8 +711,16 @@ describe("question commands", () => {
     const { base, tech } = setup();
     const repo = gameRepository(base);
     const path = join(repo, "docs", "work", "ag-0001.md");
-    await tech("question", "open", "q-a", "--title", "Palette?", "--work", "ag-0001");
-    const recorded = await tech("question", "answer", "q-a", "--work", "ag-0001", "--text", "Yes.");
+    await tech("question", "open", "q-a", "--title", "Palette?", "--work", `${GAME}:ag-0001`);
+    const recorded = await tech(
+      "question",
+      "answer",
+      "q-a",
+      "--work",
+      `${GAME}:ag-0001`,
+      "--text",
+      "Yes.",
+    );
     expect(recorded.json).toMatchObject({ workFile: { status: "applied" } });
     const written = readFileSync(path, "utf8");
     writeFileSync(path, WORK_FILE);
@@ -726,7 +743,15 @@ describe("question commands", () => {
     const { base, tech } = setup();
     const repo = gameRepository(base);
     await tech("question", "open", "q-a", "--title", "Palette?");
-    const result = await tech("question", "answer", "q-a", "--work", "ag-0002", "--text", "Yes.");
+    const result = await tech(
+      "question",
+      "answer",
+      "q-a",
+      "--work",
+      `${GAME}:ag-0002`,
+      "--text",
+      "Yes.",
+    );
     expect(result.json).toMatchObject({
       workFile: { reason: "work-file-missing", status: "failed" },
     });
@@ -748,7 +773,7 @@ describe("hold commands", () => {
         ["Bad Role"],
         ["--app", GAME],
         ["--role", TECH_ROLE],
-        ["--work", "ag-0001"],
+        ["--work", `${GAME}:ag-0001`],
         [TECH_ROLE, "--owner", TECH_ROLE],
         [TECH_ROLE, "--native-id", TECH],
         [TECH_ROLE, "--worker", "builder"],
@@ -787,7 +812,7 @@ describe("hold commands", () => {
       hold: { id: "h-coordination-kit-operator-1", role: OPERATOR, scope: `role:${ART_ROLE}` },
     });
     expect((await set(tech, "nobody")).err).toBe("coordination-kit: unknown-address\n");
-    expect((await set(tech, "nobody:ag-0001")).err).toBe("coordination-kit: unknown-address\n");
+    expect((await set(tech, "nobody:ag-0001")).err).toBe("coordination-kit: app-unknown\n");
     expect((await set(tech, `${GAME}:bad`)).err).toBe("coordination-kit: invalid-scope\n");
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {

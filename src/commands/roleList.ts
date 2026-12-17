@@ -4,7 +4,13 @@ import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { resolveAddresses, splitRoleKey } from "../core/address.ts";
+import {
+  AddressError,
+  isMalformedAddress,
+  parseAddress,
+  resolveAddresses,
+  splitRoleKey,
+} from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
@@ -104,17 +110,42 @@ export function roleList(
   };
 }
 
-function usage(command: string, error: unknown, io: Parameters<Handler>[0]): number {
-  io.err(`coordination-kit: invalid_role_options (${command})\n${usageHint(command, {}, error)}`);
+export function roleUsage(command: string, error: unknown, io: Parameters<Handler>[0]): number {
+  const detail = isMalformedAddress(error) ? `${error.message}\n` : "";
+  io.err(
+    `coordination-kit: invalid_role_options (${command})\n${detail}${usageHint(command, {}, error)}`,
+  );
   return EXIT_USAGE;
+}
+
+/**
+ * The `ADDRESS...` positionals of `role list` and `role check`: a malformed address is a usage
+ * error, reported before the workspace is read.
+ */
+export function roleAddresses(args: readonly string[]): string[] {
+  const { positionals } = parseOptions(ROLE_LIST_OPTIONS, args, args.length);
+  for (const address of positionals) {
+    parseAddress(address, { all: true });
+  }
+  return positionals;
+}
+
+/** Report a role command failure: an unknown app or role is the `unknown-address` refusal. */
+export function roleFailure(io: Parameters<Handler>[0], error: unknown): number {
+  io.err(
+    error instanceof AddressError
+      ? `coordination-kit: unknown-address: ${error.message}\n`
+      : `coordination-kit: ${errorMessage(error)}\n`,
+  );
+  return EXIT_INVALID;
 }
 
 export const roleListCommand: Handler = (io, root, args) => {
   let positionals: string[];
   try {
-    ({ positionals } = parseOptions(ROLE_LIST_OPTIONS, args, args.length));
+    positionals = roleAddresses(args);
   } catch (error) {
-    return usage("role list", error, io);
+    return roleUsage("role list", error, io);
   }
   try {
     const layout = loadLayout(root);
@@ -122,8 +153,7 @@ export const roleListCommand: Handler = (io, root, args) => {
     io.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
+    return roleFailure(io, error);
   }
 };
 
@@ -132,7 +162,7 @@ function wakeCommand(command: string, paused?: boolean): Handler {
     try {
       parseOptions(WAKE_OPTIONS, args);
     } catch (error) {
-      return usage(command, error, io);
+      return roleUsage(command, error, io);
     }
     try {
       const layout = loadLayout(root);

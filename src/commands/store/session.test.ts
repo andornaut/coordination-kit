@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -235,6 +235,75 @@ describe("join", () => {
       host: { root: "." },
       revision: 1,
       roles: { "game-coordinator": { conversations: { codex: FRESH_CODEX }, worktree: "." } },
+    });
+  });
+
+  it("names the stale registry key after a single-role app gains roles", async () => {
+    const { kit, layout, operator, root } = setup();
+    const configPath = join(root, "coordination-kit.json");
+    const config = JSON.parse(readFileSync(configPath, "utf8")) as {
+      apps: Record<string, Record<string, unknown>>;
+    };
+    config.apps[KIT] = { ...config.apps[KIT], roles: ["coordinator", "review"] };
+    writeFileSync(configPath, `${JSON.stringify(config)}\n`);
+    expect(await kit("join", `${KIT}/coordinator`)).toMatchObject({
+      code: EXIT_INVALID,
+      err: `coordination-kit: registry-role-unconfigured: ${KIT}\n`,
+    });
+    const listed = await operator("role", "list");
+    expect(listed.code).toBe(EXIT_INVALID);
+    expect(listed.err).toContain(`role key ${KIT} is not a configured role`);
+    const registry = JSON.parse(readFileSync(layout.registryFile, "utf8")) as {
+      roles: Record<string, unknown>;
+    };
+    registry.roles[`${KIT}/coordinator`] = registry.roles[KIT];
+    delete registry.roles[KIT];
+    writeFileSync(layout.registryFile, `${JSON.stringify(registry)}\n`);
+    const joined = await kit("join", `${KIT}/coordinator`);
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(joined.json).toMatchObject({ role: `${KIT}/coordinator` });
+  });
+
+  it("replays historical operator handoff events recorded with a null role", async () => {
+    const { layout, operator } = setup();
+    // Before Coordination Kit 20 a plain shell recorded the operator with a null role.
+    const shell = { nativeId: null, role: null };
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    let seqs: number[];
+    try {
+      seqs = [
+        store.append({
+          actor: shell,
+          key: "handoff.opened:h-9",
+          kind: "handoff.opened",
+          payload: {
+            from: "claude",
+            id: "h-9",
+            roles: [{ from: "claude", role: TECH_ROLE }],
+            to: "codex",
+          },
+        }),
+        store.append({
+          actor: shell,
+          key: "handoff.state:h-9:cancelled",
+          kind: "handoff.state",
+          payload: { from: "preparing", id: "h-9", state: "cancelled" },
+        }),
+      ].map(({ event }) => event.seq);
+    } finally {
+      store.close();
+    }
+    const records = join(storePath(layout), "coordinator", "handoffs", "h-9");
+    for (const seq of seqs) {
+      expect(existsSync(join(records, `${seq}.json`)), String(seq)).toBe(true);
+      expect(existsSync(join(storePath(layout), "legacy", "quarantine", `${seq}.json`))).toBe(
+        false,
+      );
+    }
+    const rebuilt = await operator("store", "rebuild");
+    expect(rebuilt.code, rebuilt.err).toBe(EXIT_OK);
+    expect((await operator("handoff", "show", "h-9")).json).toMatchObject({
+      handoff: { id: "h-9", state: "cancelled" },
     });
   });
 

@@ -1,9 +1,11 @@
+import { existsSync } from "node:fs";
+
 import type { Layout } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
-import { readRegistry } from "../registry/store.ts";
+import { readRegistry, RegistryRoleUnconfigured } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
-import { StoreError } from "./types.ts";
+import { ReasonedStoreError, StoreError } from "./types.ts";
 
 export interface StoreServiceContext extends StoreContext {
   readonly layout: Layout;
@@ -26,21 +28,23 @@ export async function withStore<T>(
   }
 }
 
+/**
+ * The validated registry. A role key the configuration no longer declares is
+ * `registry-role-unconfigured`, naming the key to rename; anything else unreadable is
+ * `registry-unavailable`.
+ */
 export function registry(context: StoreServiceContext): Registry {
   try {
     return readRegistry(context.layout);
-  } catch {
+  } catch (error) {
+    if (error instanceof RegistryRoleUnconfigured) {
+      throw new ReasonedStoreError("registry-role-unconfigured", error.key);
+    }
     throw new StoreError("registry-unavailable");
   }
 }
 
+/** The registry, or undefined when none has been created yet. */
 export function optionalRegistry(context: StoreServiceContext): Registry | undefined {
-  try {
-    return registry(context);
-  } catch (error) {
-    if (error instanceof StoreError && error.code === "registry-unavailable") {
-      return undefined;
-    }
-    throw error;
-  }
+  return existsSync(context.layout.registryFile) ? registry(context) : undefined;
 }

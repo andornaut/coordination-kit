@@ -116,7 +116,10 @@ describe("dispatcher", () => {
     expect(topic.out).not.toContain("--id");
     const exact = await dispatch("question", "open", "--help");
     expect(exact.out).toContain(
-      "question open [SAFE_ID] --title TEXT [--work WORK_ID] [--option LABEL ...]",
+      "question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...]",
+    );
+    expect((await dispatch("msg", "transfer", "--help")).out).toContain(
+      "--to work:[APP:]WORK_ID|question:ID|message:ID",
     );
     expect(exact.out).not.toContain("--options-file");
     expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
@@ -294,6 +297,20 @@ describe("role check", () => {
     expect(missing.err).toMatch(/^coordination-kit: /);
     expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
     expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);
+  });
+
+  it("refuses an unknown app or role with exit 1 and a malformed address as usage", async () => {
+    const { root } = makeFixture();
+    withRegistry(root);
+    const unknown = await run(root, "role", "check", "nobody");
+    expect(unknown).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(unknown.err).toBe("coordination-kit: unknown-address: unknown app: nobody\n");
+    const role = await run(root, "role", "check", "archies-dog-walks/nobody");
+    expect(role).toMatchObject({ code: EXIT_INVALID, out: "" });
+    expect(role.err).toMatch(/^coordination-kit: unknown-address: /);
+    const malformed = await run(root, "role", "check", "a/b/c");
+    expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
+    expect(malformed.err).toContain("must be APP or APP/ROLE");
   });
 });
 

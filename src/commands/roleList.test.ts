@@ -111,16 +111,23 @@ describe("role list", () => {
     expect((await run(roleListCommand, root, "game-coordinator")).json.roles).toHaveLength(1);
     expect(await run(roleListCommand, root, "nobody")).toMatchObject({
       code: 1,
-      err: "coordination-kit: unknown app: nobody\n",
-    });
-    expect(await run(roleListCommand, root, "Archie/Tech")).toMatchObject({
-      code: 1,
-      err: expect.stringContaining("contains an uppercase letter"),
+      err: "coordination-kit: unknown-address: unknown app: nobody\n",
+      json: null,
     });
     expect(await run(roleListCommand, root, "game-coordinator/tech")).toMatchObject({
       code: 1,
-      err: "coordination-kit: app game-coordinator has a single role; address it as game-coordinator\n",
+      err:
+        "coordination-kit: unknown-address: app game-coordinator has a single role; " +
+        "address it as game-coordinator\n",
     });
+    for (const malformed of ["Archie/Tech", "a/b/c"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(roleListCommand, root, malformed)).toMatchObject({
+        code: 2,
+        err: expect.stringContaining("invalid_role_options (role list)"),
+        json: null,
+      });
+    }
   });
 });
 

@@ -40,7 +40,7 @@ import {
   usageHint,
   type Values,
 } from "../args.ts";
-import { storeContext, storeVerb } from "./context.ts";
+import { storeContext, storeVerb, workReference } from "./context.ts";
 
 export const MSG_SEND_OPTIONS = {
   body: { type: "string" },
@@ -131,34 +131,43 @@ function sendRequest(args: readonly string[]) {
   }
   const from = text(values, "from");
   return {
-    links: links(values),
-    to: wellFormedAddress(required(values, "to")),
-    ...(body === undefined ? {} : { body }),
-    ...(file === undefined ? {} : { file }),
-    ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
-    ...(key === undefined ? {} : { key }),
+    body,
+    file,
+    send: {
+      links: links(values),
+      to: wellFormedAddress(required(values, "to")),
+      ...(from === undefined ? {} : { from: wellFormedAddress(from) }),
+      ...(key === undefined ? {} : { key }),
+    },
   };
 }
 
 export const msgSend: Handler = async (io, root, args) => {
   let request;
+  let bytes: Buffer | undefined;
   try {
     request = sendRequest(args);
+    if (request.file !== undefined) {
+      // A body file that cannot be read is a usage error, like any other bad argument.
+      try {
+        bytes = readFileSync(resolve(io.cwd, request.file));
+      } catch (error) {
+        throw new Usage(`--body-file ${errorMessage(error)}`, "option-value");
+      }
+    }
   } catch (error) {
     return sendUsage(io, error);
   }
   try {
     const context = storeContext(io, root);
-    const { body, file, ...rest } = request;
-    let text = body;
-    if (file !== undefined) {
-      const bytes = readFileSync(resolve(context.cwd, file));
+    let text = request.body;
+    if (bytes !== undefined) {
       if (!isUtf8(bytes)) {
         throw new StoreError("invalid-body-encoding");
       }
       text = bytes.toString("utf8");
     }
-    const result = await storeSend(context, { ...rest, body: text! });
+    const result = await storeSend(context, { ...request.send, body: text! });
     io.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch (error) {
@@ -193,7 +202,7 @@ export const msgClose: Handler = storeVerb(
         evidence: (values.evidence as string[] | undefined) ?? [],
         ...(question === undefined ? {} : { question }),
         ...(supersededBy === undefined ? {} : { supersededBy }),
-        ...(work === undefined ? {} : { work }),
+        ...(work === undefined ? {} : { work: workReference(context, work) }),
       },
       additional,
     );
@@ -226,7 +235,12 @@ export const msgTransfer: Handler = storeVerb(
       (store, roles, work) =>
         openWorkTransferTarget(store, systemGit(context.env), context.layout, roles, work),
       id!,
-      { ...(acceptance === undefined ? {} : { acceptance }), evidence, kind, ref },
+      {
+        ...(acceptance === undefined ? {} : { acceptance }),
+        evidence,
+        kind,
+        ref: kind === "work" ? workReference(context, ref) : ref,
+      },
     );
   },
   1,

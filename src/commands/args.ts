@@ -3,6 +3,7 @@
 // printed message or refusal code. The real clock is read here and in the entry points only.
 import { parseArgs } from "node:util";
 
+import { isMalformedAddress } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
@@ -171,7 +172,7 @@ function reasonOf(error: unknown): string {
   return error instanceof StoreError &&
     "reason" in error &&
     typeof error.reason === "string" &&
-    (/^[a-z0-9 -]{1,64}$/.test(error.reason) ||
+    (/^[a-z0-9 /_-]{1,64}$/.test(error.reason) ||
       (error.code === "ai-review-required" &&
         error.reason.length <= 260 &&
         /^run coordination-kit work ai-review [a-z0-9: -]+$/u.test(error.reason)))
@@ -200,7 +201,8 @@ export function verbFamily<C>(
 ) => Handler {
   const usage = (io: Io, command: string, options: Options, error: unknown): number => {
     const hint = usageHint(command, options, error);
-    io.err(`coordination-kit: invalid_${family}_options (${command})\n${hint}`);
+    const detail = isMalformedAddress(error) ? `${error.message}\n` : "";
+    io.err(`coordination-kit: invalid_${family}_options (${command})\n${detail}${hint}`);
     return EXIT_USAGE;
   };
   return (command, options, action, positionals = 0, exitCode) =>
@@ -234,7 +236,7 @@ export function verbFamily<C>(
         io.out(typeof result === "string" ? result : `${JSON.stringify(result)}\n`);
         return exitCode?.(result) ?? EXIT_OK;
       } catch (error) {
-        if (error instanceof Usage) {
+        if (error instanceof Usage || isMalformedAddress(error)) {
           return usage(io, command, options, error);
         }
         io.err(

@@ -6,15 +6,15 @@ import { performance } from "node:perf_hooks";
 
 import { connectControl, type RpcClient } from "../adapters/codex/rpc.ts";
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
-import { AddressError, parseAddress, resolveAddresses } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { resolveAddresses } from "../core/address.ts";
+import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
 import { claudeProjectsDir, transcriptPath } from "../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { errorMessage, parseOptions, usageHint } from "./args.ts";
+import { roleAddresses, roleFailure, roleUsage } from "./roleList.ts";
 
 export const ROLE_CHECK_OPTIONS = {} as const;
 
@@ -152,45 +152,23 @@ export async function roleCheck(
   return { ok: entries.every((item) => item.ok), revision: registry.revision, roles: entries };
 }
 
-/** Exit 0 when every selected role passes, 1 otherwise; a malformed or unknown address is usage. */
+/**
+ * Exit 0 when every selected role passes, 1 otherwise or for an unknown app or role; a malformed
+ * address is usage.
+ */
 export const roleCheckCommand: Handler = async (io, root, args) => {
-  const usage = (error: unknown) => {
-    const detail = error instanceof AddressError ? `${error.message}\n` : "";
-    io.err(
-      `coordination-kit: invalid_role_options (role check)\n${detail}${usageHint(
-        "role check",
-        ROLE_CHECK_OPTIONS,
-        error,
-      )}`,
-    );
-    return EXIT_USAGE;
-  };
   let positionals: string[];
   try {
-    ({ positionals } = parseOptions(ROLE_CHECK_OPTIONS, args, args.length));
-    for (const address of positionals) {
-      parseAddress(address, { all: true });
-    }
+    positionals = roleAddresses(args);
   } catch (error) {
-    return usage(error);
-  }
-  let layout: Layout;
-  let registry: Registry;
-  try {
-    layout = loadLayout(root);
-    registry = readRegistry(layout);
-  } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
+    return roleUsage("role check", error, io);
   }
   let result: RoleCheck;
   try {
-    result = await roleCheck(io.env, layout, registry, positionals);
+    const layout = loadLayout(root);
+    result = await roleCheck(io.env, layout, readRegistry(layout), positionals);
   } catch (error) {
-    if (error instanceof AddressError) {
-      return usage(error);
-    }
-    throw error;
+    return roleFailure(io, error);
   }
   io.out(`${JSON.stringify(result)}\n`);
   return result.ok ? EXIT_OK : EXIT_INVALID;

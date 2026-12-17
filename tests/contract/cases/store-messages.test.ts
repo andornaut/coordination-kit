@@ -59,7 +59,8 @@ async function lifecycle(ws: Workspace, role: string, recipient: Record<string, 
   ];
   const sent = await run(ws, sender, send);
   const { id } = sent.message as { id: string };
-  const close = ["msg", "close", id, "--work", "ck-0017", "--evidence", "commit:abc123"];
+  const work = `${ws.game}:ck-0017`;
+  const close = ["msg", "close", id, "--work", work, "--evidence", "commit:abc123"];
   const outputs = [
     sent,
     await run(ws, sender, send),
@@ -116,7 +117,7 @@ suite("store messages", () => {
         { message: { body: BODY, id: "ID", state: "delivered" }, wake: { outcome: "accepted" } },
         {
           duplicate: false,
-          message: { evidence: ["commit:abc123"], state: "handled", work: "ck-0017" },
+          message: { evidence: ["commit:abc123"], state: "handled", work: `${ws.game}:ck-0017` },
         },
         { duplicate: true },
         { message: { state: "handled" } },

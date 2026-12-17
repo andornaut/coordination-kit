@@ -67,10 +67,13 @@ parameters come first and the subject last.
   `appOfRole(config, role)`.
 - Addresses: `parseAddress(value, {all?})`, `resolveAddress(apps, value, {all?})` and
   `resolveAddresses(apps, values, {all?})` resolve `APP`, `APP/ROLE` and, with `all`, `APP/*` to
-  role keys, throwing `AddressError` with the bad value. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
+  role keys, throwing `AddressError` with the bad value. Its `kind` is `malformed` for a value
+  that is not an address (a usage error) and `unknown` for one that names no configured role (a
+  refusal); `isMalformedAddress(error)` tells them apart. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
   and `RESERVED_ROLES` name the slug rule and the reserved identities.
 - `readRegistry(layout)` returns a validated snapshot carrying its `revision`, throwing
-  `RegistryMissing` when absent. `RegistrySchema`, `validateRegistry`, `HARNESSES` and
+  `RegistryMissing` when absent and `RegistryRoleUnconfigured`, with the `key`, for a role key the
+  configuration no longer declares. `RegistrySchema`, `validateRegistry`, `HARNESSES` and
   `TRANSFER_PHASES` come with the record types.
 
 ### Resolve a role

@@ -4,9 +4,12 @@
 /** An app ID or role name: lowercase letters, digits, dashes and underscores, at most 64. */
 export const SLUG_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 
-const SLUG = SLUG_PATTERN.source.slice(1, -1);
+/** The unanchored source of a slug, for patterns that embed one. */
+export const SLUG = SLUG_PATTERN.source.slice(1, -1);
+/** The unanchored source of a role key, and so of a well-formed address without `/*`. */
+export const ROLE_KEY = `${SLUG}(?:/${SLUG})?`;
 /** A stored role key: an app ID for a single-role app, else `APP/ROLE`. */
-export const ROLE_KEY_PATTERN = new RegExp(`^${SLUG}(?:/${SLUG})?$`);
+export const ROLE_KEY_PATTERN = new RegExp(`^${ROLE_KEY}$`);
 
 /** The caller without a session: the human operator at a plain shell. */
 export const OPERATOR = "coordination-kit/operator";
@@ -18,11 +21,23 @@ export const WATCHDOG = "coordination-kit/watchdog";
  */
 export const RESERVED_ROLES: readonly string[] = [OPERATOR, WATCHDOG];
 
+/**
+ * A bad address: `malformed` when the value is not `APP`, `APP/ROLE` or an allowed `APP/*` (a usage
+ * error), `unknown` when it is well formed but names no configured role (a refusal).
+ */
 export class AddressError extends Error {
-  constructor(message: string) {
+  readonly kind: "malformed" | "unknown";
+
+  constructor(message: string, kind: "malformed" | "unknown" = "malformed") {
     super(message);
     this.name = "AddressError";
+    this.kind = kind;
   }
+}
+
+/** True for an address that is not well formed, which every command treats as a usage error. */
+export function isMalformedAddress(error: unknown): error is AddressError {
+  return error instanceof AddressError && error.kind === "malformed";
 }
 
 /** Why `value` is not a slug, or null when it is. */
@@ -102,8 +117,9 @@ export function splitRoleKey(key: string): { readonly app: string; readonly role
 
 /**
  * Resolve one address to role keys: `APP` to the default role, `APP/ROLE` to that role and, when
- * allowed, `APP/*` to every role of the app. Throws AddressError for an unknown app or role, or
- * for `APP` alone when an app with several roles declares no default.
+ * allowed, `APP/*` to every role of the app. Throws a malformed AddressError for a bad value, and
+ * an unknown one for an unknown app or role, or for `APP` alone when an app with several roles
+ * declares no default.
  */
 export function resolveAddress(
   apps: Readonly<Record<string, AppRoles>>,
@@ -112,13 +128,14 @@ export function resolveAddress(
 ): string[] {
   const { app, role } = parseAddress(value, options);
   if (!Object.hasOwn(apps, app)) {
-    throw new AddressError(`unknown app: ${app}`);
+    throw new AddressError(`unknown app: ${app}`, "unknown");
   }
   const entry = apps[app]!;
   if (role === null) {
     if (entry.defaultRole === null) {
       throw new AddressError(
         `app ${app} has several roles and no defaultRole; address one as ${app}/ROLE`,
+        "unknown",
       );
     }
     return [entry.defaultRole];
@@ -127,11 +144,11 @@ export function resolveAddress(
     return [...entry.roles];
   }
   if (singleRole(app, entry)) {
-    throw new AddressError(`app ${app} has a single role; address it as ${app}`);
+    throw new AddressError(`app ${app} has a single role; address it as ${app}`, "unknown");
   }
   const key = `${app}/${role}`;
   if (!entry.roles.includes(key)) {
-    throw new AddressError(`app ${app} has no role ${role}`);
+    throw new AddressError(`app ${app} has no role ${role}`, "unknown");
   }
   return [key];
 }

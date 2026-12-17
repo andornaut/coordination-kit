@@ -55,7 +55,7 @@ function checkApp(git: ReturnType<typeof systemGit>, app: App): AppCheck {
     const findings = [{ code: "app-unavailable", message: app.reason ?? "no checkout", path: "." }];
     return { ...empty, app: app.id, findings, ok: false, path: app.path };
   }
-  const work = checkWork(app.path);
+  const work = checkWork(app.path, app);
   const findings: Finding[] = [...work.findings];
   let audit: DocsAudit | null = null;
   let plan: DocsCompactionPlan | null = null;

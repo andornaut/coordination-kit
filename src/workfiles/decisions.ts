@@ -3,6 +3,8 @@
 // `answers` and `supersedes` are optional and in that order. A supersedes target is a decision of
 // the same item (`D1`) or of another item (`ck-0006/D1`). Other bullets in the section are prose.
 
+import { ROLE_KEY } from "../core/address.ts";
+
 interface DecisionLine {
   /** `D<n>`. */
   readonly id: string;
@@ -30,7 +32,7 @@ interface Decisions {
 
 const DECISION = new RegExp(
   "^- (D[1-9][0-9]*) \\(" +
-    "(user|[a-z0-9][a-z0-9-]*(?:/[a-z0-9][a-z0-9-]*)?), " +
+    `(user|${ROLE_KEY}), ` +
     "(\\d{4}-\\d{2}-\\d{2})" +
     "(?:; answers ([a-z0-9][a-z0-9/-]*))?" +
     "(?:; supersedes ((?:[a-z][a-z0-9]*-\\d{4,}/)?D[1-9][0-9]*))?" +

@@ -42,10 +42,15 @@ A role is addressed as `APP` or `APP/ROLE`. `APP` is the app's default role: the
 single-role app, or the configured `defaultRole` of an app with several roles. An app with several
 roles and no default refuses `APP` alone. Selectors that accept several roles also take `APP/*` for
 every role of an app. App IDs and role names are slugs; see
-[apps and roles](configuration.md#apps-and-roles).
+[apps and roles](configuration.md#apps-and-roles). A malformed address is a usage error (exit 2);
+a well-formed one that names no configured role is a refusal (exit 1, `unknown-address` where the
+command has no more specific code; exit 3 for `msg send`).
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
-only app.
+only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
+`--parent`, `--dependency`, `--replacement` and `msg transfer --to work:...`. A hold target always
+names the app, because a bare slug is an address. A work file's `owner` and `--owner` are
+addresses of the item's app.
 
 ### Output and exit status
 
@@ -203,10 +208,12 @@ items             [{app, id, title, status, replacement, blocked, blocker, owner
 ```
 
 Items are ordered by app, then ID. `--format markdown` prints, per app, Done, In progress, New,
-Outstanding and Waiting on the user, each item once, with pending questions and active holds.
+Outstanding and Waiting on the user, each item once, with pending questions, active holds and
+requests without a work file (`unmatchedRequests`).
 
-The command exits 1 when the store or a selected app is unavailable, after printing its output. A
-usage error, including an unknown address or `--state`, exits 2.
+The command exits 1 when the store or a selected app is unavailable, after printing its output, and
+for an unknown app or role (`unknown-address`). A usage error, including a malformed address or
+`--state`, exits 2.
 
 ## Roles and wakes
 
@@ -217,7 +224,8 @@ coordination-kit role list [ADDRESS...]
 ```
 
 Prints the registered roles, or those the addresses select (`APP/*` allowed), with their launch
-facts. Needs no session and works while roles are held.
+facts. Needs no session and works while roles are held. An unknown app or role is
+`unknown-address` (exit 1); a malformed address exits 2.
 
 ```text
 {revision, root, stateDir, codexControlSocket,
@@ -240,8 +248,9 @@ conversation (a Claude transcript, or a Codex thread read through the control so
 Codex control socket answer. Sends nothing and needs no session. Prints
 `{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
 where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
-`socket-unavailable` or null. Exits 0 when every role passes, 1 otherwise and 2 for a malformed or
-unknown address. Process and terminal facts belong to Workspace Kit.
+`socket-unavailable` or null. Exits 0 when every role passes, 1 otherwise or for an unknown app
+or role (`unknown-address`), and 2 for a malformed address. Process and terminal facts belong to
+Workspace Kit.
 
 ### wake status
 
@@ -321,12 +330,12 @@ caller, a plain shell included.
 ### msg close
 
 ```text
-coordination-kit msg close ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
-coordination-kit msg close ID --superseded-by ID --also ID ... [--work WORK_ID] [--evidence REF ...]
+coordination-kit msg close ID [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID] [--evidence REF ...]
+coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WORK_ID] [--evidence REF ...]
 ```
 
-Closes a message as handled, or as superseded with `--superseded-by`. Only the recipient or the
-operator closes a message (`not-recipient`). `--question` cites the recipient's answered question
+Closes a message as handled, or as superseded with `--superseded-by`, recording `--work` as
+`APP:WORK_ID`. Only the recipient or the operator closes a message (`not-recipient`). `--question` cites the recipient's answered question
 linked to this message as `question:ID` evidence. `--also` closes further originals with the same
 successor and evidence in one transaction that writes nothing if any of them fails; it prints
 `{schema, results}` in input order. Repeating the same close is a no-op.
@@ -334,7 +343,7 @@ successor and evidence in one transaction that writes nothing if any of them fai
 ### msg transfer
 
 ```text
-coordination-kit msg transfer ID --to work:APP:WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
+coordination-kit msg transfer ID --to work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
 ```
 
 Closes a collected message and records where it continues, in one write: an open work item on
@@ -355,28 +364,31 @@ addressed roles (`APP/*` allowed). `--limit` defaults to 1000.
 ### question open
 
 ```text
-coordination-kit question open [SAFE_ID] --title TEXT [--work WORK_ID] --option LABEL ... [--message UUID] [--depends-on APP:WORK_ID ...]
-coordination-kit question open [SAFE_ID] --title TEXT [--work WORK_ID] --option-json JSON ... [--message UUID] [--depends-on APP:WORK_ID ...]
+coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option LABEL ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
+coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
 ```
 
 Records the session role's prompt and its 1 to 8 choices before the prompt is shown. `--message`
 links a collected original for a later `msg close --question`. `--depends-on` fences those work
-items until the question closes. Needs a session.
+items until the question closes. `--work` names the item the answer's decision line goes to, which
+must belong to the session role's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
 
 ```text
-coordination-kit question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>]
+coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--by user|ROLE] [--supersedes D<N>]
 ```
 
 Records the answer, closes the question and writes the decision line into the recorded work item,
-if any, leaving the changed work file unstaged. A refused answer adds a `Hint:` line naming the
+if any: `<app path>/docs/work/<id>.md` in the main checkout of the question role's app, which must
+be on the default branch. The changed work file is left unstaged. The work item must belong to that
+app (`work-app-mismatch`). A refused answer adds a `Hint:` line naming the
 still pending question. On success it attempts one guarded wake of the question's role.
 
 ### question link
 
 ```text
-coordination-kit question link SAFE_ID [--work WORK_ID] [--store-only]
+coordination-kit question link SAFE_ID [--work [APP:]WORK_ID] [--store-only]
 ```
 
 Writes an answered question's decision into a work item: it retries a failed or missing writeback,
@@ -528,17 +540,18 @@ Prints a work-file item's store events in order.
 ### work propose
 
 ```text
-coordination-kit work propose WORK [--owner ROLE] --title TEXT --description TEXT [--depends-on APP:WORK_ID ...] [--ai-review required|off]
+coordination-kit work propose WORK [--owner ADDRESS] --title TEXT --description TEXT [--depends-on [APP:]WORK_ID ...] [--ai-review required|off]
 ```
 
-Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes a role of the app, as its
-role key or its name within the app; without it the owner is the app's default or only role.
+Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes an address of the item's
+app, `APP` for its default role or `APP/ROLE`; another value is `project-owner-unconfigured`.
+Without it the owner is the app's default or only role.
 `--ai-review` overrides the configured [AI review](configuration.md#review) for this item.
 
 ### work start
 
 ```text
-coordination-kit work start WORK [--parent APP:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
+coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
 ```
 
 Starts an open, unheld item. Starting a proposed item approves it. For a work-file item, `--parent`
@@ -565,11 +578,11 @@ record deployment with `--stage deployed` or `--stage published`, which [status]
 ### work block
 
 ```text
-coordination-kit work block WORK --reason TEXT [--owner ROLE]
+coordination-kit work block WORK --reason TEXT [--owner ADDRESS]
 ```
 
-Records the item blocked with a reason and, optionally, the registered role that can clear it,
-which gets a notice.
+Records the item blocked with a reason and, optionally, the address of the registered role that
+can clear it (`owner-unregistered` otherwise), which gets a notice.
 
 ### work unblock
 
@@ -587,7 +600,8 @@ coordination-kit work ai-review WORK --head SHA [--base SHA]
 ```
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
-item, or of a proposed item's candidate. Exits 1 unless the review passes.
+item, or of a proposed item's candidate. Exits 0 when the review passes, is advisory, or is turned
+off by the configuration or the item (`{"status":"off"}`), and 1 otherwise.
 
 ### work ready
 
@@ -623,10 +637,10 @@ Merges a proposed item's approved candidate through its request, or by push with
 coordination-kit work verify WORK [--evidence REF]
 ```
 
-Closes an item after observing its merge on `main` and, when the configuration lists
-[required checks](configuration.md#integration), their success for that commit
-(`work-checks-unverified`). The merge and verification are recorded as stage evidence first. A
-`superseded` item needs a successor on `main` that names it. A declared shipment needs its evidence
+Closes an item after observing its merge on the configured `defaultBranch` (`main` unless set)
+and, when the configuration lists [required checks](configuration.md#integration), their success
+for that commit (`work-checks-unverified`). The merge and verification are recorded as stage
+evidence first. A `superseded` item needs a successor on that branch that names it. A declared shipment needs its evidence
 (`work-shipment-unverified`).
 
 ### work cancel
@@ -641,7 +655,7 @@ Declines or cancels a proposed item (`--reason` required), or closes a work-file
 ### work replace-dependency
 
 ```text
-coordination-kit work replace-dependency WORK --dependency APP:WORK_ID --replacement APP:WORK_ID
+coordination-kit work replace-dependency WORK --dependency [APP:]WORK_ID --replacement [APP:]WORK_ID
 ```
 
 Replaces a proposed item's dependency.

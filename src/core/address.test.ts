@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   AddressError,
   type AppRoles,
+  isMalformedAddress,
   parseAddress,
   resolveAddress,
   resolveAddresses,
@@ -67,5 +68,23 @@ describe("addresses", () => {
     expect(() => resolveAddress(APPS, "delivery-kit/tech")).toThrow(
       "app delivery-kit has a single role; address it as delivery-kit",
     );
+  });
+
+  it("marks a malformed address apart from a well-formed one that names no role", () => {
+    const thrown = (value: string) => {
+      try {
+        resolveAddress(APPS, value);
+      } catch (error) {
+        return error;
+      }
+      return null;
+    };
+    for (const value of ["a/b/c", "Dogs", "dogs/*"]) {
+      expect(isMalformedAddress(thrown(value)), value).toBe(true);
+    }
+    for (const value of ["nope", "plain", "dogs/gameplay", "delivery-kit/tech"]) {
+      expect(thrown(value), value).toMatchObject({ kind: "unknown" });
+      expect(isMalformedAddress(thrown(value)), value).toBe(false);
+    }
   });
 });

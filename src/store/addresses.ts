@@ -5,7 +5,10 @@ import type { Layout } from "../core/configuration/layout.ts";
 import type { Registry } from "../registry/schema.ts";
 import { StoreError } from "./types.ts";
 
-/** The configured role keys `values` select; an unknown app or role is refused with `code`. */
+/**
+ * The configured role keys `values` select; an unknown app or role is refused with `code`. A
+ * malformed address is rethrown for the command layer to report as a usage error.
+ */
 export function addressedRoles(
   layout: Pick<Layout, "config">,
   values: readonly string[],
@@ -15,7 +18,7 @@ export function addressedRoles(
   try {
     return resolveAddresses(layout.config.apps, values, options);
   } catch (error) {
-    if (error instanceof AddressError) {
+    if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError(code);
     }
     throw error;

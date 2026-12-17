@@ -95,46 +95,45 @@ function checkPackage(
   });
   if (version.status !== 0 || version.stdout.trim() !== manifest.version)
     throw new Error("package CLI version differs from package.json");
-  const skillsProject = join(scratch, "skills-project");
-  mkdirSync(skillsProject);
-  run(skillsProject, "git", ["init", "--quiet", "--initial-branch=main"]);
-  for (const [skill, harness, base, name] of [
-    ["agent-cleanup", "codex", ".agents", "agent-cleanup"],
-    ["agent-cleanup", "claude", ".claude", "agent-cleanup"],
-    ["lifecycle", "codex", ".agents", "coordination-lifecycle"],
-    ["session", "claude", ".claude", "coordination-session"],
-    ["session", "codex", ".agents", "coordination-session"],
-    ["handoff", "claude", ".claude", "coordination-handoff"],
-    ["recovery", "codex", ".agents", "coordination-recovery"],
-    ["status", "claude", ".claude", "coordination-status"],
+  // `join` installs the managed skills on a role's first binding, from the packaged assets.
+  for (const [harness, base, session] of [
+    ["claude", ".claude", { CLAUDE_CODE_SESSION_ID: "00000000-0000-4000-8000-000000000001" }],
+    ["codex", ".agents", { CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000002" }],
   ] as const) {
-    const path = join(base, "skills", name, "SKILL.md");
-    const target = join(skillsProject, path);
-    const asset = readFileSync(join(pkg, "skills", name, "SKILL.md"));
-    const install = () =>
-      spawnSync(
-        process.execPath,
-        [join(pkg, "dist/cli.js"), "skills", "install", skill, "--harness", harness],
-        { cwd: skillsProject, encoding: "utf8" },
-      );
-    for (const installed of [true, false]) {
-      const result = install();
+    const project = join(scratch, `skills-${harness}`);
+    mkdirSync(project);
+    run(project, "git", ["init", "--quiet", "--initial-branch=main"]);
+    const cli = (env: Readonly<Record<string, string>>, ...args: string[]) =>
+      spawnSync(process.execPath, [join(pkg, "dist/cli.js"), ...args], {
+        cwd: project,
+        encoding: "utf8",
+        env: { HOME: scratch, PATH: process.env.PATH, ...env },
+      });
+    const init = cli({}, "init", "--project", "pkg");
+    if (init.status !== 0) throw new Error(`packaged init failed: ${init.stderr}`);
+    const joined = cli(session, "join", "pkg");
+    const output =
+      joined.status === 0 ? (JSON.parse(joined.stdout) as Record<string, unknown>) : {};
+    const sync = output.skillSync as { status?: string; skills?: { path: string }[] } | undefined;
+    if (joined.status !== 0 || sync?.status !== "synced") {
+      throw new Error(`packaged join did not sync skills: ${harness} ${joined.stderr}`);
+    }
+    const installed = new Set(sync.skills?.map(({ path }) => path));
+    for (const name of ["coordination-lifecycle", "coordination-session", "coordination-status"]) {
+      const path = join(base, "skills", name, "SKILL.md");
       if (
-        result.status !== 0 ||
-        result.stdout.trim() !== JSON.stringify({ installed, path }) ||
-        !readFileSync(target).equals(asset)
+        !installed.has(path) ||
+        !readFileSync(join(project, path)).equals(
+          readFileSync(join(pkg, "skills", name, "SKILL.md")),
+        )
       ) {
-        throw new Error(`packaged skill install differs: ${skill} ${result.stderr}`);
+        throw new Error(`packaged skill sync differs: ${harness} ${name}`);
       }
     }
-    writeFileSync(target, "Local instructions.\n");
-    const conflict = install();
-    if (
-      conflict.status !== 1 ||
-      !conflict.stderr.includes("review the existing entry") ||
-      readFileSync(target, "utf8") !== "Local instructions.\n"
-    ) {
-      throw new Error("packaged skill install must preserve local changes: " + skill);
+  }
+  for (const name of ["agent-cleanup", "coordination-work-review"]) {
+    if (!existsSync(join(pkg, "skills", name, "SKILL.md"))) {
+      throw new Error(`package skill ${name} is missing`);
     }
   }
   const modules = ["registry", "shared", "store"];

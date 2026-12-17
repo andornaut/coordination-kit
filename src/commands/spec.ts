@@ -51,7 +51,7 @@ const VALUES: Readonly<Record<string, string>> = {
   body: "TEXT",
   "body-file": "FILE",
   by: "user|ROLE",
-  "depends-on": "APP:WORK_ID",
+  "depends-on": "[APP:]WORK_ID",
   evidence: "REF",
   from: "ADDRESS",
   id: "SAFE_ID",
@@ -60,7 +60,7 @@ const VALUES: Readonly<Record<string, string>> = {
   link: "KIND=REF",
   option: "LABEL",
   "option-json": "JSON",
-  owner: "ROLE",
+  owner: "ADDRESS",
   "poll-seconds": "SECONDS",
   reason: "TEXT",
   role: "ROLE",
@@ -70,7 +70,7 @@ const VALUES: Readonly<Record<string, string>> = {
   text: "TEXT",
   title: "TEXT",
   to: "ADDRESS",
-  work: "WORK_ID",
+  work: "[APP:]WORK_ID",
 };
 interface GroupedSpec extends CommandSpec {
   readonly group:
@@ -158,7 +158,7 @@ export const SPECS = {
     options: MSG_TRANSFER_OPTIONS,
     summary:
       "transfer a collected original to live canonical work, a pending decision, or a successor",
-    values: { acceptance: "MESSAGE_ID", to: "work:REPO:ID|question:ID|message:ID" },
+    values: { acceptance: "MESSAGE_ID", to: "work:[APP:]WORK_ID|question:ID|message:ID" },
   },
   "msg history": {
     forms: [["id?", "since?", "limit?"]],
@@ -369,7 +369,7 @@ export const SPECS = {
     group: "work",
     options: WORK_START_OPTIONS,
     summary: "start open, unheld work; starting a proposed item approves it",
-    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "APP:WORK_ID" },
+    values: { dispatch: "SESSION_OR_CHECKOUT", parent: "[APP:]WORK_ID" },
   },
   "work file": {
     forms: [["WORK", "write?"]],
@@ -432,7 +432,8 @@ export const SPECS = {
     forms: [["WORK", "evidence?"]],
     group: "work",
     options: WORK_VERIFY_OPTIONS,
-    summary: "observe the item's merge on main and its required checks, then close it",
+    summary:
+      "observe the item's merge on its default branch and its required checks, then close it",
   },
   "work cancel": {
     forms: [["WORK", "reason?"]],
@@ -445,7 +446,7 @@ export const SPECS = {
     group: "work",
     options: WORK_REPLACE_OPTIONS,
     summary: "replace a proposed item's dependency",
-    values: { dependency: "APP:WORK_ID", replacement: "APP:WORK_ID" },
+    values: { dependency: "[APP:]WORK_ID", replacement: "[APP:]WORK_ID" },
   },
   "work compact": {
     forms: [["[APP]"]],

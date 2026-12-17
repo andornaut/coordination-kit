@@ -3,6 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { ROLE_KEY_PATTERN } from "../core/address.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
   type AreaFile,
@@ -10,6 +11,7 @@ import {
   DESIGN_DIR,
   field,
   fieldIds,
+  type FrontMatterValue,
   OPTIONAL_FIELDS,
   readAreaIndexes,
   readWorkFiles,
@@ -21,6 +23,7 @@ import {
   WORK_ID,
   type WorkFile,
 } from "./files.ts";
+import { ownerAddress, type OwnerApp } from "./owner.ts";
 
 export type FindingCode =
   | "decision-invalid"
@@ -64,11 +67,23 @@ interface WorkCheck {
 const ID_PATTERN = new RegExp(`^${WORK_ID}$`);
 const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
 const SESSION_UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
-/** A registry role name, as `owner` names it. */
-const ROLE_NAME = /^[a-z0-9][a-z0-9-]{0,63}(?:\/[a-z0-9][a-z0-9-]{0,63})?$/;
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 
-function frontMatterFindings(file: WorkFile): Finding[] {
+/**
+ * Why a work file's `owner` is invalid, or null: it must be an address, `APP` or `APP/ROLE`, and
+ * with the app known, name one of its roles.
+ */
+function ownerProblem(owner: FrontMatterValue, app: OwnerApp | undefined): string | null {
+  if (typeof owner !== "string" || !ROLE_KEY_PATTERN.test(owner)) {
+    return "owner must be an address: APP or APP/ROLE";
+  }
+  if (app !== undefined && ownerAddress(app, owner) === null) {
+    return `owner must name a role of ${app.id}: ${app.id} for its default role or ${app.id}/ROLE`;
+  }
+  return null;
+}
+
+function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding[] {
   const { path } = file;
   if (file.frontMatter === null) {
     return [{ code: "front-matter-missing", message: "does not open with ---", path }];
@@ -117,9 +132,9 @@ function frontMatterFindings(file: WorkFile): Finding[] {
       path,
     });
   }
-  const owner = fields.owner;
-  if (owner !== undefined && (typeof owner !== "string" || !ROLE_NAME.test(owner))) {
-    findings.push({ code: "field-invalid", message: "owner must be one registry role name", path });
+  const owner = fields.owner === undefined ? null : ownerProblem(fields.owner, app);
+  if (owner !== null) {
+    findings.push({ code: "field-invalid", message: owner, path });
   }
   if (fields.shipment !== undefined && shipmentPath(fields.shipment) === null) {
     findings.push({
@@ -345,8 +360,11 @@ function order(left: Finding, right: Finding): number {
   );
 }
 
-/** Check `root`'s area index tables and direct work files against the convention. */
-export function checkWork(root: string): WorkCheck {
+/**
+ * Check `root`'s area index tables and direct work files against the convention. With `app`, each
+ * `owner` must also name one of its roles.
+ */
+export function checkWork(root: string, app?: OwnerApp): WorkCheck {
   const findings: Finding[] = [];
   if (!existsSync(join(root, WORK_DIR))) {
     findings.push({ code: "work-dir-missing", message: "does not exist", path: WORK_DIR });
@@ -354,7 +372,7 @@ export function checkWork(root: string): WorkCheck {
   const files = readWorkFiles(root);
   const { designs, indexes } = readAreaIndexes(root);
   for (const file of files) {
-    findings.push(...frontMatterFindings(file), ...privacyFindings(file.path, file.text));
+    findings.push(...frontMatterFindings(file, app), ...privacyFindings(file.path, file.text));
   }
   const convention = join(WORK_DIR, CONVENTION_FILE);
   if (existsSync(join(root, convention))) {

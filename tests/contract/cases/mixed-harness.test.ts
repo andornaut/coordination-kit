@@ -152,7 +152,8 @@ suite("mixed harness CLI", () => {
         [`${CHIBI}/tech`, "conversation-unknown"],
       ]);
       expect(registryText(ws)).toBe(before);
-      expect((await run(ws, ["role", "check", "unknown"])).code).toBe(2);
+      expect((await run(ws, ["role", "check", "unknown"])).code).toBe(1);
+      expect((await run(ws, ["role", "check", "a/b/c"])).code).toBe(2);
       expect((await run(ws, ["role", "check", "--harness", "claude"])).code).toBe(2);
     } finally {
       await socket.close();

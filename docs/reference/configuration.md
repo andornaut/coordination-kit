@@ -60,6 +60,13 @@ one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are t
 [addresses](commands.md#addresses) every command takes and the keys of the
 [registry](registry.md).
 
+Adding `roles` to a single-role app changes its role key from `APP` to `APP/ROLE`. Until the
+registry follows, every command that reads it refuses with
+`registry-role-unconfigured: APP`, naming the stale key. With the app's sessions stopped, rename that
+key under `roles` in `.coordination-kit/registry.json` to the role it now names, such as
+`dashboard/builder`, keeping its record, and rename `.coordination-kit/handoffs/APP/` to
+`.coordination-kit/handoffs/APP/ROLE/` if it exists. Removing `roles` needs the reverse rename.
+
 App IDs and role names are slugs: lowercase letters, digits, dashes and underscores, starting
 with a letter or digit, at most 64 characters (`^[a-z0-9][a-z0-9_-]{0,63}$`). A slash, whitespace,
 an uppercase letter or a leading dash or underscore is refused with an error naming the value.

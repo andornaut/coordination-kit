@@ -295,7 +295,7 @@ pause stays in the native queue.
   `workFile.status: "store-only"`, and no Markdown is read.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `already-closed`.
-- `--depends-on APP:WORK_ID` on `question open` fences that work item at start, ready and verify
+- `--depends-on [APP:]WORK_ID` on `question open` fences that work item at start, ready and verify
   (`work-question-pending`) until the question closes.
 
 The owning role, from any binding on either harness, or the operator answers, links or cancels a
@@ -324,8 +324,9 @@ with the form.
 
 ### Decision lines
 
-The projection reads `docs/work/<W>.md` in the main checkout of the question owner's registered
-worktree, which must be on `main`. Once the file is readable, `question.answered` assigns a number
+The projection reads `<app path>/docs/work/<W>.md` in the main checkout of the question owner's
+app, which must be on the app's default branch (`main-checkout-not-main`). The work item must
+belong to that app (`work-app-mismatch`). Once the file is readable, `question.answered` assigns a number
 one above the highest in the store and the work file. An earlier unnumbered answer for the same
 item must be projected or kept store-only first (`decision-predecessor-pending`). `--supersedes`
 must name an existing number (`invalid-supersedes`).
@@ -339,7 +340,8 @@ a lone `None yet.` or inserting before the next higher number, and left unstaged
 the exact line and restores a missing one. A different line with the same number is kept and
 reported as `decision-line-conflict`.
 
-When the worktree, checkout, file or section is unavailable, the answer stays recorded and the
+When the app's checkout (`app-unavailable`), file or section is unavailable, the answer stays
+recorded and the
 command succeeds with `workFile.status: "failed"` and a reason. The numbered `decision` is null
 until numbering succeeds.
 
@@ -349,9 +351,11 @@ until numbering succeeds.
 
 - An address (`APP` or `APP/ROLE`) holds that role. A hold on the caller's own role has scope
   `role`; on another role, `role:<ROLE>`.
-- `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`.
+- `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
+  always names its app, because a bare slug is an address.
 
-An unknown app or role is `unknown-address`. Without an ID the hold gets the next
+An unknown app or role in an address is `unknown-address`; an unknown app in a work target is
+`app-unknown`. Without an ID the hold gets the next
 `h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
 ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
@@ -443,25 +447,25 @@ both replay.
 ## Work records
 
 Owner, scope, criteria and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
-checkout's `main`. The store holds each item's live progress, keyed by app ID and work ID.
+checkout's default branch (`defaultBranch`, `main` unless configured). The store holds each item's live progress, keyed by app ID and work ID.
 Commands take `APP:WORK_ID`, or a bare ID in the app holding the working directory or the only app
 (`work-app-required` otherwise). See [work files](work-files.md).
 
-The owner is the front-matter `owner`, which must be one of the app's role keys; else the app's
-only role; else the role named by the item's `design` area (`APP/<area>`); else the app's default
-role (`owner-unresolved` when none applies). The owner or the operator writes (`not-owner`
-otherwise). The work file is read from the checkout's local `refs/heads/main`
-(`work-file-missing` when absent).
+The owner is the front-matter `owner`, an address of the app (`APP` for its default role, or
+`APP/ROLE`); else the app's only role; else the role named by the item's `design` area
+(`APP/<area>`); else the app's default role (`owner-unresolved` when none applies). The owner or the
+operator writes (`not-owner` otherwise). The work file is read from the checkout's local default
+branch (`work-file-missing` when absent).
 
-| Verb                                                    | Event            | Rule                                                                                                                    |
-| ------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `work start WORK [--parent APP:WORK_ID] [--dispatch X]` | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
-| `work commit WORK SHA [--stage STAGE] [--ref REF]`      | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
-| `work block WORK --reason TEXT [--owner ROLE]`          | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it.                                                    |
-| `work unblock WORK`                                     | `work.unblocked` | Clears the open block.                                                                                                  |
-| `work ready WORK`                                       | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
-| `work verify WORK`                                      | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
-| `work cancel WORK`                                      | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
+| Verb                                                      | Event            | Rule                                                                                                                    |
+| --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `work start WORK [--parent [APP:]WORK_ID] [--dispatch X]` | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
+| `work commit WORK SHA [--stage STAGE] [--ref REF]`        | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
+| `work block WORK --reason TEXT [--owner ADDRESS]`         | `work.blocked`   | Not finished. `--owner` addresses the registered role that can clear it (`owner-unregistered`).                         |
+| `work unblock WORK`                                       | `work.unblocked` | Clears the open block.                                                                                                  |
+| `work ready WORK`                                         | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
+| `work verify WORK`                                        | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
+| `work cancel WORK`                                        | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
 
 Stages are `implemented` (the default), `merged`, `verified`, `published` and `deployed`. A SHA is
 7 to 64 hex digits, folded to lower case. Reasons and references are single lines and refused when
@@ -587,7 +591,8 @@ remains the operator entry point; the library serves kits that embed the same li
   `storeQuestionAnswer`, `storeQuestionLink`, `storeQuestionCancel`, `storeQuestionList`,
   `storeHoldSet`, `storeHoldRelease`, `storeHoldList`, `storeJoin`, `storeHandoffOpen`,
   `storeHandoffReady`, `storeHandoffMove`, `storeHandoffShow` and `storeRebuild`, with
-  `StoreError` and its `code`.
+  `StoreError` and its `code`. The answer services take an `AnswerContext`, whose
+  `workFile(owner, work)` returns the decision line's target, such as from `mainWorkFile`.
 - Lower-level writers, which trust the `Actor` they are given: `sendMessage`, `readInbox`,
   `closeMessage`, `messageStatus`, `messageWithBody`, `messageHistory`, `storeNotice` and
   `derivedId`; `openQuestion`, `answerQuestion`, `cancelQuestion`, `setHold`, `releaseHold`,
@@ -596,14 +601,14 @@ remains the operator entry point; the library serves kits that embed the same li
   `readHandoff`, `latestHandoff`, `openHandoffsFor`, `handoffHolds` and `handoffHoldId`;
   `startWork`, `recordEvidence`, `blockWork`, `unblockWork`, `readyWork`, `finishWork`,
   `readWorkRecord`, `readWorkRecords` and `workHistory`; the decision-line helpers
-  `mainWorkFile`, `fileDecisionNumbers`, `decisionLine` and `appendDecisionLine`.
+  `mainWorkFile(git, app, work)`, `fileDecisionNumbers`, `decisionLine` and `appendDecisionLine`.
 - Wakes: `wakeRecipient(context, role)` after a committed send, `wakeState`, `NO_STORE_GUARD`,
   `questionHoldGuard`, `storeHolds` (the default work `HoldLookup`), and the
   [wake failure report](#wake-failure-reports) helpers `reportWakeFailures`,
   `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
   `WAKE_FAILURE_REPORT`.
 - Projections: `PROJECTIONS`, `MESSAGES_PROJECTION`, `QUESTIONS_PROJECTION`,
-  `HANDOFFS_PROJECTION`, `WORK_PROJECTION`, `REQUESTS_PROJECTION` and `DELIVERY_PROJECTION`. A
+  `HANDOFFS_PROJECTION`, `WORK_PROJECTION` and `REQUESTS_PROJECTION`. A
   projection is a `Projection` with its table names and one applier per event kind.
   `readRequests` reads imported requests.
 - Constants: `MESSAGE_STATES`, `MESSAGE_KINDS`, `MAX_BODY_BYTES`, `QUESTION_STATES`,

@@ -2,12 +2,18 @@
 // its work file on the app's `main`; each verb names the item as `APP:ID`, or as `ID` in the app
 // holding the working directory (or the only app). A verb that applies to one kind refuses the
 // other with `work-verb-unsupported`.
+import { parseAddress } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadExternalLayout, loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
 import { type GitRunner, localGit } from "../core/git.ts";
-import { collectStatus, incomplete, type StatusReport } from "../status/collect.ts";
+import {
+  collectStatus,
+  incomplete,
+  type StatusReport,
+  statusWorkOwner,
+} from "../status/collect.ts";
 import { withStore } from "../store/context.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
@@ -43,6 +49,7 @@ import {
   taskVerify,
   taskWorkFile,
 } from "../work/tasks.ts";
+import { ownerAddress } from "../workfiles/owner.ts";
 import { required, systemClock, text, Usage, type Values, verbFamily } from "./args.ts";
 
 export const WORK_PROPOSE_OPTIONS = {
@@ -179,8 +186,8 @@ function none(values: Values): void {
 }
 
 /**
- * A role key of the app, given in full or as the role's name within the app; without one, the
- * app's default role or its only role.
+ * The owner address `APP` or `APP/ROLE`, resolved to a role key of the item's app; without one,
+ * the app's default role or its only role.
  */
 function ownerOf(app: App, value: string | undefined): string {
   if (value === undefined) {
@@ -193,12 +200,10 @@ function ownerOf(app: App, value: string | undefined): string {
     }
     return owner;
   }
-  if (app.roles.includes(value)) {
-    return value;
-  }
-  const qualified = `${app.id}/${value}`;
-  ensure(app.roles.includes(qualified), "project-owner-unconfigured");
-  return qualified;
+  parseAddress(value);
+  const owner = ownerAddress(app, value);
+  ensure(owner !== null, "project-owner-unconfigured");
+  return owner;
 }
 
 export const workPropose = work(
@@ -425,7 +430,7 @@ async function listed(context: WorkContext): Promise<{
       id: item.id,
       kind: "file",
       milestone: item.status,
-      owner: item.owner,
+      owner: item[statusWorkOwner] ?? null,
       title: item.title,
     });
   }

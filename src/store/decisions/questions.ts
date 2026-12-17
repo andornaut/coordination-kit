@@ -411,6 +411,12 @@ export function openQuestion(
   });
 }
 
+/** The role that owns a question, or null when there is none. */
+export function questionOwner(store: Reader, id: string): string | null {
+  const row = store.index.get("questions", [id]);
+  return typeof row?.role === "string" ? row.role : null;
+}
+
 /** The caller's own question, or any question for the operator; else `missing` or `not-owner`. */
 function ownQuestion(store: Store, actor: Actor, id: string): Row {
   const role = ownerOf(actor);

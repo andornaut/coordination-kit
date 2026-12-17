@@ -1,12 +1,13 @@
 // The configured apps as work sees them. An app is a directory inside some Git checkout, and
 // several apps may share one checkout. Each app keeps its work files in `<app path>/docs/work/`
 // on its checkout's default branch, and its store records under the app ID.
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 import { verifiedCheckoutOrigin } from "../core/configuration/checkoutBinding.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
+import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import { StoreError } from "../store/types.ts";
 
 /** Work IDs: `<prefix>-` and a zero-padded sequence, such as `ck-0001`. */
@@ -21,6 +22,8 @@ export interface App {
   readonly path: string;
   /** The main checkout holding the app, or null when it cannot be read. */
   readonly checkout: string | null;
+  /** The checkout's default branch, `main` unless the configuration names another. */
+  readonly branch: string;
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly roles: readonly string[];
@@ -77,6 +80,7 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
       const location = resolve(layout.root, entry.path);
       const path = real(location) ?? location;
       const base = {
+        branch: layout.config.defaultBranch ?? "main",
         defaultRole: entry.defaultRole,
         id,
         name: entry.name,
@@ -156,21 +160,23 @@ export interface ItemRef {
 }
 
 /**
- * Resolve `APP:WORK_ID`, or a bare ID in the app holding the working directory, else in the
- * only configured app. A bare ID outside every app, with several apps, is `work-app-required`.
+ * The one work reference: `APP:WORK_ID`, or a bare ID in the app holding the working directory,
+ * else in the only configured app. A bare ID outside every app, with several apps, is
+ * `work-app-required`; an unknown app is `app-unknown`; a malformed ID is `code`.
  */
 export function resolveItem(
   git: GitRunner,
   apps: readonly App[],
   cwd: string,
   value: string,
+  code = "invalid-work-id",
 ): ItemRef {
   const at = value.indexOf(":");
   const id = at < 0 ? value : value.slice(at + 1);
-  if (!ITEM_ID.test(id)) {
-    throw new StoreError("invalid-work-id");
+  if (!ITEM_ID.test(id) || at === 0) {
+    throw new StoreError(code);
   }
-  if (at >= 0) {
+  if (at > 0) {
     return { app: appNamed(apps, value.slice(0, at)), id };
   }
   const app = appAt(git, apps, cwd) ?? (apps.length === 1 ? apps[0] : undefined);
@@ -180,15 +186,32 @@ export function resolveItem(
   return { app, id };
 }
 
-/** Validate `APP:WORK_ID` against the configured apps; returns the store key and ID. */
-export function parseItemRef(
-  apps: readonly App[],
-  value: string,
-  code = "invalid-work-ref",
-): { readonly app: string; readonly id: string } {
-  const at = value.indexOf(":");
-  if (at <= 0 || !ITEM_ID.test(value.slice(at + 1))) {
-    throw new StoreError(code);
+/**
+ * `<app path>/docs/work/<work>.md` in the main checkout of `app`, where `question answer` writes a
+ * decision line. Refuses `app-unavailable` when Git cannot resolve the checkout,
+ * `main-checkout-not-main` when that checkout is not on the default branch, and
+ * `work-file-missing` when the file is absent.
+ */
+export function mainWorkFile(git: GitRunner, app: App, work: string): WorkFileTarget {
+  const { checkout } = app;
+  if (app.reason !== null || checkout === null) {
+    throw new StoreError("app-unavailable");
   }
-  return { app: appNamed(apps, value.slice(0, at)).id, id: value.slice(at + 1) };
+  let branch: string;
+  try {
+    branch = git(checkout, ["symbolic-ref", "--quiet", "--short", "HEAD"]).trim();
+  } catch {
+    throw new StoreError("app-unavailable");
+  }
+  if (branch !== app.branch) {
+    throw new StoreError("main-checkout-not-main");
+  }
+  const path = join(checkout, workFilePath(app, work));
+  if (!existsSync(path)) {
+    throw new StoreError("work-file-missing");
+  }
+  if (!lstatSync(path).isFile()) {
+    throw new StoreError("work-file-not-regular");
+  }
+  return { checkout, path };
 }

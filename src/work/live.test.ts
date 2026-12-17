@@ -7,7 +7,8 @@ import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
-import { TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
+import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
+import { updateRegistry } from "../registry/index.ts";
 import { Store } from "../store/db.ts";
 import {
   cancelQuestion,
@@ -47,6 +48,7 @@ import {
 } from "./testLive.ts";
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
+const ALPHA = "00000000-0000-4000-8000-0000000000b1";
 const PASSED = () => Promise.resolve("passed" as const);
 
 function code(action: () => unknown): string | null {
@@ -223,6 +225,34 @@ describe("work verbs on work-file items", () => {
     }
   });
 
+  it("resolves owner as an address of the item's app, as check does", async () => {
+    const fixture = liveFixture({
+      game: {
+        "sg-0001": workFile("sg-0001", "Bare role name", "approved", { owner: "art" }),
+        "sg-0002": workFile("sg-0002", "Full address", "approved", { owner: ROLES.art }),
+        "sg-0003": workFile("sg-0003", "No default", "approved", { owner: GAME }),
+      },
+      kit: { "sk-0001": workFile("sk-0001", "App address", "approved", { owner: KIT }) },
+    });
+    const operator = live(fixture);
+    const sg = (id: string) => itemOf(operator, GAME, id);
+    for (const id of ["sg-0001", "sg-0003"]) {
+      expect(code(() => workShow(operator, sg(id)))).toBe("owner-unresolved");
+      expect(code(() => workStart(operator, sg(id)))).toBe("owner-unresolved");
+    }
+    expect(workShow(operator, sg("sg-0002")).owner).toBe(ROLES.art);
+    expect(workStart(operator, itemOf(operator, KIT, "sk-0001")).owner).toBe(KIT);
+    const io = liveIo(fixture, fixture.root);
+    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_INVALID);
+    const findings = (
+      JSON.parse(io.output().out).apps[0].findings as { code: string; path: string }[]
+    ).filter(({ code }) => code === "field-invalid");
+    expect(findings.map(({ path }) => path)).toEqual([
+      "docs/work/sg-0001.md",
+      "docs/work/sg-0003.md",
+    ]);
+  });
+
   it("starts a proposed or approved item on local main, not the working tree", () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
@@ -304,6 +334,13 @@ describe("work verbs on work-file items", () => {
     });
     expect(workStart(tech, blocked).record.state).toBe("started");
     host.close();
+  });
+
+  it("exits 0 for an AI review the configuration turns off", async () => {
+    const fixture = kitFixture();
+    const io = liveIo(fixture, fixture.kit);
+    expect(await main(io, ["work", "ai-review", "sk-0001"]), io.output().err).toBe(EXIT_OK);
+    expect(JSON.parse(io.output().out)).toEqual({ status: "off" });
   });
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {
@@ -442,6 +479,25 @@ describe("work verbs on work-file items", () => {
     // A done file closes from the commit that set it done.
     const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
     expect(done.record).toMatchObject({ startedAt: null, state: "finished" });
+  });
+
+  it("reads and verifies work files on the configured default branch", async () => {
+    const fixture = kitFixture();
+    const config = JSON.parse(readFileSync(join(fixture.root, "coordination-kit.json"), "utf8"));
+    commit(fixture.root, "Name the default branch", {
+      "coordination-kit.json": `${JSON.stringify({ ...config, defaultBranch: "trunk" })}\n`,
+    });
+    git(fixture.kit, "branch", "-m", "main", "trunk");
+    const kit = live(fixture);
+    const item = itemOf(kit, KIT, "sk-0001");
+    expect(item.app.branch).toBe("trunk");
+    workStart(kit, item);
+    const sha = commit(fixture.kit, "Land sk-0001", { "src/change.ts": "export const x = 1;\n" });
+    workCommit(kit, item, { sha, stage: "merged" });
+    expect((await workVerify(kit, item, PASSED)).record).toMatchObject({ state: "finished" });
+    // A done file closes from the commit on the default branch that set it done.
+    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
+    expect(done.record).toMatchObject({ state: "finished" });
   });
 
   it("refuses a recorded merge that is not on main", async () => {
@@ -590,7 +646,13 @@ describe("work verbs on work-file items", () => {
     const sg = itemOf(tech, GAME, "sg-0001");
     expect(code(() => workStart(tech, sg, { parent: `${KIT}:sk-0009` }))).toBe("parent-missing");
     expect(code(() => workStart(tech, sg, { parent: "elsewhere:sk-0001" }))).toBe("app-unknown");
-    expect(code(() => workStart(tech, sg, { parent: "sk-0001" }))).toBe("invalid-parent");
+    expect(code(() => workStart(tech, sg, { parent: "Not A Ref" }))).toBe("invalid-parent");
+    // A bare parent resolves in the app holding the working directory: the root app here.
+    expect(code(() => workStart(tech, sg, { parent: "sk-0001" }))).toBe("parent-missing");
+    const fromGame = live(fixture, IDS.kit, fixture.game);
+    expect(workStart(fromGame, itemOf(kit, KIT, "sk-0001"), { parent: "sg-0001" }).duplicate).toBe(
+      true,
+    );
     expect(workShow(tech, sg).record).toBeNull();
     workStart(tech, sg);
     expect(workShow(tech, sg).record?.children).toEqual([{ id: "sk-0001", repository: KIT }]);
@@ -688,7 +750,9 @@ describe("work commands", () => {
     expect(listed.items.find(({ id }) => id === "sk-0003")).toMatchObject({
       kind: "file",
       milestone: "done",
+      owner: KIT,
     });
+    expect(listed.items.find(({ id }) => id === "sg-0003")).toMatchObject({ owner: ROLES.art });
     const found = JSON.parse((await run("work", "list", "Owned item")).out);
     expect(found).toMatchObject({ match: "title", query: "Owned item", status: "match" });
     expect(found.items.map(({ id }: { id: string }) => id)).toEqual(["sg-0003"]);
@@ -750,5 +814,72 @@ describe("apps sharing one checkout", () => {
       expect.objectContaining({ app: "alpha", id: "al-0001", status: "done" }),
       expect.objectContaining({ app: "beta", id: "be-0001", status: "in-progress" }),
     ]);
+  });
+
+  it("writes a question's decision line into its app's work file, not the checkout root's", async () => {
+    const fixture = monorepo();
+    const layout = loadLayout(fixture.root);
+    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+      draft.roles.alpha = {
+        conversations: { claude: ALPHA },
+        ownership: "active",
+        worktree: "apps/alpha",
+      };
+    });
+    const run = async (cwd: string, ...argv: string[]) => {
+      const io = liveIo(fixture, cwd, ALPHA);
+      const exit = await main(io, argv);
+      return { exit, ...io.output() };
+    };
+    const inAlpha = join(fixture.root, "apps/alpha");
+    const opened = await run(
+      inAlpha,
+      "question",
+      "open",
+      "q-alpha",
+      "--title",
+      "Pick?",
+      "--work",
+      "al-0001",
+    );
+    expect(opened.exit, opened.err).toBe(EXIT_OK);
+    expect(JSON.parse(opened.out).question).toMatchObject({ role: "alpha", work: "al-0001" });
+    expect(
+      await run(
+        inAlpha,
+        "question",
+        "open",
+        "q-beta",
+        "--title",
+        "Pick?",
+        "--work",
+        "beta:be-0001",
+      ),
+    ).toMatchObject({ err: "coordination-kit: work-app-mismatch\n", exit: EXIT_INVALID });
+    // A bare ID outside every app, with several apps, names no item.
+    expect(
+      await run(
+        fixture.base,
+        "question",
+        "open",
+        "q-none",
+        "--title",
+        "Pick?",
+        "--work",
+        "al-0001",
+      ),
+    ).toMatchObject({ err: "coordination-kit: work-app-required\n", exit: EXIT_INVALID });
+    const answered = await run(fixture.root, "question", "answer", "q-alpha", "--text", "Yes.");
+    expect(answered.exit, answered.err).toBe(EXIT_OK);
+    const path = join(fixture.root, "apps/alpha/docs/work/al-0001.md");
+    expect(JSON.parse(answered.out).workFile).toMatchObject({
+      path,
+      status: "applied",
+      written: true,
+    });
+    expect(readFileSync(path, "utf8")).toMatch(
+      /^- D1 \(user, \d{4}-\d{2}-\d{2}; answers q-alpha\): Yes\.$/m,
+    );
+    expect(existsSync(join(fixture.root, "docs/work/al-0001.md"))).toBe(false);
   });
 });

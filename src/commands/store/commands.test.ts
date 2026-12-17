@@ -168,11 +168,9 @@ describe("msg send", () => {
     expect(await stranger(...toTech, "--body", "x")).toMatchObject(refused("caller-unbound"));
     const mixed = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR, CODEX_THREAD_ID: ART });
     expect(await mixed(...toTech, "--body", "x")).toMatchObject(refused("caller-ambiguous"));
-    expect(await shell(...toTech, "--body-file", "absent.txt")).toMatchObject({
-      code: EXIT_INVALID,
-      out: "",
-    });
     for (const argv of [
+      ["--to", TECH_ROLE, "--body-file", "absent.txt"],
+      ["--to", TECH_ROLE, "--body-file", "."],
       ["--to", "Bad Role", "--body", "x"],
       ["--to", TECH_ROLE, "--from", "a/b/c", "--body", "x"],
       ["--to", TECH_ROLE, "--key", "bad key", "--body", "x"],
@@ -364,7 +362,7 @@ describe("store message commands", () => {
       "close",
       ID,
       "--work",
-      "ck-0017",
+      "archies-dog-walks:ck-0017",
       "--evidence",
       "commit:abc",
       "--evidence",
@@ -373,7 +371,11 @@ describe("store message commands", () => {
     expect(closed.code, closed.err).toBe(EXIT_OK);
     expect(closed.json).toMatchObject({
       duplicate: false,
-      message: { evidence: ["commit:abc", "commit:def"], state: "handled", work: "ck-0017" },
+      message: {
+        evidence: ["commit:abc", "commit:def"],
+        state: "handled",
+        work: "archies-dog-walks:ck-0017",
+      },
     });
 
     expect((await coordinator("msg", "peek", ID)).json).toMatchObject({
@@ -674,7 +676,7 @@ describe("store message commands", () => {
     const command = cli(root, base, {});
     const help = await command("msg", "--help");
     expect(help.out).toContain(
-      "msg close ID [--work WORK_ID] [--superseded-by ID] [--question SAFE_ID]",
+      "msg close ID [--work [APP:]WORK_ID] [--superseded-by ID] [--question SAFE_ID]",
     );
     for (const retired of ["msg done", "msg status", "msg retain", "msg decide", "--role"]) {
       expect(help.out).not.toContain(retired);

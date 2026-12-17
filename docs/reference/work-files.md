@@ -16,9 +16,10 @@ kinds it applies to and refuses the other with `work-verb-unsupported`.
 ## Work references
 
 A work reference is `APP:WORK_ID`, such as `dashboard:dash-0001`, wherever a command names an
-item: `work` verbs, `--depends-on`, `--parent`, `--work`, hold targets and message links. A `work`
-verb also accepts a bare ID, which resolves to the app whose directory holds the working
-directory, else to the only configured app. A bare ID outside every app, with several apps, is
+item: `work` verbs, `--depends-on`, `--parent`, `--dependency`, `--replacement`, `--work`, hold
+targets and `msg transfer --to work:...`. Every one of them also accepts a bare ID, which resolves
+to the app whose directory holds the working directory, else to the only configured app, except a
+hold target, where a bare slug is an address. A bare ID outside every app, with several apps, is
 `work-app-required`. A reference to an unconfigured app is `app-unknown`.
 
 A work ID is a lowercase prefix, a dash and a zero-padded sequence of at least four digits, such
@@ -32,22 +33,24 @@ the [decision-line format](#decision-lines). Front matter identifies and indexes
 References, link to the design page and any related or superseded records using paths relative
 to the work file. Keep their IDs in front matter for tools that read the index.
 
-| Front matter | Content                                                                                                                       |
-| ------------ | ----------------------------------------------------------------------------------------------------------------------------- |
-| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                                       |
-| `title`      | A short imperative title.                                                                                                     |
-| `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                        |
-| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                     |
-| `design`     | The design area in `docs/design/`.                                                                                            |
-| `related`    | A list of related work IDs.                                                                                                   |
-| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                      |
-| `owner`      | The owning role as its full address, such as `dashboard/builder`, when the app's roles leave it ambiguous; omitted otherwise. |
-| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                  |
-| `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment. |
+| Front matter | Content                                                                                                                                                                      |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`         | The work ID, such as `ck-0001`; equal to the file name.                                                                                                                      |
+| `title`      | A short imperative title.                                                                                                                                                    |
+| `status`     | `proposed` or `approved` (both open), `done`, `declined`, `cancelled` or `superseded`.                                                                                       |
+| `approved`   | Optional. A short approval reference, such as `user, 2026-11-18`; non-empty when present.                                                                                    |
+| `design`     | The design area in `docs/design/`.                                                                                                                                           |
+| `related`    | A list of related work IDs.                                                                                                                                                  |
+| `supersedes` | The ID of the item this one replaces; omitted otherwise.                                                                                                                     |
+| `owner`      | The owning role as an address of the app, `APP` for its default role or `APP/ROLE`, such as `dashboard/builder`, when the app's roles leave it ambiguous; omitted otherwise. |
+| `ai-review`  | `required` or `off` overrides the [project AI review default](../guides/ai-review.md#decide-when-to-review).                                                                 |
+| `shipment`   | The approved boundary: `source` for verified publication of source, `release` for a release or `deployment` for a deployment.                                                |
 
 Without `owner`, the item belongs to the app's only role, else to the role named like its
-`design` area, else to the app's default role. An item whose owner resolves to no role is
-refused with `owner-unresolved`.
+`design` area, else to the app's default role. `check`, `work start`, `work show`, `work list` and
+`work propose --owner` resolve the address the same way; a bare role name such as `builder` names no
+role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
+reports it as `field-invalid`.
 
 ## Verification
 
@@ -112,9 +115,10 @@ refuses with `project-forge-unconfigured`. Configure only the checks and GitHub 
 The owner closes an open item with one `work verify APP:WORK_ID` after integration and the
 required checks or shipment. The recorded finish supplies the done status in `status`.
 
-1. The merge is the item's last recorded `merged` commit, else the commit on `main` that set
-   `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when neither
-   exists (`work-merge-unobserved`). It must be on the checkout's local `main`
+1. The merge is the item's last recorded `merged` commit, else the commit on the default branch
+   that set `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when
+   neither exists (`work-merge-unobserved`). It must be on the checkout's local default branch,
+   the configured [`defaultBranch`](configuration.md), `main` unless set
    (`work-merge-not-on-main`).
 2. With `requiredChecks` configured, the forge must report them passed for that commit
    (`work-checks-unverified` otherwise).
@@ -145,21 +149,21 @@ In either location, a row links its work file relative to the index file or uses
 `main`, `https://github.com/OWNER/REPO/blob/main/docs/work/<id>.md`, where `OWNER/REPO` comes from
 the `repository` field of the app's `package.json`. A URL of another location does not resolve.
 
-| Code                                                                | Rule                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unindexed`, `index-duplicate`, `index-area-mismatch`               | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                           |
-| `index-link-unresolved`, `index-id-mismatch`                        | Every indexed link resolves within the checkout, and the row's ID is the linked item's `id`.                                                                                                                          |
-| `front-matter-missing`, `front-matter-invalid`                      | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                          |
-| `field-missing`, `field-invalid`, `field-unknown`                   | `id`, `title`, `status` and `design` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (one role address), `ai-review` and `shipment` are optional. |
-| `decision-invalid`                                                  | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                       |
-| `status-invalid`                                                    | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                  |
-| `id-invalid`, `id-mismatch`, `id-duplicate`                         | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                          |
-| `design-unknown`                                                    | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                   |
-| `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                   |
-| `home-path`, `session-uuid`                                         | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                               |
-| `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                  |
-| `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                            |
-| `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                  |
+| Code                                                                | Rule                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unindexed`, `index-duplicate`, `index-area-mismatch`               | Every work file is indexed exactly once, in the table of its `design` area.                                                                                                                                                |
+| `index-link-unresolved`, `index-id-mismatch`                        | Every indexed link resolves within the checkout, and the row's ID is the linked item's `id`.                                                                                                                               |
+| `front-matter-missing`, `front-matter-invalid`                      | The file opens with a `---` block of `key: value` lines; a list is `[a, b]`.                                                                                                                                               |
+| `field-missing`, `field-invalid`, `field-unknown`                   | `id`, `title`, `status` and `design` are present and non-empty; `approved` (non-empty when present), `related`, `supersedes` (one ID or a list), `owner` (an address of the app), `ai-review` and `shipment` are optional. |
+| `decision-invalid`                                                  | Every bullet of a Decisions section that starts with `- D` and a digit is a [decision line](#decision-lines) with a calendar date, a unique `D<n>` and a local `supersedes` target that exists.                            |
+| `status-invalid`                                                    | `status` is `proposed`, `approved`, `done`, `declined`, `cancelled` or `superseded`.                                                                                                                                       |
+| `id-invalid`, `id-mismatch`, `id-duplicate`                         | `id` is a prefix and a zero-padded sequence (`ck-0001`), equals the file name and is unique.                                                                                                                               |
+| `design-unknown`                                                    | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                        |
+| `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                        |
+| `home-path`, `session-uuid`                                         | No work file, design file or the convention document contains a home-directory absolute path or a UUID.                                                                                                                    |
+| `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                       |
+| `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                                 |
+| `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                       |
 
 Stdout is one JSON object, `{"schema": 1, "ok", "apps"}`. Each app entry has `app`, `path`, `ok`,
 `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ from it),
