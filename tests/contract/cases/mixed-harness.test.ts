@@ -72,7 +72,7 @@ suite("mixed harness CLI", () => {
       configure(ws);
       const before = structuredClone(ws.registry());
       const control = ws.read("delivery-control.json");
-      const opened = await run(ws, ["handoff", "open", "claude", `${ARCHIE}/*`, `${CHIBI}/*`]);
+      const opened = await run(ws, ["handoff", "open", "claude", ARCHIE, CHIBI]);
       expect(opened.code, opened.stderr).toBe(0);
       const { handoff } = JSON.parse(opened.stdout);
       expect(handoff).toMatchObject({ from: "codex", state: "preparing", to: "claude" });

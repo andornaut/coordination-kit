@@ -1,11 +1,11 @@
 // `join` binds the calling session to a role and records its session start; handoffs move roles
 // between harnesses. Identity comes only from the session binding: `join` and `handoff ready`
-// need a session, while `handoff open|send|complete|cancel` attribute a plain shell to the
-// operator. `handoff show` takes no caller.
+// without an address need a session, while `handoff open|send|complete|cancel` and
+// `handoff ready ADDRESS` attribute a plain shell to the operator. `handoff show` takes no caller.
 import { randomUUID } from "node:crypto";
 import { join, relative } from "node:path";
 
-import { AddressError, resolveAddress, resolveAddresses } from "../../core/address.ts";
+import { AddressError, parseAddress, resolveAddress } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -47,7 +47,7 @@ export interface SessionOutput {
   readonly role: string;
   readonly harness: Harness;
   readonly conversation: string;
-  /** True when this join wrote the binding: a first bind or a rebind after a Claude /clear. */
+  /** True when this join wrote the binding: a first bind, or a rebind after /clear or --replace. */
   readonly bound: boolean;
   readonly registry: {
     readonly revision: number;
@@ -75,6 +75,8 @@ export interface SessionOutput {
   };
   /** Present only when this join rebound the role after a Claude /clear. */
   readonly rotation?: { readonly from: string; readonly revision: number };
+  /** Present only when this join took the role over with --replace. */
+  readonly replaced?: { readonly from: string; readonly revision: number };
 }
 
 /**
@@ -95,9 +97,19 @@ export type JoinOutput = SessionOutput | HandoffTargetOutput;
 
 type Session = NonNullable<ReturnType<typeof sessionOf>>;
 
-/** Point a role bound to another conversation at the handoff that moves it. */
+/** Point a role bound to another conversation on the session's harness at `join --replace`. */
 function roleBound(): never {
-  throw new ReasonedStoreError("role-bound", "move it with handoff open");
+  throw new ReasonedStoreError("role-bound", "take it over with join --replace");
+}
+
+/** Point a role bound on the other harness at the handoff that moves it. */
+function roleElsewhere(code: string): never {
+  throw new ReasonedStoreError(code, "move it with handoff open");
+}
+
+/** A rebind of a role in an open handoff. */
+function inHandoff(): never {
+  throw new StoreError("role-in-handoff");
 }
 
 function held(record: { readonly phase?: string } | undefined): void {
@@ -106,10 +118,23 @@ function held(record: { readonly phase?: string } | undefined): void {
   }
 }
 
-/** The configured role an address names, or `role-unconfigured`. */
+/**
+ * The one configured role an address names: `APP` for a single-role app, else `APP/ROLE`. `APP`
+ * alone for an app with several roles is `role-required`; an unknown app or role is
+ * `role-unconfigured`.
+ */
 function configuredRole(context: StoreServiceContext, address: string): string {
+  const { apps } = context.layout.config;
+  const { app, role } = parseAddress(address);
+  if (role === null && Object.hasOwn(apps, app)) {
+    const roles = apps[app]!.roles;
+    if (roles.length !== 1) {
+      throw new ReasonedStoreError("role-required", "address one role as app/role");
+    }
+    return roles[0]!;
+  }
   try {
-    return resolveAddress(context.layout.config.apps, address)[0]!;
+    return resolveAddress(apps, address)[0]!;
   } catch (error) {
     if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError("role-unconfigured");
@@ -163,27 +188,29 @@ function clearedFrom(context: StoreServiceContext, roles: Registry, session: Ses
 }
 
 /**
- * Rebind a role after a Claude /clear the transcript proves. The role must not be held
+ * Rebind `role`, bound on the session's harness to another conversation, to the session: after a
+ * Claude /clear the transcript proves, or with `join --replace`. The role must not be held
  * (`session-held`) or in an open handoff (`refuse`).
  */
-async function rotate(
+async function rebind(
   context: StoreServiceContext,
   roles: Registry,
   session: Session,
-  cleared: { readonly role: string; readonly from: string },
+  role: string,
   refuse: () => never,
-) {
-  held(roles.roles[cleared.role]);
-  const open = await withStore(context, (store) => openHandoffsFor(store, cleared.role).length, {
+): Promise<{ readonly from: string; readonly next: Registry }> {
+  held(roles.roles[role]);
+  const open = await withStore(context, (store) => openHandoffsFor(store, role).length, {
     createMissing: false,
   });
   if (open > 0) {
     refuse();
   }
+  const from = resolveConversation(roles, role)!;
   const next = writeRegistry(context, roles, (draft) => {
-    draft.roles[cleared.role]!.conversations.claude = session.nativeId;
+    draft.roles[role]!.conversations[session.harness] = session.nativeId;
   });
-  return { from: cleared.from, next };
+  return { from, next };
 }
 
 /**
@@ -235,15 +262,22 @@ function registeredElsewhere(roles: Registry | undefined, role: string, nativeId
  * - A role with no conversation on its effective harness is bound to the session, which also
  *   makes the session's harness the role's harness (`bound`).
  * - A role bound to another conversation is `role-bound`, unless a Claude /clear transcript
- *   proves the session succeeds that binding (rebound, with `rotation`), or an open handoff
- *   moves the role to the session's harness: then the session is registered as the target
- *   conversation and no session starts until `handoff complete`.
+ *   proves the session succeeds that binding (rebound, with `rotation`), `replace` takes it over
+ *   on the same harness (rebound, with `replaced`), or an open handoff moves the role to the
+ *   session's harness: then the session is registered as the target conversation and no session
+ *   starts until `handoff complete`. `replace` for a role on the other harness is
+ *   `replace-other-harness`; a rebind of a role in an open handoff is `role-in-handoff`.
  * - A session already bound to another role is `caller-bound`.
  * - Without an address, an unbound session is `caller-unbound` unless the /clear proof applies.
  */
 export async function storeJoin(
   context: StoreServiceContext,
-  request: { readonly address?: string; readonly version: string; readonly cwd: string },
+  request: {
+    readonly address?: string;
+    readonly replace?: boolean;
+    readonly version: string;
+    readonly cwd: string;
+  },
 ): Promise<JoinOutput> {
   const session = sessionOf(context.env);
   if (session === null) {
@@ -269,7 +303,7 @@ export async function storeJoin(
     if (cleared === null) {
       unbound();
     }
-    const { from, next } = await rotate(context, roles!, session, cleared!, unbound);
+    const { from, next } = await rebind(context, roles!, session, cleared!.role, unbound);
     return startSession(context, next, cleared!.role, request, {
       rotation: { from, revision: next.revision },
     });
@@ -281,12 +315,22 @@ export async function storeJoin(
     const next = firstBind(context, roles, session, target);
     return startSession(context, next, target, request, { bound: true });
   }
-  if (resolveHarness(roles!, target) === session.harness) {
+  const sameHarness = resolveHarness(roles!, target) === session.harness;
+  if (request.replace === true) {
+    if (!sameHarness) {
+      roleElsewhere("replace-other-harness");
+    }
+    const { from, next } = await rebind(context, roles!, session, target, inHandoff);
+    return startSession(context, next, target, request, {
+      replaced: { from, revision: next.revision },
+    });
+  }
+  if (sameHarness) {
     const cleared = clearedFrom(context, roles!, session);
     if (cleared?.role !== target) {
       roleBound();
     }
-    const { from, next } = await rotate(context, roles!, session, cleared, roleBound);
+    const { from, next } = await rebind(context, roles!, session, target, inHandoff);
     return startSession(context, next, target, request, {
       rotation: { from, revision: next.revision },
     });
@@ -307,7 +351,7 @@ async function joinHandoffTarget(
     { createMissing: false },
   );
   if (handoff === undefined) {
-    roleBound();
+    roleElsewhere("role-bound");
   }
   const bound = roles.roles[role]!.conversations[session.harness] !== session.nativeId;
   const next = bound
@@ -327,16 +371,21 @@ async function joinHandoffTarget(
 }
 
 /**
- * Record a `session.started` event for `role` and print its orientation: binding, registry phase
- * and ownership, checkpoint path, counts of pending questions, active holds that cover it and
- * open inbox messages, and its open handoffs. A held role is refused.
+ * Record a `session.started` event for `role`, naming the conversation a rebind replaced, and
+ * print its orientation: binding, registry phase and ownership, checkpoint path, counts of pending
+ * questions, active holds that cover it and open inbox messages, and its open handoffs. A held
+ * role is refused.
  */
 function startSession(
   context: StoreServiceContext,
   roles: Registry,
   role: string,
   request: { readonly version: string; readonly cwd: string },
-  change: { readonly bound?: boolean; readonly rotation?: SessionOutput["rotation"] },
+  change: {
+    readonly bound?: boolean;
+    readonly rotation?: SessionOutput["rotation"];
+    readonly replaced?: SessionOutput["replaced"];
+  },
 ): Promise<SessionOutput> {
   const record = roles.roles[role]!;
   held(record);
@@ -348,9 +397,11 @@ function startSession(
       .map(([id]) => `app:${id}`),
   );
   return withStore(context, (store) => {
+    const previous = (change.rotation ?? change.replaced)?.from;
     const event = recordSession(store, actor, {
       harness,
       key: randomUUID(),
+      ...(previous === undefined ? {} : { replaced: previous }),
       version: request.version,
     });
     const inbox = store.index
@@ -368,7 +419,8 @@ function startSession(
     const checkpoint = join(context.layout.handoffsDir, role, "current.md");
     const external = context.layout.externalRoot;
     return {
-      bound: change.bound === true || change.rotation !== undefined,
+      bound:
+        change.bound === true || change.rotation !== undefined || change.replaced !== undefined,
       checkpoint: external === undefined ? relative(context.layout.root, checkpoint) : checkpoint,
       ...(external === undefined ? {} : { instructions: join(external, "AGENTS.md") }),
       conversation: actor.nativeId,
@@ -407,6 +459,7 @@ function startSession(
       },
       role,
       ...(change.rotation === undefined ? {} : { rotation: change.rotation }),
+      ...(change.replaced === undefined ? {} : { replaced: change.replaced }),
       schema: 1 as const,
       session: { at: event.at, cwd: request.cwd, seq: event.seq, version: request.version },
     };
@@ -418,24 +471,24 @@ export interface HandoffOutput extends HandoffResult {
 }
 
 /**
- * Open a handoff to `to` for the roles the addresses name (`APP/*` for every role of an app), or
- * `all` alone for every registered role not yet on `to`.
+ * The registered roles a handoff scope names: each `APP` address every configured role of the
+ * app, each `APP/ROLE` that role. An unknown or unregistered role is `role-unregistered`.
  */
-export async function storeHandoffOpen(
-  context: StoreServiceContext,
-  request: { readonly addresses: readonly string[]; readonly to: Harness },
-): Promise<HandoffOutput> {
-  const roles = registry(context);
-  const actor = identifyCaller(roles, context.env);
-  const all = request.addresses.includes("all");
-  if (all && request.addresses.length > 1) {
-    throw new StoreError("invalid-scope");
-  }
+function scopeRoles(context: StoreServiceContext, roles: Registry, addresses: readonly string[]) {
+  const { apps } = context.layout.config;
   let names: string[];
   try {
-    names = all
-      ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
-      : resolveAddresses(context.layout.config.apps, request.addresses, { all: true });
+    names = [
+      ...new Set(
+        addresses.flatMap((address) => {
+          const { app, role } = parseAddress(address);
+          if (role === null && Object.hasOwn(apps, app)) {
+            return apps[app]!.roles;
+          }
+          return resolveAddress(apps, address);
+        }),
+      ),
+    ];
   } catch (error) {
     if (error instanceof AddressError && error.kind === "unknown") {
       throw new StoreError("role-unregistered");
@@ -445,6 +498,23 @@ export async function storeHandoffOpen(
   if (!names.every((role) => Object.hasOwn(roles.roles, role))) {
     throw new StoreError("role-unregistered");
   }
+  return names;
+}
+
+/**
+ * Open a handoff to `to` for the roles the addresses name (`APP` for every role of an app), or
+ * without addresses for every registered role not yet on `to`.
+ */
+export async function storeHandoffOpen(
+  context: StoreServiceContext,
+  request: { readonly addresses: readonly string[]; readonly to: Harness },
+): Promise<HandoffOutput> {
+  const roles = registry(context);
+  const actor = identifyCaller(roles, context.env);
+  const names =
+    request.addresses.length === 0
+      ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
+      : scopeRoles(context, roles, request.addresses);
   return withStore(context, (store) => ({
     ...openHandoff(store, actor, {
       roles: names.map((role) => ({ from: resolveHarness(roles, role), role })),
@@ -454,15 +524,31 @@ export async function storeHandoffOpen(
   }));
 }
 
-/** Mark the calling session's role ready from its source binding and set its handoff hold. */
+/**
+ * Mark a role ready from its source harness and set its handoff hold. Without an address, the
+ * calling session marks its own role and a plain shell is `session-required`. With an address,
+ * another session or the operator recovers a role whose source session has ended; the role must
+ * be in an open handoff (`not-in-handoff`) and still on its source harness (`not-source`).
+ */
 export async function storeHandoffReady(
   context: StoreServiceContext,
-  request: { readonly id?: string },
+  request: { readonly address?: string },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  const actor = identifySession(roles, context.env);
+  let actor: Actor;
+  let role: string;
+  if (request.address === undefined) {
+    actor = identifySession(roles, context.env);
+    role = actor.role!;
+  } else {
+    actor = identifyCaller(roles, context.env);
+    role = configuredRole(context, request.address);
+    if (!Object.hasOwn(roles.roles, role)) {
+      throw new StoreError("role-unregistered");
+    }
+  }
   return withStore(context, (store) => ({
-    ...readyHandoff(store, actor, { ...request, harness: resolveHarness(roles, actor.role) }),
+    ...readyHandoff(store, actor, { harness: resolveHarness(roles, role), role }),
     schema: 1 as const,
   }));
 }

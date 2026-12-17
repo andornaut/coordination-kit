@@ -28,7 +28,12 @@ import {
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
 } from "./store/questions.ts";
-import { HANDOFF_ID_OPTIONS, HANDOFF_OPEN_OPTIONS, JOIN_OPTIONS } from "./store/session.ts";
+import {
+  HANDOFF_ID_OPTIONS,
+  HANDOFF_OPEN_OPTIONS,
+  HANDOFF_READY_OPTIONS,
+  JOIN_OPTIONS,
+} from "./store/session.ts";
 import {
   WORK_AI_REVIEW_OPTIONS,
   WORK_BLOCK_OPTIONS,
@@ -114,11 +119,12 @@ export const SPECS = {
     values: { archives: "DIR" },
   },
   join: {
-    forms: [["[ADDRESS]"]],
+    forms: [["[ADDRESS]"], ["ADDRESS", "replace"]],
     group: "session",
     options: JOIN_OPTIONS,
     summary:
-      "bind this session to a role, or resume its binding, then record the session start and sync managed skills",
+      "bind this session to a role, resume its binding or take over an ended session's role " +
+      "with --replace, then record the session start and sync managed skills",
   },
   "msg send": {
     forms: [
@@ -251,18 +257,18 @@ export const SPECS = {
     values: { id: "ADDRESS", state: "active|released" },
   },
   "handoff open": {
-    forms: [["HARNESS", "ADDRESS..."]],
+    forms: [["HARNESS", "[ADDRESS...]"]],
     group: "session",
     options: HANDOFF_OPEN_OPTIONS,
     summary:
-      "open a handoff to HARNESS (claude or codex) for the addressed roles, or all for every role on the other harness",
+      "open a handoff to HARNESS (claude or codex) for the addressed roles, or every role on the other harness",
   },
   "handoff ready": {
-    forms: [["id?"]],
+    forms: [["[ADDRESS]"]],
     group: "session",
-    options: HANDOFF_ID_OPTIONS,
-    summary: "record your role ready from its source binding and set its handoff hold",
-    values: { id: "ID" },
+    options: HANDOFF_READY_OPTIONS,
+    summary:
+      "record your role, or the addressed role whose source session ended, ready and set its handoff hold",
   },
   "handoff send": {
     forms: [["id"]],

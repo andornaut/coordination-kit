@@ -129,14 +129,15 @@ files come from each app's configured path, so work commands run from the worksp
 The caller is the session's registry binding. A plain shell is the operator,
 `coordination-kit/operator`, which may write and act on any record; writes are attributed to the
 actual caller, never to a record's owner. `--role` as an actor, `--native-id`, `--worker`,
-actor-only `--owner` and the Codex worker lineage proof are removed. A Codex child thread or
-another session that no role is bound to is refused with `caller-unbound`; a Claude subagent runs
-in its parent's session and acts as its parent's role. `join`, `msg inbox`, `msg peek`,
-`question open`, `handoff ready` and `wake channel` refuse a plain shell with `session-required`.
+actor-only `--owner` and the Codex worker lineage proof are removed. A session that no role is
+bound to is refused with `caller-unbound`. A Claude subagent runs in its parent's session and acts
+as its parent's role; a Codex child thread acts as its nearest spawn ancestor bound on Codex, read
+from the Codex rollout files. `join`, `msg inbox`, `msg peek`, `question open`, `handoff ready`
+without an address and `wake channel` refuse a plain shell with `session-required`.
 
 Selectors are positional addresses: `status ADDRESS`, `question list ADDRESS`,
 `hold list ADDRESS`, `msg history ADDRESS`, `role list ADDRESS...` and
-`handoff open HARNESS ADDRESS...`. `--app`, `--kit`, `--workspace` and selector `--role` are
+`handoff open HARNESS [ADDRESS...]`. `--app`, `--kit`, `--workspace` and selector `--role` are
 removed.
 
 The store's reports come from `coordination-kit/watchdog`, which replaces the
@@ -153,7 +154,7 @@ The store's reports come from `coordination-kit/watchdog`, which replaces the
 | `harness ready`, `harness doctor`                              | `role check [ADDRESS...]`                              |
 | `harness select`                                               | Removed; `join` and `handoff complete` set the harness |
 | `claude channel [--conversation UUID]`                         | `wake channel`                                         |
-| `handoff open --role R --to H`                                 | `handoff open H ADDRESS...` or `handoff open H all`    |
+| `handoff open --role R --to H`                                 | `handoff open H [ADDRESS...]`                          |
 | `handoff state ID prepared\|sent`                              | `handoff send ID`                                      |
 | `handoff state ID completed`, `handoff active`                 | `handoff complete ID`                                  |
 | `handoff state ID cancelled`                                   | `handoff cancel ID`                                    |
@@ -255,15 +256,22 @@ Delivery Kit 15 is the matching release.
 
 ### Sessions, handoffs and skills
 
-- A new role's session runs `join APP/ROLE`; the first bind creates the registry, and the role's
-  harness is the harness it first joins from. A role bound to another conversation can be taken
-  over only by a Claude `/clear` successor or through a handoff.
+- A new role's session runs `join APP/ROLE`, or `join APP` for a single-role app; the first bind
+  creates the registry, and the role's harness is the harness it first joins from. A role bound
+  to another conversation is taken over by a Claude `/clear` successor, by
+  `join ADDRESS --replace` from a new session on the same harness once the old session has ended,
+  or through a handoff to the other harness. Replace a closed session with `join --replace`
+  instead of editing `registry.json`.
 - A handoff is `open`, then `ready` from each source session, `send`, `join` from each target
-  session, then `complete` or `cancel`. `handoff ready` needs the role's own source session.
-- `join` installs and updates the managed `lifecycle`, `status` and `session` skills on a new
-  binding and whenever the installed version differs from the last sync. `agent-cleanup` and
-  `coordination-work-review` are no longer installed by the CLI; copy them from the release's
-  `skills/` directory where needed.
+  session, then `complete` or `cancel`. `handoff open H` without an address covers every role not
+  on `H`, and `APP` covers every role of the app; the `all` keyword and `APP/*` are removed.
+  `handoff ready` takes no handoff ID: a role is in at most one open handoff. When a source
+  session has ended, another session or the operator runs `handoff ready ADDRESS` for it.
+- `join` installs and updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
+  `coordination-session`, `coordination-status` and `coordination-work-review`) on a new binding
+  and whenever the installed version differs from the last sync. Remove local copies of
+  `agent-cleanup` and `coordination-work-review` that differ from the release, or the sync
+  reports a conflict and changes nothing.
 
 ### Resume
 

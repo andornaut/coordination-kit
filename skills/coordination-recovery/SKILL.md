@@ -13,7 +13,8 @@ authorized role, effective harness, exact bound conversation, worktree, and curr
    procedure. Reuse it if already live. If no frontend is live, resume the exact conversation
    after verifying it is resumable. Preserve the recorded worktree, branch, and WIP. A
    conflicting or unverifiable session is a blocker. A new or replacement ID needs separate
-   authority. Use the handoff workflow for a harness change.
+   authority; with it, a new session on the same harness runs `join ROLE --replace` once the old
+   session has ended. Use the handoff workflow for a harness change.
 2. The recovered role runs `join` from the verified session. It resumes the session's existing
    binding and records the session start. Check the role, harness, conversation, registry phase,
    and checkpoint it prints against the requested binding. `role check ROLE` verifies the

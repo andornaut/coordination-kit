@@ -1,3 +1,7 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { readRegistry } from "../../registry/store.ts";
@@ -57,6 +61,38 @@ describe("identifyCaller", () => {
     expect(() => identifyCaller(readRegistry(layout), { CLAUDE_CODE_SESSION_ID: TECH })).toThrow(
       "caller-ambiguous",
     );
+  });
+});
+
+describe("identifyCaller for a Codex child thread", () => {
+  const CHILD = "01900000-0000-7000-8000-0000000000b1";
+
+  /** A Codex home holding CHILD's rollout, spawned by `parent`. */
+  function codexHome(parent: string): string {
+    const home = mkdtempSync(join(tmpdir(), "ck-codex-home-"));
+    const day = join(home, "sessions", "2024", "06", "10");
+    mkdirSync(day, { recursive: true });
+    const meta = {
+      payload: { id: CHILD, source: { subagent: { thread_spawn: { parent_thread_id: parent } } } },
+      type: "session_meta",
+    };
+    writeFileSync(
+      join(day, `rollout-2024-06-10T02-35-18-${CHILD}.jsonl`),
+      `${JSON.stringify(meta)}\n`,
+    );
+    return home;
+  }
+
+  it("acts as its parent's role only when the parent is bound on Codex", () => {
+    const roles = readRegistry(storeFixture().layout);
+    expect(identifyCaller(roles, { CODEX_HOME: codexHome(ART), CODEX_THREAD_ID: CHILD })).toEqual({
+      nativeId: ART,
+      role: "archies-dog-walks/art",
+    });
+    // Tech's Codex conversation is not its effective binding, so its child stays unbound.
+    expect(() =>
+      identifyCaller(roles, { CODEX_HOME: codexHome(TECH_CODEX), CODEX_THREAD_ID: CHILD }),
+    ).toThrow("caller-unbound");
   });
 });
 

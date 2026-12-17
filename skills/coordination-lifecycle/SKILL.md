@@ -7,8 +7,9 @@ description: Handle durable inbox wakes and start or resume implementation from 
 
 Use the project's pinned Coordination Kit CLI. Run commands from the primary checkout or pass
 its path with `--root`; `COORDINATION_KIT_ROOT` sets the same root. A plain shell acts as the
-operator. A session acts as the role `join` bound it to. Work refs are `APP:WORK_ID`; a bare ID
-names the app at the working directory, or the only app.
+operator. A session, its Claude subagents and its Codex child threads act as the role `join` bound
+it to. Work refs are `APP:WORK_ID`; a bare ID names the app at the working directory, or the only
+app.
 
 ## Handle an inbox wake
 

@@ -1,6 +1,6 @@
-// `join [ADDRESS]` and `handoff open|ready|send|complete|cancel|show`. Each prints one JSON object
-// on stdout. A refusal prints `coordination-kit: CODE` on stderr and exits 1, and a usage error
-// exits 2.
+// `join [ADDRESS] [--replace]` and `handoff open|ready|send|complete|cancel|show`. Each prints one
+// JSON object on stdout. A refusal prints `coordination-kit: CODE` on stderr and exits 1, and a
+// usage error exits 2.
 import { AddressError, parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
@@ -20,14 +20,15 @@ import { syncJoinedSkills } from "../managedSkills.ts";
 import { roleCwd } from "../roleList.ts";
 import { storeContext, storeVerb } from "./context.ts";
 
-export const JOIN_OPTIONS = {} as const;
+export const JOIN_OPTIONS = { replace: { type: "boolean" } } as const;
 export const HANDOFF_OPEN_OPTIONS = {} as const;
+export const HANDOFF_READY_OPTIONS = {} as const;
 export const HANDOFF_ID_OPTIONS = { id: { type: "string" } } as const;
 
 /** Reject a malformed address as a usage error; resolution refusals come from the service. */
-function checkAddress(value: string, all: boolean): void {
+function checkAddress(value: string): void {
   try {
-    parseAddress(value, { all });
+    parseAddress(value);
   } catch (error) {
     if (error instanceof AddressError) {
       throw new Usage(errorMessage(error));
@@ -41,67 +42,70 @@ const joinVerb = verbFamily("store", (io: Io, root: string) => ({
   io,
 }));
 
-function joinWith(positionals: number): Handler {
-  return joinVerb(
-    "join",
-    JOIN_OPTIONS,
-    async (context, _values, [address]): Promise<JoinOutput & { skillSync?: unknown }> => {
-      if (address !== undefined) {
-        checkAddress(address, false);
+/**
+ * `join [ADDRESS]` binds or resumes the calling session, `join ADDRESS --replace` takes a role
+ * over on the same harness; a plain shell is `session-required`.
+ */
+export const join: Handler = joinVerb(
+  "join",
+  JOIN_OPTIONS,
+  async (context, values, [address]): Promise<JoinOutput & { skillSync?: unknown }> => {
+    const replace = values.replace === true;
+    if (address === undefined) {
+      if (replace) {
+        throw new Usage("--replace needs ADDRESS");
       }
-      const joined = await storeJoin(context, {
-        cwd: context.cwd,
-        version: VERSION,
-        ...(address === undefined ? {} : { address }),
-      });
-      if (!("session" in joined) || context.layout.externalRoot !== undefined) {
-        return joined;
-      }
-      const skillSync = syncJoinedSkills(
-        context.io,
-        roleCwd(context.layout, readRegistry(context.layout), joined.role),
-        joined.harness,
-        joined.bound,
-      );
-      return skillSync === null ? joined : { ...joined, skillSync };
-    },
-    positionals,
-  );
-}
+    } else {
+      checkAddress(address);
+    }
+    const joined = await storeJoin(context, {
+      cwd: context.cwd,
+      replace,
+      version: VERSION,
+      ...(address === undefined ? {} : { address }),
+    });
+    if (!("session" in joined) || context.layout.externalRoot !== undefined) {
+      return joined;
+    }
+    const skillSync = syncJoinedSkills(
+      context.io,
+      roleCwd(context.layout, readRegistry(context.layout), joined.role),
+      joined.harness,
+      joined.bound,
+    );
+    return skillSync === null ? joined : { ...joined, skillSync };
+  },
+  "optional",
+);
 
-const joinBare = joinWith(0);
-const joinAddress = joinWith(1);
-
-/** `join [ADDRESS]`: bind or resume the calling session; a plain shell is `session-required`. */
-export const join: Handler = (io, root, args) =>
-  (args.length === 0 ? joinBare : joinAddress)(io, root, args);
-
-/** `handoff open claude|codex ADDRESS...|all`. */
+/** `handoff open claude|codex [ADDRESS...]`: no address opens it for every role not on HARNESS. */
 export const handoffOpen: Handler = (io, root, args) =>
   storeVerb(
     "handoff open",
     HANDOFF_OPEN_OPTIONS,
     (context, _values, [to, ...addresses]) => {
-      if (!(HARNESSES as readonly string[]).includes(to!) || addresses.length === 0) {
+      if (!(HARNESSES as readonly string[]).includes(to!)) {
         throw new Usage();
       }
       for (const address of addresses) {
-        if (address !== "all") {
-          checkAddress(address, true);
-        }
+        checkAddress(address);
       }
       return storeHandoffOpen(context, { addresses, to: to as Harness });
     },
-    Math.max(args.length, 2),
+    Math.max(args.length, 1),
   )(io, root, args);
 
+/** `handoff ready [ADDRESS]`: the source session's own role, or another role to recover. */
 export const handoffReady: Handler = storeVerb(
   "handoff ready",
-  HANDOFF_ID_OPTIONS,
-  (context, values) => {
-    const id = text(values, "id");
-    return storeHandoffReady(context, id === undefined ? {} : { id });
+  HANDOFF_READY_OPTIONS,
+  (context, _values, [address]) => {
+    if (address !== undefined) {
+      checkAddress(address);
+    }
+    return storeHandoffReady(context, address === undefined ? {} : { address });
   },
+  "optional",
 );
 
 function move(command: string, state: HandoffMove): Handler {

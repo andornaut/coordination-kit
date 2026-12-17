@@ -382,16 +382,19 @@ describe("standalone join", () => {
           skillSync: { status: "synced" },
         },
       });
-      for (const skill of ["lifecycle", "session", "status"]) {
-        expect(
-          existsSync(join(root, installed, "skills", `coordination-${skill}`, "SKILL.md")),
-        ).toBe(true);
+      for (const skill of [
+        "agent-cleanup",
+        "coordination-lifecycle",
+        "coordination-session",
+        "coordination-status",
+        "coordination-work-review",
+      ]) {
+        expect(existsSync(join(root, installed, "skills", skill, "SKILL.md"))).toBe(true);
       }
       expect(existsSync(join(root, installed, "skills", ".coordination-kit.json"))).toBe(true);
       for (const skill of ["handoff", "recovery"]) {
         expect(existsSync(join(root, installed, "skills", `coordination-${skill}`))).toBe(false);
       }
-      expect(existsSync(join(root, installed, "skills", "agent-cleanup"))).toBe(false);
       expect(existsSync(join(root, other, "skills"))).toBe(false);
       expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
         conversations: { [harness]: MAINTAINER },
@@ -446,7 +449,7 @@ describe("standalone join", () => {
     const reviewer = joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER });
     expect(await maintainer("sample")).toMatchObject({
       code: EXIT_INVALID,
-      err: "coordination-kit: role-unconfigured\n",
+      err: "coordination-kit: role-required: address one role as app/role\n",
     });
     expect(await maintainer()).toMatchObject({ err: "coordination-kit: caller-unbound\n" });
     expect(await maintainer("sample/maintainer")).toMatchObject({
@@ -461,7 +464,7 @@ describe("standalone join", () => {
       json: { harness: "claude", registry: { revision: 3 } },
     });
     expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
-      err: "coordination-kit: role-bound: move it with handoff open\n",
+      err: "coordination-kit: role-bound: take it over with join --replace\n",
     });
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 3,

@@ -151,14 +151,15 @@ ck join ops
 ```
 
 The first bind registers the session for the role, records the session start and installs the
-managed `lifecycle`, `status` and `session` skills for the session's harness. Later, run `join`
+managed skills for the session's harness. Later, run `join`
 alone to resume the binding. It prints the role, its counts of open messages, questions and
 holds, and its checkpoint path, and syncs the managed skills again after a Coordination Kit
 upgrade. After Claude `/clear`, `join` rebinds the new conversation when its transcript proves
 the `/clear`.
 
 `join` refuses a plain shell with `session-required`, a role bound to another conversation with
-`role-bound` and a session bound to another role with `caller-bound`.
+`role-bound` and a session bound to another role with `caller-bound`. When a role's session has
+ended, `join ADDRESS --replace` from a new session on the same harness takes the role over.
 
 ### Join an existing workspace
 

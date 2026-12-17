@@ -1,7 +1,8 @@
 // Sessions and harness handoffs over the store. `session.started` records a role's startup or
 // resume. A handoff record carries a scope of roles from one harness to the other: it opens
-// `preparing`, each role marks itself ready from its source binding (which sets a role-scope hold
-// so wakes are withheld while it sits idle), `send` moves it to `sent` once every role is ready,
+// `preparing`, each role is marked ready from its source harness, by its own source session or by
+// another caller recovering it (which sets a role-scope hold so wakes are withheld while it sits
+// idle), `send` moves it to `sent` once every role is ready,
 // and `complete` or `cancel` closes it, releasing the handoff holds. Journals written before
 // Coordination Kit 20 also hold a `prepared` state between `preparing` and `sent`, and per-role
 // `handoff.active` events; both still replay.
@@ -65,6 +66,8 @@ export function recordSession(
     readonly key: string;
     readonly harness: Harness;
     readonly version: string;
+    /** The conversation this session's binding replaced, after /clear or `join --replace`. */
+    readonly replaced?: string;
     /** @deprecated Accepted for older callers and ignored. */
     readonly cwd?: string;
   },
@@ -76,6 +79,7 @@ export function recordSession(
     payload: {
       harness: input.harness,
       nativeId: actor.nativeId,
+      ...(input.replaced === undefined ? {} : { replaced: input.replaced }),
       role: actor.role,
       version: input.version,
     },
@@ -195,33 +199,21 @@ export function requireHandoff(store: Store, id: string): HandoffView {
   return handoff;
 }
 
-/** The caller's open handoff: the named one, which must include it, or the one covering it. */
-function ownHandoff(store: Store, role: string, id: string | undefined): HandoffView {
-  if (id !== undefined) {
-    const handoff = requireHandoff(store, id);
-    ensure(
-      handoff.roles.some((item) => item.role === role),
-      "not-in-handoff",
-    );
-    return handoff;
-  }
-  const [handoff] = openHandoffsFor(store, role);
-  ensure(handoff !== undefined, "not-in-handoff");
-  return handoff;
-}
-
 /**
- * Mark the caller ready from its source binding while the handoff is preparing, and set its
- * role-scope hold. A repeat is a no-op.
+ * Mark `role` ready from its source harness while its open handoff is preparing, and set its
+ * role-scope hold. The actor is the caller: the role's own source session, or another session or
+ * the operator recovering a handoff whose source session has ended. A repeat is a no-op.
  */
 export function readyHandoff(
   store: Store,
-  actor: Actor & { readonly role: string },
-  input: { readonly id?: string; readonly harness: Harness },
+  actor: Actor,
+  input: { readonly role: string; readonly harness: Harness },
 ): HandoffResult {
+  const { role } = input;
   return store.transaction(() => {
-    const handoff = ownHandoff(store, actor.role, input.id);
-    const entry = handoff.roles.find((item) => item.role === actor.role)!;
+    const [handoff] = openHandoffsFor(store, role);
+    ensure(handoff !== undefined, "not-in-handoff");
+    const entry = handoff.roles.find((item) => item.role === role)!;
     ensure(input.harness === entry.from, "not-source");
     if (entry.readyAt !== null) {
       return { duplicate: true, handoff };
@@ -229,18 +221,19 @@ export function readyHandoff(
     ensure(handoff.state === "preparing", "handoff-not-preparing");
     store.append({
       actor,
-      key: `handoff.ready:${handoff.id}:${actor.role}`,
+      key: `handoff.ready:${handoff.id}:${role}`,
       kind: "handoff.ready",
-      payload: { hold: entry.hold, id: handoff.id, role: actor.role },
+      payload: { hold: entry.hold, id: handoff.id, role },
     });
     store.append({
       actor,
       key: `hold.set:${entry.hold}`,
       kind: "hold.set",
       payload: {
+        handoff: handoff.id,
         id: entry.hold,
         reason: `handoff ${handoff.id} to ${handoff.to}`,
-        role: actor.role,
+        role,
         scope: "role",
       },
     });

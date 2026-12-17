@@ -14,7 +14,17 @@ pending questions and independent holds throughout.
 
 A session with no binding runs `join ROLE` once. It binds a role that has no conversation on its
 effective harness, records the session start and syncs the managed skills. A role bound to
-another conversation is refused: move it with a handoff, or recover the bound session.
+another conversation is refused: recover the bound session, replace it (below) or move it with a
+handoff. Claude subagents and Codex child threads act as their parent's role and never join.
+
+## Replace an ended session
+
+With separate approval to replace a role's conversation, first verify that the bound session has
+ended and cannot be resumed, and read its last checkpoint. Start a new session on the role's
+effective harness in the role's worktree and run `join ROLE --replace` there. The output names the
+replaced conversation in `replaced`, and the old conversation is refused from then on. A role on
+the other harness needs the transfer below. Reconcile the checkpoint, inbox, questions and holds
+as in recovery step 3.
 
 ## Recover on the current harness
 
@@ -26,7 +36,8 @@ verified. A harness change requires the handoff procedure below.
    procedure. Reuse it if already live. If no frontend is live, resume the exact conversation
    after verifying it is resumable. Preserve the recorded worktree, branch, and WIP. A
    conflicting or unverifiable session is a blocker. A new or replacement ID needs separate
-   authority. Use the handoff workflow for a harness change.
+   authority; with it, a new session on the same harness runs `join ROLE --replace` once the old
+   session has ended. Use the handoff workflow for a harness change.
 2. The recovered role runs `join` from the verified session. It resumes the session's existing
    binding and records the session start. Check the role, harness, conversation, registry phase,
    and checkpoint it prints against the requested binding. `role check ROLE` verifies the
@@ -50,12 +61,14 @@ artifact rules in the pinned package's `docs/reference/store.md`.
 
 1. Resolve the authorized roles and exact source bindings with `role list` and `role check`.
    Open with `handoff open HARNESS ADDRESS...`, naming the target harness (`claude` or `codex`)
-   and each selected role (`APP/*` for every role of an app). Use `all` only if explicitly
-   authorized. Recheck the exact handoff with `handoff show ID` before continuing or retrying.
+   and each selected role (`APP` for every role of an app). Omit the addresses, which selects
+   every role not on the target, only if explicitly authorized. Recheck the exact handoff with
+   `handoff show ID` before continuing or retrying.
 2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
-   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID` in its source
-   session. Ready sets its handoff hold and the source stays idle. Once every selected role is
-   ready, the operator runs `handoff send ID`.
+   holds, relevant inbox IDs, and the next action, then runs `handoff ready` in its source
+   session. Ready sets its handoff hold and the source stays idle. For a source session that has
+   ended, verify its last checkpoint, then run `handoff ready ADDRESS` from another session or a
+   plain shell. Once every selected role is ready, the operator runs `handoff send ID`.
 3. Each exact target session runs `join ROLE`. It registers the session as the role's target
    conversation and starts nothing: the role stays on its source harness until completion.
    Verify that each target accepted its role and checkpoint and will stay idle. Native presence

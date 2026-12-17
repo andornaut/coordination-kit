@@ -34,6 +34,9 @@ Configuration and events name roles, never conversation IDs. Only these commands
   first one, with the session's harness as the default.
 - `join` after a Claude `/clear` replaces the cleared role's `conversations.claude` once the
   transcript proves the lineage. See [rebind after /clear](store.md#rebind-after-clear).
+- `join ADDRESS --replace` replaces the role's conversation on its effective harness with the
+  calling session's, for a session that has ended. Its `session.started` event records the
+  replaced ID.
 - `join ADDRESS` from the target harness of an open handoff records the role's conversation on
   that harness, leaving its effective harness unchanged.
 - [`handoff complete`](commands.md#handoff-complete) makes the target harness effective for every

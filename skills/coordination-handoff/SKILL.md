@@ -15,12 +15,14 @@ in the pinned package's `docs/reference/store.md`.
 
 1. Resolve the authorized roles and exact source bindings with `role list` and `role check`.
    Open with `handoff open HARNESS ADDRESS...`, naming the target harness (`claude` or `codex`)
-   and each selected role (`APP/*` for every role of an app). Use `all` only if explicitly
-   authorized. Recheck the exact handoff with `handoff show ID` before continuing or retrying.
+   and each selected role (`APP` for every role of an app). Omit the addresses, which selects
+   every role not on the target, only if explicitly authorized. Recheck the exact handoff with
+   `handoff show ID` before continuing or retrying.
 2. Each source owner records a durable checkpoint with existing worktrees, WIP, pending questions,
-   holds, relevant inbox IDs, and the next action, then runs `handoff ready ID` in its source
-   session. Ready sets its handoff hold and the source stays idle. Once every selected role is
-   ready, the operator runs `handoff send ID`.
+   holds, relevant inbox IDs, and the next action, then runs `handoff ready` in its source
+   session. Ready sets its handoff hold and the source stays idle. For a source session that has
+   ended, verify its last checkpoint, then run `handoff ready ADDRESS` from another session or a
+   plain shell. Once every selected role is ready, the operator runs `handoff send ID`.
 3. Each exact target session runs `join ROLE`. It registers the session as the role's target
    conversation and starts nothing: the role stays on its source harness until completion.
    Verify that each target accepted its role and checkpoint and will stay idle. Native presence

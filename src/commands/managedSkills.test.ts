@@ -81,7 +81,9 @@ describe("managed skill sync", () => {
       harness: "codex",
       manifest: MANIFEST,
       skills: [
+        { action: "installed", skill: "cleanup" },
         { action: "adopted", sha256: sha(lifecycle), skill: "lifecycle" },
+        { action: "installed", skill: "review" },
         { action: "installed", skill: "session" },
         { action: "installed", skill: "status" },
       ],
@@ -92,12 +94,14 @@ describe("managed skill sync", () => {
     expect(existsSync(join(root, SESSION))).toBe(true);
     expect(existsSync(join(root, HANDOFF))).toBe(false);
     expect(existsSync(join(root, RECOVERY))).toBe(false);
-    expect(existsSync(join(root, SKILLS, "agent-cleanup"))).toBe(false);
+    for (const name of ["agent-cleanup", "coordination-work-review"]) {
+      expect(existsSync(join(root, SKILLS, name, "SKILL.md"))).toBe(true);
+    }
     expect(existsSync(join(root, ".claude"))).toBe(false);
     expect(manifest(root).version).toBe(VERSION);
     const before = lstatSync(join(root, MANIFEST));
     expect(syncProjectSkills(io, root, "codex")).toMatchObject({
-      skills: Array.from({ length: 3 }, () => ({ action: "unchanged" })),
+      skills: Array.from({ length: 5 }, () => ({ action: "unchanged" })),
     });
     expect(lstatSync(join(root, MANIFEST)).ino).toBe(before.ino);
   });
@@ -138,9 +142,11 @@ describe("managed skill sync", () => {
 
     expect(syncProjectSkills(second, root, "codex")).toMatchObject({
       skills: [
+        { action: "unchanged", skill: "cleanup" },
         { action: "unchanged", skill: "handoff" },
         { action: "unchanged", skill: "lifecycle" },
         { action: "updated", skill: "recovery" },
+        { action: "unchanged", skill: "review" },
         { action: "unchanged", skill: "session" },
         { action: "unchanged", skill: "status" },
       ],

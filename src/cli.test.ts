@@ -150,7 +150,7 @@ describe("dispatcher", () => {
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(15);
+    expect(commands).toHaveLength(14);
     for (const [, { options }] of commands) {
       const parse = (...args: string[]) => parseOptions(options, args);
       expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });

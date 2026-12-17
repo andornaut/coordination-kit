@@ -259,6 +259,20 @@ function inboxRead(
   return records;
 }
 
+/**
+ * A handoff hold `handoff ready ADDRESS` set for another role: any recorded session or the
+ * operator may recover a role whose source session has ended.
+ */
+function recoveredHandoffHold(event: StoredEvent, id: string, role: string | null): boolean {
+  const handoff = text(event.payload, "handoff");
+  return (
+    handoff !== null &&
+    role !== null &&
+    handoffHoldId(handoff, role) === id &&
+    isRecordedOperator(event.actor)
+  );
+}
+
 function regularHoldOwner(
   context: FileRecordContext | undefined,
   owners: Owners,
@@ -266,7 +280,10 @@ function regularHoldOwner(
   id: string,
 ): string | null {
   if (event.kind === "hold.set") {
-    const owner = actorOwner(context, event, text(event.payload, "role"));
+    const role = text(event.payload, "role");
+    const owner = recoveredHandoffHold(event, id, role)
+      ? registered(context, role)
+      : actorOwner(context, event, role);
     owners.holds.set(id, owner);
     return owner;
   }
@@ -485,7 +502,11 @@ function eventRecords(
         : [quarantine(event, "handoff-operator-unverified")];
     case "handoff.ready":
     case "handoff.active":
-      return actorOwner(context, event, text(payload, "role")) !== null
+      // `handoff ready ADDRESS` lets any recorded session or the operator recover a role.
+      return actorOwner(context, event, text(payload, "role")) !== null ||
+        (kind === "handoff.ready" &&
+          isRecordedOperator(event.actor) &&
+          registered(context, text(payload, "role")) !== null)
         ? [coordinatorRecord(event, `handoffs/${pathId}`)]
         : [quarantine(event, "handoff-participant-unverified")];
     case "request.imported":

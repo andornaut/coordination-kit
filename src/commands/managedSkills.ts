@@ -24,9 +24,11 @@ export const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as cons
 /** The bundled skills `join` keeps in sync. Handoff and recovery stay managed only where a sync
  * before Coordination Kit 13 installed them. */
 export const MANAGED_SKILLS = {
+  cleanup: "agent-cleanup",
   handoff: "coordination-handoff",
   lifecycle: "coordination-lifecycle",
   recovery: "coordination-recovery",
+  review: "coordination-work-review",
   session: "coordination-session",
   status: "coordination-status",
 } as const;

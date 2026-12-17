@@ -1,6 +1,9 @@
 // The writer fence: a caller is the registry role whose effective harness conversation ID equals
-// the session's native ID, or the operator when no session variable is set.
+// the session's native ID, or the operator when no session variable is set. A Claude subagent
+// shares its parent's session ID; a Codex child thread acts as the nearest spawn ancestor its
+// rollout proves bound on Codex.
 import { OPERATOR, WATCHDOG } from "../../core/address.ts";
+import { codexSessionsDir, spawnAncestor } from "../../registry/codexLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness, Registry } from "../../registry/schema.ts";
 import { type Actor, ROLE, StoreError } from "../types.ts";
@@ -57,21 +60,49 @@ export function sessionOf(
   return { harness, nativeId };
 }
 
-/**
- * The calling session's binding, or the operator without a session. A session that matches no
- * registered role is `caller-unbound`; one that matches several is `caller-ambiguous`.
- */
-export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Actor {
-  const ids = sessionIds(env);
-  if (Object.keys(ids).length === 0) {
-    return OPERATOR_ACTOR;
-  }
+/** The roles whose conversation on their effective harness is one of `ids`. */
+function boundRoles(registry: Registry, ids: Partial<Record<Harness, string>>): SessionActor[] {
   const matches: SessionActor[] = [];
   for (const role of Object.keys(registry.roles).sort()) {
     const bound = resolveConversation(registry, role);
     if (bound !== null && ids[resolveHarness(registry, role)] === bound) {
       matches.push({ nativeId: bound, role });
     }
+  }
+  return matches;
+}
+
+/** The binding of the nearest Codex spawn ancestor of an unbound Codex thread, else none. */
+function codexAncestorRoles(
+  registry: Registry,
+  env: NodeJS.ProcessEnv,
+  thread: string | undefined,
+): SessionActor[] {
+  const sessions = codexSessionsDir(env);
+  if (thread === undefined || sessions === null) {
+    return [];
+  }
+  const ancestor = spawnAncestor(
+    sessions,
+    thread,
+    (id) => boundRoles(registry, { codex: id }).length > 0,
+  );
+  return ancestor === null ? [] : boundRoles(registry, { codex: ancestor });
+}
+
+/**
+ * The calling session's binding, or the operator without a session. A Codex child thread acts as
+ * its nearest spawn ancestor bound on Codex. A session that matches no registered role is
+ * `caller-unbound`; one that matches several is `caller-ambiguous`.
+ */
+export function identifyCaller(registry: Registry, env: NodeJS.ProcessEnv): Actor {
+  const ids = sessionIds(env);
+  if (Object.keys(ids).length === 0) {
+    return OPERATOR_ACTOR;
+  }
+  let matches = boundRoles(registry, ids);
+  if (matches.length === 0) {
+    matches = codexAncestorRoles(registry, env, ids.codex);
   }
   if (matches.length === 0) {
     throw new StoreError("caller-unbound");

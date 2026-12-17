@@ -23,14 +23,16 @@ for `init`, `install`, `join` and the work verbs whose `--help` mentions it.
 ### Identity
 
 The caller is the calling session's [registry binding](registry.md): the role whose conversation on
-its effective harness equals `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. A plain shell, with
-neither variable set, is the operator, recorded as the reserved role `coordination-kit/operator`.
-No command takes an identity flag.
+its effective harness equals `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID`. A Claude subagent
+shares its parent's session ID. A Codex child thread acts as its nearest spawn ancestor bound on
+Codex, as its rollout under `$CODEX_HOME/sessions` (default `~/.codex/sessions`) records it. A
+plain shell, with neither variable set, is the operator, recorded as the reserved role
+`coordination-kit/operator`. No command takes an identity flag.
 
 - Writes are attributed to the actual caller. A session caller must own what it changes
   (`not-owner`, `not-recipient`); the operator may act on any record.
-- `join`, `msg inbox`, `msg peek` without an ID, `question open`, `handoff ready` and
-  `wake channel` need a session and refuse a plain shell with `session-required`.
+- `join`, `msg inbox`, `msg peek` without an ID, `question open`, `handoff ready` without an
+  address and `wake channel` need a session and refuse a plain shell with `session-required`.
 - A session that matches no registered role is `caller-unbound`. With both session variables set,
   or a conversation bound to several roles, the caller is `caller-ambiguous`.
 
@@ -101,25 +103,35 @@ archives, verifying each digest, and selects them under the ignored `node_module
 
 ```text
 coordination-kit join [ADDRESS]
+coordination-kit join ADDRESS --replace
 ```
 
 Binds the calling session to the addressed role, or resumes the session's existing binding without
 an address, then records the session start and prints the binding, registry phase, checkpoint path,
-counts of pending questions, active holds and open messages, and open handoffs.
+counts of pending questions, active holds and open messages, and open handoffs. `APP` addresses a
+single-role app; an app with several roles needs `APP/ROLE` (`role-required`).
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
   harness becomes the role's harness. The first bind creates the registry.
-- A role bound to another conversation is `role-bound`, unless a Claude transcript proves the
-  session was cleared from that binding with `/clear` (the output adds
-  `rotation: {"from": OLD_ID, "revision": N}`), or an open handoff moves the role to the session's
-  harness: then the session is recorded as the handoff target and the role stays on its source
-  until [handoff complete](#handoff-complete).
+- A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
+  transcript proves the session was cleared from that binding with `/clear` (the output adds
+  `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
+  `replaced: {"from": OLD_ID, "revision": N}`). Use `--replace` from a new session when the bound
+  session has ended; it does not check that the old conversation is gone, and the fence refuses
+  the old conversation from then on. The `session.started` event records the replaced ID as
+  `replaced` in both cases. A rebind of a role in an open handoff is `role-in-handoff`.
+- A role bound on the other harness moves only through a handoff: when an open handoff moves it to
+  the session's harness, the session is recorded as the handoff target and the role stays on its
+  source until [handoff complete](#handoff-complete). Otherwise it is `role-bound`, or
+  `replace-other-harness` with `--replace`.
 - A session bound to another role is `caller-bound`. An address for a role the configuration does
   not declare is `role-unconfigured`. A held role is `session-held`. A registry changed since the
   read is `registry-conflict`; run the command again.
 - On a new binding, and whenever the installed CLI version differs from the last sync, `join`
-  installs or updates the managed `lifecycle`, `status` and `session` skills for the session's
-  harness and reports them in `skillSync`.
+  installs or updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
+  `coordination-session`, `coordination-status` and `coordination-work-review`) for the session's
+  harness and reports them in `skillSync`. A local copy with other bytes is a conflict that leaves
+  every skill untouched.
 
 ### check
 
@@ -448,20 +460,25 @@ records and holds.
 ### handoff open
 
 ```text
-coordination-kit handoff open claude|codex ADDRESS...
-coordination-kit handoff open claude|codex all
+coordination-kit handoff open claude|codex [ADDRESS...]
 ```
 
-Opens a handoff with a generated ID `h-<n>` to the named harness for the addressed roles (`APP/*`
-allowed), or for every registered role not yet on that harness with `all`.
+Opens a handoff with a generated ID `h-<n>` to the named harness for the addressed roles, where
+`APP` names every role of the app, or without an address for every registered role not yet on that
+harness. Every addressed role must be registered (`role-unregistered`) and on the other harness
+(`already-on-target`).
 
 ### handoff ready
 
 ```text
-coordination-kit handoff ready [ID]
+coordination-kit handoff ready [ADDRESS]
 ```
 
-From the role's source session: records the role ready and sets its handoff hold. Needs a session.
+Records a role ready in its open handoff and sets its handoff hold. Without an address, the role's
+own source session marks itself (a plain shell is `session-required`). With an address, any bound
+session or the operator recovers a role whose source session has ended; the event names the caller
+as actor. The role must be in an open handoff (`not-in-handoff`) that is still preparing
+(`handoff-not-preparing`), and still on its source harness (`not-source`).
 
 ### handoff send
 
