@@ -30,10 +30,9 @@ import {
 } from "../core/testFixtures.ts";
 import { createRegistry, type Registry, updateRegistry } from "../registry/index.ts";
 import { Store } from "../store/db.ts";
-import { setPolicyHold } from "../store/decisions/policyHolds.ts";
 import { openQuestion, setHold } from "../store/decisions/questions.ts";
 import { sendMessage } from "../store/messages/messages.ts";
-import { importRequest, type RequestImport } from "../store/work-records/requests.ts";
+import { appendImportedRequest, type ImportedRequest } from "../store/testStore.ts";
 import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
 import { collectStatus, type StatusItem, type StatusReport } from "./collect.ts";
@@ -45,7 +44,11 @@ const KIT = "sample-kit";
 const TECH_ROLE = `${GAME}/tech`;
 const UNREAD = "00000000-0000-4000-8000-000000000970";
 const AT = "2026-10-01T00:00:00.000Z";
-function request(id: string, owner: string, fields: Partial<RequestImport> = {}): RequestImport {
+function request(
+  id: string,
+  owner: string,
+  fields: Partial<ImportedRequest> = {},
+): ImportedRequest {
   return {
     id,
     kind: "request",
@@ -305,12 +308,12 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
   const stateRoot = stateRootFixture(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
   const importer = { nativeId: null, role: "game-coordinator" };
-  importRequest(
+  appendImportedRequest(
     store,
     importer,
     request("request-sg6", TECH_ROLE, { question: "pending", work: ["sg-0006"] }),
   );
-  importRequest(
+  appendImportedRequest(
     store,
     importer,
     request("request-sg12", TECH_ROLE, {
@@ -320,15 +323,15 @@ async function buildFixture(gameDirectory = GAME): Promise<Fixture> {
       work: ["sg-0012"],
     }),
   );
-  importRequest(
+  appendImportedRequest(
     store,
     importer,
     request("request-new", TECH_ROLE, {
       source: { origin: "owner-attested", reference: "user, fixture request" },
     }),
   );
-  importRequest(store, importer, request("request-closed", TECH_ROLE));
-  importRequest(
+  appendImportedRequest(store, importer, request("request-closed", TECH_ROLE));
+  appendImportedRequest(
     store,
     importer,
     request("legacy-unmatched", "retired-role", { work: ["missing-0001"] }),
@@ -957,7 +960,7 @@ describe("status", () => {
     const layout = loadLayout(root);
     const workspaceActor = { nativeId: CLAUDE_COORDINATOR, role: workspaceRole };
     const appActor = { nativeId: CLAUDE_TECH, role: id };
-    const registry = createRegistry(TEST_CLOCK, layout, {
+    createRegistry(TEST_CLOCK, layout, {
       harness: "claude",
       host: { nativeProjectId: "project-1", root: "." },
       operations: {},
@@ -990,8 +993,12 @@ describe("status", () => {
         parent: null,
         ref: { id: "sc-0003", repository: id },
       });
-      importRequest(store, workspaceActor, request("app-request", id, { work: ["sc-0001"] }));
-      importRequest(
+      appendImportedRequest(
+        store,
+        workspaceActor,
+        request("app-request", id, { work: ["sc-0001"] }),
+      );
+      appendImportedRequest(
         store,
         workspaceActor,
         request("workspace-request", workspaceRole, { work: ["sc-0001"] }),
@@ -1001,11 +1008,17 @@ describe("status", () => {
         title: "Choose app mode",
         work: "sc-0001",
       });
-      setPolicyHold(store, { layout, registry }, workspaceActor, {
-        approval: "request-1",
-        id: "policy-app",
-        reason: "Paused by the user.",
-        scope: `app:${id}`,
+      store.append({
+        actor: workspaceActor,
+        key: "hold.policy-set:policy-app",
+        kind: "hold.policy-set",
+        payload: {
+          approval: "request-1",
+          id: "policy-app",
+          issuer: workspaceActor.role,
+          reason: "Paused by the user.",
+          scope: `app:${id}`,
+        },
       });
       setHold(store, workspaceActor, {
         id: "app-hold",

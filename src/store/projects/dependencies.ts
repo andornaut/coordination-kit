@@ -4,49 +4,35 @@ import { workText } from "../work-records/work.ts";
 import {
   appendProjectTaskTransition,
   assertProjectTaskActor,
-  checkProjectTaskApproval,
   type ClosedProjectTaskState,
   type DependencyLookup,
   duplicateProjectTask,
   isClosedProjectTask,
   PROJECT_TASK_DISPOSITIONS,
-  type ProjectApproval,
   QUALIFIED_TASK,
   requireProjectTask,
-  sameProjectTaskApproval,
 } from "./tasks.ts";
 
 interface TaskClosure {
-  readonly approval?: ProjectApproval;
   readonly reason: string;
   readonly state: ClosedProjectTaskState;
 }
 
 interface DependencyReplacement {
-  readonly approval: ProjectApproval;
   readonly dependency: string;
   readonly replacement: string;
-}
-
-function checkedDecision(input: ProjectApproval) {
-  ensure(input.kind === "user-decision", "invalid-project-approval-kind");
-  return checkProjectTaskApproval(input);
 }
 
 /** The command verifies that a ready candidate is unmerged. */
 export function closeProjectTask(store: Store, actor: Actor, id: string, input: TaskClosure) {
   assertProjectTaskActor(actor);
-  const approval = input.approval === undefined ? undefined : checkedDecision(input.approval);
   const reason = workText(input.reason, "invalid-project-task-closure-reason");
   ensure(isClosedProjectTask(input.state), "invalid-project-task-closure-state");
   return store.transaction(() => {
     const task = requireProjectTask(store.index, id);
     if (task.closure !== undefined) {
       ensure(
-        task.state === input.state &&
-          task.closure.reason === reason &&
-          task.closure.kind === input.approval?.kind &&
-          task.closure.ref === input.approval?.ref,
+        task.state === input.state && task.closure.reason === reason,
         "project-task-closure-conflict",
       );
       return duplicateProjectTask(task);
@@ -64,7 +50,6 @@ export function closeProjectTask(store: Store, actor: Actor, id: string, input: 
       );
     }
     return appendProjectTaskTransition(store, actor, PROJECT_TASK_DISPOSITIONS.closed, task, {
-      ...(approval === undefined ? {} : { approval }),
       reason,
       state: input.state,
     });
@@ -94,7 +79,6 @@ export function replaceProjectDependency(
   lookup?: DependencyLookup,
 ) {
   assertProjectTaskActor(actor);
-  const approval = checkedDecision(input.approval);
   const { dependency, replacement } = input;
   const target = (ref: string) => {
     if (!QUALIFIED_TASK.test(ref)) {
@@ -108,10 +92,7 @@ export function replaceProjectDependency(
     const task = requireProjectTask(store.index, id);
     const previous = task.dependencyReplacements?.find((entry) => entry.dependency === dependency);
     if (previous !== undefined) {
-      ensure(
-        previous.replacement === replacement && sameProjectTaskApproval(previous, input.approval),
-        "project-task-dependency-replacement-conflict",
-      );
+      ensure(previous.replacement === replacement, "project-task-dependency-replacement-conflict");
       return duplicateProjectTask(task);
     }
     ensure(
@@ -131,7 +112,7 @@ export function replaceProjectDependency(
       actor,
       PROJECT_TASK_DISPOSITIONS.dependencyReplaced,
       task,
-      { approval, dependency, dependsOn, replacement },
+      { dependency, dependsOn, replacement },
       dependency,
     );
   });

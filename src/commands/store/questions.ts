@@ -1,16 +1,17 @@
 // The question, hold and decision verbs: `question open|answer|project|cancel|list`,
 // `hold set|release|list` and `decision list`. Writes attribute a workspace role and preserve
-// record ownership. Selected operations keep the native caller fence. Each prints one JSON object on stdout; a refusal
-// prints `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
+// record ownership. Each prints one JSON object on stdout; a refusal prints
+// `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
 // `question answer` on a pending question adds a hint that the question still withholds wakes.
 
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
 import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
-import { registry, roleFilter } from "../../store/context.ts";
-import { HOLD_STATES, type HoldState } from "../../store/decisions/policyHolds.ts";
+import { registry } from "../../store/context.ts";
 import {
+  HOLD_STATES,
+  type HoldState,
   normalizeOptions,
   QUESTION_STATES,
   type QuestionState,
@@ -22,8 +23,6 @@ import {
   storeHoldRelease,
   storeHoldSet,
   storePendingQuestionOwner,
-  storePolicyHoldRelease,
-  storePolicyHoldSet,
   storeQuestionAnswer,
   storeQuestionCancel,
   storeQuestionList,
@@ -71,7 +70,6 @@ export const QUESTION_PROJECT_OPTIONS = {
 
 export const QUESTION_CANCEL_OPTIONS = {
   ...ATTRIBUTION,
-  approval: { type: "string" },
   id: { type: "string" },
   reason: { type: "string" },
 } as const;
@@ -92,17 +90,6 @@ export const HOLD_SET_OPTIONS = {
 } as const;
 
 export const HOLD_RELEASE_OPTIONS = { ...ATTRIBUTION, id: { type: "string" } } as const;
-
-export const POLICY_HOLD_RELEASE_OPTIONS = {
-  ...ATTRIBUTION,
-  approval: { type: "string" },
-  id: { type: "string" },
-} as const;
-
-export const POLICY_HOLD_SET_OPTIONS = {
-  ...HOLD_SET_OPTIONS,
-  approval: { type: "string" },
-} as const;
 
 export const HOLD_LIST_OPTIONS = QUESTION_LIST_OPTIONS;
 
@@ -250,7 +237,6 @@ export const questionCancel: Handler = storeVerb(
       attribution(values),
       required(values, "id"),
       required(values, "reason"),
-      text(values, "approval"),
     ),
 );
 
@@ -283,9 +269,9 @@ export const holdSet: Handler = storeVerb("hold set", HOLD_SET_OPTIONS, (context
     if (owner !== undefined) {
       throw new Usage("--role already identifies the hold owner");
     }
-    if (context.generation || caller.nativeId !== undefined || caller.worker !== undefined) {
+    if (caller.nativeId !== undefined || caller.worker !== undefined) {
       const actor = resolveCaller(registry(context), context.env, caller);
-      ensure(actor.role === roleFilter(context, { role: value }).role, "not-owner");
+      ensure(actor.role === value, "not-owner");
     } else {
       owner = value;
     }
@@ -305,31 +291,6 @@ export const holdRelease: Handler = storeVerb(
   "hold release",
   HOLD_RELEASE_OPTIONS,
   (context, values) => storeHoldRelease(context, attribution(values), required(values, "id")),
-);
-
-export const policyHoldSet: Handler = storeVerb(
-  "hold policy-set",
-  POLICY_HOLD_SET_OPTIONS,
-  (context, values) => {
-    const { kind, value } = holdTarget(values);
-    const caller = { ...callerOf(values), ...optional("role", text(values, "owner")) };
-    return storePolicyHoldSet(context, caller, {
-      approval: required(values, "approval"),
-      id: required(values, "id"),
-      reason: required(values, "reason"),
-      scope: `${kind}:${value}`,
-    });
-  },
-);
-
-export const policyHoldRelease: Handler = storeVerb(
-  "hold policy-release",
-  POLICY_HOLD_RELEASE_OPTIONS,
-  (context, values) =>
-    storePolicyHoldRelease(context, attribution(values), {
-      approval: required(values, "approval"),
-      id: required(values, "id"),
-    }),
 );
 
 export const holdList: Handler = storeVerb("hold list", HOLD_LIST_OPTIONS, (context, values) => {

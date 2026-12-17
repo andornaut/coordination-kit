@@ -17,12 +17,10 @@ import {
   localItems,
   validate,
 } from "../work/journal.ts";
-import { legacyTasks } from "../work/legacyTasks.ts";
 import { canonicalOwner, openCoordinator, readMainWorkFile, repositoryAt } from "../work/live.ts";
-import { cursorPath, prefix, reconcile, transport } from "../work/sync.ts";
-import { systemClock, text, verbFamily } from "./args.ts";
+import { cursorPath, reconcile, transport } from "../work/sync.ts";
+import { systemClock, verbFamily } from "./args.ts";
 
-export const MIGRATE_OPTIONS = { archive: { type: "string" } } as const;
 const journal = verbFamily("work", (io, path) => {
   const git = localGit(io.env);
   const root = repositoryRoot(git, path);
@@ -51,11 +49,11 @@ interface Cursor {
   firstPushPending?: true;
   receipts: Record<string, string>;
 }
-function command(action: "migrate" | "compact" | "sync") {
+function command(action: "compact" | "sync") {
   return journal(
     `work ${action}`,
-    action === "migrate" ? MIGRATE_OPTIONS : {},
-    (context, values) =>
+    {},
+    (context) =>
       withStore(context, (store) => {
         const { env, layout, repo, root } = context;
         const repository = repo.name;
@@ -66,13 +64,8 @@ function command(action: "migrate" | "compact" | "sync") {
         return withLock(
           join(layout.varDir, "project-tasks.lock"),
           () => {
+            // The first run starts from an empty cursor: no tip and no receipts.
             const saved = readJsonIfExists(path) as Cursor | undefined;
-            if (!saved && action !== "migrate") {
-              throw new ReasonedStoreError(
-                "work-migration-required",
-                "run work migrate offline first",
-              );
-            }
             const cursor: Cursor = saved ?? { receipts: {}, repository, schema: 1, tip: null };
             ensure(cursor.schema === 1 && cursor.repository === repository, "work-cursor-invalid");
             const read = () => {
@@ -112,32 +105,7 @@ function command(action: "migrate" | "compact" | "sync") {
                 tip,
               };
             };
-            const archive = text(values, "archive");
-            if (archive) {
-              ensure(roles, "standalone-project-required");
-              const imported = legacyTasks(resolve(context.cwd, archive), repository, roles);
-              store.transaction(() => {
-                const items = read();
-                for (const [id, item] of imported) {
-                  const current = items.get(id);
-                  if (current) {
-                    if (
-                      !prefix(item.entries, current.entries) &&
-                      canonicalJson(compact(item)) !== canonicalJson(current)
-                    ) {
-                      conflict(id);
-                    }
-                  } else {
-                    appendEntries(store, item, item.entries);
-                  }
-                }
-                read();
-              });
-            }
             const items = read();
-            if (action === "migrate") {
-              return save(items, cursor.tip);
-            }
             if (action === "compact") {
               for (const [id, item] of items) {
                 items.set(id, compact(item));
@@ -166,10 +134,13 @@ function command(action: "migrate" | "compact" | "sync") {
               if (disposition) {
                 return (
                   file.status === disposition ||
-                  (disposition === "done" && file.status === "approved")
+                  (disposition === "done" &&
+                    (file.status === "approved" || file.status === "proposed"))
                 );
               }
-              return file.status === "approved" || file.status === "done";
+              return (
+                file.status === "approved" || file.status === "proposed" || file.status === "done"
+              );
             });
             validate(merged, repository, roles);
             store.transaction(() => {
@@ -204,6 +175,5 @@ function command(action: "migrate" | "compact" | "sync") {
       "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length ? 1 : 0,
   );
 }
-export const workMigrate = command("migrate");
 export const workCompact = command("compact");
 export const workSync = command("sync");

@@ -12,7 +12,6 @@ import { finishWork, startWork } from "../work-records/work.ts";
 import { messageDecision } from "./decisions.ts";
 import {
   closeMessage,
-  exportSince,
   messageHistory,
   messageStatus,
   messageWithBody,
@@ -642,32 +641,5 @@ describe("history and export", () => {
       "msg.closed",
     ]);
     expect(messageHistory(store, { limit: 1 })).toHaveLength(1);
-  });
-
-  it("exports sends with bodies and closes recorded after a time", () => {
-    const store = open();
-    send(store);
-    const cutover = messageHistory(store)[0]!.at;
-    sendMessage(store, TECH, {
-      body: "After cutover.\n",
-      id: OTHER,
-      intent: "queue",
-      to: ART.role,
-    });
-    readInbox(store, TECH);
-    closeMessage(store, TECH, ID, { work: "ck-0017" });
-    const exported = exportSince(store, cutover);
-    expect(exported.messages.map((message) => [message.id, message.body])).toEqual([
-      [OTHER, "After cutover.\n"],
-    ]);
-    expect(exported.closes).toEqual([
-      expect.objectContaining({
-        actor: TECH.role,
-        id: ID,
-        kind: "msg.closed",
-        state: "handled",
-        work: "ck-0017",
-      }),
-    ]);
   });
 });

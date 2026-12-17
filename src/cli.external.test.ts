@@ -161,7 +161,6 @@ it.each(["default", "explicit", "environment"] as const)(
       );
       expect(await ok(repo, "task", "list")).toContain(id);
       expect(await ok(linked, "task", "show", id)).toContain(title);
-      await ok(linked, "task", "approve", id, "--approval", "chat:fixture-approval");
       await ok(linked, "task", "start", id);
       const workFile = JSON.parse(await ok(linked, "task", "work-file", id, "--write"));
       expect(workFile.path.startsWith(external + sep)).toBe(true);

@@ -162,13 +162,7 @@ function assertIgnoredTarget(git: GitRunner, layout: Layout, state: string): voi
 }
 
 function assertBinding(layout: Layout, legacyPath: string, receipt: CutoverReceipt): void {
-  // A relocated workspace can retain the exact receipt for its previous local origin.
-  const priorLocalOrigin =
-    layout.mode !== "standalone" &&
-    layout.varDir === join(layout.root, STANDALONE_STATE_DIR) &&
-    legacyPath === join(layout.varDir, "coordination.db") &&
-    receipt.legacyPath === join(layout.root, LEGACY_STATE_DIR, "coordination.db");
-  if (receipt.root !== layout.root || (receipt.legacyPath !== legacyPath && !priorLocalOrigin)) {
+  if (receipt.root !== layout.root || receipt.legacyPath !== legacyPath) {
     throw new StoreError("file-authority-binding-mismatch");
   }
 }
@@ -191,20 +185,6 @@ function activeAuthority(
 ): ActiveFileAuthority {
   assertCheckoutBinding(layout, legacyPath, receipt);
   return verifiedAuthority(path, receipt);
-}
-
-/** Only the closed-admission move protocol can inspect the historical origin at either address. */
-export function checkoutOrigin(git: GitRunner, layout: Layout, from: string, legacyPath: string) {
-  const state =
-    layout.configFile === join(layout.root, STANDALONE_CONFIG_FILE)
-      ? STANDALONE_STATE_DIR
-      : LEGACY_STATE_DIR;
-  assertIgnoredTarget(git, layout, state);
-  const receipt = readReceipt(join(layout.varDir, MARKER));
-  if (!receipt || receipt.root !== from || receipt.legacyPath !== legacyPath) {
-    throw new StoreError("file-authority-binding-mismatch");
-  }
-  return verifiedAuthority(join(layout.varDir, TARGET), receipt);
 }
 
 /** A copied receipt still names its origin. Never resolve that path or open its legacy store. */

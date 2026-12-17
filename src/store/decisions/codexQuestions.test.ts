@@ -151,44 +151,27 @@ describe("Codex question lifecycle", () => {
     store.close();
   });
 
-  it("closes a pending Codex-period question once with the owner's approval reference", () => {
+  it("cancels a pending Codex-period question once from a rotated owner binding", () => {
     const { store } = fixture();
-    openQuestion(store, actor, { harness: "claude", id: "q-claude", title: "Claude?" });
-    openQuestion(store, actor, {
-      codex: { dependsOn: [ref], thread: ART },
-      harness: "claude",
-      id: "q-claude-depends",
-      title: "Claude with dependencies?",
-    });
     const rotated = { nativeId: ROTATED, role: actor.role };
-    const close = (id: string, who = rotated, approval = "user-2026-11-25") =>
-      cancelQuestion(store, who, id, "Closed after the move.", approval);
-    for (const [id, who, approval, code] of [
-      ["q-palette", { nativeId: COORDINATOR, role: "game-coordinator" }, "r", "not-owner"],
-      ["q-palette", rotated, " ", "invalid-approval"],
-      ["q-claude", rotated, "r", "legacy-question-required"],
-      ["q-claude-depends", rotated, "r", "legacy-question-required"],
-    ] as const) {
-      expect(() => close(id, who, approval)).toThrow(code);
-    }
+    const close = (id: string, who = rotated, reason = "Closed after the move.") =>
+      cancelQuestion(store, who, id, reason);
+    expect(() => close("q-palette", { nativeId: COORDINATOR, role: "game-coordinator" })).toThrow(
+      "not-owner",
+    );
     expect(close("q-palette")).toMatchObject({
-      approval: "user-2026-11-25",
       duplicate: false,
       question: { reason: "Closed after the move.", state: "cancelled" },
     });
     expect(close("q-palette").duplicate).toBe(true);
     expect(() => close("q-palette", rotated, "other")).toThrow("already-closed");
     expect(store.eventByKey("question.cancelled:q-palette")?.payload).toEqual({
-      approval: "user-2026-11-25",
       id: "q-palette",
       reason: "Closed after the move.",
     });
-    expect(dependentQuestions(store, ref)).toEqual(["q-claude-depends"]);
     const before = listQuestions(store);
     store.rebuild();
     expect(listQuestions(store)).toEqual(before);
-    expect(close("q-palette").duplicate).toBe(true);
-    expect(() => close("q-palette", rotated, "other")).toThrow("already-closed");
     store.close();
   });
 });

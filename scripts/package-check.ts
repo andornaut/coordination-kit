@@ -174,12 +174,12 @@ function checkPackage(
     "-e",
     "import * as api from '@andornaut/coordination-kit/build/store'; " +
       "if (['serveRoleClaudeChannelV1','inspectRoleWorkerV1','openRoleSuccessorV1','readRoleSuccessorRegistryV1'," +
-      "'runRoleSuccessorV1','openRoleContinuation','selectRoleCutover'].some(name => name in api))" +
-      " throw new Error('retired or internal selected API'); " +
-      "if (!['runRoleCutoverV1','recoverRoleIdentity','runCheckoutRebindV1','exportSince','storeExport']" +
-      ".every(name => typeof api[name] === 'function')) throw new Error('missing recovery or export API'); " +
-      "import { Store, storeRetire, closeRequest, readRequests } from '@andornaut/coordination-kit/build/store'; " +
-      "if (![Store, storeRetire, closeRequest, readRequests]" +
+      "'runRoleSuccessorV1','openRoleContinuation','selectRoleCutover','runRoleCutoverV1'," +
+      "'recoverRoleIdentity','runCheckoutRebindV1','exportSince','storeExport','storeRetire'," +
+      "'closeRequest','importRequest','setPolicyHold','releasePolicyHold'].some(name => name in api))" +
+      " throw new Error('retired or internal API'); " +
+      "import { Store, setHold, readRequests } from '@andornaut/coordination-kit/build/store'; " +
+      "if (![Store, setHold, readRequests]" +
       ".every(value => typeof value === 'function')) process.exit(1);",
   ]);
   const consumer = join(scratch, "consumer");
@@ -199,17 +199,7 @@ import type { ProjectConfig } from "@andornaut/coordination-kit/build/shared";
 import type { DeployMode } from "@andornaut/coordination-kit/build/shared";
 // @ts-expect-error Delivery Kit owns gate steps.
 import type { GateStep } from "@andornaut/coordination-kit/build/shared";
-import { Store, storeRetire, type RetireOutput } from "@andornaut/coordination-kit/build/store";
-import {
-  runRoleCutoverV1, type RoleCutoverRequestV1, type RoleCutoverProviderV1, type RoleCutoverResultV1,
-} from "@andornaut/coordination-kit/build/store";
-import {
-  recoverRoleIdentity, runCheckoutRebindV1, type RoleIdentityRecovery,
-  type CheckoutRebindRequestV1, type CheckoutRebindProviderV1,
-} from "@andornaut/coordination-kit/build/store";
-const recover = (input: RoleIdentityRecovery) => recoverRoleIdentity(input);
-const rebind = (provider: CheckoutRebindProviderV1, request: CheckoutRebindRequestV1) =>
-  runCheckoutRebindV1(provider, request, { kind: "prepare" });
+import { Store, setHold, type HoldResult } from "@andornaut/coordination-kit/build/store";
 // @ts-expect-error Retired selected interface.
 import type { RoleAdmissionV1 } from "@andornaut/coordination-kit/build/shared";
 // @ts-expect-error Retired selected interface.
@@ -224,19 +214,17 @@ import type { RoleSuccessorRequestV1 } from "@andornaut/coordination-kit/build/s
 import type { RoleClaudeStreamV1 } from "@andornaut/coordination-kit/build/store";
 // @ts-expect-error Retired selected interface.
 import type { RoleNativeProviderV1 } from "@andornaut/coordination-kit/build/store";
-const verifyCutover = (provider: RoleCutoverProviderV1, request: RoleCutoverRequestV1): Promise<RoleCutoverResultV1> =>
-  runRoleCutoverV1(provider, request, { kind: "verify" });
 const revision: (registry: Registry) => number = registry => registry.revision;
 // @ts-expect-error Registry declarations must preserve the numeric revision type.
 const wrongRevision: (registry: Registry) => string = registry => registry.revision;
 const clock: Clock = () => new Date(0);
 const lock: (path: string) => LockHandle = (path) => holdLock(path);
 const durable = (path: string) => writeJsonDurable(path, {});
-const retired = (output: RetireOutput): boolean => output.applied;
-const retire = storeRetire;
+const duplicate = (output: HoldResult): boolean => output.duplicate;
+const set = setHold;
 const open = (path: string): Store => Store.open(clock, path);
-export { verifyCutover, revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
-  lock, durable, retired, retire, open };
+export { revision, wrongRevision, readRegistry, updateRegistry, RevisionConflict,
+  lock, durable, duplicate, set, open };
 `;
   writeFileSync(source, consumerSource);
 

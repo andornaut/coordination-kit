@@ -3,7 +3,6 @@
 // last wake guard, attempt one guarded wake for it. A recorded answer is projected separately
 // onto the caller's main work file, left unstaged, once it has a work item.
 import { readFileSync } from "node:fs";
-import { basename } from "node:path";
 
 import { systemGit } from "../../core/git.ts";
 import { resolveHarness, UnknownRole } from "../../registry/resolve.ts";
@@ -12,14 +11,13 @@ import {
   optionalRegistry,
   registry,
   roleAddress,
-  roleFilter,
   type StoreServiceContext,
   withStore,
 } from "../context.ts";
 import type { Store } from "../db.ts";
 import { messageRows } from "../messages/messages.ts";
 import { wakeRecipient, type WakeStatus } from "../messages/wake.ts";
-import { type CallerOptions, resolveCaller, resolveOperator } from "../sessions/identity.ts";
+import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import { type Actor, ensure, StoreError, type WorkRef } from "../types.ts";
 import {
   appendDecisionLine,
@@ -29,21 +27,13 @@ import {
   type WorkFileTarget,
 } from "./decisionLine.ts";
 import {
-  displayPolicyHold,
-  type HoldState,
-  type HoldView,
-  type PolicyHoldInput,
-  policyHoldTarget,
-  policyTargetCoversRole,
-  releasePolicyHold,
-  setPolicyHold,
-} from "./policyHolds.ts";
-import {
   type AnswerRequest,
   assignAnswerWork,
   cancelQuestion,
   type DecisionRow,
   getQuestionDecision,
+  type HoldState,
+  type HoldView,
   keepAnswerInStore,
   listDecisions,
   listHolds,
@@ -106,13 +96,6 @@ export async function wakeOwner(
   store: Store,
   role: string,
 ): Promise<OwnerWake> {
-  const { generation } = context;
-  if (generation) {
-    const count = messageRows(store, role, ["sent"]).length;
-    return count === 0
-      ? { status: "none" }
-      : { inboxPending: { command: "msg inbox", count }, status: "guarded" };
-  }
   const wake = await wakeRecipient(
     {
       env: context.env,
@@ -203,12 +186,6 @@ function attributedActor(
   operator = false,
   recordOwner?: () => string | null | undefined,
 ): Actor {
-  if (context.generation) {
-    ensure(options.role === undefined, "native-caller");
-    return operator
-      ? resolveOperator(roles, context.env, options)
-      : resolveCaller(roles, context.env, options);
-  }
   const actor = workspaceActor(context, roles, options);
   if (actor !== undefined) {
     return actor;
@@ -483,12 +460,11 @@ export async function storeQuestionCancel(
   options: AttributionOptions,
   id: string,
   reason: string,
-  approval?: string,
-): Promise<QuestionOutput & { readonly approval?: string; readonly wake: OwnerWake }> {
+): Promise<QuestionOutput & { readonly wake: OwnerWake }> {
   const roles = registry(context);
   return withStore(context, async (store) => {
     const actor = attributedActor(context, roles, options, false, () => questionOwner(store, id));
-    const result = cancelQuestion(store, actor, id, reason, approval);
+    const result = cancelQuestion(store, actor, id, reason);
     return {
       ...result,
       question: displayQuestion(context, result.question),
@@ -535,18 +511,7 @@ function displayQuestion(context: StoreServiceContext, row: QuestionView): Quest
 }
 
 export function publicHold(value: HoldView, publicName: PublicRole): HoldView {
-  const role = value.role === null ? null : publicName(value.role);
-  const { policy } = value;
-  if (!policy) {
-    return { ...value, role };
-  }
-  const displayed = displayPolicyHold(policy, publicName);
-  return {
-    ...value,
-    policy: displayed,
-    role,
-    scope: displayed.target.kind === "role" ? `role:${displayed.target.role}` : value.scope,
-  };
+  return { ...value, role: value.role === null ? null : publicName(value.role) };
 }
 
 function displayHold(context: StoreServiceContext, row: HoldView): HoldView {
@@ -569,9 +534,7 @@ export async function storeQuestionList(
   return withStore(
     context,
     (store) => ({
-      questions: listQuestions(store, roleFilter(context, filter)).map((row) =>
-        publicQuestion(row, publicName),
-      ),
+      questions: listQuestions(store, filter).map((row) => publicQuestion(row, publicName)),
       schema: 1 as const,
     }),
     { createMissing: false },
@@ -610,83 +573,6 @@ export async function storeHoldRelease(
   });
 }
 
-export async function storePolicyHoldSet(
-  context: StoreServiceContext,
-  options: AttributionOptions,
-  request: PolicyHoldInput,
-): Promise<HoldOutput> {
-  const roles = registry(context);
-  const actor = attributedActor(context, roles, options, true);
-  const target = policyHoldTarget(request.scope);
-  let scope = request.scope;
-  if (target.kind === "role") {
-    try {
-      scope = `role:${roleAddress(context, roles).storedRole(target.role)}`;
-    } catch (error) {
-      if (context.generation === undefined && error instanceof UnknownRole) {
-        throw new StoreError("policy-role-unregistered");
-      }
-      throw error;
-    }
-  }
-  const storedTarget = policyHoldTarget(scope);
-  const { apps, kits } = context.layout.config;
-  if (storedTarget.kind === "role" && !Object.hasOwn(roles.roles, storedTarget.role)) {
-    throw new StoreError("policy-role-unregistered");
-  }
-  if (target.kind === "app" && !Object.hasOwn(apps, target.app)) {
-    throw new StoreError("policy-app-unregistered");
-  }
-  if (
-    target.kind === "work" &&
-    target.repository !== basename(context.layout.root) &&
-    target.repository !== context.layout.project?.project.id &&
-    !Object.hasOwn(apps, target.repository) &&
-    !Object.hasOwn(kits, target.repository)
-  ) {
-    throw new StoreError("policy-repository-unregistered");
-  }
-  return withStore(context, (store) => {
-    const result = setPolicyHold(store, { layout: context.layout, registry: roles }, actor, {
-      ...request,
-      scope,
-    });
-    return { ...result, hold: displayHold(context, result.hold), schema: 1 };
-  });
-}
-
-export async function storePolicyHoldRelease(
-  context: StoreServiceContext,
-  options: AttributionOptions,
-  request: { readonly id: string; readonly approval: string },
-): Promise<
-  HoldOutput & {
-    readonly wakes: readonly (OwnerWake & { readonly role: string })[];
-  }
-> {
-  const roles = registry(context);
-  const actor = attributedActor(context, roles, options, true);
-  return withStore(context, async (store) => {
-    const result = releasePolicyHold(
-      store,
-      { layout: context.layout, registry: roles },
-      actor,
-      request,
-    );
-    const targets = Object.keys(roles.roles)
-      .sort()
-      .filter((role) => policyTargetCoversRole(result.hold.policy.target, role, context.layout));
-    const publicName = roleDisplay(context);
-    const wakes = await Promise.all(
-      targets.map(async (role) => ({
-        role: publicName(role),
-        ...(await wakeOwner(context, store, role)),
-      })),
-    );
-    return { ...result, hold: displayHold(context, result.hold), schema: 1, wakes };
-  });
-}
-
 export async function storeHoldList(
   context: StoreServiceContext,
   filter: { readonly role?: string; readonly states?: readonly HoldState[] },
@@ -695,9 +581,7 @@ export async function storeHoldList(
   return withStore(
     context,
     (store) => ({
-      holds: listHolds(store, roleFilter(context, filter), context.layout).map((row) =>
-        publicHold(row, publicName),
-      ),
+      holds: listHolds(store, filter).map((row) => publicHold(row, publicName)),
       schema: 1 as const,
     }),
     {
@@ -714,9 +598,7 @@ export async function storeDecisionList(
   return withStore(
     context,
     (store) => ({
-      decisions: listDecisions(store, roleFilter(context, filter)).map((row) =>
-        displayDecision(publicName, row),
-      ),
+      decisions: listDecisions(store, filter).map((row) => displayDecision(publicName, row)),
       schema: 1 as const,
     }),
     { createMissing: false },

@@ -4,7 +4,7 @@ Start with [Getting started](guides/getting-started.md) to set up a repository o
 workspace.
 
 Git holds configuration and tracked work files. The coordination store records messages,
-approvals, holds and work transitions outside Git. The registry maps roles to their native
+decisions, holds and work transitions outside Git. The registry maps roles to their native
 conversations and worktrees. Use `task` for standalone work and `work` for shared
 work files. A wake prompts a recipient to check the inbox. The recipient records handling
 separately from delivery.

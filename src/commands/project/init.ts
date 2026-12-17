@@ -351,9 +351,9 @@ function projectInstructions(config: StandaloneConfig): string {
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
-    "Use `task find` and `task show` to locate an existing item. Record explicit user approval",
-    "before `task start`. In the task worktree, run `task work-file ID --write`.",
-    "Preserve the approved scope, fill in Verification before running checks, and commit",
+    "Use `task find` and `task show` to locate an existing item. Start a task with `task start`",
+    "only once the user agrees to it. In the task worktree, run `task work-file ID --write`.",
+    "Preserve the agreed scope, fill in Verification before running checks, and commit",
     "the work file with the implementation.",
     "",
     "Run the project's documented checks and record exact candidate evidence with `task ready`.",
@@ -458,7 +458,7 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
           instructionsFile,
           `## Coordination Kit for ${project.project.id}\n\n` +
             "Use the primary checkout as `--root` and this directory as `--external-root`.\n" +
-            "Use `task list` and `task show` to find existing work. Record user approval before starting new work.\n",
+            "Use `task list` and `task show` to find existing work. Start new work only once the user agrees to it.\n",
           { exclusive: true, mode: 0o600 },
         );
       }

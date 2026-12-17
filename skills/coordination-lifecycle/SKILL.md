@@ -65,9 +65,9 @@ changing the commit.
 ## Standalone project
 
 1. Use `task propose` with `--ai-review required` or `--ai-review off` when
-   overriding the project default. Record any separate build approval with
-   `task approve`. The assigned owner runs `task start ID` after prerequisites
-   land. Resume existing work from its recorded stage.
+   overriding the project default. The assigned owner runs `task start ID`
+   after prerequisites land; starting a proposed task is its approval. Resume
+   existing work from its recorded stage.
 2. Use `task work-file ID --write` and commit the work file with the change.
    For external installs, use the external configuration and keep the work
    file private. Run checks, then `task review ID --head SHA` when required.

@@ -29,12 +29,6 @@ describe("stateRoot", () => {
     expect(legacyStorePath(current)).toBe(join(root, "coordination.db"));
   });
 
-  it("still reads the 2.1 configuration, read-only, without the fence or workspace record", () => {
-    const current = layout();
-    const root = stateRootFixture(current, { legacy: true });
-    expect(stateRoot(current)).toBe(root);
-  });
-
   it("uses var/ without a configuration", () => {
     const current = layout();
     expect(stateRoot(current)).toBe(current.varDir);
@@ -45,6 +39,7 @@ describe("stateRoot", () => {
       { schema: 2 },
       { schema: 2, stateRoot: "relative/path" },
       { schema: 3, stateRoot: "/abs" },
+      { generation: 1, schema: 1, stateRoot: "/abs", workspaceId: "fixture" },
       { extra: true, schema: 2, stateRoot: "/abs" },
       [],
     ]) {

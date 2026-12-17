@@ -9,11 +9,10 @@ work records, the decision graph and imported requests.
 - [Read or close a message](#message-lifecycle).
 - [Check wake outcomes and inbox fallback](#wakes).
 - [Record questions, holds and decisions](#questions-holds-and-decisions).
-- [Track approved work and record evidence](#work-records).
+- [Track work and record evidence](#work-records).
 
-Workspace operators can use [temporary artifact tracking](#temporary-artifacts) and
-[compaction planning](#compaction-planning) when maintaining an established journal.
-Setup and everyday coordination require neither procedure.
+Workspace operators can [prune closed message history](#prune-closed-message-history-without-a-copy)
+when maintaining an established journal. Setup and everyday coordination do not require it.
 
 ## Location and settings
 
@@ -28,7 +27,7 @@ An already activated filesystem store reuses its journal and existing authority 
 If a legacy database or sidecar exists without active file authority, the store refuses to
 initialize with `file-authority-legacy-state`.
 See the [filesystem authority requirements](../guides/upgrading.md#filesystem-authority).
-Wake endpoints and exported artifacts use the existing [state root](configuration.md#state).
+Wake endpoints and artifacts use the existing [state root](configuration.md#state).
 The JavaScript query indexes are rebuilt in memory from committed events.
 
 ## Filesystem layout
@@ -66,7 +65,7 @@ record IDs are illustrative. Subdirectories appear as records are written.
 | `journal/keys/`, `journal/writer.lock` | Per-event idempotency index and bounded journal writer lock. A pending transaction may leave prepare or staging files in `journal/` for recovery.                              |
 | `roles/<encoded-role>/messages/`       | Sender-owned originals and separate recipient-owned dispositions by exact message ID and event sequence. `%2F` encodes a slash in a game role key.                             |
 | `roles/<encoded-role>/`                | Per-role inbox reads and wakes, sessions, work, requests, questions, decisions and holds. Verified worker work records can use a child namespace under the actual parent role. |
-| `coordinator/`                         | Policy holds, compaction policies, handoff records and historical runner and review evidence.                                                                                  |
+| `coordinator/`                         | Handoff records and historical policy holds, compaction policies and runner and review evidence.                                                                               |
 | `legacy/quarantine/`                   | Events or event parts whose ownership or scope could not be verified. They stay available as evidence with their reason.                                                       |
 
 Preserve any existing authority receipt, qualification and source-fence records when upgrading.
@@ -81,26 +80,12 @@ Record a verified reference in the existing work, task, or message when consumer
 it for as long as needed. Examples include a commit and path, a published asset and checksum,
 or an existing evidence record. Verify the match and consumer access before releasing a copy.
 
-Keep a disposable payload only for a current need that a reference cannot serve. Record the
-consumer and reason in its purpose. Each exact path has one registry-bound owner and links to
-its existing work, task, or operation.
-
-1. On creation, the owner or responsible parent runs `artifact track` with the exact absolute
-   payload path, an existing `--work REPO:ID`, `--task ID`, or `--operation message:UUID`, a purpose,
-   and a concrete expiry or release boundary. An operation must name a stored message, and the
-   role recording it must be its sender or recipient.
-2. Before relying on the payload, confirm its owner and purpose with `artifact list`. Use the
-   existing work, task, or operation to make the consumer and its release visible to the owner.
-   If a report, decision, or later check still needs the artifact, keep that dependency visible.
-3. When the last consumer releases the artifact, verify that no live work, hold, job, handoff,
-   or other dependency still needs it. Preserve the small durable evidence needed to verify the
-   result. The recorded owner removes the exact disposable payload under the workspace's cleanup
-   authority while the ownership record is open. Then run
-   `artifact close --path ABSOLUTE --tracked-seq SEQ --evidence REF` using `trackedSeq` from the
-   receipt or list. The sequence distinguishes later reuse of the same path.
-
-Expiry is a review boundary. The recorded owner remains responsible until explicit release,
-including after the linked work closes. Tracking and closing change store records only.
+Keep a disposable payload only for a current need that a reference cannot serve. Each payload
+has one owner, linked to its existing work, task, or operation, with its consumer, purpose and
+release boundary visible there. When the last consumer releases it, verify that no live work,
+hold, job, handoff, or other dependency still needs it, preserve the small durable evidence
+needed to verify the result, then let the owner remove the exact payload. The owner remains
+responsible until that release, including after the linked work closes.
 
 ### After shipment
 
@@ -113,166 +98,6 @@ with a current consumer, open decision, or explicit hold. Record the owner, reas
 release boundary for each retained payload. Live operational data follows its own controls,
 including the [wake receipt retirement rules](#wakes).
 
-For cleanup, pass the known scratch parents explicitly to `artifact list --under ABSOLUTE_DIR`
-to audit their immediate entries. A present path with a matching closed receipt is reported
-separately from orphans. Check the exact payload and any live dependencies before removal. Resolve
-unavailable paths before making a cleanup decision about them.
-
-## Compaction planning
-
-With a [standing rule](#standing-closed-history-policy), `store compaction plan`
-previews closed message retention for the workspace. An explicit
-[one-time cohort](#one-time-closed-history-compaction) selects its own procedure.
-The ordinary plan below applies when neither is present.
-
-The read-only filesystem plan counts up to 100 recent closed originals per recipient by
-verified close sequence. Each recognized routine source stream has its own 100-event
-window by committed sequence. Initial routine streams cover session starts per role and
-scheduled ticks per game with no stage status, work list or commit SHA. The report keeps
-other event kinds protected, including runner outcomes, wake and reminder evidence,
-questions, decisions, approvals, holds and handoffs.
-
-Only handled or superseded originals outside the window enter the replacement check.
-A recipient's terminal close sets the close sequence. An imported original that is already
-handled or superseded closes at its import sequence until a historical `msg.retained` reopens it
-or the recipient closes it again. Open originals, unknown ownership or close order, unresolved delivery and
-dependencies of open or unresolved messages stay protected. A delivery attempt is an unconfirmed
-import or a wake or reminder that no consumption, release or final outcome resolved. It stays
-unresolved until the recipient's valid close follows the latest attempt that includes the message.
-Dependencies follow `message`, `msg` and `reply` links. Aged originals require evidence that their
-owner verified a durable replacement and reconciled live references. Aged routine events
-require a verified checkpoint covering state, evidence, runner identity, cursors and keys.
-Both proofs bind to the exact journal head and registry revision. Without proof the plan
-reports aged items and their protection reasons. Dates and references remain in the
-existing authoritative records.
-
-Each stream counts originals or events once. `bodyBytes` measures raw message text in
-UTF-8. `payloadBytes` includes its JSON encoding and other payload fields.
-`journalBytes` is the canonical UTF-8 event size, including the event envelope.
-`metadataBytes` is the difference between `journalBytes` and `payloadBytes`.
-The report supplies `diskSavingsBytes: null`. Batch separators, companion copies,
-filesystem allocation and future checkpoint data determine physical savings.
-
-A qualified replay prefix binds its reduced entries to an independently verified
-receipt. The query index checks each reduced entry against that receipt and checks
-ordinary events against their original hashes. Rebuild repeats these checks.
-The first tail event must extend the original checkpoint head by one sequence.
-Projected closed messages keep their identity, links, dates and disposition.
-A body lookup or history entry reports `bodyExpired: true` when its
-body was removed. A legacy empty string remains a present body. Export keeps
-replayable sends in `messages` and puts expired send metadata in `expiredMessages`
-when present. Close evidence stays in `closes`.
-
-The current manifest commits event hashes and companion digests. Expiration needs a
-separately qualified generation that preserves live projections, key and disposition
-resolution, rollback evidence and the chain anchor while removing retired payloads from
-active replay. Qualification rehearses concurrent writes, interruption, retry, rebuild
-and independent restore. Activation qualifies the approved selection again at the live head
-and registry binding under a writer reservation held only for that step. Keep loose
-copies and backups through the review. Pruning after that review requires a separate decision.
-
-## Filesystem compaction runbook
-
-Run these commands from the primary workspace checkout. These steps describe
-ordinary compaction without a `compaction` rule. The configured and one-time
-procedures share the restore, custody and recovery requirements below.
-
-Verify journal writer custody independently of deployment outcome. A runner's
-`deploy-pending` marker records delivery work that may still need attention after
-its CI watcher exits. Preserve the marker and confirm the required writer idle
-conditions, reporter backlog and reservation-aware version before activation.
-The activation command separately proves custody with the registry lock, exact
-journal reservation and generation fence.
-
-1. Run `store compaction plan` and record the exact head and registry revision. Confirm the
-   decisions, approvals, open or retained messages and other material evidence that must remain
-   accessible. Restore a separate full copy of the selected compactable filesystem authority
-   from backup. Include its selector, checkpoint files, selected tail, permanently fenced
-   predecessor journals, keys and committed companions. Use an absolute real path outside the
-   checkout and current state, with independent regular files. Exclude every transient
-   `compaction-reservation.json` from the restored copy. Preserve external runner cursors and
-   receipts at their existing paths.
-2. Use a JSON evidence file with schema 1, the restore's `head` and the plan's `registryRevision`,
-   `messages`, and `routineEventSequences`. The restore head is the base head the user approves.
-   For each message give its exact `id`, `owner`, `closeSeq`, and `replacement`. The owner's
-   terminal close must list that durable reference in its evidence. The owner verifies the
-   replacement and reconciles live references before inclusion. List routine event sequence
-   numbers only after verifying their place in the restored history and confirming the state,
-   evidence, cursor and key coverage. Both arrays may be empty. A candidate needs at least one
-   exact original that passes the plan's eligibility checks. Entries reported as
-   `already-compacted` retain their original sequence, key, hash and proof. Leave them out of the
-   new evidence.
-3. Run prepare with the independent restore, evidence and a new absolute receipt path outside
-   the checkout, current state and restored copy. Prepare takes no reservation, so writers
-   continue. It qualifies the selection on the restore at the base head, checks that the live
-   journal through the base head holds the restore's exact events and companion records, else
-   `checkpoint-restore-mismatch`, and writes only the receipt. The schema 2 receipt records its
-   `id`, `baseHead`, `cutoverId`, `registryRevision`, `evidenceDigest`, `restoreDigest`,
-   `restored` path and `selectionDigest`. The selection digest is the SHA256 of the canonical JSON
-   `{"messages":[{"bodySha256","id"}],"routineEvents":[{"hash","seq"}]}`, sorted by `id` and
-   `seq`, which binds each selected body and routine event. Keep the receipt, evidence and
-   restore together through the review.
-4. Obtain explicit activation approval for that receipt ID and preserve its evidence. The
-   approval covers the exact selection at the base head, so writes after preparation do not
-   invalidate it. Invoke activate with the same restore, evidence and receipt, the receipt ID and
-   the approval reference. The coordinator verifies approval. The command rechecks the inputs,
-   registry and receipt and qualifies the selection on the restore again. It then reserves the
-   live head under the writer lock, with the receipt ID as the request ID and a new acquisition
-   `nonce`, and refuses with:
-   - `compaction-custody-changed: authority` when the file authority is not the receipt's
-     `cutoverId`;
-   - `compaction-custody-changed: selection` when the selected checkpoint is neither the one the
-     restore was prepared from nor this receipt's;
-   - `compaction-custody-changed: writer` when another acquisition holds the writer;
-   - `checkpoint-restore-mismatch` when the live journal through the base head differs from the
-     restore;
-   - `compaction-selection-changed` when the planner, run again over the full history to the live
-     head, protects a selected original, for example after a later write references, reopens or
-     retains it;
-   - `checkpoint-source-head-changed` when a writer that does not honour the reservation appends
-     during activation.
-
-   Otherwise activation builds the checkpoint at the live head, permanently fences the old
-   journal, selects the checkpoint and releases the reservation. Only the selection is reduced,
-   and every selected event is at or below the base head, so the restore holds every removed
-   body. Events after the base head stay unreduced. The output adds `checkpoint` with the
-   selected `digest` and `head`. Reservation-aware writes refuse with `compaction-reserved` only
-   while activation runs. A refusal before the permanent fence releases the reservation and
-   leaves the store otherwise unchanged. A reservation held by another acquisition stays in place.
-   The selected journal accepts writes after activation. If activation is interrupted, retry
-   the same activation: it adopts the reservation it left, or resumes from the fence.
-
-5. Cancel takes the request UUID, acquisition UUID, head and revision. It releases a reservation
-   still recorded for that acquisition and reports `released: true`, or reports
-   `released: false` when the journal holds none. To release the reservation of an interrupted
-   activation instead of retrying it, use the receipt ID and the `nonce`, `head` and
-   `registryRevision` recorded in `compaction-reservation.json`. Cancel does not revoke a
-   prepared receipt: an unapproved receipt stays inactive. A registry change requires a new plan,
-   evidence and receipt. After fencing, use the exact activation retry. A partial receipt from
-   interrupted prepare can remain at its exclusive path. Use a new path for requalification.
-   Keep the restored backup and all loose copies until the operator separately authorizes
-   cleanup.
-
-`store compaction reserve` parks reservation-aware writers at an exact head without preparing a
-checkpoint. The reservation file is `coordination/compaction-reservation.json` under the
-[state directory](configuration.md#state) for the initial journal, or the root of the selected
-tail. While it is held, activation refuses with `compaction-custody-changed: writer`.
-
-Repeat the same procedure for the next generation. Activation reserves the selected tail.
-The successor checkpoint binds the predecessor's exact ID, head and digest. Activation
-permanently fences that tail and selects the successor with a fresh tail. The restore
-check verifies the committed manifests and companion hashes from each predecessor. Exact retry
-uses the same receipt while its predecessor or that receipt remains selected. An older receipt
-cannot move the selector back.
-
-Keep the selected and predecessor checkpoint files, permanent fences, committed batch manifests,
-per-event keys and every companion named by a manifest in both the live chain and independent
-restore. Future repeat qualification reads these files. A separate cleanup review can assess
-unreferenced loose copies. Preserve the committed chain even after that review.
-
-The retained journals and restored copy contain the original bodies. There is no scheduled activation or cleanup. Before a second activation, follow the
-[repeat compaction compatibility requirements](../guides/upgrading.md#repeat-filesystem-compaction).
-
 ## Transferring an unresolved message
 
 The addressed recipient's `msg done` records collection for the exact
@@ -284,7 +109,7 @@ Exact disposition collection has its own event. A role address can record
 collection without claiming native provenance.
 
 Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
-and the remaining action has a canonical home. A target is approved and
+and the remaining action has a canonical home. A target is open and
 started work (`work:REPOSITORY:WORK_ID`), an owner-recorded pending decision
 (`question:ID`), or an open successor (`message:ID`) that links to
 the original. The transfer records the destination, owner and evidence in
@@ -299,9 +124,9 @@ closes or transfers it.
 
 ## Prune closed message history without a copy
 
-Use `store history prune` for routine pruning in a file-backed workspace.
-Preview reads the selected journal and replays the reduced checkpoint in memory.
-It reports the current head, active-state verification, eligible counts, proposed
+`store history prune` is the only way to shrink the store. Use it for routine pruning in a
+file-backed workspace. Preview reads the selected journal and replays the reduced checkpoint
+in memory. It reports the current head, active-state verification, eligible counts, proposed
 retirement digest and peak storage estimate. It creates no files.
 
 The storage check counts allocated blocks across the coordinator's runtime and
@@ -317,7 +142,7 @@ same accounted roots. For 1 GB, use `1000000000`. Preview subtracts verified
 single-link retirement files and adds the retained checkpoint and metadata allowance.
 It reports whether the plan reduces allocated storage and reaches the target.
 The target is informational. Peak staging and free-space admission still govern
-apply, and an already selected prune can finish under its original approval.
+apply, and an already selected prune can finish under its original plan.
 
 Use `--retire-projections` to include derived files in the retired source generations.
 The plan qualifies only recognized role and coordinator projections that match the
@@ -325,397 +150,31 @@ complete event or a reproducible inbox or message projection from the verified r
 checkpoint. Files named by journal evidence,
 files with extra provenance, and unknown or altered files stay in place. Apply retains
 the authority fences and leaves independent restores and runner cursors untouched.
-Before approving, verify that no pinned restore, archive receipt, or direct consumer
+Before applying, verify that no pinned restore, archive receipt, or direct consumer
 requires those projections or the pre-selection ancestry.
 
 Adopt a checkpoint schema 4 reader on every affected path and drain affected
 writers and delivery observers before applying. Run the preview, review its
 scope and storage figures, then use
-`store history prune --apply --plan-sha256 SHA256 --approval REF` with the
-same accounting paths and measurement options. Apply verifies the head, registry and delivery cursor
-snapshot before selection. A file-change refusal identifies the failed check and the first 16 hex
-digits of the SHA-256 of its journal-relative path. A new batch beyond the captured live head
-makes the preview stale. Capture a fresh preview at a quiet boundary. The command keeps the runner cursors in place,
-fences the old writer and removes verified eligible history files. It writes
-the selected checkpoint, a
-temporary path-and-digest inventory for recovery and a compact result receipt.
+`store history prune --apply --plan-sha256 SHA256` with the same accounting paths and
+measurement options. The pinned plan digest, the custody digest, the registry lock, the
+storage budget and the intent and receipt files guard the apply. A digest that no longer
+matches the current plan, or a recorded intent for a different plan, refuses with
+`history-prune-plan-changed`. Apply verifies the head, registry and delivery cursor
+snapshot before selection. A file-change refusal identifies the failed check and the first 16
+hex digits of the SHA-256 of its journal-relative path. A new batch beyond the captured live
+head makes the preview stale. Capture a fresh preview at a quiet boundary. The command keeps
+the runner cursors in place, fences the old writer and removes verified eligible history files.
+It writes the selected checkpoint, a temporary path-and-digest inventory for recovery and a
+compact result receipt.
 
-For an explicitly approved single body cited by a live imported work retention, pass
-`--retire-retained-body ID:BODY_SHA256:RETENTION_SEQ:RETENTION_EVENT_HASH` to both
-preview and apply. The exception applies only to that ID in the authenticated
-`work.retained.reason` field. The recorded reason, owner, next boundary and
-original metadata remain in the journal. Other live references still protect
-the body. This mode preserves unrelated bodies and transport events.
-It refuses when the selected checkpoint still carries recoverable archived bodies.
-It cannot be combined with projection or wake receipt retirement.
-
-If interrupted, rerun apply with the exact plan, approval and accounting paths.
+If interrupted, rerun apply with the exact plan and accounting paths.
 Once selection is committed, retirement can resume even if the new journal has
 accepted writes. Hold or question state, current deduplication, unresolved
 originals and the exact bodies referenced by live work remain in the
 selected journal. The recorded keys for attempted review wakes survive.
 Unknown files and copies outside the verified allowlist stay
 under their current owners.
-
-## Forward-only message history reset
-
-Use this operator sequence after adopting the lifecycle fixes and draining
-affected writers. The restore must be an independent copy at the exact
-journal head. Keep its active companion files and external runner cursors.
-
-1. Run `store history reset plan --restore ABSOLUTE_DIR`. It replays the
-   proposed reset in memory and prints its inventory, digest and file manifest.
-2. Run `store history reset prepare --restore ABSOLUTE_DIR --plan-sha256 SHA256
---receipt ABSOLUTE_FILE`. It verifies the plan and writes an external
-   receipt. Save the returned receipt digest.
-3. With explicit activation approval, run `store history reset activate
---restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE --receipt-sha256 SHA256
---approval REF`. Save its JSON output as the selection receipt. Reopen
-   the selected journal and verify its first subsequent write.
-4. Run `store history reset retire --restore ABSOLUTE_DIR --receipt ABSOLUTE_FILE
---receipt-sha256 SHA256 --selection ABSOLUTE_FILE` for the deletion preview.
-   Review the exact paths. Supply `--apply --retirement-sha256 SHA256
---approval REF` only after separate physical-retirement approval.
-
-Activation requires the same head, registry and cursor snapshot. Retirement
-leaves the selected journal, active evidence, runner cursors and old writer
-fence in place. The manifest excludes unknown paths. Keep the independent
-restore until the operator's retention decision. Adopt a compatible reader
-on every live path before selection. Older readers cannot open the reset
-checkpoint format.
-
-## One-time closed-history compaction
-
-Use this form only for an explicitly approved one-time reduction of aged closed message bodies.
-The approval replaces the requirement for an individual durable replacement for each selected
-body. It preserves the 100 most recent closed originals per recipient and the other protections
-for unresolved delivery, operational references, active work, questions, decisions, recovery and
-transitive references. Protections are evaluated over the full restored history. Selection and
-exclusion lists include only the exact IDs from the audited cohort file. Routine event compaction
-stays in the ordinary procedure.
-
-The planner checks every link of a candidate. Reduction keeps the links and removes only the body,
-so a link to an immutable or external object never leaves the body as its only copy.
-
-- `message`, `msg` and `reply` links must name a known original, and protection of the linking
-  message extends to the target.
-- `artifact`, `commit`, `event`, `event-kind`, `evidence`, `policy`, `release`, `review` and
-  `unblock-recipient` links are inert.
-- A `work` or `question` link refuses the candidate unless its item is verifiably closed. A
-  `handoff` link always refuses it.
-- An authenticated answer record closes its question even if writing the decision to Markdown
-  failed. A writeback result cannot prove a question was answered. Conflicting or unverified
-  question transitions keep linked bodies protected.
-- Any other kind, or a malformed link, refuses it as `unknown-operational-reference`. An open
-  `work` or `question` reference takes precedence in the reported reason.
-
-An expired body alone creates no retention obligation for linked bodies. Independent
-protections still follow links through expired messages. The planner reports the expired
-original as `already-compacted` and preserves its ID, metadata, links and checkpoint proof.
-
-The cohort file is schema 1 with state `requested-cohort-not-activation-evidence`. It records the
-audit's `head`, `registryRevision`, `window`, `count` and `originals`. Each original records
-`id`, `owner`, `originalSeq`, `closeSeq`, `disposition` and `bodySha256`. The audit head must
-match the restore head or a verified ancestor of it. The audit registry revision must be at or
-below the current revision. A later plan can therefore apply current protections to the same
-audited IDs.
-
-For a superseded legacy import whose sole original link is `worker-target`, explicit approval
-of the exact cohort can cover that link. Set `legacyWorkerTarget` to its exact native worker UUID,
-set `disposition` to `superseded` and use the import sequence for both `originalSeq` and
-`closeSeq`. The import must already carry the superseded state. The planner checks the worker
-target, recipient and body digest against the restored journal. For example, one entry in the
-cohort's `originals` array could be:
-
-```json
-{
-  "id": "legacy-original",
-  "owner": "example/tech",
-  "originalSeq": 12,
-  "closeSeq": 12,
-  "disposition": "superseded",
-  "bodySha256": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "legacyWorkerTarget": "12345678-1234-4234-8234-123456789abc"
-}
-```
-
-All existing protections still apply. The prepared receipt binds the exact cohort digest, and
-activation qualifies the selection again against the live history. The original link is retained
-in the checkpoint. Standing policies continue to protect this legacy link.
-
-For an exact, approved superseded legacy import flagged by the `complete` body-token
-heuristic, set `legacyCompleteToken` to `true` and use the import sequence for both
-`originalSeq` and `closeSeq`. Qualification checks the token and exact body digest in
-the restore. Canonical review and bus references remain protected, along with open work,
-questions, message links and all other eligibility checks. An entry with both legacy
-markers must qualify each one. The exception applies only to the approved one-time
-cohort. Ordinary and standing-policy compaction continue to protect these bodies.
-
-An exact one-original cohort can qualify a handled legacy duplicate that cannot
-match a delivery SHA. Set `disposition` to `handled`, use the import sequence
-for `originalSeq` and `closeSeq`, and supply `legacyHandledDuplicate` with
-`survivorId`, `survivorSeq` and `recipientReceiptId`. Both imports must be
-handled transport imports with the same self-recipient, body and evidence. The
-candidate must have no links or structured references. The earlier survivor
-must contain the full body and its original worker-target link. The receipt
-must be a native message from that recipient naming both IDs and linking the
-determination evidence. Restore and live qualification both check these
-conditions. The survivor and unrelated originals remain outside the selection.
-The receipt establishes recipient disposition. Activation still requires
-approval for the exact prepared activation receipt.
-
-For an approved legacy import that still has closed-request references, list the exact
-references in `closedRequestReferences`. Each entry names the `request` ID and the
-journal `seq` of its source reference or close reason. List entries in sequence order
-and use the original import sequence for both `originalSeq` and `closeSeq`.
-Qualification verifies the unchanged original body in an independent restore and requires
-an authenticated close by each importing request's owner. It preserves the source fields
-and original IDs. Any other reference still applies, even when it appears in the same event.
-This exception requires the exact one-time cohort and does not apply to standing policy.
-
-Use the same independent restore and writer-custody checks as the
-[filesystem compaction runbook](#filesystem-compaction-runbook). Keep decisions, approvals,
-receipts and archives accessible. Use absolute paths outside the checkout and authoritative state
-for the restore, plan, evidence and receipt. Keep the evidence and receipt outside the restore.
-In the examples, shell variables stand for those paths and the operator's exact references and IDs.
-Set `approval_ref` to the existing user decision that authorizes this one-time scope. Set `cohort`
-to the audited file's absolute path and `cohort_sha256` to the approved SHA256 of its raw bytes.
-Keep the file byte-identical through activation.
-
-1. Run the read-only plan on the independent restore and save the output. Replay proof runs in
-   memory and reports state equivalence, the head and event count, covered projections, and the
-   count and byte size of removed bodies.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction plan \
-     --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
-     --restore "$restore" > "$plan"
-   ```
-
-   Review the exact IDs and protection reasons. An empty selection reports `replay: null` and
-   `evidence: null` and ends the procedure. Otherwise, confirm `replay.stateEquivalent` and
-   extract the evidence for both later commands. The plan and evidence both record `cohortSha256`.
-   The schema 3 recipe binds the cohort digest, approval and exact selection to the cutover,
-   `baseHead` and registry revision.
-
-   ```sh
-   jq -e '.evidence' "$plan" > "$evidence"
-   ```
-
-2. Prepare with a fresh receipt path and the same approval, cohort, digest, restore and evidence.
-   Prepare takes no reservation.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction prepare \
-     --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
-     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
-   ```
-
-3. Obtain explicit activation approval for the exact returned receipt ID and preserve it. Run
-   activate with that receipt ID and approval. Activation reserves the live head only while it
-   runs, qualifies the selection again over the full history to that head, including replay
-   equivalence, and refuses with `compaction-selection-changed` when a later write protects a
-   selected original.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
-     --closed-history "$approval_ref" --cohort "$cohort" --cohort-sha256 "$cohort_sha256" \
-     --restore "$restore" --evidence "$evidence" \
-     --receipt "$receipt" --approval "$activation_ref"
-   ```
-
-4. Verify that the selected checkpoint serves the expected metadata and reports `bodyExpired: true`
-   for the selected originals. Confirm that protected bodies and non-body projections stay
-   accessible. Preserve the independent restore and committed journal chain. Use the same
-   [cancellation or exact retry rules](#filesystem-compaction-runbook) if interrupted.
-
-The selected bodies become unavailable from the active checkpoint. The retained history,
-predecessor journals and independent restore still carry the original data. Disk reclamation and
-automatic activation are outside this procedure.
-
-## One-time legacy archive
-
-Use the one-time closed-history procedure with `"legacyArchive": true` on the
-cohort file. Freeze one inventory at an audited journal head. Keep only exact
-historical originals whose bodies are recoverable from the verified restore and
-whose current owners and references can be accounted for. The same cohort file
-records each ID, original and close sequence, recipient and body digest. Use
-the import sequence as the close sequence for an import-time disposition.
-Keep open work, pending decisions, unverified aliases and unique operational
-evidence out of the approved selection.
-
-The mode accepts a terminal transport import, a transport import with a later
-authenticated recipient close, or a bound recipient close of a historical
-notice with a verified exact source edge. It rechecks delivery, blocked paths,
-active requests and protected evidence. For an authenticated closed request it
-can preserve the exact source and closure reference while the original body
-remains available in the restore. Unknown and active references still protect the
-original. A plan with any excluded original has no preparation evidence.
-Review the exact eligible set and obtain approval for the cohort digest before
-preparation. Activation requires the existing separate approval for the receipt.
-
-A historical worker route requires an explicit `archiveWorkerRoute` on the exact
-cohort entry. Record `target`, `parentReceiptId`, `parentReceiptSeq`, `evidence`
-and `evidenceSha256`. Review the original ID, owner, body digest and route against
-the exact parent evidence before approving the cohort. The planner checks the
-recipient parent's native receipt and its evidence link against the restored
-journal. The archive preserves the recorded route, import provenance and other
-protections. It supplies no worker delivery or handling evidence.
-
-For an original with authenticated closed-request references, an
-`archiveReviewOpen` list can bind exact historical `review.brief.open`
-positions. Each entry records the event `seq` and zero-based `index` of the
-full original ID. The planner verifies the generated review event, exact
-position and a newer review for that game which omits the original. It checks
-those conditions again at activation. The cohort leaves the historical arrays
-intact. Unlisted positions, current open lists, other review fields and
-operational references retain their protections.
-
-An `archiveDecline` entry can also bind the exact `promptSeq` and `replySeq`
-of a recipient-attested decline recorded before the authenticated close. The
-planner validates both decision receipts against the original ID and body
-digest. It preserves the prompt and reply events and scopes the exception to
-their original-ID fields. Other decision fields and references retain their
-protections.
-
-For exact completed-work chains, set `archiveWorkChain: true` and `window: 0`
-in a legacy archive cohort. List only collected, handled native originals
-reachable from its proved citations. A root entry's `archiveWorkCitation`
-binds its exact `work.blocked.reason` or `work.evidence.ref` field. It records
-the citation, resolution, deployment, deployed evidence and owner finish
-sequences, plus the replacement reference and audited artifact digests.
-A merge acknowledgment also records its exact recipient close sequence.
-Review the replacement and deployment bytes before approving the cohort
-digest. The planner verifies the journal links, rechecks later work changes
-and preserves every additional reference. Approved lists of historical
-review positions receive the same exact-position and newer-review checks.
-This mode changes no checkpoint or event format.
-
-An archived body leaves its original ID, digest, links, and disposition in active
-replay. Body reads report `bodyArchived` as `import-only` or `recipient-closed`.
-An import-only record supplies no new evidence of a historical owner close.
-The archived checkpoint retains only the fingerprints necessary to preserve
-legacy delivery deduplication. The archive format requires a qualified reader
-on every active writer before activation.
-
-Keep the independently verified restore and a copy of the **activation output**
-in evidence custody. That receipt binds the exact restored source. The
-workspace maintainer can check and recover one original body using
-`store compaction archive read MESSAGE_ID --receipt ABSOLUTE_FILE`. The
-command verifies the selected checkpoint's lineage, restore commitment, and
-original identity and digest. Reuse of the pinned restore directory would
-break recovery for that receipt.
-
-For new messages, record exact recipient collection and closure through the
-normal lifecycle. Use full IDs in typed message, work and question references.
-This keeps later eligibility independent of legacy prose and import-time
-disposition.
-
-## Standing closed-history policy
-
-Set a single top-level rule in `coordination-kit.json`. It applies to every
-recipient in the workspace. Run compaction explicitly. Plan, prepare and
-activate use this rule automatically unless you supply an
-[explicit one-time cohort](#one-time-closed-history-compaction).
-
-```json
-{
-  "compaction": {
-    "keepRecent": 100,
-    "minAgeDays": 30
-  }
-}
-```
-
-- `keepRecent` protects the most recent closed originals **per recipient**.
-  A positive count must be at least 100.
-- `minAgeDays` measures age from the close, or the original when there is no
-  close, to the head event of the history being evaluated. Both count and
-  age protections apply independently.
-- To remove both floors, set both fields to zero. A zero count requires a
-  zero age. Removing the entire rule selects the [ordinary procedure](#filesystem-compaction-runbook).
-
-A zero count still requires a verified recipient close. An imported disposition
-alone leaves the body protected. A handled original needs proof of handling,
-which can come from the durable structured records of a generated review.
-A superseded original needs a verified successor.
-
-Open bodies, unresolved delivery, unverified dispositions, active
-dependencies and still-needed sole evidence stay protected. A live dependency
-protects its target through closed or already-expired messages. Expiring a body
-preserves the original ID, disposition, links and deduplication information.
-Review the reported protection reasons for any remaining owner action.
-
-### Preview a standing policy
-
-Check eligibility before making backup or restore copies.
-
-```sh
-coordination-kit --root "$workspace" store compaction plan
-```
-
-The read-only preview evaluates the selected checkpoint and committed tail.
-Record `head` (sequence and hash), `registryRevision` and `policy.configSha256`.
-Review `selectedCount`, the selected IDs and the protection reasons in
-`excluded`. The preview checks for concurrent changes before returning.
-It creates no restore, replay proof or receipt.
-
-If `selectedCount` is zero, end the pass. Otherwise, take a fresh independent
-restore as described in the [runbook](#filesystem-compaction-runbook).
-Only full qualification produces evidence for prepare and activate.
-
-### Qualify and apply a standing policy
-
-Run each step from the primary workspace checkout. Keep the restore, evidence
-and receipt together. Use the same retention terms throughout the run.
-
-1. Qualify against the restore. Review the result and extract the evidence
-   only when the qualified selection is nonempty.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction plan \
-     --restore "$restore" > "$plan"
-   jq -e '.evidence' "$plan" > "$evidence"
-   ```
-
-   The cohort includes originals meeting the age rule across all recipients.
-   `selected` and `excluded` cover cohort members. The latter gives reasons
-   for protecting bodies, including the recent messages kept for each recipient.
-   `cohort: {count, sha256}` summarizes the canonical JSON array of selected IDs.
-
-   The schema 3 proof in `evidence` has `kind: "closed-history-policy"`,
-   `baseHead`, `cohort`, `cutoverId`, `policy`, `policySnapshot`,
-   `registryRevision` and `selected`. The binding contains only
-   `policy.configSha256`, the SHA-256 digest of the canonical JSON for
-   `policySnapshot`. The snapshot stores `keepRecent` as `window` alongside
-   `minAgeDays`. There is no policy ID. The receipt ID identifies this run.
-
-2. Prepare with a fresh receipt path. Prepare checks the configured terms,
-   restore and live journal through the base head. The schema 2 receipt records the
-   policy binding and cohort.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction prepare \
-     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
-   ```
-
-3. Activate using the returned receipt ID. The configured command takes no
-   `--approval` and returns no `approval` field. Under the reservation it
-   rechecks the binding and qualifies the selection against the live history.
-
-   ```sh
-   coordination-kit --root "$workspace" store compaction activate "$receipt_id" \
-     --restore "$restore" --evidence "$evidence" --receipt "$receipt"
-   ```
-
-   Changed or missing terms prevent a new activation with the old proof.
-   Replan and prepare fresh evidence and a new receipt if the terms change
-   before fencing. After fencing, retry the exact activation with its original
-   evidence and receipt. The retry verifies the saved terms against the
-   fenced selection.
-
-4. Verify the result and keep the restore as in step 4 of the
-   [one-time procedure](#one-time-closed-history-compaction).
 
 ## Schema
 
@@ -738,6 +197,7 @@ In-memory projection maps derived from committed events:
   state (`sent`, `delivered`, `handled` or `superseded`), `unconfirmed`, delivery and
   close times, work ID, superseding ID, evidence and legacy provenance. Historical
   `msg.retained` events and retained imports replay as `delivered`. Look up messages by recipient, sender or ID.
+  A body removed from an earlier reduced checkpoint reads as `bodyExpired: true`.
 - `wake_state`: per recipient, `pending` (a send since its last pull) and the `outstanding` wake.
 - `wake_failures`: per recipient, the sequence of its last `inbox.read` (`read_seq`, 0 before
   any), the count of guarded and failed wakes since then and the latest 20 of their IDs.
@@ -765,12 +225,10 @@ Historical runner events and review briefs replay into these maps. Nothing write
   unique per `(work, n)`, where `id` is `<work>/D<n>` and `supersedes` is `<work>/D<k>` or null.
 - `requests`: one row per [imported request](#requests) with its owner, kind, summary, ledger
   state, question status, source, named work IDs, reason, required owner and close.
-- `policy_holds`: one row per coordinator-issued user hold with issuer, exact scope and the
-  approval references for set and release.
 - `compaction_policies`: historical rows replayed from journaled policy events.
-  The current [standing rule](#standing-closed-history-policy) comes from configuration.
 - `holds`: one row per hold with its owning role (null for an imported hold without one), scope,
   covered work items, source, ledger state, reason, state (`active` or `released`) and times.
+  Historical user policy holds replay here as ordinary holds with `source: user-policy`.
 - `sessions`: the latest `session.started` per role: harness, native ID, CLI version and time.
   Historical rows retain their recorded `cwd`. New rows project it as `null`.
 - `handoffs`: one row per handoff with its scope, from and to harness, state and opening and update
@@ -782,17 +240,19 @@ Event kinds: `msg.sent`, `msg.imported`, `inbox.read`, `msg.closed`, `msg.retain
 `work.unblocked`, `work.ready`, `work.finished`, `work.retained`, `question.opened`,
 `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`,
 `question.cancelled`,
-`hold.set`, `hold.released`, `hold.imported`, `compaction.policy-set`, `compaction.policy-revoked`,
-`request.imported`, `request.closed`, `store.retired`, `session.started`, `handoff.opened`,
-`handoff.ready`, `handoff.state` and `handoff.active`. Coordination Kit no longer writes
-`wake.rearmed`, `bus.event`, `bus.complete` or `review.brief`; historical events of these kinds
+`hold.set`, `hold.released`, `hold.imported`, `hold.policy-set`, `hold.policy-released`,
+`compaction.policy-set`, `compaction.policy-revoked`, `request.imported`, `request.closed`,
+`store.retired`, `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state` and
+`handoff.active`. Coordination Kit no longer writes `wake.rearmed`, `bus.event`,
+`bus.complete`, `review.brief`, `store.cutover`, `hold.imported`, `hold.policy-set`,
+`hold.policy-released`, `compaction.policy-set`, `compaction.policy-revoked`,
+`request.imported`, `request.closed` or `store.retired`; historical events of these kinds
 still replay and validate. A kind with no projection is still stored and chained, so a
 later projection can read it on its next rebuild. A journal may also hold `reminder.claimed`,
 `reminder.settled`, `notice.consumed` and `notice.released` from the retired reminder ledger and
 native notice proofs, and generated coordinator attention as ordinary messages. They replay
 without error: a notice ends the exact outstanding wake it names, an attention message closed with
 `attention-source-cleared` keeps no delivery time, and the reminder kinds project nothing.
-Compaction still qualifies these events.
 
 Reconstructing reminder files uses the recorded actor. Both reminder kinds retain
 their coordinator records under `coordinator/reminders/<id>/<seq>.json` for the historical
@@ -859,8 +319,7 @@ that holds no secret is rephrased:
 
 ## Writer fence
 
-Exact native writers resolve their current binding. These include
-`request close`, work writes,
+Exact native writers resolve their current binding. These include work writes,
 own question and hold writes, `session start`, `handoff ready` and `handoff active`.
 Routine messages accept [role addresses](messages.md#store-messages).
 Sends without a selected role or native match can use `[unbound]`. That address carries
@@ -905,7 +364,7 @@ confirm current authority before transferring ownership.
 
 ### Codex workers
 
-Under file authority, a Codex child of a role's bound Codex conversation can start an approved
+Under file authority, a Codex child of a role's bound Codex conversation can start an open
 item that the role owns, linked to a parent item, then record that item's `implemented`
 evidence and mark it ready. It runs from its own environment, without `--native-id`:
 
@@ -928,12 +387,12 @@ caller `caller-unbound`.
 ## Operator commands
 
 Coordination Kit assumes operators with access to the workspace and its state are authorized.
-Operator commands can run outside a registered conversation. Examples include store export
-and maintenance, message status and history with bodies, policy holds, harness selection, and
-opening or advancing a handoff. The workspace registry still resolves target roles and bindings.
+Operator commands can run outside a registered conversation. Examples include store
+maintenance, message status and history with bodies, harness selection, and opening or
+advancing a handoff. The workspace registry still resolves target roles and bindings.
 
-Filesystem access and locking, registry revisions, journal writer coordination, lifecycle
-approval references, holds and wake guards still apply. Configure filesystem access to the
+Filesystem access and locking, registry revisions, journal writer coordination, holds and
+wake guards still apply. Configure filesystem access to the
 store and its backups for the people and processes trusted to operate the workspace.
 
 ## Wakes
@@ -967,15 +426,14 @@ reconstruct a receipt. Every form suppresses another wake for the same role in t
 queue. Older clients cannot reconstruct `action-v2` proofs. Upgrade queue readers before
 mixing versions.
 
-For a renamed recipient, an `action-address-v2` claim (`action-address-v1` before 20.0.0) keeps the stored key
-in `role` and the exact public notice address in `noticeRole`. Reconstruct
-the action notice from that address. Queue guards check both addresses.
-Existing claims and receipts keep their original bytes. Require readers
-that understand this format before opening the replacement route.
+A historical `action-address-v2` claim (`action-address-v1` before 20.0.0) keeps the stored
+key in `role` and the public notice address in `noticeRole`. Replay reconstructs the action
+notice from that address, and existing claims and receipts keep their original bytes.
 
 To preview retirement of one inactive, checkpointed receipt, use
 `store history prune --retire-wake-receipt UUID`. Apply the exact plan with the same UUID,
-`--apply --plan-sha256 SHA256 --approval REF`, after all affected readers and maintenance writers support journal proofs. The command verifies the receipt bytes and the selected proof under the existing
+`--apply --plan-sha256 SHA256`, after all affected readers and maintenance writers support
+journal proofs. The command verifies the receipt bytes and the selected proof under the existing
 UUID lock. It keeps the lock, and a repeated apply against the same selection reports
 the file already absent. Journal pruning preserves definitive proofs. Sending, ambiguous
 and legacy receipts without a definitive journal proof remain in place.
@@ -986,8 +444,8 @@ unregistered, unbound or held recipient (`ownership` not `active`, or `phase` `h
 `source-held`) gets no wake. Then the store guard (`questionHoldGuard`, the default `storeGuard`
 port of `wakeRecipient`) withholds it while the recipient has a pending question or an active
 hold with scope `role`, logged `guarded` with `recipient-question-pending` or
-`recipient-hold-active`. User policy holds for the exact role or its game withhold wakes with
-`recipient-policy-hold-active`. Work-scoped holds and role-owned game holds apply at work start.
+`recipient-hold-active`. The wake blocker reports `kind: "hold"` for every hold, including a
+replayed user policy hold. Work-scoped holds and role-owned game holds apply at work start.
 The guard is checked when claiming a wake and again before native delivery.
 
 For Codex the queue path also checks, on one control connection, that the thread takes direct
@@ -1025,7 +483,7 @@ alike. Without a configured coordinator, or when the registry does not bind it, 
 no report. A role's own failed wakes are never reported to itself.
 
 Pending questions withhold send-time wakes to their owner, including `--intent unblock`
-messages. Role holds, policy holds and native input guards still apply. A wake never answers or
+messages. Role holds and native input guards still apply. A wake never answers or
 clears a prompt or hold. When the owner answers or cancels its question or releases its hold, the
 command attempts one guarded wake. If that wake is deferred and originals are still unread,
 the result reports their count under `wake.inboxPending` and names the inbox command to run
@@ -1062,8 +520,7 @@ or a repository-local `coordination-kit.role` setting. If neither is set, use
 available native attribution, the record's owner for an existing question or
 hold, or the sole registered role. Select the role explicitly when required
 attribution is ambiguous. An explicitly selected role must agree with the
-record's owner for updates that act on its behalf. Selected-generation commands
-use their admitted native binding. A question record represents a prompt and
+record's owner for updates that act on its behalf. A question record represents a prompt and
 its durable answer.
 
 ### Questions
@@ -1100,12 +557,6 @@ its durable answer.
 - `question cancel Q --reason R` cancels the caller's pending question. Answering or
   cancelling a closed question is a no-op when it repeats the recorded close, else
   `already-closed`. Neither requires native evidence.
-- For a question opened under Codex, use `question cancel Q --reason R --approval REF`
-  to cite explicit user approval even after moving to another harness. The
-  `question.cancelled` event and command result include `approval`. Retry with the same
-  reason and reference. Adding or changing evidence after cancellation returns
-  `already-closed`. Supplying `--approval` for a question opened on Claude returns
-  `legacy-question-required`.
 - `--depends-on REPOSITORY:WORK_ID` on `question open` fences that exact work item at start, ready
   and finish on either harness. New `question.opened` events record the opener's `harness`.
 
@@ -1174,8 +625,8 @@ Before the first disposition, stop and drain every writer, including runners and
 CLI copies. Upgrade them together offline, verify the journal and rebuilt question and decision
 views, then restart only upgraded writers. No existing receipts need migration. Mixed writers
 and downgrades are unsupported. The schema-1 `question.projection` event reserves the
-`question.answered:Q` key instead of allocating a decision. Compaction and generation reset
-retain the event and key. Version 13.6.2 can read the event but ignores the disposition when
+`question.answered:Q` key instead of allocating a decision. History pruning retains the event
+and key. Version 13.6.2 can read the event but ignores the disposition when
 numbering. The reserved key blocks its writeback with `store_operation_failed` when it tries
 to allocate a number. It can still block subsequent answers or record a file failure.
 
@@ -1190,28 +641,10 @@ Reusing the ID in any other case returns `id-conflict`.
 `approval-ledger:<id>` hold it owns; a repeated release is a no-op. Holds also gate `work start`
 ([hold seam](#hold-seam)). Historical `game:G` holds retain their effect and can be released.
 
-### User policy holds
-
-Use `hold policy-set H --reason R --approval REF` to record an explicit user
-instruction. Choose one selector below. `REF` cites the instruction. `H` is a
-distinct `policy-` ID. Use `--owner ROLE` to attribute the instruction to a
-specific issuer. Set appends `hold.policy-set` with the ID, issuer, scope,
-reason and approval reference.
-
-| Selector                    | Work starts covered                 | Wakes covered        |
-| --------------------------- | ----------------------------------- | -------------------- |
-| `--role ROLE`               | Items owned by the registered role  | The registered role  |
-| `--app ID`                  | Items in the configured app         | Its registered roles |
-| `--work REPOSITORY:WORK_ID` | That exact repository and work item | None                 |
-
-`hold policy-release H --approval REF` appends `hold.policy-released` for the exact policy
-hold. Release keeps independent questions and holds intact. It attempts existing guarded wakes
-for the affected registered roles. Matching retries are idempotent. Released IDs stay in history.
-
-`hold list`, work show and status expose the exact target, issuer and approval references under
-`policy`. The store appends these events and checks covering holds and work-start admission
-under the same write lock. The derived policy projection is added when an existing schema-1
-store is opened by a CLI that supports it.
+Historical user policy holds (`hold.policy-set` events) replay as ordinary holds with
+`source: user-policy`. A `role:<role>` policy hold becomes that role's own `role`-scope hold.
+An `app:` or `work:<repository>:<id>` policy hold is owned by its issuer. They appear in
+`hold list`, and the owner releases one with `hold release ID`.
 
 ### Lists
 
@@ -1229,17 +662,12 @@ role, harness and bound conversation, the registry revision, phase and ownership
 `handoffs/<role key>/current.md` under the selected state directory (in a legacy `games`
 layout, `handoffs/<scope>/current.md` with scope `games/<game>/<role>`, `kits/<kit>` or
 `game-coordinator`),
-counts of pending questions, active holds (including user policy holds for the role or game),
-and open inbox messages (`sent` and `delivered`), and each open handoff that
-includes the role. A role whose phase is `held` or `source-held` is refused `session-held` with
-the phase; an unbound caller gets the fence refusal unless the rebind below applies. Repeating it
-appends another event.
+counts of pending questions, active holds and open inbox messages (`sent` and `delivered`),
+and each open handoff that includes the role. A role whose phase is `held` or `source-held` is
+refused `session-held` with the phase; an unbound caller gets the fence refusal unless the
+rebind below applies. Repeating it appends another event.
 
 The immediate result still includes `session.cwd`. New events omit the working directory.
-Both formats count toward the session retention window. Only historical starts with a stored
-`cwd` can be selected for directory reduction. Once a start without it ages
-out of the window, the planner reports `session-cwd-absent` unless the event
-was already compacted.
 
 ### Rebind after /clear
 
@@ -1301,7 +729,7 @@ its own readiness and activation.
 
 ## Work records
 
-Approval, owner, scope, criteria and decisions stay in `docs/work/<id>.md` on the repository's
+Owner, scope, criteria and decisions stay in `docs/work/<id>.md` on the repository's
 `main`; the store holds each item's live progress, keyed by (repository, work ID). The repository
 is the registered repository that holds `--repository-root` or `--root` (default: the working directory), named as
 [`status`](commands.md#status) names it: the game or kit ID, `game-coordinator`, or the directory
@@ -1315,14 +743,14 @@ for attribution (`owner-unresolved` when no owner applies). An explicit
 native or worker claim must match the owner. The work file is read from the
 local `refs/heads/main` (`work-file-missing` when absent).
 
-| Verb                                                                           | Event            | Rule                                                                                                                                                          |
-| ------------------------------------------------------------------------------ | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]` | `work.started`   | `status: approved` on `main` (`work-not-approved`), no open hold covers the item (`work-held`). A repeat is a duplicate; another parent is `parent-conflict`. |
-| `work evidence ID --stage STAGE --sha SHA [--ref REF]`                         | `work.evidence`  | `approved` or `done` on `main`. The same stage, commit and reference record once. Allowed after finish, since acceptance stages continue.                     |
-| `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                |
-| `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                              |
-| `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                     |
-| `work finish ID`                                                               | `work.finished`  | Closes approved work once shipment is verified when required. See [finish](#finish).                                                                          |
+| Verb                                                                           | Event            | Rule                                                                                                                                                                    |
+| ------------------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]` | `work.started`   | `status: proposed` or `approved` on `main` (`work-not-open`), no open hold covers the item (`work-held`). A repeat is a duplicate; another parent is `parent-conflict`. |
+| `work evidence ID --stage STAGE --sha SHA [--ref REF]`                         | `work.evidence`  | `proposed`, `approved` or `done` on `main` (`work-not-open`). The same stage, commit and reference record once. Allowed after finish, since acceptance stages continue. |
+| `work block ID --reason TEXT [--owner ROLE]`                                   | `work.blocked`   | Not finished. `--owner` names the registered role that can clear it. The same open block again is a duplicate.                                                          |
+| `work unblock ID`                                                              | `work.unblocked` | Clears the open block; none open is a duplicate.                                                                                                                        |
+| `work ready ID`                                                                | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished.                                                                                               |
+| `work finish ID`                                                               | `work.finished`  | Closes open work as done once shipment is verified when required. See [finish](#finish).                                                                                |
 
 Stages are `implemented`, `merged`, `verified`, `published` and `deployed`; a SHA is 7 to 64
 lower-case hex digits (upper case is folded). Reasons and references are one line of at most
@@ -1333,7 +761,7 @@ be registered (`repository-unregistered`) and hold the parent's work file on its
 (`parent-missing`). The child stays owned by its own role.
 
 A new block with a named role addresses a notice to the role that can clear it. A child becoming
-ready addresses its approved parent work's registered owner. The transition and its notice commit
+ready addresses its parent work's registered owner. The transition and its notice commit
 together. Its [guarded wake](#wakes) uses the existing inbox and coalesces with an outstanding
 notice. The message carries a work reference so the recipient can read the current record for
 details. An unchanged transition writes nothing. A notice whose action has ended stays readable
@@ -1341,8 +769,8 @@ in the inbox, and wake planning skips it.
 
 ### Finish
 
-The owner runs `work finish ID` once to record approved work as done, using the
-exact work ID and merged SHA in the existing evidence. The file may remain
+The owner runs `work finish ID` once to record open (proposed or approved) work as done, using
+the exact work ID and merged SHA in the existing evidence. The file may remain `proposed` or
 `approved`. Existing terminal work files retain their declared outcome. For an app, kit or item
 with a shipment boundary, a fresh `done` finish checks the same shipment evidence
 as `status`. Missing evidence returns `work-shipment-unverified` and records no
@@ -1352,8 +780,8 @@ work file on the repository's `main` names it in `supersedes` (one ID or a list)
 `successor-missing` refuses it otherwise. The `work.finished` payload is
 `{repository, id, owner}` for `done`, adds `status` for `cancelled`, and adds `status` and
 `successors` (the superseding IDs in ID order) for `superseded`. A payload without `status` reads
-as `done`. Compaction never reduces work events, so the extra fields replay and rebuild like the
-rest of the payload. A finished record leaves the open items of
+as `done`. History pruning never reduces work events, so the extra fields replay and rebuild like
+the rest of the payload. A finished record leaves the open items of
 [`status`](commands.md#status), whatever its status.
 
 A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded` (a
@@ -1363,7 +791,7 @@ record made only by evidence or import). A finished record carries `finishedStat
 retained items, parent and children) or null, and the holds covering the item. `work history ID`
 prints the item's work events in order.
 
-A verified workspace checkout rebind joins work under the previous and current
+A recorded workspace checkout rebind joins work under the previous and current
 repository names. Find and show report one item, including child links under
 either name. For a parent with no record, the view lists those links as
 top-level `children`. History preserves the original event references. If both names
@@ -1373,24 +801,18 @@ With one existing record, writes and message transfer checks use its stored
 key. A previous name used by another repository in the workspace inventory is
 ineligible for continuity projection.
 
-The owner can run `work finish ID --previous-repository REPOSITORY` with the
-exact previous name from the verified rebind. The file on `main` must be
-`done`. Both records must have owner-attributed starts, agree on parent and
-readiness, and have no block, covering hold or pending dependency. The
-journal commits both `work.finished` events in one batch with reciprocal
-`pairedRepository` fields. Find and show retain both records, their evidence
-and children, and display the completed pair. An exact retry appends nothing.
-Independently finished records remain a conflict. Older readers can replay
-the individual finishes and may still display a repository conflict.
+Historical paired finishes, two `work.finished` events in one batch with reciprocal
+`pairedRepository` fields, display as one completed pair. Find and show retain both records,
+their evidence and children. Independently finished records remain a conflict.
 
 ### Hold seam
 
 `work start` and `work show` ask a `HoldLookup` port for the active holds covering the item. The
 default, `storeHolds`, reads the [hold records](#holds): a `work:` hold that names the item, a
 `role` hold whose owner is the item's owner, and an `app:` hold whose app is the item's
-repository. Historical `game:` holds still cover the same repository. It also covers items under an exact [user policy hold](#user-policy-holds).
-`store import --approval-ledger` records each ledger hold as one `hold.imported`
-event, which the hold projection applies:
+repository. Historical `game:` holds still cover the same repository, and replayed user policy
+holds cover items through their ordinary scope. Historical approval-ledger imports recorded each
+ledger hold as one `hold.imported` event, which the hold projection applies:
 
 ```json
 {
@@ -1439,33 +861,10 @@ one repository that holds it.
   the nodes within `--depth` edges (default 2, either direction) of one item, as JSON. `work-unknown` and `work-ambiguous` refuse an ID.
 - `graph why --decision [REPOSITORY:]WORK_ID/Dn` prints the decision, the older decisions it
   supersedes and the newer ones that supersede it (nearest first), each with its work item's
-  approval reference, and `current`, the newest of the chain.
+  `approved` line, if any, and `current`, the newest of the chain.
 
 Both commands return schema 2 JSON and read Git and the selected store on every invocation.
 `unavailable` lists repositories whose work files could not be read.
-
-## Approval-ledger import
-
-`store import --approval-ledger FILE` maps each entry of the frozen approval ledger
-(`schemaVersion: 1`, `entries` as a list or keyed object, `independentHolds`) to a work item.
-`--dry-run` takes no caller and writes nothing (it reads the store when one exists, else uses an
-in-memory one). A real import records everything in one transaction,
-and repeats as a no-op.
-
-| Ledger                                                     | Imported as                                                                                                                                                                                                                                                                                     |
-| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Entry                                                      | The work item in the repository of its `owner` (a role name, or an object with a `role`) whose ID is the entry's `work` (or `workId`), its ID or its leading work ID (`mapped-id`), else whose title equals its `title` or `behavior`, ignoring case and a trailing full stop (`mapped-title`). |
-| `implementationSha`, `mainSha`, `deployedSha`              | `work evidence` at `implemented`, `merged` and `deployed`, with the reference `approval-ledger:<entry>`.                                                                                                                                                                                        |
-| `stage` `verified`, `published`, `deployed` with `mainSha` | `verified` (and, for `published`, `published`) at `mainSha`, once per `interactionProof` item: the item as one line, or `approval-ledger:<entry>/interactionProof/<n>` when longer than 512 characters or secret-shaped.                                                                        |
-| `unresolved` item                                          | A `work.retained` item: its text (or `gap`, `description`, ...), its owner (`owner` or `requiredOwner` when registered, else the entry owner) and next boundary (`nextBoundary`, `next` or `nextAction`, else `next safe boundary`).                                                            |
-| `independentHolds`                                         | One [`hold.imported`](#hold-seam) per hold, top level or inline in an entry, owned by its recorded owner, with its ledger `state` and its `behavior` or `reason` as the reason, covering the work items of the entries that name it. Never released by import.                                  |
-
-Outcomes per entry: `mapped-id`, `mapped-title`, `no-work-file`, `ambiguous` (several titles),
-`owner-unregistered`, `repository-unavailable` and `invalid`; they sum to `entries`. Import never
-creates a work file: `stubs` lists the unmapped entries per owner and repository for the owners to
-stub, and their evidence and retained items are counted under `skipped`. The output also counts
-inserted and unchanged events per type (`events`), SHA fields that are not object names
-(`skipped.invalidSha`), and holds in total, closed, without a registered owner and covering no item.
 
 ## Library API
 
@@ -1482,7 +881,7 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `store.head()`, `store.eventByKey(key)`, `store.verify()` and `store.rebuild()`.
 - Messages: `sendMessage`, `readInbox`, `peekInbox`, `closeMessage`, `messageStatus`,
   `messageWithBody`,
-  `recipientMessages(store, role, states)`, `messageHistory` and `exportSince`. They trust their
+  `recipientMessages(store, role, states)` and `messageHistory`. They trust their
   `Actor`; a caller that is not the CLI resolves it with `resolveCaller(registry, env, options)`
   or passes a role it owns.
 - Wakes: `wakeRecipient(context, role)` after a committed send and `wakeState`. `reportWakeFailures`,
@@ -1491,8 +890,7 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
 - Projections: `PROJECTIONS` and `MESSAGES_PROJECTION`. A new projection is a `Projection` with
   its index names and one applier per event kind. Appliers populate JavaScript maps.
   `rebuild` replays existing events into fresh maps.
-- Requests and retirement: `importRequest`, `closeRequest`, `readRequests`, `REQUESTS_PROJECTION`,
-  `storeRetire`, `readLedgerRequests`, `RETIRED_PATHS`, `READ_WITH` and `COORDINATOR_ROLE`.
+- Imported requests: `readRequests` and `REQUESTS_PROJECTION`.
 - Notices: `storeNotice(store, sender, notice)` stores a notice once from the required
   `sender`, with `derivedId` for stable IDs. `DELIVERY_KIT_ROLE` and `DELIVERY_KIT_ACTOR` name
   the runner's reserved role.
@@ -1511,20 +909,18 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `storeHandoffReady`, `storeHandoffState`, `storeHandoffActive`, `storeHandoffShow` and
   `checkpointPath`.
 - Work records: `startWork`, `recordEvidence`, `blockWork`, `unblockWork`, `readyWork`,
-  `finishWork`, `retainWorkItem`, `readWorkRecord`, `readWorkRecords`, `workHistory`, `WORK_STAGES`,
-  `WORK_KINDS`, the `HoldLookup` seam with `HoldCover`, and `importedHolds`, which reads the imported events
-  alone. They trust their `Actor`;
+  `finishWork`, `readWorkRecord`, `readWorkRecords`, `workHistory`, `WORK_STAGES`,
+  `WORK_KINDS` and the `HoldLookup` seam with `HoldCover`. They trust their `Actor`;
   the owner check is the CLI's.
 - The CLI services `storeSend`, `storeInbox`, `storeDone`, `storeRetain`, `storeStatus`,
-  `storeHistory`, `storeExport`, `storeRebuild`, `storeQuestionOpen`,
+  `storeHistory`, `storeRebuild`, `storeQuestionOpen`,
   `storeQuestionAnswer`, `storeQuestionCancel`, `storeQuestionList`, `storeHoldSet`,
   `storeHoldRelease`, `storeHoldList` and `storeDecisionList`, and `StoreError` with its `code`.
 
 ## Requests
 
-`store retire --apply` imports each request of the retired request ledger that is not closed
-(`completed`, `cancelled` or `superseded`) as one `request.imported` event with the key
-`request.imported:<id>`:
+Historical `request.imported` events record requests imported from the retired request ledger,
+one per open request with the key `request.imported:<id>`:
 
 ```json
 {
@@ -1545,59 +941,5 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
 `owner` is the ledger assignment's role, else the request's creator. `work` lists the request's
 own ID and its target IDs that have the work-ID shape (`<prefix>-<4 digits>`). `status` lists an
 open imported request as a `requested` item of its owner's repository until a work file names it
-or its owner closes it, and as one of the `requests` of each work item it names.
-
-`request close R --reason TEXT [--work W]` records `request.closed`; only the owner's
-binding can (`not-owner`). `--work` names the work item that now carries the request, which then
-lists it with state `closed`. The same close again is a no-op (`duplicate: true`); another
-reason or work is `already-closed`. Reasons are one line of at most 1000 characters with no
-secret shape.
-
-An exact message source uses a bare canonical UUID, `message:ID` or `msg:ID`. If the closing
-owner sent or received that message and its body is intact, the close records the original ID,
-sequence and body digest in `sourceMessage`. The immutable source reference still points to
-the original.
-Closed-history compaction verifies this identity and the original body against an independent
-restore before it can let the active body expire. The activation receipt retains the archive
-and selection digests. Open requests, questions and other operational uses continue to
-protect originals.
-
-## Retirement
-
-`store retire` previews the import and archival of frozen protocol state.
-
-- The default preview and explicit `--dry-run` take no caller and read the existing store without writing.
-
-It reads the frozen request ledger from `<stateRoot>/accounting/checkpoint.json`, which must be
-intact and cover every journal event (`ledger-checkpoint-stale`), and counts the pending intake
-offers under `accounting/intake/`, which are dropped. An apply then:
-
-1. archives `roles/`, `accounting/`, `transport/`, `locks/`, `migration/`, `migration-plan.json`
-   and the coordinator's `var/work-protocol-fence.json`, whichever exist, as one tar.gz written by
-   the system `tar` to `<stateRoot>/archive/phase4-<UTC date>.tar.gz` (state-root members by
-   their relative path, the fence as `var/work-protocol-fence.json`);
-2. writes the manifest beside it, `phase4-<UTC date>.json`: `{schema, kind: "phase4-archive",
-archive: {name, sha256, bytes}, paths: [{path, files, bytes}], readWith, stateRoot,
-createdAt}`, where `readWith` names the coordination-kit 2.1.2 release to read it with;
-3. records every `request.imported` event and one `store.retired` event (key
-   `store.retired:phase4`, whose payload is the printed result) in one transaction.
-
-It never deletes or changes an original; deleting them needs separate user approval. A repeated
-`--apply`, or a dry run after it, prints the recorded result with `duplicate: true` and writes
-nothing. Output, one JSON object:
-
-```text
-schema        1
-kind          store-retire
-dryRun        true | false
-applied       true once store.retired is recorded
-duplicate     true when an earlier apply recorded it
-stateRoot     the resolved state root
-paths         [{path, present, files, bytes}]
-requests      {ledger, closed, imported, alreadyImported, unowned: [ID], byState: {STATE: N}}
-intakeOffers  {dropped}
-archive       {path, manifest, sha256, bytes}   (sha256 and bytes null on a dry run)
-```
-
-`unowned` lists imported requests whose owner is not a registered role, which no binding can
-close.
+or a historical `request.closed` event closes it, and as one of the `requests` of each work item
+it names. A closed request whose close names a work item lists it with state `closed`.

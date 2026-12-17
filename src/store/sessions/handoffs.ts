@@ -6,8 +6,7 @@
 // participant bindings and attributes operator actions.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
-import type { HoldView } from "../decisions/policyHolds.ts";
-import { listHolds } from "../decisions/questions.ts";
+import { type HoldView, listHolds } from "../decisions/questions.ts";
 import type { ProjectionRow } from "../projectionIndex.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
 import { type Actor, ensure, type StoredEvent } from "../types.ts";

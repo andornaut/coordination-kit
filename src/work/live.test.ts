@@ -8,9 +8,7 @@ import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
-import { readRegistry } from "../registry/store.ts";
 import { Store } from "../store/db.ts";
-import { releasePolicyHold, setPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   answerQuestion,
   cancelQuestion,
@@ -221,29 +219,29 @@ describe("work verbs", () => {
     }
   });
 
-  it("starts only an item approved on local main, not the working tree", () => {
+  it("starts a proposed or approved item on local main, not the working tree", () => {
     const fixture = kitFixture();
     const kit = live(fixture, IDS.kit);
-    expect(code(() => workStart(kit, {}, { id: "sk-0002", worktree: fixture.kit }))).toBe(
-      "work-not-approved",
-    );
     expect(code(() => workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }))).toBe(
-      "work-not-approved",
+      "work-not-open",
     );
     expect(code(() => workStart(kit, {}, { id: "sk-0009", worktree: fixture.kit }))).toBe(
       "work-file-missing",
     );
-    // An approval only on a branch does not count.
+    // A status change only on a branch does not count.
     commit(fixture.kit, "Branch point", {});
     git(fixture.kit, "checkout", "-q", "-b", "feature");
-    commit(fixture.kit, "Approve on a branch", {
-      "docs/work/sk-0002.md": workFile("sk-0002", "Proposed item", "approved"),
+    commit(fixture.kit, "Reopen on a branch", {
+      "docs/work/sk-0003.md": workFile("sk-0003", "Done item", "proposed"),
     });
-    expect(code(() => workStart(kit, {}, { id: "sk-0002", worktree: fixture.kit }))).toBe(
-      "work-not-approved",
+    expect(code(() => workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }))).toBe(
+      "work-not-open",
     );
     git(fixture.kit, "checkout", "-q", "main");
     git(fixture.kit, "merge", "-q", "--ff-only", "feature");
+    expect(workStart(kit, {}, { id: "sk-0003", worktree: fixture.kit }).record.state).toBe(
+      "started",
+    );
     expect(workStart(kit, {}, { id: "sk-0002", worktree: fixture.kit }).record.state).toBe(
       "started",
     );
@@ -287,43 +285,6 @@ describe("work verbs", () => {
     // The imported hold has no owner, so no binding can release it and it still covers the item.
     expect(code(() => releaseHold(store, kitActor, "approval-ledger:hold-1"))).toBe("not-owner");
     expect(code(() => workStart(kit, {}, sk))).toBe("work-held");
-    store.close();
-  });
-
-  it("checks exact policy targets before start and keeps other work available", () => {
-    const fixture = kitFixture();
-    const layout = loadLayout(fixture.root);
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    const authority = { layout, registry: readRegistry(layout) };
-    const actor = { nativeId: IDS.coordinator, role: ROLES.coordinator };
-    const item = (id: string) => ({ id, worktree: fixture.game });
-    const set = (id: string, scope: string) =>
-      setPolicyHold(store, authority, actor, {
-        approval: "request-1",
-        id,
-        reason: "User paused.",
-        scope,
-      });
-    set("policy-exact", `work:${GAME}:sg-0001`);
-    set("policy-app", `app:${GAME}`);
-    set("policy-art", `role:${ROLES.art}`);
-    expect(workShow(live(fixture), item("sg-0001")).holds).toMatchObject([
-      { id: "policy-exact", owner: ROLES.coordinator, policy: { target: { repository: GAME } } },
-      { id: "policy-app" },
-    ]);
-    expect(code(() => workStart(live(fixture, IDS.tech), {}, item("sg-0001")))).toBe("work-held");
-    expect(code(() => workStart(live(fixture, IDS.art), {}, item("sg-0002")))).toBe("work-held");
-    expect(
-      workStart(live(fixture, IDS.kit), {}, { id: "sk-0001", worktree: fixture.kit }).record.state,
-    ).toBe("started");
-    releasePolicyHold(store, authority, actor, { approval: "request-2", id: "policy-app" });
-    expect(code(() => workStart(live(fixture, IDS.tech), {}, item("sg-0001")))).toBe("work-held");
-    releasePolicyHold(store, authority, actor, { approval: "request-3", id: "policy-exact" });
-    expect(workStart(live(fixture, IDS.tech), {}, item("sg-0001")).record.state).toBe("started");
-    expect(code(() => workStart(live(fixture, IDS.art), {}, item("sg-0002")))).toBe("work-held");
-    const before = workShow(live(fixture), item("sg-0002")).holds;
-    store.rebuild();
-    expect(workShow(live(fixture), item("sg-0002")).holds).toEqual(before);
     store.close();
   });
 

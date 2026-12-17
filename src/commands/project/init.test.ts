@@ -23,7 +23,7 @@ import { readRegistry } from "../../registry/store.ts";
 import { Store } from "../../store/db.ts";
 import { setHold } from "../../store/decisions/questions.ts";
 import { init, projectRegister } from "./init.ts";
-import { taskApprove, taskPropose, taskShow, taskStart, taskWorkFile } from "./tasks.ts";
+import { taskClose, taskPropose, taskShow, taskStart, taskWorkFile } from "./tasks.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const REVIEWER = "00000000-0000-4000-8000-000000000002";
@@ -281,16 +281,14 @@ describe("standalone init", () => {
         "--description",
         "Check.",
       );
-    const approve = (id: string) => run(taskApprove, root, id, "--approval", `chat:${id}`);
-    const approved = async (id: string) => {
+    const proposed = async (id: string) => {
       expect(await propose(id)).toMatchObject({
         code: EXIT_OK,
         json: { task: { owner: "reviewer", proposal: { actor: { role: "maintainer" } } } },
       });
-      expect(await approve(id)).toMatchObject({ code: EXIT_OK });
     };
-    await approved("first");
-    await approved("second");
+    await proposed("first");
+    await proposed("second");
     expect(await run(taskStart, root, "first")).toMatchObject({
       code: EXIT_OK,
       json: { task: { start: { actor: { nativeId: null, role: "reviewer" } } } },
@@ -354,7 +352,17 @@ describe("standalone init", () => {
       err: expect.stringContaining("project-role-held"),
     });
     expect(
-      await run(taskApprove, root, "second", "--approval", "chat:second", "--native-id", observer),
+      await run(
+        taskClose,
+        root,
+        "third",
+        "--as",
+        "declined",
+        "--reason",
+        "Not needed.",
+        "--native-id",
+        observer,
+      ),
     ).toMatchObject({ code: EXIT_INVALID, err: expect.stringContaining("project-role-held") });
   });
 

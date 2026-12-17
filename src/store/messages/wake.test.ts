@@ -13,10 +13,9 @@ import {
   workspaceWakePaused,
 } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { readRegistry, updateRegistry } from "../../registry/store.ts";
+import { updateRegistry } from "../../registry/store.ts";
 import { Store, storeRoot } from "../db.ts";
-import { setPolicyHold } from "../decisions/policyHolds.ts";
-import { openQuestion } from "../decisions/questions.ts";
+import { openQuestion, setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { readInbox, sendMessage } from "./messages.ts";
@@ -491,17 +490,20 @@ describe("Codex wakes", () => {
     expect(connections).toBe(0);
   });
 
-  it("rechecks an exact policy hold set while a Codex wake is connecting", async () => {
+  it("rechecks a role hold set while a Codex wake is connecting", async () => {
     const codex = fakeCodex(ART);
     const { layout, send, store } = setup({
       connect: () => {
         const writer = Store.forLayout(TEST_CONTEXT, layout);
-        setPolicyHold(writer, { layout, registry: readRegistry(layout) }, SENDER, {
-          approval: "request-1",
-          id: "policy-art",
-          reason: "User paused.",
-          scope: `role:${ART_ROLE}`,
-        });
+        setHold(
+          writer,
+          { nativeId: ART, role: ART_ROLE },
+          {
+            id: "art-held",
+            reason: "User paused.",
+            scope: "role",
+          },
+        );
         writer.close();
         return Promise.resolve(codex.client);
       },
@@ -510,7 +512,7 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toEqual([]);
     expect(wakeState(store, ART_ROLE)).toEqual({ outstanding: null, pending: true });
     expect(await send(ART_ROLE)).toMatchObject({
-      reason: "recipient-policy-hold-active",
+      reason: "recipient-hold-active",
       status: "guarded",
     });
   });

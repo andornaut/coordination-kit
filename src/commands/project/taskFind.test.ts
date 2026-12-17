@@ -11,7 +11,7 @@ import { createRegistry } from "../../registry/store.ts";
 import { Store, storePath } from "../../store/db.ts";
 import { openQuestion, setHold } from "../../store/decisions/questions.ts";
 import { openFileJournal } from "../../store/files/journal.ts";
-import { approveProjectTask, proposeProjectTask } from "../../store/projects/tasks.ts";
+import { proposeProjectTask } from "../../store/projects/tasks.ts";
 import { taskFind } from "./tasks.ts";
 
 const MAINTAINER = {
@@ -103,10 +103,6 @@ it("reports candidate context and narrows an ambiguous title by owner", async ()
       scope: "Check exports.",
       title: "Fix inputs",
     });
-    approveProjectTask(store, MAINTAINER, "task-0002", {
-      kind: "user-decision",
-      ref: "fixture:approved",
-    });
     setHold(store, BUILDER, { id: "builder-held", reason: "Waiting for input", scope: "role" });
     openQuestion(store, MAINTAINER, {
       id: "other-question",
@@ -137,7 +133,7 @@ it("reports candidate context and narrows an ambiguous title by owner", async ()
       match: "title",
       matches: [
         {
-          approval: { ref: "fixture:approved" },
+          approval: null,
           candidate: null,
           dependsOn: ["task-0001"],
           holds: [{ id: "builder-held" }],
@@ -147,7 +143,7 @@ it("reports candidate context and narrows an ambiguous title by owner", async ()
           owner: BUILDER.role,
           questions: [{ id: "pending-question" }],
           reviewApproval: null,
-          state: "approved",
+          state: "proposed",
         },
       ],
       status: "match",

@@ -4,13 +4,9 @@ import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "./db.ts";
 import type { WakePorts } from "./messages/wake.ts";
-import type { openRoleContinuation } from "./roleCutover.ts";
-import { ensure, StoreError, UNBOUND_MESSAGE_SENDER } from "./types.ts";
-
-export type StoreGeneration = ReturnType<typeof openRoleContinuation>;
+import { StoreError } from "./types.ts";
 
 export interface StoreServiceContext extends StoreContext {
-  readonly generation?: StoreGeneration;
   readonly layout: Layout;
   readonly ports?: WakePorts;
 }
@@ -20,19 +16,6 @@ export async function withStore<T>(
   body: (store: Store) => T | Promise<T>,
   options: { readonly createMissing?: boolean } = {},
 ): Promise<T> {
-  // The dispatcher owns the snapshot and keeps it open through fenced output.
-  if (context.generation) {
-    const { layout, store } = context.generation;
-    ensure(context.layout === layout, "cutover-root");
-    ensure(
-      context.generation.writable || options.createMissing === false,
-      "cutover-command-unsupported",
-    );
-    context.generation.assertSnapshot();
-    const result = await body(store);
-    context.generation.assertSnapshot();
-    return result;
-  }
   const store =
     options.createMissing === false
       ? (Store.readLayout(context, context.layout) ?? Store.open(READ_ONLY_CLOCK, MEMORY))
@@ -44,34 +27,15 @@ export async function withStore<T>(
   }
 }
 
-export function roleFilter<T extends { readonly role?: string }>(
-  context: StoreServiceContext,
-  filter: T,
-): T {
-  const { generation } = context;
-  if (filter.role === undefined) {
-    return filter;
-  }
-  if (generation) {
-    return { ...filter, role: generation.identity.storedRole(filter.role) };
-  }
-  return filter;
-}
-
-export function roleAddress(context: StoreServiceContext, roles: Registry) {
-  const identity = context.generation?.identity;
+/** Role names as the store records them and as commands print them, which are the same. */
+export function roleAddress(_context: StoreServiceContext, roles: Registry) {
   return {
-    publicName: (role: string) =>
-      role === UNBOUND_MESSAGE_SENDER ? role : (identity?.publicName(role) ?? role),
-    storedRole: (name: string) => identity?.storedRole(name) ?? resolveRole(roles, name),
+    publicName: (role: string) => role,
+    storedRole: (name: string) => resolveRole(roles, name),
   };
 }
 
 export function registry(context: StoreServiceContext): Registry {
-  if (context.generation) {
-    ensure(context.generation.layout === context.layout, "cutover-root");
-    return context.generation.readRegistry();
-  }
   try {
     return readRegistry(context.layout);
   } catch {

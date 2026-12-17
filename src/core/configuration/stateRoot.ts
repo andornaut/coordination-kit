@@ -39,13 +39,11 @@ export function configuredStateRoot(layout: Pick<Layout, "varDir">): string | nu
   if (!isRecord(value)) {
     throw new StateRootError("invalid-state-root-config");
   }
-  const keys = Object.keys(value).sort().join(",");
-  const current = keys === "schema,stateRoot" && value.schema === STATE_ROOT_SCHEMA;
-  const legacy =
-    (keys === "generation,schema,stateRoot,workspaceId" ||
-      keys === "generation,required,schema,stateRoot,workspaceId") &&
-    value.schema === 1;
-  if (!(current || legacy) || typeof value.stateRoot !== "string") {
+  if (
+    Object.keys(value).sort().join(",") !== "schema,stateRoot" ||
+    value.schema !== STATE_ROOT_SCHEMA ||
+    typeof value.stateRoot !== "string"
+  ) {
     throw new StateRootError("invalid-state-root-config");
   }
   return value.stateRoot;

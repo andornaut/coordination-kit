@@ -8,7 +8,6 @@ import { DELIVERY_PROJECTION } from "./projections/delivery.ts";
 import { HANDOFFS_PROJECTION } from "./projections/handoffs.ts";
 import { MESSAGES_PROJECTION } from "./projections/messages.ts";
 import { MESSAGE_WAKE_PROJECTION } from "./projections/messageWake.ts";
-import { POLICY_HOLDS_PROJECTION } from "./projections/policyHolds.ts";
 import { QUESTION_ANSWERS_PROJECTION, QUESTIONS_PROJECTION } from "./projections/questions.ts";
 import { REQUESTS_PROJECTION } from "./projections/requests.ts";
 import { WORK_PROJECTION } from "./projections/work.ts";
@@ -23,7 +22,6 @@ export const PROJECTIONS: readonly Projection[] = [
   QUESTIONS_PROJECTION,
   QUESTION_ANSWERS_PROJECTION,
   QUESTION_CODEX_PROJECTION,
-  POLICY_HOLDS_PROJECTION,
   WORK_PROJECTION,
   HANDOFFS_PROJECTION,
   REQUESTS_PROJECTION,

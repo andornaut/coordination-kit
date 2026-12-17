@@ -90,13 +90,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   });
   const journalPreview = await prune();
   expect(journalPreview.code, journalPreview.err).toBe(EXIT_OK);
-  const approval = ["--approval", "decision-1"];
-  const reset = await prune(
-    "--apply",
-    ...approval,
-    "--plan-sha256",
-    JSON.parse(journalPreview.out).planSha256,
-  );
+  const reset = await prune("--apply", "--plan-sha256", JSON.parse(journalPreview.out).planSha256);
   expect(reset.code, reset.err).toBe(EXIT_OK);
   expect(await prune("--retire-wake-receipt", legacy)).toMatchObject({
     code: EXIT_INVALID,
@@ -107,13 +101,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   const preview = await prune(...flagged);
   expect(preview.code, preview.err).toBe(EXIT_OK);
   expect(JSON.parse(preview.out)).toMatchObject({ plan: { wake }, present: true });
-  const apply = [
-    "--apply",
-    ...approval,
-    ...flagged,
-    "--plan-sha256",
-    JSON.parse(preview.out).planSha256,
-  ];
+  const apply = ["--apply", ...flagged, "--plan-sha256", JSON.parse(preview.out).planSha256];
   writeFileSync(path, Buffer.concat([receipt, Buffer.from(" ")]));
   expect(await prune(...apply)).toMatchObject({
     code: EXIT_INVALID,

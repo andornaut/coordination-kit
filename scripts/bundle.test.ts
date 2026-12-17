@@ -104,11 +104,11 @@ describe("dist/registry.js", () => {
     writeFileSync(
       consumer,
       `import { readRegistry, type Registry, RevisionConflict, updateRegistry } from ${target};
-import { type RetireOutput, storeRetire } from ${JSON.stringify(join(root, "dist/store.js"))};
-const applied = (output: RetireOutput): boolean => output.applied;
-// @ts-expect-error Retirement output keeps a boolean applied flag.
-const notApplied: (output: RetireOutput) => string = (output) => output.applied;
-export { applied, notApplied, storeRetire };
+import { type HoldResult, setHold } from ${JSON.stringify(join(root, "dist/store.js"))};
+const duplicate = (output: HoldResult): boolean => output.duplicate;
+// @ts-expect-error A hold result keeps a boolean duplicate flag.
+const notDuplicate: (output: HoldResult) => string = (output) => output.duplicate;
+export { duplicate, notDuplicate, setHold };
 const check: (registry: Registry) => number = (registry) => registry.revision;
 // @ts-expect-error A resolved Registry type rejects this; an unresolved one would be any.
 const wrong: (registry: Registry) => string = (registry) => registry.revision;

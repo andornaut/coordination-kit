@@ -3,7 +3,7 @@
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { payloadText as text } from "../eventCodec.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
-import { hasRecordedPolicyIssuer } from "../projections/policyHolds.ts";
+import { hasRecordedPolicyIssuer, policyHoldAsHold } from "../projections/policyHolds.ts";
 import { WORK_KINDS } from "../projections/work.ts";
 import { PROJECT_TASK_KINDS } from "../projects/tasks.ts";
 import { COORDINATION_STORE_ROLE, isRecordedOperator, systemSender } from "../sessions/identity.ts";
@@ -292,6 +292,11 @@ function regularHoldOwner(
     owners.holds.set(id, owner);
     return owner;
   }
+  if (event.kind === "hold.policy-set") {
+    const owner = registered(context, policyHoldAsHold(event.payload, event.actor.role).role);
+    owners.holds.set(id, owner);
+    return owner;
+  }
   return registered(
     context,
     lookup(owners.holds, id, () => context?.holdOwner?.(id)),
@@ -480,6 +485,10 @@ function eventRecords(
         : [roleRecord(context, event, owner, `holds/${pathId}/${sequence}`)];
     }
     case "hold.policy-set":
+      regularHoldOwner(context, owners, event, id);
+      return hasRecordedPolicyIssuer(event)
+        ? [coordinatorRecord(event, `holds/${pathId}`)]
+        : [quarantine(event, "policy-issuer-unverified")];
     case "hold.policy-released":
       return hasRecordedPolicyIssuer(event)
         ? [coordinatorRecord(event, `holds/${pathId}`)]

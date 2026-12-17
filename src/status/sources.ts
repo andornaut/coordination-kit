@@ -1,13 +1,16 @@
 // Read the coordinator's status projections in one consistent, read-only snapshot.
 import type { Layout } from "../core/configuration/layout.ts";
 import { StateRootError } from "../core/configuration/stateRoot.ts";
-import type { StoreGeneration } from "../store/context.ts";
 import { Store } from "../store/db.ts";
-import type { HoldView } from "../store/decisions/policyHolds.ts";
-import { listHolds, listQuestions, type QuestionView } from "../store/decisions/questions.ts";
+import {
+  type HoldView,
+  listHolds,
+  listQuestions,
+  type QuestionView,
+} from "../store/decisions/questions.ts";
 import { unreadMessages } from "../store/messages/wakeEvidence.ts";
 import type { ProjectionIndex } from "../store/projectionIndex.ts";
-import { ensure, type UnreadMessage } from "../store/types.ts";
+import type { UnreadMessage } from "../store/types.ts";
 import { readRequests, type RequestRecord } from "../store/work-records/requests.ts";
 import { readWorkRecords, type WorkRecord } from "../store/work-records/work.ts";
 import { type DeployPoint, storedDeployPoint } from "./delivery.ts";
@@ -81,18 +84,7 @@ export function snapshotStoreWork(store: Store): StoreWorkSnapshot {
 }
 
 /** Read projections without creating or migrating state. A selected snapshot is caller-owned. */
-export function readStoreWork(
-  env: NodeJS.ProcessEnv,
-  layout: Layout,
-  generation?: StoreGeneration,
-): StoreWorkSnapshot {
-  if (generation) {
-    ensure(generation.layout === layout, "cutover-root");
-    generation.assertSnapshot();
-    const result = snapshotStoreWork(generation.store);
-    generation.assertSnapshot();
-    return result;
-  }
+export function readStoreWork(env: NodeJS.ProcessEnv, layout: Layout): StoreWorkSnapshot {
   let store: Store | null = null;
   try {
     store = Store.readLayout({ env }, layout);

@@ -1,7 +1,25 @@
+import { createHash } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readdirSync,
+  readSync,
+  realpathSync,
+} from "node:fs";
+import { isAbsolute, join, resolve } from "node:path";
+
 import type { Handler } from "../../core/cli/io.ts";
-import { isCanonicalUuid } from "../../core/ids.ts";
-import { storeRoot } from "../../store/db.ts";
+import { gameLayout, type Layout } from "../../core/configuration/layout.ts";
+import { stateRoot } from "../../core/configuration/stateRoot.ts";
+import { withLock } from "../../core/files/lock.ts";
+import { systemGit } from "../../core/git.ts";
+import { registry, type StoreServiceContext } from "../../store/context.ts";
+import { legacyStorePath, storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
+import { fileAuthority } from "../../store/files/authority.ts";
 import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
 import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
 import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
@@ -9,65 +27,149 @@ import {
   applyFileHistoryPrune,
   planFileHistoryPrune,
 } from "../../store/files/compaction/historyPrune.ts";
-import { ensure } from "../../store/types.ts";
-import { text, Usage } from "../args.ts";
-import { canonicalPath, compactionFileAuthority, maintenanceLock } from "./compaction.ts";
+import { ensure, StoreError } from "../../store/types.ts";
+import { required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
 import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
-import { approval, cursorDigest, expectedHash } from "./historyReset.ts";
+
+const HASH = /^[a-f0-9]{64}$/;
 
 export const HISTORY_PRUNE_OPTIONS = {
   "account-path": { multiple: true, type: "string" },
   apply: { type: "boolean" },
-  approval: { type: "string" },
   "native-id": { type: "string" },
   "plan-sha256": { type: "string" },
   "retire-projections": { type: "boolean" },
-  "retire-retained-body": { type: "string" },
   "retire-wake-receipt": { type: "string" },
   "target-bytes": { type: "string" },
 } as const;
+
+function canonicalPath(path: string): string {
+  if (!isAbsolute(path) || resolve(path) !== path || realpathSync(path) !== path) {
+    throw new StoreError("compaction-path-invalid");
+  }
+  return path;
+}
+
+/** The filesystem journal the prune rewrites; a store without one has nothing to prune. */
+function fileJournalAuthority(context: StoreServiceContext) {
+  const { layout } = context;
+  const source = fileAuthority(systemGit(context.env), layout, legacyStorePath(layout));
+  if (source === null) {
+    throw new StoreError("compaction-file-authority-required");
+  }
+  return source;
+}
+
+function expectedHash(values: Values, key: string): string {
+  const value = required(values, key);
+  if (!HASH.test(value)) {
+    throw new Usage();
+  }
+  return value;
+}
+
+function hash(value: unknown): string {
+  return sha256(canonicalJson(value));
+}
+
+function digestFile(path: string): string | null {
+  const prior = lstatSync(path, { throwIfNoEntry: false });
+  if (prior === undefined) {
+    return null;
+  }
+  ensure(
+    prior.isFile() && prior.nlink === 1 && realpathSync(path) === path,
+    "reset-artifact-path-invalid",
+  );
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const opened = fstatSync(fd);
+    ensure(
+      opened.ino === prior.ino && opened.dev === prior.dev && opened.nlink === 1,
+      "reset-artifact-changed",
+    );
+    const digest = createHash("sha256");
+    const buffer = Buffer.allocUnsafe(64 * 1024);
+    let size = 0;
+    for (let count = readSync(fd, buffer); count > 0; count = readSync(fd, buffer)) {
+      size += count;
+      digest.update(buffer.subarray(0, count));
+    }
+    const after = fstatSync(fd);
+    const named = lstatSync(path, { throwIfNoEntry: false });
+    ensure(
+      named?.ino === after.ino &&
+        named.dev === after.dev &&
+        after.size === size &&
+        after.mtimeMs === opened.mtimeMs &&
+        after.ctimeMs === opened.ctimeMs,
+      "reset-artifact-changed",
+    );
+    return digest.digest("hex");
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function receiptDigests(directory: string) {
+  const folder = lstatSync(directory, { throwIfNoEntry: false });
+  if (folder === undefined) {
+    return [];
+  }
+  ensure(
+    folder.isDirectory() && realpathSync(directory) === directory,
+    "reset-artifact-path-invalid",
+  );
+  return readdirSync(directory)
+    .filter((name) => name.endsWith(".json"))
+    .sort()
+    .map((name) => {
+      const digest = digestFile(join(directory, name));
+      ensure(digest !== null, "reset-artifact-changed");
+      return [name, digest];
+    });
+}
+
+/** Earlier releases' per-app review receipt directory under the state root. */
+function reviewReceiptsDir(layout: Layout, id: string): string {
+  return join(stateRoot(layout), "review-deliver", id);
+}
+
+/** Bind earlier releases' bus cursors, outboxes and review receipts by their exact bytes. */
+function cursorDigest(layout: Layout): string {
+  const id = layout.project?.project.id;
+  if (id !== undefined) {
+    const reviewReceipts = receiptDigests(reviewReceiptsDir(layout, id));
+    return hash(reviewReceipts.length === 0 ? [] : [{ id, reviewReceipts }]);
+  }
+  return hash(
+    Object.keys(layout.config.apps)
+      .sort()
+      .map((id) => {
+        const { busDir } = gameLayout(layout, id);
+        return {
+          cursor: digestFile(join(busDir, "events.cursor")),
+          id,
+          outbox: digestFile(join(busDir, "events.jsonl")),
+          reviewReceipts: receiptDigests(reviewReceiptsDir(layout, id)),
+        };
+      }),
+  );
+}
 
 export const historyPrune: Handler = storeVerb(
   "store history prune",
   HISTORY_PRUNE_OPTIONS,
   (context, values) => {
     const apply = values.apply === true;
-    if (
-      !apply &&
-      (text(values, "approval") !== undefined || text(values, "plan-sha256") !== undefined)
-    ) {
+    if (!apply && text(values, "plan-sha256") !== undefined) {
       throw new Usage();
     }
-    const authorization = apply ? approval(values) : undefined;
     const planDigest = apply ? expectedHash(values, "plan-sha256") : undefined;
     const accounts = values["account-path"];
     const targetText = text(values, "target-bytes");
     const wake = text(values, "retire-wake-receipt");
-    const retained = text(values, "retire-retained-body");
-    if (retained !== undefined && (wake !== undefined || values["retire-projections"] === true)) {
-      throw new Usage();
-    }
-    let exact;
-    if (retained !== undefined) {
-      const [id, bodySha256, seq, retentionHash, ...extra] = retained.split(":");
-      const retentionSeq = Number(seq);
-      const hash = /^[a-f0-9]{64}$/;
-      if (
-        !isCanonicalUuid(id) ||
-        bodySha256 === undefined ||
-        !hash.test(bodySha256) ||
-        !Number.isSafeInteger(retentionSeq) ||
-        retentionSeq <= 0 ||
-        String(retentionSeq) !== seq ||
-        retentionHash === undefined ||
-        !hash.test(retentionHash) ||
-        extra.length > 0
-      ) {
-        throw new Usage();
-      }
-      exact = { bodySha256, id, retentionHash, retentionSeq };
-    }
     if (
       wake !== undefined &&
       (accounts !== undefined || targetText !== undefined || values["retire-projections"] === true)
@@ -89,9 +191,10 @@ export const historyPrune: Handler = storeVerb(
     const paths = Array.isArray(accounts)
       ? [...new Set(accounts.map((path) => canonicalPath(path)))].sort()
       : [];
-    return maintenanceLock(context, ({ revision }) => {
+    const run = () => {
+      const { revision } = registry(context);
       const { layout } = context;
-      const authority = compactionFileAuthority(context);
+      const authority = fileJournalAuthority(context);
       const { path, receipt } = authority;
       if (wake !== undefined) {
         return retireCodexWakeReceipt(
@@ -99,35 +202,27 @@ export const historyPrune: Handler = storeVerb(
           layout,
           path,
           wake,
-          planDigest === undefined || authorization === undefined
-            ? undefined
-            : { approval: authorization, planDigest },
+          planDigest === undefined ? undefined : { planDigest },
         );
       }
       const capture = (current: typeof authority) =>
-        sha256(
-          canonicalJson({
-            accounts: paths,
-            authority: current,
-            cursors: cursorDigest(layout),
-            ...(exact === undefined ? {} : { exact }),
-            ...(policy.measureStorage ? { measureStorage: true } : {}),
-            ...(policy.retireProjections ? { retireProjections: true } : {}),
-            stateRoot: storeRoot(layout),
-          }),
-        );
+        hash({
+          accounts: paths,
+          authority: current,
+          cursors: cursorDigest(layout),
+          ...(policy.measureStorage ? { measureStorage: true } : {}),
+          ...(policy.retireProjections ? { retireProjections: true } : {}),
+          stateRoot: storeRoot(layout),
+        });
       const custody = capture(authority);
       const assertCustody = () =>
-        ensure(
-          capture(compactionFileAuthority(context)) === custody,
-          "history-prune-custody-changed",
-        );
+        ensure(capture(fileJournalAuthority(context)) === custody, "history-prune-custody-changed");
       const qualify = (source: FileCheckpointSource) =>
-        qualifyGenerationReset(receipt.head, revision, source, exact);
+        qualifyGenerationReset(receipt.head, revision, source);
       const budget = (bytes: number) => historyPruneBudget(layout, path, bytes, paths);
       const kind = "file-history-prune";
       const schema = 1;
-      if (planDigest === undefined || authorization === undefined) {
+      if (planDigest === undefined) {
         const plan = planFileHistoryPrune(path, qualify, custody, policy);
         assertCustody();
         const peak = budget(plan.stagingBytes);
@@ -146,13 +241,13 @@ export const historyPrune: Handler = storeVerb(
       }
       const result = applyFileHistoryPrune(path, qualify, {
         ...policy,
-        approval: authorization,
         assertCustody,
         checkBudget: (bytes) => ensure(budget(bytes).admitted, "history-prune-storage-limit"),
         custody,
         planDigest,
       });
-      return { approval: authorization, kind, planSha256: planDigest, result, schema };
-    });
+      return { kind, planSha256: planDigest, result, schema };
+    };
+    return withLock(context.layout.registryLock, run, { readOnly: true, timeoutSeconds: 5 });
   },
 );

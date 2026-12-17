@@ -19,8 +19,16 @@ export const STATUSES = [
   "cancelled",
   "superseded",
 ] as const;
-export const REQUIRED_FIELDS = ["id", "title", "status", "approved", "design"] as const;
-export const OPTIONAL_FIELDS = ["related", "supersedes", "owner", "shipment", "ai-review"] as const;
+export const REQUIRED_FIELDS = ["id", "title", "status", "design"] as const;
+/** `approved` is accepted on existing files and never required. */
+export const OPTIONAL_FIELDS = [
+  "approved",
+  "related",
+  "supersedes",
+  "owner",
+  "shipment",
+  "ai-review",
+] as const;
 export const SHIPMENT_PATHS = ["source", "release", "deployment"] as const;
 export type ShipmentPath = (typeof SHIPMENT_PATHS)[number];
 
@@ -266,8 +274,8 @@ export function fieldIds(value: FrontMatterValue | undefined): string[] {
   return (typeof value === "string" ? [value] : [...value]).filter((id) => id !== "");
 }
 
-/** Statuses of an item that was never approved, which therefore carries no `approved` field. */
-export const UNAPPROVED_STATUSES: ReadonlySet<string> = new Set(["proposed", "declined"]);
+/** Statuses of an open item: `work start` on either begins it, and `work finish` closes it as done. */
+export const OPEN_STATUSES = ["proposed", "approved"] as const;
 
 export function field(file: WorkFile, key: string): string | undefined {
   const value = file.frontMatter?.fields[key];

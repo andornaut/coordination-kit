@@ -4,14 +4,16 @@ import { join, relative } from "node:path";
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { fsyncDirectory, tempPrefix, writeDurable } from "../../../core/files/durable.ts";
 import { holdLock } from "../../../core/files/lock.ts";
-import { canonicalJson, REF } from "../../eventCodec.ts";
+import { canonicalJson } from "../../eventCodec.ts";
 import { derivedId } from "../../messages/notices.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../../types.ts";
 import {
   assertFileJournalFence,
   cancelFileJournalReservation,
   fenceFileJournal,
+  type FileJournalReservation,
   fileJournalSourceSnapshot,
+  type JournalBaseline,
   openFileJournal,
   readFileJournalFence,
   readFileJournalReservation,
@@ -23,7 +25,6 @@ import {
   isGenerationResetCheckpoint,
   verifyCompactionCheckpoint,
 } from "./checkpoint.ts";
-import { releaseAfterRefusal } from "./generation.ts";
 import {
   ACTIVE,
   activeSelection,
@@ -58,6 +59,20 @@ import {
 } from "./retirement.ts";
 
 const HEX = /^[a-f0-9]{64}$/;
+
+/** A prune that refuses before the fence leaves no reservation behind. */
+function releaseAfterRefusal(
+  path: string,
+  reservation: FileJournalReservation,
+  baseline?: JournalBaseline,
+): void {
+  try {
+    cancelFileJournalReservation(path, reservation, baseline);
+  } catch {
+    // The original refusal is reported. A reservation that remains is visible to writers as
+    // `compaction-reserved` and is released by an exact retry.
+  }
+}
 
 type PruneReplayProof = {
   readonly activeSha256: string;
@@ -106,14 +121,12 @@ export interface FileHistoryPrunePlan {
 
 export interface FileHistoryPruneResult {
   readonly alreadyAbsent: number;
-  readonly approval: string;
   readonly plan: FileHistoryPrunePlan;
   readonly removed: number;
   readonly selection: CheckpointSelection;
 }
 
 interface PruneIntent {
-  readonly approval: string;
   readonly plan: FileHistoryPrunePlan;
   readonly retirement: FileHistoryRetirementManifest;
 }
@@ -144,8 +157,6 @@ function parsePruneIntent(value: unknown): PruneIntent | undefined {
   }
   ensure(
     isRecord(value) &&
-      typeof value.approval === "string" &&
-      REF.test(value.approval) &&
       validPrunePlan(value.plan) &&
       isRecord(value.retirement) &&
       Array.isArray(value.retirement.files) &&
@@ -167,8 +178,6 @@ function readPruneReceipt(
   }
   ensure(
     isRecord(value) &&
-      typeof value.approval === "string" &&
-      REF.test(value.approval) &&
       validPrunePlan(value.plan) &&
       value.plan.digest === planDigest &&
       typeof value.alreadyAbsent === "number" &&
@@ -398,7 +407,6 @@ function abandonUnfencedPrune(root: string, directory: string, intent: PruneInte
 }
 
 interface FileHistoryPruneOptions extends FileHistoryPrunePolicy {
-  readonly approval: string;
   readonly assertCustody?: () => void;
   readonly checkBudget: (additionalBytes: number) => void;
   readonly custody: string;
@@ -470,7 +478,7 @@ function selectPruneCandidate(
 }
 
 function finishPrune(root: string, directory: string, intent: PruneIntent): FileHistoryPruneResult {
-  const { approval, plan, retirement } = intent;
+  const { plan, retirement } = intent;
   const selection = pruneSelection(plan);
   const sourceSelection = plan.sourceSelection ?? undefined;
   const old = tailPath(root, sourceSelection);
@@ -505,7 +513,7 @@ function finishPrune(root: string, directory: string, intent: PruneIntent): File
     );
     removePruneTemps(directory, `history-retirement-${selection.id}.json`);
     const counts = unlinkHistoryRetirementFiles(root, retirement, selection);
-    const result = { ...counts, approval, plan, selection };
+    const result = { ...counts, plan, selection };
     writeDurable(pruneReceiptPath(directory, plan.digest), `${canonicalJson(result)}\n`);
     clearHistoryRetirementMarker(root, selection, retirement);
     discardPruneIntent(directory);
@@ -521,10 +529,7 @@ export function applyFileHistoryPrune(
   qualify: FileHistoryPruneQualifier,
   options: FileHistoryPruneOptions,
 ): FileHistoryPruneResult {
-  ensure(
-    HEX.test(options.planDigest) && REF.test(options.approval),
-    "history-prune-approval-invalid",
-  );
+  ensure(HEX.test(options.planDigest), "history-prune-plan-invalid");
   const directory = metadata(root);
   // Separate from all per-generation writer locks, and does not create a filesystem entry.
   const lease = holdLock(directory, { readOnly: true, timeoutSeconds: 5 });
@@ -540,7 +545,6 @@ export function applyFileHistoryPrune(
     }
     const completed = readPruneReceipt(directory, options.planDigest);
     if (completed !== undefined) {
-      ensure(completed.approval === options.approval, "history-prune-approval-invalid");
       return completed;
     }
     if (intent === undefined) {
@@ -548,18 +552,11 @@ export function applyFileHistoryPrune(
       const candidate = pruneCandidate(root, qualify, options.custody, options);
       ensure(candidate.plan.digest === options.planDigest, "history-prune-plan-changed");
       options.checkBudget(candidate.plan.stagingBytes);
-      intent = {
-        approval: options.approval,
-        plan: candidate.plan,
-        retirement: candidate.retirement,
-      };
+      intent = { plan: candidate.plan, retirement: candidate.retirement };
       writeDurable(intentPath, `${canonicalJson(intent)}\n`);
       selectPruneCandidate(root, directory, intent, candidate, options);
     } else {
-      ensure(
-        intent.plan.digest === options.planDigest && intent.approval === options.approval,
-        "history-prune-approval-invalid",
-      );
+      ensure(intent.plan.digest === options.planDigest, "history-prune-plan-changed");
       const selection = pruneSelection(intent.plan);
       if (!sameSelection(activeSelection(root), selection)) {
         try {

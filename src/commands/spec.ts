@@ -9,7 +9,6 @@ import { HARNESS_READY_SPEC } from "./harness/ready.ts";
 import { INIT_OPTIONS, PROJECT_REGISTER_OPTIONS } from "./project/init.ts";
 import {
   TASK_AI_REVIEW_OPTIONS,
-  TASK_APPROVE_OPTIONS,
   TASK_CLOSE_OPTIONS,
   TASK_FIND_OPTIONS,
   TASK_LINK_OPTIONS,
@@ -23,35 +22,10 @@ import {
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
 import { TOOLS_INSTALL_OPTIONS } from "./project/toolInstall.ts";
-import { RENAME_OPTIONS } from "./roleRename.ts";
 import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
-import {
-  ARTIFACT_CLOSE_OPTIONS,
-  ARTIFACT_LIST_OPTIONS,
-  ARTIFACT_TRACK_OPTIONS,
-} from "./store/artifacts.ts";
-import {
-  COMPACTION_ACTIVATE_OPTIONS,
-  COMPACTION_ARCHIVE_READ_OPTIONS,
-  COMPACTION_CANCEL_OPTIONS,
-  COMPACTION_PREPARE_OPTIONS,
-  COMPACTION_RESERVATION_OPTIONS,
-} from "./store/compaction.ts";
 import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
-import {
-  HISTORY_RESET_ACTIVATE_OPTIONS,
-  HISTORY_RESET_PLAN_OPTIONS,
-  HISTORY_RESET_PREPARE_OPTIONS,
-  HISTORY_RESET_RETIRE_OPTIONS,
-} from "./store/historyReset.ts";
-import {
-  STORE_COMPACTION_PLAN_OPTIONS,
-  STORE_EXPORT_OPTIONS,
-  STORE_IMPORT_OPTIONS,
-  STORE_REBUILD_OPTIONS,
-  STORE_RETIRE_OPTIONS,
-} from "./store/maintenance.ts";
+import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
 import {
   INBOX_OPTIONS,
   MSG_DONE_OPTIONS,
@@ -66,15 +40,12 @@ import {
   HOLD_LIST_OPTIONS,
   HOLD_RELEASE_OPTIONS,
   HOLD_SET_OPTIONS,
-  POLICY_HOLD_RELEASE_OPTIONS,
-  POLICY_HOLD_SET_OPTIONS,
   QUESTION_ANSWER_OPTIONS,
   QUESTION_CANCEL_OPTIONS,
   QUESTION_LIST_OPTIONS,
   QUESTION_OPEN_OPTIONS,
   QUESTION_PROJECT_OPTIONS,
 } from "./store/questions.ts";
-import { REQUEST_CLOSE_OPTIONS } from "./store/requests.ts";
 import {
   HANDOFF_OPEN_OPTIONS,
   HANDOFF_ROLE_OPTIONS,
@@ -93,13 +64,11 @@ import {
   WORK_WRITE_OPTIONS,
 } from "./work.ts";
 import { WORK_FIND_OPTIONS } from "./workFind.ts";
-import { MIGRATE_OPTIONS } from "./workJournal.ts";
 const BINARY = "coordination-kit";
 /** The placeholder each string option shows in help. */
 const VALUES: Readonly<Record<string, string>> = {
   also: "ID",
   app: "ID",
-  approval: "REF",
   at: "ISO_TIMESTAMP",
   body: "TEXT",
   "body-file": "FILE",
@@ -136,7 +105,6 @@ interface GroupedSpec extends CommandSpec {
     | "store"
     | "decisions"
     | "session"
-    | "request"
     | "harness"
     | "project"
     | "status"
@@ -157,37 +125,6 @@ const INBOX = {
 /** Commands by their words: a noun group and its verb. */
 /* eslint-disable sort-keys -- Specification order is the public command help order. */
 export const SPECS = {
-  "artifact track": {
-    forms: [
-      ["path", "work", "purpose", "expires", "native-id?"],
-      ["path", "task", "purpose", "expires", "native-id?"],
-      ["path", "operation", "purpose", "expires", "native-id?"],
-    ],
-    group: "store",
-    options: ARTIFACT_TRACK_OPTIONS,
-    summary: "record the owner and expiry boundary for an exact disposable payload",
-    values: {
-      expires: "TEXT",
-      operation: "message:UUID",
-      path: "ABSOLUTE_PATH",
-      purpose: "TEXT",
-      work: "REPO:ID",
-    },
-  },
-  "artifact close": {
-    forms: [["path", "tracked-seq", "evidence", "native-id?"]],
-    group: "store",
-    options: ARTIFACT_CLOSE_OPTIONS,
-    summary: "record release of an exact payload after its last consumer",
-    values: { evidence: "REF", path: "ABSOLUTE_PATH", "tracked-seq": "SEQ" },
-  },
-  "artifact list": {
-    forms: [["owner?", "under?"]],
-    group: "store",
-    options: ARTIFACT_LIST_OPTIONS,
-    summary: "list payload receipts and audit explicitly selected scratch parents",
-    values: { under: "ABSOLUTE_DIR" },
-  },
   "docs audit": {
     forms: [["area?", "format?"]],
     group: "docs",
@@ -263,30 +200,22 @@ export const SPECS = {
       "depends-on": "[REPOSITORY:]TASK_ID",
     },
   },
-  "task approve": {
-    forms: [["ID", "approval", "role?", "native-id?"]],
-    group: "project",
-    options: TASK_APPROVE_OPTIONS,
-    summary: "record the user's approval to build as the project maintainer",
-  },
   "task start": {
     forms: [["ID", "dependency-root?", "role?", "native-id?"]],
     group: "project",
     options: TASK_START_OPTIONS,
-    summary: "start a proposed or approved task",
+    summary: "start a proposed task",
     values: { "dependency-root": "DIR" },
   },
   "task close": {
-    forms: [["ID", "as", "reason", "approval?", "role?", "native-id?"]],
+    forms: [["ID", "as", "reason", "role?", "native-id?"]],
     group: "project",
     options: TASK_CLOSE_OPTIONS,
     summary: "record a maintainer's decision to decline or cancel a task",
     values: { as: "declined|cancelled" },
   },
   "task replace-dependency": {
-    forms: [
-      ["ID", "dependency", "replacement", "approval", "dependency-root?", "role?", "native-id?"],
-    ],
+    forms: [["ID", "dependency", "replacement", "dependency-root?", "role?", "native-id?"]],
     group: "project",
     options: TASK_REPLACE_OPTIONS,
     summary: "explicitly replace a closed prerequisite before the dependant starts",
@@ -417,126 +346,20 @@ export const SPECS = {
     options: MSG_HISTORY_OPTIONS,
     summary: "read message event metadata in order",
   },
-  "store import": {
-    forms: [["approval-ledger", "dry-run?", "native-id?", "worker?"]],
-    group: "store",
-    options: STORE_IMPORT_OPTIONS,
-    summary: "map the approval ledger to work records; --dry-run writes nothing",
-    values: { "approval-ledger": "FILE" },
-  },
-  "store export": {
-    forms: [["since", "native-id?", "worker?"]],
-    group: "store",
-    options: STORE_EXPORT_OPTIONS,
-    summary: "list sends, closes and retentions recorded after a time, for rollback re-recording",
-  },
   "store rebuild": {
     forms: [["native-id?", "worker?"]],
     group: "store",
     options: STORE_REBUILD_OPTIONS,
     summary: "verify the event hash chain and recreate every projection from the events",
   },
-  "store compaction plan": {
-    forms: [[], ["closed-history", "cohort", "cohort-sha256", "restore"], ["restore"]],
-    group: "store",
-    options: STORE_COMPACTION_PLAN_OPTIONS,
-    summary:
-      "report filesystem history windows, measured bytes and protected records without writing",
-    values: {
-      "closed-history": "APPROVAL_REF",
-      cohort: "ABSOLUTE_FILE",
-      "cohort-sha256": "SHA256",
-      restore: "ABSOLUTE_DIR",
-    },
-  },
-  "store compaction reserve": {
-    forms: [["id", "head-seq", "head-hash", "registry-revision", "native-id?"]],
-    group: "store",
-    options: COMPACTION_RESERVATION_OPTIONS,
-    summary: "reserve the exact filesystem journal head under the writer lock",
-    values: {
-      "head-hash": "SHA256",
-      "head-seq": "SEQ",
-      id: "REQUEST_UUID",
-      "registry-revision": "REVISION",
-    },
-  },
-  "store compaction cancel": {
-    forms: [["id", "nonce", "head-seq", "head-hash", "registry-revision", "native-id?"]],
-    group: "store",
-    options: COMPACTION_CANCEL_OPTIONS,
-    summary: "cancel the exact reservation before the permanent fence",
-    values: {
-      "head-hash": "SHA256",
-      "head-seq": "SEQ",
-      id: "REQUEST_UUID",
-      nonce: "ACQUISITION_UUID",
-      "registry-revision": "REVISION",
-    },
-  },
-  "store compaction prepare": {
-    forms: [
-      ["restore", "evidence", "receipt", "native-id?"],
-      ["closed-history", "cohort", "cohort-sha256", "restore", "evidence", "receipt", "native-id?"],
-    ],
-    group: "store",
-    options: COMPACTION_PREPARE_OPTIONS,
-    summary: "qualify an exact selection at the restore head and write a new external receipt",
-    values: {
-      "closed-history": "APPROVAL_REF",
-      cohort: "ABSOLUTE_FILE",
-      "cohort-sha256": "SHA256",
-      evidence: "ABSOLUTE_FILE",
-      receipt: "ABSOLUTE_FILE",
-      restore: "ABSOLUTE_DIR",
-    },
-  },
-  "store compaction activate": {
-    forms: [
-      ["id", "restore", "evidence", "receipt", "approval", "native-id?"],
-      [
-        "closed-history",
-        "cohort",
-        "cohort-sha256",
-        "id",
-        "restore",
-        "evidence",
-        "receipt",
-        "approval",
-        "native-id?",
-      ],
-      ["id", "restore", "evidence", "receipt", "native-id?"],
-    ],
-    group: "store",
-    options: COMPACTION_ACTIVATE_OPTIONS,
-    summary: "select the approved selection as a checkpoint at the live head",
-    values: {
-      approval: "REF",
-      "closed-history": "APPROVAL_REF",
-      cohort: "ABSOLUTE_FILE",
-      "cohort-sha256": "SHA256",
-      evidence: "ABSOLUTE_FILE",
-      id: "RECEIPT_ID",
-      receipt: "ABSOLUTE_FILE",
-      restore: "ABSOLUTE_DIR",
-    },
-  },
-  "store compaction archive read": {
-    forms: [["receipt", "id", "native-id?"]],
-    group: "store",
-    options: COMPACTION_ARCHIVE_READ_OPTIONS,
-    summary: "verify and read one body from the independent restore bound to an activated archive",
-    values: { id: "MESSAGE_ID", receipt: "ABSOLUTE_FILE" },
-  },
   "store history prune": {
     forms: [
       ["account-path?", "retire-projections?", "target-bytes?", "native-id?"],
       ["retire-wake-receipt", "native-id?"],
-      ["apply", "plan-sha256", "approval", "retire-wake-receipt", "native-id?"],
+      ["apply", "plan-sha256", "retire-wake-receipt", "native-id?"],
       [
         "apply",
         "plan-sha256",
-        "approval",
         "account-path?",
         "retire-projections?",
         "target-bytes?",
@@ -548,69 +371,10 @@ export const SPECS = {
     summary: "preview or apply an exact forward-only history prune without making a copy",
     values: {
       "account-path": "ABSOLUTE_PATH",
-      approval: "REF",
       "plan-sha256": "SHA256",
       "retire-wake-receipt": "UUID",
       "target-bytes": "BYTES",
     },
-  },
-  "store history reset plan": {
-    forms: [["restore", "native-id?"]],
-    group: "store",
-    options: HISTORY_RESET_PLAN_OPTIONS,
-    summary: "replay the proposed forward-only message reset from an independent restore",
-    values: { restore: "ABSOLUTE_DIR" },
-  },
-  "store history reset prepare": {
-    forms: [["restore", "plan-sha256", "receipt", "native-id?"]],
-    group: "store",
-    options: HISTORY_RESET_PREPARE_OPTIONS,
-    summary: "write an external receipt for the exact reviewed reset plan",
-    values: { "plan-sha256": "SHA256", receipt: "ABSOLUTE_FILE", restore: "ABSOLUTE_DIR" },
-  },
-  "store history reset activate": {
-    forms: [["restore", "receipt", "receipt-sha256", "approval", "native-id?"]],
-    group: "store",
-    options: HISTORY_RESET_ACTIVATE_OPTIONS,
-    summary: "select the approved reset generation at the exact prepared head",
-    values: {
-      approval: "REF",
-      receipt: "ABSOLUTE_FILE",
-      "receipt-sha256": "SHA256",
-      restore: "ABSOLUTE_DIR",
-    },
-  },
-  "store history reset retire": {
-    forms: [
-      ["restore", "receipt", "receipt-sha256", "selection", "native-id?"],
-      [
-        "restore",
-        "receipt",
-        "receipt-sha256",
-        "selection",
-        "apply",
-        "retirement-sha256",
-        "approval",
-        "native-id?",
-      ],
-    ],
-    group: "store",
-    options: HISTORY_RESET_RETIRE_OPTIONS,
-    summary: "verify retired history paths, or remove an explicitly approved exact manifest",
-    values: {
-      approval: "REF",
-      receipt: "ABSOLUTE_FILE",
-      "receipt-sha256": "SHA256",
-      restore: "ABSOLUTE_DIR",
-      "retirement-sha256": "SHA256",
-      selection: "ABSOLUTE_FILE",
-    },
-  },
-  "store retire": {
-    forms: [["dry-run?"], ["apply", "native-id?", "worker?"]],
-    group: "store",
-    options: STORE_RETIRE_OPTIONS,
-    summary: "preview retirement by default or apply with --apply",
   },
   "question open": {
     forms: [
@@ -658,7 +422,7 @@ export const SPECS = {
       "link or retry an answer, or permanently keep a linked unnumbered answer in the store only",
   },
   "question cancel": {
-    forms: [["id", "reason", "approval?", "role?", "native-id?", "worker?"]],
+    forms: [["id", "reason", "role?", "native-id?", "worker?"]],
     group: "decisions",
     options: QUESTION_CANCEL_OPTIONS,
     summary: "cancel your own pending question",
@@ -681,27 +445,6 @@ export const SPECS = {
     summary: "set a hold owned by your role",
     values: { app: "ID", owner: "ROLE", role: "ROLE", work: "WORK_ID" },
   },
-  "hold policy-set": {
-    forms: ["role", "app", "work"].map((selector) => [
-      "id",
-      selector,
-      "reason",
-      "approval",
-      "owner?",
-      "native-id?",
-      "worker?",
-    ]),
-    group: "decisions",
-    options: POLICY_HOLD_SET_OPTIONS,
-    summary: "record an explicit user policy hold with policy authority",
-    values: { app: "ID", owner: "ROLE", role: "ROLE", work: "REPOSITORY:WORK_ID" },
-  },
-  "hold policy-release": {
-    forms: [["id", "approval", "role?", "native-id?"]],
-    group: "decisions",
-    options: POLICY_HOLD_RELEASE_OPTIONS,
-    summary: "release an exact user policy hold with policy authority",
-  },
   "hold release": {
     forms: [["id", "role?", "native-id?", "worker?"]],
     group: "decisions",
@@ -720,43 +463,6 @@ export const SPECS = {
     group: "decisions",
     options: DECISION_LIST_OPTIONS,
     summary: "list decision records in recording order",
-  },
-  "role rename": {
-    forms: [
-      ["FROM", "TO", "dry-run"],
-      ["FROM", "TO", "verify-restored", "evidence", "expect-evidence", "inspect-transfer?"],
-      ...[["prepare-mapping"], ["check-mapping", "expect-mapping"]].flatMap((mode) =>
-        [
-          [],
-          ["supersession", "expect-supersession"],
-          ["carry-forward", "expect-carry-forward"],
-        ].map((extra) => [
-          "FROM",
-          "TO",
-          "verify-restored",
-          "evidence",
-          "expect-evidence",
-          ...mode,
-          ...extra,
-        ]),
-      ),
-    ],
-    group: "session",
-    options: RENAME_OPTIONS,
-    summary: "inventory role references, verify a restore or prepare and check a mapping plan",
-    values: {
-      "carry-forward": "APPROVAL_FILE",
-      "expect-carry-forward": "SHA256",
-      "check-mapping": "PLAN_DIR",
-      evidence: "FILE",
-      "expect-evidence": "SHA256",
-      "expect-mapping": "SHA256",
-      "expect-supersession": "SHA256",
-      "inspect-transfer": "MARKER",
-      supersession: "APPROVAL_FILE",
-      "prepare-mapping": "PLAN_DIR",
-      "verify-restored": "DIR",
-    },
   },
   "session start": {
     forms: [["native-id?", "worker?"]],
@@ -796,12 +502,6 @@ export const SPECS = {
     options: HANDOFF_SHOW_OPTIONS,
     summary: "print a handoff, else the latest, with per-role times and its holds",
     values: { id: "ID" },
-  },
-  "request close": {
-    forms: [["id", "reason", "work?", "native-id?", "worker?"]],
-    group: "request",
-    options: REQUEST_CLOSE_OPTIONS,
-    summary: "close your own imported request, optionally naming the work item that carries it",
   },
   "harness doctor": {
     forms: [["app", "role?"], ["role"], []],
@@ -852,7 +552,7 @@ export const SPECS = {
     forms: [["ID", "parent?", "dispatch?", "native-id?", "worker?"]],
     group: "work",
     options: WORK_START_OPTIONS,
-    summary: "start approved, unheld work as its recorded owner; --parent links a parent item",
+    summary: "start open, unheld work as its recorded owner; --parent links a parent item",
     values: { dispatch: "SESSION_OR_CHECKOUT", parent: "REPOSITORY:WORK_ID" },
   },
   "work evidence": {
@@ -885,14 +585,10 @@ export const SPECS = {
     summary: "record your started work item ready for integration",
   },
   "work finish": {
-    forms: [
-      ["ID", "native-id?", "worker?"],
-      ["ID", "previous-repository", "native-id?"],
-    ],
+    forms: [["ID", "native-id?", "worker?"]],
     group: "work",
     options: WORK_FINISH_OPTIONS,
-    summary: "close approved work using evidence or record an existing terminal outcome",
-    values: { "previous-repository": "REPOSITORY" },
+    summary: "close open work using evidence or record an existing terminal outcome",
   },
   "work find": {
     forms: ["app?", "kit", "role", "workspace"].map((selector) => [
@@ -923,13 +619,6 @@ export const SPECS = {
     options: WORK_OPTIONS,
     summary: "reduce settled work to terminal receipts for synchronization",
   },
-  "work migrate": {
-    forms: [["archive?"]],
-    group: "work",
-    options: MIGRATE_OPTIONS,
-    summary: "prepare the local work journal offline",
-    values: { archive: "FILE" },
-  },
   "work sync": {
     forms: [[]],
     group: "work",
@@ -953,7 +642,7 @@ export const SPECS = {
     forms: [["decision"]],
     group: "graph",
     options: GRAPH_WHY_OPTIONS,
-    summary: "print a decision's supersedes chain with each item's approval reference",
+    summary: "print a decision's supersedes chain with each item's `approved` line, if any",
     values: { decision: "[REPOSITORY:]WORK_ID/Dn" },
   },
 } as const satisfies Readonly<Record<string, GroupedSpec>>;

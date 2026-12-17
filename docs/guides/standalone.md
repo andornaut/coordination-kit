@@ -2,7 +2,7 @@
 
 Use Coordination Kit in one Git repository to record what a person approved, what changed
 and which revision passed the project's checks. For an Ansible Control repository, the work
-file can travel with the playbook or role change in Git. The task journal records approval,
+file can travel with the playbook or role change in Git. The task journal records the start,
 candidate evidence and landing evidence. The project's own checks, CI and rollout procedures
 remain in charge. Delivery Kit is optional.
 
@@ -23,7 +23,7 @@ even in a task worktree. Native registration is optional for task commands.
 Commit `coordination-kit.json` and the ignore rule. Back up the ignored `.coordination-kit/`
 directory separately. Share one primary checkout and its runtime state across the repository's
 linked worktrees. The landing example uses an existing Git remote with its default branch
-already published, normally `origin/main`. A local-only checkout can record approval and
+already published, normally `origin/main`. A local-only checkout can start a task and
 generate the work file. The candidate and landing workflow needs the configured Git target.
 
 ## Set up an external install
@@ -78,12 +78,10 @@ updated remote-tracking refs.
 
 ## Find an existing task
 
-Use `ck task list` for task status and `ck task show ID` for the exact owner, approvals, candidate
+Use `ck task list` for task status and `ck task show ID` for the exact owner, decisions, candidate
 and evidence. The workspace-wide `ck status` reports tracked work files. If you only know the title or scope, use `ck task find "Validate input"`. Resolve
 multiple matches to an exact ID before acting. See [task discovery](../reference/commands.md#task-and-work-discovery).
 For registered teams, `ck msg status ID` reports message disposition.
-
-<a id="approve-and-build"></a>
 
 ## Start and build
 
@@ -101,9 +99,8 @@ ck task start task-0001
 ck task work-file task-0001 --write
 ```
 
-If your workflow uses a separate build decision, record it with
-`task approve ID --approval REF` before starting. Merge review follows the
-project's configured policy.
+Starting a proposed task is its approval. Merge review follows the project's configured
+policy.
 
 Run `task work-file --write` from the task checkout. It creates `docs/work/task-0001.md`
 there. Keep the generated scope and dependency references. Fill in Verification
@@ -265,30 +262,25 @@ ck msg done "${message_id:?}" --evidence "${updated_check_report:?}"
 The maintainer can check handling with `ck msg status "$message_id"`. The durable inbox works
 when a wake is unavailable. An unresolved message stays open until the recipient closes or
 transfers it; see the [message lifecycle](../reference/store.md#message-lifecycle). A message can request
-a review or report results. Use `task approve` for a separate build decision. Record PR
-approvals in the forge.
+a review or report results. Record PR approvals in the forge.
 
 ## Share work through Git
 
 Use Coordination Kit 17.0.0 or later.
 
 Run `ck init` in each standalone clone to create its private registry. Use the same
-committed project ID everywhere. From the primary checkout run the following commands.
+committed project ID everywhere. From the primary checkout run the following command.
 
 ```sh
-ck work migrate
 ck work sync
 ```
 
-Migration validates existing local items and prepares an ignored cursor. Repeat it safely
-offline. Continue using the task and work commands between synchronizations. Source work
-files stay on source branches.
+The first sync validates existing local items and creates an ignored cursor. Continue using the
+task and work commands between synchronizations. Source work files stay on source branches.
 
 In a shared workspace, invoke the installed CLI directly for each registered repository.
 
 ```sh
-node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
-  work migrate --repository-root "$repository_root" --coordinator-root "$coordinator_root"
 node "$coordinator_root/node_modules/@andornaut/coordination-kit/dist/cli.js" \
   work sync --repository-root "$repository_root" --coordinator-root "$coordinator_root"
 ```
@@ -306,14 +298,14 @@ the dependent start. Checkout paths stay local. Use bare IDs within the same pro
 `coordination-kit-work` on the ordinary source remote, defaulting to `origin`. The first
 sync creates an independent branch. Every reader of the repository can read the shared
 items. Trust its writers with work decisions. Restrict branch writes accordingly.
-Review titles, scopes, approval references, candidate descriptions, evidence and links for
+Review titles, scopes, candidate descriptions, evidence and links for
 publication before sharing. Keep private material out of these fields. Session bindings,
 messages, dispatch paths, runner data, operational holds, block reasons and unrestricted
 workspace evidence references stay local. Standalone candidate and landing evidence that
 points to a machine-local file is shown as `local-only` in the shared record. The CLI never
 copies the private journal to Git.
 
-Once sharing is active, synchronize the candidate and any build approval before an external
+Once sharing is active, synchronize the candidate before an external
 review creation or merge. Those operations check the current shared item immediately
 before submission. A later concurrent change can still race the external operation.
 Private holds and review policy continue to apply. A workspace item with missing or
@@ -332,34 +324,8 @@ push leaves the local journal intact. Retry `ck work sync` to fetch the winning 
 For duplicate offline claims, keep the losing clone intact. Use `task show ID` or
 `work show ID` there to review its scope and evidence. Initialize and synchronize a clean
 clone to see the accepted claim. Recreate distinct work there under a fresh ID, carrying
-the source changes and dependent references forward explicitly. Verify approval and
+the source changes and dependent references forward explicitly. Verify the task state and
 candidate identity before resuming. Keep the old checkout until all local work and private
 holds have been accounted for. Do not replace journal files, reset the base ref or force
 push. If the journal branch disappeared or diverged, restore the accepted history before
 retrying. The local `refs/coordination-kit/work-base` ref retains the last observed commit.
-
-### Import a legacy control issue offline
-
-Before retiring the previous installation, stop writes and preserve the old configuration.
-Export every control issue comment in ascending numeric ID order from a trusted snapshot.
-Verify that the comment count was stable and all pages are present. A task listing lacks
-the event chain required to preserve exact approvals. Prepare a local JSON object with
-these fields.
-
-| Field      | Value                                                                              |
-| ---------- | ---------------------------------------------------------------------------------- |
-| `project`  | Original standalone project ID                                                     |
-| `issue`    | Numeric control issue ID                                                           |
-| `writers`  | Original trusted numeric writer IDs                                                |
-| `count`    | Independently verified total comment count                                         |
-| `comments` | Complete array of objects with numeric `id`, numeric `user.id` and original `body` |
-
-Keep this archive private. In a separate checkout remove the retired `taskStore` setting,
-retain the same roles and project ID, [migrate review settings](upgrading.md#migrate-review-settings),
-then run `ck init` and
-`ck work migrate --archive FILE`. The importer checks project, ordering, count, attributed
-writers, parent batches and chained events offline. Archive provenance depends on the
-operator's trusted export. Check IDs, approvals, candidates and open work with `task list`
-before the first sync and before retiring the previous installation. Repeating the same
-import preserves later local progress. PR review and landing checks still use the
-configured forge independently.

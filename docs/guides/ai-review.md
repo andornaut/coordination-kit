@@ -18,7 +18,7 @@ feature's review when it is still open.
 
 Work items inherit the project default. Set `--ai-review required` or
 `--ai-review off` on `task propose` for a standalone task. For shared work, set
-`ai-review: required` or `ai-review: off` in the approved work file on main.
+`ai-review: required` or `ai-review: off` in the work file on main.
 A required review uses the project's reviewer configuration. These overrides
 affect AI review only. Follow the project's separate delivery and PR rules.
 Upgrade work-sync clients before syncing standalone tasks with AI review overrides.
@@ -84,7 +84,7 @@ Coordination Kit runs a fresh local reviewer process using Codex or Claude.
 Use a rolling alias where the harness supports one. Here `opus` follows
 Claude's default Opus version, and `gpt-6.3-astra` names the configured Codex
 model explicitly. Reviewers run in sequence and receive the committed diff,
-approved scope and prior findings. Reports stay in the repository's common
+the task scope and prior findings. Reports stay in the repository's common
 Git directory and are available from linked worktrees. Review results are
 local to that clone.
 

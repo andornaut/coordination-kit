@@ -7,7 +7,6 @@ import { collectStatus, incomplete, StatusUsageError } from "../status/collect.t
 import { DEFAULT_VERIFY_SINCE, STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
 import { errorMessage, FORMAT_OPTIONS, parseOptions, Usage, usageHint } from "./args.ts";
-import { selectedGeneration } from "./store/selected.ts";
 
 export const STATUS_SELECTOR_OPTIONS = {
   app: { type: "string" },
@@ -124,20 +123,15 @@ export const status: Handler = (io, root, args) => {
       return usage(io, `${flag} needs an ISO date or timestamp with a timezone`);
     }
   }
-  const generation = selectedGeneration(io);
   let report;
   try {
-    report = collectStatus(
-      { ...(generation === undefined ? {} : { generation }), git: localGit(io.env), io },
-      root,
-      {
-        audit: values.audit === true,
-        scope,
-        since,
-        states: states as StateFilter[],
-        verifySince,
-      },
-    );
+    report = collectStatus({ git: localGit(io.env), io }, root, {
+      audit: values.audit === true,
+      scope,
+      since,
+      states: states as StateFilter[],
+      verifySince,
+    });
   } catch (error) {
     if (error instanceof StatusUsageError) {
       return usage(io, error.message);

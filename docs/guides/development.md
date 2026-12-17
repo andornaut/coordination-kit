@@ -99,7 +99,7 @@ so `@typescript-eslint/no-import-type-side-effects` requires it as `import type`
 | 3     | `workfiles/`       | The work-file convention: front matter, decision lines, `work check` and `work report`                                         |
 | 4     | `adapters/`        | Claude, Codex and forge transports and endpoint selection                                                                      |
 | 5     | `store/`           | The event store, its projections and file authority, the records over it, wakes and the store services                         |
-| 6     | `status/`, `work/` | `status`, the work verbs, the decision graph and the approval-ledger import                                                    |
+| 6     | `status/`, `work/` | `status`, the work verbs and the decision graph                                                                                |
 | 7     | `commands/`        | Each command's options, parsing and output                                                                                     |
 | 8     | `src/*.ts`         | `bin.ts`, `cli.ts` and the public build barrels `store.ts` and `shared.ts`                                                     |
 
@@ -110,7 +110,7 @@ host name; the layers below take them as explicit leading parameters or context 
 and the projections in `projections/` sit below `db.ts`, so every record module can take a `Store`.
 The store opens through `context.ts`. Its record families live under `messages/`, `decisions/`,
 `sessions/`, `projects/`, and `work-records/`. `files/` owns file-backed authority, including
-`files/compaction/`, and `maintenance/` holds store rebuild and retirement.
+`files/compaction/`, and `maintenance/` holds store rebuild.
 
 `core/configuration/` owns the workspace layout and config schemas, `core/files/` owns durable
 I/O and locks, `core/encoding/` owns compatibility formats, and `core/cli/` owns the command

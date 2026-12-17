@@ -40,7 +40,6 @@ import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
 import type { Harness } from "../../registry/schema.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
-import type { StoreGeneration } from "../context.ts";
 import { type Store, storeRoot } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import {
@@ -67,14 +66,9 @@ import { isCurrentWorkAction } from "./workActions.ts";
 
 /**
  * The store question and hold check, run after the registry checks. The default,
- * `questionHoldGuard`, blocks pending questions, recipient role holds and scoped policy holds.
+ * `questionHoldGuard`, blocks pending questions and recipient role holds.
  */
-export type StoreWakeGuard = (
-  store: Store,
-  role: string,
-  harness?: Harness | null,
-  layout?: Layout,
-) => WakeGuard;
+export type StoreWakeGuard = (store: Store, role: string, harness?: Harness | null) => WakeGuard;
 
 /** A guard that passes every recipient, for callers that check questions and holds themselves. */
 export const NO_STORE_GUARD: StoreWakeGuard = () => ({ status: "clear" });
@@ -87,7 +81,6 @@ export interface WakePorts {
 }
 
 export interface WakeContext {
-  readonly generation?: StoreGeneration;
   readonly layout: Layout;
   readonly env: NodeJS.ProcessEnv;
   readonly store: Store;
@@ -176,12 +169,7 @@ function checkStoreGuard(context: WakeContext, role: string, harness: Harness): 
     return { reason: WORKSPACE_WAKE_PAUSED, status: "blocked" };
   }
   context.store.refresh();
-  return (context.ports?.storeGuard ?? questionHoldGuard)(
-    context.store,
-    role,
-    harness,
-    context.layout,
-  );
+  return (context.ports?.storeGuard ?? questionHoldGuard)(context.store, role, harness);
 }
 
 const SYSTEM: Actor = { nativeId: null, role: null };
@@ -591,7 +579,6 @@ function applyBinding(
  * when a guard refuses the operation.
  */
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
-  ensure(context.generation === undefined, "cutover-command-unsupported");
   const { store } = context;
   const wake = randomUUID();
   const initial = context.layout.mode === "standalone" ? wakeTarget(context, role) : undefined;

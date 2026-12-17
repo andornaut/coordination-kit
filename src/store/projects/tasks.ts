@@ -72,10 +72,11 @@ export interface ProjectTask extends ProjectTaskProposal {
   readonly mergedSha: string | null;
   readonly landingEvidence: string | null;
   readonly closure?: Receipt & Partial<ProjectApproval> & { readonly reason: string };
-  readonly dependencyReplacements?: readonly (ApprovalReceipt & {
-    readonly dependency: string;
-    readonly replacement: string;
-  })[];
+  readonly dependencyReplacements?: readonly (Receipt &
+    Partial<ProjectApproval> & {
+      readonly dependency: string;
+      readonly replacement: string;
+    })[];
   readonly updatedAt: string;
 }
 
@@ -228,7 +229,7 @@ function taskUpdate(
         dependencyReplacements: [
           ...(previous.dependencyReplacements ?? []),
           {
-            ...approvalReceipt,
+            ...(payload.approval === undefined ? receipt : approvalReceipt),
             dependency: payload.dependency as string,
             replacement: payload.replacement as string,
           },
@@ -344,18 +345,6 @@ export function proposeProjectTask(
   });
 }
 
-function checkedApproval(input: ProjectApproval): JsonObject {
-  ensure(
-    input.kind === "user-decision" || input.kind === "user-message",
-    "invalid-project-approval-kind",
-  );
-  return { kind: input.kind, ref: workText(input.ref, "invalid-project-approval-ref") };
-}
-
-function sameApproval(existing: ProjectApproval, input: ProjectApproval): boolean {
-  return existing.kind === input.kind && existing.ref === input.ref;
-}
-
 export function isClosedProjectTask(state: ProjectTaskState): state is ClosedProjectTaskState {
   return state === "declined" || state === "cancelled";
 }
@@ -363,32 +352,9 @@ export function isClosedProjectTask(state: ProjectTaskState): state is ClosedPro
 export {
   change as appendProjectTaskTransition,
   checkActor as assertProjectTaskActor,
-  checkedApproval as checkProjectTaskApproval,
   duplicate as duplicateProjectTask,
   requiredTask as requireProjectTask,
-  sameApproval as sameProjectTaskApproval,
 };
-
-/** Record the exact human decision. */
-export function approveProjectTask(
-  store: Store,
-  actor: Actor,
-  id: string,
-  input: ProjectApproval,
-): TaskWrite {
-  checkActor(actor);
-  const approval = checkedApproval(input);
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    ensure(!isClosedProjectTask(task.state), "project-task-closed");
-    if (task.approval !== null) {
-      ensure(sameApproval(task.approval, input), "project-task-approval-conflict");
-      return duplicate(task);
-    }
-    ensure(task.state === "proposed", "project-task-not-proposed");
-    return change(store, actor, EVENT.approved, task, { approval });
-  });
-}
 
 export function startProjectTask(
   store: Store,
@@ -500,48 +466,6 @@ function revisionOf(task: ProjectTask): string {
 
 function attemptKey(task: ProjectTask, headSha: string): string {
   return task.requiresRevisionApproval ? `revision:${revisionOf(task)}` : headSha;
-}
-
-function requireFreshApproval(store: Store, task: ProjectTask, headSha: string, ref: string): void {
-  ensure(
-    store.index.get(USED_APPROVALS, [task.id, headSha, ref]) === undefined,
-    "project-review-approval-reused",
-  );
-}
-
-export function approveProjectReview(
-  store: Store,
-  actor: Actor,
-  id: string,
-  headSha: string,
-  input: ProjectApproval,
-  revision?: string,
-): TaskWrite {
-  checkActor(actor);
-  const approval = checkedApproval(input);
-  return store.transaction(() => {
-    const task = requiredTask(store.index, id);
-    ensure(candidateFor(task, headSha).review !== "off", "project-review-disabled");
-    if (task.requiresRevisionApproval || revision !== undefined) {
-      ensure(revision === revisionOf(task), "project-candidate-revision-mismatch");
-    }
-    if (task.reviewApproval !== null) {
-      ensure(sameApproval(task.reviewApproval, input), "project-review-approval-conflict");
-      return duplicate(task);
-    }
-    ensure(task.state === "ready", "project-task-not-ready");
-    if (task.requiresRevisionApproval) {
-      requireFreshApproval(store, task, headSha, input.ref);
-    }
-    return change(
-      store,
-      actor,
-      EVENT.reviewApproved,
-      task,
-      { approval, headSha },
-      attemptKey(task, headSha),
-    );
-  });
 }
 
 export function linkProjectReview(

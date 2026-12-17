@@ -3,6 +3,7 @@
 import { payloadText as text } from "../eventCodec.ts";
 import type { Cell, ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import { ensure, type JsonObject, type Projection, type StoredEvent } from "../types.ts";
+import { policyHoldReleased, policyHoldSet } from "./policyHolds.ts";
 
 /** Ledger hold states that no longer hold anything; an imported hold in one is history only. */
 const CLOSED_HOLD_STATES: readonly string[] = [
@@ -135,6 +136,8 @@ const holdImported = (index: ProjectionIndex, event: StoredEvent): void => {
 export const QUESTIONS_PROJECTION: Projection = {
   apply: {
     "hold.imported": holdImported,
+    "hold.policy-released": policyHoldReleased,
+    "hold.policy-set": policyHoldSet,
     "hold.released": (index, event) => {
       updateQuestionRow(index, "holds", text(event.payload, "id"), {
         released_at: event.at,

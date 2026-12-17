@@ -73,7 +73,7 @@ describe("actual release package", () => {
         "-e",
         `
       const store = await import('@andornaut/coordination-kit/build/store');
-      if (!['Store', 'storeRetire', 'closeRequest'].every(name => typeof store[name] === 'function')) process.exit(1);
+      if (!['Store', 'setHold', 'readRequests'].every(name => typeof store[name] === 'function')) process.exit(1);
     `,
       ],
       { cwd: pkg, stdio: "pipe" },

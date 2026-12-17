@@ -128,7 +128,7 @@ describe("session start", () => {
     );
   });
 
-  it("counts canonical app holds on session start", async () => {
+  it("counts canonical and historical policy app holds and releases both with hold release", async () => {
     const { coordinator, layout, tech } = setup();
     const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
     const store = Store.forLayout(TEST_CONTEXT, layout);
@@ -162,9 +162,7 @@ describe("session start", () => {
     expect((await set("old-alias", `game:${GAME}`)).err).toContain("invalid-scope");
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 3 } });
     expect((await coordinator("hold", "release", "historical")).code).toBe(EXIT_OK);
-    expect(
-      (await coordinator("hold", "policy-release", "policy-historical", "--approval", "new")).code,
-    ).toBe(EXIT_OK);
+    expect((await coordinator("hold", "release", "policy-historical")).code).toBe(EXIT_OK);
     expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
   });
 

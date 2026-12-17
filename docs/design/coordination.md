@@ -20,46 +20,6 @@ a runner completion, a deployed revision or a release tag.
 Reference: [libraries](../reference/libraries.md),
 [work files](../reference/work-files.md), [status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
 
-## Forward-only message generation
-
-Adopt the atomic transfer and overdue routing lifecycle before preparing a
-history reset. Capture a drained journal head and registry revision, and
-restore a separate copy of the journal, its companions and the external
-runner and review cursors. Bind the exact preservation and retirement
-inventories to the restore digest. Refuse any changed head or registry when
-the operator activates that receipt.
-
-Use a new checkpoint format with a reset boundary. Retain sequence and hash
-positions and event keys needed by live lookups and idempotency. Keep exact
-work, requests, pending questions, decisions, holds, review and runner
-cursors, and completion and current escalation keys. Preserve full bodies for
-unresolved or unconfirmed originals and any other messages whose bodies
-remain sole evidence after owner triage. Replay terminal originals that are
-still addressed by ID using their minimal resolution, owner, disposition,
-successor and required deduplication facts. Qualify obsolete transport-only
-events as tombstones where no current reader needs their payload. Retired
-body reads must report retirement once archive recovery is unavailable.
-Carry the latest historical overdue routing key for each original that is
-still open in the reset projection even when its earlier notice, wake or full review record
-is retired.
-
-Reuse the writer reservation, staged checkpoint, prior writer fence and
-atomic selector. The new generation must open and accept new writes with
-all allowlisted history absent. Keep the retired writer fence so a writer
-opened before the selector cannot append to the retired path. Only the
-operator deletes exact paths after restart and parity checks. A verified
-pre-boundary restore and active companion files are the rollback copy until
-the first new-generation write. After that write, recover and retry on the
-new generation. Never rewind accepted writes.
-
-Qualify a before-and-after inventory, all durable state and active delivery
-proofs, old notice and completion retries, a fresh open-message
-transfer, and subsequent ordinary compaction. Interrupt at reservation,
-staging, fencing, selection, first write and partial physical retirement.
-Verify stale writers refuse, the same receipt resumes, and missing or
-changed paths fail closed. Treat the read-only candidate inventory as an
-input to this check. Preparation and deletion need separate receipts.
-
 ## Work items
 
 | ID      | Title                                                          | Link                                                                                       |

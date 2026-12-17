@@ -19,12 +19,10 @@ import {
   type StoreServiceContext,
   withStore,
 } from "../context.ts";
-import { activePolicyHoldsForRole, type HoldView } from "../decisions/policyHolds.ts";
-import { listQuestions, type QuestionView } from "../decisions/questions.ts";
+import { type HoldView, listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
 import type { WakeStatus } from "../messages/wake.ts";
-import { selectedCaller } from "../selectedRegistry.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../types.ts";
+import { ReasonedStoreError, StoreError } from "../types.ts";
 import {
   activeHandoff,
   handoffHolds,
@@ -154,24 +152,11 @@ async function rebindAfterClear(
 }
 
 function participant(context: StoreServiceContext, roles: Registry, options: CallerOptions) {
-  if (context.generation) {
-    ensure(
-      options.worker === undefined && options.nativeId !== undefined,
-      "selected-native-required",
-    );
-    return selectedCaller(roles, options.nativeId);
-  }
   return resolveCaller(roles, context.env, options);
 }
 
 function operator(context: StoreServiceContext, roles: Registry, options: CallerOptions) {
-  if (!context.generation) {
-    return resolveOperator(roles, context.env, options);
-  }
-  ensure(options.worker === undefined, "invalid-worker");
-  return options.nativeId === undefined
-    ? resolveOperator(roles, {})
-    : selectedCaller(roles, options.nativeId);
+  return resolveOperator(roles, context.env, options);
 }
 
 function publicHandoff(context: StoreServiceContext, handoff: HandoffView): HandoffView {
@@ -197,9 +182,6 @@ async function bindCaller(
   options: CallerOptions,
   roles: Registry,
 ): Promise<{ actor: Caller; roles: Registry; rotation?: SessionRotation }> {
-  if (context.generation) {
-    return { actor: participant(context, roles, options), roles };
-  }
   try {
     return { actor: resolveCaller(roles, context.env, options), roles };
   } catch (refusal) {
@@ -255,15 +237,14 @@ export async function storeSessionStart(
       ...(external === undefined ? {} : { instructions: join(external, "AGENTS.md") }),
       conversation: actor.nativeId,
       counts: {
-        holds:
-          store.index
-            .rows("holds")
-            .filter(
-              (hold) =>
-                hold.state === "active" &&
-                ((hold.role === actor.role && hold.scope === "role") ||
-                  appScopes.has(hold.scope as string)),
-            ).length + activePolicyHoldsForRole(store, actor.role, context.layout),
+        holds: store.index
+          .rows("holds")
+          .filter(
+            (hold) =>
+              hold.state === "active" &&
+              ((hold.role === actor.role && hold.scope === "role") ||
+                appScopes.has(hold.scope as string)),
+          ).length,
         inbox: inbox.length,
         questions: store.index
           .rows("questions")
@@ -327,7 +308,7 @@ export async function storeHandoffOpen(
       ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
       : [...new Set(request.scope.map(roleAddress(context, roles).storedRole))];
   } catch (error) {
-    if (context.generation === undefined && error instanceof UnknownRole) {
+    if (error instanceof UnknownRole) {
       throw new StoreError("role-unregistered");
     }
     throw error;
@@ -373,24 +354,12 @@ export async function storeHandoffActive(
   const actor = participant(context, roles, options);
   return withStore(context, async (store) => {
     const harness = resolveHarness(roles, actor.role);
-    const { released, ...result } = store.transaction(() => {
-      if (context.generation) {
-        const selected = context.generation.selectedAt(actor.role);
-        const session = store.index.get("sessions", [actor.role]);
-        ensure(
-          selected !== undefined &&
-            session?.native_id === actor.nativeId &&
-            session.harness === harness &&
-            typeof session.seq === "number" &&
-            session.seq > selected,
-          "handoff-target-session-required",
-        );
-      }
-      return activeHandoff(store, actor, { ...request, harness });
-    });
+    const { released, ...result } = store.transaction(() =>
+      activeHandoff(store, actor, { ...request, harness }),
+    );
     return {
       ...output(context, result),
-      wake: released && !context.generation ? await wakeOwner(context, store, actor.role) : null,
+      wake: released ? await wakeOwner(context, store, actor.role) : null,
     };
   });
 }
@@ -405,12 +374,6 @@ export async function storeHandoffState(
   const { publicName } = roleAddress(context, roles);
   return withStore(context, async (store) => {
     const result = setHandoffState(store, actor, request.id, request.state);
-    if (context.generation) {
-      return {
-        ...output(context, result),
-        released: result.released.map(publicName),
-      };
-    }
     for (const role of result.released) {
       // One guarded wake per released role, each on its own fresh registry read.
       // eslint-disable-next-line no-await-in-loop

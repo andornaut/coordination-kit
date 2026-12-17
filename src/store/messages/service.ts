@@ -10,7 +10,6 @@ import {
   optionalRegistry,
   registry,
   roleAddress,
-  roleFilter,
   type StoreServiceContext,
   withStore,
 } from "../context.ts";
@@ -18,7 +17,6 @@ import type { Store } from "../db.ts";
 import { type CallerOptions, resolveCaller } from "../sessions/identity.ts";
 import {
   type Actor,
-  ensure,
   type MessageIntent,
   type MessageLink,
   type MessageView,
@@ -30,8 +28,6 @@ import {
 import {
   type CloseInput,
   closeMessage,
-  type ExportResult,
-  exportSince,
   type HistoryEntry,
   MESSAGE_ID,
   messageHistory,
@@ -61,9 +57,6 @@ function addressed(
   name: string,
   code: string,
 ): string {
-  if (context.generation) {
-    return context.generation.identity.storedRole(name);
-  }
   try {
     return roleAddress(context, roles).storedRole(name);
   } catch {
@@ -147,7 +140,6 @@ export async function storeSend(
   const roles = registry(context);
   const actor = messageActor(context, roles, options, "sender");
   const { publicName } = roleAddress(context, roles);
-  ensure(!context.generation, "cutover-command-unsupported");
   const to = registered(
     roles,
     addressed(context, roles, request.to, "recipient-unregistered"),
@@ -345,7 +337,6 @@ export async function storeTransfer(
   input: TransferInput,
 ): Promise<WriteOutput> {
   const roles = registry(context);
-  ensure(!context.generation, "cutover-command-unsupported");
   const actor = messageActor(context, roles, options);
   const { publicName } = roleAddress(context, roles);
   const authority = {
@@ -399,26 +390,16 @@ export async function storeHistory(
     readonly limit?: number;
   },
 ): Promise<{ readonly schema: 1; readonly events: readonly HistoryEntry[] }> {
-  const filter = roleFilter(context, selection);
   return withStore(
     context,
     (store) => ({
       events: messageHistory(store, {
         ...(selection.limit === undefined ? {} : { limit: selection.limit }),
-        ...(filter.role === undefined ? {} : { role: filter.role }),
+        ...(selection.role === undefined ? {} : { role: selection.role }),
         ...(selection.since === undefined ? {} : { since: selection.since }),
       }),
       schema: 1 as const,
     }),
     { createMissing: false },
   );
-}
-
-export async function storeExport(
-  context: StoreServiceContext,
-  since: string,
-): Promise<{ readonly schema: 1 } & ExportResult> {
-  return withStore(context, (store) => ({ ...exportSince(store, since), schema: 1 as const }), {
-    createMissing: false,
-  });
 }

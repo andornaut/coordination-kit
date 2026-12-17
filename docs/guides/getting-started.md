@@ -180,13 +180,12 @@ After acting on a message, run `ck msg done ID` with its exact ID. A message sta
 ## Share work through Git
 
 Use Coordination Kit 17.0.0 or later. [Git work sync](standalone.md#share-work-through-git)
-works in standalone and shared repositories. `work migrate` prepares the local journal
-offline. `work sync` publishes work metadata to the source repository's
-`coordination-kit-work` branch. Anyone who can read the source repository can read
-that branch.
+works in standalone and shared repositories. `work sync` creates the local journal cursor on
+first use and publishes work metadata to the source repository's `coordination-kit-work`
+branch. Anyone who can read the source repository can read that branch.
 
 The shared workspace demos use local checkouts. To inspect sync output before publishing
-real work, run migration and sync in a disposable copy with a local bare Git remote.
+real work, run sync in a disposable copy with a local bare Git remote.
 Inspect the resulting branch there before using the real source remote.
 
 ## Sync project skills

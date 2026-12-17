@@ -125,7 +125,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           "  esac",
           "  shift",
           "done",
-          'grep -F "Approved scope:" >/dev/null',
+          'grep -F "Scope:" >/dev/null',
           "printf '%s\\n' '{\"findings\":[]}' > \"$report\"",
           "",
         ].join("\n"),
@@ -170,11 +170,10 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       "--description",
       "Reject blank input.",
     );
-    const approval = await ok(OWNER, "task", "approve", TASK, "--approval", "chat:build");
-    expect(JSON.parse(approval)).toMatchObject({
-      task: { approval: { actor: { nativeId: OWNER, role: "implementation" } } },
+    const started = await ok(OWNER, "task", "start", TASK);
+    expect(JSON.parse(started)).toMatchObject({
+      task: { start: { actor: { nativeId: OWNER, role: "implementation" } } },
     });
-    await ok(OWNER, "task", "start", TASK);
     git("checkout", "-b", "task/input");
     mkdirSync(join(repo, "docs", "work"), { recursive: true });
     const workFile = join(repo, "docs", "work", `${TASK}.md`);
@@ -292,7 +291,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     git("commit", "-m", "Cover another input case");
     const head = await ready();
     if (mode === "ai") {
-      await setup("work", "migrate");
       git("remote", "set-url", "--push", "origin", join(scratch, "missing-remote"));
       expect((await invoke(OWNER, "work", "sync")).err).toContain("work-push-unconfirmed");
       git("config", "--unset", "remote.origin.pushurl");
@@ -427,7 +425,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         "--depends-on",
         "old-prerequisite",
       );
-      await setup("task", "approve", "dependent", "--approval", "chat:dependent-build");
       expect(
         await invoke(
           MAINTAINER,
@@ -438,8 +435,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
           "cancelled",
           "--reason",
           "Superseded scope",
-          "--approval",
-          "chat:decline",
         ),
       ).toMatchObject({
         code: 1,
@@ -453,8 +448,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         "declined",
         "--reason",
         "Superseded scope",
-        "--approval",
-        "chat:decline",
       );
       expect(await invoke(OWNER, "task", "start", "dependent")).toMatchObject({ code: 1 });
       const replace = [
@@ -465,8 +458,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         "old-prerequisite",
         "--replacement",
         TASK,
-        "--approval",
-        "chat:replacement",
       ];
       expect(JSON.parse(await ok(OWNER, ...replace))).toMatchObject({ duplicate: false });
       expect(JSON.parse(await setup(...replace))).toMatchObject({ duplicate: true });
@@ -480,7 +471,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       expect(dependent).toContain(references + verification);
       const legacy = dependent
         .slice(0, dependent.indexOf(references))
-        .replace(/^Approved: .+$/mu, (line) => `${line}\nDepends on: ${TASK}`);
+        .replace(/^Started: .+$/mu, (line) => `${line}\nDepends on: ${TASK}`);
       writeFileSync(dependentFile, `${legacy}\n`);
       git("add", dependentFile);
       git("commit", "-m", "Preserve legacy dependency references");
@@ -581,7 +572,6 @@ it("keeps external task files private through readiness and a source-only merge"
       "--ai-review",
       "required",
     );
-    await ok("task", "approve", TASK, "--approval", "chat:build");
     await ok("task", "start", TASK);
     git("checkout", "-b", "task/input");
     writeFileSync(join(repo, "input.txt"), "fixed\n");

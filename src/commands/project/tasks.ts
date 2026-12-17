@@ -26,7 +26,6 @@ import { Store } from "../../store/db.ts";
 import { holdGuard, listQuestions, storeHolds } from "../../store/decisions/questions.ts";
 import { closeProjectTask, replaceProjectDependency } from "../../store/projects/dependencies.ts";
 import {
-  approveProjectTask,
   landProjectTask,
   linkProjectReview,
   listProjectTasks,
@@ -80,18 +79,13 @@ export const TASK_PROPOSE_OPTIONS = {
   owner: { type: "string" },
   title: { type: "string" },
 } as const;
-export const TASK_APPROVE_OPTIONS = {
-  ...TASK_WRITE_OPTIONS,
-  approval: { type: "string" },
-} as const;
 export const TASK_CLOSE_OPTIONS = {
-  ...TASK_APPROVE_OPTIONS,
+  ...TASK_WRITE_OPTIONS,
   as: { type: "string" },
   reason: { type: "string" },
 } as const;
 export const TASK_REPLACE_OPTIONS = {
   ...TASK_START_OPTIONS,
-  ...TASK_APPROVE_OPTIONS,
   dependency: { type: "string" },
   replacement: { type: "string" },
 } as const;
@@ -211,10 +205,7 @@ async function mutate<T extends { readonly task: ProjectTask }>(
               "project-actor-inactive",
             );
             const harness = binding === undefined ? null : resolveHarness(roles, role);
-            ensure(
-              holdGuard(store, role, harness, context.layout).status === "clear",
-              "project-role-held",
-            );
+            ensure(holdGuard(store, role, harness).status === "clear", "project-role-held");
           };
           if (caller !== undefined) {
             checkRole(caller.role);
@@ -243,10 +234,6 @@ async function mutate<T extends { readonly task: ProjectTask }>(
     }
     throw error;
   }
-}
-
-function approval(values: Values) {
-  return { kind: "user-decision" as const, ref: required(values, "approval") };
 }
 
 function forge(context: Context) {
@@ -562,16 +549,6 @@ export const taskPropose = task(
   1,
 );
 
-export const taskApprove = task(
-  "task approve",
-  TASK_APPROVE_OPTIONS,
-  (context, values, [id]) =>
-    mutate(context, values, id!, "maintainer", (store, actor) =>
-      approveProjectTask(store, actor, id!, approval(values)),
-    ),
-  1,
-);
-
 /** Resolve only explicitly supplied local checkouts. No private paths enter the item. */
 function dependencyLookup(context: Context, values: Values) {
   const roots = new Map<string, ReturnType<typeof loadLayout>>();
@@ -619,7 +596,6 @@ export const taskClose = task(
   TASK_CLOSE_OPTIONS,
   (context, values, [id]) =>
     mutate(context, values, id!, "maintainer", async (store, actor) => {
-      const reference = text(values, "approval");
       const state = required(values, "as");
       if (state !== "declined" && state !== "cancelled") {
         throw new Usage();
@@ -629,11 +605,7 @@ export const taskClose = task(
       if (state === "cancelled" && record.state === "ready") {
         await verifyUnmerged(context, record, candidateOf(record));
       }
-      return closeProjectTask(store, actor, record.id, {
-        ...(reference === undefined ? {} : { approval: { kind: "user-decision", ref: reference } }),
-        reason,
-        state,
-      });
+      return closeProjectTask(store, actor, record.id, { reason, state });
     }),
   1,
 );
@@ -648,7 +620,6 @@ export const taskReplaceDependency = task(
         actor,
         id!,
         {
-          approval: approval(values),
           dependency: required(values, "dependency"),
           replacement: required(values, "replacement"),
         },

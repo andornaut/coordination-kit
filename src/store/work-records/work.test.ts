@@ -6,7 +6,6 @@ import { describe, expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import { planFileCompaction } from "../files/compaction/plan.ts";
 import { StoreError } from "../types.ts";
 import { type FinishInput, finishWork, readWorkRecord, readyWork, startWork } from "./work.ts";
 
@@ -110,16 +109,6 @@ describe("work finish records", () => {
     expect(reopened.verify().events).toBe(reopened.events().length);
     expect(readWorkRecord(reopened, ref("sk-0001"))?.dispatch).toBe(assigned.dispatch);
     expect(readWorkRecord(reopened, ref("sk-0002"))).toEqual(before[1]);
-    // Compaction keeps every work event, whatever its payload fields.
-    const plan = planFileCompaction(reopened.events(), {
-      registeredGames: new Set(),
-      registeredRoles: new Set([OWNER]),
-      registryRevision: 1,
-    });
-    expect(plan.streams.find((stream) => stream.source === "work.finished")).toMatchObject({
-      eligible: { count: 0 },
-      protected: [{ count: 3, reason: "protected-event-kind" }],
-    });
     reopened.close();
   });
 });

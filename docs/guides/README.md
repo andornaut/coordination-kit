@@ -6,7 +6,7 @@ primary checkout.
 
 ## Work in a project
 
-- [Standalone projects](standalone.md) follows an approved task through review and landing.
+- [Standalone projects](standalone.md) follows a task from start through review and landing.
 - [AI work review](ai-review.md) adds a bounded review loop before ready.
 - [Shared workspace demos](shared-workspace-demo.md) walks through initial setup, two-role messaging
   and delivery of a tracked work item.

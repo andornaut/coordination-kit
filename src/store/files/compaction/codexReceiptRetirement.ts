@@ -60,7 +60,7 @@ export function retireCodexWakeReceipt(
   layout: Layout,
   journalRoot: string,
   wake: string,
-  apply?: { readonly approval: string; readonly planDigest: string },
+  apply?: { readonly planDigest: string },
 ) {
   ensure(isCanonicalUuid(wake), "invalid-codex-wake-id");
   const root = storeRoot(layout);
@@ -133,7 +133,6 @@ export function retireCodexWakeReceipt(
       return {
         ...result,
         alreadyAbsent: present === undefined,
-        approval: apply.approval,
         removed: present !== undefined,
       };
     } finally {

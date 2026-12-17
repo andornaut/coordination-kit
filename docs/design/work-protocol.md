@@ -1,7 +1,7 @@
 # Work protocol
 
 Shared work uses [tracked work files](../reference/work-files.md) and
-[store records](../reference/store.md#work-records) for approved scope, ownership and evidence.
+[store records](../reference/store.md#work-records) for scope, ownership and evidence.
 
 The [review stages](../reference/configuration.md#candidate-review) in
 `coordination-kit.json` put AI review before ready and optional standalone

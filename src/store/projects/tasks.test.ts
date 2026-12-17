@@ -2,11 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
 import { MEMORY, Store } from "../db.ts";
-import { prepareCompactionCheckpoint } from "../files/compaction/checkpoint.ts";
+import { prepareGenerationResetCheckpoint } from "../files/compaction/generationResetCheckpoint.ts";
 import { fileRecords } from "../files/records.ts";
 import {
-  approveProjectReview,
-  approveProjectTask,
   landProjectTask,
   linkProjectReview,
   listProjectTasks,
@@ -46,8 +44,20 @@ function candidate(headSha = FIRST, review: ProjectReviewPolicy = "chat") {
 
 function begin(store: Store, id: string): void {
   proposeProjectTask(store, MAINTAINER, proposal(id));
-  approveProjectTask(store, MAINTAINER, id, APPROVAL);
   startProjectTask(store, OWNER, id);
+}
+
+/** A historical approval event, as the removed approval writers appended it. */
+function approved(store: Store, id: string, headSha?: string) {
+  const kind = headSha === undefined ? "project-task.approved" : "project-task.review-approved";
+  const approval = headSha === undefined ? APPROVAL : REVIEW_APPROVAL;
+  store.append({
+    actor: MAINTAINER,
+    key: `${kind}:${id}${headSha === undefined ? "" : `:${headSha}`}`,
+    kind,
+    payload: { approval, id, owner: OWNER.role, ...(headSha === undefined ? {} : { headSha }) },
+  });
+  return readProjectTask(store.index, id)!;
 }
 
 describe("standalone project tasks", () => {
@@ -57,7 +67,7 @@ describe("standalone project tasks", () => {
   });
   afterEach(() => store.close());
 
-  it("records an exact user approval and enforces dependencies independently of recorder attribution", () => {
+  it("replays a historical approval and enforces dependencies independently of recorder attribution", () => {
     proposeProjectTask(store, MAINTAINER, proposal("first"));
     expect(() =>
       proposeProjectTask(store, { nativeId: null, role: null }, proposal("unattributed")),
@@ -71,13 +81,10 @@ describe("standalone project tasks", () => {
     expect(() =>
       proposeProjectTask(store, MAINTAINER, { ...input, scope: "Changed scope" }),
     ).toThrow("project-task-id-conflict");
-    expect(approveProjectTask(store, MAINTAINER, "second", APPROVAL).task).toMatchObject({
+    expect(approved(store, "second")).toMatchObject({
       approval: { ...APPROVAL, actor: MAINTAINER },
       state: "approved",
     });
-    expect(() => approveProjectTask(store, MAINTAINER, "second", REVIEW_APPROVAL)).toThrow(
-      "project-task-approval-conflict",
-    );
     expect(() => startProjectTask(store, OWNER, "second")).toThrow(
       "project-task-dependency-unlanded",
     );
@@ -98,7 +105,7 @@ describe("standalone project tasks", () => {
     expect(listProjectTasks(store.index).map(({ id }) => id)).toEqual(["first", "second"]);
   });
 
-  it("binds approval to the exact chat candidate and clears prior evidence when a merged task is revised", () => {
+  it("requires a historical chat approval for the exact candidate and clears it on revision", () => {
     begin(store, "change");
     expect(() =>
       readyProjectTask(store, OWNER, "change", { ...candidate(), policySha: "short" }),
@@ -111,7 +118,7 @@ describe("standalone project tasks", () => {
     expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
       "project-review-not-approved",
     );
-    approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL);
+    approved(store, "change", FIRST);
     mergeProjectTask(store, OWNER, "change", FIRST, MERGED);
     expect(readyProjectTask(store, OWNER, "change", candidate(SECOND)).task).toMatchObject({
       candidate: { headSha: SECOND },
@@ -123,13 +130,10 @@ describe("standalone project tasks", () => {
     expect(() => landProjectTask(store, OWNER, "change", FIRST, MERGED, EVIDENCE)).toThrow(
       "project-candidate-stale",
     );
-    expect(() => approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL)).toThrow(
-      "project-candidate-stale",
-    );
     expect(() => mergeProjectTask(store, OWNER, "change", SECOND, MERGED)).toThrow(
       "project-review-not-approved",
     );
-    approveProjectReview(store, MAINTAINER, "change", SECOND, REVIEW_APPROVAL);
+    approved(store, "change", SECOND);
     mergeProjectTask(store, OWNER, "change", SECOND, MERGED);
     expect(() => landProjectTask(store, OWNER, "change", SECOND, BASE, EVIDENCE)).toThrow(
       "project-merge-stale",
@@ -164,7 +168,7 @@ describe("standalone project tasks", () => {
     const policyA = { ...candidate(), targetPolicySha: "f".repeat(64) };
     const policyB = { ...policyA, policySha: "1".repeat(64) };
     const initial = readyProjectTask(store, OWNER, "change", policyA).task;
-    approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL);
+    approved(store, "change", FIRST);
     expect(() => readyProjectTask(store, OWNER, "change", policyB)).toThrow(
       "project-candidate-conflict",
     );
@@ -194,64 +198,8 @@ describe("standalone project tasks", () => {
     expect(() => mergeProjectTask(store, OWNER, "change", FIRST, MERGED)).toThrow(
       "project-review-not-approved",
     );
-    expect(() => approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL)).toThrow(
-      "project-candidate-revision-mismatch",
-    );
     store.rebuild();
-    expect(() =>
-      approveProjectReview(
-        store,
-        MAINTAINER,
-        "change",
-        FIRST,
-        REVIEW_APPROVAL,
-        refreshed.candidateRevision!,
-      ),
-    ).toThrow("project-review-approval-reused");
-    const approvalB = { ...REVIEW_APPROVAL, ref: "conversation:fixture/message-b" };
-    approveProjectReview(
-      store,
-      MAINTAINER,
-      "change",
-      FIRST,
-      approvalB,
-      refreshed.candidateRevision!,
-    );
-
-    const restored = readyProjectTask(store, OWNER, "change", policyA, true).task;
-    expect(restored.candidateRevision).not.toEqual(initial.candidateRevision);
-    expect(restored.candidateRevision).not.toEqual(refreshed.candidateRevision);
-    expect(() =>
-      approveProjectReview(
-        store,
-        MAINTAINER,
-        "change",
-        FIRST,
-        approvalB,
-        refreshed.candidateRevision!,
-      ),
-    ).toThrow("project-candidate-revision-mismatch");
-    const fresh = { ...REVIEW_APPROVAL, ref: "conversation:fixture/message-a" };
-    const approved = approveProjectReview(
-      store,
-      MAINTAINER,
-      "change",
-      FIRST,
-      fresh,
-      restored.candidateRevision!,
-    );
-    expect(approved.task.reviewApproval?.candidateRevision).toEqual(restored.candidateRevision);
-    expect(
-      approveProjectReview(store, MAINTAINER, "change", FIRST, fresh, restored.candidateRevision!)
-        .duplicate,
-    ).toBe(true);
-    mergeProjectTask(store, OWNER, "change", FIRST, MERGED);
-    expect(() => readyProjectTask(store, OWNER, "change", policyB, true)).toThrow(
-      "project-task-not-ready",
-    );
-    const landed = landProjectTask(store, OWNER, "change", FIRST, MERGED, EVIDENCE).task;
-    store.rebuild();
-    expect(readProjectTask(store.index, "change")).toEqual(landed);
+    expect(readProjectTask(store.index, "change")).toEqual(refreshed);
   });
 
   it("allows a new PR link after an explicit same-head policy refresh", () => {
@@ -293,7 +241,7 @@ describe("standalone project tasks", () => {
   it("replays candidate and review revisions from journal events without revision fields", () => {
     begin(store, "change");
     readyProjectTask(store, OWNER, "change", candidate());
-    const expected = approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL).task;
+    const expected = approved(store, "change", FIRST);
     const journal = store.events();
     expect(journal.find(({ kind }) => kind === "project-task.ready")?.payload).not.toHaveProperty(
       "candidateRevision",
@@ -305,9 +253,6 @@ describe("standalone project tasks", () => {
     expect(store.events()).toEqual(journal);
     expect(readProjectTask(store.index, "change")).toEqual(expected);
     expect(readyProjectTask(store, OWNER, "change", candidate()).duplicate).toBe(true);
-    expect(
-      approveProjectReview(store, MAINTAINER, "change", FIRST, REVIEW_APPROVAL).duplicate,
-    ).toBe(true);
     expect(mergeProjectTask(store, OWNER, "change", FIRST, MERGED).task.state).toBe("merged");
   });
 
@@ -321,36 +266,13 @@ describe("standalone project tasks", () => {
     expect(fileRecords(canonical, { registeredRoles }).map(({ path }) => path)).toEqual(
       canonical.map(({ seq }) => `roles/${OWNER.role}/project-tasks/change/${seq}.json`),
     );
-    for (let index = 0; index < 101; index += 1) {
-      store.append({
-        actor: OWNER,
-        key: `session.started:fixture-${index}`,
-        kind: "session.started",
-        payload: {
-          cwd: "/synthetic/project",
-          harness: "codex",
-          nativeId: OWNER.nativeId,
-          role: OWNER.role,
-          version: "0.0.0",
-        },
-      });
-    }
-    const registryRevision = 1;
-    const { checkpoint, receipt } = prepareCompactionCheckpoint(store.events(), {
-      registeredGames: new Set(),
-      registeredRoles,
-      registryRevision,
-      verifiedEvidence: {
-        head: store.head(),
-        messageIds: new Set(),
-        registryRevision,
-        routineEventSequences: new Set([canonical.length + 1]),
-      },
+    const { checkpoint, receipt } = prepareGenerationResetCheckpoint(canonical, {
+      head: store.head(),
+      messageIds: new Set(),
+      registryRevision: 1,
+      wakeEventSequences: new Set(),
     });
-    expect(checkpoint.entries.slice(0, canonical.length)).toEqual(
-      canonical.map((event) => ({ event })),
-    );
-    expect(checkpoint.entries[canonical.length]?.reducedDigest).toBeDefined();
+    expect(checkpoint.entries).toEqual(canonical.map((event) => ({ event })));
     const restored = Store.openFileProjection(TEST_CLOCK, MEMORY, {
       checkpoint: { receipt, value: checkpoint },
       journal: {

@@ -11,7 +11,6 @@ import { harnessSelect } from "./commands/harness/select.ts";
 import { init, projectRegister } from "./commands/project/init.ts";
 import {
   taskAiReview,
-  taskApprove,
   taskClose,
   taskFind,
   taskLinkReview,
@@ -27,32 +26,11 @@ import {
   taskWorkFile,
 } from "./commands/project/tasks.ts";
 import { toolsInstall } from "./commands/project/toolInstall.ts";
-import { roleRename } from "./commands/roleRename.ts";
 import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
-import { artifactClose, artifactList, artifactTrack } from "./commands/store/artifacts.ts";
-import {
-  compactionActivate,
-  compactionArchiveRead,
-  compactionCancel,
-  compactionPrepare,
-  compactionReserve,
-} from "./commands/store/compaction.ts";
 import { historyPrune } from "./commands/store/historyPrune.ts";
-import {
-  historyResetActivate,
-  historyResetPlan,
-  historyResetPrepare,
-  historyResetRetire,
-} from "./commands/store/historyReset.ts";
-import {
-  storeCompactionPlanCommand,
-  storeExportCommand,
-  storeImportCommand,
-  storeRebuildCommand,
-  storeRetireCommand,
-} from "./commands/store/maintenance.ts";
+import { storeRebuildCommand } from "./commands/store/maintenance.ts";
 import {
   inbox,
   msgDone,
@@ -67,16 +45,12 @@ import {
   holdList,
   holdRelease,
   holdSet,
-  policyHoldRelease,
-  policyHoldSet,
   questionAnswer,
   questionCancel,
   questionList,
   questionOpen,
   questionProject,
 } from "./commands/store/questions.ts";
-import { requestClose } from "./commands/store/requests.ts";
-import { type SelectedAccess, withCommandGeneration } from "./commands/store/selected.ts";
 import {
   handoffActive,
   handoffOpen,
@@ -99,7 +73,7 @@ import {
   workUnblock,
 } from "./commands/work.ts";
 import { workFind } from "./commands/workFind.ts";
-import { workCompact, workMigrate, workSync } from "./commands/workJournal.ts";
+import { workCompact, workSync } from "./commands/workJournal.ts";
 import {
   coordinatorRoot,
   EXIT_INVALID,
@@ -191,9 +165,9 @@ const USAGE = [
   "Topics:",
   "  Project setup       init, project, skills, tools",
   "  Tasks and work      task, work, docs, status, graph",
-  "  Coordination        msg, question, hold, decision, request",
-  "  Sessions            session, handoff, role, harness, claude",
-  "  Maintenance         store, artifact",
+  "  Coordination        msg, question, hold, decision",
+  "  Sessions            session, handoff, harness, claude",
+  "  Maintenance         store",
   "",
   "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
   "Try coordination-kit help work or coordination-kit help work find.",
@@ -201,9 +175,6 @@ const USAGE = [
   "",
 ].join("\n");
 const HANDLERS: Readonly<Record<Command, Handler>> = {
-  "artifact close": artifactClose,
-  "artifact list": artifactList,
-  "artifact track": artifactTrack,
   "claude channel": channel,
   "decision list": decisionList,
   "docs audit": docsAudit,
@@ -219,8 +190,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "harness ready": harnessReady,
   "harness select": harnessSelect,
   "hold list": holdList,
-  "hold policy-release": policyHoldRelease,
-  "hold policy-set": policyHoldSet,
   "hold release": holdRelease,
   "hold set": holdSet,
   init,
@@ -237,28 +206,12 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question list": questionList,
   "question open": questionOpen,
   "question project": questionProject,
-  "request close": requestClose,
-  "role rename": roleRename,
   "session start": sessionStart,
   "skills install": skillsInstall,
   "skills sync": skillsSync,
   status,
-  "store compaction activate": compactionActivate,
-  "store compaction archive read": compactionArchiveRead,
-  "store compaction cancel": compactionCancel,
-  "store compaction plan": storeCompactionPlanCommand,
-  "store compaction prepare": compactionPrepare,
-  "store compaction reserve": compactionReserve,
-  "store export": storeExportCommand,
   "store history prune": historyPrune,
-  "store history reset activate": historyResetActivate,
-  "store history reset plan": historyResetPlan,
-  "store history reset prepare": historyResetPrepare,
-  "store history reset retire": historyResetRetire,
-  "store import": storeImportCommand,
   "store rebuild": storeRebuildCommand,
-  "store retire": storeRetireCommand,
-  "task approve": taskApprove,
   "task close": taskClose,
   "task find": taskFind,
   "task link-review": taskLinkReview,
@@ -281,7 +234,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "work find": workFind,
   "work finish": workFinish,
   "work history": workHistory,
-  "work migrate": workMigrate,
   "work ready": workReady,
   "work report": workReport,
   "work review": workReview,
@@ -367,11 +319,7 @@ function externalCommand(command: Command): boolean {
   );
 }
 
-export async function main(
-  io: Io,
-  argv: readonly string[],
-  selected?: SelectedAccess,
-): Promise<number> {
+export async function main(io: Io, argv: readonly string[]): Promise<number> {
   const args = [...argv];
   let roots;
   try {
@@ -410,25 +358,22 @@ export async function main(
       io.out(`${VERSION}\n`);
       return EXIT_OK;
     }
-    const root = roots["--coordinator-root"] ?? roots["--root"] ?? io.cwd;
-    return withCommandGeneration(io, selected, root, "--version", (scoped) => {
-      try {
-        const { distSha256, version } = cliIdentity(scoped.entry);
-        scoped.out(
-          `${JSON.stringify(
-            Object.fromEntries([
-              ["schema", 1],
-              ["version", version],
-              ["distSha256", distSha256],
-            ]),
-          )}\n`,
-        );
-        return EXIT_OK;
-      } catch (error) {
-        scoped.err(`coordination-kit: ${errorMessage(error)}\n`);
-        return EXIT_INVALID;
-      }
-    });
+    try {
+      const { distSha256, version } = cliIdentity(io.entry);
+      io.out(
+        `${JSON.stringify(
+          Object.fromEntries([
+            ["schema", 1],
+            ["version", version],
+            ["distSha256", distSha256],
+          ]),
+        )}\n`,
+      );
+      return EXIT_OK;
+    } catch (error) {
+      io.err(`coordination-kit: ${errorMessage(error)}\n`);
+      return EXIT_INVALID;
+    }
   }
   const found = commandOf(args);
   if (found === undefined) {
@@ -444,8 +389,7 @@ export async function main(
     const externalRoot =
       found.command === "init" && explicitExternal !== undefined
         ? explicitExternal
-        : !selected &&
-            roots["--coordinator-root"] === undefined &&
+        : roots["--coordinator-root"] === undefined &&
             (!resolved.io.inheritedWorkspaceRoot || explicitExternal !== undefined)
           ? discoverExternalRoot(
               localGit(io.env),
@@ -454,13 +398,10 @@ export async function main(
               explicitExternal === undefined ? undefined : resolve(io.cwd, explicitExternal),
             )
           : undefined;
-    if (explicitExternal !== undefined && (selected || roots["--coordinator-root"] !== undefined)) {
+    if (explicitExternal !== undefined && roots["--coordinator-root"] !== undefined) {
       throw new Error("--external-root cannot be combined with a selected workspace");
     }
     if (creatingExternal && externalRoot === undefined) {
-      if (selected) {
-        throw new Error("an external install cannot be initialized from a selected workspace");
-      }
       return await init(resolved.io, resolved.root, found.rest);
     }
     if (externalRoot !== undefined) {
@@ -482,17 +423,7 @@ export async function main(
       const layout = loadExternalLayout(source, externalRoot);
       return await HANDLERS[found.command]({ ...io, externalRoot }, layout.root, found.rest);
     }
-    if (selected && roots["--coordinator-root"] === undefined && roots["--root"] === undefined) {
-      io.err("coordination-kit: cutover-root\n");
-      return EXIT_INVALID;
-    }
-    return await withCommandGeneration(
-      resolved.io,
-      selected,
-      resolved.root,
-      found.command,
-      (scoped) => HANDLERS[found.command](scoped, resolved.root, found.rest),
-    );
+    return await HANDLERS[found.command](resolved.io, resolved.root, found.rest);
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return EXIT_USAGE;

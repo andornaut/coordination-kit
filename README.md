@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit tracks and reviews agent work and records messages, approvals and session
+Coordination Kit tracks and reviews agent work and records messages, decisions and session
 bindings. Use it in one Git repository or across the repositories in a shared workspace.
 
 ## Get started
@@ -26,7 +26,7 @@ Choose a path in the [quickstart](docs/guides/getting-started.md).
 
 - [Guides](docs/guides/README.md) cover everyday workflows, workspace setup and upgrades.
 - [CLI reference](docs/reference/commands.md) covers command forms, root selection and task discovery.
-- [Coordination store](docs/reference/store.md#everyday-operations) covers messages, approvals and holds.
+- [Coordination store](docs/reference/store.md#everyday-operations) covers messages, questions and holds.
 - [Documentation index](docs/README.md) maps the guides, reference and design.
 
 <a id="developing"></a>

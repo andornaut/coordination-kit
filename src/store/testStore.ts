@@ -159,3 +159,41 @@ export function recordHistoricalRetention(
     });
   });
 }
+
+/** A historical `request.imported` event, as the retired request ledger import wrote it. */
+export interface ImportedRequest {
+  readonly id: string;
+  readonly owner: string;
+  readonly kind: string;
+  readonly summary: string;
+  readonly state: string;
+  readonly question: string | null;
+  readonly source: { readonly origin: string | null; readonly reference: string | null };
+  readonly work: readonly string[];
+  readonly reason: string | null;
+  readonly requiredOwner: string | null;
+  readonly updatedAt: string;
+}
+
+export function appendImportedRequest(store: Store, actor: Actor, request: ImportedRequest): void {
+  store.append({
+    actor,
+    key: `request.imported:${request.id}`,
+    kind: "request.imported",
+    payload: { ...request, source: { ...request.source }, work: [...request.work] },
+  });
+}
+
+/** A historical `request.closed` event from the request's owner. */
+export function appendClosedRequest(
+  store: Store,
+  actor: Actor,
+  close: { readonly id: string; readonly reason: string; readonly work?: string },
+): void {
+  store.append({
+    actor,
+    key: `request.closed:${close.id}`,
+    kind: "request.closed",
+    payload: { id: close.id, reason: close.reason, work: close.work ?? null },
+  });
+}

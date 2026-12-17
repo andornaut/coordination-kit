@@ -1,17 +1,6 @@
 // @andornaut/coordination-kit/build/store: the file journal, its message lifecycle, wakes, the
-// registry writer fence, the retirement, imported requests, work records, and questions, holds and
+// registry writer fence, imported requests, work records, and questions, holds and
 // decisions.
-export {
-  type RoleCutoverOperationV1,
-  type RoleCutoverResultV1,
-  runRoleCutoverV1,
-} from "./commands/roleControl.ts";
-export {
-  type CheckoutRebindOperationV1,
-  type CheckoutRebindProviderV1,
-  type CheckoutRebindRequestV1,
-  runCheckoutRebindV1,
-} from "./store/checkoutRebind.ts";
 export type { StoreServiceContext } from "./store/context.ts";
 export type { AppendResult, VerifyResult } from "./store/db.ts";
 export { Store, type StoreContext, storePath, storeRoot } from "./store/db.ts";
@@ -25,31 +14,19 @@ export {
   type WorkFileTarget,
 } from "./store/decisions/decisionLine.ts";
 export {
-  activePolicyHoldsForRole,
-  HOLD_STATES,
-  type HoldState,
-  type HoldView,
-  type PolicyHoldAuthority,
-  type PolicyHoldInput,
-  type PolicyHoldTarget,
-  policyHoldTarget,
-  type PolicyHoldView,
-  policyTargetCoversRole,
-  releasePolicyHold,
-  setPolicyHold,
-} from "./store/decisions/policyHolds.ts";
-export {
   type AnswerInput,
   answerQuestion,
   type AnswerResult,
   cancelQuestion,
   type CoveringHold,
   type DecisionRow,
+  HOLD_STATES,
   type HoldCover,
   type HoldLookup,
   type HoldResult,
   holdScope,
-  importedHolds,
+  type HoldState,
+  type HoldView,
   listDecisions,
   listHolds,
   listQuestions,
@@ -77,8 +54,6 @@ export {
   storeHoldList,
   storeHoldRelease,
   storeHoldSet,
-  storePolicyHoldRelease,
-  storePolicyHoldSet,
   storeQuestionAnswer,
   storeQuestionCancel,
   storeQuestionList,
@@ -87,18 +62,8 @@ export {
 export { canonicalJson, eventHash } from "./store/eventCodec.ts";
 export { storeRebuild } from "./store/maintenance/rebuild.ts";
 export {
-  COORDINATOR_ROLE,
-  READ_WITH,
-  readLedgerRequests,
-  RETIRED_PATHS,
-  type RetireOutput,
-  storeRetire,
-} from "./store/maintenance/retire.ts";
-export {
   type CloseInput,
   closeMessage,
-  type ExportResult,
-  exportSince,
   type HistoryEntry,
   type InboxResult,
   MAX_BODY_BYTES,
@@ -123,7 +88,6 @@ export {
 } from "./store/messages/recovery.ts";
 export {
   storeDone,
-  storeExport,
   storeHistory,
   storeInbox,
   storePeek,
@@ -148,12 +112,6 @@ export { MESSAGES_PROJECTION } from "./store/projections/messages.ts";
 export { QUESTIONS_PROJECTION } from "./store/projections/questions.ts";
 export { REQUESTS_PROJECTION } from "./store/projections/requests.ts";
 export { WORK_KINDS, WORK_PROJECTION } from "./store/projections/work.ts";
-export type {
-  CutoverLease as RoleCutoverProviderV1,
-  CutoverRequest as RoleCutoverRequestV1,
-} from "./store/roleCutover.ts";
-export type { RestoredRoleIdentity } from "./store/roleIdentity.ts";
-export { recoverRoleIdentity, type RoleIdentityRecovery } from "./store/roleRestore.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";
 export {
   activeHandoff,
@@ -214,14 +172,7 @@ export {
   type WakeOutcome,
   type WorkRef,
 } from "./store/types.ts";
-export {
-  closeRequest,
-  type CloseRequestResult,
-  importRequest,
-  readRequests,
-  type RequestImport,
-  type RequestRecord,
-} from "./store/work-records/requests.ts";
+export { readRequests, type RequestRecord } from "./store/work-records/requests.ts";
 export {
   blockWork,
   FINISH_STATUSES,
@@ -232,7 +183,6 @@ export {
   readWorkRecords,
   readyWork,
   recordEvidence,
-  retainWorkItem,
   startWork,
   unblockWork,
   WORK_STAGES,

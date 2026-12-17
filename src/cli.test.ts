@@ -112,41 +112,33 @@ describe("dispatcher", () => {
       "question open [SAFE_ID] --title TEXT [--work WORK_ID] [--option LABEL ...]",
     );
     expect(exact.out).not.toContain("--options-file");
-    expect((await dispatch("help", "request", "close")).out).toContain(
-      "request close SAFE_ID --reason TEXT [--work WORK_ID]",
-    );
     expect((await dispatch("help", "harness")).out).toContain("harness doctor --role ROLE ...");
     expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
   });
 
-  it("lists only nested maintenance paths in topic and exact help", async () => {
-    const compaction = await dispatch("help", "store", "compaction");
-    expect(compaction.code).toBe(EXIT_OK);
-    expect(compaction.out).toContain("store compaction plan --restore ABSOLUTE_DIR");
-    expect(compaction.out).not.toContain("store compaction policy set");
-    expect(compaction.out).not.toContain("compaction-policy-set");
-    expect((await dispatch("store", "compaction", "policy", "list")).code).toBe(EXIT_USAGE);
+  it("keeps history prune as the only store-shrinking path", async () => {
+    const store = await dispatch("help", "store");
+    expect(store.code).toBe(EXIT_OK);
+    expect(store.out).toContain("store history prune");
+    expect(store.out).not.toContain("store compaction");
+    expect((await dispatch("store", "compaction", "plan")).code).toBe(EXIT_USAGE);
     expect((await dispatch("store", "history", "reset")).code).toBe(EXIT_USAGE);
-    expect((await dispatch("store", "history", "reset", "unknown")).code).toBe(EXIT_USAGE);
   });
 
-  it.each(["hold set", "hold policy-set", "handoff open"] as const)(
+  it.each(["hold set", "handoff open"] as const)(
     "rejects the retired scope flag for %s",
     (command) => {
       expect(() => parseOptions(SPECS[command].options, ["--scope", "all"])).toThrow(Usage);
     },
   );
 
-  it.each(["hold set", "hold policy-set"] as const)(
-    "rejects the generic target flag for %s",
-    (command) => {
-      expect(() => parseOptions(SPECS[command].options, ["--target", "role"])).toThrow(Usage);
-    },
-  );
+  it("rejects the generic target flag for hold set", () => {
+    expect(() => parseOptions(SPECS["hold set"].options, ["--target", "role"])).toThrow(Usage);
+  });
 
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
-    expect(commands).toHaveLength(20);
+    expect(commands).toHaveLength(13);
     for (const [name, { options }] of commands) {
       const rest = name === "handoff state" ? ["prepared"] : [];
       const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
@@ -179,19 +171,8 @@ describe("dispatcher", () => {
     );
   });
 
-  it.each([
-    "compaction-plan",
-    "compaction-reserve",
-    "compaction-cancel",
-    "compaction-prepare",
-    "compaction-activate",
-    "compaction-archive-read",
-    "history-prune",
-    "history-reset-plan",
-    "history-reset-prepare",
-    "history-reset-activate",
-    "history-reset-retire",
-  ])("accepts nested help and rejects the retired store %s path", async (verb) => {
+  it("accepts nested help and rejects the hyphenated store history-prune path", async () => {
+    const verb = "history-prune";
     const nested = verb.split("-");
     const help = await dispatch("store", ...nested, "--help");
     expect(help.code).toBe(EXIT_OK);
@@ -203,7 +184,7 @@ describe("dispatcher", () => {
   it.each([
     ["question", "open", "q1", "--title", "Title", "--id", "q2"],
     ["hold", "release", "h", "--id=h"],
-    ["request", "close", "one", "two", "--reason", "done"],
+    ["task", "close", "one", "two", "--as", "declined", "--reason", "done"],
     ["status", "--repository-root", "repo"],
     ["work", "find", "id", "--repository-root", "repo"],
     ["docs", "audit", "--coordinator-root", "workspace"],

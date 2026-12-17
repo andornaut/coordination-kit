@@ -1,29 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { clockAt, TEST_CLOCK } from "../../../core/testFixtures.ts";
+import { clockAt } from "../../../core/testFixtures.ts";
 import { MEMORY, Store } from "../../db.ts";
 import { openQuestion, recordQuestionAnswer } from "../../decisions/questions.ts";
-import { canonicalJson, sha256 } from "../../eventCodec.ts";
+import { sha256 } from "../../eventCodec.ts";
 import type { FileProjection } from "../../fileProjection.ts";
 import {
   closeMessage,
-  exportSince,
   messageHistory,
   messageStatus,
-  messageWithBody,
   readInbox,
-  recipientMessages,
   sendMessage,
 } from "../../messages/messages.ts";
-import { recordSession } from "../../sessions/handoffs.ts";
 import { type Actor, type StoredEvent, UNBOUND_MESSAGE_SENDER } from "../../types.ts";
-import { prepareCompactionCheckpoint, verifyCompactionSource } from "./checkpoint.ts";
+import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-00000000000a", role: "sample-kit" };
 const RECIPIENT = { nativeId: "00000000-0000-4000-8000-00000000000b", role: "sample-game/tech" };
 const RUNNER = { nativeId: null, role: "delivery-kit" };
 const CLOCK = "2026-11-21T00:00:00.000Z";
-const SINCE = "2026-11-20T00:00:00.000Z";
 const ORIGINAL = {
   body: "Old handled body with a qualified replacement.",
   id: "00000000-0000-4000-8000-000000000010",
@@ -34,116 +29,7 @@ const ORIGINAL = {
   ],
   to: RECIPIENT.role,
 };
-const LEGACY = "legacy-old";
-const LEGACY_EMPTY = "legacy-empty";
 const OPEN = "00000000-0000-4000-8000-000000000020";
-const DISPOSITION = { evidence: ["work/sk-0001#replacement"], work: "sk-0001" };
-
-function fixture(store: Store) {
-  const session = (key: string) =>
-    recordSession(store, RECIPIENT, {
-      harness: "codex",
-      key,
-      version: "3.4.4",
-    });
-  const importMessage = (id: string, body: string) =>
-    store.append({
-      actor: SENDER,
-      key: `msg.imported:${id}`,
-      kind: "msg.imported",
-      payload: {
-        body,
-        bodySha256: sha256(body),
-        createdAt: CLOCK,
-        from: SENDER.role,
-        id,
-        intent: "queue",
-        links: [],
-        state: "sent",
-        to: RECIPIENT.role,
-      },
-    }).event;
-  const historicalClose = (id: string) =>
-    store.append({
-      actor: RECIPIENT,
-      key: `msg.closed:${id}`,
-      kind: "msg.closed",
-      payload: { evidence: [], id, state: "handled", supersededBy: null, work: null },
-    });
-  const tick = (id: string) =>
-    store.append({
-      actor: RUNNER,
-      key: `bus.event:${id}`,
-      kind: "bus.event",
-      payload: {
-        at: CLOCK,
-        detail: `Schedule ${id}`,
-        appId: "sample-game",
-        id,
-        key: id,
-        kind: "runner",
-        schema: 1,
-        sha: null,
-        status: null,
-        type: "scheduled-status",
-        work: null,
-      },
-    }).event;
-
-  const anchor = session("anchor");
-  const oldSession = store.append({
-    actor: RECIPIENT,
-    key: "session.started:old",
-    kind: "session.started",
-    payload: { ...RECIPIENT, cwd: "/synthetic/old", harness: "codex", version: "3.4.4" },
-  }).event;
-  expect(store.index.rows("sessions")[0]?.cwd).toBe("/synthetic/old");
-  const oldTick = tick("slot-old");
-  sendMessage(store, SENDER, ORIGINAL);
-  const legacy = importMessage(LEGACY, "Archived legacy text.");
-  closeMessage(store, RECIPIENT, ORIGINAL.id, DISPOSITION);
-  historicalClose(LEGACY);
-  for (let index = 0; index < 100; index += 1) {
-    const id = `recent-${index}`;
-    session(id);
-    tick(`slot-${index}`);
-    importMessage(id, `Body ${index}`);
-    historicalClose(id);
-  }
-  importMessage(LEGACY_EMPTY, "");
-  historicalClose(LEGACY_EMPTY);
-  sendMessage(store, SENDER, { ...ORIGINAL, body: "Current original", id: OPEN, links: [] });
-
-  const events = store.events();
-  const scope = {
-    registeredGames: new Set(["sample-game"]),
-    registeredRoles: new Set([SENDER.role, RECIPIENT.role]),
-    registryRevision: 7,
-    verifiedEvidence: {
-      head: store.head(),
-      messageIds: new Set([ORIGINAL.id, LEGACY]),
-      registryRevision: 7,
-      routineEventSequences: new Set([oldSession.seq, oldTick.seq]),
-    },
-  };
-  const { checkpoint, receipt } = prepareCompactionCheckpoint(events, scope, anchor);
-  expect(() =>
-    prepareCompactionCheckpoint(
-      events,
-      {
-        ...scope,
-        verifiedEvidence: {
-          ...scope.verifiedEvidence,
-          routineEventSequences: new Set([anchor.seq]),
-        },
-      },
-      anchor,
-    ),
-  ).toThrow("checkpoint-selection-unqualified");
-  const value: unknown = JSON.parse(canonicalJson(checkpoint));
-  verifyCompactionSource(value, receipt, events, scope, anchor);
-  return { checkpoint, legacy, oldSession, oldTick, proof: { receipt, value } };
-}
 
 function journal(tail: StoredEvent[]): FileProjection {
   const events = (afterSeq = 0) => tail.filter(({ seq }) => seq > afterSeq);
@@ -162,114 +48,11 @@ function journal(tail: StoredEvent[]): FileProjection {
   };
 }
 
-function operationalState(store: Store) {
-  return {
-    closed: recipientMessages(store, RECIPIENT.role, ["handled", "superseded"]),
-    open: recipientMessages(store, RECIPIENT.role, ["delivered", "sent"]),
-    runner: store.index.rows("bus_events").toSorted((a, b) => Number(a.seq) - Number(b.seq)),
-    sessions: store.index
-      .rows("sessions")
-      .toSorted((a, b) => String(a.role).localeCompare(String(b.role))),
-    wakes: store.index
-      .rows("wake_state")
-      .toSorted((a, b) => String(a.role).localeCompare(String(b.role))),
-  };
-}
-
-describe("qualified compacted store replay", () => {
-  it("preserves projections, explicit expiry, exact deduplication and ordinary appends", () => {
-    const source = Store.open(clockAt(CLOCK), MEMORY);
-    try {
-      const { legacy, oldSession, oldTick, proof } = fixture(source);
-      const tail: StoredEvent[] = [];
-      const projection = { ...journal(tail), checkpoint: proof };
-      const store = Store.openFileProjection(clockAt(CLOCK), MEMORY, projection);
-      try {
-        expect(store.verify()).toEqual(source.verify());
-        expect(operationalState(store)).toEqual(operationalState(source));
-        expect(store.eventByKey(oldSession.key)?.payload).not.toHaveProperty("cwd");
-        expect(store.eventByKey("session.started:anchor")).toEqual(
-          source.eventByKey("session.started:anchor"),
-        );
-        expect(store.index.rows("sessions")).toMatchObject([
-          { cwd: null, role: RECIPIENT.role, version: "3.4.4" },
-        ]);
-        expect(store.eventByKey(oldTick.key)?.payload).not.toHaveProperty("detail");
-        expect(store.eventByKey(legacy.key)?.payload).not.toHaveProperty("body");
-
-        const unchanged = messageStatus(source, ORIGINAL.id);
-        expect(messageStatus(store, ORIGINAL.id)).toEqual(unchanged);
-        expect(messageWithBody(store, ORIGINAL.id)).toEqual({
-          ...unchanged,
-          bodyExpired: true,
-        });
-        expect(messageWithBody(store, LEGACY)).toEqual({
-          ...messageStatus(source, LEGACY),
-          bodyExpired: true,
-        });
-        expect(messageWithBody(store, LEGACY_EMPTY)).toHaveProperty("body", "");
-        expect(messageWithBody(store, LEGACY_EMPTY)).not.toHaveProperty("bodyExpired");
-        expect(messageWithBody(store, OPEN)).toEqual(messageWithBody(source, OPEN));
-
-        const historyEntry = (id: string) =>
-          messageHistory(store).find(
-            ({ detail, kind }) => kind.startsWith("msg.") && detail.id === id,
-          )?.detail;
-        // History is metadata only, so an expired body and a present one look the same.
-        for (const id of [ORIGINAL.id, LEGACY, LEGACY_EMPTY]) {
-          expect(historyEntry(id)).not.toHaveProperty("body");
-          expect(historyEntry(id)).not.toHaveProperty("bodyExpired");
-        }
-
-        const before = exportSince(source, SINCE);
-        const after = exportSince(store, SINCE);
-        expect(after.closes).toEqual(before.closes);
-        expect(after.messages).toEqual(before.messages.filter(({ id }) => id !== ORIGINAL.id));
-        const { body: exportedBody, ...expired } = before.messages.find(
-          ({ id }) => id === ORIGINAL.id,
-        )!;
-        expect(exportedBody).toBe(ORIGINAL.body);
-        expect(after.expiredMessages).toEqual([{ ...expired, bodyExpired: true }]);
-
-        expect(
-          sendMessage(store, SENDER, { ...ORIGINAL, links: [...ORIGINAL.links].reverse() }),
-        ).toEqual({ duplicate: true, message: unchanged });
-        expect(closeMessage(store, RECIPIENT, ORIGINAL.id, DISPOSITION).duplicate).toBe(true);
-        expect(() => sendMessage(store, SENDER, { ...ORIGINAL, body: "Different text" })).toThrow(
-          "id-conflict",
-        );
-        expect(tail).toEqual([]);
-        const key = `msg.sent:${ORIGINAL.id}`;
-        const full = source.eventByKey(key)!;
-        const { body, ...metadata } = full.payload;
-        expect(body).toBe(ORIGINAL.body);
-        expect(store.eventByKey(key)).toEqual({ ...full, payload: metadata });
-
-        const sent = { ...ORIGINAL, id: "00000000-0000-4000-8000-000000000030" };
-        sendMessage(store, SENDER, sent);
-        sendMessage(source, SENDER, sent);
-        expect(tail).toEqual(source.events({ afterSeq: proof.receipt.head.seq }));
-        const reopened = Store.openFileProjection(clockAt(CLOCK), MEMORY, projection);
-        try {
-          expect(reopened.rebuild()).toEqual(source.verify());
-          expect(operationalState(reopened)).toEqual(operationalState(source));
-          expect(messageWithBody(reopened, ORIGINAL.id)).toHaveProperty("bodyExpired", true);
-          expect(messageWithBody(reopened, LEGACY_EMPTY)).toHaveProperty("body", "");
-        } finally {
-          reopened.close();
-        }
-      } finally {
-        store.close();
-      }
-    } finally {
-      source.close();
-    }
-  });
-
+describe("checkpointed legacy message decisions", () => {
   it("replays historical unverified receipts and preserves the legacy decline close", () => {
     const source = Store.open(clockAt(CLOCK), MEMORY);
     try {
-      const { oldSession, oldTick } = fixture(source);
+      sendMessage(source, SENDER, { ...ORIGINAL, body: "Current original", id: OPEN, links: [] });
       const anchor = source.events()[0]!;
       closeMessage(source, RECIPIENT, OPEN);
       const unbound = { nativeId: null, role: UNBOUND_MESSAGE_SENDER };
@@ -317,18 +100,16 @@ describe("qualified compacted store replay", () => {
           userReply: "reply:approved",
         });
       });
-      const scope = {
-        registeredGames: new Set(["sample-game"]),
-        registeredRoles: new Set([SENDER.role, RUNNER.role, RECIPIENT.role]),
-        registryRevision: 7,
-        verifiedEvidence: {
+      const { checkpoint, receipt } = prepareGenerationResetCheckpoint(
+        source.events(),
+        {
           head: source.head(),
-          messageIds: new Set([ORIGINAL.id, LEGACY]),
+          messageIds: new Set<string>(),
           registryRevision: 7,
-          routineEventSequences: new Set([oldSession.seq, oldTick.seq]),
+          wakeEventSequences: new Set<number>(),
         },
-      };
-      const { checkpoint, receipt } = prepareCompactionCheckpoint(source.events(), scope, anchor);
+        anchor,
+      );
       const tail: StoredEvent[] = [];
       const projection = { ...journal(tail), checkpoint: { receipt, value: checkpoint } };
       const reopened = Store.openFileProjection(clockAt(CLOCK), MEMORY, projection);
@@ -399,48 +180,6 @@ describe("qualified compacted store replay", () => {
         });
       } finally {
         reopened.close();
-      }
-    } finally {
-      source.close();
-    }
-  });
-
-  it("requires a qualified receipt and rejects modified reduced events during verify and rebuild", () => {
-    const source = Store.open(clockAt(CLOCK), MEMORY);
-    try {
-      const { checkpoint, oldSession, proof } = fixture(source);
-      const prefix = checkpoint.entries.map(({ event }) => event);
-      expect(() => Store.openFileProjection(TEST_CLOCK, MEMORY, journal(prefix))).toThrow(
-        "chain-broken",
-      );
-      expect(() =>
-        Store.openFileProjection(TEST_CLOCK, MEMORY, {
-          ...journal([]),
-          checkpoint: { ...proof, receipt: { ...proof.receipt, digest: "unqualified" } },
-        }),
-      ).toThrow("checkpoint-digest-mismatch");
-      const tail: StoredEvent[] = [];
-      const store = Store.openFileProjection(TEST_CLOCK, MEMORY, {
-        ...journal(tail),
-        checkpoint: proof,
-      });
-      try {
-        const unread = source.append({
-          actor: RUNNER,
-          key: "bus.event:next",
-          kind: "bus.event",
-          payload: { detail: "Normally hashed tail input" },
-        }).event;
-        tail.push({ ...unread, payload: {} });
-        expect(() => store.rebuild()).toThrow("chain-broken");
-        expect(store.head()).toEqual(proof.receipt.head);
-        tail.pop();
-        expect(Reflect.set(store.eventAt(oldSession.seq)!.payload, "version", "altered")).toBe(
-          false,
-        );
-        expect(store.verify().head).toEqual(proof.receipt.head);
-      } finally {
-        store.close();
       }
     } finally {
       source.close();

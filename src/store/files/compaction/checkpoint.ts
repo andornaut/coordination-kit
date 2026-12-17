@@ -1,11 +1,6 @@
 import { isRecord } from "../../../core/encoding/pyjson.ts";
 import { canonicalJson, eventHash, normalizeLinks, sha256 } from "../../eventCodec.ts";
-import {
-  buildLegacyArchiveMetadata,
-  legacyArchiveCloses,
-  type LegacyArchiveMetadata,
-  type LegacyArchiveScope,
-} from "../../legacyArchive.ts";
+import type { LegacyArchiveMetadata } from "../../legacyArchive.ts";
 import {
   GENESIS,
   type JournalHead,
@@ -14,7 +9,6 @@ import {
   type StoredEvent,
   StoreError,
 } from "../../types.ts";
-import { type CompactionScope, planFileCompaction } from "./plan.ts";
 
 export type CheckpointHead = JournalHead;
 
@@ -213,109 +207,6 @@ export function reduceAtAnchor(event: StoredEvent, anchorSequence: number): Chec
     throw new StoreError("checkpoint-anchor-protected");
   }
   return reduce(event);
-}
-
-/** Check an exact message candidate with the same reducer and anchor guard as checkpoint writes. */
-export function messageReductionRefusal(event: StoredEvent, anchorSequence: number): string | null {
-  try {
-    reduceAtAnchor(event, anchorSequence);
-    return null;
-  } catch (error) {
-    if (error instanceof StoreError) {
-      return error.code;
-    }
-    throw error;
-  }
-}
-
-/** Build a deterministic candidate from the complete, independently adjudicated source. */
-export function prepareCompactionCheckpoint(
-  tail: readonly StoredEvent[],
-  scope: CompactionScope & LegacyArchiveScope,
-  cutoverAnchor?: CheckpointHead,
-  previous?: CheckpointPredecessor,
-): { readonly checkpoint: CompactionCheckpoint; readonly receipt: CheckpointReceipt } {
-  const { anchor, events, first, head, prefix, reduced } = verifyCheckpointInput(
-    tail,
-    cutoverAnchor,
-    previous,
-  );
-  const evidence = scope.verifiedEvidence;
-  if (
-    evidence === undefined ||
-    !sameHead(head, evidence.head) ||
-    scope.registryRevision !== evidence.registryRevision
-  ) {
-    throw new StoreError("checkpoint-evidence-mismatch");
-  }
-  const count = evidence.messageIds.size + evidence.routineEventSequences.size;
-  const plan = planFileCompaction(events, scope, reduced);
-  const eligible = plan.streams.reduce((sum, stream) => sum + stream.eligible.count, 0);
-  if (count === 0 || eligible !== count) {
-    throw new StoreError("checkpoint-selection-unqualified");
-  }
-
-  const archiveIds = scope.legacyArchiveMessageIds;
-  const archiveCloses = legacyArchiveCloses(events, archiveIds);
-  const entries: CheckpointEntry[] = [];
-  for (const event of events) {
-    const id = event.payload.id;
-    const message =
-      (event.kind === "msg.sent" || event.kind === "msg.imported") &&
-      typeof id === "string" &&
-      evidence.messageIds.has(id);
-    const routine = evidence.routineEventSequences.has(event.seq);
-    if (reduced.has(event.seq)) {
-      entries.push(prefix!.entries[event.seq - 1]!);
-    } else if (message || routine) {
-      const entry = reduceAtAnchor(event, anchor.seq || first.seq);
-      entries.push(
-        message && archiveIds?.has(id)
-          ? { ...entry, legacyArchive: buildLegacyArchiveMetadata(event, archiveCloses) }
-          : entry,
-      );
-    } else {
-      entries.push({ event });
-    }
-  }
-
-  const checkpoint: CompactionCheckpoint = {
-    anchor,
-    entries,
-    ...(prefix?.generationReset === undefined ? {} : { generationReset: prefix.generationReset }),
-    head,
-    ...(scope.policyEvidenceDigest === undefined
-      ? {}
-      : { policyEvidenceDigest: scope.policyEvidenceDigest }),
-    ...(previous === undefined ? {} : { predecessor: previous.selection }),
-    registryRevision: scope.registryRevision,
-    schema:
-      prefix?.schema === 4
-        ? 4
-        : prefix?.schema === 3 || entries.some(({ legacyArchive }) => legacyArchive !== undefined)
-          ? 3
-          : 2,
-  };
-  return { checkpoint, receipt: { digest: digest(checkpoint), head } };
-}
-
-/** Qualify supplied checkpoint bytes against a fresh read of the same full source. */
-export function verifyCompactionSource(
-  checkpoint: unknown,
-  receipt: CheckpointReceipt,
-  events: readonly StoredEvent[],
-  scope: CompactionScope & LegacyArchiveScope,
-  cutoverAnchor?: CheckpointHead,
-  previous?: CheckpointPredecessor,
-): CompactionCheckpoint {
-  const expected = prepareCompactionCheckpoint(events, scope, cutoverAnchor, previous);
-  if (
-    receipt.digest !== expected.receipt.digest ||
-    !sameHead(receipt.head, expected.receipt.head)
-  ) {
-    throw new StoreError("checkpoint-proof-mismatch");
-  }
-  return verifyCompactionCheckpoint(checkpoint, receipt);
 }
 
 /** Only accept the complete canonical commitment from an independently qualified receipt. */

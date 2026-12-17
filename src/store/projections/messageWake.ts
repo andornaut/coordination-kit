@@ -75,7 +75,7 @@ export function storedWakeBlocker(
   const value = record(input);
   const issuer =
     value?.kind === "policy-hold" && safeId(value.id)
-      ? index.get("policy_holds", [value.id])?.issuer
+      ? index.get("holds", [value.id])?.issuer
       : undefined;
   return safeWakeBlocker(
     input,

@@ -19,10 +19,9 @@ import {
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
 import { repositories, type Repository, workShipmentVerified } from "../status/collect.ts";
-import { type StoreGeneration, withStore as withStoreService } from "../store/context.ts";
+import { withStore as withStoreService } from "../store/context.ts";
 import { MEMORY, READ_ONLY_CLOCK, Store, type StoreContext } from "../store/db.ts";
 import { dependentQuestions } from "../store/decisions/codexQuestions.ts";
-import { displayPolicyHold } from "../store/decisions/policyHolds.ts";
 import {
   type CoveringHold,
   type HoldCover,
@@ -45,9 +44,7 @@ import { type Actor, ReasonedStoreError, StoreError, type WorkRef } from "../sto
 import {
   blockWork,
   checkRef,
-  displayWork,
   FINISH_STATUSES,
-  finishRepositoryWork,
   type FinishStatus,
   finishWork,
   readRepositoryWork,
@@ -67,6 +64,7 @@ import {
   CONVENTION_FILE,
   fieldIds,
   type FrontMatterValue,
+  OPEN_STATUSES,
   parseFrontMatter,
   readWorkFiles,
 } from "../workfiles/files.ts";
@@ -81,8 +79,6 @@ export interface Coordinator {
 
 export interface LiveContext extends StoreContext {
   readonly git: GitRunner;
-  /** A command-owned generation. The dispatcher retains it through fenced output. */
-  readonly generation?: StoreGeneration;
   /** The coordinator root, kept separate from the repository worktree. */
   readonly coordinatorRoot: string | undefined;
   /** The open holds covering an item; defaults to the store's hold records. */
@@ -103,7 +99,7 @@ export async function withCodexSpawn(
   context: LiveContext,
   options: CallerOptions,
 ): Promise<LiveContext> {
-  if (options.worker === undefined || context.generation) {
+  if (options.worker === undefined) {
     return context;
   }
   const child = context.env[NATIVE_ID_VARIABLES.codex];
@@ -151,16 +147,7 @@ export function openCoordinator(git: GitRunner, root: string | undefined): Coord
 }
 
 function liveCoordinator(context: LiveContext): Coordinator {
-  const { coordinatorRoot, generation, git } = context;
-  if (generation === undefined) {
-    return openCoordinator(git, coordinatorRoot);
-  }
-  const { layout } = generation;
-  if (coordinatorRoot !== layout.root) {
-    throw new StoreError("cutover-root");
-  }
-  const registry = generation.readRegistry();
-  return { layout, registry, repositories: repositories({ git }, layout, registry) };
+  return openCoordinator(context.git, context.coordinatorRoot);
 }
 
 /** The registered repository that holds `worktree`. */
@@ -234,8 +221,12 @@ export function canonicalOwner(repository: Repository, { fields }: MainWorkFile)
   return typeof owner === "string" && repository.roles.includes(owner) ? owner : null;
 }
 
-/** The canonical owner of an approved work item at the time of a message transfer. */
-export function approvedWorkTransferTarget(
+function isOpen(status: string | null | undefined): boolean {
+  return (OPEN_STATUSES as readonly (string | null | undefined)[]).includes(status);
+}
+
+/** The canonical owner of an open work item at the time of a message transfer. */
+export function openWorkTransferTarget(
   store: Store,
   git: GitRunner,
   layout: Layout,
@@ -250,7 +241,7 @@ export function approvedWorkTransferTarget(
     throw new StoreError("repository-unregistered");
   }
   const file = readMainWorkFile(git, repository, ref.id);
-  if (file?.status !== "approved") {
+  if (file === null || !isOpen(file.status)) {
     throw new StoreError("message-transfer-target-not-live");
   }
   const owner = canonicalOwner(repository, file);
@@ -351,20 +342,20 @@ function target(context: LiveContext, worktree: string, id: string): Target {
   return { coordinator, file, owner, ref, repository };
 }
 
-/** Ambient identity is optional. Explicit claims and paired receipts require an exact match. */
+/** Ambient identity is optional. Explicit claims require an exact match. */
 function ownerActor(
   context: LiveContext,
   at: Target,
   options: CallerOptions,
-  mode: "start" | "started" | "paired" | "none" = "none",
+  mode: "start" | "started" | "none" = "none",
 ): Actor {
   const { layout, registry } = at.coordinator;
-  if (options.worker === undefined && options.nativeId === undefined && mode !== "paired") {
+  if (options.worker === undefined && options.nativeId === undefined) {
     const actor = resolveOperator(registry, context.env);
     return actor.role === at.owner ? actor : { nativeId: null, role: at.owner };
   }
   const workerProof =
-    (mode !== "start" && mode !== "started") || context.generation !== undefined
+    mode !== "start" && mode !== "started"
       ? undefined
       : fileWorkerCaller(
           context,
@@ -411,19 +402,6 @@ function withStore<T>(
   body: (store: Store) => T,
   createMissing = true,
 ): T {
-  const { generation } = context;
-  if (generation) {
-    if (generation.layout !== layout) {
-      throw new StoreError("cutover-root");
-    }
-    if (createMissing && !generation.writable) {
-      throw new StoreError("cutover-command-unsupported");
-    }
-    generation.assertSnapshot();
-    const result = body(generation.store);
-    generation.assertSnapshot();
-    return result;
-  }
   let store: Store;
   try {
     store = createMissing
@@ -458,12 +436,11 @@ function output(context: LiveContext, store: Store, at: Target, written: WorkWri
   const joined = previous === undefined ? null : readRepositoryWork(store, current!, previous);
   const record =
     joined === null ? written.record : { ...written.record, children: joined.children };
-  const publicName = workRoleDisplay(context, at);
   return {
     duplicate: written.duplicate,
     id: at.ref.id,
-    owner: publicName(at.owner),
-    record: displayWork(record, publicName),
+    owner: at.owner,
+    record,
     repository: at.repository.name,
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
@@ -490,7 +467,7 @@ function workActionNotice(
   }
   // The transition and its original commit together. A replay can never generate a second notice.
   const message = sendWorkAction(store, actor, at.ref, action, recipient);
-  return { ...result, notice: { id: message, recipient: workRoleDisplay(context, at)(recipient) } };
+  return { ...result, notice: { id: message, recipient } };
 }
 
 /** The transition and its notice are durable before the existing transport attempts a wake. */
@@ -502,16 +479,13 @@ export async function wakeWorkNotice(
   if (notice === undefined || context.coordinatorRoot === undefined) {
     return result;
   }
-  const { generation } = context;
   const service = {
-    ...(generation === undefined ? {} : { generation }),
     clock: context.clock,
     env: context.env,
-    layout: generation?.layout ?? loadLayout(context.coordinatorRoot),
+    layout: loadLayout(context.coordinatorRoot),
     ...(context.wakePorts === undefined ? {} : { ports: context.wakePorts }),
   };
-  const storedRecipient = generation?.identity.storedRole(notice.recipient) ?? notice.recipient;
-  await withStoreService(service, (store) => wakeOwner(service, store, storedRecipient));
+  await withStoreService(service, (store) => wakeOwner(service, store, notice.recipient));
   return result;
 }
 
@@ -556,7 +530,7 @@ export function workStart(
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
   const actor = ownerActor(context, at, options, input.parent === undefined ? "none" : "start");
-  requireStatus(at, ["approved"], "work-not-approved");
+  requireStatus(at, OPEN_STATUSES, "work-not-open");
   let parent: { id: string; repository: Repository } | null = null;
   if (input.parent !== undefined) {
     const ref = parseWorkRef(input.parent);
@@ -614,7 +588,7 @@ export function workEvidence(
     options,
     input.stage === "implemented" ? "started" : "none",
   );
-  requireStatus(at, ["approved", "done"], "work-not-approved");
+  requireStatus(at, [...OPEN_STATUSES, "done"], "work-not-open");
   return withWorkWrite(context, at, (store, at) =>
     output(
       context,
@@ -645,11 +619,9 @@ export function workBlock(
   let owner = null;
   if (input.owner !== undefined) {
     try {
-      owner =
-        context.generation?.identity.storedRole(input.owner) ??
-        resolveRole(at.coordinator.registry, input.owner);
+      owner = resolveRole(at.coordinator.registry, input.owner);
     } catch (error) {
-      if (context.generation === undefined && error instanceof UnknownRole) {
+      if (error instanceof UnknownRole) {
         throw new StoreError("owner-unregistered");
       }
       throw error;
@@ -716,7 +688,8 @@ export function workReady(
         : readMainWorkFile(context.git, repository, parent.id);
     const owner =
       repository !== undefined &&
-      file?.status === "approved" &&
+      file !== null &&
+      isOpen(file.status) &&
       readWorkRecord(store, storedWorkRef(store, repository, parent.id))?.finishedAt == null
         ? canonicalOwner(repository, file)
         : null;
@@ -727,34 +700,12 @@ export function workReady(
 export function workFinish(
   context: LiveContext,
   options: CallerOptions,
-  input: { readonly worktree: string; readonly id: string; readonly previousRepository?: string },
+  input: { readonly worktree: string; readonly id: string },
 ): WorkOutput {
   const at = target(context, input.worktree, input.id);
-  if (input.previousRepository !== undefined) {
-    const actor = ownerActor(context, at, options, "paired");
-    requireStatus(at, ["done"], "work-not-done");
-    const [current, previous] = equivalentWorkRefs(at.repository, at.ref.id);
-    if (at.repository.kind !== "coordinator" || previous?.repository !== input.previousRepository) {
-      throw new StoreError("work-repository-conflict");
-    }
-    return withStore(context, at.coordinator.layout, (store) =>
-      store.transaction(() => {
-        if (workHolds(context, store, at).length > 0) {
-          throw new StoreError("work-held");
-        }
-        requireAnsweredDependencies(store, at);
-        return output(
-          context,
-          store,
-          at,
-          finishRepositoryWork(store, actor, current!, previous, at.owner),
-        );
-      }),
-    );
-  }
   const actor = ownerActor(context, at, options);
-  requireStatus(at, ["approved", ...FINISH_STATUSES], "work-not-done");
-  const status = at.file.status === "approved" ? "done" : (at.file.status as FinishStatus);
+  requireStatus(at, [...OPEN_STATUSES, ...FINISH_STATUSES], "work-not-done");
+  const status = isOpen(at.file.status) ? "done" : (at.file.status as FinishStatus);
   const successors =
     status === "superseded" ? mainSuccessors(context.git, at.repository, at.ref.id) : [];
   if (status === "superseded" && successors.length === 0) {
@@ -801,32 +752,6 @@ interface ShowOutput {
   readonly pendingQuestions?: readonly string[];
 }
 
-function workRoleDisplay(context: LiveContext, at: Target) {
-  const { generation } = context;
-  const { registry } = at.coordinator;
-  return (role: string): string =>
-    generation && Object.hasOwn(registry.roles, role) ? generation.identity.publicName(role) : role;
-}
-
-function displayWorkHold(hold: CoveringHold, publicName: (role: string) => string): CoveringHold {
-  return {
-    ...hold,
-    owner: hold.owner === null ? null : publicName(hold.owner),
-    ...(hold.policy === undefined ? {} : { policy: displayPolicyHold(hold.policy, publicName) }),
-  };
-}
-
-function displayWorkEvent(event: WorkHistoryEntry, publicName: (role: string) => string) {
-  const key = event.kind === "work.blocked" ? "blockOwner" : "owner";
-  const owner = event.payload[key];
-  return {
-    ...event,
-    actor: event.actor === null ? null : publicName(event.actor),
-    payload:
-      typeof owner === "string" ? { ...event.payload, [key]: publicName(owner) } : event.payload,
-  };
-}
-
 export function workShow(
   context: LiveContext,
   input: { readonly worktree: string; readonly id: string },
@@ -842,14 +767,13 @@ export function workShow(
       const view = previous ? readRepositoryWork(store, at.ref, previous) : undefined;
       const record = view === undefined ? readWorkRecord(store, at.ref) : view.record;
       const children = view?.children ?? [];
-      const publicName = workRoleDisplay(context, at);
       return {
         ...(record === null && children.length > 0 ? { children } : {}),
-        holds: holds.map((hold) => displayWorkHold(hold, publicName)),
+        holds,
         id: at.ref.id,
-        owner: publicName(at.owner),
+        owner: at.owner,
         ...(pendingQuestions.length === 0 ? {} : { pendingQuestions }),
-        record: record ? displayWork(record, publicName) : record,
+        record,
         repository: at.ref.repository,
         schema: 1 as const,
         workFile: { path: at.file.path, status: at.file.status, title: at.file.title },
@@ -876,9 +800,8 @@ export function workHistoryOf(
       const events = equivalentWorkRefs(at.repository, at.ref.id)
         .flatMap((ref) => workHistory(store, ref))
         .sort((a, b) => a.seq - b.seq);
-      const publicName = workRoleDisplay(context, at);
       return {
-        events: events.map((event) => displayWorkEvent(event, publicName)),
+        events,
         id: at.ref.id,
         repository: at.ref.repository,
         schema: 1 as const,

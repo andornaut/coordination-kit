@@ -15,7 +15,7 @@ import {
   storeTransfer,
 } from "../../store/messages/service.ts";
 import { type MessageLink, StoreError } from "../../store/types.ts";
-import { approvedWorkTransferTarget } from "../../work/live.ts";
+import { openWorkTransferTarget } from "../../work/live.ts";
 import { CALLER, callerOf, isoInstant, required, text, Usage, type Values } from "../args.ts";
 import { storeVerb } from "./context.ts";
 
@@ -172,7 +172,7 @@ export const msgTransfer: Handler = storeVerb(
       context,
       messageCaller(values),
       (store, roles, work) =>
-        approvedWorkTransferTarget(store, systemGit(context.env), context.layout, roles, work),
+        openWorkTransferTarget(store, systemGit(context.env), context.layout, roles, work),
       id!,
       { ...(acceptance === undefined ? {} : { acceptance }), evidence, kind, ref },
     );

@@ -7,10 +7,6 @@ export interface LegacyArchiveMetadata {
   readonly completionFingerprints: readonly string[];
 }
 
-export interface LegacyArchiveScope {
-  readonly legacyArchiveMessageIds?: ReadonlySet<string>;
-}
-
 const COMPLETE = /complete/i;
 
 /** These exact predicates also drive legacy ingest's earliest-message lookup. */

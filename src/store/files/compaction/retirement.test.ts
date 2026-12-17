@@ -1,5 +1,4 @@
 import {
-  cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -23,12 +22,6 @@ import {
   readFileJournalReservation,
   reserveFileJournal,
 } from "../journal.ts";
-import {
-  prepareFileHistoryReset,
-  retireFileHistoryPaths,
-  selectFileHistoryReset,
-  verifyFileHistoryRetirement,
-} from "./generation.ts";
 import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 import {
   type FileCheckpointQualifier,
@@ -45,10 +38,9 @@ const DISPOSITION = "roles/tester/messages/disposition.json";
 const UNKNOWN = "roles/tester/unknown.json";
 const BODY = "Message to retire in the synthetic journal.";
 
-function fixture(copy = true) {
+function fixture() {
   const directory = mkdtempSync(join(tmpdir(), "coordination-history-retirement-"));
   const root = join(directory, "source");
-  const restored = join(directory, "restore");
   const journal = openFileJournal(root);
   const store = Store.openFileProjection(TEST_CLOCK, root, {
     journal,
@@ -101,9 +93,6 @@ function fixture(copy = true) {
   store.close();
   mkdirSync(join(root, "roles", "tester"), { recursive: true });
   writeFileSync(join(root, UNKNOWN), "unrelated file\n");
-  if (copy) {
-    cpSync(root, restored, { recursive: true });
-  }
   const qualify: FileCheckpointQualifier = ({ previous, tail }) =>
     prepareGenerationResetCheckpoint(
       tail.events,
@@ -111,74 +100,13 @@ function fixture(copy = true) {
       anchor,
       previous,
     );
-  return { head, journal, qualify, restored, root };
+  return { head, journal, qualify, root };
 }
 
-it("retires only the reset's exact manifest and resumes a partial unlink while the fence survives", () => {
-  const { head, journal, qualify, restored, root } = fixture();
-  const prepared = prepareFileHistoryReset(root, restored, qualify);
-  expect(prepared.retirement.files.map(({ path }) => path)).toContain(CLOSED_PATH);
-  expect(prepared.retirement.files.map(({ path }) => path)).not.toContain(OPEN_PATH);
-  expect(prepared.retirement.files.map(({ path }) => path)).not.toContain(DISPOSITION);
-  expect(prepared.retirement.files.map(({ path }) => path)).not.toContain(UNKNOWN);
-  const selected = selectFileHistoryReset(root, restored, prepared, qualify);
-  const approved = verifyFileHistoryRetirement(root, restored, prepared, selected);
-  expect(approved.head).toEqual(head);
-  expect(readFileJournalFence(root)).toBeDefined();
-  expect(() => journal.events()).toThrow("journal-corrupt");
-  const marker = join(root, "journal", `history-retirement-${selected.id}.json`);
-  expect(existsSync(marker)).toBe(false);
-
-  unlinkSync(join(root, CLOSED_PATH));
-  expect(() => verifyFileHistoryRetirement(root, restored, prepared, selected)).toThrow(
-    "history-retirement-files-changed",
-  );
-  cpSync(join(restored, CLOSED_PATH), join(root, CLOSED_PATH));
-  // Simulate a stop after publishing the intent and unlinking the first approved companion.
-  writeFileSync(
-    marker,
-    `${canonicalJson({ manifestDigest: prepared.retirement.digest, schema: 1, selection: selected })}\n`,
-  );
-  unlinkSync(join(root, CLOSED_PATH));
-  expect(retireFileHistoryPaths(root, restored, prepared, approved)).toEqual({
-    alreadyAbsent: 1,
-    removed: prepared.retirement.files.length - 1,
-  });
-  expect(retireFileHistoryPaths(root, restored, prepared, approved)).toEqual({
-    alreadyAbsent: prepared.retirement.files.length,
-    removed: 0,
-  });
-  expect(sourceHead(readFileCheckpointSource(root))).toEqual(head);
-  expect(readFileCheckpointSource(root).archives).toEqual([]);
-  expect(readFileJournalFence(root)).toBeDefined();
-  for (const path of [OPEN_PATH, DISPOSITION, UNKNOWN]) {
-    expect(existsSync(join(root, path))).toBe(true);
-  }
-  expect(existsSync(join(restored, CLOSED_PATH))).toBe(true);
-
-  const writer = Store.openFileProjection(TEST_CLOCK, root, {
-    ...selectedFileCheckpoint(root)!,
-    records: () => [],
-  });
-  const { event } = writer.append({
-    actor: ACTOR,
-    key: "after-reset",
-    kind: "fixture.append",
-    payload: {},
-  });
-  writer.close();
-  expect(event).toMatchObject({ prevHash: head.hash, seq: head.seq + 1 });
-  expect(selectFileHistoryReset(root, restored, prepared, qualify)).toEqual(selected);
-  expect(() => retireFileHistoryPaths(root, restored, prepared, approved)).toThrow(
-    "history-retirement-custody-changed",
-  );
-});
-
 const CUSTODY = "1".repeat(64);
-const APPROVAL = "operator:synthetic-approval";
 
 it("plans read-only, checks the peak budget and keeps only a compact no-copy receipt", () => {
-  const { head, journal, qualify, restored, root } = fixture(false);
+  const { head, journal, qualify, root } = fixture();
   const directory = join(root, "journal");
   const before = readdirSync(directory).sort();
   const plan = planFileHistoryPrune(root, qualify, CUSTODY);
@@ -187,7 +115,6 @@ it("plans read-only, checks the peak budget and keeps only a compact no-copy rec
   expect(plan.stagingBytes).toBeGreaterThan(plan.checkpointBytes);
   expect(planFileHistoryPrune(root, qualify, "2".repeat(64)).digest).not.toBe(plan.digest);
   const options = {
-    approval: APPROVAL,
     checkBudget: () => {},
     custody: CUSTODY,
     planDigest: plan.digest,
@@ -207,12 +134,10 @@ it("plans read-only, checks the peak budget and keeps only a compact no-copy rec
   const receipt = applyFileHistoryPrune(root, qualify, options);
   expect(receipt).toMatchObject({
     alreadyAbsent: 0,
-    approval: APPROVAL,
     plan,
     removed: plan.retirementFiles,
   });
   expect(receipt.selection.id).toBe(plan.selectionId);
-  expect(existsSync(restored)).toBe(false);
   expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
   expect(existsSync(join(root, OPEN_PATH))).toBe(true);
   const receiptPath = join(directory, `history-prune-receipt-${plan.digest}.json`);
@@ -221,13 +146,10 @@ it("plans read-only, checks the peak budget and keeps only a compact no-copy rec
   expect(readdirSync(directory)).not.toContain(`history-retirement-${plan.selectionId}.json`);
   expect(() => journal.events()).toThrow("journal-corrupt");
   expect(applyFileHistoryPrune(root, qualify, options)).toEqual(receipt);
-  expect(() => applyFileHistoryPrune(root, qualify, { ...options, approval: "other" })).toThrow(
-    "history-prune-approval-invalid",
-  );
 });
 
 it("classifies an append during preview as a changed active head", () => {
-  const { journal, qualify, root } = fixture(false);
+  const { journal, qualify, root } = fixture();
   const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
   const racingQualifier: FileCheckpointQualifier = (source) => {
     const candidate = qualify(source);
@@ -251,7 +173,7 @@ it("classifies an append during preview as a changed active head", () => {
 });
 
 it("retires an exact fenced projection and preserves direct evidence and altered copies", () => {
-  const { journal, root } = fixture(false);
+  const { journal, root } = fixture();
   const anchor = journal.events()[0]!;
   const qualify: FileCheckpointQualifier = (source) =>
     prepareGenerationResetCheckpoint(
@@ -288,7 +210,6 @@ it("retires an exact fenced projection and preserves direct evidence and altered
   // Simulate exact old sidecars left behind by a completed legacy history prune.
   const old = planFileHistoryPrune(root, qualify, CUSTODY);
   applyFileHistoryPrune(root, qualify, {
-    approval: APPROVAL,
     checkBudget: () => {},
     custody: CUSTODY,
     planDigest: old.digest,
@@ -309,7 +230,6 @@ it("retires an exact fenced projection and preserves direct evidence and altered
   expect(
     applyFileHistoryPrune(root, qualify, {
       ...options,
-      approval: APPROVAL,
       checkBudget: () => {},
       custody: CUSTODY,
       planDigest: plan.digest,
@@ -326,10 +246,9 @@ it("retires an exact fenced projection and preserves direct evidence and altered
 });
 
 it("drops an unfenced stale intent and leaves accepted later writes and files intact", () => {
-  const { journal, qualify, root } = fixture(false);
+  const { journal, qualify, root } = fixture();
   const plan = planFileHistoryPrune(root, qualify, CUSTODY);
   const options = {
-    approval: APPROVAL,
     checkBudget: () => {},
     custody: CUSTODY,
     planDigest: plan.digest,
@@ -363,11 +282,10 @@ it("drops an unfenced stale intent and leaves accepted later writes and files in
 });
 
 it("releases an exact stale owned stage and reservation before a fence", () => {
-  const { qualify, root } = fixture(false);
+  const { qualify, root } = fixture();
   const directory = join(root, "journal");
   const plan = planFileHistoryPrune(root, qualify, CUSTODY);
   const options = {
-    approval: APPROVAL,
     checkBudget: (bytes: number) => {
       if (bytes < plan.stagingBytes) {
         throw new Error("interrupted before stage");
@@ -396,10 +314,9 @@ it("releases an exact stale owned stage and reservation before a fence", () => {
 });
 
 it("retires an authenticated companion from a previously pruned tail after late closure", () => {
-  const { qualify, root } = fixture(false);
+  const { qualify, root } = fixture();
   const first = planFileHistoryPrune(root, qualify, CUSTODY);
   const options = {
-    approval: APPROVAL,
     checkBudget: () => {},
     custody: CUSTODY,
     planDigest: first.digest,
@@ -443,11 +360,10 @@ it("retires an authenticated companion from a previously pruned tail after late 
 });
 
 it("resumes the exact selected intent after a fresh write and partial retirement", () => {
-  const { qualify, root } = fixture(false);
+  const { qualify, root } = fixture();
   const directory = join(root, "journal");
   const plan = planFileHistoryPrune(root, qualify, CUSTODY);
   const options = {
-    approval: APPROVAL,
     checkBudget: () => {},
     custody: CUSTODY,
     planDigest: plan.digest,
@@ -507,20 +423,4 @@ it("resumes the exact selected intent after a fresh write and partial retirement
     selection,
   });
   expect(sourceHead(readFileCheckpointSource(root))).toEqual({ hash: event.hash, seq: event.seq });
-});
-
-it("rejects a changed source head and refuses a replaced allowlist before fencing", () => {
-  const { journal, qualify, restored, root } = fixture();
-  const prepared = prepareFileHistoryReset(root, restored, qualify);
-  const changed = { ...prepared, retirement: { ...prepared.retirement, files: [] } };
-  expect(() => selectFileHistoryReset(root, restored, changed, qualify)).toThrow(
-    "history-retirement-manifest-invalid",
-  );
-  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
-  writer.append({ actor: ACTOR, key: "late", kind: "fixture.later", payload: {} });
-  writer.close();
-  expect(() => selectFileHistoryReset(root, restored, prepared, qualify)).toThrow(
-    "checkpoint-source-head-changed",
-  );
-  expect(readFileJournalFence(root)).toBeUndefined();
 });

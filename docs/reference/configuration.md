@@ -18,24 +18,6 @@ appear once. When both are present, AI must come first.
   standalone projects with a forge integration. Shared workspaces keep forge
   review outside Coordination Kit. External installs support AI only.
 
-## Closed message retention
-
-The optional top-level `compaction` object in `coordination-kit.json` contains
-only `keepRecent` and `minAgeDays`. One rule applies across the workspace.
-Each recipient keeps their own recent messages. The age floor also protects
-newer messages. Configuration selects the [standing compaction procedure](store.md#standing-closed-history-policy)
-when you run it. It schedules no work.
-
-```json
-{
-  "compaction": { "keepRecent": 100, "minAgeDays": 30 }
-}
-```
-
-Omit `compaction` for [ordinary compaction](store.md#filesystem-compaction-runbook).
-An [explicit one-time cohort](store.md#one-time-closed-history-compaction)
-uses its own selection and approvals even when the rule is configured.
-
 ## Coordinator root
 
 Coordinator commands, including `work find`, resolve the workspace in this order.
@@ -183,13 +165,13 @@ their local coordination state. The previous `taskStore` option requires offline
 | `coordination/`, `coordination-authority.json`, `coordination-authority.lock` in the state directory | Ignored              | [Filesystem journal and role records](store.md#filesystem-layout), authority receipt and switch lock. |
 | `apps/<id>/bus/` under the app state root                                                            | Ignored              | Delivery Kit runner state.                                                                            |
 | `work-protocol.json` in the state directory                                                          | Ignored              | Optional external state root for channel and wake files and artifacts.                                |
-| External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts, retirement archives and retained backups.                                 |
+| External state root and independent backups                                                          | Outside the checkout | Transport state, artifacts and retained backups.                                                      |
 
-The state pointer is `{"schema":2,"stateRoot":"/abs"}`. The 2.1 shape (`schema` 1 with
-`workspaceId` and `generation`) is still read. The configured root must be absolute and outside
+The state pointer is `{"schema":2,"stateRoot":"/abs"}`, with exactly those two fields. The
+configured root must be absolute and outside
 every configured repository, registered worktree and Git checkout (`state-root-excluded`).
 A malformed pointer is `invalid-state-root-config`. Without a pointer, `wake/`,
-`channel/`, `artifacts/` and any retirement `archive/` are under the selected state directory.
+`channel/` and `artifacts/` are under the selected state directory.
 The journal stays in the primary checkout.
 
 Example app workspace and sibling repository. See the

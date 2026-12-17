@@ -1,17 +1,12 @@
-// Requests imported from the retired request ledger (`store retire`). Each open ledger request is
-// one `request.imported` record owned by its role; `status` lists it as `requested` until its owner
-// maps it to a work file or closes it with `request close`, which only that owner can do.
+// Requests imported from the retired request ledger. Nothing imports or closes them any more; replay
+// projects each historical `request.imported` and `request.closed` event and `status` lists the open
+// ones as `requested`.
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
-import type { Store } from "../db.ts";
 import { sha256 } from "../eventCodec.ts";
-import { MESSAGE_ID, messageRow } from "../messages/messages.ts";
+import { MESSAGE_ID } from "../messages/messages.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
-import { secretShape } from "../secrets.ts";
-import { type Actor, ensure, type Json, type StoredEvent } from "../types.ts";
-
-const REQUEST_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-const WORK_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+import type { StoredEvent } from "../types.ts";
 
 export interface RequestRecord {
   readonly id: string;
@@ -35,15 +30,6 @@ export interface RequestRecord {
     readonly reason: string;
     readonly work: string | null;
   } | null;
-}
-
-/** The `request.imported` payload: one open ledger request. */
-export type RequestImport = Omit<RequestRecord, "closed" | "importedAt">;
-
-interface RequestSourceMessage {
-  readonly id: string;
-  readonly originalSeq: number;
-  readonly bodySha256: string;
 }
 
 /** Only an exact message reference identifies a source original. */
@@ -83,27 +69,6 @@ export function verifiedRequestSourceMessage(
   );
 }
 
-function exactSourceMessage(
-  store: Store,
-  actor: Actor,
-  request: RequestRecord,
-): RequestSourceMessage | undefined {
-  const id = requestSourceMessageId(request.source.reference);
-  if (id === null || actor.nativeId === null) {
-    return undefined;
-  }
-  const row = messageRow(store, id);
-  if (row === undefined || (actor.role !== row.from_role && actor.role !== row.to_role)) {
-    return undefined;
-  }
-  const { body_sha256: bodySha256, sent_seq: originalSeq } = row;
-  if (typeof originalSeq !== "number" || typeof bodySha256 !== "string") {
-    return undefined;
-  }
-  const proof = { bodySha256, id, originalSeq };
-  return verifiedRequestSourceMessage(store.eventAt(originalSeq), proof) ? proof : undefined;
-}
-
 type Row = ProjectionRow;
 
 function view(row: Row): RequestRecord {
@@ -137,83 +102,4 @@ export function readRequests(index: ProjectionIndex): RequestRecord[] {
   return [...index.rows("requests")]
     .sort((a, b) => Number(a.imported_seq) - Number(b.imported_seq))
     .map(view);
-}
-
-function readRequest(store: Store, id: string): RequestRecord | undefined {
-  const row = store.index.get("requests", [id]);
-  return row === undefined ? undefined : view(row);
-}
-
-/** The `request.imported` event for one open ledger request; a repeat is a no-op. */
-export function importRequest(store: Store, actor: Actor, request: RequestImport): boolean {
-  ensure(REQUEST_ID.test(request.id), "invalid-request");
-  const payload: { [key: string]: Json } = {
-    id: request.id,
-    kind: request.kind,
-    owner: request.owner,
-    question: request.question,
-    reason: request.reason,
-    requiredOwner: request.requiredOwner,
-    source: { origin: request.source.origin, reference: request.source.reference },
-    state: request.state,
-    summary: request.summary,
-    updatedAt: request.updatedAt,
-    work: [...request.work],
-  };
-  return !store.append({
-    actor,
-    key: `request.imported:${request.id}`,
-    kind: "request.imported",
-    payload,
-  }).duplicate;
-}
-
-export interface CloseRequestResult {
-  readonly duplicate: boolean;
-  readonly request: RequestRecord;
-}
-
-/**
- * Close the caller's own imported request with a reason and, optionally, the work item that now
- * carries it. Only its owner can (`not-owner`); repeating the same close is a no-op.
- */
-export function closeRequest(
-  store: Store,
-  actor: Actor,
-  input: { readonly id: string; readonly reason: string; readonly work?: string },
-): CloseRequestResult {
-  ensure(actor.role !== null, "invalid-actor");
-  ensure(REQUEST_ID.test(input.id), "invalid-id");
-  ensure(
-    input.reason.trim() !== "" && input.reason.length <= 1000 && !/[\r\n]/.test(input.reason),
-    "invalid-reason",
-  );
-  ensure(secretShape(input.reason) === null, "secret-shaped-text");
-  ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
-  const work = input.work ?? null;
-  return store.transaction(() => {
-    const existing = readRequest(store, input.id);
-    ensure(existing !== undefined, "missing");
-    ensure(existing.owner === actor.role, "not-owner");
-    if (existing.closed !== null) {
-      ensure(
-        existing.closed.reason === input.reason && existing.closed.work === work,
-        "already-closed",
-      );
-      return { duplicate: true, request: existing };
-    }
-    const sourceMessage = exactSourceMessage(store, actor, existing);
-    store.append({
-      actor,
-      key: `request.closed:${input.id}`,
-      kind: "request.closed",
-      payload: {
-        id: input.id,
-        reason: input.reason,
-        work,
-        ...(sourceMessage === undefined ? {} : { sourceMessage: { ...sourceMessage } }),
-      },
-    });
-    return { duplicate: false, request: readRequest(store, input.id)! };
-  });
 }

@@ -144,8 +144,8 @@ export function renderMarkdown(report: StatusReport, summarizeClosedGaps = true)
     "Active holds",
     fromStore(
       report.activeHolds.map(
-        ({ id, policy, reason, role, scope }) =>
-          `- ${id} (${policy?.issuer ?? role ?? "owner unknown"}, ${scope}) ${inline(reason)}`,
+        ({ id, reason, role, scope }) =>
+          `- ${id} (${role ?? "owner unknown"}, ${scope}) ${inline(reason)}`,
       ),
     ),
   );

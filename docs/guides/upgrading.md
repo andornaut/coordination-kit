@@ -90,7 +90,7 @@ Apps without `events` keep reading `delivery-kit.json` `reports` unchanged.
    retire the unused receipt. Cancellation releases a reservation only.
    After fencing, finish the exact activation retry with the old CLI.
 2. The upgrade leaves live configuration untouched. At the planned cutover,
-   replace named entries with [one workspace-wide rule](../reference/configuration.md#closed-message-retention).
+   replace named entries with one workspace-wide rule.
    Use `keepRecent` for the former count window and retain `minAgeDays`.
    Drop names, recipient selectors and approval references. A rule limited
    to one role or app cannot be carried over without widening its scope.
@@ -102,7 +102,7 @@ Apps without `events` keep reading `delivery-kit.json` `reports` unchanged.
    Keep the separate approval steps for ordinary and explicit cohort runs.
 
 Prior journal policy events remain readable as history. See the
-[standing compaction runbook](../reference/store.md#standing-closed-history-policy).
+standing compaction runbook.
 
 ## Migrate review settings
 
@@ -160,7 +160,7 @@ A changed reviewer skill requires a fresh result when the gate applies.
 
 ## Adopt the Git work journal
 
-Use [offline migration](standalone.md#import-a-legacy-control-issue-offline) before
+Use offline migration before
 retiring an Issues-backed installation. Existing local task and work records remain in
 the file journal. Run `ck work migrate` in each participating repository. The schema 1
 branch contains a JSON file per ID and is independent of the source branch. An imported
@@ -232,7 +232,7 @@ canonical projection readback.
    deployment on its qualified pins while any dependency remains.
 
 `recoverRoleIdentity`, `runRoleCutoverV1` and `runCheckoutRebindV1` remain
-available. [Owner-controlled recovery](../reference/registry.md#control-a-role-cutover)
+available. Owner-controlled recovery
 requires its original evidence. Held admission verification cannot reopen
 a deployment. Journal event formats and ordinary store exports are unchanged.
 
@@ -271,7 +271,7 @@ live workspace.
 
 For new review and ingest callers, use `--app ID` and read `appId` in results.
 Before selecting a new checkpoint, confirm every reader and writer supports its
-format. Follow the [compaction runbook](../reference/store.md#filesystem-compaction-runbook)
+format. Follow the compaction runbook
 for checkpoint selection.
 
 ## Migrate an existing workspace
@@ -334,7 +334,7 @@ Before selecting a successor checkpoint, qualify and upgrade every reader and wr
 shares the store, including resident Delivery Kit consumers and the coordinator CLI. Earlier
 readers can refuse the successor with `checkpoint-fence-mismatch`. Keep the prior checkpoint,
 tails and independent restore. A predecessor cannot be reselected as a rollback. Follow the
-[compaction runbook](../reference/store.md#filesystem-compaction-runbook) for custody, approval
+compaction runbook for custody, approval
 and recovery.
 
 ## Review receipts

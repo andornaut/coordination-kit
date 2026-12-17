@@ -9,14 +9,12 @@ import { main } from "../cli.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { MEMORY, Store } from "../store/db.ts";
 import {
-  approveProjectReview,
   landProjectTask,
   mergeProjectTask,
-  proposeProjectTask,
   readyProjectTask,
   startProjectTask,
 } from "../store/projects/tasks.ts";
-import { finishRepositoryWork, recordEvidence, startWork } from "../store/work-records/work.ts";
+import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
@@ -83,12 +81,9 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
   try {
     a.git("remote", "rename", "origin", "unavailable");
     await a.propose("old-id");
-    await a.ok("work", "migrate");
-    await a.ok("work", "migrate");
     expect((await a.invoke("work", "sync")).code).toBe(1);
     a.git("remote", "rename", "unavailable", "origin");
     await a.ok("work", "sync");
-    await b.ok("work", "migrate");
     await b.ok("work", "sync");
     expect((await b.ok("task", "show", "old-id")).task.state).toBe("proposed");
     await a.ok("task", "start", "old-id");
@@ -139,86 +134,6 @@ it("keeps offline work, syncs two clones, compacts and rejects conflicting claim
     cleanup();
   }
 });
-it("imports a complete offline legacy archive once and preserves the exact candidate approval", async () => {
-  const { a, b, cleanup, scratch } = await fixture();
-  const store = Store.open(() => new Date(), MEMORY);
-  try {
-    const actor = { nativeId: "github-account:42", role: "builder" };
-    const id = "issue-123";
-    proposeProjectTask(store, actor, { id, owner: "builder", scope: "Test", title: "Existing" });
-    startProjectTask(store, actor, id);
-    const headSha = "b".repeat(40);
-    const ready = readyProjectTask(store, actor, id, {
-      baseSha: "a".repeat(40),
-      branch: "topic",
-      evidence: "/tmp/local-candidate-receipt",
-      headSha,
-      policySha: "c".repeat(64),
-      review: "chat",
-      summary: "tested",
-    });
-    approveProjectReview(store, actor, id, headSha, { kind: "user-decision", ref: "decision:42" });
-    const batch = {
-      events: store.events(),
-      nonce: "00000000-0000-4000-8000-000000000001",
-      parent: 0,
-      project: "sample",
-    };
-    const body = `<!-- coordination-kit:tasks:v1\n${Buffer.from(JSON.stringify(batch)).toString(
-      "base64",
-    )}\n-->`;
-    const path = join(scratch, "archive.json");
-    const archive = {
-      comments: [{ body, id: 1, user: { id: 42 } }],
-      count: 1,
-      issue: 99,
-      project: "sample",
-      writers: [42],
-    };
-    writeFileSync(path, JSON.stringify({ ...archive, count: 2 }));
-    expect((await a.invoke("work", "migrate", "--archive", path)).code).toBe(1);
-    writeFileSync(path, JSON.stringify(archive));
-    await a.ok("work", "migrate", "--archive", path);
-    await a.ok("work", "migrate", "--archive", path);
-    await a.ok("work", "sync");
-    await b.ok("work", "migrate");
-    await b.ok("work", "sync");
-    expect((await b.ok("task", "show", id)).task.candidate.evidence).toBe("local-only");
-    expect((await b.ok("task", "show", id)).task.reviewApproval).toMatchObject({
-      candidateRevision: ready.task.candidateRevision,
-      headSha,
-      ref: "decision:42",
-    });
-    const source = Store.forLayout(
-      { clock: () => new Date(), env: process.env },
-      loadLayout(a.cwd),
-    );
-    try {
-      mergeProjectTask(source, actor, id, headSha, headSha);
-      landProjectTask(source, actor, id, headSha, headSha, "file:///tmp/local-landing-receipt");
-    } finally {
-      source.close();
-    }
-    await a.ok("work", "compact");
-    const { tip } = await a.ok("work", "sync");
-    expect(a.git("show", `${tip}:${id}.json`)).not.toContain("/tmp/");
-    expect((await a.ok("task", "show", id)).task.landingEvidence).toBe(
-      "file:///tmp/local-landing-receipt",
-    );
-    await b.ok("work", "sync");
-    expect((await b.ok("task", "show", id)).task).toMatchObject({
-      candidate: null,
-      candidateRevision: null,
-      landingEvidence: "local-only",
-      mergedSha: headSha,
-      reviewApproval: null,
-      state: "landed",
-    });
-  } finally {
-    store.close();
-    cleanup();
-  }
-});
 it("shares work evidence without dispatch, private references or unrelated coordinator events", async () => {
   const id = "sk-0001";
   const files = { kit: { [id]: workFile(id, "Kit item", "approved", { owner: KIT }) } };
@@ -251,16 +166,13 @@ it("shares work evidence without dispatch, private references or unrelated coord
       "--ref",
       "private-evidence",
     );
-    await run(a, "migrate");
     const { tip } = await run(a, "sync");
     expect(git(a.kit, "show", `${tip}:${id}.json`)).not.toMatch(/private-|nativeId|dispatch/);
     commit(b.kit, "Older checkout", { [`docs/work/${id}.md`]: null });
-    await run(b, "migrate");
     const stale = liveIo(b, b.kit, IDS.kit);
     expect(await main(stale, ["work", "sync"])).toBe(1);
     expect(JSON.parse(stale.output().out).conflicts).toEqual([id]);
     commit(b.kit, "Catch up", { [`docs/work/${id}.md`]: files.kit[id]! });
-    await run(b, "migrate");
     await run(b, "sync");
     expect((await run(b, "show", id)).record.evidence).toMatchObject([{ sha: "aaaaaaa" }]);
     expect((await run(b, "sync")).tip).toBe(tip);
@@ -336,16 +248,14 @@ it("resolves qualified prerequisites from the selected local clone and never sha
     } finally {
       store.close();
     }
-    await a.ok("work", "migrate");
     await a.ok("work", "compact");
     expect((await b.ok(...start, "--dependency-root", a.cwd)).task.state).toBe("in-progress");
-    await b.ok("work", "migrate");
   } finally {
     cleanup();
   }
 });
 
-it("exports one lifecycle for verified paired work across a repository rename", () => {
+it("exports one lifecycle for historical paired work across a repository rename", () => {
   const store = Store.open(() => new Date(), MEMORY);
   try {
     const actor = { nativeId: IDS.kit, role: KIT };
@@ -358,7 +268,18 @@ it("exports one lifecycle for verified paired work across a repository rename", 
     expect(() => validate(localItems(store, KIT, false, prior.repository), KIT)).toThrow(
       "work-journal-invalid",
     );
-    finishRepositoryWork(store, actor, current, prior, KIT);
+    // Historical paired finish events; nothing writes them any more.
+    for (const [ref, paired] of [
+      [current, prior],
+      [prior, current],
+    ] as const) {
+      store.append({
+        actor,
+        key: `work.finished:${ref.repository}:${ref.id}`,
+        kind: "work.finished",
+        payload: { ...ref, owner: KIT, pairedRepository: paired.repository },
+      });
+    }
 
     const items = localItems(store, KIT, false, prior.repository);
     validate(items, KIT);

@@ -407,7 +407,8 @@ export function planDocsCompaction(
         disposition: "unknown",
         kind: "unknown-work",
         reason:
-          doc.front === null && doc.lines.includes("## Approved scope")
+          doc.front === null &&
+          (doc.lines.includes("## Scope") || doc.lines.includes("## Approved scope"))
             ? "standalone-status-not-in-git"
             : "metadata-unavailable",
       });

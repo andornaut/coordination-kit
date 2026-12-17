@@ -15,8 +15,8 @@ Both documentation commands default to Markdown.
 ## Usage
 
 The `@andornaut/coordination-kit` package exposes the CLI as `dist/cli.js`. It uses Git and
-`flock`, `claude agents --json` for Claude readiness, `gh` or `glab` for optional forge
-workflows, and `tar` for store retirement.
+`flock`, `claude agents --json` for Claude readiness and `gh` or `glab` for optional forge
+workflows.
 
 Use `--repository-root DIR` for `init`, `project`, `skills`, `task`, `docs` and all `work` commands
 except `work find`. The default is the working directory. Standalone project operations use the primary checkout.
@@ -51,244 +51,14 @@ Bare `harness doctor` diagnoses the sole configured role. For multiple roles, su
 `--role` or `--app`. Invalid scope exits 2. Unavailable workspace configuration exits 1
 with `doctor_configuration_unavailable`. Harness selection always needs explicit scope and revision.
 
-## Role rename preflight
-
-Run `coordination-kit role rename FROM TO --dry-run` with the coordinator root.
-This mode inventories references without changing the workspace. Runtime role addresses
-are exact registry keys. Change a persisted role key through an offline migration of
-the registry, configuration and durable references before restarting writers.
-
-The schema 1 JSON report records the registry revision, verified journal head,
-source and destination role references, app operations and handoff directory presence.
-Journal counts cover event actors
-and selected structured projection fields, including message endpoints, wakes, work
-owners, questions, holds and handoffs. Counts include closed records. The
-`events.roleReferences` count includes each matching event once, including nested
-`claudeRoles` arrays, unread endpoints, retention owners and
-policy scopes. The command does not search free text or print message bodies or
-native conversation IDs. Both inventory and restore verification reserve the
-destination names `game-coordinator` and `delivery-kit` even when history has
-been reduced. These keys determine historical reminder and runner routing.
-
-The scan reopens the selected journal and compares a fresh replay with the initial
-sequence, hash and history coverage. A prepared batch blocks inspection under the
-shared reader lock, even if its manifest is already published. The scan neither
-syncs nor recovers that batch. Treat `journal-prepared` and `journal-changed` as incomplete
-inventories. Retry after the responsible writer has resolved the interruption or
-the journal is stable. Two observations cannot fence concurrent writers.
-
-Exit 0 means the bounded scan found no local blocker. Exit 1 covers collisions,
-unavailable or changed inputs and unverifiable full history after compaction or reset.
-Absent journals stay absent. Missing or mixed modes exit 2.
-The report always sets `canApply` to false. External consumers, transport, work files
-and independent archives remain unchecked. An inventory cannot establish a safe cutover
-or replace a replay-compatible identity mapping and coordinated writer fence.
-
-### Verify a restored workspace
-
-```sh
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256
-```
-
-Use an independent, read-only restore. The first name is the stored shared role
-and the second is the proposed public name. This mode uses the explicit directory
-and never follows the coordinator environment, Git metadata, external state pointer
-or app repository paths. It refuses the origin recorded in the copied authority
-marker and any ancestor or descendant of that path. Keep the marker and source
-fence unmodified. Use real directories and regular files without symlinks.
-
-Supply an independently approved JSON file outside the restore. Pin its exact bytes
-with a separately obtained lowercase SHA-256, including any trailing newline. The
-operator is responsible for the provenance of that pin. The command cannot grant
-approval or infer the expected values from the copy under inspection.
-
-The evidence object has exactly these fields.
-
-| Field                                | Approved value                                                |
-| ------------------------------------ | ------------------------------------------------------------- |
-| `schema`, `kind`                     | Number `1` and string `role-rename-restore`                   |
-| `storedRole`, `publicRole`           | Exact positional names, in order                              |
-| `targetAbsent`                       | Boolean `true` for the local checks below                     |
-| `authorityDigest`                    | Canonical digest of `coordination-authority.json`             |
-| `configDigest`                       | Canonical digest of the workspace configuration as stored     |
-| `registryDigest`, `registryRevision` | Canonical digest of `registry.json` and its numeric revision  |
-| `selection`                          | The approved active selector's `id`, `digest` and `head` only |
-| `head`                               | Final journal head including the surviving tail               |
-
-Both heads contain exactly numeric `seq` and lowercase hexadecimal `hash`. Canonical
-digests use SHA-256 of the kit's UTF-8 canonical JSON with recursively sorted object
-keys, preserved array order, compact separators and no trailing newline.
-
-The restore must contain one workspace configuration and its state directory,
-including the registry, selected schema 4 checkpoint with a generation reset,
-old-writer fence and surviving tail with its committed companions. Verification
-checks the original authority binding, active source conversation, exact approved
-inputs and two independent replays. It refuses prepared batches and reservations
-without recovery or directory sync. It checks the proposed name against configured
-and registered roles, local handoff and role directories and structured references in surviving events and projections.
-
-Exit 0 means these scoped checks matched twice. The report includes the surviving
-head, reduction count, reset boundary, structured source counts and reconstructed
-coordinator versus quarantined reminder counts. Exit 1 reports a blocker. Both
-results set `incomplete: true`, `apply: false` and `canApply: false`. Exit 2 indicates
-invalid usage. Retired content, historical companion files, external reports,
-work files, transport and activation remain outside this check. The original
-dry run retains `full-history-unverified`. Plain verification creates no files.
-
-### Prepare and check a role mapping plan
-
-Use these options on the same independent restore to review the impact of a public
-name before any change. Create an empty, private directory outside both the restore
-and the recorded origin. Keep the evidence file separate.
-
-```sh
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --prepare-mapping PLAN_DIR
-
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256
-```
-
-Preparation writes only `PLAN_DIR/role-mapping.json` (mode 0600). Save the returned
-`mapping.mappingSha256` independently for the reviewer. The pin covers canonical
-JSON plus one newline. Preparation locks the directory, syncs a temporary file,
-revalidates the restore and publishes by exclusive hard link. An intervening
-file blocks publication. Preparation removes its temporary name and syncs the
-directory. Retry the identical prepare command after interruption. A retry can
-finish an interrupted link pair only when both names identify the same file
-with the exact expected bytes. Use a new empty directory for a changed plan.
-
-Checking is read-only. It repeats both replays and reads back the plan file to
-compare its exact bytes with the pinned reconstruction. It never syncs or
-repairs the directory. Keep the restore immutable throughout both commands.
-If newly recognised role references change the audit, review the findings and
-prepare a new plan with a new pin. Schema 1 binds the approved evidence,
-surviving checkpoint and head, registry revision, projection digest and stored
-and public role names. Review `mapping.audit` for bus owners, pending questions,
-holds, handoffs, open work, open messages and the question and hold guard under
-the public name.
-
-See [identity recovery](registry.md#recover-a-restored-identity) for programmatic use.
-
-Exit 0 confirms the restored audit only. The plan names `restored-audit` as its
-sole consumer. See `mapping.audit.activationBlockers` and the
-[registry design](../design/registry.md#stable-role-identity) for remaining gates.
-There is no apply command. Runtime resolution, stored keys and routing stay unchanged.
-
-### Qualify a stale accepted transfer
-
-Use this only on the [independent restore](#verify-a-restored-workspace). Preserve
-the exact transfer entry, marker and checkpoint location. Restore that location
-faithfully, including an absent checkpoint. Never remove a checkpoint to qualify.
-
-```sh
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --inspect-transfer MARKER
-```
-
-Inspection returns `transfer` with the zero-based registry index, marker,
-canonical prior-entry digest (`priorSha256`), revision, restore pin, absence checks
-and the ordered role authorities. It reports no native IDs and grants no approval.
-Check these against independent acceptance and current authority records.
-If they cannot be reconciled, stop with the original entry intact.
-
-Supply an independently approved JSON file outside the restore, origin and plan
-directory. Pin its exact bytes through the approval channel. Its only fields are
-`schema` (1), `action` (`approve-transfer-supersession`), `decision` (the authorising
-`q-` ID), `evidence` and `evidenceSha256` (the canonical JSON digest of
-`evidence`, without a newline). The complete evidence object has these fields.
-
-- `restoreSha256` is the exact restore evidence pin.
-- `registryRevision` is the exact numeric revision. `prior` is the original
-  transfer object with `marker`, `from`, `to`, `phase` (`accepted`), `roles` in
-  original order and `checkpoint`. Do not add the index or prior digest.
-- `acceptedAt` is the independently established acceptance time in UTC
-  (`YYYY-MM-DDTHH:mm:ss.sssZ`), no later than the registry update. Do not infer
-  it from a session or file timestamp.
-- `authorities` is the exact inspected array in transfer order. Each entry
-  contains `role`, effective `harness`, canonical registry role digest `roleDigest`,
-  and the latest matching session's `sessionAt`, `sessionSeq` and `sessionHash`.
-  Every session must be later than acceptance.
-- `checkpointAbsent` and `journalHandoffAbsent` must both be true.
-  `externalHolds`, `externalConsumers` and `unknowns` must each be empty arrays
-  after independent clearance. The pin attests to those findings. The verifier
-  cannot query external readers or authenticate the approver.
-
-```sh
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --prepare-mapping PLAN_DIR \
-  --supersession APPROVAL_FILE --expect-supersession APPROVAL_SHA256
-
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256 \
-  --supersession APPROVAL_FILE --expect-supersession APPROVAL_SHA256
-```
-
-Preserve the independently supplied approvals for restart. The versioned record at `mapping.audit.supersession` binds the original
-entry and approval to this plan. Only this entry is excluded from the migration
-handoff blocker. Missing or different pins cannot verify the plan. A fresh
-audit without supersession still sees the accepted transfer. Exit codes and
-`canApply: false` remain unchanged.
-
-### Carry forward an unresolved accepted transfer
-
-Use this alternative only with explicit approval to preserve the original
-acceptance as unresolved history. The prior entry stays `accepted`. The detached
-audit evaluates present authority separately. It makes no claim about the
-historical acceptance time or historical clearance.
-
-Run [transfer inspection](#qualify-a-stale-accepted-transfer) first. Provide a
-new, independently pinned approval file. A supersession approval cannot be
-reused. The only top-level fields are `schema` (1), `action`
-(`approve-unresolved-transfer-carry-forward`), the authorising `decision` ID,
-`evidence` and its canonical digest `evidenceSha256`. Supply these evidence fields.
-
-- `prior`, `registryRevision`, `restoreSha256`, `authorities`, `checkpointAbsent` and `journalHandoffAbsent` use the same exact values and
-  checks as supersession.
-- `acceptedAt` must be JSON `null`. `historicalClearance` must be `"unknown"`.
-- `currentHolds`, `currentConsumers` and `currentUnknowns` must each be empty
-  arrays. These attest to independent checks for current dependencies on this
-  transfer. Confirm current authority for every member. A registry binding or
-  a session record alone cannot establish external clearance.
-
-```sh
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --prepare-mapping PLAN_DIR \
-  --carry-forward APPROVAL_FILE --expect-carry-forward APPROVAL_SHA256
-
-coordination-kit role rename game-coordinator app-coordinator \
-  --verify-restored DIR --evidence FILE --expect-evidence SHA256 \
-  --check-mapping PLAN_DIR --expect-mapping PLAN_SHA256 \
-  --carry-forward APPROVAL_FILE --expect-carry-forward APPROVAL_SHA256
-```
-
-The audit records `mapping.audit.unresolvedTransfer`, excludes only
-that entry from the open-handoff count for migration qualification and lists
-both historical unknowns in `unchecked`. All current handoff, hold, consumer,
-registry and writer checks still apply. For programmatic recovery pass
-`carryForward: { file: approvalFile, expected: approvalSha256 }` in place of
-`supersession`. The modes are mutually exclusive. No command activates a name.
-See [cutover limits](../design/registry.md#cutover-and-recovery-boundary).
-
 ## IDs and store paths
 
 Place the ID directly after the verb. Optional IDs retain their defaults. For example,
 use `question answer q-1 --text Yes`, `hold release h-1` and `handoff state h-1 prepared`.
 Use named options such as `--work` for references to other records.
 
-Use `help store compaction` or `help store history reset` to explore maintenance commands.
-
-- `store compaction plan|reserve|cancel|prepare|activate`
-- `store compaction archive read`
-- `store history prune`
-- `store history reset plan|prepare|activate|retire`
+Use `help store` to explore the maintenance commands, `store rebuild` and
+[`store history prune`](#history-pruning).
 
 ## Command forms
 
@@ -306,23 +76,18 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
 | `msg status ID`, `msg history [--role ROLE] [--since ISO_TIMESTAMP] [--limit N]`                                                                                                                                                                                                                          | Read a message's metadata and wake evidence, or message events in order, without bodies.                                           |
 | `question open [SAFE_ID] --title TEXT [--work WORK_ID] [--message UUID] [--option LABEL]...`, `question answer SAFE_ID [--work WORK_ID] --text TEXT [--by user\|ROLE] [--supersedes D<N>]`, `question cancel SAFE_ID --reason TEXT`, `question list [--role ROLE] [--state pending\|answered\|cancelled]` | Pending prompts owned by your role and their decisions; see [questions](store.md#questions-holds-and-decisions).                   |
 | `question project SAFE_ID [--work WORK_ID] [--store-only]`                                                                                                                                                                                                                                                | Link or retry an answer, or permanently keep a linked unnumbered answer in the store.                                              |
-| `question cancel SAFE_ID --reason TEXT --approval REF`                                                                                                                                                                                                                                                    | Cite explicit user approval for cancelling a Codex question. See [questions](store.md#questions).                                  |
 | `hold set SAFE_ID (--work WORK_ID\|--role ROLE\|--app ID) --reason TEXT`, `hold release SAFE_ID`, `hold list [--role ROLE] [--state active\|released]`                                                                                                                                                    | Holds owned by your role; see [holds](store.md#holds).                                                                             |
-| `hold policy-set SAFE_ID (--work REPOSITORY:WORK_ID\|--role ROLE\|--app ID) --reason TEXT --approval REF`, `hold policy-release SAFE_ID --approval REF`                                                                                                                                                   | Record or release an exact user policy hold with policy authority.                                                                 |
 | `session start`                                                                                                                                                                                                                                                                                           | Record your session start, rebind after Claude `/clear`, print binding and counts; see [sessions](store.md#sessions-and-handoffs). |
 | `handoff open [ID] --role ROLE\|all... --to claude\|codex`, `handoff state ID prepared\|sent\|completed\|cancelled`, `handoff ready [SAFE_ID]`, `handoff active [SAFE_ID]`, `handoff show [ID]`                                                                                                           | A harness handoff record; see [handoffs](store.md#sessions-and-handoffs).                                                          |
 | `decision list [--work WORK_ID] [--role ROLE]`                                                                                                                                                                                                                                                            | Read decision records in recording order.                                                                                          |
-| `store export --since ISO_TIMESTAMP`, `store rebuild`                                                                                                                                                                                                                                                     | Export for rollback, verify the chain and rebuild projections; see [store](store.md).                                              |
-| `store retire [--dry-run]`, `store retire --apply`                                                                                                                                                                                                                                                        | Import open requests and archive frozen protocol state; see [retirement](store.md#retirement).                                     |
-| `request close SAFE_ID --reason TEXT [--work WORK_ID]`                                                                                                                                                                                                                                                    | Close your own imported request; see [requests](store.md#requests).                                                                |
-| `store import --approval-ledger FILE [--dry-run]`                                                                                                                                                                                                                                                         | Map the approval ledger to work evidence, retained items and holds; see [approval-ledger import](store.md#approval-ledger-import). |
+| `store rebuild`                                                                                                                                                                                                                                                                                           | Verify the chain and rebuild projections; see [store](store.md).                                                                   |
 | `harness ready [--harness claude\|codex] [--app ID]... [--role ROLE]...`                                                                                                                                                                                                                                  | Read-only readiness for the requested harness or each selected role's effective harness.                                           |
 | `harness select --harness claude\|codex\|default --expected-revision N [--app ID]... [--role ROLE]...`                                                                                                                                                                                                    | Atomic selection for at least one explicit app or role, without activation.                                                        |
 | `harness doctor --app ID ... [--role ROLE ...]`, `harness doctor --role ROLE ...`                                                                                                                                                                                                                         | Diagnose explicitly selected roles without sending or activating.                                                                  |
 | `claude channel [--conversation UUID] [--poll-seconds N]`                                                                                                                                                                                                                                                 | The stdio MCP server the Claude recipient session starts.                                                                          |
 | `status [--app ID\|--kit ID\|--role ROLE\|--workspace] [--since ISO_TIMESTAMP] [--state STATE]... [--audit] [--verify-since ISO_TIMESTAMP] [--format json\|markdown]`                                                                                                                                     | Read-only status of every registered repository's work items; see [status](#status).                                               |
 | `work check [--decisions] [--root DIR]`, `work report [--root DIR]`                                                                                                                                                                                                                                       | Validate a repository's work files and report their state; see [work files](work-files.md).                                        |
-| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your approved item, or record a stage commit; see [work records](store.md#work-records).                                     |
+| `work start ID [--parent REPOSITORY:WORK_ID] [--dispatch SESSION_OR_CHECKOUT]`, `work evidence ID --stage STAGE --sha SHA [--ref REF]`                                                                                                                                                                    | Start your open item, or record a stage commit; see [work records](store.md#work-records).                                         |
 | `work block ID --reason TEXT [--owner ROLE]`, `work unblock ID`, `work ready ID`, `work finish ID`                                                                                                                                                                                                        | Record your item blocked, unblocked, ready, or finished. Finish verifies shipment when required.                                   |
 | `work show ID`, `work history ID`                                                                                                                                                                                                                                                                         | Read an item's owner, store record and covering holds, or its work events.                                                         |
 | `graph [--work [REPOSITORY:]ID] [--depth N]`, `graph why --decision ID`                                                                                                                                                                                                                                   | The live decision graph and supersedes chains; see [decision graph](store.md#decision-graph).                                      |
@@ -341,9 +106,9 @@ reviewable changes. Both accept the repository as `--root`. See the [documentati
   For a PR stage, use `task open-review ID` or `task link-review ID --number N`
   after ready. The forge handles approvals. Run `task verify ID` after merge.
 - Standalone `task` commands can run without native session registration. Register roles for
-  role routing and actions attributed to a native session. Task approval references, recorded
-  ownership and review evidence remain part of the lifecycle.
-- `task work-file ID [--write [--worktree PATH]]` prints the approved snapshot by
+  role routing and actions attributed to a native session. Recorded ownership and review
+  evidence remain part of the lifecycle. `task start` on a proposed task is its approval.
+- `task work-file ID [--write [--worktree PATH]]` prints the task's work file by
   default. Write mode creates a new file in the current checkout or explicitly selected
   worktree, refuses an existing destination and returns its path as JSON.
   The selected worktree must belong to the primary repository.
@@ -373,7 +138,7 @@ plus top-level `pendingQuestions`, `activeHolds` and `availability`.
 Both commands read local records only, with no fetch. A complete lookup exits 0 for `match`,
 `ambiguous` or `no-match`. An incomplete source returns `unavailable` and exits 1. Any matches
 in that result are partial. Invalid usage exits 2. Resolve ambiguous matches to an exact ID, and
-confirm approval and ownership before acting.
+confirm status and ownership before acting.
 
 ## Skills sync
 
@@ -408,7 +173,7 @@ Use `--root DIR` to select the project explicitly.
 
 | Skill           | Folder name              | What it covers                                         |
 | --------------- | ------------------------ | ------------------------------------------------------ |
-| `lifecycle`     | `coordination-lifecycle` | Approved standalone tasks through verified landing.    |
+| `lifecycle`     | `coordination-lifecycle` | Standalone tasks from start through verified landing.  |
 | `status`        | `coordination-status`    | Read-only status in standalone and shared workspaces.  |
 | `session`       | `coordination-session`   | Recovery and separately authorized harness transfers.  |
 | `handoff`       | `coordination-handoff`   | Legacy entry for cross-harness transfers.              |
@@ -434,8 +199,8 @@ single-value option given more than once is a usage error, exit 2. Only the opti
 shows with `...` repeat, such as `--link`, `--option`, `--depends-on` and `msg done --evidence`.
 
 The store, `task`, `work` and `graph` verbs share one wrapper.
-The family is `store` for the `msg`, `store`, `question`, `hold`, `decision`, `request`,
-`session` and `handoff` verbs, `work` for `work start|evidence|block|unblock|ready|finish|show|history`
+The family is `store` for the `msg`, `store`, `question`, `hold`, `decision`, `session` and
+`handoff` verbs, `work` for `work start|evidence|block|unblock|ready|finish|show|history`
 and `graph` for `graph` and `graph why`. The `task` family covers the standalone task verbs.
 
 - **Positionals:** exactly the ones the form names (`ID`), else none.
@@ -447,109 +212,27 @@ and `graph` for `graph` and `graph why`. The `task` family covers the standalone
   code, such as `coordination-kit: session-held: phase held`.
 - **Output:** one JSON object on stdout.
 
-## Filesystem compaction commands
+## History pruning
 
-An explicit [one-time cohort](#one-time-closed-history-compaction) takes
-precedence. Otherwise, a top-level `compaction` rule selects the
-[configured procedure](#standing-closed-history-policy) for plan, prepare
-and activate. The ordinary forms below apply when the rule is absent.
-Reservation and cancellation use the same commands in all three cases.
+`store history prune` is the only command that shrinks the store. Without `--apply` it previews
+exact no-copy pruning and its peak storage use. `--retire-projections` adds verified obsolete
+projections. `--target-bytes BYTES` reports one-time cleanup progress. `--account-path
+ABSOLUTE_PATH` adds a bookkeeping location to the storage check. `--retire-wake-receipt UUID`
+handles one checkpointed Codex receipt as a separate exact plan.
 
-- `store history prune` previews exact no-copy pruning and its peak storage use.
-  `--retire-projections` adds verified obsolete projections. `--target-bytes BYTES` reports
-  one-time cleanup progress. `--retire-wake-receipt UUID` handles one checkpointed Codex receipt
-  as a separate exact plan. See the [pruning procedure](store.md#prune-closed-message-history-without-a-copy)
-  for apply and recovery.
-- `store compaction plan` reports history windows, measured bytes and protected reasons at the
-  selected journal head. It writes nothing.
-- `store compaction reserve REQUEST_UUID --head-seq SEQ --head-hash SHA256 --registry-revision REVISION`
-  blocks reservation-aware journal writes at the exact head and reports its acquisition `nonce`.
-  Activation refuses while another acquisition holds the writer.
-- `store compaction prepare --restore DIR --evidence FILE --receipt NEW_FILE`
-  qualifies the evidence's selection on an independent restore at its head, the base head,
-  checks that the live journal through that head matches the restore and writes a new
-  schema 2 external receipt. It takes no reservation, so writes continue while approval is
-  pending. The receipt and output carry `baseHead` and `selectionDigest` instead of a checkpoint
-  `digest` and `head`.
-- `store compaction activate RECEIPT_ID --restore DIR --evidence FILE --receipt FILE --approval REF`
-  reserves the live head for the duration of the command, qualifies the approved selection
-  again over the full history to that head, then fences the source and selects the checkpoint
-  built at that head. Events after the base head stay unreduced. The output is the receipt with
-  `approval` and `checkpoint: {digest, head}`. It refuses with `compaction-receipt-unsupported`
-  for a schema 1 receipt, `checkpoint-restore-mismatch` when the live journal through the base
-  head differs from the restore, `compaction-selection-changed` when a later write protects a
-  selected original, and `compaction-custody-changed` with the reason `authority`, `selection`
-  or `writer` when the file authority, selected checkpoint or writer reservation changed. A
-  refusal before the permanent fence releases the reservation it took or adopted. A retry adopts
-  the reservation of an interrupted activation with the same receipt ID.
-- `store compaction cancel REQUEST_UUID --nonce ACQUISITION_UUID --head-seq SEQ
---head-hash SHA256 --registry-revision REVISION` releases the exact reservation before permanent
-  fencing. `released` reports whether a reservation was recorded. It does not revoke a prepared
-  receipt.
-
-For reservation, preparation, activation and cancellation procedures, see the
-[filesystem compaction runbook](store.md#filesystem-compaction-runbook).
-
-### One-time closed-history compaction
-
-- `store compaction plan --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR`
-  plans against an independent restore. The schema 1 result is `kind: "closed-history-compaction-plan"` with
-  `head`, `registryRevision`, `window`, `cohortSha256`, `selected` and `excluded`. It includes a replay
-  equivalence summary in `replay` and a schema 3 recipe in `evidence` that binds `baseHead`. Both
-  fields are `null` when the selection is empty.
-- `store compaction prepare --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
-  verifies the exact approved scope against the independent restore and the live journal
-  through the base head, without a reservation.
-- `store compaction activate RECEIPT_ID --closed-history APPROVAL_REF --cohort ABSOLUTE_FILE --cohort-sha256 SHA256 --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE --approval EXACT_ACTIVATION_REF`
-  rechecks the approval, evidence, restore and receipt, then reserves the live head and
-  qualifies the selection again as the ordinary activation does, including replay equivalence,
-  before selecting the checkpoint.
-
-Supply the same audited cohort file and SHA256 of its raw bytes to all three commands. Both
-inventory arrays cover cohort members only. Eligibility uses the full restored history, and at
-activation the full live history. Prepare and activate use the same exact existing user decision
-reference. Activation also requires approval for the exact prepared receipt.
-See the [one-time runbook](store.md#one-time-closed-history-compaction).
-
-### Standing closed-history policy
-
-Configure [one retention rule](configuration.md#closed-message-retention)
-for the workspace. The CLI selects it automatically for these commands.
-
-- `store compaction plan` returns a read-only schema 1
-  `closed-history-compaction-preview` for the selected checkpoint and committed tail.
-- `store compaction plan --restore ABSOLUTE_DIR` qualifies the selection on an
-  independent restore. For a nonempty selection, `evidence` contains a schema 3
-  proof with `kind: "closed-history-policy"`. Its `policy.configSha256` binds
-  the retention terms. There is no policy ID.
-- `store compaction prepare --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
-  checks the proof and writes a new receipt with the policy and cohort digests.
-- `store compaction activate RECEIPT_ID --restore ABSOLUTE_DIR --evidence ABSOLUTE_FILE --receipt ABSOLUTE_FILE`
-  rechecks the selection and binding. It accepts no `--approval` and omits
-  `approval` from the result.
-
-See the [standing policy runbook](store.md#standing-closed-history-policy)
-for protection rules, recovery and verification.
-
-## Temporary artifact commands
-
-- `artifact track --path ABSOLUTE (--work REPO:ID | --task ID | --operation message:UUID) --purpose TEXT --expires TEXT`
-  records the exact disposable payload, its owner, and its existing workflow record.
-- `artifact close --path ABSOLUTE --tracked-seq SEQ --evidence REF` records the owner's release
-  and evidence reference for that tracking sequence.
-- `artifact list [--owner ROLE] [--under ABSOLUTE_DIR]...` lists the latest ownership record per
-  path, whether open or closed. Each supplied scratch parent also reports orphan candidates and
-  unavailable paths separately, along with present paths that have a closed receipt.
-
-See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
+`--apply --plan-sha256 SHA256` applies the reviewed preview with the same options. The plan
+digest, custody digest, registry lock, storage budget and intent and receipt files guard the
+apply. A malformed digest is a usage error. A digest that no longer matches the current plan,
+or a recorded intent for a different plan, refuses with `history-prune-plan-changed`. See the
+[pruning procedure](store.md#prune-closed-message-history-without-a-copy) for apply and recovery.
 
 ## Command semantics
 
-- `work migrate [--archive FILE]` prepares local work offline. `work compact` selects terminal
-  receipts offline. `work sync` exchanges work with the source repository branch
-  `coordination-kit-work`. All three return schema 1 JSON with repository, items, receipts
-  and tip. Sync adds a conflicts array. Exit 1 with conflicts means those IDs were isolated
-  and unrelated items could sync. Other refusals exit 1 and usage errors exit 2. See
+- `work compact` selects terminal receipts offline. `work sync` exchanges work with the source
+  repository branch `coordination-kit-work`. Both create the local journal cursor on first use
+  and return schema 1 JSON with repository, items, receipts and tip. Sync adds a conflicts
+  array. Exit 1 with conflicts means those IDs were isolated and unrelated items could sync.
+  Other refusals exit 1 and usage errors exit 2. See
   [Share work through Git](../guides/standalone.md#share-work-through-git).
 
 - `claude channel`: by default it serves the configured [`coordinator`](configuration.md#coordinator),
@@ -561,7 +244,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   emits one notification per seq increase, so it keeps serving the role after `session start`
   rebinds it after `/clear`. The server identifies itself to the session as
   `delivery-kit-channel`, the name existing channel configurations use.
-- `msg send`, `msg inbox`, `msg peek`, `msg done`, `msg transfer`, `request close` identify
+- `msg send`, `msg inbox`, `msg peek`, `msg done` and `msg transfer` identify
   the caller through the [registry fence](store.md#writer-fence): `--native-id ID`, else
   `CLAUDE_CODE_SESSION_ID` or `CODEX_THREAD_ID` for the role's effective harness. `--worker NAME`
   is an unverified attribution. Each prints one JSON object; a refusal prints
@@ -586,13 +269,8 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   caller, since the write may clear its last wake guard. `--option LABEL` is repeatable, 1 to 8
   labels. Repeated `--depends-on REPOSITORY:WORK_ID` fences those work items until the question
   closes, on either harness. The list verbs take no caller and read an absent store as empty.
-- On `question cancel`, use `--approval REF` only to cite explicit user approval for
-  cancelling a question opened under a Codex binding.
 - In either harness, use `question open` before presenting the form and record the user's explicit
   answer on that ID. See [native prompt presentation and recovery](store.md#native-prompt-presentation-and-recovery).
-- `hold policy-set` and `hold policy-release` require the exact user approval reference for the action. Policy IDs start with `policy-`. Set names one
-  target with `--role ROLE`, `--app ID`, or `--work REPOSITORY:WORK_ID`. Release uses
-  the exact policy ID. See [user policy holds](store.md#user-policy-holds).
 - `session start`, `handoff ready` and `handoff active` identify the caller through the registry
   fence. Operators use `handoff open` and `handoff state` to manage the transfer.
   `session start` refuses a held role with `session-held: phase held` (or `source-held`).
@@ -601,13 +279,6 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   `rotation: {"from": OLD_ID, "revision": N}`. A registry changed since the read refuses
   `rotation-conflict`. See [rebind after /clear](store.md#rebind-after-clear).
   `handoff show` takes no caller and prints the latest handoff when you omit the ID.
-- `store retire` defaults to a dry run, which takes no caller and writes nothing. The optional
-  `--dry-run` flag uses the same preview. Use `--apply` to perform the retirement. See
-  [retirement](store.md#retirement).
-- `store compaction archive read MESSAGE_ID --receipt ABSOLUTE_FILE` verifies the
-  activated receipt and its independent restore before returning one original body.
-  It writes nothing. See
-  [one-time legacy archive](store.md#one-time-legacy-archive).
 - `--version --json` prints `{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of
   the running `dist/cli.js` bytes, or 64 zeros from source. Plain `--version` prints `V` alone.
 - `work check` and `work report`: `--root` names the repository, not the coordinator.
@@ -617,7 +288,7 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   [registry fence](store.md#writer-fence) and accept only the item's owner. Each prints one JSON
   object with `duplicate` and the `record`; a refusal prints `coordination-kit: CODE` on stderr and
   exits 1, and a usage error exits 2.
-- The owner runs `work finish ID` once to close approved work using
+- The owner runs `work finish ID` once to close open (proposed or approved) work using
   [the existing evidence for the exact work ID and merged SHA](work-files.md#close-on-shipment).
   The recorded finish supplies the done status. For app or kit work, or
   any declared `shipment` boundary, it verifies shipment before recording done
@@ -625,9 +296,6 @@ See [temporary artifact ownership and cleanup](store.md#temporary-artifacts).
   Existing `done`, `superseded` and `cancelled` files are also accepted.
   A `superseded` item needs a successor on `main` that names it in `supersedes`
   (`successor-missing` otherwise). See [finish](store.md#finish).
-- `work finish ID --previous-repository REPOSITORY` finishes compatible dual records after a
-  verified checkout rebind. Use the exact previous repository name and mark the file `done`
-  on `main` first. See [work record continuity](store.md#finish).
 - `graph`: `--root` names the coordinator.
 
 ## status
@@ -651,7 +319,7 @@ commands.
   current text. The store is read once and each game's bus outbox directory once. The number of Git calls does not depend on the number of items.
 - **Items:** each `docs/work/<id>.md` on `main` (front matter `id`, `title`, `status`, `approved`,
   `supersedes`), joined with the [imported requests](store.md#requests) whose ID is the item's ID
-  or whose `work` (or close `--work`) names it. An open imported request that no work file names
+  or whose `work` (or recorded close) names it. An open imported request that no work file names
   appears as a `requested` item of its owner's repository (else the coordinator's).
   `unmatchedRequests` also identifies those imports explicitly, including recent closed entries
   without a matching work file. Their repository is null when the owner has no registered repository.
@@ -733,7 +401,7 @@ A work-file item takes the first that applies:
 1. `superseded`: front matter `superseded`, or another work file that is not `proposed`,
    `declined` or `cancelled` names it in `supersedes`; `replacement` is that file's ID, else null.
 2. `cancelled`, `declined`: the front-matter status.
-3. `done`: a recorded finish for approved work, or a work file marked `done`.
+3. `done`: a recorded finish, or a work file marked `done`.
 4. `deployed`: deployment evidence for an item whose front matter is not `done`.
 5. `landed`: a landing commit for an item whose front matter is not `done`.
 6. `in-progress`: front matter `approved` and started: a store record with a start, or a linked request in `started`, `blocked`, `waiting`, `ready`, `checked`,
@@ -767,7 +435,7 @@ repositories  [{name, kind, path, roles, status, reason, main, originMain,
                              unreadable}}]
 pendingQuestions  [{id, role, title, work, options, state, openedAt, closedAt, decision, reason, codex?}]
 unread            [{id, from, to, wake}]
-activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt, policy?}]
+activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
 unmatchedRequests [{id, repository, owner, state, summary, work, closedAt, ...request fields}]
 recentActivity    [{repository, id, at}]
 recentCompletions [{repository, id, at}]

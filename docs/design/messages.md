@@ -5,7 +5,7 @@ happens, and the recipient pulls it with `msg inbox`. The payload-free notice as
 to act now within existing authority and prompt only for a required user decision. One
 adapter per harness delivers it to the role's current binding: a per-role wake file that the
 Claude channel announces, so it follows a `/clear` rebind, or one guarded Codex control-socket
-queue add. Registry state and role and policy holds guard every wake. A guarded or failed
+queue add. Registry state and role holds guard every wake. A guarded or failed
 wake leaves nothing outstanding, so the next stored original retries one wake. Three guarded
 or failed wakes without an inbox read send one report to the configured coordinator from the
 reserved `coordination-store` sender.

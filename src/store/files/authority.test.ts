@@ -188,8 +188,7 @@ describe("activated fleet file authority", () => {
       if (external) {
         stateRootFixture(old);
       }
-      const legacyPath = external ? legacyStorePath(old) : join(root, "var", "coordination.db");
-      const prepared = { ...PREPARED, legacyPath, root } as const;
+      const prepared = { ...PREPARED, legacyPath: legacyStorePath(old), root } as const;
       const active = { ...prepared, phase: "active" } as const;
       mkdirSync(path, { recursive: true });
       writeFixtureJson(marker, active);

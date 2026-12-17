@@ -16,7 +16,6 @@ import { describe, expect, it } from "vitest";
 import { main } from "../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
 import { collectStatus } from "../status/collect.ts";
-import { importApprovalLedger } from "../work/approvals.ts";
 import { buildGraph } from "../work/graph.ts";
 import { openCoordinator, workStart } from "../work/live.ts";
 import { commit, IDS, KIT, live, liveFixture, workFile } from "../work/testLive.ts";
@@ -358,18 +357,18 @@ describe("checkWork", () => {
     );
   });
 
-  it("requires approved only for items that were approved", () => {
+  it("accepts an approved line on any item but never requires it", () => {
     const root = copy();
-    const unapproved = (status: string) => (text: string) =>
-      text.replace("status: done", `status: ${status}`).replace(/^approved: .*\n/m, "");
-    edit(root, "docs/work/dk-0002.md", unapproved("proposed"));
-    edit(root, "docs/work/dk-0003.md", (text) =>
-      text.replace(/^status: .*$/m, "status: declined").replace(/^approved: .*\n/m, ""),
-    );
+    edit(root, "docs/work/dk-0002.md", (text) => text.replace(/^approved: .*\n/m, ""));
+    edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^status: .*$/m, "status: proposed"));
     expect(checkWork(root)).toMatchObject({ findings: [], ok: true });
-    edit(root, "docs/work/dk-0002.md", (text) => text.replace("status: proposed", "status: done"));
+    edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^approved: .*$/m, "approved: "));
     expect(checkWork(root).findings).toEqual([
-      { code: "field-missing", message: "approved is required", path: "docs/work/dk-0002.md" },
+      {
+        code: "field-invalid",
+        message: "approved must be a non-empty value",
+        path: "docs/work/dk-0003.md",
+      },
     ]);
   });
 
@@ -447,7 +446,7 @@ describe("checkWork", () => {
 });
 
 describe("nested index compatibility", () => {
-  it("keeps the work ID set identical for live commands, status, graph and approval import", () => {
+  it("keeps the work ID set identical for live commands, status and graph", () => {
     const fixture = liveFixture({
       kit: { "sk-0001": workFile("sk-0001", "Direct item", "approved") },
     });
@@ -472,27 +471,6 @@ describe("nested index compatibility", () => {
       "work-file-missing",
     );
     expect(workStart(context, {}, { id: "sk-0001", worktree: fixture.kit }).id).toBe("sk-0001");
-
-    const file = join(fixture.base, "approval-ledger.json");
-    writeFileSync(
-      file,
-      JSON.stringify({
-        entries: [
-          { behavior: "Direct item", id: "sk-0001", owner: KIT, stage: "approved" },
-          { behavior: "Index metadata", id: decoy, owner: KIT, stage: "approved" },
-        ],
-        schemaVersion: 1,
-      }),
-    );
-    const approval = importApprovalLedger(
-      { ...context, coordinatorRoot: fixture.root },
-      {},
-      { dryRun: true, file },
-    );
-    expect(approval.mapped).toEqual([
-      { entry: "sk-0001", outcome: "mapped-id", work: { id: "sk-0001", repository: KIT } },
-    ]);
-    expect(approval.outcomes["no-work-file"]).toBe(1);
   });
 });
 

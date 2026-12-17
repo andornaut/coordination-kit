@@ -9,14 +9,11 @@ import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
-import { createRegistry, readRegistry, updateRegistry } from "../../registry/index.ts";
-import type { StoreGeneration } from "../../store/context.ts";
+import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { updateRegistry } from "../../registry/index.ts";
 import { Store } from "../../store/db.ts";
 import { dependentQuestions } from "../../store/decisions/codexQuestions.ts";
 import { ART, COORDINATOR, GAME, storeFixture, TECH } from "../../store/testStore.ts";
-import { holdSet } from "./questions.ts";
-import { generationIo } from "./selected.ts";
 
 const TECH_ROLE = "archies-dog-walks/tech";
 const ART_ROLE = "archies-dog-walks/art";
@@ -161,7 +158,7 @@ describe("question commands", () => {
     });
   });
 
-  it("uses the repository role default and keeps policy approval mandatory", async () => {
+  it("uses the repository role default", async () => {
     const { reader, root } = setup();
     execFileSync("git", ["config", "--local", "coordination-kit.role", TECH_ROLE], { cwd: root });
     const held = await reader("hold", "set", "h-default", "--app", GAME, "--reason", "Pause");
@@ -169,22 +166,6 @@ describe("question commands", () => {
     expect((await reader("hold", "release", "h-default")).json).toMatchObject({
       hold: { role: TECH_ROLE, state: "released" },
     });
-    const policy = [
-      "hold",
-      "policy-set",
-      "policy-default",
-      "--role",
-      ART_ROLE,
-      "--reason",
-      "Pause",
-    ];
-    expect((await reader(...policy)).code).toBe(EXIT_USAGE);
-    expect((await reader(...policy, "--approval", "request-1")).json).toMatchObject({
-      hold: { policy: { issuer: TECH_ROLE, approval: "request-1" } },
-    });
-    expect(
-      (await reader("hold", "policy-release", "policy-default", "--approval", "request-2")).json,
-    ).toMatchObject({ hold: { policy: { releaseApproval: "request-2" }, state: "released" } });
   });
 
   it("fences open, answer and cancel to the owning role's binding", async () => {
@@ -334,12 +315,12 @@ describe("question commands", () => {
     }
   });
 
-  it("lets the owner answer or cancel Codex questions with or without evidence after moving", async () => {
+  it("lets the owner answer or cancel Codex questions after moving", async () => {
     const { art, base, coordinator, layout, root } = setup();
     const open = (id: string) =>
       art("question", "open", id, "--title", `${id}?`, "--depends-on", `${GAME}:ag-0001`);
-    const opened = await Promise.all(["q-answer", "q-cancel", "q-legacy"].map(open));
-    expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK, EXIT_OK]);
+    const opened = await Promise.all(["q-answer", "q-cancel"].map(open));
+    expect(opened.map(({ code }) => code)).toEqual([EXIT_OK, EXIT_OK]);
     updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
       draft.roles[ART_ROLE] = {
         ...draft.roles[ART_ROLE]!,
@@ -351,12 +332,10 @@ describe("question commands", () => {
     const verbs: readonly (readonly string[])[] = [
       ["answer", "q-answer", "--work", "ag-0001", "--text", "Yes."],
       ["cancel", "q-cancel", "--reason", "Not needed."],
-      ["cancel", "q-legacy", "--reason", "Closed.", "--approval", "user-1"],
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
       `coordination-kit: not-owner\n${pendingHint("q-answer", ART_ROLE)}`,
-      "coordination-kit: not-owner\n",
       "coordination-kit: not-owner\n",
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
@@ -364,44 +343,10 @@ describe("question commands", () => {
     expect(results.map(({ json }) => (json!.question as { state: string }).state)).toEqual([
       "answered",
       "cancelled",
-      "cancelled",
     ]);
-    expect(results[1]!.json).not.toHaveProperty("approval");
-    expect(results[2]!.json).toMatchObject({ approval: "user-1", duplicate: false });
-    const retry = await moved("question", ...verbs[2]!);
-    expect(retry.json).toMatchObject({ approval: "user-1", duplicate: true });
-    const changed = await moved("question", ...verbs[1]!, "--approval", "user-1");
+    expect((await moved("question", ...verbs[1]!)).json).toMatchObject({ duplicate: true });
+    const changed = await moved("question", "cancel", "q-cancel", "--reason", "Other.");
     expect(changed.err).toBe("coordination-kit: already-closed\n");
-  });
-
-  it("rejects cancellation approval on Claude questions even with --depends-on", async () => {
-    const { layout, tech } = setup();
-    const opened = await tech(
-      "question",
-      "open",
-      "q-depends",
-      "--title",
-      "Depends?",
-      "--depends-on",
-      `${GAME}:ag-0001`,
-    );
-    expect(opened.code, opened.err).toBe(EXIT_OK);
-    expect(opened.json).toMatchObject({
-      question: { codex: { dependsOn: [{ id: "ag-0001", repository: GAME }], thread: TECH } },
-    });
-    await tech("question", "open", "q-plain", "--title", "Plain?");
-    const refused = await Promise.all(
-      ["q-depends", "q-plain"].map((id) =>
-        tech("question", "cancel", id, "--reason", "x", "--approval", "r"),
-      ),
-    );
-    expect(refused.map(({ err }) => err)).toEqual([
-      "coordination-kit: legacy-question-required\n",
-      "coordination-kit: legacy-question-required\n",
-    ]);
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    expect(dependentQuestions(store, { id: "ag-0001", repository: GAME })).toEqual(["q-depends"]);
-    store.close();
   });
 
   it("appends the decision line to the work file on main, unstaged, and lists the decision", async () => {
@@ -794,9 +739,8 @@ describe("question commands", () => {
 });
 
 describe("hold commands", () => {
-  it.each(["set", "policy-set"])("requires exactly one target for hold %s", async (verb) => {
+  it("requires exactly one target for hold set", async () => {
     const { tech } = setup();
-    const args = verb === "set" ? ["h-one"] : ["policy-one", "--approval", "request-1"];
     const invalid = [
       [],
       ["--app", GAME, "--role", TECH_ROLE],
@@ -804,7 +748,7 @@ describe("hold commands", () => {
       ["--role", TECH_ROLE, "--role", ART_ROLE],
     ];
     const results = await Promise.all(
-      invalid.map((selectors) => tech("hold", verb, ...args, "--reason", "Pause", ...selectors)),
+      invalid.map((selectors) => tech("hold", "set", "h-one", "--reason", "Pause", ...selectors)),
     );
     for (const result of results) {
       expect(result.code).toBe(EXIT_USAGE);
@@ -824,22 +768,6 @@ describe("hold commands", () => {
       hold: { role: TECH_ROLE, scope: "work:ag-0001" },
     });
     expect((await set("h-invalid", "--work", `${GAME}:ag-0001`)).err).toContain("invalid-scope");
-    const policy = await reader(
-      "hold",
-      "policy-set",
-      "policy-art",
-      "--owner",
-      TECH_ROLE,
-      "--role",
-      ART_ROLE,
-      "--reason",
-      "Pause",
-      "--approval",
-      "request-1",
-    );
-    expect(policy.json).toMatchObject({
-      hold: { policy: { issuer: TECH_ROLE, target: { kind: "role", role: ART_ROLE } } },
-    });
   });
 
   it("checks native and worker role targets before writing and preserves attribution", async () => {
@@ -871,118 +799,6 @@ describe("hold commands", () => {
     }
   });
 
-  it("matches a selected public role to the native stored role before the write fence", async () => {
-    const { layout, root } = setup();
-    const generation = {
-      layout,
-      identity: { storedRole: (role: string) => (role === "public-tech" ? TECH_ROLE : ART_ROLE) },
-      readRegistry: () => readRegistry(layout),
-      writable: false,
-    } as StoreGeneration;
-    let error = "";
-    const io = generationIo(
-      {
-        cwd: root,
-        env: { CLAUDE_CODE_SESSION_ID: TECH },
-        out: () => {},
-        err: (message) => {
-          error = message;
-        },
-      },
-      generation,
-    );
-    const run = (role: string) =>
-      holdSet(io, root, ["h-selected", "--role", role, "--reason", "Pause"]);
-    await run("public-art");
-    expect(error).toContain("not-owner");
-    await run("public-tech");
-    expect(error).toContain("cutover-command-unsupported");
-  });
-
-  it("applies a policy to one app and wakes only its exact configured members on release", async () => {
-    const operatorRole = "workspace-operator";
-    const memberRole = "release-engineer";
-    const decoyRole = "alpha/decoy";
-    const { base, root } = makeFixture();
-    writeFileSync(
-      join(root, "coordination-kit.json"),
-      JSON.stringify({
-        apps: {
-          alpha: { name: "Alpha", path: "../archies-dog-walks", roles: [memberRole] },
-          beta: { name: "Beta", path: "../chibis-way-home", roles: [decoyRole] },
-        },
-        kits: {},
-        schema: 1,
-        sharedRoles: [operatorRole],
-      }),
-    );
-    const layout = loadLayout(root);
-    createRegistry(TEST_CLOCK, layout, {
-      harness: "claude",
-      host: { nativeProjectId: "project-1", root: "." },
-      operations: {},
-      roles: {
-        [decoyRole]: { conversations: { claude: OTHER }, ownership: "active", worktree: "." },
-        [memberRole]: { conversations: { claude: TECH }, ownership: "active", worktree: "." },
-        [operatorRole]: {
-          conversations: { claude: COORDINATOR },
-          ownership: "active",
-          worktree: ".",
-        },
-      },
-      schema: 1,
-      transfers: [],
-    });
-    const operator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
-    const member = cli(root, base, { CLAUDE_CODE_SESSION_ID: TECH });
-    const reader = cli(root, base, {});
-    const held = await operator(
-      "hold",
-      "policy-set",
-      "policy-alpha",
-      "--app",
-      "alpha",
-      "--reason",
-      "User paused the app.",
-      "--approval",
-      "request-1",
-    );
-    expect(held.code, held.err).toBe(EXIT_OK);
-    expect(held.json).toMatchObject({
-      hold: { policy: { issuer: operatorRole, target: { app: "alpha", kind: "app" } } },
-    });
-    expect((await reader("hold", "list", "--role", memberRole)).json).toMatchObject({
-      holds: [{ id: "policy-alpha" }],
-    });
-    expect((await reader("hold", "list", "--role", decoyRole)).json).toMatchObject({ holds: [] });
-    const sent = await operator("msg", "send", "--to", memberRole, "--body", "Queued work.");
-    expect(sent.json).toMatchObject({
-      wake: { status: "guarded" },
-    });
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
-      const blocker = store.index.rows("message_wakes")[0]?.blocker;
-      expect(JSON.parse(String(blocker))).toMatchObject({
-        id: "policy-alpha",
-        owner: operatorRole,
-      });
-    } finally {
-      store.close();
-    }
-    expect((await member("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
-    const released = await member(
-      "hold",
-      "policy-release",
-      "policy-alpha",
-      "--approval",
-      "request-2",
-    );
-    expect(released.json).toMatchObject({
-      hold: { state: "released" },
-      wakes: [{ role: memberRole, status: "accepted" }],
-    });
-  });
-
   it("fences set and release to the owner and lists holds", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await stranger("hold", "set", "h-1", "--app", GAME, "--reason", "Paused")).err).toBe(
@@ -1005,107 +821,41 @@ describe("hold commands", () => {
     });
   });
 
-  it("records explicit operator policy holds and releases only the exact policy ID", async () => {
-    const { coordinator, reader, tech } = setup();
-    const args = [
-      "hold",
-      "policy-set",
-      "policy-current",
-      "--role",
-      TECH_ROLE,
-      "--reason",
-      "User paused Tech.",
-      "--approval",
-      "request-1",
-    ];
-    const release = ["hold", "policy-release", "policy-current", "--approval", "request-2"];
-    expect((await coordinator(...args.with(args.indexOf("--role") + 1, "unknown"))).err).toContain(
-      "policy-role-unregistered",
-    );
-    expect((await reader(...args)).json).toMatchObject({
-      duplicate: false,
-      hold: {
-        policy: {
-          approval: "request-1",
-          issuer: null,
-          target: {
-            kind: "role",
-            role: TECH_ROLE,
-          },
-        },
-        role: TECH_ROLE,
-        source: "user-policy",
+  it("replays a historical role policy hold as the held role's own hold", async () => {
+    const { coordinator, layout, reader, tech } = setup();
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    store.append({
+      actor: { nativeId: null, role: null },
+      key: "hold.policy-set:policy-tech",
+      kind: "hold.policy-set",
+      payload: {
+        approval: "request-1",
+        id: "policy-tech",
+        issuer: null,
+        reason: "User paused Tech.",
+        scope: `role:${TECH_ROLE}`,
       },
     });
-    expect((await coordinator(...args)).json).toMatchObject({ duplicate: true });
-    expect(
-      (await reader("hold", "list", "--role", TECH_ROLE, "--state", "active")).json,
-    ).toMatchObject({ holds: [{ id: "policy-current" }] });
-    expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
-    const sent = await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Independent work.");
+    store.close();
+    expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
+      holds: [{ id: "policy-tech", role: TECH_ROLE, scope: "role", source: "user-policy" }],
+    });
+    const sent = await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Queued.");
     expect(sent.json).toMatchObject({ wake: { status: "guarded" } });
     const id = (sent.json?.message as { id: string }).id;
-    expect((await reader("store", "rebuild")).code).toBe(EXIT_OK);
     expect((await reader("msg", "status", id)).json).toMatchObject({
-      wake: { blocker: { id: "policy-current", kind: "policy-hold", owner: null } },
-    });
-    expect((await tech("hold", "release", "policy-current")).err).toContain("missing");
-
-    await tech("hold", "set", "independent", "--role", TECH_ROLE, "--reason", "Other hold.");
-    await tech("question", "open", "q-independent", "--title", "Keep waiting?");
-    expect((await reader(...release)).json).toMatchObject({
-      duplicate: false,
-      hold: { policy: { releaseApproval: "request-2" }, state: "released" },
-      wakes: [{ role: TECH_ROLE, status: "guarded" }],
-    });
-    expect((await coordinator(...release)).json).toMatchObject({ duplicate: true });
-    expect((await coordinator(...release.slice(0, -1), "request-3")).err).toContain("id-conflict");
-    expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
-      holds: [{ id: "independent" }],
-    });
-    expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
-      questions: [{ id: "q-independent" }],
-    });
-  });
-
-  it("validates registered policy scopes and distinguishes app wakes from exact work", async () => {
-    const { coordinator, reader } = setup();
-    const set = (id: string, flag: string, value: string) =>
-      coordinator(
-        "hold",
-        "policy-set",
-        id,
-        flag,
-        value,
-        "--reason",
-        "User paused.",
-        "--approval",
-        "request-1",
-      );
-    expect((await set("policy-invalid", "--work", "ag-0001")).err).toContain(
-      "invalid-policy-scope",
-    );
-    expect((await set("policy-invalid", "--app", "missing")).err).toContain(
-      "policy-app-unregistered",
-    );
-    expect((await set("policy-invalid", "--work", "missing:ag-0001")).err).toContain(
-      "policy-repository-unregistered",
-    );
-    expect((await set("policy-work", "--work", `${GAME}:ag-0001`)).json).toMatchObject({
-      hold: { policy: { target: { id: "ag-0001", kind: "work", repository: GAME } } },
+      wake: { blocker: { id: "policy-tech", kind: "hold", owner: TECH_ROLE } },
     });
     expect(
-      (await coordinator("msg", "send", "--to", TECH_ROLE, "--body", "Role inbox.")).json,
-    ).toMatchObject({ wake: { status: "accepted" } });
-    expect((await set("policy-app", "--app", GAME)).json).toMatchObject({
-      hold: { policy: { target: { app: GAME, kind: "app" } } },
+      (await coordinator("hold", "set", "policy-tech", "--app", GAME, "--reason", "x")).err,
+    ).toContain("id-conflict");
+    expect((await coordinator("hold", "release", "policy-tech")).err).toContain("not-owner");
+    expect((await tech("hold", "release", "policy-tech")).json).toMatchObject({
+      hold: { state: "released" },
+      wake: { status: "accepted" },
     });
-    expect((await reader("hold", "list", "--role", ART_ROLE)).json).toMatchObject({
-      holds: [{ id: "policy-app" }],
-    });
-    expect(
-      (await coordinator("hold", "policy-release", "policy-work", "--approval", "r2")).json,
-    ).toMatchObject({ wakes: [] });
+    expect((await reader("store", "rebuild")).code).toBe(EXIT_OK);
+    expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({ holds: [] });
   });
 
   it("withholds a wake while the hold is active and wakes the owner on release", async () => {

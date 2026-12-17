@@ -40,13 +40,13 @@ describe("the verb wrapper", () => {
     },
   );
 
-  it("refuses a repeated dry-run flag before retirement", async () => {
+  it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
-    expect(await run({}, root, "store", "retire", "--dry-run", "--dry-run")).toEqual({
+    expect(await run({}, root, "store", "history", "prune", "--apply", "--apply")).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: invalid_store_options (store retire)\n" +
-        "Hint: Give --dry-run only once. Run coordination-kit store retire --help for accepted syntax.\n",
+        "coordination-kit: invalid_store_options (store history prune)\n" +
+        "Hint: Give --apply only once. Run coordination-kit store history prune --help for accepted syntax.\n",
       out: "",
     });
   });

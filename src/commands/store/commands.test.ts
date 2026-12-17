@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -10,8 +10,6 @@ import { systemGit } from "../../core/git.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
 import { sha256 } from "../../store/eventCodec.ts";
-import { openFileJournal } from "../../store/files/journal.ts";
-import { sendMessage } from "../../store/messages/messages.ts";
 import { ART, COORDINATOR, GAMEPLAY, storeFixture, TECH } from "../../store/testStore.ts";
 import { UNBOUND_MESSAGE_SENDER } from "../../store/types.ts";
 
@@ -36,54 +34,6 @@ function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
     return { code, err, json, out };
   };
 }
-
-describe("store compaction plan", () => {
-  it("requires active filesystem authority and refuses apply arguments", async () => {
-    const { base, layout, root } = storeFixture();
-    const run = cli(root, base, {});
-    expect(await run("store", "compaction", "plan")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: compaction-file-authority-required\n",
-    });
-    expect(await run("store", "compaction", "plan", "--apply")).toMatchObject({
-      code: EXIT_USAGE,
-    });
-    expect(existsSync(storePath(layout))).toBe(false);
-  });
-
-  it("reports the selected journal head without writing files or exposing a body", async () => {
-    const { base, layout, root } = storeFixture();
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    try {
-      sendMessage(
-        store,
-        { nativeId: COORDINATOR, role: "game-coordinator" },
-        { body: "Private fixture original", id: ID, intent: "queue", to: TECH_ROLE },
-      );
-    } finally {
-      store.close();
-    }
-    const target = storePath(layout);
-    const journal = openFileJournal(target);
-    const before = journal.snapshot();
-    const { hash, seq } = before.events.at(-1)!;
-    const paths = readdirSync(target, { recursive: true }).sort();
-    const result = await cli(root, base, {})("store", "compaction", "plan");
-    expect(result).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        diskSavingsBytes: null,
-        head: { hash, seq },
-        kind: "file-compaction-plan",
-        schema: 1,
-        window: 100,
-      },
-    });
-    expect(result.out).not.toContain("Private fixture original");
-    expect(journal.snapshot()).toEqual(before);
-    expect(readdirSync(target, { recursive: true }).sort()).toEqual(paths);
-  });
-});
 
 describe("store message commands", () => {
   it("transfers a collected original to its pending decision without closing that decision", async () => {
@@ -176,7 +126,7 @@ describe("store message commands", () => {
     });
   });
 
-  it("reports empty history and export without creating a store", async () => {
+  it("reports empty history without creating a store", async () => {
     const { base, root } = storeFixture();
     const run = cli(root, base, {});
     expect(await run("msg", "status", ID)).toMatchObject({
@@ -187,14 +137,10 @@ describe("store message commands", () => {
       code: EXIT_OK,
       json: { events: [], schema: 1 },
     });
-    expect(await run("store", "export", "--since", "2000-01-01T00:00:00Z")).toMatchObject({
-      code: EXIT_OK,
-      json: { closes: [], messages: [], schema: 1 },
-    });
     expect(existsSync(storePath(loadLayout(root)))).toBe(false);
   });
 
-  it("runs send, inbox, done, status, history, export and rebuild with JSON output", async () => {
+  it("runs send, inbox, done, status, history and rebuild with JSON output", async () => {
     const { base, root } = storeFixture();
     writeFileSync(join(base, "body.txt"), "Exact body.\n\n");
     const coordinator = cli(root, base, { CLAUDE_CODE_SESSION_ID: COORDINATOR });
@@ -304,9 +250,6 @@ describe("store message commands", () => {
       "inbox.read",
       "msg.closed",
     ]);
-    const exported = await tech("store", "export", "--since", "2000-01-01T00:00:00Z");
-    expect((exported.json?.messages as unknown[]).length).toBe(2);
-    expect((exported.json?.closes as unknown[]).length).toBe(1);
     const rebuilt = await tech("store", "rebuild");
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
@@ -671,9 +614,6 @@ describe("store message commands", () => {
         kind: "msg.sent",
       }),
     ]);
-    expect(
-      (await reader("store", "export", "--since", "2026-01-01T00:00:00Z")).json?.messages,
-    ).toEqual([expect.objectContaining({ body: original, id: ID })]);
   });
 
   it("rejects malformed options as usage errors", async () => {
@@ -698,8 +638,6 @@ describe("store message commands", () => {
       ["msg", "peek", ID, "--role", TECH_ROLE],
       ["msg", "history", "--since", "yesterday"],
       ["msg", "history", "--limit", "0"],
-      ["store", "import", "--dry-run"],
-      ["store", "export"],
       ["msg", "inbox", "extra"],
       ["msg", "peek", "--include-body"],
     ]) {
@@ -726,7 +664,7 @@ describe("store message commands", () => {
     expect(help.out).toContain("msg inbox [--all]");
     expect(help.out).toContain("msg peek [--role ROLE]");
     const store = await command("store", "--help");
-    expect(store.out).toContain("store import --approval-ledger FILE [--dry-run]");
-    expect(store.out).toContain("store retire [--dry-run]");
+    expect(store.out).toContain("store rebuild");
+    expect(store.out).not.toContain("store import");
   });
 });

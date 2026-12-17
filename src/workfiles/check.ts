@@ -17,7 +17,6 @@ import {
   SHIPMENT_PATHS,
   shipmentPath,
   STATUSES,
-  UNAPPROVED_STATUSES,
   WORK_DIR,
   WORK_ID,
   type WorkFile,
@@ -80,12 +79,8 @@ function frontMatterFindings(file: WorkFile): Finding[] {
     path,
   }));
   const { fields } = file.frontMatter;
-  const unapproved = typeof fields.status === "string" && UNAPPROVED_STATUSES.has(fields.status);
   for (const key of REQUIRED_FIELDS) {
     const value = fields[key];
-    if (key === "approved" && unapproved && value === undefined) {
-      continue;
-    }
     if (value === undefined) {
       findings.push({ code: "field-missing", message: `${key} is required`, path });
     } else if (typeof value !== "string" || value === "") {
@@ -96,6 +91,10 @@ function frontMatterFindings(file: WorkFile): Finding[] {
     .filter((name) => !KNOWN_FIELDS.has(name))
     .sort()) {
     findings.push({ code: "field-unknown", message: `${key} is not a work-file field`, path });
+  }
+  const approved = fields.approved;
+  if (approved !== undefined && (typeof approved !== "string" || approved === "")) {
+    findings.push({ code: "field-invalid", message: "approved must be a non-empty value", path });
   }
   const aiReview = fields["ai-review"];
   if (aiReview !== undefined && aiReview !== "required" && aiReview !== "off") {

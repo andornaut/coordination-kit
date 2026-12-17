@@ -1,23 +1,19 @@
 // Questions, holds and decisions over the store. A question is a pending prompt owned by one role;
 // answering it closes it and records the exact answer, which becomes a typed decision once a work
-// item is linked. A hold is owned by the role that
-// set it and only that role releases it. Every writer trusts its `actor`: the CLI resolves it
-// through the registry fence first, and these functions refuse any other owner's record.
-import type { Layout } from "../../core/configuration/layout.ts";
+// item is linked. A hold is owned by the role that set it and only that role releases it. Every
+// writer trusts its `actor`: the CLI resolves it through the registry fence first, and these
+// functions refuse any other owner's record.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
-import { payloadText as text } from "../eventCodec.ts";
 import { collectedMessage } from "../messages/collection.ts";
 import type { Cell, ProjectionRow } from "../projectionIndex.ts";
 import { handoffHoldId } from "../projections/handoffs.ts";
-import { holdOpen } from "../projections/questions.ts";
 import { secretShape } from "../secrets.ts";
 import {
   type Actor,
   type CodexQuestionInput,
   ensure,
   type Json,
-  type JsonObject,
   ROLE,
   type WakeGuard,
   type WorkRef,
@@ -30,15 +26,26 @@ import {
   readCodexQuestion,
   readQuestionDependencies,
 } from "./codexQuestions.ts";
-import {
-  HOLD_STATES,
-  type HoldState,
-  type HoldView,
-  policyHoldEntries,
-  policyHoldIdExists,
-  type PolicyHoldView,
-  policyTargetCoversRole,
-} from "./policyHolds.ts";
+
+export type HoldState = "active" | "released";
+export const HOLD_STATES: readonly HoldState[] = ["active", "released"];
+
+export interface HoldView {
+  readonly id: string;
+  /** The owner; null for an imported hold whose ledger names no registered owner. */
+  readonly role: string | null;
+  /**
+   * `work:<id>`, `role` (the owner itself) or `app:<id>`. An imported hold is `work:` and its
+   * `<repository>:<id>` items joined by `,`; a replayed policy hold on work is `work:<repository>:<id>`.
+   */
+  readonly scope: string;
+  /** `approval-ledger` for an imported hold, `user-policy` for a replayed policy hold, else null. */
+  readonly source: string | null;
+  readonly reason: string;
+  readonly state: HoldState;
+  readonly setAt: string;
+  readonly releasedAt: string | null;
+}
 
 /**
  * Question and hold IDs: role-scoped `q-<role>-<n>` when generated, else lower-case letters, digits
@@ -744,48 +751,28 @@ export function recordQuestionProjection(
 
 /**
  * Cancel the caller's own pending question with a reason. The owning role cancels from any
- * binding. Only a question opened under Codex can carry explicit approval evidence.
+ * binding.
  */
 export function cancelQuestion(
   store: Store,
   actor: Actor,
   id: string,
   reason: string,
-  approval?: string,
-): QuestionResult & { readonly approval?: string } {
+): QuestionResult {
   const why = storeText(reason, 1000, "invalid-reason");
-  const evidence =
-    approval === undefined ? {} : { approval: storeText(approval, 1000, "invalid-approval") };
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
-    if (approval !== undefined) {
-      ensure(
-        readCodexQuestion(store, id) !== undefined &&
-          store.eventByKey(`question.opened:${id}`)?.payload.harness !== "claude",
-        "legacy-question-required",
-      );
-    }
     if (row.state !== "pending") {
-      ensure(
-        row.state === "cancelled" &&
-          row.reason === why &&
-          (approval === undefined ||
-            store.eventByKey(`question.cancelled:${id}`)?.payload.approval === evidence.approval),
-        "already-closed",
-      );
-      return { ...evidence, duplicate: true, question: questionView(store, row) };
+      ensure(row.state === "cancelled" && row.reason === why, "already-closed");
+      return { duplicate: true, question: questionView(store, row) };
     }
     store.append({
       actor,
       key: `question.cancelled:${id}`,
       kind: "question.cancelled",
-      payload: { ...evidence, id, reason: why },
+      payload: { id, reason: why },
     });
-    return {
-      ...evidence,
-      duplicate: false,
-      question: questionView(store, questionRow(store, id)!),
-    };
+    return { duplicate: false, question: questionView(store, questionRow(store, id)!) };
   });
 }
 
@@ -882,7 +869,6 @@ export function setHold(
       );
       return { duplicate: true, hold: holdView(existing) };
     }
-    ensure(!policyHoldIdExists(store, input.id), "id-conflict");
     store.append({
       actor,
       key: `hold.set:${input.id}`,
@@ -919,28 +905,22 @@ export function releaseHold(store: Store, actor: Actor, id: string): HoldResult 
 export function listHolds(
   store: Reader,
   filter: { readonly role?: string; readonly states?: readonly HoldState[] } = {},
-  layout?: Layout,
 ): HoldView[] {
   const states = filter.states ?? HOLD_STATES;
-  const rows = store.index
+  return store.index
     .rows("holds")
     .filter(
       (row) =>
         (filter.role === undefined || filter.role === row.role) &&
         states.includes(row.state as HoldState),
-    );
-  const policy = policyHoldEntries(store, states).filter(
-    ({ hold }) =>
-      filter.role === undefined || policyTargetCoversRole(hold.policy.target, filter.role, layout),
-  );
-  return [...rows.map((row) => ({ hold: holdView(row), seq: Number(row.set_seq) })), ...policy]
-    .sort((a, b) => a.seq - b.seq)
-    .map(({ hold }) => hold);
+    )
+    .sort((a, b) => Number(a.set_seq) - Number(b.set_seq))
+    .map(holdView);
 }
 
 type GuardResult = WakeGuard & {
   readonly blocker?: {
-    readonly kind: "question" | "hold" | "policy-hold";
+    readonly kind: "question" | "hold";
     readonly id: string;
     readonly owner: string | null;
     readonly native?: { readonly turnId: string; readonly itemId: string };
@@ -948,22 +928,20 @@ type GuardResult = WakeGuard & {
 };
 
 /**
- * The store wake guard for send-time wakes: a recipient with a pending question, an active `role`
- * hold or a policy hold for its exact role or app gets no wake. A wake never answers or clears
- * either.
+ * The store wake guard for send-time wakes: a recipient with a pending question or an active `role`
+ * hold gets no wake. A wake never answers or clears either.
  */
 export function questionHoldGuard(
   store: Store,
   role: string,
   harness?: string | null,
-  layout?: Layout,
 ): GuardResult {
   const pending = store.index
     .rows("questions")
     .filter((row) => row.role === role && row.state === "pending")
     .sort((a, b) => Number(a.opened_seq) - Number(b.opened_seq))[0];
   if (pending === undefined) {
-    return holdGuard(store, role, harness, layout);
+    return holdGuard(store, role, harness);
   }
   const id = pending.id as string;
   const native = readCodexQuestion(store, id)?.native;
@@ -979,23 +957,8 @@ export function questionHoldGuard(
   };
 }
 
-/** The wake guard without the pending-question check: role holds and policy holds only. */
-export function holdGuard(
-  store: Store,
-  role: string,
-  harness?: string | null,
-  layout?: Layout,
-): GuardResult {
-  const policy = policyHoldEntries(store, ["active"]).find(({ hold }) =>
-    policyTargetCoversRole(hold.policy.target, role, layout),
-  );
-  if (policy !== undefined) {
-    return {
-      blocker: { id: policy.hold.id, kind: "policy-hold", owner: policy.hold.policy.issuer },
-      reason: "recipient-policy-hold-active",
-      status: "blocked",
-    };
-  }
+/** The wake guard without the pending-question check: role holds only. */
+export function holdGuard(store: Store, role: string, harness?: string | null): GuardResult {
   // A handoff hold quiets the source. The target must be woken to release that hold.
   const targetHolds = new Set(
     store.index
@@ -1032,7 +995,7 @@ export function holdGuard(
  * item's owner, and an app hold when it matches the item's repository.
  */
 export const storeHolds: HoldLookup = (store, ref, cover) => {
-  const local = store.index
+  return store.index
     .rows("holds")
     .filter((row) => row.state === "active")
     .filter((row) => {
@@ -1055,30 +1018,15 @@ export const storeHolds: HoldLookup = (store, ref, cover) => {
         reason: row.reason as string,
       },
       seq: Number(row.set_seq),
-    }));
-  const policy = policyHoldEntries(store, ["active"])
-    .filter(({ hold }) => {
-      const { target } = hold.policy;
-      if (target.kind === "role") {
-        return target.role === cover?.owner;
-      }
-      if (target.kind === "app") {
-        return target.app === ref.repository;
-      }
-      return target.id === ref.id && target.repository === ref.repository;
-    })
-    .map(({ hold, seq }) => ({
-      hold: { id: hold.id, owner: hold.policy.issuer, policy: hold.policy, reason: hold.reason },
-      seq,
-    }));
-  return [...local, ...policy].sort((a, b) => a.seq - b.seq).map(({ hold }): CoveringHold => hold);
+    }))
+    .sort((a, b) => a.seq - b.seq)
+    .map(({ hold }): CoveringHold => hold);
 };
 
 /** An open hold that covers a work item, as `work start` sees it. */
 export interface CoveringHold {
   readonly id: string;
   readonly owner: string | null;
-  readonly policy?: PolicyHoldView["policy"];
   readonly reason: string | null;
 }
 
@@ -1089,27 +1037,9 @@ export interface HoldCover {
   readonly appId: string | null;
 }
 
-/**
- * The hold seam of `work start` and `work show`. The default is the hold records' `storeHolds`
- * `importedHolds` reads only the imported events.
- */
+/** The hold seam of `work start` and `work show`; the default is `storeHolds`. */
 export type HoldLookup = (
   store: Pick<Store, "index" | "events">,
   ref: WorkRef,
   cover?: HoldCover,
 ) => readonly CoveringHold[];
-
-export const importedHolds: HoldLookup = (store, ref) =>
-  store
-    .events({ kinds: ["hold.imported"] })
-    .filter((event) => holdOpen(text(event.payload, "state")))
-    .filter((event) =>
-      (Array.isArray(event.payload.work) ? (event.payload.work as readonly JsonObject[]) : []).some(
-        (item) => item.repository === ref.repository && item.id === ref.id,
-      ),
-    )
-    .map((event) => ({
-      id: text(event.payload, "id") ?? event.key,
-      owner: text(event.payload, "owner"),
-      reason: text(event.payload, "reason"),
-    }));

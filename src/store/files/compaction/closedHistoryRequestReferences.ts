@@ -5,11 +5,6 @@ import {
   verifiedRequestSourceMessage,
 } from "../../work-records/requests.ts";
 
-export interface ClosedRequestReference {
-  readonly request: string;
-  readonly seq: number;
-}
-
 export type RequestReferenceField = "source.reference" | "reason" | "sourceMessage.id";
 
 interface RequestClosure {
@@ -90,36 +85,6 @@ export function authenticatedRequestClosures(
     closed.delete(id);
   }
   return closed;
-}
-
-/** Qualify precisely the legacy evidence field named by one audited event for one original. */
-export function historicalRequestReference(
-  closures: ReadonlyMap<string, RequestClosure>,
-  originalId: string,
-  { request, seq }: ClosedRequestReference,
-  auditSequence: number,
-): RequestReferenceField | undefined {
-  const closure = closures.get(request);
-  if (
-    closure === undefined ||
-    closure.closed.seq > auditSequence ||
-    closure.imported.payload.question !== null
-  ) {
-    return undefined;
-  }
-  const reference =
-    seq === closure.imported.seq
-      ? sourceReference(closure.imported)
-      : seq === closure.closed.seq
-        ? closure.closed.payload.reason
-        : undefined;
-  if (
-    typeof reference !== "string" ||
-    !Array.from(messageReferenceTokens(reference)).includes(originalId)
-  ) {
-    return undefined;
-  }
-  return seq === closure.imported.seq ? "source.reference" : "reason";
 }
 
 interface ProspectiveRequestReference {
