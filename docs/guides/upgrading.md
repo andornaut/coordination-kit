@@ -21,6 +21,73 @@
    and the existing supervisor for external ones. Verify runner identities,
    singleton locks, controls, and cursors. Verify the next scheduled receipt.
 
+## Upgrade to 0.16.0
+
+Workspace Kit 0.16.0 requires Coordination Kit 20.3.2 (`>=20.3.2 <21.0.0`),
+which reports each app's brief and each declared role's own brief. Apply the
+[Coordination Kit 20.3.2 upgrade](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/guides/upgrading.md#upgrade-to-coordination-kit-2032)
+and these changes during step 4 of the planned downtime.
+
+1. Install Coordination Kit 20.3.2 or later with Workspace Kit 0.16.0. An
+   earlier Coordination Kit is outside the peer range, and its `role list`
+   output, which lacks each app's `brief`, is refused.
+2. Adopt the Coordination Kit 20.3.2 brief layout. `briefRoot` now names the
+   directory that holds the briefs, and an app's own `briefRoot` overrides the
+   top-level one. Each role an app declares in `roles` needs `<role>.md` there,
+   and `<app id>.md` is an optional app brief for every role of the app. An app
+   without declared roles needs no brief; its former brief becomes its app
+   brief. For a workspace that kept every brief under `docs/roles/` with
+   `"briefRoot": "."`, set `"briefRoot": "docs/roles"`; the files keep their
+   paths. `check` fails with Coordination Kit's `brief-root-missing`,
+   `brief-missing` or `brief-name-conflict` finding until each declared role
+   has its brief. A startup brief now adds the app brief under
+   `## App brief: PATH` before the role's own brief under
+   `## Role brief: PATH`; see
+   [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
+   Each changed brief and its orientation message ID change once, and the next
+   `start` or `brief --send` sends a new orientation.
+3. Convert `workspace-kit.json` to schema 3. Move `sessions.namespace` to
+   `tmux.namespace`, `sessions.claudeRemoteControl` to `claude.remoteControl`
+   and `sessions.claudeRemoteControlTitlePrefix` to
+   `claude.remoteControlTitlePrefix`, then delete `sessions`. Values and
+   defaults are unchanged, and so is `delivery`. A schema 2 file or a
+   `sessions` key is now a settings error that names each old key's new place.
+   See [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
+
+   Before:
+
+   ```json
+   {
+     "schema": 2,
+     "sessions": {
+       "namespace": "games",
+       "claudeRemoteControl": true,
+       "claudeRemoteControlTitlePrefix": "games"
+     },
+     "delivery": { "managed": true, "notify": ["games-workspace"] }
+   }
+   ```
+
+   After:
+
+   ```json
+   {
+     "schema": 3,
+     "tmux": { "namespace": "games" },
+     "claude": { "remoteControl": true, "remoteControlTitlePrefix": "games" },
+     "delivery": { "managed": true, "notify": ["games-workspace"] }
+   }
+   ```
+
+   Reports are unchanged: each session still reports `remoteControl` and
+   `remoteControlTitle`.
+
+A workspace that upgrades from 0.14 straight to 0.16.0 also applies
+[Upgrade to 0.15.0](#upgrade-to-0150), with two differences: it uses the
+brief layout of step 2 in place of the 0.15.0 brief paths, and it makes the
+0.15.0 settings changes in schema 3, so `sessions.remoteControl` moves to
+`claude.remoteControl` and `sessions.claudeModel` is deleted with `sessions`.
+
 ## Upgrade to 0.15.0
 
 Workspace Kit 0.15.0 requires Coordination Kit 20.3 (`>=20.3.0 <21.0.0`),
@@ -54,7 +121,8 @@ and these changes during step 4 of the planned downtime. See
    Markdown briefs that Coordination Kit reports, or into the workspace's own
    documentation. Use the
    [Coordination Kit 20.3.2 brief layout](https://github.com/andornaut/coordination-kit/blob/v20.3.2/docs/guides/upgrading.md#upgrade-to-coordination-kit-2032),
-   which replaces 20.3.0's `<briefRoot>/docs/roles/` paths.
+   which replaces 20.3.0's `<briefRoot>/docs/roles/` paths and which
+   Workspace Kit 0.16.0 requires; see [Upgrade to 0.16.0](#upgrade-to-0160).
    A brief no longer lists registered contacts; sessions read the other roles
    from `coordination-kit role list`. The brief text changes, so each role's brief
    and orientation message ID change once, and the next `start` or

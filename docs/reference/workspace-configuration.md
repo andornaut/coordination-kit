@@ -59,7 +59,8 @@ Workspace Kit does not choose the Claude model. Set it in Claude's own settings
 or with `/model`.
 
 A schema 2 file, or any `sessions` key, is a settings error that names the
-schema 3 place of each old key.
+schema 3 place of each old key; see
+[Upgrade to 0.16.0](../guides/upgrading.md#upgrade-to-0160).
 
 The Delivery Kit runner always starts without `SSH_AUTH_SOCK`; see
 [Delegated runner startup](#delegated-runner-startup). A `delivery.sshAgent`
