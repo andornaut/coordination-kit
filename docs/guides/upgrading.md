@@ -36,11 +36,16 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. Workspace Kit lists delivery apps with `delivery-kit status`, without an
-   app, from the Delivery Kit installed at the workspace root, which reads
-   `delivery-workspace.json`. Keep that install for delegated runners. Runner
-   commands use the Delivery Kit 15 forms `status APP`, `start APP` and
-   `stop APP`. See
+2. Delivery apps are the `delivery.startup` keys, resolved to checkouts
+   through `coordination-kit role list`. Workspace Kit runs each app's own
+   Delivery Kit with `--repo PATH`, and `start` adds `--coordination-root`
+   and one `--notify` per `delivery.notify` entry. Delete
+   `delivery-workspace.json` and the workspace-root Delivery Kit install. Set
+   `delivery.notify` (or flat `deliveryNotify`) to the extra recipients, and
+   give each app's `delivery-kit.json` the `app`, `name` and
+   `schedule.timezone` that Delivery Kit 15 requires. While runners are
+   stopped, move each app's bus from `var/apps/APP/bus` to the app's
+   `.delivery-kit/bus`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
 3. `start ADDRESS...` and `check ADDRESS...` select the delivery apps of the
    selected roles. Workspace Kit no longer uses the registry's
@@ -67,8 +72,9 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    `launchRole(ports, root, options, revision, role)`, and the `sessions`
    export's `resumeSlot` with `launchSession`.
 
-6. `check` runs `coordination-kit role check` and `delivery-kit check` and
-   reports them as `roleCheck` and `delivery.check`. Workspace Kit no longer
+6. `check` runs `coordination-kit role check` and each app's
+   `delivery-kit check` and reports them as `roleCheck` and the per-app list
+   `delivery.check`. Workspace Kit no longer
    probes the Codex control socket: the report's `socket` object is now the
    path `codexControlSocket`, and the `sessions` export no longer provides
    `socketAvailable`. Socket and binding failures still block `start` and
@@ -94,9 +100,8 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    so that `start` writes them again.
 9. `start` and `stop` print a JSON report (`sessions`, `runners` and
    `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
-   Delivery Kit runs with `COORDINATION_KIT_ROOT` set to the workspace as well
-   as `DELIVERY_KIT_ROOT`, because Coordination Kit 20 no longer falls back to
-   `DELIVERY_KIT_ROOT`.
+   Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or
+   `COORDINATION_KIT_ROOT`.
 
 ## Upgrade to 0.10.0
 

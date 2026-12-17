@@ -29,31 +29,45 @@ function parseSettings(root, file, metadata) {
   if (nested) {
     if (
       Object.hasOwn(metadata, "deliveryStartup") ||
-      Object.hasOwn(metadata, "deliverySshAgent")
+      Object.hasOwn(metadata, "deliverySshAgent") ||
+      Object.hasOwn(metadata, "deliveryNotify")
     )
       throw new Error(`${file}: mixed flat and nested delivery settings`);
     if (schema !== 1) throw new Error(`${file}: delivery requires schema 1`);
     if (
       !object(delivery) ||
       Object.keys(delivery).some(
-        (key) => !["startup", "sshAgent"].includes(key),
+        (key) => !["startup", "sshAgent", "notify"].includes(key),
       )
     )
       throw new Error(
-        `${file}: delivery must contain only startup and sshAgent settings`,
+        `${file}: delivery must contain only startup, sshAgent and notify settings`,
       );
   }
   const {
     startup: deliveryStartup = {},
     sshAgent: deliverySshAgent = "inherit",
+    notify: deliveryNotify = [],
   } = nested
     ? delivery
     : {
         startup: metadata.deliveryStartup,
         sshAgent: metadata.deliverySshAgent,
+        notify: metadata.deliveryNotify,
       };
   const startupField = nested ? "delivery.startup" : "deliveryStartup";
   const sshAgentField = nested ? "delivery.sshAgent" : "deliverySshAgent";
+  const notifyField = nested ? "delivery.notify" : "deliveryNotify";
+  if (
+    !Array.isArray(deliveryNotify) ||
+    !deliveryNotify.every(
+      (address) => typeof address === "string" && address.length > 0,
+    ) ||
+    new Set(deliveryNotify).size !== deliveryNotify.length
+  )
+    throw new Error(
+      `${file}: ${notifyField} must be a list of distinct addresses`,
+    );
   if (!object(deliveryStartup))
     throw new Error(`${file}: ${startupField} must be an object`);
   for (const [app, mode] of Object.entries(deliveryStartup)) {
@@ -107,5 +121,6 @@ function parseSettings(root, file, metadata) {
     },
     deliveryStartup,
     deliverySshAgent,
+    deliveryNotify,
   };
 }

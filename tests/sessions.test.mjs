@@ -23,11 +23,7 @@ import {
 import { installedMessaging, roleTools } from "../scripts/role-tools.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { readWorkspaceSettings } from "../scripts/workspace-settings.mjs";
-import {
-  coordinationKit,
-  deliveryKitStatus,
-  roleEntry,
-} from "./fixtures/coordination-kit.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 function workspace(test) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -165,10 +161,12 @@ test("check reports installed kits and selected delivery without blocking sessio
   const pushSha = "a".repeat(40);
   const lastDeployedSha = "b".repeat(40);
   const calls = [];
+  let checkProblems = [];
   const ports = {
     ck: coordinationKit({
       revision: 1,
       codexControlSocket: "/run/codex.sock",
+      apps: [{ app: "example", path: root }],
       roles: [
         roleEntry("operator", {
           app: "example",
@@ -178,7 +176,6 @@ test("check reports installed kits and selected delivery without blocking sessio
         }),
       ],
     }),
-    workspaceDk: deliveryKitStatus([{ app: "example", path: root }]),
     processes: () => [],
     panes: () => [],
     tools: (root, session, contract) =>
@@ -187,7 +184,17 @@ test("check reports installed kits and selected delivery without blocking sessio
       }),
     output: (text) => (output = JSON.parse(text)),
     dk: (app, args) => {
-      calls.push([app, args]);
+      calls.push([app, ...args.slice(0, 3)]);
+      if (args[0] === "check")
+        return {
+          status: checkProblems.length ? 1 : 0,
+          stdout: JSON.stringify({
+            schema: 1,
+            ok: !checkProblems.length,
+            appId: app,
+            problems: checkProblems,
+          }),
+        };
       return {
         status: 0,
         stdout: JSON.stringify({
@@ -232,24 +239,8 @@ test("check reports installed kits and selected delivery without blocking sessio
     output.sessions[0].tools.launch.messaging.peerRange,
     output.kits.peerRanges.coordinationKit,
   );
-  assert.equal(output.delivery.apps[0].runner.status, "not-observed");
-  assert.deepEqual(output.delivery.check, { status: "passed" });
+  assert.deepEqual(output.delivery, { check: [], apps: [] });
   assert.equal(output.roleCheck.passed, true);
-
-  ports.workspaceDk = deliveryKitStatus(
-    [{ app: "example", path: root }],
-    "invalid delivery-kit.json",
-  );
-  await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(output.delivery.check, {
-    status: "failed",
-    reason: "delivery-kit: invalid delivery-kit.json",
-  });
-  assert.deepEqual(output.issues, [
-    "delivery-kit check failed: delivery-kit: invalid delivery-kit.json",
-  ]);
-  process.exitCode = exitCode;
-  ports.workspaceDk = deliveryKitStatus([{ app: "example", path: root }]);
 
   const dependency = "node_modules/@andornaut/delivery-kit";
   mkdirSync(join(root, dependency), { recursive: true });
@@ -259,7 +250,13 @@ test("check reports installed kits and selected delivery without blocking sessio
   });
   write("workspace-kit.json", { deliveryStartup: { example: "coordinator" } });
   await sessions(ports, ["check", "--root", root]);
-  assert.deepEqual(calls, [["example", ["status", "example"]]]);
+  assert.deepEqual(calls, [
+    ["example", "check", "--repo", root],
+    ["example", "status", "--repo", root],
+  ]);
+  assert.deepEqual(output.delivery.check, [
+    { appId: "example", ok: true, problems: [] },
+  ]);
   assert.equal(output.kits.installed.deliveryKit, "14.0.0");
   assert.equal(Object.hasOwn(output.delivery, "adapter"), false);
   assert.deepEqual(output.delivery.apps, [
@@ -296,6 +293,14 @@ test("check reports installed kits and selected delivery without blocking sessio
   assert.deepEqual(output.delivery.apps[0].runner, { status: "unavailable" });
   assert.deepEqual(output.issues, []);
   assert.equal(process.exitCode, exitCode);
+
+  checkProblems = ["delivery-kit.json: schedule.timezone is required"];
+  await sessions(ports, ["check", "--root", root]);
+  assert.deepEqual(output.delivery.check, [
+    { appId: "example", ok: false, problems: checkProblems },
+  ]);
+  assert.deepEqual(output.issues, ["delivery-kit check failed for example"]);
+  assert.equal(process.exitCode, 1);
 });
 
 test("configured channel binds the exact installed CLI and registered conversation", (t) => {

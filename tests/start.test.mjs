@@ -14,19 +14,23 @@ import {
   selectRoles,
   usage,
 } from "../scripts/start.mjs";
-import {
-  listDeliveryApps,
-  managedRunnerApps,
-} from "../scripts/delivery-runner.mjs";
+import { deliveryApps, managedRunners } from "../scripts/delivery-runner.mjs";
 import {
   coordinationKit,
-  deliveryKitStatus,
   failingRoleCheck,
   roleEntry,
 } from "./fixtures/coordination-kit.mjs";
 
 const app = "sample";
 const root = "/workspace";
+const target = {
+  app,
+  path: "/sample",
+  root,
+  notify: ["games-workspace"],
+  startup: "coordinator",
+};
+const repo = ["--repo", "/sample"];
 const nativeEnv = {
   CLAUDE_CODE_SESSION_ID: "fixture-claude",
   CODEX_THREAD_ID: "fixture-codex",
@@ -54,15 +58,21 @@ const receipt = {
   status: { running: true },
 };
 
-// A workspace at "/" with Delivery Kit apps and a scratch state directory.
+// A workspace at "/" whose role list gives each named delivery app the checkout
+// /<app>, with a scratch state directory.
 function workspacePorts(t, apps, state) {
   const stateDir = mkdtempSync(join(tmpdir(), "workspace-kit-start-"));
   t.after(() => rmSync(stateDir, { recursive: true }));
+  const ids = [...new Set([...state.roles.map(({ app }) => app), ...apps])];
   return {
-    ck: coordinationKit({ ...state, stateDir }),
-    workspaceDk: deliveryKitStatus(
-      apps.map((app) => ({ app, path: `/${app}` })),
-    ),
+    ck: coordinationKit({
+      ...state,
+      stateDir,
+      apps: ids.map((id) => ({
+        app: id,
+        path: apps.includes(id) ? `/${id}` : null,
+      })),
+    }),
   };
 }
 
@@ -84,14 +94,14 @@ function runnerPorts(replies) {
 test("startup preserves busy and idle incumbents and never invokes runner controls", () => {
   for (const idle of [true, false]) {
     const ports = runnerPorts([{ ...running, idle }]);
-    assert.deepEqual(reconcileRunner(ports, root, app), {
+    assert.deepEqual(reconcileRunner(ports, target), {
       app,
       pid: 5151,
       action: "kept",
     });
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
-      [["status", app]],
+      [["status", ...repo]],
     );
   }
 });
@@ -106,14 +116,14 @@ test("startup refuses ambiguous lock state before spawning", () => {
     { ...stopped, status: "running" },
   ]) {
     const ports = runnerPorts([status]);
-    assert.equal(reconcileRunner(ports, root, app).action, "blocked");
+    assert.equal(reconcileRunner(ports, target).action, "blocked");
     assert.equal(ports.calls.length, 1);
   }
 });
 
 test("a missing runner starts through Delivery Kit with configured SSH and without native identity", () => {
   const ports = runnerPorts([stopped, receipt, running]);
-  assert.deepEqual(reconcileRunner(ports, root, app), {
+  assert.deepEqual(reconcileRunner(ports, target), {
     app,
     pid: 5151,
     action: "started",
@@ -121,18 +131,20 @@ test("a missing runner starts through Delivery Kit with configured SSH and witho
   assert.deepEqual(
     ports.calls.map(({ args }) => args),
     [
-      ["status", app],
-      ["start", app],
-      ["status", app],
+      ["status", ...repo],
+      [
+        "start",
+        ...repo,
+        "--coordination-root",
+        root,
+        "--notify",
+        "games-workspace",
+      ],
+      ["status", ...repo],
     ],
   );
   for (const { env } of ports.calls)
-    assert.deepEqual(env, {
-      DELIVERY_KIT_ROOT: root,
-      COORDINATION_KIT_ROOT: root,
-      PATH: "/bin",
-      SSH_AUTH_SOCK: "/desktop/socket",
-    });
+    assert.deepEqual(env, { PATH: "/bin", SSH_AUTH_SOCK: "/desktop/socket" });
   assert.deepEqual(ports.env, {
     ...nativeEnv,
     SSH_AUTH_SOCK: "/caller/socket",
@@ -154,7 +166,7 @@ test("startup requires an exact receipt and the same running PID with both locks
   ];
   for (const [startReceipt, status, reason] of scenarios) {
     const ports = runnerPorts([stopped, startReceipt, status]);
-    const result = reconcileRunner(ports, root, app);
+    const result = reconcileRunner(ports, target);
     assert.equal(result.action, "blocked");
     assert.match(result.reason, reason);
     assert.ok(ports.calls.length <= 3, "startup must never retry on ambiguity");
@@ -220,15 +232,13 @@ test("workspace metadata selects managed runners and SSH independently of sessio
     assert.deepEqual(
       ports.calls.map(({ args }) => args),
       [
-        ["status", app],
-        ["start", app],
-        ["status", app],
+        ["status", ...repo],
+        ["start", ...repo, "--coordination-root", "/"],
+        ["status", ...repo],
       ],
     );
     for (const { env } of ports.calls)
       assert.deepEqual(env, {
-        DELIVERY_KIT_ROOT: "/",
-        COORDINATION_KIT_ROOT: "/",
         PATH: "/bin",
         ...(socket === undefined ? {} : { SSH_AUTH_SOCK: socket }),
       });
@@ -272,6 +282,10 @@ const roleState = {
 };
 const roleList = normaliseRoleList({
   ...roleState,
+  apps: [
+    { app: "coordinator", path: null },
+    { app: "reporting", path: "/reporting" },
+  ],
   root: "/",
   stateDir: "/.coordination-kit",
   codexControlSocket: null,
@@ -556,65 +570,45 @@ test("start rejects unknown app metadata before reconciling sessions or runners"
   );
 });
 
-test("delivery apps come from the workspace Delivery Kit status listing", () => {
-  const workspaceDk = deliveryKitStatus([{ app: "sample", path: "/sample" }]);
-  assert.deepEqual(
-    listDeliveryApps(
-      { workspaceDk, env: { ...nativeEnv, PATH: "/bin" } },
-      root,
-    ),
-    [{ app: "sample", path: "/sample" }],
-  );
-  assert.deepEqual(workspaceDk.calls, [
+test("delivery apps are the deliveryStartup keys resolved through the role list", () => {
+  const settings = {
+    deliveryStartup: { reporting: "coordinator" },
+    deliveryNotify: ["coordinator", "reporting"],
+  };
+  const targets = deliveryApps(roleList, settings);
+  assert.deepEqual(targets, [
     {
-      args: ["status"],
-      env: {
-        DELIVERY_KIT_ROOT: root,
-        COORDINATION_KIT_ROOT: root,
-        PATH: "/bin",
-      },
+      app: "reporting",
+      path: "/reporting",
+      root: "/",
+      notify: ["coordinator", "reporting"],
+      startup: "coordinator",
     },
   ]);
-  assert.deepEqual(listDeliveryApps({ workspaceDk: null }, root), []);
-  const reply = (status, stdout, stderr = "") => ({
-    workspaceDk: () => ({ status, stdout, stderr }),
-  });
-  assert.throws(
-    () =>
-      listDeliveryApps(reply(1, "", "delivery-kit: invalid workspace\n"), root),
-    /delivery-kit status failed: delivery-kit: invalid workspace$/,
+  assert.deepEqual(managedRunners(targets), targets);
+  assert.deepEqual(managedRunners(targets, ["coordinator"]), []);
+  assert.deepEqual(
+    managedRunners([{ ...targets[0], startup: "external" }]),
+    [],
   );
-  for (const apps of [
-    [{ id: "sample", path: "/sample" }],
-    [{ appId: "sample", path: "sample" }],
+  for (const [changed, error] of [
     [
-      { appId: "sample", path: "/a" },
-      { appId: "sample", path: "/b" },
+      { deliveryStartup: { missing: "coordinator" } },
+      /Unknown app in deliveryStartup: missing/,
+    ],
+    [
+      { deliveryStartup: { coordinator: "coordinator" } },
+      /coordinator has no path/,
+    ],
+    [
+      { deliveryNotify: ["nobody"] },
+      /Unknown address in deliveryNotify: nobody/,
     ],
   ])
     assert.throws(
-      () =>
-        listDeliveryApps(reply(0, JSON.stringify({ schema: 1, apps })), root),
-      /Unexpected delivery-kit status output/,
+      () => deliveryApps(roleList, { ...settings, ...changed }),
+      error,
     );
-});
-
-test("unscoped runner selection follows startup mode and role scope follows app membership", () => {
-  const apps = [
-    { app: "external", path: "/external" },
-    { app: "other", path: "/other" },
-    { app: "selected", path: "/selected" },
-  ];
-  const startup = {
-    selected: "coordinator",
-    other: "coordinator",
-    external: "external",
-  };
-  assert.deepEqual(managedRunnerApps(apps, startup), ["other", "selected"]);
-  assert.deepEqual(managedRunnerApps(apps, startup, ["selected", "external"]), [
-    "selected",
-  ]);
-  assert.deepEqual(managedRunnerApps(apps, startup, []), []);
 });
 
 test("start passes the role list revision on and skips the runners of unselected apps", async (t) => {

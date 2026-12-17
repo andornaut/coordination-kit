@@ -73,8 +73,8 @@ export function ckJson(ports, root, args) {
  *    "roles": [{"address", "app", "role", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
- * Workspace Kit does not use `apps`: role naming comes from each role entry and
- * delivery apps come from Delivery Kit. Returns the other fields with `roles`
+ * Role naming comes from each role entry. Delivery apps resolve their checkout
+ * through `apps`. Returns the fields with `apps` keyed by app and `roles`
  * keyed by address.
  */
 export function normaliseRoleList(raw) {
@@ -86,6 +86,18 @@ export function normaliseRoleList(raw) {
     if (!absolute(raw[field])) throw invalid(field);
   if (raw.codexControlSocket !== null && !absolute(raw.codexControlSocket))
     throw invalid("codexControlSocket");
+  if (!Array.isArray(raw.apps)) throw invalid("apps");
+  const apps = {};
+  for (const entry of raw.apps) {
+    if (
+      !object(entry) ||
+      !text(entry.app) ||
+      Object.hasOwn(apps, entry.app) ||
+      !(entry.path === null || absolute(entry.path))
+    )
+      throw invalid(`app ${entry?.app}`);
+    apps[entry.app] = { app: entry.app, path: entry.path };
+  }
   if (!Array.isArray(raw.roles)) throw invalid("roles");
   const roles = {};
   for (const entry of raw.roles) {
@@ -123,6 +135,7 @@ export function normaliseRoleList(raw) {
     root: raw.root,
     stateDir: raw.stateDir,
     codexControlSocket: raw.codexControlSocket,
+    apps,
     roles,
   };
 }

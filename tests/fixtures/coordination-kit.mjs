@@ -34,12 +34,14 @@ export function coordinationKit(state) {
         root: state.root ?? root,
         stateDir: state.stateDir ?? join(root, ".coordination-kit"),
         codexControlSocket: state.codexControlSocket ?? null,
-        apps: [...new Set(state.roles.map((entry) => entry.app))].map((app) => {
-          const named = state.roles.find(
-            (entry) => entry.app === app && entry.role !== null,
-          );
-          return { app, path: named ? named.cwd : null };
-        }),
+        apps:
+          state.apps ??
+          [...new Set(state.roles.map((entry) => entry.app))].map((app) => {
+            const named = state.roles.find(
+              (entry) => entry.app === app && entry.role !== null,
+            );
+            return { app, path: named ? named.cwd : null };
+          }),
         roles: state.roles,
       };
     else if (command === "role check") {
@@ -89,29 +91,4 @@ export function failingRoleCheck(ck, addresses) {
       : ck(root, args, env);
   };
   return Object.assign(port, { checks });
-}
-
-/**
- * A workspace Delivery Kit port that answers `delivery-kit status` for the given
- * lanes and `delivery-kit check` with checkError on stderr, or success.
- */
-export function deliveryKitStatus(lanes, checkError) {
-  const calls = [];
-  const port = (args, env) => {
-    calls.push({ args, env });
-    if (args[0] === "check")
-      return checkError
-        ? { status: 1, stdout: "", stderr: `delivery-kit: ${checkError}\n` }
-        : { status: 0, stdout: "", stderr: "" };
-    const apps = lanes.map(({ app, path }) => ({
-      appId: app,
-      status: "not running",
-      runner_lock_held: false,
-      loop_lock_held: false,
-      path,
-      bus: join(path, ".bus"),
-    }));
-    return { status: 0, stdout: JSON.stringify({ schema: 1, apps }) };
-  };
-  return Object.assign(port, { calls });
 }

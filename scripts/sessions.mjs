@@ -23,9 +23,9 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
+  deliveryApps,
   deliveryCheck,
   deliveryDiagnostics,
-  listDeliveryApps,
 } from "./delivery-runner.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
@@ -309,9 +309,10 @@ export async function runSessions(ports, request, expectedRevision) {
   const layout = workspaceLayout(roleList);
   const socketPath = controlSocket(roleList);
   const catalog = loadCatalog(root);
-  const { sessions: settings, deliveryStartup = {} } = (
+  const workspaceSettings = (
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
+  const settings = workspaceSettings.sessions;
   const options = {
     roles: addresses.length
       ? resolveAddresses(roleList, addresses)
@@ -519,9 +520,9 @@ export async function runSessions(ports, request, expectedRevision) {
   }
   // Check adds Coordination Kit's identity checks and Delivery Kit's
   // configuration check to the process, pane and version facts above.
-  let deliveryApps = [];
+  let targets = [];
   let identity = null;
-  let configuration = null;
+  let configuration = [];
   if (command === "check") {
     try {
       identity = roleCheck(ports, root, options.roles);
@@ -531,13 +532,16 @@ export async function runSessions(ports, request, expectedRevision) {
       issues.push(error.message);
     }
     try {
-      deliveryApps = listDeliveryApps(ports, root);
+      targets = deliveryApps(roleList, workspaceSettings);
     } catch (error) {
       issues.push(error.message);
     }
-    configuration = deliveryCheck(ports, root);
-    if (configuration?.status === "failed")
-      issues.push(`delivery-kit check failed: ${configuration.reason}`);
+    configuration = deliveryCheck(ports, targets);
+    for (const result of configuration)
+      if (result.ok !== true)
+        issues.push(
+          `delivery-kit check failed for ${result.appId ?? result.app}`,
+        );
   }
   (ports.output ?? console.log)(
     JSON.stringify(
@@ -552,9 +556,7 @@ export async function runSessions(ports, request, expectedRevision) {
               delivery: {
                 check: configuration,
                 ...deliveryDiagnostics(
-                  root,
-                  deliveryApps,
-                  deliveryStartup,
+                  targets,
                   addresses.length
                     ? appsForRoles(
                         roleList,

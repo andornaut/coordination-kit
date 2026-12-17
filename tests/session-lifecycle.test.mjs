@@ -110,7 +110,6 @@ test("check reports Coordination Kit's role check beside the session facts", asy
   let report;
   const ports = {
     ck,
-    workspaceDk: null,
     tools: availableTools,
     processes: () => [],
     panes: () => [],
@@ -178,6 +177,7 @@ test("alphabetical insertion swaps only known windows and leaves unknown windows
   state.roles.push(roleEntry("tools-kit"));
   const roleList = normaliseRoleList({
     ...state,
+    apps: [],
     root: "/fixture/repo",
     stateDir: "/fixture/repo/.coordination-kit",
   });
@@ -205,7 +205,6 @@ test("--new is limited to launching Claude sessions", async (t) => {
     launch(
       {
         ck,
-        workspaceDk: null,
         tools: availableTools,
         processes: () => [],
         panes: () => [],
@@ -232,7 +231,6 @@ test("--new is limited to launching Claude sessions", async (t) => {
   await launch(
     {
       ck,
-      workspaceDk: null,
       tools: availableTools,
       processes: () => [],
       panes: () => [],
@@ -410,7 +408,6 @@ test("session check accepts only exact runtime ownership and preserves live pane
     await main(
       {
         ck,
-        workspaceDk: null,
         tools: availableTools,
         processes: () => owners,
         panes: () => panes,
@@ -425,7 +422,6 @@ test("session check accepts only exact runtime ownership and preserves live pane
   }
   const ports = {
     ck,
-    workspaceDk: null,
     tools: availableTools,
     processes: () => [],
     panes: () => [],
@@ -457,7 +453,6 @@ test("read-only check defaults to every role and reports an unbound role", async
   let report;
   const ports = {
     ck,
-    workspaceDk: null,
     tools: availableTools,
     processes: () => [],
     panes: () => [],
@@ -532,7 +527,6 @@ test("brief CLI writes orientation only and never launches or messages", async (
   await main(
     {
       ck,
-      workspaceDk: null,
       processes: () => [],
       panes: () => [],
       tools: availableTools,
@@ -577,7 +571,6 @@ for (const mode of [
     const currentFrontend = { ...frontend, cwd: root };
     const ports = {
       ck,
-      workspaceDk: null,
       tools: () => ({
         capabilities: [],
         launchIssues: mode === "missing-core" ? ["missing core CLI"] : [],
@@ -655,7 +648,6 @@ test("delayed frontend visibility requires explicit guarded orientation completi
   const stored = new Map();
   const ports = {
     ck,
-    workspaceDk: null,
     tools: availableTools,
     processes: () => (visible ? [{ ...frontend, cwd: root }] : []),
     panes: () =>
@@ -732,7 +724,6 @@ for (const mode of [
     let snapshots = 0;
     const ports = {
       ck,
-      workspaceDk: null,
       tools: availableTools,
       processes: () => {
         if (++snapshots === 2 && mode === "changed-registry") state.revision++;
@@ -790,7 +781,6 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   await main(
     {
       ck,
-      workspaceDk: null,
       tools: availableTools,
       processes: () => [claude],
       panes: () => [

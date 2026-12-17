@@ -15,12 +15,12 @@ import { helpText, parseCommand } from "./command-line.mjs";
 import { assertOrdinaryWorkspace } from "./retired-admission.mjs";
 import {
   currentRunnerPid,
-  listDeliveryApps,
+  deliveryApps,
   dkCommand,
   dkJson,
   installedDk,
   isRunnerPid,
-  managedRunnerApps,
+  managedRunners,
   runnerEnv,
   runnerStatus,
 } from "./delivery-runner.mjs";
@@ -196,10 +196,11 @@ export async function launchRole(ports, root, options, revision, role) {
   };
 }
 
-export function reconcileRunner(ports, root, app) {
-  const env = runnerEnv(ports.env, root, ports.socket);
+export function reconcileRunner(ports, target) {
+  const { app } = target;
+  const env = runnerEnv(ports.env, ports.socket);
   try {
-    const status = runnerStatus(ports, app, env);
+    const status = runnerStatus(ports, target, env);
     if (runnerRunning(status)) {
       const pid = currentRunnerPid(status);
       if (pid === null)
@@ -217,7 +218,7 @@ export function reconcileRunner(ports, root, app) {
         "Delivery Kit status does not confirm both runner locks are free",
       );
 
-    const started = dkJson(ports, app, dkCommand.start(app), env);
+    const started = dkJson(ports, target, dkCommand.start(target), env);
     if (
       started.schema !== 1 ||
       started.appId !== app ||
@@ -227,7 +228,10 @@ export function reconcileRunner(ports, root, app) {
     )
       throw new Error("Delivery Kit did not return an exact startup receipt");
 
-    const problems = verifyStarted(runnerStatus(ports, app, env), started.pid);
+    const problems = verifyStarted(
+      runnerStatus(ports, target, env),
+      started.pid,
+    );
     if (problems.length)
       throw new Error(
         `Started runner failed verification: ${problems.join("; ")}`,
@@ -295,21 +299,17 @@ export async function main(
 
 async function startWorkspace(ports, root, layout, options, wake, roleList) {
   const wakesWerePaused = wake.paused?.(layout) === true;
-  const {
-    sessions: settings,
-    deliveryStartup,
-    deliverySshAgent,
-  } = readWorkspaceSettings(root, ports.readFile);
+  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
+  const { sessions: settings, deliverySshAgent } = workspaceSettings;
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
-  const deliveryApps = listDeliveryApps(ports, root);
-  const managedApps = managedRunnerApps(
-    deliveryApps,
-    deliveryStartup,
+  const targets = deliveryApps(roleList, workspaceSettings);
+  const managed = managedRunners(
+    targets,
     options.roles.length ? appsForRoles(roleList, roles) : undefined,
   );
   // Held preparation starts sessions only.
-  const runnerApps = options.noBrief ? [] : managedApps;
+  const runnerTargets = options.noBrief ? [] : managed;
   const roleResults = [];
   for (const role of roles) {
     const entry = roleList.roles[role];
@@ -333,7 +333,7 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
     .map((item) => ({ ...item, channel: settings.claudeChannel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
   const runnerPorts = {
-    dk: installedDk(deliveryApps),
+    dk: installedDk(targets),
     ...ports,
     socket:
       deliverySshAgent === "desktop"
@@ -342,9 +342,9 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
           ? ports.env.SSH_AUTH_SOCK
           : undefined,
   };
-  if (runnerApps.length) assertOrdinaryWorkspace(root);
-  const runners = runnerApps.map((app) =>
-    reconcileRunner(runnerPorts, root, app),
+  if (runnerTargets.length) assertOrdinaryWorkspace(root);
+  const runners = runnerTargets.map((target) =>
+    reconcileRunner(runnerPorts, target),
   );
   const report = mergePrompts(roleResults, prompts);
   const finish = (wakes, code) => {
@@ -381,9 +381,9 @@ async function startWorkspace(ports, root, layout, options, wake, roleList) {
             throw new Error(
               "Could not verify every registered session is live",
             );
-          const env = runnerEnv(runnerPorts.env, root, runnerPorts.socket);
-          for (const runner of runners) {
-            const status = runnerStatus(runnerPorts, runner.app, env);
+          const env = runnerEnv(runnerPorts.env, runnerPorts.socket);
+          for (const [index, runner] of runners.entries()) {
+            const status = runnerStatus(runnerPorts, runnerTargets[index], env);
             if (verifyStarted(status, runner.pid).length)
               throw new Error(`Could not verify runner ${runner.app}`);
           }

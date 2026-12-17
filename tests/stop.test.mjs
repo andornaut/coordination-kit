@@ -6,11 +6,7 @@ import { test } from "node:test";
 import { inspectPanes } from "../scripts/session-observation.mjs";
 import { main as start } from "../scripts/start.mjs";
 import { main as stop } from "../scripts/stop.mjs";
-import {
-  coordinationKit,
-  deliveryKitStatus,
-  roleEntry,
-} from "./fixtures/coordination-kit.mjs";
+import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
@@ -29,6 +25,10 @@ function workspace(t) {
   const state = {
     revision: 4,
     stateDir: varDir,
+    apps: [
+      { app: "example", path: root },
+      { app: "external", path: root },
+    ],
     roles: [
       roleEntry("operator", {
         app: "example",
@@ -43,10 +43,6 @@ function workspace(t) {
   const output = [];
   const ports = {
     ck: coordinationKit(state),
-    workspaceDk: deliveryKitStatus([
-      { app: "example", path: root },
-      { app: "external", path: root },
-    ]),
     env: { CODEX_THREAD_ID: id, CLAUDE_CODE_SESSION_ID: "unrelated" },
     processes: () => [],
     panes: () => [],
@@ -55,11 +51,11 @@ function workspace(t) {
       calls.push(["wakes", paused]);
     },
     dk: (app, args, env) => {
-      assert.equal(env.DELIVERY_KIT_ROOT, root);
-      assert.equal(env.COORDINATION_KIT_ROOT, root);
+      assert.deepEqual(args, ["stop", "--repo", root]);
+      assert.equal(env.DELIVERY_KIT_ROOT, undefined);
       assert.equal(env.CODEX_THREAD_ID, undefined);
       assert.equal(env.CLAUDE_CODE_SESSION_ID, undefined);
-      calls.push(args);
+      calls.push([args[0], app]);
       return {
         status: 0,
         stdout: JSON.stringify({
@@ -262,7 +258,7 @@ test("start clears the fence only after full exact restart", async (t) => {
       );
     },
     dk: (app, args) => {
-      calls.push(args);
+      calls.push([args[0], app]);
       return {
         status: 0,
         stdout: JSON.stringify({

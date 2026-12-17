@@ -64,7 +64,10 @@ test("role list output is keyed by address and supplies the layout", () => {
     varDir: "/games/.coordination-kit",
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
-  assert.equal(Object.hasOwn(list, "apps"), false);
+  assert.deepEqual(list.apps, {
+    ada: { app: "ada", path: "/ada" },
+    "games-workspace": { app: "games-workspace", path: null },
+  });
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -76,6 +79,7 @@ test("role list output that breaks the contract is refused", () => {
     [output({ stateDir: undefined }), /stateDir/],
     [output({ codexControlSocket: undefined }), /codexControlSocket/],
     [output({ roles: {} }), /roles/],
+    [output({ apps: [{ app: "ada", path: "ada" }] }), /app ada/],
     [roles(kit, kit), /duplicate games-workspace/],
     [roles({ ...kit, app: null }), /games-workspace/],
     [roles({ ...kit, harness: "other" }), /games-workspace/],

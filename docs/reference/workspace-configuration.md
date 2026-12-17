@@ -1,8 +1,8 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes roles from `coordination-kit role list` and delivery apps
-from `delivery-kit status`.
+Workspace Kit takes roles and app checkouts from `coordination-kit role list`
+and delivery apps from the `delivery.startup` keys in `workspace-kit.json`.
 Command arguments take an `APP` address for all of the app's roles or an
 `APP/ROLE` address for one role. Use the registered role address for
 `sessions.windows`, panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
@@ -22,7 +22,8 @@ runner startup for one app.
   },
   "delivery": {
     "startup": { "example": "coordinator" },
-    "sshAgent": "checkout"
+    "sshAgent": "checkout",
+    "notify": ["example/maintainer"]
   }
 }
 ```
@@ -34,9 +35,9 @@ runner startup for one app.
   `delivery.sshAgent` to `checkout` to clear the inherited socket.
 
 Use schema 1 with nested delivery settings for new configurations. The reader
-accepts flat `deliveryStartup` and `deliverySshAgent` during the adoption window.
-Keep the flat fields on Workspace Kit 0.9.0. After upgrading the reader, move
-both into `delivery` in one change. Removing the flat reader is a separate
+accepts flat `deliveryStartup`, `deliverySshAgent` and `deliveryNotify` during
+the adoption window. Keep the flat fields on Workspace Kit 0.9.0. After
+upgrading the reader, move them into `delivery` in one change. Removing the flat reader is a separate
 release step after consumers migrate.
 
 Host integrations use the `@andornaut/workspace-kit/sessions` and
@@ -44,23 +45,33 @@ Host integrations use the `@andornaut/workspace-kit/sessions` and
 
 ## Delegated runner startup
 
-Install the exact Delivery Kit archive in the workspace and each managed app
-checkout. Keep Delivery Kit's
-[`delivery-workspace.json`](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/reference/configuration.md#workspace-configuration)
-beside `coordination-kit.json` with the same app IDs and paths. Set the app's
-`delivery.startup` value to `coordinator`. Use `external` or omit the entry
-for runners managed elsewhere. Omit `delivery` entirely for a sessions-only
-workspace.
+Each key of `delivery.startup` is a delivery app. It must name an app in
+`coordination-kit role list` with a checkout path. Set the value to
+`coordinator` for a runner that Workspace Kit starts and stops, or
+`external` for a runner managed elsewhere. Omit `delivery` entirely for a
+sessions-only workspace. Install the exact Delivery Kit archive in each
+delivery app's checkout.
 
-Workspace Kit lists the delivery apps with `delivery-kit status`, without an
-app, from the Delivery Kit installed at the workspace root, with
-`DELIVERY_KIT_ROOT` set to the workspace. Without that install the workspace
-has no delivery apps. Each `delivery.startup` key must name a listed app. Each
-app's `status APP`, `start APP` and `stop APP` use the Delivery Kit installed
-in its checkout. `check` also runs `delivery-kit check` from the workspace
-install and reports its result as `delivery.check`.
-`stop` keeps Delivery Kit's default drain timeout and waits up to 1080 seconds
-for the command.
+Workspace Kit runs the Delivery Kit installed in the app's checkout once per
+app, with absolute paths and no Delivery Kit or Coordination Kit environment
+variables:
+
+| Command | Delivery Kit call                                                       |
+| ------- | ----------------------------------------------------------------------- |
+| `check` | `check --repo PATH` and, for selected `coordinator` apps, `status`      |
+| `start` | `status --repo PATH`, then `start --repo PATH --coordination-root ROOT` |
+| `stop`  | `stop --repo PATH`                                                      |
+
+`ROOT` is the workspace root from `role list`. `start` adds one
+`--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
+entry must be an app or role address in `role list`. Without entries the
+runner messages the app's default role. Delivery Kit owns runner state in the
+app's `.delivery-kit/bus`.
+
+`check` reports `delivery.check` as a list with `{appId, ok, problems}` per
+app, or `{app, error}` when the call fails. Any app that is not ok is an
+issue. `stop` keeps Delivery Kit's default drain timeout and waits up to
+1080 seconds for the command.
 
 `stop` and an unscoped `start` manage every `coordinator` app. With
 addresses, `start` and `check` select only the delivery apps of the selected

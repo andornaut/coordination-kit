@@ -16,8 +16,8 @@ issues, and `start` and `stop` exit 1 when an entry is blocked.
 
 `check` is read-only and exits 1 if it finds issues. The report combines `coordination-kit role check`, which checks
 bindings, conversations and the Codex socket, with sessions, panes and
-processes, installed kit versions, peer ranges, `delivery-kit check`, and
-delivery scope. A role without a conversation on its harness is reported
+processes, installed kit versions, peer ranges, each delivery app's
+`delivery-kit check`, and delivery scope. A role without a conversation on its harness is reported
 as `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use Delivery Kit status for
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.

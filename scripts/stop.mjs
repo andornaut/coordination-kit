@@ -7,9 +7,9 @@ import {
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
-  listDeliveryApps,
+  deliveryApps,
   installedDk,
-  managedRunnerApps,
+  managedRunners,
   stopCommandTimeout,
   stopManagedRunner,
 } from "./delivery-runner.mjs";
@@ -103,16 +103,13 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
-  const { sessions: settings, deliveryStartup } = readWorkspaceSettings(
-    root,
-    ports.readFile,
-  );
-  const env = ports.env ?? process.env;
-  const deliveryApps = listDeliveryApps({ ...ports, env }, root);
-  const runnerApps = managedRunnerApps(deliveryApps, deliveryStartup);
+  const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
+  const settings = workspaceSettings.sessions;
+  const targets = deliveryApps(roleList, workspaceSettings);
+  const runnerTargets = managedRunners(targets);
   const runnerPorts = {
-    dk: ports.dk ?? installedDk(deliveryApps, stopCommandTimeout),
-    env,
+    dk: ports.dk ?? installedDk(targets, stopCommandTimeout),
+    env: ports.env ?? process.env,
   };
   const currentRoleList = () => {
     assertOrdinaryWorkspace(root);
@@ -126,9 +123,9 @@ export async function main(ports = {}, argv = process.argv.slice(2)) {
     resumeLock(resolve(layout.varDir, "session-resume.lock"), async () => {
       currentRoleList();
       await wake.set(layout, true);
-      const runners = runnerApps.map((app) => {
+      const runners = runnerTargets.map((target) => {
         currentRoleList();
-        return stopManagedRunner(runnerPorts, root, app);
+        return stopManagedRunner(runnerPorts, target);
       });
       const observe = (previousSession) => {
         const sessions = observeRegisteredSessions(
