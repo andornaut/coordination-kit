@@ -79,9 +79,9 @@ Record the same Git revision, rule ID, evidence and one result for each rule.
 `check` also lists shortening candidates in each app's `candidates`: finished work items for
 owner review, design index tables that could move to `docs/work/index/<area>.md`, and passages
 marked as retired. It changes nothing. To mark a retired passage, put
-`<!-- compact: superseded by game-0010 -->` immediately before its heading and cite the approved
-replacement item. Check live work, acceptance, retained evidence and inbound links before
-shortening a finished record.
+`<!-- compact: superseded by game-0010 -->` immediately before its heading and cite the replacement
+work item. The marker counts only when that item is `done` and has an `approved` field. Check live
+work, acceptance, retained evidence and inbound links before shortening a finished record.
 
 Summarize eligible scope, criteria and outcomes in place. Preserve front matter, decision lines,
 referenced headings and a link to the full original record at its Git revision. Apply the

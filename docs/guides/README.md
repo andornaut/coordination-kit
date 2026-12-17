@@ -11,7 +11,7 @@ primary checkout.
 - [Shared workspace demos](shared-workspace-demo.md) walks through initial setup, two-role messaging
   and delivery of a tracked work item.
 - [Project documentation](project-documentation.md) covers layout, requirement audits and compaction
-  with `check`.
+  planning with `check`.
 
 ## Maintain or contribute
 

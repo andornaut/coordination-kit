@@ -45,62 +45,15 @@ and the workspace itself is an entry of `apps`.
 - A standalone `project` becomes one app at `"."`. Remove `"review": "off"`; an absent `review`
   disables review.
 - App IDs and role names must be [slugs](../reference/configuration.md#apps-and-roles).
+- Record each former app ID or role key that history still names, such as an app ID an earlier
+  checkout rebind changed, in [renamed](../reference/configuration.md#renamed). Coordination
+  Kit 20 reads former names only from `renamed`; history recorded under one then reads under the
+  current name.
+- Ignore `/.*-kit/` in `.gitignore` so every kit's state folder stays untracked.
 
 The stored role keys do not change: a single-role app's key is its ID and an app role's key is
 `APP/ROLE`, as before. A workspace whose registry keys already have that shape needs no registry
 change.
-
-#### Games Workspace
-
-Games Workspace's registry keys are unchanged. Replace its `coordination-kit.json` with:
-
-```json
-{
-  "schema": 2,
-  "coordinator": "games-workspace",
-  "apps": {
-    "ada-the-navigator": {
-      "name": "Ada the Navigator",
-      "path": "../ada-the-navigator",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
-    },
-    "archies-dog-walks": {
-      "name": "Archie",
-      "path": "../archies-dog-walks",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
-    },
-    "art-kit": { "path": "../art-kit" },
-    "chibis-way-home": {
-      "name": "Chibi",
-      "path": "../chibis-way-home",
-      "roles": ["art", "gameplay", "tech"],
-      "defaultRole": "tech"
-    },
-    "coordination-kit": { "path": "../coordination-kit" },
-    "delivery-kit": { "path": "../delivery-kit" },
-    "game-kit": { "path": "../game-kit" },
-    "games-workspace": { "path": "." },
-    "workspace-kit": { "path": "../workspace-kit" }
-  },
-  "renamed": { "game-coordinator": "games-workspace" }
-}
-```
-
-The changes: `schema` 2; `timezone`, `wakeMinutes`, `appStateRoot`, `kits` and `sharedRoles`
-removed; each kit and `games-workspace` listed as an app; game roles as names with `tech` as each
-game's default; `coordinator` set to `games-workspace`; and `renamed` recording the workspace's
-former app ID.
-Coordination Kit 19 read that name from the checkout rebind; Coordination Kit 20 reads it only
-from `renamed`. History recorded as `game-coordinator`, including work records and open messages,
-then reads as `games-workspace`: check `msg peek` after the upgrade.
-
-Delivery Kit's runner buses move from `var/apps/<id>/bus/` to `.delivery-kit/apps/<id>/bus/` when
-Delivery Kit 15 is adopted; that move is a [Delivery Kit](#delivery-kit) step. Ignore `/.*-kit/`
-in `.gitignore` so every kit's state folder stays untracked.
-Games Workspace's `work-protocol.json` names an external state root:
-[move it](#move-an-external-state-root) into `.coordination-kit/` before resuming the writers.
 
 #### Standalone projects
 
@@ -315,13 +268,16 @@ Delivery Kit 15 is the matching release.
     --key KEY --body-file FILE
   ```
 
-  Send to one game role as `--to APP/ROLE`, or to its default role as `--to APP --default-role` (for a single-role app, its only role);
-  `--to APP` alone of a game with several roles is `role-ambiguous`. The key makes a retry the same message: the first write wins and a retry exits 0 with
-  `duplicate: true`. Retry only on exit 1; exit 3 is a refusal printed as `{"error":CODE}` on
-  stderr, and exit 2 a usage error. See
+  Send to one game role as `--to APP/ROLE`, or to its default role as
+  `--to APP --default-role` (for a single-role app, its only role); `--to APP` alone of a game
+  with several roles is `role-ambiguous`. The key makes a retry the same message: the first write
+  wins and a retry exits 0 with `duplicate: true`. Retry only on exit 1; exit 3 is a refusal
+  printed as `{"error":CODE}` on stderr, and exit 2 a usage error. See
   [send a message](../reference/messages.md#send-a-message). `--from` need not name a configured
   or registered role: in a root that does not configure `delivery-kit`, such as a standalone
-  project after `init`, the message is stored from the declared sender `delivery-kit`.
+  project after `init`, the message is stored from the declared sender `delivery-kit`. An address
+  of a configured app must name one of its roles, and the reserved `coordination-kit` identities
+  are refused with `sender-invalid`.
 
 - **State folder:** keep Delivery Kit's state in its own folder `.delivery-kit/` beside
   `delivery-kit.json` at the [root](../reference/registry.md#role-list) that `role list` reports,
@@ -391,7 +347,8 @@ needs to be run or configured for it.
 
 - A new role's session runs `join APP/ROLE`, `join APP --default-role` for the app's default role,
   or `join APP` for a single-role app; the first bind creates the registry, and the role's harness
-  is the harness it first joins from. A role bound
+  is the harness it first joins from. A role new to the registry records the session's linked
+  worktree of its app as its worktree, else the app's directory. A role bound
   to another conversation is taken over by a Claude `/clear` successor, by
   `join ADDRESS --replace` from a new session on the same harness once the old session has ended,
   or through a handoff to the other harness. Replace a closed session with `join --replace`
@@ -420,8 +377,8 @@ instead of editing `registry.json`. An app inside a larger checkout syncs its wo
 
 ### Resume
 
-Resume the writers on the new pins. Check `role check`, `msg peek` for each role, `status` and
-`check`, and confirm the next wake reaches each role through its channel or Codex queue.
+Resume the writers on the new pins. Check `role check`, `status` and `check`, run `msg peek` in
+each role's session (a plain shell is refused with `session-required`), and confirm the next wake reaches each role through its channel or Codex queue.
 
 ## Filesystem authority
 

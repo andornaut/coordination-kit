@@ -100,7 +100,8 @@ review. Include each stage at most once. When using both, put
 The PR stage controls how the ready candidate merges.
 
 - **Without PR review**, run `ck work merge ID` after checks and authorization to push. It
-  fast-forwards the configured remote branch to the exact candidate.
+  fast-forwards the configured remote branch to the exact candidate. With `requiredChecks`
+  configured, it first requires them to have passed on the candidate head.
 - **With PR review**, push the candidate branch when authorized. Run `ck work pr ID` to open a
   pull or merge request for that branch and head, or link an existing one with
   `ck work pr ID --number N`. Complete review in the forge. A person can merge there, or the
@@ -264,5 +265,6 @@ Recreate distinct work there under a fresh ID, carrying the source changes and d
 references forward explicitly. Verify the item's state and candidate before resuming. Keep the
 old checkout until all local work and holds are accounted for. Do not replace journal files,
 reset the base ref or force push. If the journal branch disappeared or diverged, restore the
-accepted history before retrying. The local `refs/coordination-kit/work-base` ref keeps the last
-observed commit.
+accepted history before retrying. The local `refs/coordination-kit/work-base` ref, or
+`refs/coordination-kit/work-base-APP` for an app in a subdirectory, keeps the last observed
+commit.

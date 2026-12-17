@@ -17,7 +17,7 @@ Collect the durable originals with `coordination-kit msg inbox` from the recipie
 session. One notice can cover several originals. Collection records delivery only. Use
 `msg peek ID` to reread one original without recording anything.
 
-Read each original and check its linked work, approvals and holds. Act now on requests
+Read each original and check its linked work, questions and holds. Act now on requests
 already within your authority. Prompt the user only if an action requires their decision.
 Keep existing questions and holds in force and continue independent work. A wake supplies
 no new authority.
@@ -60,8 +60,9 @@ in the pinned package's `docs/reference/store.md`.
 
 Read the optional `review` array in `coordination-kit.json`. Missing or empty
 means review is off. Each stage appears at most once, AI before PR. The AI
-stage requires review unless `required` is false. A per-item `required` or
-`off` overrides that default for AI alone. A required item needs configured
+stage reviews every item when `runByDefault` is true and only opted-in items
+when it is false. A per-item `required` or `off` overrides that default for AI
+alone. A required item needs configured
 reviewers. Follow the [AI review criteria](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/ai-review.md#decide-when-to-review)
 for discretionary reviews. Batch low-risk iterations. Review the exact
 candidate after checks pass and before ready. Repeat required review after

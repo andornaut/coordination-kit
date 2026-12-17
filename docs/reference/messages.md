@@ -25,11 +25,12 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
   to a root that does not configure it. The reserved `coordination-kit` identities are never a
   sender.
 - **Verification:** each message reports `senderVerification`. It is `verified` when the sending
-  session is bound to the sender role, and `declared` for a `--from` sender without that session
-  and for the operator. The recipient decides how much a declared sender may ask for; work approval
-  and owner acceptance still come from work and decision records.
+  session is bound to the sender role, and for the watchdog's own reports. It is `declared` for a
+  `--from` sender without that session and for the operator. The recipient decides how much a
+  declared sender may ask for; work approval and owner acceptance still come from work and
+  decision records.
 - **Body:** exactly one of `--body TEXT` or `--body-file FILE`, valid UTF-8, nonempty, at most
-  1 MiB, and not shaped like a secret.
+  1 MiB, and matching no [secret shape](store.md#message-lifecycle).
 - **Links:** repeated `--link KIND=REF`, such as `work=dashboard:dash-0017`.
 
 ### Message keys
@@ -40,9 +41,9 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 
 - the same sender, key and recipient again returns the stored original with `duplicate: true` and
   exit 0 without storing it again. The first write wins: a different body or links on a retry are
-  ignored. While the original is unread and no wake covers it on the recipient's current binding,
-  such as after a send whose wake attempt failed with exit 1, the retry attempts the wake under the
-  same guards as a first send; otherwise it attempts none;
+  ignored. While the original is unread and no recorded wake attempt covers it on the recipient's
+  current binding, such as after a send that exited 1 before recording its wake or after a rebind,
+  the retry attempts the wake under the same guards as a first send; otherwise it attempts none;
 - the same sender and key for a different recipient is `id-conflict`;
 - different senders may use the same key.
 
@@ -52,8 +53,9 @@ Without `--key` each send stores a new message with a random ID.
 
 `msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
 [exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
-or key, `--default-role` with `--to APP/ROLE` and an unreadable `--body-file`, 3 for a refusal, and 1 for a transient failure, such as
-`journal-busy` or `registry-unavailable`, which a retry may clear.
+or key, `--default-role` with `--to APP/ROLE` and an unreadable `--body-file`; 3 for a refusal;
+and 1 for a transient failure, such as `journal-busy` or `registry-unavailable`, which a retry may
+clear.
 
 The refusal codes for exit 3 are:
 
@@ -61,7 +63,7 @@ The refusal codes for exit 3 are:
 | ---------------------------- | ---------------------------------------------------------------------------- |
 | `recipient-unregistered`     | `--to` names an unknown app or role, or a role with no registry entry.       |
 | `role-ambiguous`             | `--to APP` without `--default-role` names an app with several roles.         |
-| `sender-invalid`             | `--from` names a reserved identity or no configured role of its app.         |
+| `sender-invalid`             | `--from` names a reserved identity, or no single configured role of its app. |
 | `caller-unbound`             | Without `--from`, the session matches no registered role.                    |
 | `caller-ambiguous`           | Without `--from`, both session variables are set or the session binds twice. |
 | `id-conflict`                | The key's message ID is stored for another recipient or sender.              |
@@ -84,16 +86,17 @@ coordination-kit --root /path/to/workspace msg send --from delivery-kit \
 - [`msg inbox`](commands.md#msg-inbox) collects the session role's open messages with their
   bodies. It marks `sent` messages `delivered`, clears the role's wake state and starts a new wake
   failure streak. A repeated read prints the same messages until the recipient closes them.
-- [`msg peek`](commands.md#msg-peek) prints the same listing and records nothing, so it works while
-  the role is held. `msg peek ID` prints one message with its body and wake diagnostics for any
-  caller.
-- [`msg history`](commands.md#msg-history) prints message events in order, metadata only.
+  `--all` also lists the role's closed messages.
+- [`msg peek`](commands.md#msg-peek) prints the same listing without recording delivery.
+  `msg peek ID` prints one message with its body and wake diagnostics for any caller.
+- [`msg history [ADDRESS]`](commands.md#msg-history) prints message events in order, metadata
+  only, optionally those that touch the addressed roles or a declared sender.
 
 Message reads have no access control: any caller that can run the CLI against the store can read
 every message. Restrict filesystem access to the store instead.
 
-A message is `sent`, then `delivered` by the recipient's own `msg inbox`, then `handled` or
-`superseded`. It stays open until the recipient, or the operator, runs
+A message is `sent`, then `delivered` when the recipient collects it with `msg inbox` or closes
+it, then `handled` or `superseded`. It stays open until the recipient, or the operator, runs
 [`msg close`](commands.md#msg-close) or [`msg transfer`](commands.md#msg-transfer). An open
 message the recipient has read but not acted on stays in its inbox; track a wait in the work item,
 question or hold it depends on.
@@ -109,8 +112,9 @@ coordination-kit msg close "$first" --also "$second" --also "$third" \
 The batch writes the same successor and evidence on every listed original in one transaction, or
 nothing if any of them cannot be closed.
 
-For `--evidence`, cite a durable artifact, commit or receipt, starting with a letter or digit, such
-as `artifact:OWNER/ITEM/receipt.json` for a file under `artifacts/` in the
+For `--evidence`, cite a durable artifact, commit or receipt as one token of at most 512
+characters from letters, digits and `._:/#@+-`, starting with a letter or digit, such as
+`artifact:OWNER/ITEM/receipt.json` for a file under `artifacts/` in the
 [state directory](configuration.md#state).
 
 ## Record a user decision
@@ -139,22 +143,20 @@ conversation's queue through the Codex control socket. Both carry the same fixed
 format `action-v3`:
 
 ```text
-Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. Act now on
-requests already within your authority. Prompt the user only if an action requires their decision.
+Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. Act now on requests already within your authority. Prompt the user only if an action requires their decision.
 ```
 
 - One outstanding wake covers every message sent before the recipient's next inbox read. A send
   while a wake is outstanding reports `coalesced`.
-- A guard withholds the wake (`guarded`) while [wakes are paused](commands.md#wake-pause), while the
-  role is held, unbound or has a pending question or active hold, or while its Codex queue already
-  holds the notice or cannot be verified (the `native-notice-*` reasons). The messages stay in the
-  inbox.
-- A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one. After
-  three failed or guarded wakes without an inbox read, the store sends one
+- A [guard](store.md#wakes) withholds the wake (`guarded`) while
+  [wakes are paused](commands.md#wake-pause), while the role is unregistered, held, unbound or has
+  a pending question or active hold, or for Codex while the thread cannot take input now or its
+  queue already holds the notice or cannot be verified (the `native-notice-*` reasons). The
+  messages stay in the inbox.
+- A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one.
+  Repeated failed or guarded wakes send one
   [wake failure report](store.md#wake-failure-reports) to the configured
-  [coordinator](configuration.md#coordinator) from `coordination-kit/watchdog`. Wakes withheld by
-  the recipient's own pending question, a hold on the role or its app, or a wake pause do not
-  count.
+  [coordinator](configuration.md#coordinator).
 - `msg peek ID` shows the first wake and the latest outcome, reason, blocker and next safe action.
 
 Codex queue items claimed by earlier releases keep their text format (`action-v1` or `action-v2`,
@@ -170,9 +172,10 @@ A wake file tells a Claude session that messages wait, without carrying them. Ea
 { "schema": 1, "seq": 3, "role": "dashboard/builder", "count": 2 }
 ```
 
-`seq` increases by one per write and `count` is the unread count. The file is replaced atomically
-under a per-role lock, and a torn file, whose seq is unknown, is refused. Because the file is keyed
-by role, a rebind changes nothing for the channel.
+`seq` increases by one per write and `count` is the number of unread messages the wake covers.
+The file is replaced atomically under a per-role lock. A torn or malformed file, whose seq is
+unknown, is refused, and the wake fails. Because the file is keyed by role, a rebind changes
+nothing for the channel.
 
 ## Wake channel
 
@@ -198,8 +201,9 @@ to the session's MCP configuration, as in the
 ```
 
 The server identifies itself as `coordination-kit`; Claude Code labels the channel by its key in
-the MCP configuration. A session reads its MCP configuration only at launch, and `/mcp` reconnect restarts the same command.
-The command names no kit version, so an upgrade needs `npm ci` at the root and a reconnect.
+the MCP configuration. A session reads its MCP configuration only at launch, and `/mcp` reconnect
+restarts the same command. The command names no kit version, so an upgrade needs `npm ci` at the
+root and a reconnect.
 
 The channel takes its identity from the session: the role whose effective Claude conversation is
 the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with
@@ -210,26 +214,31 @@ directory under `$CLAUDE_CONFIG_DIR/projects` (else `$HOME/.claude/projects`), t
 whose header records a `clear` from that ID, for at most 16 steps. No successor, several, or a
 fork or resume leaves it unresolved; it never guesses. While unresolved it checks the binding on
 every poll and scans the lineage at most once a minute. Once resolved, the role stays fixed, so the
-channel keeps announcing the role's wakes after `join` rebinds it.
+channel keeps announcing the role's wakes after `join` rebinds it. A role renamed in the
+configuration is resolved again under its new name.
 
-After `notifications/initialized` the server polls the role's wake file. Each seq increase emits
-one notification with the [notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`.
-Increases between two polls coalesce, a seq is never announced twice and a lower seq is never
-announced. A wake present when the channel starts is announced once. A missing, torn or malformed
-file is skipped until a later poll.
+After `notifications/initialized` the server polls the role's wake file after every client message
+and every 5 seconds (`--poll-seconds SECONDS`). Each seq increase emits one notification with the
+[notice](#wake-notices) and `meta` `{"kind":"wake","seq":"N"}`. Increases between two polls
+coalesce, a seq is never announced twice and a lower seq is never announced. A wake present when
+the channel starts is announced once. A missing, torn or malformed file is skipped until a later
+poll. While [wakes are paused](commands.md#wake-pause) the channel announces nothing, and it
+announces a pending increase at the first poll after `wake resume`.
 
 ### Channel status file
 
-When it resolves its role, the channel writes `.coordination-kit/channel/roles/<role>.json`, and
-updates it only after verifying `/clear` lineage to a new binding. A failed write never stops the channel.
-The file shows that a channel resolved its role, never that it is still connected.
+When it resolves its role, the channel writes `.coordination-kit/channel/roles/<role>.json`.
+`conversation` is the last binding the channel proved it serves; it is rewritten only after the
+channel verifies `/clear` lineage to a new binding, checked at most once a minute. A failed write
+never stops the channel. The file shows that a channel resolved its role, never that it is still
+connected.
 
 ```json
 {
   "schema": 2,
   "role": "dashboard/builder",
   "conversation": "UUID",
-  "version": "20.0.0",
+  "version": "20.1.0",
   "distSha256": "HEX",
   "pid": 4242,
   "startedAt": "ISO",

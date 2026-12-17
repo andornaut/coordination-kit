@@ -32,15 +32,15 @@ patched `katex` without the override.
 | `npm run build`         | Build the CLI and public build API bundles and declarations.                                     |
 | `npm test`              | Unit tests, using at most four workers by default; build first.                                  |
 | `npm run contract`      | Build, contract types and the complete native contract suite.                                    |
-| `npm run package:check` | Inspect the extracted CLI, skill installer, build API subpaths and strict NodeNext declarations. |
+| `npm run package:check` | Inspect the extracted CLI, skill sync on `join`, build API subpaths and strict NodeNext declarations. |
 
 Explicit source or contract paths passed to `npm run verify --` select the corresponding suite;
 unscoped filters apply to both. Standalone `npm run contract -- --lock` regenerates the contract
 lockfile with native npm. Ordinary Git commits run serial local lint-staged, with direct Prettier
 and ESLint fixes that preserve Git's staged/unstaged workflow.
 
-CI runs the same checks as `make lint` for pull requests and pushes to `main`. The runner uses
-the pinned Node version directly.
+CI runs the `make lint` checks and separate `build`, `test`, `contract` and `package` jobs for pull
+requests and pushes to `main`. The runner uses the pinned Node version directly.
 It skips `build`, `test`, `contract` and `package` only when it can confirm a nonempty diff
 confined to `docs/` against an ancestor base. Forced pushes and new branches run every job.
 
@@ -107,7 +107,7 @@ host name; the layers below take them as explicit leading parameters or context 
 and the projections in `projections/` sit below `db.ts`, so every record module can take a `Store`.
 The store opens through `context.ts`. Its record families live under `messages/`, `decisions/`,
 `sessions/`, `projects/`, and `work-records/`. `files/` owns file-backed authority, including
-`files/compaction/`, and `maintenance/` holds store rebuild.
+history prune in `files/compaction/`, and `maintenance/` holds store rebuild.
 
 `core/address.ts` owns slugs and addresses, `core/configuration/` owns the layout and the
 `coordination-kit.json` schema, `core/files/` owns durable

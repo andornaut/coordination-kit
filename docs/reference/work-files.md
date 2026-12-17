@@ -10,8 +10,9 @@ this repository follows.
 
 An item is either described by its work file on `main`, or proposed in the store with
 [`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
-([standalone walkthrough](../guides/standalone.md#start-and-build)). Each `work` verb accepts the
-kinds it applies to and refuses the other with `work-verb-unsupported`.
+([standalone walkthrough](../guides/standalone.md#start-and-build)); an item proposed in the
+store keeps that kind after its file is written. Each `work` verb accepts the kinds it applies to
+and refuses the other with `work-verb-unsupported`.
 
 ## Work references
 
@@ -50,7 +51,7 @@ Without `owner`, the item belongs to the app's only role, else to the role named
 `design` area. `check`, `work start`, `work show`, `work list` and
 `work propose --owner` resolve the address the same way; a bare role name such as `builder` names no
 role. An item whose owner resolves to no role is refused with `owner-unresolved`, and `check`
-reports it as `field-invalid`.
+reports an `owner` that names no role of the app as `field-invalid`.
 
 ## Verification
 
@@ -112,8 +113,9 @@ refuses with `project-forge-unconfigured`. Configure only the checks and GitHub 
 
 ## Close on shipment
 
-The owner closes an open item with one `work verify APP:WORK_ID` after integration and the
-required checks or shipment. The recorded finish supplies the done status in `status`.
+The owner closes a work-file item (`proposed`, `approved`, `done` or `superseded`) with one
+`work verify APP:WORK_ID` after integration and the required checks or shipment. The recorded
+finish supplies the done status in `status`.
 
 1. The merge is the item's last recorded `merged` commit, else the commit on the default branch
    that set `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when
@@ -161,6 +163,7 @@ the `repository` field of the app's `package.json`. A URL of another location do
 | `design-unknown`                                                    | `design` names an existing `docs/design/<area>.md`.                                                                                                                                                                        |
 | `supersedes-missing`                                                | Every `supersedes` target is an existing work item.                                                                                                                                                                        |
 | `home-path`, `session-uuid`, `host-name`                            | No work file, design file or the convention document contains a home-directory absolute path, a UUID or this machine's host name.                                                                                          |
+| `app-root-conflict`                                                 | An app other than the root has no `coordination-kit.json` of its own, in its directory or at the top of its checkout.                                                                                                      |
 | `work-dir-missing`                                                  | `docs/work/` exists.                                                                                                                                                                                                       |
 | `broken-link`, `broken-anchor`, `broken-work-ref`, `duplicate-rule` | Local links, anchors and work references in the documentation resolve, and each rule anchor is defined once. Links in finished work files are not checked.                                                                 |
 | `app-unavailable`, `docs-unavailable`                               | The app's checkout or its committed documentation could not be read.                                                                                                                                                       |

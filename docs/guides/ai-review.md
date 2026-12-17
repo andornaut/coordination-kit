@@ -9,7 +9,7 @@ reviewers inspect the candidate. The implementing agent owns fixes.
 Review feature-complete work that adds a capability, changes a workflow, or
 affects shared contracts, persisted data, or delivery. Judge the whole
 candidate, including follow-ups. A small diff can still change a consequential
-behavior.
+behaviour.
 
 When review is discretionary, skip a separate AI review for narrow, low-risk
 follow-ups. Examples include copy edits, help text corrections, and
@@ -111,7 +111,8 @@ ck work ai-review ops-0001 --head "$head"
 When `work ready` refuses with `ai-review-required`, it names the review command
 to run. Run it from the same checkout.
 
-Read the structured review result before continuing.
+Read the structured review result before continuing. `work ai-review` exits 0 for `off`,
+`passed` and `advisory`, and 1 otherwise.
 
 - `off` means no AI review ran. Check the item override and configured stages.
 - `passed` permits ready for the reviewed commit. Existing review and delivery

@@ -1,29 +1,36 @@
 # Messages
 
-Messages live in the coordination store: `msg send` commits the original before anything native
-happens, and the recipient pulls it with `msg inbox`. The payload-free notice asks the recipient
-to act now within existing authority and prompt only for a required user decision. One adapter
-per harness delivers it to the role's current binding: a per-role wake file that the wake channel
-announces, so it follows a `/clear` rebind, or one guarded Codex control-socket queue add.
-Registry state, holds and pending questions guard every wake. A guarded or failed wake leaves
-nothing outstanding, so the next stored original retries one wake. Three failed or guarded wakes
-without an inbox read send one report to the configured coordinator from the reserved
-`coordination-kit/watchdog` sender. Wakes withheld by the recipient's own pending question, a hold
-on the role or its app, or a wake pause are expected and do not count.
+The store, not the native transport, holds every message. `msg send` commits the original before
+anything native happens, so a lost or refused wake never loses a message, and the recipient pulls
+its inbox rather than receiving a payload.
 
-The sender is the session's binding, the operator, or an address named with `--from`, which need
-not be configured or registered, and each message records whether its sender was `verified` by a
-session or `declared`. A send key derives the message ID from the sender and key, so an unattended
-sender retries safely: the first write wins and a retry returns it as a duplicate. A refusal exits 3, distinct from a transient
-failure, 1, so a runner knows when to retry.
+- **Wakes carry no payload.** A wake is a fixed notice that tells the recipient to collect its
+  inbox, act within its existing authority and prompt only for a required user decision. It grants
+  no authority and never changes message state, so wake acceptance is evidence of transport only.
+- **One wake path per harness, keyed by role.** A Claude role's wake file is announced by the wake
+  channel its session launched, so a wake follows a `/clear` rebind without a new configuration.
+  A Codex role gets one guarded queue add on its current conversation.
+- **At most one outstanding wake.** Sends coalesce behind an outstanding wake until the next inbox
+  read. A guarded or failed wake leaves nothing outstanding, so the next send tries again.
+- **Guards before transport.** Registry state, holds, pending questions and a workspace wake pause
+  withhold a wake, so a held or waiting role is not interrupted. Repeated failed or guarded wakes
+  that the recipient's own state does not explain alert the configured coordinator once per inbox
+  read, so a stuck role is noticed without a separate monitor.
+- **Declared senders.** A tool without a session, such as a delivery runner, names its sender
+  with `--from`, configured or not. Each message records whether a session `verified` its sender
+  or the sender was `declared`, so a recipient can weigh the request; work approval and owner
+  acceptance still come from work and decision records.
+- **Safe retries.** A send key derives the message ID, so an unattended sender can retry without
+  duplicating a message. A refusal exits 3 and a transient failure 1, so a runner knows when a
+  retry can help.
+- **Explicit disposition.** A message stays open until its recipient closes it as handled or
+  superseded, or transfers it to live work, a pending question or a successor. There is no
+  deferral state: a wait belongs to the work item, question or hold it depends on. An inbox read
+  prints every open message, so its output depends only on the open set.
+- **No read access control.** Anyone who can run the CLI against the store can read every message.
 
-Native or channel acceptance records a wake result. The recipient's inbox pull records message
-delivery and prints every open message with its body, so the output depends only on the open
-set. A message stays open until the recipient closes it as handled or superseded, or transfers
-it; there is no deferral state. `msg peek` reads the same listing, or one message by ID with its
-wake diagnostics, without recording anything. Message reads have no access control.
-
-Reference: [messages](../reference/messages.md), [commands](../reference/commands.md#msg-send).
+Reference: [messages](../reference/messages.md), [store](../reference/store.md#message-lifecycle),
+[commands](../reference/commands.md#msg-send).
 
 ## Work items
 

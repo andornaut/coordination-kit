@@ -10,7 +10,8 @@ reports.
 Identity comes only from the calling session's registry binding. A plain shell is the operator,
 recorded as `coordination-kit/operator`, and may act on any record. Coordination Kit writes its
 own reports as `coordination-kit/watchdog`. `msg send --from` is the one place a caller names its
-sender, so a runner without a session can send as its own address, configured or not.
+sender, so a runner without a session can send as its own address: a configured role, or any other
+well-formed address, recorded as a declared sender.
 
 Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
 belongs to Coordination Kit: `join`, `role list`, `role check` and handoffs. Anything that needs a
@@ -19,7 +20,7 @@ and `question list` instead of the registry file.
 
 Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its
 runner sends notices with `msg send --from delivery-kit --key KEY` and records deployment with
-`work commit SHA --stage deployed|published`. Coordination Kit reads no Delivery Kit
+`work commit WORK SHA --stage deployed|published`. Coordination Kit reads no Delivery Kit
 configuration or runner state. Project maintainers own configuration and pins. Each kit supports
 standalone installation.
 
@@ -28,8 +29,8 @@ reads every app's checkout through local Git refs only and derives one status pe
 front matter, store records, the landing commit on `main` and recorded or tagged delivery
 evidence.
 
-Reference: [libraries](../reference/libraries.md),
-[work files](../reference/work-files.md), [status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
+Reference: [libraries](../reference/libraries.md), [work files](../reference/work-files.md),
+[status](../reference/commands.md#status), [upgrading](../guides/upgrading.md).
 
 ## Work items
 

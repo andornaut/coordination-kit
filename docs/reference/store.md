@@ -124,6 +124,8 @@ The committed journal is append-only.
 | `prevHash` | The previous event's `hash`; 64 zeros for seq 1.                                                          |
 | `hash`     | sha256 of `prevHash`, a newline and the canonical JSON of `{actor, at, key, kind, payload, schema, seq}`. |
 
+Some historical events also carry `actor.worker`, which is part of the hash input.
+
 Coordination Kit writes these kinds:
 
 | Family    | Kinds                                                                                                                                              |
@@ -191,17 +193,10 @@ History before the marker predates Coordination Kit 20 on the store:
    `superseded` with `--superseded-by`) or `msg transfer`. Closing a message that is still `sent`
    also records its collection.
 
-`msg peek` lists the same messages without recording anything, and `msg peek ID` reads one
-message with its body and wake diagnostics for any caller. `msg history` prints message events in
-sequence order, metadata only.
-
-A send with a [key](messages.md#message-keys) gets a derived ID, so a retry with the same sender
-and key returns the stored original with `duplicate: true`: the first write wins. The same ID to
-another recipient is `id-conflict`. Repeating an identical close is a no-op; any other change to a
-closed message is `already-closed`.
-
-`senderVerification` is `verified` when the sending session's binding is the sender, or for the
-watchdog, and `declared` for an operator send or a `--from` sender without its own session.
+`msg peek` and `msg history` read without recording anything; see
+[read and close messages](messages.md#read-and-close-messages). A send with a
+[key](messages.md#message-keys) gets a derived ID, so a retry returns the stored original. Repeating
+an identical close is a no-op; any other change to a closed message is `already-closed`.
 
 `msg send` refuses a body over 1 MiB (`body-too-large`) and a body that matches a secret shape
 (`secret-shaped-body`). The shapes favour recall over precision; rephrase a refused body that holds
@@ -249,10 +244,12 @@ role's current binding:
   in the state directory. Definitive outcomes also keep a compact proof in the journal.
 
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
-outstanding wake for its current binding. The store then checks, in order:
+outstanding wake for its current binding. A generated work notice whose block or ready transition
+is no longer current does not count as a `sent` message here. The store then checks, in order:
 
-1. The registry: an unregistered, unbound or held recipient (`ownership` not `active`, or
-   `phase` `held` or `source-held`) gets no wake.
+1. The registry: an unregistered (`recipient-unregistered`), held (`recipient-held`: `ownership`
+   not `active`, or `phase` `held` or `source-held`) or unbound (`recipient-unbound`) recipient
+   gets no wake.
 2. The [workspace wake pause](#workspace-wake-pause).
 3. The store guard, `questionHoldGuard`: a pending question owned by the recipient
    (`recipient-question-pending`) or an active hold on the recipient's role or app
@@ -260,9 +257,17 @@ outstanding wake for its current binding. The store then checks, in order:
    handoff's target harness.
 
 The guard is checked when claiming a wake and again before native delivery. For Codex the queue
-path also checks that the thread takes direct input, waits on no question or approval
-(`state-unavailable`), and has no earlier notice for the role still queued
+path also checks that the binding has not changed (`recipient-binding-changed`), that the thread
+takes direct input (`input-unavailable`) and waits on no question or approval
+(`state-unavailable`), and that no earlier notice for the role is still queued
 (`native-notice-already-queued`). A refusal is logged as `guarded` and leaves nothing outstanding.
+
+In a standalone project, whose one app is at `.`, a Codex wake first reads the bound thread. When
+that thread is archived, the wake looks for exactly one live root thread in the role's worktree
+with the archived thread's name that takes direct input, rebinds the role's Codex conversation to
+it under a revision-checked registry write and wakes it. Any doubt leaves the binding unchanged and
+guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
+`codex-replacement-ambiguous`.
 
 An inbox read clears the outstanding wake on either harness. A `guarded` or `failed` wake leaves
 nothing outstanding, so the next stored original attempts one new wake. An `accepted` or Codex
@@ -304,7 +309,8 @@ role's own failed wakes are never reported to itself.
 `wake pause` waits for in-flight automatic wakes, then writes the marker
 `workspace-wakes-paused.json` in the state directory. `wake resume` removes it and `wake status`
 reads it. Each prints `{"paused": BOOL}`. While paused, messages still commit and recipients can
-read their inbox, but new wakes are withheld as `workspace-wake-paused`. The pause preserves
+read their inbox, but new wakes are withheld as `workspace-wake-paused` and the
+[wake channel](messages.md#wake-channel) announces nothing until `wake resume`. The pause preserves
 registry bindings and holds. An unreadable marker reads as paused. Codex input accepted before the
 pause stays in the native queue.
 
@@ -336,10 +342,13 @@ pause stays in the native queue.
 The owning role, from any binding on either harness, or the operator answers, links or cancels a
 question (`not-owner` otherwise).
 
-Titles, reasons and options are single lines with no secret shape; native prompt titles keep their
-line breaks, up to 4096 UTF-8 bytes. Decision text goes into a public work file, so it is one line
-of at most 1000 characters with no secret shape, home-directory path, UUID or this machine's host
-name (`text-not-public`). The host name is read at run time and never stored.
+A question title keeps its line breaks, up to 4096 UTF-8 bytes (`invalid-title`). Up to 8 options
+take a one-line label of at most 200 characters and an optional one-line description of at most
+1000 (`invalid-options`). Hold and cancellation reasons are one line of at most 1000 characters
+(`invalid-reason`). None may match a secret shape (`secret-shaped-body`). Decision text goes into a
+public work file, so it is one line of at most 1000 characters with no secret shape,
+home-directory path, UUID or this machine's host name (`text-not-public`). The host name is read
+at run time and never stored.
 
 ### Native prompt presentation and recovery
 
@@ -361,10 +370,10 @@ with the form.
 
 The projection reads `<app path>/docs/work/<W>.md` in the main checkout of the question owner's
 app, which must be on the app's default branch (`main-checkout-not-main`). The work item must
-belong to that app (`work-app-mismatch`). Once the file is readable, `question.answered` assigns a number
-one above the highest in the store and the work file. An earlier unnumbered answer for the same
-item must be projected or kept store-only first (`decision-predecessor-pending`). `--supersedes`
-must name an existing number (`invalid-supersedes`).
+belong to that app (`work-app-mismatch`). Once the file is readable, `question.answered` assigns a
+number one above the highest in the store and the work file. An earlier unnumbered answer for the
+same item must be projected or kept store-only first (`decision-predecessor-pending`).
+`--supersedes` must name an existing number (`invalid-supersedes`).
 
 ```text
 - D<n> (<by>, YYYY-MM-DD; answers <Q>[; supersedes D<k>]): <text>
@@ -391,8 +400,8 @@ until numbering succeeds.
 - `APP:WORK_ID` holds one work item of a configured app, scope `work:APP:WORK_ID`. A work target
   always names its app, because a bare slug is an address.
 
-An unknown app or role in an address is `unknown-address`; an unknown app in a work target is
-`app-unknown`. Without an ID the hold gets the next
+An unknown app or role in an address, or an unknown app in a work target, is `unknown-address`.
+Without an ID the hold gets the next
 `h-<owner>-<n>`, with `/` and `_` written as `-` (`h-archies-dog-walks-tech-1`). Setting the same
 ID again with the same owner, scope and reason while it is active is a no-op; any other reuse,
 including after release, is `id-conflict`. `hold release HOLD_ID` releases a hold for its owner or
@@ -428,7 +437,12 @@ outcome and its decision. An absent store reads as empty.
 `join [ADDRESS]` runs at a session's startup or resume:
 
 - A role with no conversation on its effective harness is bound to the session, which makes the
-  session's harness the role's harness. Without a registry, this writes the first one.
+  session's harness the role's harness. Without a registry, this writes the first one. A role new
+  to the registry records its `worktree` from the session: the app's directory in the session's
+  checkout when that is a linked worktree of the app's repository (a session in
+  `ada/.worktrees/tech` of an app at `ada` that is its own repository records
+  `ada/.worktrees/tech`), else the app's path. An existing record keeps its
+  worktree.
 - A session already bound to the role resumes. A session bound to another role is
   `caller-bound`; a role bound to another conversation is `role-bound`.
 - A Claude role cleared with `/clear` is rebound (below).
@@ -448,9 +462,9 @@ version, plus `replaced`, the previous conversation, after a `/clear` rebind or 
 prints the binding, the registry revision, phase and ownership, the checkpoint path
 `handoffs/<role key>/current.md` in the state directory, counts of pending questions, active holds
 and open messages, and the role's open handoffs. `bound` is true when the join wrote the binding.
-`join` also syncs the managed skills into the role's directory on a first bind and whenever the
-last sync recorded another CLI version, and reports it as `skillSync`. A failed sync is reported
-and the session still starts.
+`join` also syncs the managed skills into the role's worktree whenever it writes the binding and
+whenever the last sync recorded another CLI version, and reports it as `skillSync`. A failed sync
+is reported and the session still starts.
 
 ### Rebind after /clear
 
@@ -506,9 +520,10 @@ both replay.
 ## Work records
 
 Owner, scope, criteria and decisions stay in the work file, `<app path>/docs/work/<id>.md` on its
-checkout's default branch (`defaultBranch`, `main` unless configured). The store holds each item's live progress, keyed by app ID and work ID.
-Commands take `APP:WORK_ID`, or a bare ID in the app holding the working directory or the only app
-(`work-app-required` otherwise). See [work files](work-files.md).
+checkout's default branch (`defaultBranch`, `main` unless configured). The store holds each
+item's live progress, keyed by app ID and work ID. Commands take `APP:WORK_ID`, or a bare ID in
+the app holding the working directory or the only app (`work-app-required` otherwise). See
+[work files](work-files.md).
 
 The owner is the front-matter `owner`, one role of the app (`APP/ROLE`, or `APP` for a single-role
 app); else the app's only role; else the role named by the item's `design` area (`APP/<area>`)
@@ -611,8 +626,8 @@ replays the reduced checkpoint in memory and reports the head, active-state veri
 counts, the proposed retirement digest and the peak storage estimate. It creates no files.
 
 - The storage check counts allocated blocks across the state directory, the app runtime state and
-  the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
-  (`history-prune-storage-limit`).
+  the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping location. Staging
+  must fit below the 10 GB ceiling and on the journal's filesystem (`history-prune-storage-limit`).
 - `--target-bytes BYTES` reports progress toward a one-time target for the same roots (for 1 GB,
   `1000000000`). It is informational.
 - `--retire-projections` adds recognized role and coordinator projection files that match the
@@ -638,7 +653,8 @@ remains the operator entry point; the library serves kits that embed the same li
   `Store.fromEvents(clock, events)` verifies and replays a detached snapshot.
   `Store.forLayout({clock, env}, layout)` opens a root's journal, creating it on the first write.
   `Store.readLayout({env}, layout)` opens it read-only: null when absent, and an append refuses
-  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and the state directory.
+  `store-read-only`. `storePath(layout)` and `storeRoot(layout)` give the journal and the state
+  directory.
 - A store has `append({key, kind, actor, payload, at?})`, which returns `{event, duplicate}`,
   `transaction(body)`, `events({afterSeq, kinds})`, `head()`, `eventByKey(key)`, `verify()`,
   `rebuild()` and `index`. `canonicalJson` and `eventHash` reproduce the chain.

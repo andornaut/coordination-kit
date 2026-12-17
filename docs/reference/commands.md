@@ -44,9 +44,9 @@ configuration later; `APP/ROLE` means that one role. A single-role app has one u
 addressed and stored as `APP`, so `APP/ROLE` is refused for it. Where a value must name exactly one
 role (`msg send --to` and `--from`, `join`, `handoff ready`, a work file's `owner`, `--owner`, the
 configured `coordinator`), `APP` of an app with several roles is refused: `msg send --to`, `join`
-and `handoff ready` refuse it with `role-ambiguous`. `msg send --to APP --default-role` and
-`join APP --default-role` name the app's [default role](configuration.md#apps-and-roles), which
-for a single-role app is its only role;
+and `handoff ready` refuse it with `role-ambiguous`, and `msg send --from` with `sender-invalid`.
+`msg send --to APP --default-role` and `join APP --default-role` name the app's
+[default role](configuration.md#apps-and-roles), which for a single-role app is its only role;
 `--default-role` with `APP/ROLE` is a usage error. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address, including `APP/*`, is a
 usage error (exit 2); a well-formed one that names no configured role is a refusal (exit 3,
@@ -160,10 +160,11 @@ without an address is a usage error.
 - A role with no conversation on its effective harness is bound to the session, and the session's
   harness becomes the role's harness. The first bind creates the registry.
 - A role with no registry record gets one whose `worktree` is the session's checkout when the
-  working directory is in a linked worktree of the app's repository, else the app's path. The
-  app's path below its own checkout root carries over: an app at `ada` in its repository, joined
-  from the linked worktree `.worktrees/tech`, records `.worktrees/tech/ada`. A role that already
-  has a record keeps its `worktree` on every later `join`, `--replace` and handoff.
+  working directory is in a linked worktree of the app's repository that holds the app's
+  directory, else the app's path. The app's path below its own checkout root carries over: an app
+  at `ada` in its repository, joined from the linked worktree `.worktrees/tech`, records
+  `.worktrees/tech/ada`. A role that already has a record keeps its `worktree` on every later
+  `join`, `--replace` and handoff.
 - A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
   transcript proves the session was cleared from that binding with `/clear` (the output adds
   `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
@@ -220,8 +221,8 @@ resolve to the new one. The former name addresses nothing else and is never conf
 
 - The operator or a session of the renamed app may rename; another session is refused with
   `rename-not-authorized`.
-- An app with a role, or two roles of different apps, a role pair across apps, `APP/*` and
-  `FROM` equal to `TO` are usage errors.
+- An app with a role, two roles of different apps, `APP/*` and `FROM` equal to `TO` are usage
+  errors.
 - Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
   `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured; `rename-target-exists`
   with the name or path, `TO` or a directory it would move to exists, or `TO` is a former name;
@@ -441,8 +442,9 @@ coordination-kit msg close ID --superseded-by ID --also ID ... [--work [APP:]WOR
 ```
 
 Closes a message as handled, or as superseded with `--superseded-by`, recording `--work` as
-`APP:WORK_ID`. Only the recipient or the operator closes a message (`not-recipient`). `--question` cites the recipient's answered question
-linked to this message as `question:ID` evidence. `--also` closes further originals with the same
+`APP:WORK_ID`. Only the recipient or the operator closes a message (`not-recipient`).
+`--question` cites the recipient's answered question linked to this message as `question:ID`
+evidence. `--also` closes further originals with the same
 successor and evidence in one transaction that writes nothing if any of them fails; it prints
 `{schema, results}` in input order. Repeating the same close is a no-op.
 
@@ -452,9 +454,11 @@ successor and evidence in one transaction that writes nothing if any of them fai
 coordination-kit msg transfer ID --to work:[APP:]WORK_ID|question:ID|message:ID --evidence REF ... [--acceptance MESSAGE_ID]
 ```
 
-Closes a collected message and records where it continues, in one write: an open work item on
-`main`, whose owner becomes the new owner, a pending question or a successor message. A work target
-that is not open is `message-transfer-target-not-live`.
+Closes a collected message and records where it continues, in one write: a started work item that
+is open on `main`, whose owner becomes the new owner, a pending question or an open successor
+message that links this one. A target that is not live is `message-transfer-target-not-live`. When
+the new owner is not the recipient, `--acceptance` names the owner's later message to the recipient
+accepting the transfer (`message-transfer-acceptance-required` otherwise).
 
 ### msg history
 
@@ -471,13 +475,14 @@ addressed roles. The address of an app the configuration does not declare select
 ### question open
 
 ```text
-coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option LABEL ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
+coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] [--option LABEL ...] [--message UUID] [--depends-on [APP:]WORK_ID ...]
 coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --option-json JSON ... [--message UUID] [--depends-on [APP:]WORK_ID ...]
 ```
 
-Records the session role's prompt and its 1 to 8 choices before the prompt is shown. `--message`
-links a collected original for a later `msg close --question`. `--depends-on` fences those work
-items until the question closes. `--work` names the item the answer's decision line goes to, which
+Records the session role's prompt before the prompt is shown. Choices are optional; when given
+there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
+`--message` links a collected original for a later `msg close --question`. `--depends-on` fences
+those work items until the question closes. `--work` names the item the answer's decision line goes to, which
 must belong to the session role's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
@@ -489,8 +494,10 @@ coordination-kit question answer SAFE_ID [--work [APP:]WORK_ID] --text TEXT [--b
 Records the answer, closes the question and writes the decision line into the recorded work item,
 if any: `<app path>/docs/work/<id>.md` in the main checkout of the question role's app, which must
 be on the default branch. The changed work file is left unstaged. The work item must belong to that
-app (`work-app-mismatch`). A refused answer adds a `Hint:` line naming the
-still pending question. On success it attempts one guarded wake of the question's role.
+app (`work-app-mismatch`). `--supersedes` needs `--work` when the question names no work item. On
+success it attempts one guarded wake of the question's role. When an answer fails and the question
+stays pending, a refusal line adds `pending: {question, wakeGuard}`, and any other failure adds a
+`Hint:` line naming the question and the role whose wakes it withholds.
 
 ### question link
 
@@ -528,10 +535,10 @@ coordination-kit hold set [HOLD_ID] TARGET --reason TEXT
 
 Sets a hold owned by the caller. `TARGET` is `APP/ROLE` for one role, `APP` for every role of the
 app (scope `app:APP`, which also holds roles added to the app later), or `APP:WORK_ID` for one work
-item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes as
-dashes. Until it is released, a hold withholds wakes of each role it holds and refuses
-`work start` of each item it covers: the item itself, or any item a held role owns. `join` counts a
-role's active holds.
+item. Without `HOLD_ID` the ID is generated as `h-<owner>-<n>`, the owner's address with slashes
+and underscores as dashes. Until it is released, a hold withholds wakes of each role it holds and
+refuses `work start` of each item it covers: the item itself, or any item a held role owns. `join`
+counts a role's active holds.
 
 ### hold release
 
@@ -566,8 +573,8 @@ coordination-kit handoff open claude|codex [ADDRESS...]
 
 Opens a handoff with a generated ID `h-<n>` to the named harness for the addressed roles, where
 `APP` names every role of the app, or without an address for every registered role not yet on that
-harness. Every addressed role must be registered (`role-unregistered`) and on the other harness
-(`already-on-target`).
+harness. Every addressed role must be registered (`role-unregistered`), on the other harness
+(`already-on-target`) and in no other open handoff (`handoff-conflict`).
 
 ### handoff ready
 
@@ -587,8 +594,9 @@ as actor. The role must be in an open handoff (`not-in-handoff`) that is still p
 coordination-kit handoff send ID
 ```
 
-Marks the handoff sent once every role is ready (`invalid-transition` otherwise). Each target
-session then runs [join](#join) with the role's address on the target harness.
+Marks the handoff sent once every role is ready (`handoff-not-ready` otherwise; a completed or
+cancelled handoff is `invalid-transition`). Each target session then runs [join](#join) with the
+role's address on the target harness.
 
 ### handoff complete
 
@@ -620,7 +628,8 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 A work item is either proposed in the store with [work propose](#work-propose), or described by
 its work file on the app's `main` (see [work files](work-files.md)). A verb that applies to one kind
 refuses the other with `work-verb-unsupported`. Writes accept the item's owner or the operator
-(`not-owner`). Each write prints one JSON object with `duplicate` and the `record`.
+(`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
+`record` or a proposed item's `task`.
 
 | Proposed item                                            | Work-file item                                     |
 | -------------------------------------------------------- | -------------------------------------------------- |
@@ -684,8 +693,10 @@ records where the work runs.
 coordination-kit work file WORK [--write]
 ```
 
-Prints the item's work file. With `--write`, creates a proposed item's file in its worktree
-`.worktrees/<app>-<id>` at the checkout root, on branch `<app>-<id>`, and prints its path.
+Prints a proposed item's generated work file, or a work-file item's path. With `--write`, creates
+a proposed item's file in its worktree `.worktrees/<app>-<id>` at the checkout root, on branch
+`<app>-<id>`, and prints `{schema, app, id, path}`. An existing file, including any work-file
+item's, is `work-file-exists`.
 
 ### work commit
 
@@ -768,6 +779,10 @@ verification are recorded as stage evidence first. A `superseded` item needs a s
 shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
 [upgrade marker](store.md#upgrade-marker).
 
+For a proposed item, `--evidence` names its landing evidence, `commit:SHA` by default. When required
+checks have not passed, the item is recorded merged but not landed, and the output adds their `ci`
+state.
+
 ### work cancel
 
 ```text
@@ -791,7 +806,9 @@ Replaces a proposed item's dependency. The operator may replace it while the own
 coordination-kit work compact [APP]
 ```
 
-Reduces an app's settled work to terminal receipts for synchronization, offline.
+Reduces an app's settled work to terminal receipts for synchronization, offline. Here and in
+`work sync`, `APP` defaults to the app holding the working directory, else the only app
+(`work-app-required`).
 
 ### work sync
 
@@ -799,7 +816,8 @@ Reduces an app's settled work to terminal receipts for synchronization, offline.
 coordination-kit work sync [APP]
 ```
 
-Exchanges an app's work journal through its checkout's remote on the journal branch:
+Exchanges an app's work journal through its checkout's configured
+[remote](configuration.md#the-configuration-file) on the journal branch:
 `coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
 with a nonempty `conflicts` array and nothing on stderr means those IDs were isolated and the other
 items synced. A `work-journal-conflict` refusal names in `reason` an item whose receipt has no

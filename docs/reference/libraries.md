@@ -77,8 +77,9 @@ parameters come first and the subject last.
   `isMalformedAddress(error)` tells a usage error apart. `SLUG_PATTERN`, `OPERATOR`, `WATCHDOG`
   and `RESERVED_ROLES` name the slug rule and the reserved identities.
 - `readRegistry(layout)` returns a validated snapshot carrying its `revision`, throwing
-  `RegistryMissing` when absent and `RegistryRoleUnconfigured`, with the `key`, for a role key the
-  configuration no longer declares. `RegistrySchema`, `validateRegistry`, `HARNESSES` and
+  `RegistryMissing` when absent, `RegistryRoleUnconfigured`, with the `key`, for a role key the
+  configuration no longer declares, and a `ValidationError` when the file does not parse or
+  validate. `RegistrySchema`, `validateRegistry`, `HARNESSES` and
   `TRANSFER_PHASES` come with the record types.
 
 ### Resolve a role

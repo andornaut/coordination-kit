@@ -96,16 +96,19 @@ ck init
 
 `init` writes a schema 2 `coordination-kit.json` with one app at `.`, named after the checkout
 directory unless you pass `--project ID`. For an app with several roles, pass `--role ROLE` once
-per role. `init` ignores `/.coordination-kit/`, creates `docs/work/` and the local registry, and
-adds a managed section to an untracked `AGENTS.md`. Review starts disabled. For a checkout
-named `ops`:
+per role. Unless kit state folders are already ignored, `init` adds `/.*-kit/` to `.gitignore`,
+which keeps every kit's state folder, including `.coordination-kit/`, untracked. It creates
+`docs/work/` and the local registry, and adds a managed section to an untracked `AGENTS.md`.
+Review starts disabled. For a checkout named `ops`:
 
 ```json
 {
-  "schema": 2,
   "apps": {
-    "ops": { "path": "." }
-  }
+    "ops": {
+      "path": "."
+    }
+  },
+  "schema": 2
 }
 ```
 
@@ -170,11 +173,12 @@ ck join ops
 ```
 
 The first bind registers the session for the role, records the session start and installs the
-managed skills for the session's harness. Later, run `join`
-alone to resume the binding. It prints the role, its counts of open messages, questions and
-holds, and its checkpoint path, and syncs the managed skills again after a Coordination Kit
-upgrade. After Claude `/clear`, `join` rebinds the new conversation when its transcript proves
-the `/clear`.
+managed skills for the session's harness. A role the registry does not hold yet records the
+session's linked worktree of its app as the role's worktree, else the app's directory. Later,
+run `join` alone to resume the binding. It prints the role, its counts of open messages,
+questions and holds, and its checkpoint path, and syncs the managed skills again after a
+Coordination Kit upgrade. After Claude `/clear`, `join` rebinds the new conversation when its
+transcript proves the `/clear`.
 
 `join` refuses a plain shell with `session-required`, a role bound to another conversation with
 `role-bound` and a session bound to another role with `caller-bound`. When a role's session has

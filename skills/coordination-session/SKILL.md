@@ -13,8 +13,10 @@ pending questions and independent holds throughout.
 ## Bind a new session
 
 A session with no binding runs `join ROLE` once, naming the role as `APP/ROLE`, `APP` for a
-single-role app, or `APP --default-role` for the app's default role. It binds a role that has no conversation on its
-effective harness, records the session start and syncs the managed skills. A role bound to
+single-role app, or `APP --default-role` for the app's default role. It binds a role that has no
+conversation on its effective harness, records the session start and syncs the managed skills. A
+role with no registry record yet takes the session's linked worktree of its app's repository, else
+the app's directory, as its worktree; an existing role keeps its worktree. A role bound to
 another conversation is refused: recover the bound session, replace it (below) or move it with a
 handoff. Claude subagents and Codex child threads act as their parent's role and never join.
 

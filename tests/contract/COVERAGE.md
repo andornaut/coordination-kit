@@ -4,8 +4,8 @@ Every case under `cases/` runs against the built CLI in `dist/cli.js`, with
 `COORDINATION_KIT_ROOT` naming the fixture's game-coordinator.
 
 The cases drive store messages and wakes, wake-failure reports, the Claude channel's wake
-notifications, readiness probes, the entry points and work items of apps sharing a checkout. Departures and the runner's own lines are
-delivery-kit's contract cases.
+notifications, handoffs, readiness probes, the entry points and work items of apps sharing a
+checkout. Departures and the runner's own lines are delivery-kit's contract cases.
 
 Decisions the cases assert:
 
@@ -14,8 +14,10 @@ Decisions the cases assert:
 - Wake channel: claude-channel launches `wake channel` from the coordinator role's Claude session, which identifies itself as the `coordination-kit` server, and follows that role across a rebind.
 - Role list: mixed-harness reads each app as `{app, path}` with no per-app state folder and the top-level `stateDir` as `<root>/.coordination-kit`, with no `timezone`. A removed `appStateRoot` is refused with exit 3 `config-invalid` naming `.delivery-kit/`, and creates no `var/`.
 - Join worktree: mixed-harness joins a newly configured role from a linked worktree of its app's repository, `role list` reports that worktree, and a `--replace` from another linked worktree keeps it.
-- Usage errors exit 2; an unavailable read exits 1; a failing `role check` exits 1 with its report; a refusal exits 3 with one `{"error":CODE}` line.
+- Handoff: mixed-harness opens a handoff for two apps, readies each role, sends and completes it, and checks that only the selected roles change harness while other roles and delivery state stay unchanged.
+- Role check: mixed-harness probes each role on its own harness without changing the registry. A failing `role check` exits 1 with its report and nothing on stderr, an unknown address is refused with exit 3 and one `{"error":"unknown-address"}` line, and usage errors exit 2.
 - Root: `--root`, then `COORDINATION_KIT_ROOT`, then the working directory. `--coordinator-root` is a usage error and `DELIVERY_KIT_ROOT` is ignored.
 - Work: two apps in one checkout list, start and show their own work files, a bare ID resolves to the app at the working directory, each app syncs its own journal branch, and `check` reports both apps.
 
-fsync calls themselves are not observable from outside the process without syscall tracing. The durable-write cases assert the observable half of the durable primitive: replacement by rename (a new inode) and no leftover temporary files.
+Durable writes (sync before rename, no leftover temporary file) are unit-tested in
+`src/core/files/durable.test.ts`, not here.

@@ -18,15 +18,16 @@
   `operations` key a configured app. The reserved `coordination-kit/operator` and
   `coordination-kit/watchdog` are refused.
 - `ownership` other than `active`, or `phase` `held` or `source-held`, withholds wakes, and the
-  phase refuses `join` with `session-held`. A registry entry records a binding; it never proves
-  that a session is running.
+  phase refuses `join` with `session-held`, except from a handoff's target harness. A registry
+  entry records a binding; it never proves that a session is running.
 - Every writer holds `registry.lock`, rejects a changed `revision`, validates the result, writes
-  durably and increments `revision`. Coordination Kit writes only role bindings, harness
-  overrides and the keys `rename` changes, and preserves every other field.
+  durably and increments `revision`. Coordination Kit seeds the registry (`init`, or the first
+  `join`) and otherwise writes only role entries and bindings, harness overrides and the keys
+  `rename` changes, preserving every other field.
 
 ## How bindings change
 
-Configuration and events name roles, never conversation IDs. Only these commands write bindings:
+Configuration and events name roles, never conversation IDs. Only these write bindings:
 
 - [`join ADDRESS`](commands.md#join) binds a role with no conversation on its effective harness to
   the calling session and makes the session's harness the role's harness. A new role entry gets
@@ -45,6 +46,9 @@ Configuration and events name roles, never conversation IDs. Only these commands
   role of the handoff; [`handoff cancel`](commands.md#handoff-cancel) restores each source.
 - [`rename`](commands.md#rename) renames role keys, `operations` app IDs, bus owners and transfer
   roles, keeping each binding.
+- In a project with one app at `.`, a wake to a Codex role whose conversation is archived rebinds
+  the role to the one live Codex conversation in its worktree with the same name, when that
+  conversation accepts input.
 
 A role's effective harness is its `harness` override, else the top-level `harness`. An override
 equal to the default is removed. The other harness's conversation IDs stay in place. A changed
