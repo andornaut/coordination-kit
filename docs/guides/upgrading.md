@@ -29,7 +29,8 @@ breaks the tmux name rule. Update scripts and report readers for these changes:
 1. A refusal prints `{"error": CODE, ...}` on stderr without `schema`, as
    Coordination Kit and Delivery Kit do, for example
    `{"error": "unknown-address", "address": "nobody"}`. It still exits 3.
-2. `brief --send` exits 1 when it reports a brief as `not-sent`.
+2. `brief --send` exits 1 when it reports a brief as `not-sent` or
+   `unavailable`.
 3. `workspace-kit.json` applies the
    [tmux name rule](../reference/workspace-configuration.md#workspace-kit-settings)
    to `sessions.namespace` and `sessions.windows`. A `.` in either is a
@@ -52,6 +53,10 @@ breaks the tmux name rule. Update scripts and report readers for these changes:
    and an `unavailable` orientation also name the failure in `reason`.
 8. `workspace-kit --version` prints the package version, and
    `--version --json` adds the CLI digest.
+9. `start` creates each missing window at its alphabetical place in the tmux
+   session and no longer swaps registered windows into order afterwards.
+   Existing windows keep their places.
+10. The package is MIT licensed and ships `LICENSE` and the docs.
 
 ## Upgrade to 0.11.1
 

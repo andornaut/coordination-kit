@@ -29,16 +29,14 @@ import { catalogHash, roleContract } from "./role-catalog.ts";
 import { installedMessaging, probeBinary, roleTools } from "./role-tools.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
-import { launchArgs, plan, quote, verification, windowName } from "./session-plan.ts";
+import { launchArgs, plan, quote, verification } from "./session-plan.ts";
 import type {
   Brief,
   Layout,
   Ports,
   Request,
   RoleCheckResult,
-  RoleList,
   Session,
-  SessionSettings,
   Sleep,
   Tmux,
   ToolResult,
@@ -174,52 +172,22 @@ export function markPane(
   }
 }
 
-interface WindowGroup {
-  id: string;
-  index: number;
-  name: string;
-  known: boolean;
-}
-
-export function sortWindows(
-  roleList: RoleList,
-  session: Session,
-  tmux: Tmux = runTmux,
-  settings?: SessionSettings,
-): void {
-  const rows = tmux([
-    "list-panes",
-    "-s",
-    "-t",
-    String(session.tmuxSession),
-    "-F",
-    "#{window_id}\t#{window_index}\t#{window_name}\t#{@session-role}\t#{@session-harness}",
-  ]);
-  const groups = new Map<string, WindowGroup>();
-  for (const line of rows.split("\n").filter(Boolean)) {
-    const [id = "", index, name = "", role = "", harness] = line.split("\t");
-    const known =
-      Object.hasOwn(roleList.roles, role) &&
-      windowName(roleEntry(roleList, role), settings) === name &&
-      harness === session.harness;
-    const item = groups.get(id) ?? { id, index: Number(index), name, known: true };
-    item.known &&= known;
-    groups.set(id, item);
+/**
+ * Where `new-window` puts a window named `name` in an existing tmux session: before the first
+ * window, in index order, whose name sorts after it, else after the last window. Existing
+ * windows keep their places.
+ */
+export function windowPlacement(tmux: Tmux, tmuxSession: string, name: string): string[] {
+  const windows = tmux(["list-windows", "-t", tmuxSession, "-F", "#{window_id}\t#{window_name}"])
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => line.split("\t"));
+  const next = windows.find(([, other = ""]) => other > name);
+  const last = windows.at(-1);
+  if (next?.[0]) {
+    return ["-b", "-t", next[0]];
   }
-  const current = [...groups.values()].filter((w) => w.known).sort((a, b) => a.index - b.index);
-  if (new Set(current.map((w) => w.name)).size !== current.length) {
-    return;
-  }
-  const desired = [...current].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  for (let i = 0; i < current.length; i++) {
-    const want = desired[i] as WindowGroup;
-    const here = current[i] as WindowGroup;
-    const other = current.findIndex((w) => w.id === want.id);
-    if (i !== other) {
-      tmux(["swap-window", "-s", want.id, "-t", here.id]);
-      [current[i], current[other]] = [current[other] as WindowGroup, here];
-    }
-  }
+  return last?.[0] ? ["-a", "-t", last[0]] : ["-t", `${tmuxSession}:`];
 }
 
 export function launchSession(
@@ -270,15 +238,16 @@ export function launchSession(
     }
     const tmuxSession = String(session.tmuxSession);
     const existing = tmuxSessions.includes(tmuxSession);
+    const name = String(session.name);
     pane = tmux([
       existing ? "new-window" : "new-session",
       "-d",
       "-P",
       "-F",
       "#{pane_id}",
-      ...(existing ? ["-t", `${tmuxSession}:`] : ["-s", tmuxSession]),
+      ...(existing ? windowPlacement(tmux, tmuxSession, name) : ["-s", tmuxSession]),
       "-n",
-      String(session.name),
+      name,
       "-c",
       session.cwd,
       command,
@@ -292,7 +261,7 @@ export function launchSession(
 
 /**
  * Run `status` or `brief`. Both print one JSON report and exit 0, except that `brief --send`
- * exits 1 when it did not send a requested brief.
+ * exits 1 when it reports a brief as not-sent or unavailable.
  */
 export async function main(
   ports: Ports = {},
@@ -312,7 +281,9 @@ export async function main(
     throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
   }
   const sessions = await runSessions(ports, request);
-  const unsent = sessions.some((session) => session.orientation?.state === "not-sent");
+  const unsent = sessions.some((session) =>
+    ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
+  );
   return request.command === "brief" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
 
@@ -528,9 +499,6 @@ export async function runSessions(
           request.handoffMarker,
           tmux,
         );
-        if (fresh.state === "missing") {
-          sortWindows(roleList, fresh, tmux, settings);
-        }
         const observe = () => {
           const observed = observeSession(session.role);
           return currentCatalog() ? observed : undefined;

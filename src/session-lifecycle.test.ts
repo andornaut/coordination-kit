@@ -7,7 +7,6 @@ import { fileURLToPath } from "node:url";
 import { test, type TestContext } from "vitest";
 
 import { parseCommand } from "./command-line.ts";
-import { normaliseRoleList } from "./coordination-cli.ts";
 import { operatorMessageId, queueOrientation } from "./session-brief.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
@@ -17,7 +16,6 @@ import {
   resumeLock,
   roleChannel,
   runSessions,
-  sortWindows,
 } from "./sessions.ts";
 import {
   coordinationKit,
@@ -203,28 +201,33 @@ test("a lock failure tells contention from a missing or failing flock", () => {
   );
 });
 
-test("alphabetical insertion swaps only known windows and leaves unknown windows fixed", () => {
-  const calls: any[] = [];
-  const state = roleState();
-  state.roles.push(roleEntry("tools-kit"));
-  const roleList = normaliseRoleList({
-    ...state,
-    apps: [],
-    root: "/fixture/repo",
-    stateDir: "/fixture/repo/.coordination-kit",
-  });
-  sortWindows(
-    roleList,
-    session(),
-    (args) => {
+test("a new window takes its alphabetical place and existing windows stay put", () => {
+  const launchInto = (windows: string) => {
+    const calls: string[][] = [];
+    launchSession({ ...session(), name: "coordinator" }, "/managed/socket", null, (args) => {
       calls.push(args);
-      return args[0] === "list-panes"
-        ? "@1\t1\ttools-kit\ttools-kit\tcodex\n@2\t2\tscratch\t\t\n@3\t3\tcoordinator\tcoordinator\tcodex"
-        : "";
-    },
-    settings,
-  );
-  assert.deepEqual(calls.slice(1), [["swap-window", "-s", "@3", "-t", "@1"]]);
+      if (args[0] === "list-sessions") {
+        return "codex-fixture";
+      }
+      if (args[0] === "list-windows") {
+        assert.deepEqual(args.slice(1, 3), ["-t", "codex-fixture"]);
+        return windows;
+      }
+      return args[0] === "new-window" ? "%9" : "";
+    });
+    const created = calls.find((args) => args[0] === "new-window") as string[];
+    assert.equal(
+      calls.some((args) => ["swap-window", "move-window", "respawn-pane"].includes(args[0] ?? "")),
+      false,
+    );
+    return created.slice(created.indexOf("-F") + 2, created.indexOf("-n"));
+  };
+  // Before the first window, in index order, whose name sorts after it.
+  assert.deepEqual(launchInto("@1\tarchie\n@4\tscratch\n@2\tbravo\n"), ["-b", "-t", "@4"]);
+  assert.deepEqual(launchInto("@1\tdelta\n@2\tzulu"), ["-b", "-t", "@1"]);
+  // After the last window when every name sorts before it.
+  assert.deepEqual(launchInto("@1\talpha\n@3\tbravo"), ["-a", "-t", "@3"]);
+  assert.deepEqual(launchInto(""), ["-t", "codex-fixture:"]);
 });
 
 test("--new is limited to launching Claude sessions", async (t) => {
@@ -829,34 +832,42 @@ test("Claude brief send reaches a verified live Claude session", async (t) => {
   const claude = { ...frontend, harness: "claude", id: target, cwd: root };
   const messages: any[] = [];
   let output: any;
-  const exit = await main(
-    {
-      ck: sendingKit(ck, (args) => {
-        messages.push(args);
-        return { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } };
-      }),
-      tools: availableTools,
-      processes: () => [claude],
-      panes: () => [
-        {
-          ...pane,
-          session: "claude-fixture",
-          harness: "claude",
-          id: target,
-          frontends: [claude],
-        },
-      ],
-      tmux: () => assert.fail("brief send touched tmux"),
-      output: (text) => {
-        output = JSON.parse(text);
+  const ports: Ports = {
+    ck: sendingKit(ck, (args) => {
+      messages.push(args);
+      return { duplicate: false, message: { state: "sent" }, wake: { status: "accepted" } };
+    }),
+    tools: availableTools,
+    processes: () => [claude],
+    panes: () => [
+      {
+        ...pane,
+        session: "claude-fixture",
+        harness: "claude",
+        id: target,
+        frontends: [claude],
       },
+    ],
+    tmux: () => assert.fail("brief send touched tmux"),
+    output: (text) => {
+      output = JSON.parse(text);
     },
-    ["brief", "--send", "--root", root, "coordinator"],
-  );
+  };
+  const send = ["brief", "--send", "--root", root, "coordinator"];
+  assert.equal(await main(ports, send), 0);
   assert.equal(output.sessions[0].harness, "claude");
   assert.equal(output.sessions[0].orientation.state, "sent");
   assert.equal(messages.length, 1);
-  assert.equal(exit, 0);
+  // A failed send leaves the outcome unverified, which exits 1 like an unsent brief.
+  const failing: Ports = {
+    ...ports,
+    ck: (workspace, args, env) =>
+      args[0] === "msg"
+        ? { status: 1, stdout: "", stderr: "store locked" }
+        : ck(workspace, args, env),
+  };
+  assert.equal(await main(failing, send), 1);
+  assert.equal(output.sessions[0].orientation.state, "unavailable");
 });
 
 test("send flag cannot add messaging to other commands", async () => {

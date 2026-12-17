@@ -10,8 +10,8 @@ and `--version` print text. Usage errors and failures print
 
 | Exit | Meaning                                                                                                                                                                                                                            |
 | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0    | Success. `status` always exits 0 after printing its report, and `brief` does unless `--send` reports a brief as `not-sent`.                                                                                                        |
-| 1    | `check` lists problems, `start` or `stop` blocks an entry, `brief --send` reports a brief as `not-sent`, or a command failed.                                                                                                      |
+| 0    | Success. `status` always exits 0 after printing its report, and `brief` does unless `--send` reports a brief as `not-sent` or `unavailable`.                                                                                       |
+| 1    | `check` lists problems, `start` or `stop` blocks an entry, `brief --send` reports a brief as `not-sent` or `unavailable`, or a command failed.                                                                                     |
 | 2    | Usage error.                                                                                                                                                                                                                       |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
 
@@ -78,9 +78,17 @@ scope, for example `workspace-kit start ADDRESS` for one session, and
 `--harness claude|codex` to require the registered harness. Codex uses the
 control socket that `coordination-kit role list` reports.
 
+A session missing from an existing tmux session gets a new window at its
+alphabetical place by window name: before the first window, in index order,
+whose name sorts after it, or after the last window. `start` never moves,
+renumbers or restarts existing windows, so an unsorted session stays as it is
+apart from the new window.
+
 Before each launch, `start` runs `coordination-kit role check ADDRESS` and
 reports a role that fails it as blocked without launching it. `brief --send`
-applies the same guard, reports the brief as `not-sent` and exits 1.
+applies the same guard, reports the brief as `not-sent` and exits 1. It also
+exits 1 when the send fails and reports the orientation as `unavailable`, since
+its outcome is then unverified.
 
 After launching Claude sessions, `start` watches each launched pane for up to
 60 seconds for Claude's development-channels warning ("Loading development

@@ -102,7 +102,7 @@ export const commands: Record<string, CommandSpec> = {
     description:
       "Write each brief under the state directory and print the JSON report. " +
       "--send also sends it to a verified live session, and exits 1 when it reports " +
-      "a brief as not-sent.",
+      "a brief as not-sent or unavailable.",
   },
   start: {
     addresses: "optional",
