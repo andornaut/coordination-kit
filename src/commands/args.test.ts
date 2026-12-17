@@ -76,7 +76,7 @@ describe("the verb wrapper", () => {
     [["--DO_NOT_PRINT"], "unknown option", "Use only the options listed for this command."],
     [
       ["a", "/DO_NOT_PRINT"],
-      "expected at most 1 positional argument",
+      "expected at most 1 positional argument(s)",
       "Use the number of arguments shown in the command syntax.",
     ],
     [
@@ -145,7 +145,8 @@ describe("the verb wrapper", () => {
       // eslint-disable-next-line no-await-in-loop
       expect(await run({}, root, ...argv)).toEqual(help);
     }
-    expect((await run({}, root, "work", "verify", "--", "--help")).code).toBe(EXIT_USAGE);
+    // After --, --help is the item argument.
+    expect((await run({}, root, "work", "verify", "--", "--help")).code).toBe(EXIT_REFUSED);
   });
 
   it("reports a verb's failures by the one exit-code rule", async () => {

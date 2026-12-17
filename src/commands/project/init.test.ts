@@ -173,11 +173,10 @@ describe("standalone init", () => {
       root,
       [],
     );
-    expect(JSON.parse(out)).toMatchObject({
-      scaffold: {
-        next: [`node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`],
-      },
-    });
+    expect(JSON.parse(out).scaffold.next).toEqual([
+      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} join ${project}`,
+      `node '/opt/kit'\\''s tools/dist/cli.js' --root ${root} work list`,
+    ]);
     expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { [project]: { path: "." } },
       schema: 2,

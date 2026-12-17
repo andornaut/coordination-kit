@@ -189,7 +189,9 @@ export function parseOptions<const O extends Options>(
     (parsed.values as Values).id = parsed.positionals.shift()!;
   }
   if (parsed.positionals.length !== positionals) {
-    throw new Usage(`expected ${positionals} positional argument(s)`, "positional-count");
+    // An ID descriptor's positional is optional.
+    const count = id === undefined ? `${positionals}` : `at most ${positionals + 1}`;
+    throw new Usage(`expected ${count} positional argument(s)`, "positional-count");
   }
   return { positionals: parsed.positionals, values: parsed.values as Parsed<O> };
 }
@@ -210,7 +212,7 @@ export function optionalPositional<const O extends Options>(
       parsed = parseOptions(options, args, 0);
     } catch (error) {
       if (error instanceof Usage && error.problem === "positional-count") {
-        throw new Usage("expected at most 1 positional argument", "positional-count");
+        throw new Usage("expected at most 1 positional argument(s)", "positional-count");
       }
       throw error;
     }

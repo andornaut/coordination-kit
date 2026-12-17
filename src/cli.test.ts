@@ -279,7 +279,9 @@ describe("retired commands", () => {
       const result = await run("/nonexistent", ...argv);
       expect(result, argv.join(" ")).toMatchObject({
         code: EXIT_USAGE,
-        err: expect.stringContaining("usage: coordination-kit COMMAND"),
+        err: expect.stringMatching(
+          /^coordination-kit: unknown command "\w+"\nusage: coordination-kit /,
+        ),
         out: "",
       });
     }
