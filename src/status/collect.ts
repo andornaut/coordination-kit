@@ -18,11 +18,7 @@ import type { Store } from "../store/db.ts";
 import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
-import {
-  distinctWorkRefs,
-  projectRepositoryWork,
-  type WorkRecord,
-} from "../store/work-records/work.ts";
+import type { WorkRecord } from "../store/work-records/work.ts";
 import { type App, appNamed, appOfRoleKey, listApps, workDirectory } from "../work/apps.ts";
 import {
   CONVENTION_FILE,
@@ -162,54 +158,6 @@ export interface StatusReport {
 interface StatusContext {
   readonly io: Pick<Io, "env">;
   readonly git: GitRunner;
-}
-
-/** Records kept under an app's earlier name read as the app's own. */
-function currentNames(source: StoreWorkSnapshot, apps: readonly App[]): StoreWorkSnapshot {
-  let view = source;
-  for (const app of apps) {
-    if (app.previousName !== undefined) {
-      view = renamedView(view, app.id, app.previousName);
-    }
-  }
-  return view;
-}
-
-function renamedView(
-  source: StoreWorkSnapshot,
-  current: string,
-  previous: string,
-): StoreWorkSnapshot {
-  const records = new Map(source.records);
-  const sameApp = (name: string) => name === current || name === previous;
-  const entries = [...records.values()];
-  const incoming = Map.groupBy(
-    entries.filter((row) => row.parent !== null && sameApp(row.parent.repository)),
-    (row) => row.parent!.id,
-  );
-  const affected = new Set(
-    entries.flatMap((row) => [
-      ...(row.repository === previous ? [row.id] : []),
-      ...(row.parent !== null && sameApp(row.parent.repository) ? [row.parent.id] : []),
-    ]),
-  );
-  const unattachedChildren = new Map(source.unattachedChildren ?? []);
-  for (const id of affected) {
-    const currentKey = `${current}\n${id}`;
-    const previousKey = `${previous}\n${id}`;
-    const parents = [records.get(currentKey), records.get(previousKey)].filter(
-      (row) => row !== undefined,
-    );
-    const children = (incoming.get(id) ?? []).map(({ id, repository }) => ({ id, repository }));
-    const projected = projectRepositoryWork({ id, repository: current }, parents, children);
-    if (projected !== null) {
-      records.delete(previousKey);
-      records.set(currentKey, projected);
-    } else if (children.length > 0) {
-      unattachedChildren.set(currentKey, distinctWorkRefs(children));
-    }
-  }
-  return { ...source, records, unattachedChildren };
 }
 
 function userSource(request: RequestRecord): boolean {
@@ -381,12 +329,11 @@ function appItems(
         requests.some((request) => ACTIVE_LEDGER_STATES.has(request.state as never)),
       supersededBy: replacement,
     });
-    const block =
-      CLOSED.has(derived.status) && !record?.repositoryContinuity?.conflict
-        ? { blocked: false, blocker: null, owner: null }
-        : record?.block != null
-          ? { blocked: true, blocker: record.block.reason, owner: record.block.owner }
-          : blockage(requests);
+    const block = CLOSED.has(derived.status)
+      ? { blocked: false, blocker: null, owner: null }
+      : record?.block != null
+        ? { blocked: true, blocker: record.block.reason, owner: record.block.owner }
+        : blockage(requests);
     const replacementWork = replacement === null ? undefined : workById.get(replacement);
     const completedAt = !CLOSED.has(derived.status)
       ? null
@@ -502,7 +449,7 @@ function readApp(
 
 /** Use the status matcher against the store snapshot held by a work command. */
 export function workShipmentVerified(git: GitRunner, app: App, store: Store, id: string): boolean {
-  const snapshot = currentNames(snapshotStoreWork(store), [app]);
+  const snapshot = snapshotStoreWork(store);
   const { items } = readApp(git, app, new Map(), snapshot, null);
   return items.some((item) => item.id === id && item.deliveryVerified === true);
 }
@@ -624,7 +571,7 @@ export function collectStatus(
   const layout = loadLayout(root);
   const apps = listApps(context.git, layout);
   const selected = selectScope(layout, apps, options.address);
-  const storeWork = currentNames(readStoreWork(context.io.env, layout), apps);
+  const storeWork = readStoreWork(context.io.env, layout);
   const rootPath = (() => {
     try {
       return realpathSync(layout.root);

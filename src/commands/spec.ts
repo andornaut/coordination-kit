@@ -5,6 +5,7 @@ import { CHECK_OPTIONS } from "./check.ts";
 import { GRAPH_SHOW_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
 import { INIT_OPTIONS } from "./project/init.ts";
 import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
+import { RENAME_OPTIONS } from "./rename.ts";
 import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
 import { STATUS_SPEC } from "./status.ts";
@@ -344,6 +345,14 @@ export const SPECS = {
     options: CHECK_OPTIONS,
     summary:
       "validate work files, design indexes and documentation links; list rules and shortening candidates",
+  },
+  rename: {
+    forms: [["FROM", "TO"]],
+    group: "project",
+    options: RENAME_OPTIONS,
+    summary:
+      "rename an app (APP NEW) or one of its roles (APP/ROLE APP/NEW) in the configuration, " +
+      "the registry and how history reads",
   },
   "work list": {
     forms: [["[TEXT]"]],

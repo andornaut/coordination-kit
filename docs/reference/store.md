@@ -23,12 +23,16 @@ checkout untouched. The first write records the authority receipt `coordination-
 in the state directory and its witness `coordination/source-fence.json`. A legacy database or
 sidecar without active file authority refuses with `file-authority-legacy-state`. Wake files,
 channel files and Codex receipts use the [state root](configuration.md#state). Projections are
-rebuilt in memory from committed events whenever the store opens.
+rebuilt in memory from committed events whenever the store opens. Events keep the names they
+recorded; projections and event reads map former app IDs and role keys through the configuration's
+[renamed](configuration.md#renamed) map, including names inside event keys such as
+`work.started:APP:WORK_ID`.
 
 A checkout moved by an earlier checkout rebind keeps its receipts: `checkout-rebind.json` in the
 state directory and the prepared intent in the external state root. Store access and `status`
 verify them against the authority receipt and refuse a mismatch with `rebind-binding`, or a
-partial pair with `rebind-incomplete`.
+partial pair with `rebind-incomplete`. The rebind no longer names the app: record an app ID it
+changed in `renamed`.
 
 ## Filesystem layout
 

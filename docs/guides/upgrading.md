@@ -76,13 +76,17 @@ Games Workspace's registry keys are unchanged. Replace its `coordination-kit.jso
     "game-kit": { "path": "../game-kit" },
     "games-workspace": { "path": "." },
     "workspace-kit": { "path": "../workspace-kit" }
-  }
+  },
+  "renamed": { "game-coordinator": "games-workspace" }
 }
 ```
 
 The changes: `schema` 2; `timezone`, `wakeMinutes`, `kits` and `sharedRoles` removed; each kit and
-`games-workspace` listed as an app; game roles as names with `tech` as each game's default; and
-`coordinator` set to `games-workspace`.
+`games-workspace` listed as an app; game roles as names with `tech` as each game's default;
+`coordinator` set to `games-workspace`; and `renamed` recording the workspace's former app ID.
+Coordination Kit 19 read that name from the checkout rebind; Coordination Kit 20 reads it only
+from `renamed`. History recorded as `game-coordinator`, including work records and open messages,
+then reads as `games-workspace`: check `msg peek` after the upgrade.
 
 #### Standalone projects
 
@@ -192,7 +196,8 @@ The store's reports come from `coordination-kit/watchdog`, which replaces the
 | `store history prune`                                          | `store prune`                                          |
 | `store compaction ...`, `store history reset ...`              | Removed; `store prune` shrinks the store               |
 | `store import`, `store export`, `store retire`                 | Removed                                                |
-| `request close`, `role rename`                                 | Removed                                                |
+| `request close`                                                | Removed                                                |
+| `role rename`                                                  | `rename FROM TO`                                       |
 | `artifact track\|close\|list`                                  | Removed                                                |
 | `events ingest`, `review deliver`, `review show`               | Removed                                                |
 
@@ -283,6 +288,14 @@ Delivery Kit 15 is the matching release.
   and whenever the installed version differs from the last sync. Remove local copies of
   `agent-cleanup` and `coordination-work-review` that differ from the release, or the sync
   reports a conflict and changes nothing.
+
+### Renames
+
+[`rename FROM TO`](../reference/commands.md#rename) renames an app or one role of an app in the
+configuration and registry and records the former name in
+[renamed](../reference/configuration.md#renamed), so history reads under the new name. Use it
+instead of editing `registry.json`. An app inside a larger checkout syncs its work journal on
+`coordination-kit-work-APP`, so after its rename `work sync` publishes to the new app's branch.
 
 ### Resume
 

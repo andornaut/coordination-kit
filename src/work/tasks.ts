@@ -35,7 +35,7 @@ import { ensure, StoreError } from "../store/types.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { proseLines } from "../workfiles/docsAudit.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
-import { type App, appNamed, type ItemRef, resolveItem, storeNames, WORK_ID } from "./apps.ts";
+import { type App, appNamed, type ItemRef, resolveItem, WORK_ID } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
 import { projectBase, projectCandidate, projectLanding } from "./projectGit.ts";
@@ -453,10 +453,8 @@ function dependencyLookup(context: WorkContext, store: Store): DependencyLookup 
     if (task !== null) {
       return task;
     }
-    const record = storeNames(app)
-      .map((repository) => readWorkRecord(store, { id, repository }))
-      .find((found) => found !== null);
-    if (record === undefined || record === null) {
+    const record = readWorkRecord(store, { id, repository: app.id });
+    if (record === null) {
       return null;
     }
     if (record.finishedAt === null) {

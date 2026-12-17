@@ -273,6 +273,7 @@ export function errorMessage(error: unknown): string {
 export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
   "codex-receipt-lock-busy",
+  "config-conflict",
   "forge-cli-unavailable",
   "forge-create-unconfirmed",
   "forge-merge-unconfirmed",

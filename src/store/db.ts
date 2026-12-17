@@ -17,6 +17,7 @@ import { fileLayoutProjection } from "./files/runtime.ts";
 import { type LegacyArchiveMetadata, legacyCompletionFingerprint } from "./legacyArchive.ts";
 import { ProjectionIndex } from "./projectionIndex.ts";
 import { PROJECTIONS } from "./projections.ts";
+import { renameEvent, type Renames } from "./renames.ts";
 import {
   type Actor,
   type EventInput,
@@ -78,7 +79,12 @@ export class Store {
   readonly #clock: Clock;
   readonly #files: FileProjection | undefined;
   readonly #events: StoredEvent[] = [];
+  /** Each event as it reads under current names; the same object when no name changed. */
+  readonly #views: StoredEvent[] = [];
+  readonly #renames: Renames | undefined;
   readonly #keys = new Map<string, StoredEvent>();
+  /** Renamed keys of views whose key embeds a renamed app or role. */
+  readonly #viewKeys = new Map<string, StoredEvent>();
   readonly #kinds = new Map<string, StoredEvent[]>();
   readonly #checkpointHead: CompactionCheckpoint["head"] | undefined;
   readonly #generationReset: CompactionCheckpoint["head"] | undefined;
@@ -96,10 +102,12 @@ export class Store {
     path: string,
     files?: FileProjection,
     checkpoint?: CompactionCheckpoint,
+    renames?: Renames,
   ) {
     this.path = path;
     this.#clock = clock;
     this.#files = files;
+    this.#renames = renames ?? files?.renames;
     this.#checkpointHead = checkpoint?.head;
     const generationReset = checkpoint?.generationReset;
     this.#generationReset =
@@ -150,7 +158,7 @@ export class Store {
           }),
         );
         for (const fingerprint of completionFingerprints) {
-          const key = JSON.stringify([to, fingerprint]);
+          const key = JSON.stringify([this.#renames?.role(to) ?? to, fingerprint]);
           // Checkpoint entries are in the original journal order.
           if (!this.#archivedCompletions.has(key)) {
             this.#archivedCompletions.set(key, Object.freeze({ id, seq: event.seq }));
@@ -170,9 +178,12 @@ export class Store {
         });
   }
 
-  /** Independently validate and replay detached events, without writing a local journal. */
-  static fromEvents(clock: Clock, events: readonly StoredEvent[]): Store {
-    const store = Store.open(clock, MEMORY);
+  /**
+   * Independently validate and replay detached events, without writing a local journal, reading
+   * them under `renames` when given.
+   */
+  static fromEvents(clock: Clock, events: readonly StoredEvent[], renames?: Renames): Store {
+    const store = new Store(clock, MEMORY, undefined, undefined, renames);
     store.#replay(events);
     return store;
   }
@@ -317,7 +328,7 @@ export class Store {
         if (result instanceof Promise) {
           throw new StoreError("async-store-transaction");
         }
-        const events = this.events({ afterSeq: before });
+        const events = this.#events.slice(before);
         if (events.length > 0) {
           writer.commit(events, files.records(this.#index, before, events, this));
         }
@@ -335,7 +346,11 @@ export class Store {
     } catch (error) {
       while (this.#events.length > length) {
         const event = this.#events.pop()!;
+        const view = this.#views.pop()!;
         this.#keys.delete(event.key);
+        if (view.key !== event.key && this.#viewKeys.get(view.key) === view) {
+          this.#viewKeys.delete(view.key);
+        }
         this.#kinds.get(event.kind)!.pop();
       }
       this.#index = index;
@@ -386,9 +401,11 @@ export class Store {
     return last === undefined ? { hash: GENESIS, seq: 0 } : { hash: last.hash, seq: last.seq };
   }
 
+  /** The event with this key, or the one whose key reads as it under current names. */
   eventByKey(key: string): StoredEvent | undefined {
     this.#ensureOpen();
-    return this.#keys.get(key);
+    const event = this.#keys.get(key);
+    return event === undefined ? this.#viewKeys.get(key) : this.#views[event.seq - 1];
   }
 
   event(key: string): StoredEvent | undefined {
@@ -397,7 +414,7 @@ export class Store {
 
   eventAt(seq: number): StoredEvent | undefined {
     this.#ensureOpen();
-    return this.#events[seq - 1];
+    return this.#views[seq - 1];
   }
 
   append(input: EventInput): AppendResult {
@@ -439,14 +456,24 @@ export class Store {
     Object.freeze(event.actor);
     Object.freeze(event);
     this.#events.push(event);
+    const view = this.#renames === undefined ? event : renameEvent(this.#renames, event);
+    if (view !== event) {
+      freezeJson(view.payload);
+      Object.freeze(view.actor);
+      Object.freeze(view);
+    }
+    this.#views.push(view);
     this.#keys.set(event.key, event);
+    if (view.key !== event.key && !this.#viewKeys.has(view.key)) {
+      this.#viewKeys.set(view.key, view);
+    }
     const kind = this.#kinds.get(event.kind);
     if (kind === undefined) {
       this.#kinds.set(event.kind, [event]);
     } else {
       kind.push(event);
     }
-    this.#project(this.#index, event);
+    this.#project(this.#index, view);
   }
 
   #project(index: ProjectionIndex, event: StoredEvent): void {
@@ -491,17 +518,26 @@ export class Store {
     }
   }
 
-  /** Events in sequence order after the cursor, optionally of the given kinds. */
+  /**
+   * Events in sequence order after the cursor, optionally of the given kinds, as they read under
+   * current names. The journal keeps the recorded bytes.
+   */
   events({
     afterSeq = 0,
     kinds = [],
   }: { readonly afterSeq?: number; readonly kinds?: readonly string[] } = {}): StoredEvent[] {
     this.#ensureOpen();
     if (kinds.length === 0) {
-      return this.#events.slice(Math.max(0, Math.floor(afterSeq)));
+      return this.#views.slice(Math.max(0, Math.floor(afterSeq)));
     }
     return [...new Set(kinds)]
-      .flatMap((kind) => this.#kinds.get(kind)?.filter(({ seq }) => seq > afterSeq) ?? [])
+      .flatMap(
+        (kind) =>
+          this.#kinds
+            .get(kind)
+            ?.filter(({ seq }) => seq > afterSeq)
+            .map(({ seq }) => this.#views[seq - 1]!) ?? [],
+      )
       .sort((a, b) => a.seq - b.seq);
   }
 
@@ -509,7 +545,8 @@ export class Store {
     this.#verifyCheckpointHead();
     let prev = GENESIS;
     let seq = 0;
-    for (const event of this.events()) {
+    this.#ensureOpen();
+    for (const event of this.#events) {
       if (event.seq !== seq + 1 || event.prevHash !== prev || !this.#authentic(event, true)) {
         throw new StoreError("chain-broken", `at seq ${event.seq}`);
       }
@@ -523,7 +560,7 @@ export class Store {
     return this.transaction(() => {
       const verified = this.verify();
       const index = new ProjectionIndex();
-      for (const event of this.#events) {
+      for (const event of this.#views) {
         this.#project(index, event);
       }
       this.#index = index;

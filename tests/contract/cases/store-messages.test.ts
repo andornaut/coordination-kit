@@ -161,6 +161,24 @@ suite("store messages", () => {
     }
   });
 
+  contract("a renamed role keeps its binding and its open messages", async () => {
+    const ws = workspace();
+    configure(ws);
+    const [from, to] = [`${ws.game}/tech`, `${ws.game}/eng`];
+    const sender = { CLAUDE_CODE_SESSION_ID: COORDINATOR };
+    await run(ws, sender, ["msg", "send", "--to", from, "--body", "Before the rename."]);
+    expect(await run(ws, {}, ["rename", from, to])).toMatchObject({
+      kind: "role",
+      roles: [{ from, to }],
+    });
+    expect(await run(ws, { CLAUDE_CODE_SESSION_ID: TECH }, ["msg", "inbox"])).toMatchObject({
+      messages: [{ body: "Before the rename.", to }],
+      role: to,
+    });
+    const former = await attempt(ws, sender, ["msg", "send", "--to", from, "--body", "x"]);
+    expect(former.code).toBe(3);
+  });
+
   contract("refuses a caller whose session binds no role", async () => {
     const ws = workspace();
     configure(ws);

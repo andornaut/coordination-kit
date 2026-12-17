@@ -1,19 +1,22 @@
 import { AddressError, type AppRoles, resolveAddress } from "../core/address.ts";
+import { currentName } from "../core/configuration/config.ts";
 import type { FrontMatterValue } from "./files.ts";
 
 /** An app as owner resolution reads it. */
 export interface OwnerApp extends AppRoles {
   readonly id: string;
+  /** The configuration's former app IDs and role keys with their current names. */
+  readonly renamed?: Readonly<Record<string, string>>;
 }
 
 /**
  * The role key an owner address names within its app: `APP` for the app's default role, or
- * `APP/ROLE`, resolved with `resolveAddress`. Null when the address is malformed or names no role
- * of this app.
+ * `APP/ROLE`, resolved with `resolveAddress`. A former app ID or role key reads as its current
+ * name. Null when the address is malformed or names no role of this app.
  */
 export function ownerAddress(app: OwnerApp, value: string): string | null {
   try {
-    return resolveAddress({ [app.id]: app }, value)[0] ?? null;
+    return resolveAddress({ [app.id]: app }, currentName(app, value))[0] ?? null;
   } catch (error) {
     if (error instanceof AddressError) {
       return null;

@@ -4,12 +4,12 @@ import { OPERATOR } from "../core/address.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
 import { PROJECT_TASK_KINDS, QUALIFIED_TASK } from "../store/projects/tasks.ts";
+import { renamePayload, type Renames } from "../store/renames.ts";
 import { ensure, type JsonObject, ReasonedStoreError, ROLE } from "../store/types.ts";
 import {
   checkRef,
   evidenceKey,
   FINISH_STATUSES,
-  readRepositoryWork,
   SHA,
   WORK_STAGES,
   type WorkStage,
@@ -111,9 +111,8 @@ function portable(kind: string, payload: JsonObject): JsonObject {
 export function localItems(
   store: Store,
   repository: string,
-  options: { readonly previous?: string; readonly legacyTaskApp: string | null },
+  options: { readonly legacyTaskApp: string | null },
 ): Journal {
-  const { previous } = options;
   const items: Journal = new Map();
   const taskApps = new Map<string, string | null>();
   for (const event of store.events({ kinds: Object.keys(fields) })) {
@@ -127,7 +126,7 @@ export function localItems(
     if (
       PROJECT_TASK_KINDS.has(kind)
         ? taskApps.get(payload.id as string) !== repository
-        : payload.repository !== repository && (!previous || payload.repository !== previous)
+        : payload.repository !== repository
     ) {
       continue;
     }
@@ -140,22 +139,12 @@ export function localItems(
         : payload,
     );
     const role = actor.role ?? (typeof payload.owner === "string" ? payload.owner : null);
+    // An item started or finished under both a former and the current app ID keeps the first.
     if (
-      previous &&
       (kind === "work.started" || kind === "work.finished") &&
       item.entries.some((entry) => entry.kind === kind)
     ) {
-      const { record } = readRepositoryWork(
-        store,
-        { id, repository },
-        { id, repository: previous },
-      );
-      if (
-        record?.repositoryContinuity?.records.length === 2 &&
-        !record.repositoryContinuity.conflict
-      ) {
-        continue;
-      }
+      continue;
     }
     if (kind === "work.evidence") {
       if (data.stage === "merged") {
@@ -448,6 +437,23 @@ export function validate(items: Journal, repository: string, roles: readonly str
   for (const id of graph.keys()) {
     visit(id);
   }
+}
+
+/** A journal read from the branch, with its recorded names read under current ones. */
+export function renameJournal(renames: Renames, items: Journal): Journal {
+  const renamed: Journal = new Map();
+  for (const [id, item] of items) {
+    renamed.set(id, {
+      ...item,
+      entries: item.entries.map((entry) => ({
+        ...entry,
+        data: renamePayload(renames, entry.kind, entry.data),
+        role: entry.role === null ? null : renames.role(entry.role),
+      })),
+      repository: renames.app(item.repository),
+    });
+  }
+  return renamed;
 }
 
 export function conflict(id: string): never {

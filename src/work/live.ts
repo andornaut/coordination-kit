@@ -29,7 +29,6 @@ import {
   checkRef,
   type FinishStatus,
   finishWork,
-  readRepositoryWork,
   readWorkRecord,
   readyWork,
   recordEvidence,
@@ -56,7 +55,6 @@ import {
   type ItemRef,
   listApps,
   resolveItem,
-  storeNames,
   workDirectory,
   workFilePath,
 } from "./apps.ts";
@@ -128,7 +126,7 @@ export function openWorkTransferTarget(
   if (owner === null) {
     throw new StoreError("owner-unresolved");
   }
-  return { owner, ref: storedWorkRef(store, app, ref.id) };
+  return { owner, ref: { id: ref.id, repository: app.id } };
 }
 
 /**
@@ -171,23 +169,8 @@ interface Target {
   readonly owner: string;
 }
 
-function equivalentWorkRefs(app: App, id: string): WorkRef[] {
-  return storeNames(app).map((repository) => ({ id, repository }));
-}
-
-function storedWorkRef(store: Store, app: App, id: string): WorkRef {
-  const refs = equivalentWorkRefs(app, id);
-  const existing = refs.filter((ref) => store.index.get("work", [ref.repository, ref.id]));
-  if (existing.length > 1) {
-    throw new StoreError("work-app-conflict");
-  }
-  return existing[0] ?? refs[0]!;
-}
-
 function workHolds(context: WorkContext, store: Store, at: Target): readonly CoveringHold[] {
-  const holds = equivalentWorkRefs(at.app, at.ref.id).flatMap((ref) =>
-    (context.holds ?? storeHolds)(store, ref, holdCover(at)),
-  );
+  const holds = (context.holds ?? storeHolds)(store, at.ref, holdCover(at));
   return [...new Map(holds.map((hold) => [hold.id, hold])).values()];
 }
 
@@ -232,11 +215,7 @@ function withWorkWrite<T>(
   target: Target,
   write: (store: Store, at: Target) => T,
 ): T {
-  return withStore(context, (store) =>
-    store.transaction(() =>
-      write(store, { ...target, ref: storedWorkRef(store, target.app, target.ref.id) }),
-    ),
-  );
+  return withStore(context, (store) => store.transaction(() => write(store, target)));
 }
 
 function withStore<T>(context: WorkContext, body: (store: Store) => T, createMissing = true): T {
@@ -269,17 +248,13 @@ interface WorkOutput {
   readonly notice?: { readonly id: string; readonly recipient: string };
 }
 
-function output(store: Store, at: Target, written: WorkWrite): WorkOutput {
-  const [current, previous] = equivalentWorkRefs(at.app, at.ref.id);
-  const joined = previous === undefined ? null : readRepositoryWork(store, current!, previous);
-  const record =
-    joined === null ? written.record : { ...written.record, children: joined.children };
+function output(at: Target, written: WorkWrite): WorkOutput {
   return {
     app: at.app.id,
     duplicate: written.duplicate,
     id: at.ref.id,
     owner: at.owner,
-    record,
+    record: written.record,
     schema: 1,
     workFile: { path: at.file.path, status: at.file.status },
   };
@@ -293,7 +268,7 @@ function workActionNotice(
   action: WorkAction,
   recipient: string | null,
 ): WorkOutput {
-  const result = output(store, at, written);
+  const result = output(at, written);
   if (
     written.duplicate ||
     recipient === null ||
@@ -333,11 +308,7 @@ function requireStatus(at: Target, statuses: readonly string[], code: string): v
 }
 
 function pendingWorkQuestions(store: Store, at: Target): string[] {
-  return [
-    ...new Set(
-      equivalentWorkRefs(at.app, at.ref.id).flatMap((ref) => dependentQuestions(store, ref)),
-    ),
-  ];
+  return [...new Set(dependentQuestions(store, at.ref))];
 }
 
 function requireAnsweredDependencies(store: Store, at: Target): void {
@@ -372,14 +343,10 @@ export function workStart(
     const parentRef =
       parent === null
         ? null
-        : prior?.id === parent.id &&
-            equivalentWorkRefs(parent.app, parent.id).some(
-              ({ repository }) => repository === prior.repository,
-            )
+        : prior?.id === parent.id && prior.repository === parent.app.id
           ? prior
-          : storedWorkRef(store, parent.app, parent.id);
+          : { id: parent.id, repository: parent.app.id };
     return output(
-      store,
       at,
       startWork(store, actor, {
         owner: at.owner,
@@ -402,7 +369,6 @@ export function workCommit(
   requireStatus(at, [...OPEN_STATUSES, "done"], "work-not-open");
   return withWorkWrite(context, at, (store, at) =>
     output(
-      store,
       at,
       recordEvidence(store, actor, {
         evidenceRef: input.ref ?? null,
@@ -435,7 +401,7 @@ export function workUnblock(context: WorkContext, item: ItemRef): WorkOutput {
   const at = target(context, item);
   const actor = callerFor(context, at);
   return withWorkWrite(context, at, (store, at) =>
-    output(store, at, unblockWork(store, actor, { ref: at.ref })),
+    output(at, unblockWork(store, actor, { ref: at.ref })),
   );
 }
 
@@ -487,7 +453,7 @@ export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
     const written = readyWork(store, actor, { ref: at.ref });
     const parent = written.record.parent;
     if (written.duplicate || parent === null) {
-      return output(store, at, written);
+      return output(at, written);
     }
     let app: App | undefined;
     try {
@@ -503,7 +469,7 @@ export function workReady(context: WorkContext, item: ItemRef): WorkOutput {
       app !== undefined &&
       file !== null &&
       isOpen(file.status) &&
-      readWorkRecord(store, storedWorkRef(store, app, parent.id))?.finishedAt == null
+      readWorkRecord(store, { id: parent.id, repository: app.id })?.finishedAt == null
         ? canonicalOwner(app, file)
         : null;
     return workActionNotice(store, at, actor, written, "ready", owner);
@@ -577,12 +543,7 @@ export async function workVerify(
   }
   const merged =
     status === "done"
-      ? withStore(
-          context,
-          (store) =>
-            mergeCommit(context, store, { ...at, ref: storedWorkRef(store, at.app, at.ref.id) }),
-          false,
-        )
+      ? withStore(context, (store) => mergeCommit(context, store, at), false)
       : null;
   if (merged !== null) {
     const state = await checks(at.app.checkout!, merged);
@@ -611,7 +572,6 @@ export async function workVerify(
       }
     }
     return output(
-      store,
       at,
       finishWork(store, actor, { owner: at.owner, ref: at.ref, status, successors }),
     );
@@ -625,7 +585,6 @@ export function workCancel(context: WorkContext, item: ItemRef): WorkOutput {
   requireStatus(at, ["cancelled"], "work-not-cancelled");
   return withWorkWrite(context, at, (store, at) =>
     output(
-      store,
       at,
       finishWork(store, actor, {
         owner: at.owner,
@@ -649,7 +608,6 @@ interface ShowOutput {
   };
   /** Null when the store has no record of the item. */
   readonly record: WorkRecord | null;
-  readonly children?: WorkRecord["children"];
   readonly holds: readonly CoveringHold[];
   readonly pendingQuestions?: readonly string[];
 }
@@ -661,13 +619,9 @@ export function workShow(context: WorkContext, item: ItemRef): ShowOutput {
     (store) => {
       const pendingQuestions = pendingWorkQuestions(store, at);
       const holds = workHolds(context, store, at);
-      const previous = equivalentWorkRefs(at.app, at.ref.id)[1];
-      const view = previous ? readRepositoryWork(store, at.ref, previous) : undefined;
-      const record = view === undefined ? readWorkRecord(store, at.ref) : view.record;
-      const children = view?.children ?? [];
+      const record = readWorkRecord(store, at.ref);
       return {
         app: at.app.id,
-        ...(record === null && children.length > 0 ? { children } : {}),
         holds,
         id: at.ref.id,
         owner: at.owner,
@@ -694,9 +648,7 @@ export function workHistoryOf(
   return withStore(
     context,
     (store) => {
-      const events = equivalentWorkRefs(at.app, at.ref.id)
-        .flatMap((ref) => workHistory(store, ref))
-        .sort((a, b) => a.seq - b.seq);
+      const events = workHistory(store, at.ref);
       return { app: at.app.id, events, id: at.ref.id, schema: 1 as const };
     },
     false,

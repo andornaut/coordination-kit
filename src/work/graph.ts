@@ -113,9 +113,6 @@ export function buildGraph(
   const builder = new Builder();
   const unavailable: string[] = [];
   const files: ParsedFile[] = [];
-  const previous = new Map(
-    apps.flatMap((app) => (app.previousName === undefined ? [] : [[app.previousName, app.id]])),
-  );
   for (const app of apps) {
     if (app.reason !== null || app.checkout === null) {
       unavailable.push(app.id);
@@ -190,7 +187,7 @@ export function buildGraph(
     }
   }
   if (store !== null) {
-    addStore(builder, store, (name) => previous.get(name) ?? name);
+    addStore(builder, store);
   }
   return {
     edges: [...builder.edges.values()],
@@ -218,13 +215,9 @@ function decisionTarget(
   return builder.node("decision", `${otherApp}:${otherWork}/${decision}`);
 }
 
-function addStore(
-  builder: Builder,
-  store: Pick<Store, "index" | "event">,
-  current: (name: string) => string,
-): void {
+function addStore(builder: Builder, store: Pick<Store, "index" | "event">): void {
   for (const record of readWorkRecords(store).values()) {
-    const app = current(record.repository);
+    const app = record.repository;
     const work = builder.node("work", `${app}:${record.id}`, {
       app,
       state: record.state,
@@ -234,7 +227,7 @@ function addStore(
       builder.edge("owned-by", work, builder.node("role", record.owner), "store");
     }
     if (record.parent !== null) {
-      const parentApp = current(record.parent.repository);
+      const parentApp = record.parent.repository;
       const parent = builder.node("work", `${parentApp}:${record.parent.id}`, {
         app: parentApp,
         work: record.parent.id,

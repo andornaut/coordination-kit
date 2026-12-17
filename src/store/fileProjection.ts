@@ -2,6 +2,7 @@ import type { Store } from "./db.ts";
 import type { CheckpointReceipt } from "./files/compaction/checkpoint.ts";
 import type { FileJournal, FileRecord } from "./files/journal.ts";
 import type { ProjectionIndex } from "./projectionIndex.ts";
+import type { Renames } from "./renames.ts";
 import type { StoredEvent } from "./types.ts";
 
 export interface FileProjection {
@@ -10,6 +11,8 @@ export interface FileProjection {
   /** The canonical journal owns serialization and publishes a complete transaction. */
   readonly journal: Pick<FileJournal, "events" | "withWriter">;
   readonly assertCurrent?: () => void;
+  /** The configuration's renames, which every read of the journal applies. */
+  readonly renames?: Renames;
   readonly records: (
     index: ProjectionIndex,
     previousSeq: number,

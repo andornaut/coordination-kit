@@ -7,6 +7,7 @@ import { expect, it } from "vitest";
 
 import { main } from "../cli.ts";
 import { MEMORY, Store } from "../store/db.ts";
+import { configRenames } from "../store/renames.ts";
 import { recordEvidence, startWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
@@ -190,7 +191,7 @@ it("shares work evidence without dispatch, private references or unrelated coord
   }
 });
 
-it("exports one lifecycle for historical paired work across an app rename", () => {
+it("exports one lifecycle for work recorded under a former and the current app ID", () => {
   const store = Store.open(() => new Date(), MEMORY);
   try {
     const actor = { nativeId: IDS.kit, role: KIT };
@@ -200,8 +201,6 @@ it("exports one lifecycle for historical paired work across an app rename", () =
     recordEvidence(store, actor, { ref: prior, sha: "aaaaaaa", stage: "merged" });
     startWork(store, actor, { owner: KIT, parent: null, ref: current });
     recordEvidence(store, actor, { ref: current, sha: "bbbbbbb", stage: "verified" });
-    const local = () => localItems(store, KIT, { legacyTaskApp: null, previous: prior.repository });
-    expect(() => validate(local(), KIT, [KIT])).toThrow("work-journal-invalid");
     // Historical paired finish events; nothing writes them any more.
     for (const [ref, paired] of [
       [current, prior],
@@ -214,8 +213,9 @@ it("exports one lifecycle for historical paired work across an app rename", () =
         payload: { ...ref, owner: KIT, pairedRepository: paired.repository },
       });
     }
-
-    const items = local();
+    const renames = configRenames({ renamed: { "old-kit": KIT } })!;
+    const renamed = Store.fromEvents(() => new Date(), store.events(), renames);
+    const items = localItems(renamed, KIT, { legacyTaskApp: null });
     validate(items, KIT, [KIT]);
     expect(items.get(current.id)?.entries.map(({ data, kind }) => [kind, data.sha])).toEqual([
       ["work.started", undefined],

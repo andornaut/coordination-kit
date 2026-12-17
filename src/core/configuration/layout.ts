@@ -20,6 +20,7 @@ export {
   appOfRole,
   appRoleKeys,
   CONFIG_FILE_NAME,
+  currentName,
   LEGACY_STATE_DIR,
   roleKeys,
   STATE_DIR_NAME,

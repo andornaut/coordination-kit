@@ -127,6 +127,25 @@ gates and coordinated delivery.
 
 For an existing installation, see [Upgrading](upgrading.md).
 
+### Rename an app or a role
+
+[`rename`](../reference/commands.md#rename) renames an app, `ck rename OLD NEW`, or one role of an
+app, `ck rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app, with no
+open handoff for the renamed roles. Commit `coordination-kit.json` afterwards, then update the
+scripts, briefs and other kits' configuration that name the former ID: it no longer addresses
+anything. Bound sessions keep their bindings under the new name, and their history reads under it.
+
+To rename the coordinator, rename its app. `coordinator` follows:
+
+1. Finish or cancel any open handoff of the coordinator.
+2. From the coordinator's session, or a plain shell, run `ck rename game-coordinator games-workspace`.
+   It renames the app in `coordination-kit.json`, sets `coordinator` to `games-workspace`, records
+   `"renamed": {"game-coordinator": "games-workspace"}`, renames the registry key with its
+   bindings and moves `.coordination-kit/handoffs/game-coordinator/`.
+3. Commit `coordination-kit.json`.
+4. Run `ck join` in the coordinator's session: it prints the new role. Messages, questions,
+   holds and work recorded as `game-coordinator` read as `games-workspace`.
+
 ### Add Delivery Kit to an existing standalone project
 
 Keep the existing configuration, registry and coordination state. The standalone app ID

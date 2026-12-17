@@ -78,6 +78,7 @@ These codes are transient and exit 1 rather than 3:
 | ---------------------------------------------------------- | --------------------------------------------------------------------- |
 | `journal-busy`, `store-unavailable`                        | The store is locked by another writer or cannot be opened.            |
 | `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.           |
+| `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).             |
 | `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                           |
 | `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                       |
 | `forge-create-unconfirmed`, `forge-merge-unconfirmed`      | The forge did not confirm the result; read it again before retrying.  |
@@ -172,6 +173,41 @@ marked rules to verify against code and shortening candidates: finished items an
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
 findings, rules, candidates}]}` and refuses with `check-failed` when any app has a finding. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
+
+### rename
+
+```text
+coordination-kit rename FROM TO
+```
+
+Renames an app (`rename OLD NEW`, where a bare name is the app itself, not its default role) or one
+role of an app (`rename APP/OLD APP/NEW`). It edits `coordination-kit.json`: the app key or the role
+in `roles`, `defaultRole` and `coordinator` where they name it, and records `FROM: TO` in
+[renamed](configuration.md#renamed). It renames the registry's role keys, app operations, bus owners
+and transfer roles, keeping each binding, and moves `.coordination-kit/handoffs/FROM` and, for an
+app, its state directory under `apps/`. Commit `coordination-kit.json` afterwards.
+
+History keeps the names it recorded and reads under the new one: messages, questions, holds,
+handoffs, sessions, work records and their owners, and `FROM:WORK_ID` references in hold targets,
+links and transfers. A work file's `owner` and a work reference that name the former identity
+resolve to the new one. The former name addresses nothing else and is never configured again.
+
+- The operator or a session of the renamed app may rename; another session is refused with
+  `rename-not-authorized`.
+- An app with a role, or two roles of different apps, a role pair across apps, `APP/*` and
+  `FROM` equal to `TO` are usage errors.
+- Refusals (exit 3): `rename-reserved`, either name is `coordination-kit/operator` or
+  `coordination-kit/watchdog`; `rename-unknown`, `FROM` is not configured; `rename-target-exists`
+  with the name or path, `TO` or a directory it would move to exists, or `TO` is a former name;
+  `rename-handoff-open` with the role, a renamed role is in an open handoff or an unfinished
+  registry transfer.
+- `config-conflict` and `registry-conflict` (exit 1): the configuration or registry changed
+  during the command; run it again.
+
+The configuration is written first. When the command stops after that, run it again: a
+configuration that already records `FROM: TO` finishes the registry and the directory moves and
+reports `resumed: true`. Prints `{schema, kind, from, to, roles: [{from, to}], config, registry:
+{revision} | null, moved: [{from, to}], resumed}`.
 
 ## Status
 

@@ -37,6 +37,7 @@ schema 2.
 | `defaultBranch` | No       | The branch work items land on, default `main`.                                  |
 | `remote`        | No       | The Git remote for the work journal and the forge, default `origin`.            |
 | `appStateRoot`  | No       | `"var"` keeps per-app runtime state under `var/apps/`; see [state](#state).     |
+| `renamed`       | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
 
 Unknown keys are refused. Each problem is reported with its JSON pointer. Keys of earlier schemas
 (`project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, and the `provider`,
@@ -82,6 +83,17 @@ The optional `coordinator` names the role that receives the store's reports, as 
 resolves to one configured role. It receives
 [wake failure reports](store.md) from `coordination-kit/watchdog`. Without a coordinator, or when
 the registry does not bind it, no report is sent.
+
+## Renamed
+
+[rename](commands.md#rename) records each former name in `renamed`, an object from the former app
+ID or role key to its current one, such as `{"game-coordinator": "games-workspace"}` or
+`{"dashboard/builder": "dashboard/maker"}`. History recorded under a former name reads under the
+current one: a former app ID maps the app's roles too. A work file's `owner` and an `APP:WORK_ID`
+reference with a former name resolve the same way. A former name maps to a configured name of the
+same kind, is never configured again and is not an address. A later rename updates the entries
+that name the renamed identity, so each entry names a current one. Keep the entries: removing one
+leaves its history under the former name.
 
 ## Review
 

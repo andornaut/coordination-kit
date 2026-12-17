@@ -4,6 +4,7 @@ import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { payloadText } from "../eventCodec.ts";
 import type { FileProjection } from "../fileProjection.ts";
+import { configRenames } from "../renames.ts";
 import { ensure } from "../types.ts";
 import {
   assertCurrentJournal,
@@ -33,8 +34,10 @@ export function fileLayoutProjection(
     assertCurrent: () => assertCurrentJournal(target),
     journal: openFileJournal(target, undefined, mode, checkBinding),
   };
+  const renames = configRenames(layout.config);
   return {
     ...projection,
+    ...(renames === undefined ? {} : { renames }),
     assertCurrent() {
       checkBinding();
       assertLegacy();

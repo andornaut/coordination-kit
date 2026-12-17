@@ -4,8 +4,6 @@
 // progress. Every function trusts its `actor`: the CLI identifies the caller and applies the owner
 // check first (src/work/live.ts).
 
-import { isDeepStrictEqual as equal } from "node:util";
-
 import type { Store } from "../db.ts";
 import { payloadText as text, sha256 } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
@@ -54,10 +52,6 @@ interface WorkBlock {
 }
 
 export interface WorkRecord extends WorkRef {
-  readonly repositoryContinuity?: {
-    readonly conflict: boolean;
-    readonly records: readonly WorkRecord[];
-  };
   readonly dispatch?: string;
   /** The owner recorded at start or finish; null for a record made only by import. */
   readonly owner: string | null;
@@ -65,7 +59,6 @@ export interface WorkRecord extends WorkRef {
   readonly parent: WorkRef | null;
   readonly children: readonly WorkRef[];
   readonly startedAt: string | null;
-  readonly pairedFinishRepository?: string;
   readonly readyAt: string | null;
   readonly finishedAt: string | null;
   /** The work file status the finish recorded; null until finished. */
@@ -76,23 +69,6 @@ export interface WorkRecord extends WorkRef {
   readonly evidence: readonly WorkEvidence[];
   readonly retained: readonly WorkRetained[];
   readonly updatedAt: string;
-}
-
-export function displayWork(record: WorkRecord, publicName: (role: string) => string): WorkRecord {
-  const role = (value: string | null) => (value === null ? null : publicName(value));
-  return {
-    ...record,
-    block: record.block && { ...record.block, owner: role(record.block.owner) },
-    evidence: record.evidence.map((item) => ({ ...item, actor: role(item.actor) })),
-    owner: role(record.owner),
-    ...(record.repositoryContinuity && {
-      repositoryContinuity: {
-        ...record.repositoryContinuity,
-        records: record.repositoryContinuity.records.map((item) => displayWork(item, publicName)),
-      },
-    }),
-    retained: record.retained.map((item) => ({ ...item, owner: role(item.owner) })),
-  };
 }
 
 type Row = ProjectionRow;
@@ -177,84 +153,6 @@ export function readWorkRecord(store: Reader, ref: WorkRef): WorkRecord | null {
   return workView(store, row, ref, relatedWork(store.index));
 }
 
-export function distinctWorkRefs(incoming: readonly WorkRef[]): WorkRef[] {
-  return [
-    ...new Map(incoming.map((child) => [workKey(child.repository, child.id), child])).values(),
-  ].sort((a, b) => a.repository.localeCompare(b.repository) || a.id.localeCompare(b.id));
-}
-
-/** Combine the read view of one checkout while keeping its exact underlying records inspectable. */
-export function projectRepositoryWork(
-  current: WorkRef,
-  records: readonly WorkRecord[],
-  incoming: readonly WorkRef[],
-): WorkRecord | null {
-  const first = records[0];
-  if (first === undefined) {
-    return null;
-  }
-  const children = distinctWorkRefs(incoming);
-  const second = records[1];
-  const paired =
-    records.length === 2 &&
-    second !== undefined &&
-    first.pairedFinishRepository === second.repository &&
-    second.pairedFinishRepository === first.repository &&
-    first.finishedStatus === "done" &&
-    second.finishedStatus === "done" &&
-    compatibleFinishRecords(first, second);
-  const conflict = records.length > 1 && !paired;
-  const updatedAt = records.reduce(
-    (latest, row) => (row.updatedAt > latest ? row.updatedAt : latest),
-    first.updatedAt,
-  );
-  return {
-    ...first,
-    ...current,
-    children,
-    ...(records.length > 1 && {
-      evidence: records.flatMap((row) => row.evidence).sort((a, b) => a.at.localeCompare(b.at)),
-      retained: records.flatMap((row) => row.retained),
-      updatedAt,
-    }),
-    ...(conflict && {
-      block: { at: updatedAt, owner: null, reason: "work-repository-conflict" },
-      finishedAt: null,
-      finishedStatus: null,
-      owner: records.every((row) => row.owner === first.owner) ? first.owner : null,
-      parent: null,
-      readyAt: null,
-      state: "blocked" as const,
-      successors: [],
-    }),
-    repositoryContinuity: { conflict, records },
-  };
-}
-
-/** Read parent records and incoming links even when an equivalent parent has no row. */
-export function readRepositoryWork(
-  store: Reader,
-  current: WorkRef,
-  previous: WorkRef,
-): { record: WorkRecord | null; children: readonly WorkRef[] } {
-  const related = relatedWork(store.index);
-  const refs = [current, previous];
-  const records = refs.flatMap((ref) => {
-    const row = workRow(store.index, ref);
-    return row === undefined ? [] : [workView(store, row, ref, related)];
-  });
-  const incoming = refs.flatMap((ref) =>
-    (related.children.get(workKey(ref.repository, ref.id)) ?? []).map((row) => ({
-      id: row.id as string,
-      repository: row.repository as string,
-    })),
-  );
-  return {
-    children: distinctWorkRefs(incoming),
-    record: projectRepositoryWork(current, records, incoming),
-  };
-}
-
 function workView(
   store: Reader,
   row: Row,
@@ -266,7 +164,6 @@ function workView(
   const parentId = nullable(row, "parent_id");
   const finishedAt = nullable(row, "finished_at");
   const dispatch = nullable(row, "dispatch");
-  const paired = finishedAt === null ? undefined : pairedFinishRepository(store, ref);
   return {
     block: row.block == null ? null : (JSON.parse(row.block as string) as WorkBlock),
     children: (related.children.get(key) ?? []).map((child) => ({
@@ -287,7 +184,6 @@ function workView(
     ...(dispatch === null ? {} : { dispatch }),
     id: ref.id,
     owner: nullable(row, "owner"),
-    ...(paired === undefined ? {} : { pairedFinishRepository: paired }),
     parent:
       parentRepository === null || parentId === null
         ? null
@@ -543,41 +439,6 @@ export function finishWork(store: Store, actor: Actor, input: FinishInput): Work
     });
     return result(store, ref, appended.duplicate);
   });
-}
-
-function compatibleFinishRecords(current: WorkRecord, previous: WorkRecord): boolean {
-  return (
-    current.owner !== null &&
-    current.owner === previous.owner &&
-    current.startedAt !== null &&
-    previous.startedAt !== null &&
-    current.block === null &&
-    previous.block === null &&
-    current.state === previous.state &&
-    (current.readyAt === null) === (previous.readyAt === null) &&
-    equal(current.parent, previous.parent)
-  );
-}
-
-function pairedFinishRepository(store: Reader, ref: WorkRef): string | undefined {
-  const first = store.event(finishKey(ref));
-  const peer = first?.payload.pairedRepository;
-  if (first?.kind !== "work.finished" || typeof peer !== "string" || peer === ref.repository) {
-    return undefined;
-  }
-  const second = store.event(finishKey({ ...ref, repository: peer }));
-  const owner = first.payload.owner;
-  return second?.kind === "work.finished" &&
-    first.actor.role === owner &&
-    first.actor.worker === undefined &&
-    first.actor.nativeId !== null &&
-    equal(first.actor, second.actor) &&
-    first.at === second.at &&
-    Math.abs(first.seq - second.seq) === 1 &&
-    equal(first.payload, { ...ref, owner, pairedRepository: peer }) &&
-    equal(second.payload, { ...ref, owner, pairedRepository: ref.repository, repository: peer })
-    ? peer
-    : undefined;
 }
 
 export interface WorkHistoryEntry {

@@ -6,6 +6,7 @@ import {
   type AppRoles,
   RESERVED_ROLES,
   resolveAddress,
+  ROLE_KEY_PATTERN,
   slugProblem,
 } from "../address.ts";
 import {
@@ -47,6 +48,11 @@ export interface WorkspaceConfig {
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** The role key that receives the store's reports, such as repeated wake failures. */
   readonly coordinator?: string;
+  /**
+   * Former app IDs and role keys, each with the current name `rename` gave it. History recorded
+   * under a former name reads under the current one.
+   */
+  readonly renamed?: Readonly<Record<string, string>>;
   readonly review?: readonly ReviewStage[];
   /** Preserve existing app runtime state paths under `var/`. */
   readonly appStateRoot?: typeof LEGACY_STATE_DIR;
@@ -177,6 +183,61 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
 }
 
 /**
+ * Each former name maps to a current one of the same form: a former app ID to a configured app,
+ * a former role key `APP/ROLE` to a configured role key. A former name is never configured again.
+ */
+function checkRenamed(issues: Issues, apps: Readonly<Record<string, AppEntry>>, value: unknown) {
+  if (!checkMap(issues, "/renamed", value)) {
+    return;
+  }
+  const configured = new Set(Object.values(apps).flatMap((app) => app.roles));
+  for (const [former, current] of Object.entries(value)) {
+    const at = `/renamed/${former}`;
+    if (!ROLE_KEY_PATTERN.test(former) || RESERVED_ROLES.includes(former)) {
+      issues.add(at, "must be a former app ID or APP/ROLE");
+      continue;
+    }
+    if (typeof current !== "string" || former.includes("/") !== current.includes("/")) {
+      issues.add(at, "must name an app for an app, or APP/ROLE for a role");
+      continue;
+    }
+    if (Object.hasOwn(apps, former) || configured.has(former)) {
+      issues.add(at, "is configured; a former name cannot be reused");
+      continue;
+    }
+    if (current.includes("/") ? !configured.has(current) : !Object.hasOwn(apps, current)) {
+      issues.add(at, `must name a configured ${current.includes("/") ? "role" : "app"}`);
+    }
+  }
+}
+
+/**
+ * The current name of an app ID or role key: its own entry in `renamed`, else, for a role key,
+ * the current name of its app. An app-valued name (`app`) maps only through app entries.
+ */
+export function currentName(
+  config: Pick<WorkspaceConfig, "renamed">,
+  name: string,
+  kind: "app" | "role" = "role",
+): string {
+  const renamed = config.renamed;
+  if (renamed === undefined) {
+    return name;
+  }
+  if (kind === "app") {
+    return name.includes("/") || !Object.hasOwn(renamed, name) ? name : renamed[name]!;
+  }
+  if (Object.hasOwn(renamed, name)) {
+    return renamed[name]!;
+  }
+  const at = name.indexOf("/");
+  const app = at < 0 ? undefined : name.slice(0, at);
+  return app !== undefined && Object.hasOwn(renamed, app)
+    ? `${renamed[app]!}${name.slice(at)}`
+    : name;
+}
+
+/**
  * Validate coordination-kit.json and return it with each app's roles as stored role keys and the
  * coordinator resolved to its role key. Every problem is reported with its JSON pointer.
  */
@@ -196,6 +257,7 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       "defaultBranch",
       "integration",
       "remote",
+      "renamed",
       "review",
       ...Object.keys(REPLACED),
     ],
@@ -255,6 +317,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       }
     }
   }
+  if (isObject(value) && value.renamed !== undefined) {
+    checkRenamed(issues, apps, value.renamed);
+  }
   issues.throwIfAny(configFile);
   const config = value as Json;
   return {
@@ -268,6 +333,9 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
       ? {}
       : { integration: config.integration as unknown as Integration }),
     ...(config.remote === undefined ? {} : { remote: config.remote as string }),
+    ...(config.renamed === undefined
+      ? {}
+      : { renamed: config.renamed as Readonly<Record<string, string>> }),
     ...(config.review === undefined
       ? {}
       : { review: config.review as unknown as readonly ReviewStage[] }),

@@ -11,7 +11,7 @@ import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
 import type { Io } from "../../core/cli/io.ts";
 import { cliIdentity } from "../../core/cli/version.ts";
-import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { type Layout, loadLayout, roleKeys } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { claudeProjectsDir, clearSuccessor } from "../../registry/claudeLineage.ts";
@@ -192,6 +192,10 @@ export async function channel(
   const locate = (): string => {
     const layout = loadLayout(root);
     const at = now();
+    // A role renamed while the channel serves it is found again under its new name.
+    if (role !== undefined && !roleKeys(layout.config).includes(role)) {
+      role = undefined;
+    }
     if (role === undefined) {
       const registry = readRegistry(layout);
       let found = boundConversation(registry, conversation);

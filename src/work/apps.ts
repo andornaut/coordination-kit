@@ -2,10 +2,9 @@
 // several apps may share one checkout. Each app keeps its work files in `<app path>/docs/work/`
 // on its checkout's default branch, and its store records under the app ID.
 import { existsSync, lstatSync, realpathSync } from "node:fs";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
-import { verifiedCheckoutOrigin } from "../core/configuration/checkoutBinding.ts";
-import type { Layout } from "../core/configuration/layout.ts";
+import { currentName, type Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import type { WorkFileTarget } from "../store/decisions/decisionLine.ts";
 import { StoreError } from "../store/types.ts";
@@ -29,8 +28,8 @@ export interface App {
   readonly roles: readonly string[];
   /** The role key `APP` addresses, or null when an app with several roles declares none. */
   readonly defaultRole: string | null;
-  /** A store key earlier records used for this app, such as a renamed workspace checkout. */
-  readonly previousName?: string;
+  /** The configuration's former app IDs and role keys with their current names. */
+  readonly renamed?: Readonly<Record<string, string>>;
   /** Why the app cannot be read, or null. */
   readonly reason: string | null;
 }
@@ -53,11 +52,6 @@ export function workFilePath(app: Pick<App, "within">, id: string): string {
   return `${workDirectory(app)}/${id}.md`;
 }
 
-/** The store keys an app's records may use: its ID and any earlier name. */
-export function storeNames(app: Pick<App, "id" | "previousName">): string[] {
-  return app.previousName === undefined ? [app.id] : [app.id, app.previousName];
-}
-
 /** The app at `path` inside the checkout `checkout`, both real paths. */
 function within(checkout: string, path: string): string | null {
   const rel = relative(checkout, path);
@@ -69,11 +63,7 @@ function within(checkout: string, path: string): string | null {
 
 /** Every configured app, in ID order, with its checkout resolved through Git. */
 export function listApps(git: GitRunner, layout: Layout): App[] {
-  const root = real(layout.root);
-  const rebound = existsSync(join(layout.varDir, "checkout-rebind.json"))
-    ? verifiedCheckoutOrigin(layout)
-    : undefined;
-  const previous = rebound === undefined ? undefined : basename(rebound);
+  const { renamed } = layout.config;
   return Object.entries(layout.config.apps)
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
     .map(([id, entry]) => {
@@ -86,9 +76,7 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
         name: entry.name,
         path,
         roles: entry.roles,
-        ...(previous !== undefined && previous !== id && root !== null && path === root
-          ? { previousName: previous }
-          : {}),
+        ...(renamed === undefined ? {} : { renamed }),
       };
       let checkout: string | null = null;
       let top: string | null = null;
@@ -112,10 +100,11 @@ export function listApps(git: GitRunner, layout: Layout): App[] {
     });
 }
 
-/** The app with this ID or earlier store name. */
+/** The app with this ID, or the app a former ID was renamed to. */
 export function appNamed(apps: readonly App[], name: string): App {
   const found =
-    apps.find((app) => app.id === name) ?? apps.find((app) => app.previousName === name);
+    apps.find((app) => app.id === name) ??
+    apps.find((app) => currentName(app, name, "app") === app.id);
   if (found === undefined) {
     throw new StoreError("app-unknown");
   }

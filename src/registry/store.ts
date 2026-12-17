@@ -1,6 +1,7 @@
 // Read and revision-check writes to the registry and lock selected by the workspace layout.
 import { lstatSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 
 import type { Clock } from "../core/clock.ts";
 import { assertRegistryCheckout } from "../core/configuration/checkoutBinding.ts";
@@ -199,6 +200,59 @@ export function createRegistry(
       layout.config,
       structuredClone({ ...initial, revision: 1, updatedAt: clock().toISOString() }),
     );
+    return persist(layout, options, next);
+  });
+}
+
+/** Current names for the role keys and app IDs a registry records. */
+export interface RegistryRenames {
+  readonly app: (name: string) => string;
+  readonly role: (name: string) => string;
+}
+
+function renamedKeys<T>(
+  record: Readonly<Record<string, T>>,
+  rename: (key: string) => string,
+): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).map(([key, value]) => [rename(key), value]));
+}
+
+/**
+ * Rename registry role keys, app operations, bus owners and transfer roles under the registry lock,
+ * once `layout.config` names them. The registry may still hold the former keys, so it is read
+ * without the configuration check. `expectedRevision` refuses a changed registry with
+ * RevisionConflict; undefined finishes an interrupted rename. Returns the registry, unchanged when
+ * it already records the current names, or undefined when there is none.
+ */
+export function renameRegistry(
+  clock: Clock,
+  layout: Layout,
+  expectedRevision: number | undefined,
+  renames: RegistryRenames,
+  options: UpdateOptions = {},
+): Registry | undefined {
+  return lockAndWrite(layout, options, () => {
+    const value = readJsonIfExists(layout.registryFile);
+    if (value === undefined) {
+      return undefined;
+    }
+    const current = validateRegistry(undefined, value);
+    if (expectedRevision !== undefined && current.revision !== expectedRevision) {
+      throw new RevisionConflict(expectedRevision, current.revision);
+    }
+    const draft = structuredClone(current) as RegistryDraft;
+    draft.roles = renamedKeys(draft.roles, renames.role);
+    draft.operations = renamedKeys(draft.operations, renames.app);
+    for (const operation of Object.values(draft.operations)) {
+      operation.busOwner = renames.role(operation.busOwner);
+    }
+    for (const transfer of draft.transfers) {
+      transfer.roles = transfer.roles.map(renames.role);
+    }
+    if (isDeepStrictEqual(draft, current)) {
+      return validateRegistry(layout.config, current);
+    }
+    const next = reviseRegistry(clock, layout, current, current.revision, () => draft);
     return persist(layout, options, next);
   });
 }

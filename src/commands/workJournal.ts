@@ -7,6 +7,7 @@ import { withLock } from "../core/files/lock.ts";
 import { readRegistry, RegistryMissing } from "../registry/store.ts";
 import { withStore } from "../store/context.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
+import { configRenames } from "../store/renames.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { type App, appAt, appNamed } from "../work/apps.ts";
 import type { WorkContext } from "../work/context.ts";
@@ -16,6 +17,7 @@ import {
   conflict,
   type Journal,
   localItems,
+  renameJournal,
   validate,
 } from "../work/journal.ts";
 import { canonicalOwner, readMainWorkFile } from "../work/live.ts";
@@ -85,7 +87,6 @@ function command(action: "compact" | "sync") {
             const read = () => {
               const items = localItems(store, repository, {
                 legacyTaskApp: context.apps.length === 1 ? repository : null,
-                ...(app.previousName === undefined ? {} : { previous: app.previousName }),
               });
               for (const [id, receipt] of Object.entries(cursor.receipts)) {
                 const item = items.get(id);
@@ -130,8 +131,12 @@ function command(action: "compact" | "sync") {
               return save(items, cursor.tip);
             }
             const tip = git.fetch(cursor.tip);
-            const base = git.read(cursor.tip);
-            const remote = git.read(tip);
+            // Items recorded under a former app or role name read under the current one.
+            const renames = configRenames(layout.config);
+            const current = (items: Journal) =>
+              renames === undefined ? items : renameJournal(renames, items);
+            const base = current(git.read(cursor.tip));
+            const remote = current(git.read(tip));
             validate(base, repository, roles);
             validate(remote, repository, roles);
             const { conflicts, incoming, merged } = reconcile(base, items, remote, (item) => {

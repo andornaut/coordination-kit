@@ -7,6 +7,7 @@ import { graphShow, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
 import { init } from "./commands/project/init.ts";
 import { install } from "./commands/project/toolInstall.ts";
+import { rename } from "./commands/rename.ts";
 import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./commands/roleList.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
@@ -127,7 +128,7 @@ const USAGE = [
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
-  "  Project setup       init, install",
+  "  Project setup       init, install, rename",
   "  Work                work, check, status, graph",
   "  Coordination        msg, question, hold",
   "  Sessions            join, handoff, role, wake",
@@ -165,6 +166,7 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "question link": questionLink,
   "question list": questionList,
   "question open": questionOpen,
+  rename,
   "role check": roleCheckCommand,
   "role list": roleListCommand,
   status,

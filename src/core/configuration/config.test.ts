@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { validateConfig } from "./config.ts";
+import { currentName, validateConfig } from "./config.ts";
 
 const GAMES = {
   apps: {
@@ -62,7 +62,26 @@ describe("validateConfig", () => {
       "/project: was removed in Coordination Kit 20",
     ],
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
+    [{ ...GAMES, renamed: { dogs: "cats" } }, "/renamed/dogs: is configured"],
+    [{ ...GAMES, renamed: { cats: "nobody" } }, "/renamed/cats: must name a configured app"],
+    [{ ...GAMES, renamed: { "cats/x": "dogs/y" } }, "must name a configured role"],
+    [{ ...GAMES, renamed: { cats: "dogs/tech" } }, "must name an app for an app"],
   ])("refuses %j", (value, message) => {
     expect(() => validateConfig(value)).toThrow(message);
+  });
+});
+
+describe("currentName", () => {
+  const config = validateConfig({
+    ...GAMES,
+    renamed: { "cats/tech": "dogs/tech", "game-coordinator": "games-workspace" },
+  });
+
+  it("maps a former app, its roles and a former role, and keeps current names", () => {
+    expect(currentName(config, "game-coordinator")).toBe("games-workspace");
+    expect(currentName(config, "game-coordinator/x")).toBe("games-workspace/x");
+    expect(currentName(config, "cats/tech")).toBe("dogs/tech");
+    expect(currentName(config, "cats", "app")).toBe("cats");
+    expect(currentName(config, "dogs/art")).toBe("dogs/art");
   });
 });
