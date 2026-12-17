@@ -35,8 +35,10 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 `coordination-kit:msg:SENDER:KEY`, where `SENDER` is the sender's role key. So:
 
 - the same sender, key and recipient again returns the stored original with `duplicate: true` and
-  exit 0, writing nothing and attempting no wake. The first write wins: a different body or links
-  on a retry are ignored;
+  exit 0 without storing it again. The first write wins: a different body or links on a retry are
+  ignored. While the original is unread and no wake covers it on the recipient's current binding,
+  such as after a send whose wake attempt failed with exit 1, the retry attempts the wake under the
+  same guards as a first send; otherwise it attempts none;
 - the same sender and key for a different recipient is `id-conflict`;
 - different senders may use the same key.
 
@@ -143,8 +145,11 @@ requests already within your authority. Prompt the user only if an action requir
   holds the notice or cannot be verified (the `native-notice-*` reasons). The messages stay in the
   inbox.
 - A guarded or failed wake leaves nothing outstanding, so the next send attempts a new one. After
-  three guarded or failed wakes without an inbox read, the store sends one wake failure report to
-  the configured [coordinator](configuration.md#coordinator) from `coordination-kit/watchdog`.
+  three failed or guarded wakes without an inbox read, the store sends one
+  [wake failure report](store.md#wake-failure-reports) to the configured
+  [coordinator](configuration.md#coordinator) from `coordination-kit/watchdog`. Wakes withheld by
+  the recipient's own pending question, a hold on the role or its app, or a wake pause do not
+  count.
 - `msg peek ID` shows the first wake and the latest outcome, reason, blocker and next safe action.
 
 Codex queue items claimed by earlier releases keep their text format (`action-v1` or `action-v2`,

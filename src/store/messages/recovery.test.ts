@@ -6,10 +6,12 @@ import { describe, expect, it } from "vitest";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { NativeTimeout } from "../../adapters/codex/rpc.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
+import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { coordinatorConfig, TEST_CONTEXT, writeFixtureJson } from "../../core/testFixtures.ts";
 import { Store } from "../db.ts";
-import { openQuestion } from "../decisions/questions.ts";
+import { openQuestion, releaseHold, setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import type { WakeGuard } from "../types.ts";
 import { messageRows, messageStatus, readInbox, sendMessage } from "./messages.ts";
 import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
 import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
@@ -85,15 +87,18 @@ describe("wake recovery", () => {
     expect(store.index.get("wake_failures", [ART_ROLE])).toBeUndefined();
   });
 
-  it("reports a role once after three guarded or failed wakes, and a pull resets the streak", async () => {
-    const { layout, reports, send, store } = setup();
+  it("reports a role once after three failed or unexpectedly guarded wakes, and a pull resets the streak", async () => {
+    const clear: WakeGuard = { status: "clear" };
+    let gate = clear;
+    const storeGuard = (_store: Store, role: string) => (role === TECH_ROLE ? gate : clear);
+    const { layout, reports, send, store } = setup({ ports: { storeGuard } });
     breakWakeFile(layout, TECH_ROLE);
     const failed = [await send(TECH_ROLE), await send(TECH_ROLE)];
     expect(reports()).toEqual([]);
-    // A guarded wake counts toward the same streak.
-    openQuestion(store, TECH_ACTOR, { id: "q-tech-1", title: "Proceed?" });
+    // A wake guarded for a reason outside the recipient's own state counts toward the same streak.
+    gate = { reason: "delivery-gate-closed", status: "blocked" };
     const guarded = await send(TECH_ROLE);
-    expect(guarded).toMatchObject({ reason: "recipient-question-pending", status: "guarded" });
+    expect(guarded).toMatchObject({ reason: "delivery-gate-closed", status: "guarded" });
     const wakes = [...failed, guarded].map(({ wake }) => wake!);
     const first = wakeFailureReportId(TECH_ROLE, 0);
     expect(reports().map(({ id }) => id)).toEqual([first]);
@@ -137,6 +142,29 @@ describe("wake recovery", () => {
     const projected = store.index.get("wake_failures", [TECH_ROLE]);
     store.rebuild();
     expect(store.index.get("wake_failures", [TECH_ROLE])).toEqual(projected);
+  });
+
+  it("never counts wakes guarded by the recipient's own question, a covering hold or a wake pause", async () => {
+    const { layout, reports, send, store } = setup();
+    const guarded = async (reason: string) =>
+      expect(await send(TECH_ROLE)).toMatchObject({ reason, status: "guarded" });
+    await setWorkspaceWakePaused(layout, true);
+    await guarded("workspace-wake-paused");
+    await setWorkspaceWakePaused(layout, false);
+    setHold(store, TECH_ACTOR, { id: "tech-held", reason: "Paused.", scope: "role" });
+    await guarded("recipient-hold-active");
+    releaseHold(store, TECH_ACTOR, "tech-held");
+    setHold(store, SENDER, { id: "app-held", reason: "Paused.", scope: "app:archies-dog-walks" });
+    await guarded("recipient-hold-active");
+    releaseHold(store, SENDER, "app-held");
+    openQuestion(store, TECH_ACTOR, { id: "q-tech-1", title: "Proceed?" });
+    await guarded("recipient-question-pending");
+    await guarded("recipient-question-pending");
+    expect(reports()).toEqual([]);
+    expect(store.index.get("wake_failures", [TECH_ROLE])).toBeUndefined();
+    store.rebuild();
+    expect(store.index.get("wake_failures", [TECH_ROLE])).toBeUndefined();
+    store.close();
   });
 
   it("never reports the coordinator's own wakes", async () => {

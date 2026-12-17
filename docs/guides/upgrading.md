@@ -239,10 +239,11 @@ Other removed flags: every `--approval`; `--json` and `--format` except `status 
 - New wake notices say `coordination-kit msg inbox`, with no `--role`, recorded as text format
   `action-v3`. Codex items claimed with `action-v1` or `action-v2` keep their text.
 - A failed wake leaves nothing outstanding, as a guarded one does, so the next send attempts one
-  new wake; earlier failed wakes replay the same way. Three guarded or failed wakes without an
+  new wake; earlier failed wakes replay the same way. Three failed or guarded wakes without an
   inbox read send one [wake failure report](../reference/messages.md#wake-notices) to the
-  configured `coordinator`. Update filters that matched `coordination-store` or `delivery-kit` for
-  these reports.
+  configured `coordinator`. Wakes withheld by the recipient's own pending question, a hold on the
+  role or its app, or a wake pause do not count, including earlier ones on replay. Update filters
+  that matched `coordination-store` or `delivery-kit` for these reports.
 
 ### Delivery Kit
 

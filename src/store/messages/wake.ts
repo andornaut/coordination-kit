@@ -574,6 +574,36 @@ function applyBinding(
 }
 
 /**
+ * Whether a repeated send of the stored original `id` should attempt a wake: the original is
+ * still unread and no wake, outstanding or completed, covers it for the recipient's current
+ * binding. A guarded wake records no binding, so it covers the original whatever the binding. A
+ * first attempt that threw before recording anything leaves the retry to wake under the same
+ * guards as a first send.
+ */
+export function retryWakeNeeded(context: WakeContext, role: string, id: string): boolean {
+  const { store } = context;
+  const message = store.index.get("messages", [id]);
+  if (message?.state !== "sent" || message.to_role !== role) {
+    return false;
+  }
+  const target = wakeTarget(context, role);
+  if (!("conversation" in target)) {
+    return true;
+  }
+  return !store.index.rows("message_wakes").some((link) => {
+    if (link.message_id !== id) {
+      return false;
+    }
+    const wake = store.index.get("wakes", [link.wake_id as string]);
+    return (
+      wake?.role === role &&
+      (wake.conversation == null ||
+        (wake.harness === target.harness && wake.conversation === target.conversation))
+    );
+  });
+}
+
+/**
  * Attempt at most one wake for `role`, after the caller's send has committed. Nothing is sent
  * when no messages need a wake, when a prior wake for the same binding remains outstanding, or
  * when a guard refuses the operation.

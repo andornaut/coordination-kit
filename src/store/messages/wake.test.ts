@@ -546,3 +546,46 @@ describe("Codex wakes", () => {
     expect(store.index.rows("wakes")[0]?.detail).toBe("state-unavailable");
   });
 });
+
+describe("keyed send retries", () => {
+  it("wakes on a retry when the first send stored the original but its wake threw", async () => {
+    const { layout } = storeFixture();
+    let fail = true;
+    const storeGuard = vi.fn(() => {
+      if (fail) {
+        throw new Error("guard unavailable");
+      }
+      return { status: "clear" as const };
+    });
+    const sender = {
+      clock: TEST_CLOCK,
+      env: { CLAUDE_CODE_SESSION_ID: COORDINATOR },
+      layout,
+      ports: { storeGuard },
+    };
+    const request = { body: "Retry me.", key: "retry", to: TECH_ROLE };
+    const id = keyedMessageId("game-coordinator", "retry");
+    await expect(storeSend(sender, request)).rejects.toThrow("guard unavailable");
+    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(false);
+    fail = false;
+    expect(await storeSend(sender, request)).toMatchObject({
+      duplicate: true,
+      message: { id, state: "sent" },
+      wake: { evidence: { outcome: "accepted" }, status: "accepted" },
+    });
+    expect(existsSync(wakeFilePath(layout, TECH_ROLE))).toBe(true);
+    // The claimed wake covers the original for the current binding, so a further retry wakes none.
+    expect(await storeSend(sender, request)).toMatchObject({
+      duplicate: true,
+      wake: { status: "coalesced" },
+    });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      expect(store.index.rows("wakes").map(({ outcome, role }) => ({ outcome, role }))).toEqual([
+        { outcome: "accepted", role: TECH_ROLE },
+      ]);
+    } finally {
+      store.close();
+    }
+  });
+});

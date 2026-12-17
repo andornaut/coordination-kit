@@ -82,8 +82,26 @@ function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
 
 const RECENT_FAILURES = 20;
 
-/** Count a guarded or failed wake toward the role's streak since its last inbox read. */
-function wakeFailed(index: ProjectionIndex, role: string, wake: string): void {
+/**
+ * Guard reasons the recipient's own state explains: its pending question, a hold on it or its
+ * app, and a workspace wake pause. These wakes are expected to wait, so they never count.
+ */
+const EXPECTED_GUARDS: ReadonlySet<string | null> = new Set([
+  "recipient-hold-active",
+  "recipient-question-pending",
+  "workspace-wake-paused",
+]);
+
+/** Count a failed wake, or one guarded for an unexpected reason, toward the role's streak. */
+function wakeFailed(
+  index: ProjectionIndex,
+  role: string,
+  wake: string,
+  reason?: string | null,
+): void {
+  if (reason !== undefined && EXPECTED_GUARDS.has(reason)) {
+    return;
+  }
   const row = index.get("wake_failures", [role]);
   const wakes = JSON.parse((row?.wakes as string | undefined) ?? "[]") as string[];
   index.put("wake_failures", [role], {
@@ -154,6 +172,7 @@ function retained(index: ProjectionIndex, event: StoredEvent): void {
     return;
   }
   updateMessage(index, event, id, row, {
+    closed_at: null,
     delivered_at: row.delivered_at ?? event.at,
     evidence: p.evidence === undefined ? row.evidence! : json(p, "evidence"),
     state: "delivered",
@@ -179,7 +198,7 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
     seq: event.seq,
   });
   if (guarded) {
-    wakeFailed(index, role, id);
+    wakeFailed(index, role, id, text(p, "reason"));
   } else {
     const row = index.get("wake_state", [role]);
     index.put("wake_state", [role], { outstanding: id, pending: row?.pending ?? 1, role });
@@ -210,7 +229,7 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
   if (p.outcome === "guarded" || p.outcome === "failed") {
     const role = text(p, "role")!;
     clearWake(index, role, id);
-    wakeFailed(index, role, id);
+    wakeFailed(index, role, id, p.outcome === "guarded" ? text(p, "detail") : undefined);
   }
 }
 

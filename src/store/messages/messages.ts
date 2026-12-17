@@ -351,17 +351,10 @@ function transferOwner(
     const resolved = authority.workOwner(ref, store);
     owner = typeof resolved === "string" ? resolved : resolved.owner;
     const { repository } = typeof resolved === "string" ? ref : resolved.ref;
+    // Liveness is the item's state, whoever started it: the owner, another role or the operator.
     const record = store.index.get("work", [repository, work]);
-    const start = store.event(`work.started:${repository}:${work}`);
     ensure(
-      record?.started_at != null &&
-        record.finished_at == null &&
-        record.owner === owner &&
-        start?.kind === "work.started" &&
-        start.actor.role === owner &&
-        start.payload.owner === owner &&
-        start.payload.id === work &&
-        start.payload.repository === repository,
+      record?.started_at != null && record.finished_at == null && record.owner === owner,
       "message-transfer-target-not-live",
     );
   } else if (target.kind === "question") {

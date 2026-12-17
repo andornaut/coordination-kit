@@ -31,7 +31,7 @@ import {
   transferMessage,
   type WriteResult,
 } from "./messages.ts";
-import { wakeRecipient, type WakeStatus } from "./wake.ts";
+import { retryWakeNeeded, wakeRecipient, type WakeStatus } from "./wake.ts";
 import { firstMessageWake, messageWake } from "./wakeEvidence.ts";
 
 /** A send key: what makes a retried send the same message. */
@@ -85,7 +85,9 @@ interface SendOutput {
 
 /**
  * Commit the original, then attempt one guarded recipient wake. A repeated key from the same
- * sender to the same recipient returns the stored original and writes nothing.
+ * sender to the same recipient returns the stored original without storing it again; it attempts
+ * the wake only while the original is unread and no wake covers it for the recipient's current
+ * binding.
  */
 export async function storeSend(
   context: StoreServiceContext,
@@ -110,7 +112,10 @@ export async function storeSend(
       store,
       ...(context.ports === undefined ? {} : { ports: context.ports }),
     };
-    const attempt = sent.duplicate ? undefined : await wakeRecipient(ports, to);
+    const attempt =
+      !sent.duplicate || retryWakeNeeded(ports, to, id)
+        ? await wakeRecipient(ports, to)
+        : undefined;
     const message = messageStatus(store, id);
     const evidence = messageWake(store, id, message.to, message.state);
     const previous: WakeStatus =

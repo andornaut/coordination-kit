@@ -9,7 +9,7 @@ import { WATCHDOG_ACTOR } from "../sessions/identity.ts";
 import { messageRow, messageRows } from "./messages.ts";
 import { derivedId, storeNotice } from "./notices.ts";
 
-/** Guarded or failed wakes since the role's last inbox read that trigger one report. */
+/** Counted failed or guarded wakes since the role's last inbox read that trigger one report. */
 export const WAKE_FAILURE_THRESHOLD = 3;
 export const WAKE_FAILURE_REPORT = "wake-failure-report";
 const LISTED = 20;

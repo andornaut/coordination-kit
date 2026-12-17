@@ -207,7 +207,7 @@ no secret.
 Use `msg transfer ID --to TARGET --evidence REF` once the recipient has collected the original
 (`message-collect-required` otherwise) and the remaining action has a live home:
 
-- `work:APP:WORK_ID`: started, unfinished work;
+- `work:APP:WORK_ID`: started, unfinished work, whoever started it;
 - `question:ID`: a pending question;
 - `message:ID`: an open successor that links the original as `message=ID` or `reply=ID`.
 
@@ -266,8 +266,11 @@ in place.
 
 ### Wake failure reports
 
-Each guarded or failed wake counts toward its recipient's streak since its last inbox read. When
-the streak reaches 3, the watchdog stores one message to the configured
+Each failed wake counts toward its recipient's streak since its last inbox read, and so does each
+guarded wake except one withheld by the recipient's own pending question
+(`recipient-question-pending`), a hold on the role or its app (`recipient-hold-active`) or a
+[workspace wake pause](#workspace-wake-pause) (`workspace-wake-paused`), which are expected to
+wait. When the streak reaches 3, the watchdog stores one message to the configured
 [`coordinator`](configuration.md#coordinator). It names the role, its latest 20 wake IDs and up
 to 20 of its unread message IDs, and links them as `role`, `wake` and `message` with
 `event-kind=wake-failure-report`. The message ID derives from the role and its last inbox read, so

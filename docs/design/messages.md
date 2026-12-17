@@ -6,9 +6,10 @@ to act now within existing authority and prompt only for a required user decisio
 per harness delivers it to the role's current binding: a per-role wake file that the wake channel
 announces, so it follows a `/clear` rebind, or one guarded Codex control-socket queue add.
 Registry state, holds and pending questions guard every wake. A guarded or failed wake leaves
-nothing outstanding, so the next stored original retries one wake. Three guarded or failed wakes
+nothing outstanding, so the next stored original retries one wake. Three failed or guarded wakes
 without an inbox read send one report to the configured coordinator from the reserved
-`coordination-kit/watchdog` sender.
+`coordination-kit/watchdog` sender. Wakes withheld by the recipient's own pending question, a hold
+on the role or its app, or a wake pause are expected and do not count.
 
 The sender is the session's binding, the operator, or a registered role named with `--from`, and
 each message records whether its sender was `verified` by a session or `declared`. A send key

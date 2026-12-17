@@ -122,6 +122,48 @@ it("transfers a historically retained original to live work with addressed accep
   store.close();
 });
 
+it("transfers to live work whoever started it, and refuses finished work", () => {
+  const store = open();
+  try {
+    const operator = { nativeId: null, role: "coordination-kit/operator" };
+    const authority = { registeredRoles: new Set([TECH.role]), workOwner: () => TECH.role };
+    const starters = [
+      ["adw-0030", operator],
+      ["adw-0031", ART],
+    ] as const;
+    for (const [n, [work, starter]] of starters.entries()) {
+      const id = `00000000-0000-4000-8000-00000000011${n}`;
+      sendMessage(store, COORDINATOR, { body: "Track this.", id, to: TECH.role });
+      readInbox(store, TECH);
+      const ref = { id: work, repository: "archies-dog-walks" };
+      const target = {
+        evidence: ["evidence:tracked"],
+        kind: "work" as const,
+        ref: `archies-dog-walks:${work}`,
+      };
+      startWork(store, starter, { owner: TECH.role, parent: null, ref });
+      expect(transferMessage(store, TECH, authority, id, target).message).toMatchObject({
+        state: "handled",
+        transfer: { kind: "work", owner: TECH.role, ref: target.ref },
+      });
+    }
+    const ref = { id: "adw-0032", repository: "archies-dog-walks" };
+    sendMessage(store, COORDINATOR, { body: "Too late.", id: OTHER, to: TECH.role });
+    readInbox(store, TECH);
+    startWork(store, operator, { owner: TECH.role, parent: null, ref });
+    finishWork(store, operator, { owner: TECH.role, ref });
+    expect(() =>
+      transferMessage(store, TECH, authority, OTHER, {
+        evidence: ["evidence:tracked"],
+        kind: "work",
+        ref: "archies-dog-walks:adw-0032",
+      }),
+    ).toThrow("message-transfer-target-not-live");
+  } finally {
+    store.close();
+  }
+});
+
 it("transfers a collected declared original to a live declared successor", () => {
   const store = open();
   try {
@@ -552,6 +594,7 @@ describe("message lifecycle", () => {
         payload: {
           body: "Legacy",
           bodySha256: createHash("sha256").update("Legacy").digest("hex"),
+          ...(state === "handled" ? { closedAt: "2026-11-18T12:30:00.000Z" } : {}),
           createdAt: "2026-11-18T12:00:00.000Z",
           from: ART.role,
           id,
@@ -563,12 +606,15 @@ describe("message lifecycle", () => {
       });
     }
     expect(messageStatus(store, ID).state).toBe("delivered");
+    expect(messageStatus(store, OTHER).closedAt).toBe("2026-11-18T12:30:00.000Z");
     recordHistoricalRetention(store, TECH, OTHER, {
       nextBoundary: "Review",
       owner: TECH.role,
       reason: "Reopened",
     });
-    expect(messageStatus(store, OTHER).state).toBe("delivered");
+    expect(messageStatus(store, OTHER)).toMatchObject({ closedAt: null, state: "delivered" });
+    store.rebuild();
+    expect(messageStatus(store, OTHER)).toMatchObject({ closedAt: null, state: "delivered" });
     store.close();
   });
 });
