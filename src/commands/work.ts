@@ -3,7 +3,7 @@
 // holding the working directory (or the only app). A verb that applies to one kind refuses the
 // other with `work-verb-unsupported`.
 import { parseAddress } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, type Io } from "../core/cli/io.ts";
+import type { Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import { loadExternalLayout, loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
@@ -160,7 +160,7 @@ function verb(
   options: Options,
   actions: { readonly proposed?: Action; readonly file?: Action },
   positionals = 1,
-  exitCode?: (result: unknown) => number,
+  outcome?: (result: unknown) => Error | undefined,
 ) {
   return work(
     command,
@@ -174,7 +174,7 @@ function verb(
       return action(context, values, item, rest);
     },
     positionals,
-    exitCode,
+    outcome,
   );
 }
 
@@ -329,7 +329,10 @@ export const workAiReview = verb(
     },
   },
   1,
-  (result) => (aiReviewSucceeded(result as { status: string }) ? EXIT_OK : EXIT_INVALID),
+  (result) => {
+    const { status } = result as { status: string };
+    return aiReviewSucceeded({ status }) ? undefined : new StoreError(`ai-review-${status}`);
+  },
 );
 
 export const workPr = verb("work pr", WORK_PR_OPTIONS, {
@@ -490,5 +493,5 @@ export const workList = work(
     };
   },
   "optional",
-  (result) => (result.complete ? EXIT_OK : EXIT_INVALID),
+  (result) => (result.complete ? undefined : new StoreError("status-incomplete")),
 );

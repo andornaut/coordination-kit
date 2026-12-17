@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 
 const scratches: string[] = [];
 
@@ -116,23 +116,24 @@ it("reports work-file and documentation findings per app, by app ID or for all",
     "docs/work/al-0001.md": work("al-0001", "shipped"),
   });
   const all = await check(root);
-  expect(all.code).toBe(EXIT_INVALID);
+  expect(all).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
   expect(all.json.ok).toBe(false);
-  expect(all.err).toContain(
-    "coordination-kit: alpha: docs/work/al-0001.md: status-invalid: status must be one of",
+  expect(all.json.apps[0].findings).toContainEqual(
+    expect.objectContaining({ code: "status-invalid", path: "docs/work/al-0001.md" }),
   );
-  expect(all.err).toMatch(/^coordination-kit: beta: docs\/guide\.md:3: [a-z-]+: /m);
+  expect(all.json.apps[1].findings).toContainEqual(
+    expect.objectContaining({ line: 3, path: "docs/guide.md" }),
+  );
   const beta = await check(root, "beta");
-  expect(beta.code).toBe(EXIT_INVALID);
+  expect(beta).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"check-failed"}\n' });
   expect(beta.json.apps.map(({ app }: { app: string }) => app)).toEqual(["beta"]);
-  expect(beta.err).not.toContain("alpha");
 });
 
 it("refuses an unknown app and every removed option", async () => {
   const root = fixture();
   expect(await check(root, "gamma")).toEqual({
-    code: EXIT_INVALID,
-    err: "coordination-kit: app-unknown\n",
+    code: EXIT_REFUSED,
+    err: '{"error":"app-unknown"}\n',
     json: null,
   });
   const removed = [["--decisions"], ["--area", "core"], ["--game", "alpha"], ["a", "b"]];

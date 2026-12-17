@@ -3,8 +3,8 @@
 // documentation (`docs/` and top-level Markdown) at HEAD; links in finished work files are records
 // and are not checked. It lists marked rules to verify against code and the documentation that
 // could be shortened (finished items and superseded sections). Prints one JSON object; exits 0
-// when no app has a finding, 1 otherwise, 2 on a usage error.
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+// when no app has a finding, else refuses with `check-failed` after printing it.
+import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
 import { type App, appNamed, listApps } from "../work/apps.ts";
@@ -12,7 +12,7 @@ import { checkWork } from "../workfiles/check.ts";
 import { auditDocs, type DocsAudit } from "../workfiles/docsAudit.ts";
 import { type DocsCompactionPlan, planDocsCompaction } from "../workfiles/docsCompact.ts";
 import { field, OPEN_STATUSES, readWorkFiles } from "../workfiles/files.ts";
-import { errorMessage, optionalPositional, refusalCode, usageHint } from "./args.ts";
+import { errorMessage, fail, optionalPositional, refuse, usageHint } from "./args.ts";
 
 export const CHECK_OPTIONS = {} as const;
 
@@ -88,14 +88,17 @@ function checkApp(git: ReturnType<typeof systemGit>, app: App): AppCheck {
 }
 
 export const check: Handler = (io, root, args) => {
-  let name: string | null;
-  try {
-    name = optionalPositional(CHECK_OPTIONS, args).positional;
-  } catch (error) {
+  const usage = (error: unknown): number => {
     io.err(
       `coordination-kit: invalid_check_options (check)\n${usageHint("check", CHECK_OPTIONS, error)}`,
     );
     return EXIT_USAGE;
+  };
+  let name: string | null;
+  try {
+    name = optionalPositional(CHECK_OPTIONS, args).positional;
+  } catch (error) {
+    return usage(error);
   }
   const git = systemGit(io.env);
   let apps: App[];
@@ -103,17 +106,10 @@ export const check: Handler = (io, root, args) => {
     const all = listApps(git, loadLayout(root));
     apps = name === null ? all : [appNamed(all, name)];
   } catch (error) {
-    io.err(`coordination-kit: ${refusalCode(error, errorMessage(error))}\n`);
-    return EXIT_INVALID;
+    return fail(io, error, usage);
   }
   const checked = apps.map((app) => checkApp(git, app));
   const ok = checked.every((app) => app.ok);
   io.out(`${JSON.stringify({ apps: checked, ok, schema: 1 })}\n`);
-  for (const app of checked) {
-    for (const finding of app.findings) {
-      const at = finding.line === undefined ? finding.path : `${finding.path}:${finding.line}`;
-      io.err(`coordination-kit: ${app.app}: ${at}: ${finding.code}: ${finding.message}\n`);
-    }
-  }
-  return ok ? EXIT_OK : EXIT_INVALID;
+  return ok ? EXIT_OK : refuse(io, "check-failed");
 };

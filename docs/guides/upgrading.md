@@ -124,6 +124,17 @@ Every command reads `--root DIR`, else `COORDINATION_KIT_ROOT`, else the working
 files come from each app's configured path, so work commands run from the workspace root take
 `APP:WORK_ID`.
 
+### Read one exit status rule
+
+Every command now follows the [exit status rule](../reference/commands.md#output-and-exit-status):
+0 success, 1 unexpected or transient (retry), 2 usage, and 3 a refusal printed as exactly one
+stderr line, `{"error":CODE}`. Refusals that exited 1 with `coordination-kit: CODE` now exit 3
+with the JSON line; a refusal's reason moves into its `reason` field. `check` with findings exits
+3 with `check-failed` and `role check` with a failing role exits 3 with `role-check-failed`, each
+after its stdout report; `check` no longer prints its findings on stderr. Callers that treated any
+nonzero exit as failure need no change. Callers that retried on exit 1 now retry only transient
+failures.
+
 ### Identify callers by session
 
 The caller is the session's registry binding. A plain shell is the operator,
@@ -219,8 +230,8 @@ Delivery Kit 15 is the matching release.
   ```
 
   The key makes a retry the same message: the first write wins and a retry exits 0 with
-  `duplicate: true`. Retry only on exit 1; exit 3 is a permanent refusal printed as
-  `{"error":CODE}` on stderr, and exit 2 a usage error. See
+  `duplicate: true`. Retry only on exit 1; exit 3 is a refusal printed as `{"error":CODE}` on
+  stderr, and exit 2 a usage error. See
   [send a message](../reference/messages.md#send-a-message). The `delivery-kit` role must be
   registered.
 
@@ -243,8 +254,8 @@ Delivery Kit 15 is the matching release.
 - Read role facts with [`role list [ADDRESS...]`](../reference/commands.md#role-list) and pending
   questions with `question list`, instead of reading `registry.json` or internal modules.
 - Check a role's binding, conversation and Codex control socket with
-  [`role check ADDRESS`](../reference/commands.md#role-check), which exits 0 when all pass and 1
-  otherwise.
+  [`role check ADDRESS`](../reference/commands.md#role-check), which exits 0 when all pass and
+  otherwise prints its report and refuses with `role-check-failed` (exit 3).
 - Pause and resume workspace wakes with `wake pause` and `wake resume`, and read the state with
   `wake status`.
 - The Claude session's MCP configuration runs `wake channel` with no `--conversation`: the channel

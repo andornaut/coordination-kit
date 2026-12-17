@@ -169,9 +169,9 @@ Stdout is one JSON object, `{"schema": 1, "ok", "apps"}`. Each app entry has `ap
 `revision` (the `HEAD` the documentation was read at), `dirty` (tracked files differ from it),
 `workItems`, `designAreas`, `findings`, the marked `rules` to verify and the shortening
 `candidates` ([plan compaction](../guides/project-documentation.md#plan-compaction)). Each finding
-has its `path`, optional `line`, `code` and `message`, and is also printed on stderr as
-`coordination-kit: APP: PATH[:LINE]: CODE: MESSAGE`. A finding never echoes the matched path or
-UUID. The command exits 0 with no findings, 1 otherwise and 2 on a usage error.
+has its `path`, optional `line`, `code` and `message`. A finding never echoes the matched path or
+UUID. The command exits 0 with no findings, else refuses with `check-failed` (exit 3) after the
+report, and exits 2 on a usage error.
 
 ## Decision lines
 

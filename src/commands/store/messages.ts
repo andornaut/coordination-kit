@@ -1,21 +1,12 @@
 // The `msg` verbs. Identity comes from the session binding: `msg inbox` and `msg peek` without an
 // ID need a session, and a plain shell writes as the operator. `msg send` alone names its sender
-// explicitly with `--from`, and has its own exit codes for unattended senders: 0 stored or
-// duplicate, 2 usage, 3 a permanent refusal printed as one `{"error":CODE}` line on stderr, and
-// 1 anything unexpected or transient, which a retry may clear.
+// explicitly with `--from`; a duplicate send exits 0 like a stored one.
 import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { AddressError, parseAddress } from "../../core/address.ts";
-import {
-  EXIT_INVALID,
-  EXIT_OK,
-  EXIT_REFUSED,
-  EXIT_USAGE,
-  type Handler,
-  type Io,
-} from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import { addressedRoles } from "../../store/addresses.ts";
 import {
@@ -32,6 +23,7 @@ import { type MessageLink, StoreError } from "../../store/types.ts";
 import { openWorkTransferTarget } from "../../work/live.ts";
 import {
   errorMessage,
+  fail,
   isoInstant,
   parseOptions,
   required,
@@ -99,13 +91,6 @@ function links(values: Values): MessageLink[] {
   });
 }
 
-/** Refusals a retry may clear: a busy or unavailable store or registry. */
-const TRANSIENT: ReadonlySet<string> = new Set([
-  "journal-busy",
-  "registry-unavailable",
-  "store-unavailable",
-]);
-
 function sendUsage(io: Io, error: unknown): number {
   const hint = usageHint("msg send", MSG_SEND_OPTIONS, error);
   io.err(`coordination-kit: invalid_store_options (msg send)\n${hint}`);
@@ -171,13 +156,7 @@ export const msgSend: Handler = async (io, root, args) => {
     io.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch (error) {
-    if (error instanceof StoreError && !TRANSIENT.has(error.code)) {
-      io.err(`${JSON.stringify({ error: error.code })}\n`);
-      return EXIT_REFUSED;
-    }
-    const reason = error instanceof StoreError ? error.code : errorMessage(error);
-    io.err(`coordination-kit: ${reason}\n`);
-    return EXIT_INVALID;
+    return fail(io, error, (error) => sendUsage(io, error));
   }
 };
 

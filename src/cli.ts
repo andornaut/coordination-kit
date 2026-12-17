@@ -1,7 +1,7 @@
 // The dispatcher matches the longest command path first.
 import { resolve } from "node:path";
 
-import { errorMessage, parseOptions } from "./commands/args.ts";
+import { errorMessage, fail, parseOptions, usageHint } from "./commands/args.ts";
 import { check } from "./commands/check.ts";
 import { graphShow, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
@@ -64,6 +64,7 @@ import type { Options } from "./core/cli/usage.ts";
 import { cliIdentity, VERSION } from "./core/cli/version.ts";
 import { discoverExternalRoot, loadExternalLayout } from "./core/configuration/external.ts";
 import { localGit } from "./core/git.ts";
+import { StoreError } from "./store/types.ts";
 const COMMANDS: readonly Command[] = Object.keys(SPECS) as Command[];
 const PATHS = COMMANDS.map((command) => ({ command, words: command.split(" ") })).sort(
   (a, b) => b.words.length - a.words.length,
@@ -347,19 +348,18 @@ export async function main(io: Io, argv: readonly string[]): Promise<number> {
         );
       }
       if (!externalCommand(found.command)) {
-        io.err(
-          found.command === "work sync"
-            ? "coordination-kit: external installs keep work local; work sync is unavailable\n"
-            : `coordination-kit: ${found.command} is unavailable in an external install\n`,
-        );
-        return EXIT_INVALID;
+        throw new StoreError("external-install-unsupported");
       }
       const layout = loadExternalLayout(source, externalRoot);
       return await HANDLERS[found.command]({ ...io, externalRoot }, layout.root, found.rest);
     }
     return await HANDLERS[found.command](io, resolved.root, found.rest);
   } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    return EXIT_USAGE;
+    return fail(io, error, (error) => {
+      const message = errorMessage(error);
+      const hint = usageHint(found.command, SPECS[found.command].options, error);
+      io.err(`${message === "" ? "" : `coordination-kit: ${message}\n`}${hint}`);
+      return EXIT_USAGE;
+    });
   }
 }

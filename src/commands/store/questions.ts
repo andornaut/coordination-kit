@@ -1,14 +1,14 @@
 // The question and hold verbs: `question open|answer|link|cancel|list` and `hold set|release|list`.
 // Writes record the caller: the session's binding, or the operator at a plain shell; `question
-// open` needs a session. Each prints one JSON object on stdout; a refusal prints
-// `coordination-kit: CODE` on stderr and exits 1, and a usage error exits 2. A refused
-// `question answer` on a pending question adds a hint that the question still withholds wakes.
+// open` needs a session. Each prints one JSON object on stdout. A refused `question answer` on a
+// pending question adds `pending` to its refusal line: the question and the role whose wakes it
+// still withholds.
 
 import { hostname } from "node:os";
 import { parseArgs } from "node:util";
 
 import { splitRoleKey } from "../../core/address.ts";
-import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, type Handler } from "../../core/cli/io.ts";
 import { systemGit } from "../../core/git.ts";
 import {
   HOLD_STATES,
@@ -176,8 +176,9 @@ function questionIdArgument(args: readonly string[]): string | null {
 }
 
 /**
- * After any refusal, name the question that is still pending and the role whose send-time wakes
- * its guard withholds, so a failed answer is not mistaken for a closed question.
+ * After any failure, name the question that is still pending and the role whose send-time wakes
+ * its guard withholds, so a failed answer is not mistaken for a closed question: a refusal line
+ * gains `pending: {question, wakeGuard}`, and any other failure a hint line.
  */
 function pendingQuestionHint(handler: Handler): Handler {
   return async (io, root, args) => {
@@ -188,7 +189,10 @@ function pendingQuestionHint(handler: Handler): Handler {
       const owner = await Promise.resolve()
         .then(() => storePendingQuestionOwner(storeContext(io, root), id))
         .catch(() => null);
-      if (owner !== null) {
+      if (owner !== null && code === EXIT_REFUSED) {
+        const refusal = JSON.parse(err) as Record<string, unknown>;
+        err = `${JSON.stringify({ ...refusal, pending: { question: id, wakeGuard: owner } })}\n`;
+      } else if (owner !== null) {
         err +=
           `Hint: question ${id} stays pending, and its wake guard withholds send-time wakes ` +
           `to ${owner} until it is answered or cancelled.\n`;

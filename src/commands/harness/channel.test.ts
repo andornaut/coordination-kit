@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { channelResolution, readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { stateRootFixture, TEST_CLOCK } from "../../core/testFixtures.ts";
 import { resolveConversation } from "../../registry/resolve.ts";
@@ -50,8 +50,8 @@ describe("wake channel options", () => {
     const codex = { ...io(null), env: { CODEX_THREAD_ID: RECIPIENT } };
     for (const caller of [io(null), codex, io(RECIPIENT.toUpperCase().replace("0", "A"))]) {
       // eslint-disable-next-line no-await-in-loop
-      expect(await channel(caller, fixture.layout.root, [], streams)).toBe(EXIT_INVALID);
-      expect(caller.errors.join("")).toBe("coordination-kit: session-required\n");
+      expect(await channel(caller, fixture.layout.root, [], streams)).toBe(EXIT_REFUSED);
+      expect(caller.errors.join("")).toBe('{"error":"session-required"}\n');
     }
   });
 

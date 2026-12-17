@@ -3,7 +3,7 @@
 import { lstatSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { readJson } from "../files/durable.ts";
+import { JsonFileError, readJson } from "../files/durable.ts";
 import { type GitRunner, systemGit } from "../git.ts";
 import {
   type AppEntry,
@@ -60,6 +60,14 @@ const WORKSPACE_STATE_FILES = [
   "work-protocol.json",
 ] as const;
 
+/** Coordination state left in `var/` by an unfinished layout migration. */
+export class WorkspaceStateConflict extends Error {
+  constructor(path: string) {
+    super(`${path}: conflicting workspace state; finish the layout migration`);
+    this.name = "WorkspaceStateConflict";
+  }
+}
+
 /** Refuse coordination state left in `var/` by an unfinished layout migration. */
 export function assertNoAlternateWorkspaceState(path: string): void {
   const stat = lstatSync(path, { throwIfNoEntry: false });
@@ -69,7 +77,7 @@ export function assertNoAlternateWorkspaceState(path: string): void {
   if (
     WORKSPACE_STATE_FILES.some((file) => lstatSync(resolve(path, file), { throwIfNoEntry: false }))
   ) {
-    throw new Error(`${path}: conflicting workspace state; finish the layout migration`);
+    throw new WorkspaceStateConflict(path);
   }
 }
 
@@ -92,12 +100,23 @@ export function loadExternalLayout(
   return layout;
 }
 
+/** A root without its configuration file: not a Coordination Kit root. */
+export class ConfigMissing extends JsonFileError {
+  constructor(path: string) {
+    super(path, "cannot read (ENOENT)");
+    this.name = "ConfigMissing";
+  }
+}
+
 function readLayout(
   root: string,
   configFile: string,
   varDir: string,
   externalRoot?: string,
 ): Layout {
+  if (lstatSync(configFile, { throwIfNoEntry: false }) === undefined) {
+    throw new ConfigMissing(configFile);
+  }
   return {
     config: validateConfig(readJson(configFile), configFile),
     configFile,

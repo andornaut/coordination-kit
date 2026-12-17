@@ -410,10 +410,17 @@ export async function taskWorkFile(
     ensureDirectory(directory);
   }
   const path = join(directory, `${record.id}.md`);
-  writeDurable(path, content, {
-    exclusive: true,
-    mode: externalRoot === undefined ? 0o644 : 0o600,
-  });
+  try {
+    writeDurable(path, content, {
+      exclusive: true,
+      mode: externalRoot === undefined ? 0o644 : 0o600,
+    });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw new StoreError("work-file-exists");
+    }
+    throw error;
+  }
   return { app: item.app.id, id: record.id, path };
 }
 

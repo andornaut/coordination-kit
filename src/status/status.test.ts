@@ -17,7 +17,7 @@ import { dirname, join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { type GitRunner, systemGit } from "../core/git.ts";
 import {
@@ -435,7 +435,10 @@ describe("status", () => {
 
     const result = await cli(missing, GAME);
 
-    expect(result.code).toBe(EXIT_INVALID);
+    expect(result).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: status-incomplete\n",
+    });
     expect(JSON.parse(result.out).apps).toMatchObject([
       { app: GAME, path: missing.game, status: "unavailable" },
     ]);
@@ -801,8 +804,8 @@ describe("status", () => {
     const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
     expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
     const unknown = await cli(fixture, "missing");
-    expect(unknown).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(unknown.err).toBe("coordination-kit: unknown-address: unknown app: missing\n");
+    expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
+    expect(unknown.err).toBe('{"error":"unknown-address"}\n');
   });
 
   it("scopes approved work by its owner, then by its design area", async () => {
@@ -893,7 +896,7 @@ describe("status", () => {
       out: "",
     });
     expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
-    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_INVALID);
+    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
     expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
   });
 

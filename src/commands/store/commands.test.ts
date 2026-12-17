@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
@@ -218,7 +218,7 @@ describe("store message commands", () => {
       "recorded:policy-choice",
     ];
     expect(await tech(...transfer)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("message-transfer-target-not-live"),
     });
     expect(
@@ -284,8 +284,8 @@ describe("store message commands", () => {
     const { base, root } = storeFixture();
     const run = cli(root, base, {});
     expect(await run("msg", "peek", ID)).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: missing\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"missing"}\n',
     });
     expect(await run("msg", "history")).toMatchObject({
       code: EXIT_OK,
@@ -391,9 +391,7 @@ describe("store message commands", () => {
       "msg.closed",
     ]);
     expect((await tech("msg", "history", ART_ROLE)).json).toEqual({ events: [], schema: 1 });
-    expect((await tech("msg", "history", "nobody")).err).toBe(
-      "coordination-kit: unknown-address\n",
-    );
+    expect((await tech("msg", "history", "nobody")).err).toBe('{"error":"unknown-address"}\n');
     const rebuilt = await tech("store", "rebuild");
     expect(rebuilt.json).toMatchObject({ events: expect.any(Number), schema: 1, verified: true });
   });
@@ -477,11 +475,11 @@ describe("store message commands", () => {
       ID,
     ];
     expect(await recipient(...prompt)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("message-collect-required"),
     });
     expect(await art(...prompt)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("not-recipient"),
     });
     expect(await recipient("msg", "inbox")).toMatchObject({
@@ -496,7 +494,7 @@ describe("store message commands", () => {
     expect(await recipient(...prompt)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     const close = ["msg", "close", ID, "--question", "q-original"];
     expect(await recipient(...close)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("message-question-user-answer-required"),
     });
     const other = keyedMessageId("game-coordinator", "other");
@@ -504,7 +502,7 @@ describe("store message commands", () => {
     expect((await coordinator(...followUp)).code).toBe(EXIT_OK);
     expect((await recipient("msg", "inbox")).code).toBe(EXIT_OK);
     expect(await recipient(...prompt.slice(0, -1), other)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("id-conflict"),
     });
     const answer = ["question", "answer", "q-original", "--text", "Inspect logs only."];
@@ -514,7 +512,7 @@ describe("store message commands", () => {
     });
     expect(await recipient(...answer)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
     expect(await recipient("msg", "close", other, "--question", "q-original")).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("message-question-mismatch"),
     });
     const replay = Store.forLayout(TEST_CONTEXT, layout);
@@ -558,15 +556,15 @@ describe("store message commands", () => {
     for (const verb of ["inbox", "peek"]) {
       // eslint-disable-next-line no-await-in-loop
       expect(await shell("msg", verb)).toEqual({
-        code: EXIT_INVALID,
-        err: "coordination-kit: session-required\n",
+        code: EXIT_REFUSED,
+        err: '{"error":"session-required"}\n',
         json: null,
         out: "",
       });
       // eslint-disable-next-line no-await-in-loop
       expect(await mixed("msg", verb)).toMatchObject({
-        code: EXIT_INVALID,
-        err: "coordination-kit: caller-ambiguous\n",
+        code: EXIT_REFUSED,
+        err: '{"error":"caller-ambiguous"}\n',
       });
     }
     // A session with --from sends as that role, declared.
@@ -577,8 +575,8 @@ describe("store message commands", () => {
     });
     const id = keyedMessageId(ART_ROLE, "a");
     expect(await coordinator("msg", "close", id)).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: not-recipient\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"not-recipient"}\n',
     });
     expect((await tech("msg", "inbox")).json).toMatchObject({
       messages: [{ id, state: "delivered" }],
@@ -619,8 +617,8 @@ describe("store message commands", () => {
       });
     }
     expect(await art("msg", "peek", id.slice(0, -1))).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: missing\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"missing"}\n',
       json: null,
     });
     expect((await reader("msg", "history")).json?.events).toEqual([

@@ -1,14 +1,33 @@
 // What the command handlers share: the one option parser, the one verb wrapper
-// for the store, `work` and `graph` verbs, reading parsed values, and turning an error into its
-// printed message or refusal code. The real clock is read here and in the entry points only.
+// for the store, `work` and `graph` verbs, reading parsed values, and the one exit-code rule that
+// turns an error into its exit code and stderr. The real clock is read here and in the entry
+// points only.
 import { parseArgs } from "node:util";
 
-import { isMalformedAddress } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
+import { ForgeError } from "../adapters/forge/types.ts";
+import { AddressError, isMalformedAddress } from "../core/address.ts";
+import {
+  EXIT_INVALID,
+  EXIT_OK,
+  EXIT_REFUSED,
+  EXIT_USAGE,
+  type Handler,
+  type Io,
+} from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
 import { CheckoutBindingError } from "../core/configuration/checkoutBinding.ts";
-import { StoreError } from "../store/types.ts";
+import { ConfigMissing, UnknownApp, WorkspaceStateConflict } from "../core/configuration/layout.ts";
+import { StateRootError } from "../core/configuration/stateRoot.ts";
+import { UnknownRole } from "../registry/resolve.ts";
+import {
+  RegistryExists,
+  RegistryMissing,
+  RegistryRoleUnconfigured,
+  RevisionConflict,
+} from "../registry/store.ts";
+import { StatusUsageError } from "../status/collect.ts";
+import { type JsonObject, StoreError } from "../store/types.ts";
 
 export type Values = Record<string, string | boolean | string[] | undefined>;
 
@@ -164,30 +183,16 @@ export function optionalPositional<const O extends Options>(
   return { positional, values: parsed.values };
 }
 
-/** A verb family: its usage code is `invalid_FAMILY_options`, its fallback `FAMILY_operation_failed`. */
+/** A verb family: its usage code is `invalid_FAMILY_options`. */
 export type Family = "store" | "work" | "graph";
-
-/** A short reason a refusal prints after its code, such as `session-held: phase held`. */
-function reasonOf(error: unknown): string {
-  return error instanceof StoreError &&
-    "reason" in error &&
-    typeof error.reason === "string" &&
-    (/^[a-z0-9 /_-]{1,64}$/.test(error.reason) ||
-      (error.code === "ai-review-required" &&
-        error.reason.length <= 260 &&
-        /^run coordination-kit work ai-review [a-z0-9: -]+$/u.test(error.reason)))
-    ? `: ${error.reason}`
-    : "";
-}
 
 /**
  * The one wrapper for the store, `work` and `graph` verbs. It parses with `parseOptions`, also
  * refusing a blank option value or positional, builds the family's context and runs `action`. A
  * string result prints as is; any other result prints as one JSON line. The default result exit
- * code is 0. A `Usage` error prints
- * `coordination-kit: invalid_FAMILY_options (COMMAND)` with a hint and exits 2. Any other error prints
- * `coordination-kit: CODE`, the store refusal code or `FAMILY_operation_failed`, with the
- * refusal's short reason after it when it carries one, and exits 1.
+ * code is 0, or `outcome`'s negative finding reported by `fail` after the result. A `Usage`
+ * error prints `coordination-kit: invalid_FAMILY_options (COMMAND)` with a hint and exits 2; any
+ * other error goes to `fail`.
  */
 export function verbFamily<C>(
   family: Family,
@@ -197,7 +202,7 @@ export function verbFamily<C>(
   options: Options,
   action: (context: C, values: Values, positionals: readonly string[]) => Result,
   positionals?: number | "optional",
-  exitCode?: (result: Awaited<Result>) => number,
+  outcome?: (result: Awaited<Result>) => Error | undefined,
 ) => Handler {
   const usage = (io: Io, command: string, options: Options, error: unknown): number => {
     const hint = usageHint(command, options, error);
@@ -205,7 +210,7 @@ export function verbFamily<C>(
     io.err(`coordination-kit: invalid_${family}_options (${command})\n${detail}${hint}`);
     return EXIT_USAGE;
   };
-  return (command, options, action, positionals = 0, exitCode) =>
+  return (command, options, action, positionals = 0, outcome) =>
     async (io, root, args) => {
       let parsed;
       try {
@@ -234,15 +239,12 @@ export function verbFamily<C>(
           parsed.positionals,
         );
         io.out(typeof result === "string" ? result : `${JSON.stringify(result)}\n`);
-        return exitCode?.(result) ?? EXIT_OK;
+        const finding = outcome?.(result);
+        return finding === undefined
+          ? EXIT_OK
+          : fail(io, finding, (error) => usage(io, command, options, error));
       } catch (error) {
-        if (error instanceof Usage || isMalformedAddress(error)) {
-          return usage(io, command, options, error);
-        }
-        io.err(
-          `coordination-kit: ${refusalCode(error, `${family}_operation_failed`)}${reasonOf(error)}\n`,
-        );
-        return EXIT_INVALID;
+        return fail(io, error, (error) => usage(io, command, options, error));
       }
     };
 }
@@ -264,15 +266,133 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** Expose recognized operation refusals while keeping unexpected errors generic. */
-export function refusalCode(error: unknown, fallback: string): string {
-  const code =
-    error instanceof StoreError
-      ? error.code
-      : error instanceof CheckoutBindingError
-        ? error.message
-        : "";
-  return /^[a-z][a-z-]{0,63}$/.test(code) ? code : fallback;
+/**
+ * Refusal codes a retry may clear: a busy, unavailable or concurrently changed store, registry or
+ * forge, or a report that could not read every source. They exit 1, not 3.
+ */
+export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
+  "ai-review-provider-failure",
+  "codex-receipt-lock-busy",
+  "forge-cli-unavailable",
+  "forge-create-unconfirmed",
+  "forge-merge-unconfirmed",
+  "forge-request-failed",
+  "journal-busy",
+  "project-operation-in-progress",
+  "registry-conflict",
+  "registry-unavailable",
+  "status-incomplete",
+  "store-unavailable",
+  "work-git-failed",
+  "work-push-unconfirmed",
+]);
+
+/** How the one exit-code rule reports an error. */
+export type Failure =
+  | { readonly exit: typeof EXIT_USAGE }
+  | { readonly exit: typeof EXIT_REFUSED; readonly code: string; readonly reason?: string }
+  | { readonly exit: typeof EXIT_INVALID; readonly message: string };
+
+/** A refusal's short reason: one line of printable ASCII. */
+const REASON = /^[\x20-\x7e]{1,260}$/u;
+
+/** The refusal code and short reason of a domain error, or undefined for anything else. */
+function refusalOf(
+  error: unknown,
+): { readonly code: string; readonly reason?: string } | undefined {
+  if (error instanceof StoreError) {
+    const reason = "reason" in error && typeof error.reason === "string" ? error.reason : "";
+    return REASON.test(reason) ? { code: error.code, reason } : { code: error.code };
+  }
+  if (error instanceof AddressError) {
+    return { code: "unknown-address" };
+  }
+  if (error instanceof ConfigMissing) {
+    return { code: "config-missing" };
+  }
+  if (error instanceof WorkspaceStateConflict) {
+    return { code: "workspace-state-conflict" };
+  }
+  if (error instanceof UnknownApp) {
+    return { code: "app-unknown" };
+  }
+  if (error instanceof UnknownRole) {
+    return { code: "role-unregistered" };
+  }
+  if (error instanceof RegistryMissing) {
+    return { code: "registry-missing" };
+  }
+  if (error instanceof RegistryExists) {
+    return { code: "registry-exists" };
+  }
+  if (error instanceof RegistryRoleUnconfigured) {
+    return REASON.test(error.key)
+      ? { code: "registry-role-unconfigured", reason: error.key }
+      : { code: "registry-role-unconfigured" };
+  }
+  if (error instanceof RevisionConflict) {
+    return { code: "registry-conflict" };
+  }
+  if (error instanceof StateRootError || error instanceof ForgeError) {
+    return { code: error.code };
+  }
+  if (error instanceof CheckoutBindingError && /^[a-z][a-z-]{0,63}$/.test(error.message)) {
+    return { code: error.message };
+  }
+  return undefined;
+}
+
+/**
+ * The one exit-code rule. A usage error (bad arguments, a malformed address) is 2. A refusal (a
+ * `StoreError`, including `ReasonedStoreError`, or another domain refusal such as an unknown
+ * address, app or role) is 3, unless its code is in `TRANSIENT_CODES`. Anything else, such as an
+ * I/O, lock, Git or validation failure, is 1.
+ */
+export function classify(error: unknown): Failure {
+  if (error instanceof Usage || error instanceof StatusUsageError || isMalformedAddress(error)) {
+    return { exit: EXIT_USAGE };
+  }
+  const refusal = refusalOf(error);
+  if (refusal === undefined) {
+    return { exit: EXIT_INVALID, message: errorMessage(error) };
+  }
+  if (TRANSIENT_CODES.has(refusal.code)) {
+    const reason = refusal.reason === undefined ? "" : `: ${refusal.reason}`;
+    return { exit: EXIT_INVALID, message: `${refusal.code}${reason}` };
+  }
+  return { exit: EXIT_REFUSED, ...refusal };
+}
+
+/** Print a refusal as the one stderr line `{"error":CODE,...}` and return 3. */
+export function refuse(io: Io, code: string, details: JsonObject = {}): number {
+  io.err(`${JSON.stringify({ error: code, ...details })}\n`);
+  return EXIT_REFUSED;
+}
+
+/**
+ * Report `error` by the one exit-code rule and return its exit code: `usage` prints a usage error
+ * (by default its message) and returns 2; a refusal is its one JSON stderr line; anything else
+ * prints `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]` for a transient refusal.
+ */
+export function fail(io: Io, error: unknown, usage?: (error: unknown) => number): number {
+  const failure = classify(error);
+  switch (failure.exit) {
+    case EXIT_USAGE:
+      if (usage !== undefined) {
+        return usage(error);
+      }
+      io.err(`coordination-kit: ${errorMessage(error)}\n`);
+      return EXIT_USAGE;
+    case EXIT_REFUSED:
+      return refuse(
+        io,
+        failure.code,
+        failure.reason === undefined ? {} : { reason: failure.reason },
+      );
+    default:
+      io.err(`coordination-kit: ${failure.message}\n`);
+      return EXIT_INVALID;
+  }
 }
 
 /** An ISO 8601 instant, normalized to the store's `toISOString` form for ordered comparison. */

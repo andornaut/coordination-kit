@@ -110,15 +110,13 @@ describe("role list", () => {
     }
     expect((await run(roleListCommand, root, "game-coordinator")).json.roles).toHaveLength(1);
     expect(await run(roleListCommand, root, "nobody")).toMatchObject({
-      code: 1,
-      err: "coordination-kit: unknown-address: unknown app: nobody\n",
+      code: 3,
+      err: '{"error":"unknown-address"}\n',
       json: null,
     });
     expect(await run(roleListCommand, root, "game-coordinator/tech")).toMatchObject({
-      code: 1,
-      err:
-        "coordination-kit: unknown-address: app game-coordinator has a single role; " +
-        "address it as game-coordinator\n",
+      code: 3,
+      err: '{"error":"unknown-address"}\n',
     });
     for (const malformed of ["Archie/Tech", "a/b/c"]) {
       // eslint-disable-next-line no-await-in-loop

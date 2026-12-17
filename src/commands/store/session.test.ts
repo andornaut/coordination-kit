@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -221,12 +221,12 @@ describe("join", () => {
     expect((await stranger("join")).json).toMatchObject({ bound: false });
     const other = claude("00000000-0000-4000-8000-0000000000eb");
     expect((await other("join", "chibis-way-home/tech")).err).toBe(
-      "coordination-kit: role-bound: take it over with join --replace\n",
+      '{"error":"role-bound","reason":"take it over with join --replace"}\n',
     );
     // A role bound on the other harness moves only through a handoff.
     const elsewhere = codex("00000000-0000-4000-8000-0000000000ec");
     expect((await elsewhere("join", "chibis-way-home/tech")).err).toBe(
-      "coordination-kit: role-bound: move it with handoff open\n",
+      '{"error":"role-bound","reason":"move it with handoff open"}\n',
     );
   });
 
@@ -253,12 +253,12 @@ describe("join", () => {
     config.apps[KIT] = { ...config.apps[KIT], roles: ["coordinator", "review"] };
     writeFileSync(configPath, `${JSON.stringify(config)}\n`);
     expect(await kit("join", `${KIT}/coordinator`)).toMatchObject({
-      code: EXIT_INVALID,
-      err: `coordination-kit: registry-role-unconfigured: ${KIT}\n`,
+      code: EXIT_REFUSED,
+      err: `{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`,
     });
     const listed = await operator("role", "list");
-    expect(listed.code).toBe(EXIT_INVALID);
-    expect(listed.err).toContain(`role key ${KIT} is not a configured role`);
+    expect(listed.code).toBe(EXIT_REFUSED);
+    expect(listed.err).toBe(`{"error":"registry-role-unconfigured","reason":"${KIT}"}\n`);
     const registry = JSON.parse(readFileSync(layout.registryFile, "utf8")) as {
       roles: Record<string, unknown>;
     };
@@ -316,28 +316,24 @@ describe("join", () => {
   it("refuses a plain shell, an unbound or held caller and a wrong target", async () => {
     const { base, gameplay, kit, layout, operator, root, stranger } = setup();
     const before = readRegistry(layout);
-    expect((await operator("join", KIT)).err).toBe("coordination-kit: session-required\n");
-    expect((await stranger("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await operator("join", KIT)).err).toBe('{"error":"session-required"}\n');
+    expect((await stranger("join")).err).toBe('{"error":"caller-unbound"}\n');
     const held = await gameplay("join");
-    expect(held.code).toBe(EXIT_INVALID);
-    expect(held.err).toBe("coordination-kit: session-held: phase held\n");
+    expect(held.code).toBe(EXIT_REFUSED);
+    expect(held.err).toBe('{"error":"session-held","reason":"phase held"}\n');
     expect((await stranger("join", TECH_ROLE)).err).toBe(
-      "coordination-kit: role-bound: take it over with join --replace\n",
+      '{"error":"role-bound","reason":"take it over with join --replace"}\n',
     );
     expect((await stranger("join", GAME)).err).toBe(
-      "coordination-kit: role-required: address one role as app/role\n",
+      '{"error":"role-required","reason":"address one role as app/role"}\n',
     );
     expect((await stranger("join", GAME, "--replace")).err).toBe(
-      "coordination-kit: role-required: address one role as app/role\n",
+      '{"error":"role-required","reason":"address one role as app/role"}\n',
     );
     expect((await stranger("join", "--replace")).code).toBe(EXIT_USAGE);
-    expect((await stranger("join", "unknown-app")).err).toBe(
-      "coordination-kit: role-unconfigured\n",
-    );
-    expect((await stranger("join", `${KIT}/tech`)).err).toBe(
-      "coordination-kit: role-unconfigured\n",
-    );
-    expect((await kit("join", TECH_ROLE)).err).toBe("coordination-kit: caller-bound\n");
+    expect((await stranger("join", "unknown-app")).err).toBe('{"error":"role-unconfigured"}\n');
+    expect((await stranger("join", `${KIT}/tech`)).err).toBe('{"error":"role-unconfigured"}\n');
+    expect((await kit("join", TECH_ROLE)).err).toBe('{"error":"caller-bound"}\n');
     expect((await stranger("join", "Bad App")).code).toBe(EXIT_USAGE);
     expect((await stranger("join", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
     expect((await stranger("join", "--role", KIT)).code).toBe(EXIT_USAGE);
@@ -346,7 +342,7 @@ describe("join", () => {
       CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
       CODEX_THREAD_ID: TECH_CODEX,
     });
-    expect((await both("join")).err).toBe("coordination-kit: caller-ambiguous\n");
+    expect((await both("join")).err).toBe('{"error":"caller-ambiguous"}\n');
     expect(readRegistry(layout)).toEqual(before);
   });
 });
@@ -401,7 +397,7 @@ describe("join after /clear", () => {
         claude: CLEARED,
         codex: KIT_CODEX,
       });
-      expect((await kit("join")).err).toBe("coordination-kit: caller-unbound\n");
+      expect((await kit("join")).err).toBe('{"error":"caller-unbound"}\n');
       const again = await cleared("join");
       expect(again.code, again.err).toBe(EXIT_OK);
       expect(again.json).not.toHaveProperty("rotation");
@@ -467,8 +463,9 @@ describe("join after /clear", () => {
     await prepare(fixture);
     const before = readRegistry(fixture.layout);
     const refused = await fixture.cleared("join", ...args);
-    expect(refused.code).toBe(EXIT_INVALID);
-    expect(refused.err).toBe(`coordination-kit: ${err}\n`);
+    expect(refused.code).toBe(EXIT_REFUSED);
+    const [error, reason] = err.split(": ");
+    expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 
@@ -504,7 +501,7 @@ describe("handoff", () => {
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: false });
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: true });
     expect((await coordinator("handoff", "send", "h-1")).err).toBe(
-      "coordination-kit: handoff-not-ready\n",
+      '{"error":"handoff-not-ready"}\n',
     );
     await tech("handoff", "ready");
     expect((await kit("join")).json).toMatchObject({
@@ -526,7 +523,7 @@ describe("handoff", () => {
     });
     expect((await fresh("join", KIT)).json).toMatchObject({ bound: false });
     expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(FRESH_CODEX);
-    expect((await fresh("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await fresh("join")).err).toBe('{"error":"caller-unbound"}\n');
     const completed = await operator("handoff", "complete", "h-1");
     expect(completed.code, completed.err).toBe(EXIT_OK);
     expect(completed.json).toMatchObject({
@@ -539,7 +536,7 @@ describe("handoff", () => {
       duplicate: true,
     });
     // Complete fences out the source sessions and admits the targets.
-    expect((await kit("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await kit("join")).err).toBe('{"error":"caller-unbound"}\n');
     expect((await fresh("join")).json).toMatchObject({ harness: "codex", role: KIT });
     expect((await techTarget("join")).json).toMatchObject({ conversation: TECH_CODEX });
     const shown = await operator("handoff", "show", "h-1");
@@ -576,7 +573,7 @@ describe("handoff", () => {
     await coordinator("handoff", "ready");
     await operator("handoff", "send", "h-1");
     expect((await operator("handoff", "complete", "h-1")).err).toBe(
-      "coordination-kit: handoff-target-unbound\n",
+      '{"error":"handoff-target-unbound"}\n',
     );
     expect((await codex(FRESH_CODEX)("join", "game-coordinator")).code).toBe(EXIT_OK);
     expect((await operator("handoff", "complete", "h-1")).code).toBe(EXIT_OK);
@@ -585,13 +582,13 @@ describe("handoff", () => {
   it("preserves handoff participation, conflicts and order", async () => {
     const { coordinator, kit, operator, tech } = setup();
     expect((await coordinator("handoff", "open", "claude", KIT)).err).toBe(
-      "coordination-kit: already-on-target\n",
+      '{"error":"already-on-target"}\n',
     );
     expect((await coordinator("handoff", "open", "codex", "nobody")).err).toBe(
-      "coordination-kit: role-unregistered\n",
+      '{"error":"role-unregistered"}\n',
     );
     expect((await coordinator("handoff", "open", "codex", "chibis-way-home")).err).toBe(
-      "coordination-kit: role-unregistered\n",
+      '{"error":"role-unregistered"}\n',
     );
     for (const args of [
       [],
@@ -606,26 +603,22 @@ describe("handoff", () => {
     }
     await coordinator("handoff", "open", "codex", KIT);
     expect((await coordinator("handoff", "open", "codex", KIT, TECH_ROLE)).err).toBe(
-      "coordination-kit: handoff-conflict\n",
+      '{"error":"handoff-conflict"}\n',
     );
-    expect((await tech("handoff", "ready")).err).toBe("coordination-kit: not-in-handoff\n");
-    expect((await kit("handoff", "ready", TECH_ROLE)).err).toBe(
-      "coordination-kit: not-in-handoff\n",
-    );
-    expect((await operator("handoff", "ready")).err).toBe("coordination-kit: session-required\n");
+    expect((await tech("handoff", "ready")).err).toBe('{"error":"not-in-handoff"}\n');
+    expect((await kit("handoff", "ready", TECH_ROLE)).err).toBe('{"error":"not-in-handoff"}\n');
+    expect((await operator("handoff", "ready")).err).toBe('{"error":"session-required"}\n');
     expect((await operator("handoff", "ready", "chibis-way-home/tech")).err).toBe(
-      "coordination-kit: role-unregistered\n",
+      '{"error":"role-unregistered"}\n',
     );
     expect((await operator("handoff", "ready", "Bad App")).code).toBe(EXIT_USAGE);
     expect((await operator("handoff", "ready", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
-    expect((await kit("handoff", "send", "h-1")).err).toBe("coordination-kit: handoff-not-ready\n");
+    expect((await kit("handoff", "send", "h-1")).err).toBe('{"error":"handoff-not-ready"}\n');
     expect((await coordinator("handoff", "complete", "h-1")).err).toBe(
-      "coordination-kit: invalid-transition\n",
+      '{"error":"invalid-transition"}\n',
     );
     expect((await coordinator("handoff", "send")).code).toBe(EXIT_USAGE);
-    expect((await operator("handoff", "show", "h-9")).err).toBe(
-      "coordination-kit: handoff-missing\n",
-    );
+    expect((await operator("handoff", "show", "h-9")).err).toBe('{"error":"handoff-missing"}\n');
     for (const words of [
       ["handoff", "state", "h-1", "sent"],
       ["handoff", "active"],
@@ -658,9 +651,9 @@ describe("handoff", () => {
     expect((await operator("hold", "list", "--state", "active")).json).toMatchObject({
       holds: [],
     });
-    expect((await tech("handoff", "ready")).err).toBe("coordination-kit: not-in-handoff\n");
+    expect((await tech("handoff", "ready")).err).toBe('{"error":"not-in-handoff"}\n');
     expect((await coordinator("handoff", "send", "h-1")).err).toBe(
-      "coordination-kit: invalid-transition\n",
+      '{"error":"invalid-transition"}\n',
     );
     // A cancelled handoff no longer conflicts.
     expect((await coordinator("handoff", "open", "codex", KIT)).code).toBe(EXIT_OK);
@@ -722,7 +715,7 @@ describe("join --replace", () => {
       store.close();
     }
     // The replaced conversation is fenced out; the replacement resumes without --replace.
-    expect((await kit("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await kit("join")).err).toBe('{"error":"caller-unbound"}\n');
     expect((await replacement("join", KIT, "--replace")).json).toMatchObject({ bound: false });
     expect((await replacement("join")).json).not.toHaveProperty("replaced");
   });
@@ -766,8 +759,9 @@ describe("join --replace", () => {
     const before = readRegistry(fixture.layout);
     const caller = input.caller?.(fixture) ?? fixture.stranger;
     const refused = await caller("join", input.address, "--replace");
-    expect(refused.code).toBe(EXIT_INVALID);
-    expect(refused.err).toBe(`coordination-kit: ${input.err}\n`);
+    expect(refused.code).toBe(EXIT_REFUSED);
+    const [error, reason] = input.err.split(": ");
+    expect(JSON.parse(refused.err)).toEqual(reason === undefined ? { error } : { error, reason });
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 });
@@ -820,7 +814,7 @@ describe("handoff ready ADDRESS", () => {
     updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
       draft.roles[KIT]!.harness = "codex";
     });
-    expect((await operator("handoff", "ready", KIT)).err).toBe("coordination-kit: not-source\n");
+    expect((await operator("handoff", "ready", KIT)).err).toBe('{"error":"not-source"}\n');
   });
 });
 
@@ -880,7 +874,7 @@ describe("Codex child threads", () => {
       expect(joined.code, joined.err).toBe(EXIT_OK);
       expect(joined.json).toMatchObject({ bound: false, conversation: ART, role: `${GAME}/art` });
       // eslint-disable-next-line no-await-in-loop
-      expect((await child("join", KIT)).err).toBe("coordination-kit: caller-bound\n");
+      expect((await child("join", KIT)).err).toBe('{"error":"caller-bound"}\n');
     }
     expect(readRegistry(layout)).toEqual(before);
     const orphan = cli(root, base, {
@@ -888,6 +882,6 @@ describe("Codex child threads", () => {
       CODEX_THREAD_ID: CHILD,
       PATH: process.env.PATH,
     });
-    expect((await orphan("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await orphan("join")).err).toBe('{"error":"caller-unbound"}\n');
   });
 });

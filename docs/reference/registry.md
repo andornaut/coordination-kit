@@ -108,7 +108,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
   on Codex or has a Codex conversation, else null.
 
 Addresses select roles; `APP/*` selects every role of an app. Without one, every registered role
-is listed. An unknown app or role exits 1 with its reason.
+is listed. An unknown app or role is refused with `unknown-address`.
 
 ## role check
 
@@ -143,8 +143,10 @@ role, without sending anything or needing a session:
 
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
 `$HOME/.claude/projects`. Codex roles share one control connection, opened only when a selected
-bound role is on Codex. The command exits 0 when every role passes, 1 when any fails or the
-registry cannot be read, and 2 for a malformed or unknown address.
+bound role is on Codex. The command exits 0 when every role passes. Otherwise it prints the report
+and refuses with `role-check-failed`; an unknown address is `unknown-address`, a missing registry
+`registry-missing`, and a malformed address a usage error. See
+[exit status](commands.md#output-and-exit-status).
 
 ## Ownership
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { main } from "./cli.ts";
 import { parseOptions, Usage } from "./commands/args.ts";
 import { SPECS } from "./commands/spec.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "./core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "./core/cli/io.ts";
 import { VERSION } from "./core/cli/version.ts";
 import { loadLayout } from "./core/configuration/layout.ts";
 import { makeFixture, registryInput, TEST_CLOCK } from "./core/testFixtures.ts";
@@ -286,28 +286,27 @@ describe("retired commands", () => {
 });
 
 describe("role check", () => {
-  it("reports a missing registry or an unreadable layout as a failure, not as a usage error", async () => {
+  it("refuses a missing registry or configuration, not as a usage error", async () => {
     const { base, root } = makeFixture();
     const absent = await run(root, "role", "check");
-    expect(absent.code).toBe(EXIT_INVALID);
-    expect(absent.out).toBe("");
-    expect(absent.err).toMatch(/^coordination-kit: /);
+    expect(absent).toEqual({
+      code: EXIT_REFUSED,
+      err: '{"error":"registry-missing"}\n',
+      out: "",
+    });
     const missing = await run(join(base, "no-game-coordinator"), "role", "check");
-    expect(missing.code).toBe(EXIT_INVALID);
-    expect(missing.err).toMatch(/^coordination-kit: /);
+    expect(missing).toMatchObject({ code: EXIT_REFUSED, err: '{"error":"config-missing"}\n' });
     expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
     expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);
   });
 
-  it("refuses an unknown app or role with exit 1 and a malformed address as usage", async () => {
+  it("refuses an unknown app or role with exit 3 and a malformed address as usage", async () => {
     const { root } = makeFixture();
     withRegistry(root);
     const unknown = await run(root, "role", "check", "nobody");
-    expect(unknown).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(unknown.err).toBe("coordination-kit: unknown-address: unknown app: nobody\n");
+    expect(unknown).toEqual({ code: EXIT_REFUSED, err: '{"error":"unknown-address"}\n', out: "" });
     const role = await run(root, "role", "check", "archies-dog-walks/nobody");
-    expect(role).toMatchObject({ code: EXIT_INVALID, out: "" });
-    expect(role.err).toMatch(/^coordination-kit: unknown-address: /);
+    expect(role).toEqual({ code: EXIT_REFUSED, err: '{"error":"unknown-address"}\n', out: "" });
     const malformed = await run(root, "role", "check", "a/b/c");
     expect(malformed).toMatchObject({ code: EXIT_USAGE, out: "" });
     expect(malformed.err).toContain("must be APP or APP/ROLE");

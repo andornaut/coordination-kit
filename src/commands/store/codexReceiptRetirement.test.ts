@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_INVALID, EXIT_OK } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
 import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storeRoot } from "../../store/db.ts";
 import { closeMessage, readInbox, sendMessage } from "../../store/messages/messages.ts";
@@ -84,7 +84,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   };
   const flagged = ["--retire-wake-receipt", wake];
   expect(await prune(...flagged)).toMatchObject({
-    code: EXIT_INVALID,
+    code: EXIT_REFUSED,
     err: expect.stringContaining("codex-receipt-proof-not-checkpointed"),
   });
   const journalPreview = await prune();
@@ -92,7 +92,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   const reset = await prune("--apply", "--plan-sha256", JSON.parse(journalPreview.out).planSha256);
   expect(reset.code, reset.err).toBe(EXIT_OK);
   expect(await prune("--retire-wake-receipt", legacy)).toMatchObject({
-    code: EXIT_INVALID,
+    code: EXIT_REFUSED,
     err: expect.stringContaining("codex-receipt-proof-required"),
   });
   expect(existsSync(legacyPath)).toBe(true);
@@ -103,7 +103,7 @@ it("retires an exact terminal Codex receipt only after the proof is checkpointed
   const apply = ["--apply", ...flagged, "--plan-sha256", JSON.parse(preview.out).planSha256];
   writeFileSync(path, Buffer.concat([receipt, Buffer.from(" ")]));
   expect(await prune(...apply)).toMatchObject({
-    code: EXIT_INVALID,
+    code: EXIT_REFUSED,
     err: expect.stringContaining("codex-receipt-changed"),
   });
   expect(existsSync(path)).toBe(true);

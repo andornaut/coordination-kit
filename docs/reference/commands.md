@@ -45,8 +45,8 @@ single-role app, or the configured `defaultRole` of an app with several roles. A
 roles and no default refuses `APP` alone. Selectors that accept several roles also take `APP/*` for
 every role of an app. App IDs and role names are slugs; see
 [apps and roles](configuration.md#apps-and-roles). A malformed address is a usage error (exit 2);
-a well-formed one that names no configured role is a refusal (exit 1, `unknown-address` where the
-command has no more specific code; exit 3 for `msg send`).
+a well-formed one that names no configured role is a refusal (exit 3, `unknown-address` where the
+command has no more specific code).
 
 A work item is `APP:WORK_ID`, or `WORK_ID` alone for the app holding the working directory, else the
 only app. Every work reference takes this form: the item of a `work` verb, `--work`, `--depends-on`,
@@ -56,18 +56,44 @@ addresses of the item's app.
 
 ### Output and exit status
 
-Commands print one JSON object on stdout. `status --format markdown` is the one human form.
+Commands print one JSON object on stdout. `status --format markdown` is the one human form. Every
+command follows one exit status rule:
 
-| Exit | Meaning                                                                                         |
-| ---- | ----------------------------------------------------------------------------------------------- |
-| 0    | Success.                                                                                        |
-| 1    | A refusal, failed precondition, unavailable read or check finding, as `coordination-kit: CODE`. |
-| 2    | A usage error, as `coordination-kit: invalid_FAMILY_options (COMMAND)` with a `Hint:` line.     |
-| 3    | `msg send` only: a permanent refusal, as one `{"error":CODE}` line; see [msg send](#msg-send).  |
+| Exit | Meaning                                                                                      | Stderr                                                                 |
+| ---- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| 0    | Success.                                                                                     | Nothing.                                                               |
+| 1    | Unexpected or transient: an I/O, lock, Git or validation failure, or a transient code below. | `coordination-kit: MESSAGE`, or `coordination-kit: CODE[: REASON]`.    |
+| 2    | A usage error: bad arguments, a malformed address, an unknown option.                        | `coordination-kit: ...` with a `Hint:` line naming the command's help. |
+| 3    | A refusal: the command will not do this as asked.                                            | Exactly one line, a JSON object `{"error":CODE}`.                      |
+
+Retry only on exit 1. A refusal line may add `reason`, a short hint such as
+`{"error":"session-held","reason":"phase held"}`; `question answer` also adds `pending`. A
+command that finds problems prints its report on stdout before its refusal line:
+[check](#check) refuses with `check-failed` and [role check](#role-check) with
+`role-check-failed`.
+
+These codes are transient and exit 1 rather than 3:
+
+| Code                                                       | Cause                                                                 |
+| ---------------------------------------------------------- | --------------------------------------------------------------------- |
+| `journal-busy`, `store-unavailable`                        | The store is locked by another writer or cannot be opened.            |
+| `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.           |
+| `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                           |
+| `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                       |
+| `forge-create-unconfirmed`, `forge-merge-unconfirmed`      | The forge did not confirm the result; read it again before retrying.  |
+| `work-git-failed`, `work-push-unconfirmed`                 | A Git step of `work sync` failed or its push was not confirmed.       |
+| `status-incomplete`                                        | The store or an app was unavailable; the report on stdout is partial. |
+| `ai-review-provider-failure`                               | The reviewer could not be run.                                        |
+
+Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
+`config-missing` (the root has no `coordination-kit.json`), `registry-missing`,
+`registry-role-unconfigured`, `unknown-address`, `app-unknown`, `role-unregistered`,
+`project-primary-root-required`, `workspace-state-conflict` (an unfinished layout migration left
+state in `var/`) or `external-install-unsupported` (the command does not run in an external
+install).
 
 Options parse strictly. An unknown option, a missing or blank value, an extra positional argument
-or a single-value option given twice is a usage error. Only options shown with `...` repeat. A
-refusal with a short reason prints it after the code, such as `session-held: phase held`.
+or a single-value option given twice is a usage error. Only options shown with `...` repeat.
 
 `--version` prints the version. `--version --json` prints
 `{"schema":1,"version":V,"distSha256":H}`, where `H` is the sha256 of the running `dist/cli.js`,
@@ -144,7 +170,7 @@ matter and design index tables in the working tree, and local links in the app's
 top-level Markdown at `HEAD` (finished work files are records and are not checked). It also lists
 marked rules to verify against code and shortening candidates: finished items and superseded
 sections. Prints `{schema, ok, apps: [{app, path, ok, revision, dirty, workItems, designAreas,
-findings, rules, candidates}]}` and exits 1 when any app has a finding. See
+findings, rules, candidates}]}` and refuses with `check-failed` when any app has a finding. See
 [work files](work-files.md) and [project documentation](../guides/project-documentation.md).
 
 ## Status
@@ -223,9 +249,9 @@ Items are ordered by app, then ID. `--format markdown` prints, per app, Done, In
 Outstanding and Waiting on the user, each item once, with pending questions, active holds and
 requests without a work file (`unmatchedRequests`).
 
-The command exits 1 when the store or a selected app is unavailable, after printing its output, and
-for an unknown app or role (`unknown-address`). A usage error, including a malformed address or
-`--state`, exits 2.
+When the store or a selected app is unavailable the command prints its output and exits 1 with
+`status-incomplete`. An unknown app or role is `unknown-address`. A usage error, including a
+malformed address or `--state`, exits 2.
 
 ## Roles and wakes
 
@@ -237,7 +263,7 @@ coordination-kit role list [ADDRESS...]
 
 Prints the registered roles, or those the addresses select (`APP/*` allowed), with their launch
 facts. Needs no session and works while roles are held. An unknown app or role is
-`unknown-address` (exit 1); a malformed address exits 2.
+`unknown-address`; a malformed address exits 2.
 
 ```text
 {revision, root, stateDir, codexControlSocket,
@@ -260,9 +286,9 @@ conversation (a Claude transcript, or a Codex thread read through the control so
 Codex control socket answer. Sends nothing and needs no session. Prints
 `{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
 where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
-`socket-unavailable` or null. Exits 0 when every role passes, 1 otherwise or for an unknown app
-or role (`unknown-address`), and 2 for a malformed address. Process and terminal facts belong to
-Workspace Kit.
+`socket-unavailable` or null. Exits 0 when every role passes, else refuses with
+`role-check-failed` after the report. An unknown app or role is `unknown-address`. Process and
+terminal facts belong to Workspace Kit.
 
 ### wake status
 
@@ -297,7 +323,7 @@ coordination-kit wake channel [--poll-seconds SECONDS]
 
 The stdio MCP server a Claude session starts from its MCP configuration. It serves the role bound
 to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
-notification per wake of that role. A process without a Claude session exits 1 with
+notification per wake of that role. A process without a Claude session is refused with
 `session-required`. `--poll-seconds` defaults to 5. See [wake channel](messages.md#wake-channel).
 
 ## Messages
@@ -313,8 +339,7 @@ Stores a message for the registered role `--to` addresses, then attempts one gua
 sender is the session's binding, the operator at a plain shell, or the registered role `--from`
 names. `--key` makes a retry the same message. `--body-file` is read relative to the working
 directory and must be UTF-8. `--link` values are `KIND=REF`, such as `work=ck-0017`. Prints
-`{schema, message, duplicate, wake}`. Exit status: 0 stored or duplicate, 2 usage, 3 a permanent
-refusal printed as `{"error":CODE}` on stderr, 1 a transient failure a retry may clear. See
+`{schema, message, duplicate, wake}`, and exits 0 for a stored message or a duplicate. See
 [send a message](messages.md#send-a-message) for keys, attribution and the refusal codes.
 
 ### msg inbox
@@ -535,8 +560,8 @@ coordination-kit work list [TEXT]
 Lists every item with its app, kind, owner, milestone and block, or the items whose ID or title
 matches `TEXT`: an exact ID first, then a normalized title, then all query tokens. Prints
 `{schema, status, match, query, items, apps, store, complete}`, where `status` is `listed`, `match`,
-`ambiguous`, `no-match` or `unavailable`. Reads local records only and exits 1 when a source is
-unavailable.
+`ambiguous`, `no-match` or `unavailable`. Reads local records only and exits 1 with
+`status-incomplete` when a source is unavailable.
 
 ### work show
 
@@ -618,7 +643,9 @@ coordination-kit work ai-review WORK --head SHA [--base SHA]
 
 Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` for a work-file
 item, or of a proposed item's candidate. Exits 0 when the review passes, is advisory, or is turned
-off by the configuration or the item (`{"status":"off"}`), and 1 otherwise.
+off by the configuration or the item (`{"status":"off"}`). Otherwise it prints the result and
+refuses with `ai-review-findings` or `ai-review-needs-decision`, or exits 1 with the transient
+`ai-review-provider-failure`.
 
 ### work ready
 
@@ -692,8 +719,9 @@ coordination-kit work sync [APP]
 ```
 
 Exchanges an app's work journal through its checkout's remote on the journal branch:
-`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. Exit 1
-with conflicts means those IDs were isolated and the other items synced. See
+`coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`. A
+`work-journal-conflict` refusal after the output means the IDs in `conflicts` were isolated and the
+other items synced. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 
 ## Graph

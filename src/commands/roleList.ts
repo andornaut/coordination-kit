@@ -5,13 +5,12 @@ import { resolve } from "node:path";
 
 import { resolveCodexControlSocket } from "../adapters/shared/endpoints.ts";
 import {
-  AddressError,
   isMalformedAddress,
   parseAddress,
   resolveAddresses,
   splitRoleKey,
 } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_USAGE, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import {
   setWorkspaceWakePaused,
@@ -20,7 +19,7 @@ import {
 import { resolveHarness } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { errorMessage, parseOptions, usageHint } from "./args.ts";
+import { fail, parseOptions, usageHint } from "./args.ts";
 
 export const ROLE_LIST_OPTIONS = {} as const;
 export const WAKE_OPTIONS = {} as const;
@@ -130,14 +129,9 @@ export function roleAddresses(args: readonly string[]): string[] {
   return positionals;
 }
 
-/** Report a role command failure: an unknown app or role is the `unknown-address` refusal. */
-export function roleFailure(io: Parameters<Handler>[0], error: unknown): number {
-  io.err(
-    error instanceof AddressError
-      ? `coordination-kit: unknown-address: ${error.message}\n`
-      : `coordination-kit: ${errorMessage(error)}\n`,
-  );
-  return EXIT_INVALID;
+/** Report a role command failure by the one exit-code rule; an unknown app or role refuses. */
+export function roleFailure(command: string, io: Parameters<Handler>[0], error: unknown): number {
+  return fail(io, error, (error) => roleUsage(command, error, io));
 }
 
 export const roleListCommand: Handler = (io, root, args) => {
@@ -153,7 +147,7 @@ export const roleListCommand: Handler = (io, root, args) => {
     io.out(`${JSON.stringify(result)}\n`);
     return EXIT_OK;
   } catch (error) {
-    return roleFailure(io, error);
+    return roleFailure("role list", io, error);
   }
 };
 
@@ -172,8 +166,7 @@ function wakeCommand(command: string, paused?: boolean): Handler {
       io.out(`${JSON.stringify({ paused: workspaceWakePaused(layout) })}\n`);
       return EXIT_OK;
     } catch (error) {
-      io.err(`coordination-kit: ${errorMessage(error)}\n`);
-      return EXIT_INVALID;
+      return roleFailure(command, io, error);
     }
   };
 }

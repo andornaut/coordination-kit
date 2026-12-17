@@ -95,7 +95,7 @@ suite("work", () => {
 
       // The working directory selects the app of a bare ID.
       expect((await run(beta, "--root", repo, "work", "start", "al-0001")).stderr).toBe(
-        "coordination-kit: work-file-missing\n",
+        '{"error":"work-file-missing"}\n',
       );
       expect((await run(beta, "--root", repo, "work", "start", "be-0001")).code).toBe(0);
       expect((await run(beta, "--root", repo, "work", "start", "alpha:al-0001")).code).toBe(0);

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { Store, storePath } from "../store/db.ts";
@@ -130,8 +130,8 @@ describe("graph", () => {
     expect(result.json.current).toBe(`${KIT}:sk-0002/D2`);
     const unknown = await run(made, "graph", "why", "sk-0001/D9");
     expect(unknown).toMatchObject({
-      err: "coordination-kit: decision-unknown\n",
-      exit: EXIT_INVALID,
+      err: '{"error":"decision-unknown"}\n',
+      exit: EXIT_REFUSED,
     });
   });
 
@@ -157,9 +157,7 @@ describe("graph", () => {
       exit: EXIT_USAGE,
       out: "",
     });
-    expect((await run(made, "graph", "show", "sk-0404")).err).toBe(
-      "coordination-kit: work-unknown\n",
-    );
+    expect((await run(made, "graph", "show", "sk-0404")).err).toBe('{"error":"work-unknown"}\n');
   });
 
   it("reads new Git decisions and store evidence while leaving an old cache untouched", async () => {

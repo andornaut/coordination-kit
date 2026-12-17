@@ -1,13 +1,13 @@
 // `coordination-kit status [ADDRESS]`: the read-only status of every configured app's work items,
 // as JSON or, for people, a Markdown digest.
-import { AddressError } from "../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../core/cli/io.ts";
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
 import { localGit } from "../core/git.ts";
-import { collectStatus, incomplete, StatusUsageError } from "../status/collect.ts";
+import { collectStatus, incomplete } from "../status/collect.ts";
 import { STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
-import { errorMessage, optionalPositional, usageHint } from "./args.ts";
+import { StoreError } from "../store/types.ts";
+import { errorMessage, fail, optionalPositional, usageHint } from "./args.ts";
 
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
@@ -71,16 +71,8 @@ export const status: Handler = (io, root, args) => {
       states: states as StateFilter[],
     });
   } catch (error) {
-    if (error instanceof StatusUsageError) {
-      return usage(io, error.message);
-    }
-    if (error instanceof AddressError) {
-      io.err(`coordination-kit: unknown-address: ${error.message}\n`);
-      return EXIT_INVALID;
-    }
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    return EXIT_INVALID;
+    return fail(io, error, (error) => usage(io, errorMessage(error)));
   }
   io.out(format === "markdown" ? renderMarkdown(report) : `${JSON.stringify(report)}\n`);
-  return incomplete(report) ? EXIT_INVALID : EXIT_OK;
+  return incomplete(report) ? fail(io, new StoreError("status-incomplete")) : EXIT_OK;
 };

@@ -151,12 +151,15 @@ it("installs CK without npm, adds DK, verifies files, and safely repeats or roll
   const previous = readlinkSync(root);
   pins(app.root, { [ck]: next, [dk]: { ...delivery, sha256: "b".repeat(64) } });
   expect(await install()).toMatchObject({
-    code: 1,
-    err: expect.stringContaining("SHA-256 mismatch"),
+    code: 3,
+    err: '{"error":"archive-mismatch","reason":"delivery-kit-11.2.0.tgz: SHA-256 mismatch"}\n',
   });
   expect(readlinkSync(root)).toBe(previous);
   pins(app.root, { [ck]: { ...next, sourceCommit: "b".repeat(40) } });
-  expect(await install()).toMatchObject({ code: 1, err: expect.stringContaining("identity") });
+  expect(await install()).toMatchObject({
+    code: 3,
+    err: expect.stringContaining('{"error":"archive-mismatch"'),
+  });
   expect(readlinkSync(root)).toBe(previous);
   pins(app.root, { [ck]: next, [dk]: delivery });
   expect(await install()).toMatchObject({
@@ -170,7 +173,10 @@ it("installs CK without npm, adds DK, verifies files, and safely repeats or roll
   });
   expect(readlinkSync(root)).toBe(previous);
   writeFileSync(join(root, "local-edit"), "Keep this file");
-  expect(await install()).toMatchObject({ code: 1, err: expect.stringContaining("local-edit") });
+  expect(await install()).toMatchObject({
+    code: 3,
+    err: '{"error":"install-files-changed","reason":"local-edit"}\n',
+  });
   expect(readFileSync(join(root, "local-edit"), "utf8")).toBe("Keep this file");
 });
 
@@ -178,8 +184,8 @@ it("refuses a pinned archive with a traversal path before creating an installati
   const app = fixture();
   pins(app.root, { [ck]: pack(app, "coordination-kit", "12.5.0", "", "package/../") });
   expect(await run(app.root, "install", "--archives", app.archives)).toMatchObject({
-    code: 1,
-    err: expect.stringContaining("invalid npm archive path"),
+    code: 3,
+    err: '{"error":"archive-invalid","reason":"invalid npm archive path"}\n',
   });
   expect(existsSync(join(app.root, "node_modules"))).toBe(false);
 });
@@ -191,8 +197,8 @@ it("explains how to ignore node_modules before installing archives", async () =>
   writeFileSync(path, original);
   pins(app.root, { [ck]: pack(app, "coordination-kit", "12.5.0") });
   expect(await run(app.root, "install", "--archives", app.archives)).toMatchObject({
-    code: 1,
-    err: expect.stringContaining("Add /node_modules/ to .gitignore and retry"),
+    code: 3,
+    err: '{"error":"node-modules-not-ignored","reason":"add /node_modules/ to .gitignore"}\n',
   });
   expect(existsSync(join(app.root, "node_modules"))).toBe(false);
   expect(readFileSync(path, "utf8")).toBe(original);
@@ -206,8 +212,8 @@ it("leaves npm-owned paths and declarations untouched", async () => {
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, "package.json"), "{}\n");
   expect(await install()).toMatchObject({
-    code: 1,
-    err: expect.stringContaining("not archive-managed"),
+    code: 3,
+    err: '{"error":"install-not-archive-managed","reason":"coordination-kit"}\n',
   });
   expect(readFileSync(join(root, "package.json"), "utf8")).toBe("{}\n");
   rmSync(root, { recursive: true });
@@ -215,7 +221,10 @@ it("leaves npm-owned paths and declarations untouched", async () => {
     join(app.root, "package.json"),
     JSON.stringify({ devDependencies: { [ck]: "12.5.0" } }),
   );
-  expect(await install()).toMatchObject({ code: 1, err: expect.stringContaining("npm-managed") });
+  expect(await install()).toMatchObject({
+    code: 3,
+    err: '{"error":"npm-managed","reason":"@andornaut/coordination-kit in package.json"}\n',
+  });
   expect(existsSync(root)).toBe(false);
   expect(git(app.root, ["status", "--porcelain"])).toContain("?? tool-pins.json");
 });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { withLock } from "../core/files/lock.ts";
-import { readRegistry } from "../registry/store.ts";
+import { readRegistry, RegistryMissing } from "../registry/store.ts";
 import { withStore } from "../store/context.ts";
 import { canonicalJson } from "../store/eventCodec.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
@@ -27,8 +27,11 @@ const journal = verbFamily("work", (io, root) => {
   const context = workContext(io, root);
   try {
     readRegistry(context.layout);
-  } catch {
-    throw new ReasonedStoreError("registry-unavailable", "run init in this checkout first");
+  } catch (error) {
+    if (error instanceof RegistryMissing) {
+      throw new ReasonedStoreError("registry-missing", "run init in this checkout first");
+    }
+    throw error;
   }
   return context;
 });
@@ -187,7 +190,9 @@ function command(action: "compact" | "sync") {
       }),
     "optional",
     (result) =>
-      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length ? 1 : 0,
+      "conflicts" in result && Array.isArray(result.conflicts) && result.conflicts.length
+        ? new StoreError("work-journal-conflict")
+        : undefined,
   );
 }
 export const workCompact = command("compact");

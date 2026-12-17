@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 import { wakeFilePath } from "../adapters/claude/wakeFile.ts";
 import { main } from "../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_HOST } from "../core/testFixtures.ts";
 import { updateRegistry } from "../registry/index.ts";
@@ -243,7 +243,7 @@ describe("work verbs on work-file items", () => {
     expect(workShow(operator, sg("sg-0002")).owner).toBe(ROLES.art);
     expect(workStart(operator, itemOf(operator, KIT, "sk-0001")).owner).toBe(KIT);
     const io = liveIo(fixture, fixture.root);
-    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_INVALID);
+    expect(await main(io, ["check", GAME]), io.output().out).toBe(EXIT_REFUSED);
     const findings = (
       JSON.parse(io.output().out).apps[0].findings as { code: string; path: string }[]
     ).filter(({ code }) => code === "field-invalid");
@@ -691,7 +691,7 @@ describe("work commands", () => {
     const committed = await run(undefined, "work", "commit", "sk-0001", SHA);
     expect(committed.exit, committed.err).toBe(EXIT_OK);
     const refused = await run(IDS.tech, "work", "ready", "sk-0001");
-    expect(refused).toMatchObject({ err: "coordination-kit: not-owner\n", exit: EXIT_INVALID });
+    expect(refused).toMatchObject({ err: '{"error":"not-owner"}\n', exit: EXIT_REFUSED });
     expect((await run(IDS.kit, "work", "commit", "sk-0001", SHA, "--stage", "landed")).exit).toBe(
       EXIT_USAGE,
     );
@@ -701,8 +701,8 @@ describe("work commands", () => {
       EXIT_USAGE,
     );
     expect(await run(undefined, "work", "merge", "sk-0001")).toMatchObject({
-      err: "coordination-kit: work-verb-unsupported\n",
-      exit: EXIT_INVALID,
+      err: '{"error":"work-verb-unsupported"}\n',
+      exit: EXIT_REFUSED,
     });
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
@@ -718,11 +718,11 @@ describe("work commands", () => {
     ).toEqual(["work.started", "work.evidence"]);
     // A bare ID names the app at the working directory; outside every app, none.
     const root = liveIo(fixture, fixture.root);
-    expect(await main(root, ["work", "show", "sk-0001"])).toBe(EXIT_INVALID);
-    expect(root.output().err).toBe("coordination-kit: work-file-missing\n");
+    expect(await main(root, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
+    expect(root.output().err).toBe('{"error":"work-file-missing"}\n');
     const outside = liveIo(fixture, fixture.base);
-    expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_INVALID);
-    expect(outside.output().err).toBe("coordination-kit: work-app-required\n");
+    expect(await main(outside, ["work", "show", "sk-0001"])).toBe(EXIT_REFUSED);
+    expect(outside.output().err).toBe('{"error":"work-app-required"}\n');
   });
 
   it("lists every item with its milestone, or those matching a description", async () => {
@@ -798,8 +798,8 @@ describe("apps sharing one checkout", () => {
       workFile: { path: "apps/alpha/docs/work/al-0001.md" },
     });
     const beta = liveIo(fixture, join(fixture.root, "apps/beta"));
-    expect(await main(beta, ["work", "start", "al-0001"])).toBe(EXIT_INVALID);
-    expect(beta.output().err).toBe("coordination-kit: work-file-missing\n");
+    expect(await main(beta, ["work", "start", "al-0001"])).toBe(EXIT_REFUSED);
+    expect(beta.output().err).toBe('{"error":"work-file-missing"}\n');
     expect(workStart(alpha, itemOf(alpha, "beta", "be-0001")).app).toBe("beta");
     const sha = git(fixture.root, "rev-parse", "HEAD");
     workCommit(alpha, itemOf(alpha, "alpha", "al-0001"), { sha, stage: "merged" });
@@ -855,7 +855,7 @@ describe("apps sharing one checkout", () => {
         "--work",
         "beta:be-0001",
       ),
-    ).toMatchObject({ err: "coordination-kit: work-app-mismatch\n", exit: EXIT_INVALID });
+    ).toMatchObject({ err: '{"error":"work-app-mismatch"}\n', exit: EXIT_REFUSED });
     // A bare ID outside every app, with several apps, names no item.
     expect(
       await run(
@@ -868,7 +868,7 @@ describe("apps sharing one checkout", () => {
         "--work",
         "al-0001",
       ),
-    ).toMatchObject({ err: "coordination-kit: work-app-required\n", exit: EXIT_INVALID });
+    ).toMatchObject({ err: '{"error":"work-app-required"}\n', exit: EXIT_REFUSED });
     const answered = await run(fixture.root, "question", "answer", "q-alpha", "--text", "Yes.");
     expect(answered.exit, answered.err).toBe(EXIT_OK);
     const path = join(fixture.root, "apps/alpha/docs/work/al-0001.md");

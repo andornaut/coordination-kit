@@ -42,12 +42,10 @@ Without `--key` each send stores a new message with a random ID.
 
 ### Exit status
 
-| Exit | Meaning                                                                                                          | Retry |
-| ---- | ---------------------------------------------------------------------------------------------------------------- | ----- |
-| 0    | Stored, or a duplicate of a stored message. Stdout is `{schema, message, duplicate, wake}`.                      | No    |
-| 2    | Usage: a missing, unknown, blank or repeated option, a malformed address or key, or an unreadable `--body-file`. | No    |
-| 3    | A permanent refusal. Stderr is one line, `{"error":"CODE"}`.                                                     | No    |
-| 1    | Anything else, such as a busy journal or an unreadable store, as `coordination-kit: REASON`.                     | Yes   |
+`msg send` exits 0 for a stored message or a duplicate, and otherwise follows the
+[exit status rule](commands.md#output-and-exit-status): 2 for usage, including a malformed address
+or key and an unreadable `--body-file`, 3 for a refusal, and 1 for a transient failure, such as
+`journal-busy`, `store-unavailable` or `registry-unavailable`, which a retry may clear.
 
 The refusal codes for exit 3 are:
 
@@ -64,9 +62,6 @@ The refusal codes for exit 3 are:
 | `secret-shaped-body`         | The body matches a secret shape.                                             |
 | `invalid-link`               | A link kind or reference is malformed.                                       |
 | `registry-role-unconfigured` | The registry has a role key the configuration no longer declares.            |
-
-Exit 1 covers `journal-busy`, `store-unavailable`, `registry-unavailable` and an unreadable
-configuration.
 
 A runner without a session sends as its own registered role:
 
@@ -195,7 +190,7 @@ session reads its MCP configuration only at launch, and `/mcp` reconnect restart
 The command names no kit version, so an upgrade needs `npm ci` at the root and a reconnect.
 
 The channel takes its identity from the session: the role whose effective Claude conversation is
-the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session exits 1 with
+the launching session's `CLAUDE_CODE_SESSION_ID`. A process without a Claude session is refused with
 `session-required`. Claude keeps a channel's environment for the life of the session, so after a
 `/clear` the channel still holds the old ID. When no role is bound to it, the channel follows the
 `/clear` lineage forward, by the same proof [join](commands.md#join) uses: in every project

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { main } from "../../cli.ts";
 import { OPERATOR } from "../../core/address.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/index.ts";
@@ -97,6 +97,11 @@ function pendingHint(id: string, role = TECH_ROLE): string {
   );
 }
 
+/** A refusal line of `question answer` on a question that stays pending. */
+function pendingRefusal(error: string, id: string, role = TECH_ROLE): string {
+  return `${JSON.stringify({ error, pending: { question: id, wakeGuard: role } })}\n`;
+}
+
 function setup() {
   const fixture = storeFixture();
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
@@ -129,8 +134,8 @@ describe("question commands", () => {
       `${GAME}:ag-0001`,
     ];
     expect(await reader(...open)).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: session-required\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"session-required"}\n',
     });
     expect((await reader(...open, "--role", ART_ROLE)).code).toBe(EXIT_USAGE);
     const opened = await art(...open);
@@ -196,10 +201,10 @@ describe("question commands", () => {
     expect(
       await coordinator("question", "answer", id, "--work", `${GAME}:ag-0001`, "--text", "Yes."),
     ).toEqual(refusals[0]);
-    expect(refusals.map(({ code }) => code)).toEqual([EXIT_INVALID, EXIT_INVALID]);
+    expect(refusals.map(({ code }) => code)).toEqual([EXIT_REFUSED, EXIT_REFUSED]);
     expect(refusals.map(({ err }) => err)).toEqual([
-      `coordination-kit: not-owner\n${pendingHint(id)}`,
-      "coordination-kit: not-owner\n",
+      pendingRefusal("not-owner", id),
+      '{"error":"not-owner"}\n',
     ]);
     const listed = await reader("question", "list", "--state", "pending");
     expect(listed.json).toMatchObject({ questions: [{ id, state: "pending" }] });
@@ -296,7 +301,7 @@ describe("question commands", () => {
     expect(opened.json).toMatchObject({ question });
     const answer = ["question", "answer", id, "--text", "Warm"];
     const refused = await tech(...answer, "--by", TECH_ROLE);
-    expect(refused.err).toBe(`coordination-kit: invalid-by\n${pendingHint(id)}`);
+    expect(refused.err).toBe(pendingRefusal("invalid-by", id));
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({
       questions: [question],
     });
@@ -340,8 +345,8 @@ describe("question commands", () => {
     ];
     const refused = await Promise.all(verbs.map((verb) => coordinator("question", ...verb)));
     expect(refused.map(({ err }) => err)).toEqual([
-      `coordination-kit: not-owner\n${pendingHint("q-answer", ART_ROLE)}`,
-      "coordination-kit: not-owner\n",
+      pendingRefusal("not-owner", "q-answer", ART_ROLE),
+      '{"error":"not-owner"}\n',
     ]);
     const results = await Promise.all(verbs.map((verb) => moved("question", ...verb)));
     expect(results.map(({ code, err }) => [code, err])).toEqual(verbs.map(() => [EXIT_OK, ""]));
@@ -351,7 +356,7 @@ describe("question commands", () => {
     ]);
     expect((await moved("question", ...verbs[1]!)).json).toMatchObject({ duplicate: true });
     const changed = await moved("question", "cancel", "q-cancel", "--reason", "Other.");
-    expect(changed.err).toBe("coordination-kit: already-closed\n");
+    expect(changed.err).toBe('{"error":"already-closed"}\n');
   });
 
   it("appends the decision line to the work file on main, unstaged, and lists the decision", async () => {
@@ -434,11 +439,11 @@ describe("question commands", () => {
     const linked = ["question", "answer", "q-linked", "--text", "Warm."];
     const unlinked = ["question", "answer", "q-unlinked", "--text", "Keep it."];
     expect(await coordinator(...linked)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("not-owner"),
     });
     expect(await tech(...linked, "--work", `${GAME}:ag-0002`)).toMatchObject({
-      code: EXIT_INVALID,
+      code: EXIT_REFUSED,
       err: expect.stringContaining("work-mismatch"),
     });
     expect(await tech(...unlinked, "--supersedes", "D1")).toMatchObject({
@@ -502,8 +507,8 @@ describe("question commands", () => {
 
     const project = (...rest: string[]) => tech("question", "link", "q-free", ...rest);
     expect(await project()).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: question-work-required\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"question-work-required"}\n',
     });
     expect(await project("--work", `${GAME}:ag-0001`)).toMatchObject({
       code: EXIT_OK,
@@ -520,8 +525,8 @@ describe("question commands", () => {
       json: { decision: { id: "ag-0001/D1" }, workFile: { written: false } },
     });
     expect(await project("--work", `${GAME}:ag-0002`)).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: work-mismatch\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"work-mismatch"}\n',
     });
     expect(await tech(...answer)).toMatchObject({
       code: EXIT_OK,
@@ -536,8 +541,8 @@ describe("question commands", () => {
     const hint = pendingHint("q-held");
     const answer = (...rest: string[]) => tech("question", "answer", "q-held", ...rest);
     expect(await answer("--text", "See /home/fixture/notes.")).toMatchObject({
-      code: EXIT_INVALID,
-      err: `coordination-kit: text-not-public\n${hint}`,
+      code: EXIT_REFUSED,
+      err: pendingRefusal("text-not-public", "q-held"),
     });
     for (const refused of await Promise.all([answer(), answer("--text", "")])) {
       expect(refused.code).toBe(EXIT_USAGE);
@@ -546,8 +551,8 @@ describe("question commands", () => {
     }
     expect((await answer("--text", "Warm.")).code).toBe(EXIT_OK);
     expect(await answer("--text", "Cool.")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: already-closed\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"already-closed"}\n',
     });
   });
 
@@ -811,9 +816,9 @@ describe("hold commands", () => {
     expect((await set(reader, ART_ROLE)).json).toMatchObject({
       hold: { id: "h-coordination-kit-operator-1", role: OPERATOR, scope: `role:${ART_ROLE}` },
     });
-    expect((await set(tech, "nobody")).err).toBe("coordination-kit: unknown-address\n");
-    expect((await set(tech, "nobody:ag-0001")).err).toBe("coordination-kit: app-unknown\n");
-    expect((await set(tech, `${GAME}:bad`)).err).toBe("coordination-kit: invalid-scope\n");
+    expect((await set(tech, "nobody")).err).toBe('{"error":"unknown-address"}\n');
+    expect((await set(tech, "nobody:ag-0001")).err).toBe('{"error":"app-unknown"}\n');
+    expect((await set(tech, `${GAME}:bad`)).err).toBe('{"error":"invalid-scope"}\n');
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       expect(store.event("hold.set:h-work")?.actor).toEqual({ nativeId: TECH, role: TECH_ROLE });
@@ -833,11 +838,11 @@ describe("hold commands", () => {
   it("fences release to the owner or the operator and lists holds", async () => {
     const { coordinator, reader, stranger, tech } = setup();
     expect((await stranger("hold", "set", TECH_ROLE, "--reason", "Paused")).err).toBe(
-      "coordination-kit: caller-unbound\n",
+      '{"error":"caller-unbound"}\n',
     );
     expect((await tech("hold", "set", "h-1", TECH_ROLE, "--reason", "Paused")).code).toBe(EXIT_OK);
     expect((await tech("hold", "set", "h-2", TECH_ROLE, "--reason", "Paused")).code).toBe(EXIT_OK);
-    expect((await coordinator("hold", "release", "h-1")).err).toBe("coordination-kit: not-owner\n");
+    expect((await coordinator("hold", "release", "h-1")).err).toBe('{"error":"not-owner"}\n');
     expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
       holds: [{ id: "h-1" }, { id: "h-2" }],
     });
@@ -864,7 +869,7 @@ describe("hold commands", () => {
     expect((await reader("msg", "peek", id)).json).toMatchObject({
       wake: { blocker: { id: "h-tech", kind: "hold", owner: TECH_ROLE } },
     });
-    expect((await tech("hold", "release", "h-tech")).err).toBe("coordination-kit: not-owner\n");
+    expect((await tech("hold", "release", "h-tech")).err).toBe('{"error":"not-owner"}\n');
     expect((await coordinator("hold", "release", "h-tech")).json).toMatchObject({
       hold: { state: "released" },
       wake: { status: "accepted" },

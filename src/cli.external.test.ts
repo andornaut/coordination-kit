@@ -157,8 +157,8 @@ it.each(["default", "explicit", "environment"] as const)(
       expect(readFileSync(workFile.path, "utf8")).toContain(title);
 
       const sync = await run(linked, "work", "sync");
-      expect(sync.code).not.toBe(0);
-      expect(sync.err).toMatch(/work sync is unavailable/i);
+      expect(sync.code).toBe(3);
+      expect(sync.err).toBe('{"error":"external-install-unsupported"}\n');
       expect(snapshot()).toEqual(before);
     } finally {
       rmSync(scratch, { recursive: true, force: true });

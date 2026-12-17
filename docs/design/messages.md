@@ -13,8 +13,8 @@ without an inbox read send one report to the configured coordinator from the res
 The sender is the session's binding, the operator, or a registered role named with `--from`, and
 each message records whether its sender was `verified` by a session or `declared`. A send key
 derives the message ID from the sender and key, so an unattended sender retries safely: the first
-write wins and a retry returns it as a duplicate. `msg send` alone has a refusal exit status, 3,
-distinct from a transient failure, 1, so a runner knows when to retry.
+write wins and a retry returns it as a duplicate. A refusal exits 3, distinct from a transient
+failure, 1, so a runner knows when to retry.
 
 Native or channel acceptance records a wake result. The recipient's inbox pull records message
 delivery and prints every open message with its body, so the output depends only on the open

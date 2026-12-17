@@ -9,7 +9,7 @@ import { writeSync } from "node:fs";
 import { type LineWriter, serve } from "../../adapters/claude/channel.ts";
 import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath, WakeWatcher } from "../../adapters/claude/wakeFile.ts";
-import { EXIT_INVALID, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
+import type { Io } from "../../core/cli/io.ts";
 import { cliIdentity } from "../../core/cli/version.ts";
 import { type Layout, loadLayout } from "../../core/configuration/layout.ts";
 import { withWorkspaceWake } from "../../core/configuration/workspaceWake.ts";
@@ -20,12 +20,10 @@ import type { Registry } from "../../registry/schema.ts";
 import { readRegistry } from "../../registry/store.ts";
 import { sessionOf } from "../../store/sessions/identity.ts";
 import { StoreError } from "../../store/types.ts";
-import { errorMessage, parseOptions, Usage } from "../args.ts";
+import { fail, parseOptions, Usage } from "../args.ts";
 import { SPECS } from "../spec.ts";
 
 const DEFAULT_POLL_SECONDS = 5;
-
-class ChannelUsage extends Error {}
 
 interface ChannelBinding {
   readonly conversation: string;
@@ -130,7 +128,7 @@ export async function channel(
     const { values } = parseOptions(SPECS["wake channel"].options, args);
     pollSeconds = Number(values["poll-seconds"] ?? DEFAULT_POLL_SECONDS);
     if (!Number.isFinite(pollSeconds) || pollSeconds <= 0) {
-      throw new ChannelUsage("--poll-seconds must be a positive number");
+      throw new Usage("--poll-seconds must be a positive number");
     }
     const session = sessionOf(io.env);
     if (session?.harness !== "claude" || !isCanonicalUuid(session.nativeId)) {
@@ -138,9 +136,7 @@ export async function channel(
     }
     conversation = session.nativeId;
   } catch (error) {
-    const message = error instanceof StoreError ? error.code : errorMessage(error);
-    io.err(`coordination-kit: ${message}\n`);
-    return error instanceof ChannelUsage || error instanceof Usage ? EXIT_USAGE : EXIT_INVALID;
+    return fail(io, error);
   }
   const projectsDir =
     options.projectsDir === undefined ? claudeProjectsDir(io.env) : options.projectsDir;

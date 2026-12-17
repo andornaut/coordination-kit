@@ -11,12 +11,13 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler } from "../../core/cli/io.ts";
 import { fsyncDirectory, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { isObject } from "../../core/validate.ts";
-import { errorMessage, parseOptions, required, Usage } from "../args.ts";
+import { ReasonedStoreError, StoreError } from "../../store/types.ts";
+import { fail, parseOptions, required, Usage } from "../args.ts";
 import { ensureProjectDirectory, isIgnored, projectRoot } from "./init.ts";
 import {
   type ArchiveFile,
@@ -62,7 +63,10 @@ function readPins(bytes: Buffer): Pin[] {
     !isObject(lock.packages) ||
     !Object.hasOwn(lock.packages, "@andornaut/coordination-kit")
   ) {
-    throw new Error("invalid tool-pins.json schema or missing Coordination Kit pin");
+    throw new ReasonedStoreError(
+      "tool-pins-invalid",
+      "invalid schema or missing Coordination Kit pin",
+    );
   }
   const pins = Object.entries(lock.packages).map(([key, value]) => {
     const name = TOOLS.find((tool) => key === `@andornaut/${tool}`);
@@ -78,7 +82,7 @@ function readPins(bytes: Buffer): Pin[] {
       typeof value.sourceCommit !== "string" ||
       !SOURCE_COMMIT.test(value.sourceCommit)
     ) {
-      throw new Error("invalid archive tool pin");
+      throw new ReasonedStoreError("tool-pins-invalid", "invalid archive tool pin");
     }
     return {
       archive: value.archive,
@@ -93,7 +97,7 @@ function readPins(bytes: Buffer): Pin[] {
 
 function verify(pin: Pin, archive: Buffer): Verified {
   if (digest(archive) !== pin.sha256) {
-    throw new Error(`${pin.archive}: archive SHA-256 mismatch`);
+    throw new ReasonedStoreError("archive-mismatch", `${pin.archive}: SHA-256 mismatch`);
   }
   const files = archiveFiles(archive);
   const manifest = files.get("package.json");
@@ -107,7 +111,10 @@ function verify(pin: Pin, archive: Buffer): Verified {
     !files.has("dist/cli.js") ||
     (pin.name === "delivery-kit" && !files.has("adapters/coordination-kit.mjs"))
   ) {
-    throw new Error(`${pin.archive}: package identity or entry points mismatch`);
+    throw new ReasonedStoreError(
+      "archive-mismatch",
+      `${pin.archive}: package identity or entry points mismatch`,
+    );
   }
   return { archive, files, pin };
 }
@@ -129,7 +136,7 @@ function inspectTree(root: string, files: ReadonlyMap<string, ArchiveFile>, dura
   }
   function walk(directory: string) {
     if (!lstatSync(directory).isDirectory()) {
-      throw new Error(`${directory}: unexpected entry`);
+      throw new ReasonedStoreError("install-files-changed", "unexpected entry");
     }
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
@@ -144,7 +151,7 @@ function inspectTree(root: string, files: ReadonlyMap<string, ArchiveFile>, dura
           !regularBytes(path).equals(file.bytes) ||
           (lstatSync(path).mode & 0o777) !== file.mode
         ) {
-          throw new Error(`${path}: installed file differs from its verified archive`);
+          throw new ReasonedStoreError("install-files-changed", member);
         }
         expected.delete(member);
       }
@@ -155,7 +162,7 @@ function inspectTree(root: string, files: ReadonlyMap<string, ArchiveFile>, dura
   }
   walk(root);
   if (expected.size > 0) {
-    throw new Error(`${root}: installed files are missing`);
+    throw new ReasonedStoreError("install-files-changed", "installed files are missing");
   }
 }
 
@@ -170,19 +177,19 @@ function installed(scope: string, name: Tool): string | null {
     return null;
   }
   if (!stat.isSymbolicLink()) {
-    throw new Error(`${target}: existing installation is not archive-managed`);
+    throw new ReasonedStoreError("install-not-archive-managed", name);
   }
   const link = readlinkSync(target);
   const sha256 = link.split("/")[2];
   if (sha256 === undefined || !SHA256.test(sha256) || link !== placement({ name, sha256 })) {
-    throw new Error(`${target}: existing installation is not archive-managed`);
+    throw new ReasonedStoreError("install-not-archive-managed", name);
   }
   const content = join(scope, link);
   assertDirectory(join(scope, CACHE, name));
   assertDirectory(dirname(content));
   const archive = regularBytes(join(dirname(content), "archive.tgz"));
   if (digest(archive) !== sha256) {
-    throw new Error(`${target}: installed archive digest mismatch`);
+    throw new ReasonedStoreError("install-files-changed", `${name} archive digest`);
   }
   inspectTree(content, archiveFiles(archive));
   return link;
@@ -197,7 +204,7 @@ function stage(scope: string, tool: Verified): void {
   if (lstatSync(release, { throwIfNoEntry: false }) !== undefined) {
     assertDirectory(release);
     if (!regularBytes(join(release, "archive.tgz")).equals(archive)) {
-      throw new Error(`${release}: cached archive differs`);
+      throw new ReasonedStoreError("install-files-changed", `${pin.name} cached archive`);
     }
     inspectTree(content, files);
     return;
@@ -255,13 +262,13 @@ function rejectNpmPin(root: string, name: Tool): void {
     }
     const value = parse(regularBytes(path));
     if (!isObject(value)) {
-      throw new Error(`${filename}: invalid npm metadata`);
+      throw new ReasonedStoreError("npm-metadata-invalid", filename);
     }
     if (
       sections.some((section) => isObject(value[section]) && Object.hasOwn(value[section], key)) ||
       (isObject(value.packages) && Object.hasOwn(value.packages, `node_modules/${key}`))
     ) {
-      throw new Error(`${filename}: ${key} is npm-managed`);
+      throw new ReasonedStoreError("npm-managed", `${key} in ${filename}`);
     }
   }
 }
@@ -283,10 +290,10 @@ export const install: Handler = (io, root, args) => {
     );
     const scope = join(repo, SCOPE);
     if (io.externalRoot === undefined && git(repo, ["ls-files", "--", "node_modules"]) !== "") {
-      throw new Error("node_modules contains tracked files");
+      throw new StoreError("node-modules-tracked");
     }
     if (io.externalRoot === undefined && !isIgnored(git, repo, "node_modules/")) {
-      throw new Error("node_modules is not ignored. Add /node_modules/ to .gitignore and retry");
+      throw new ReasonedStoreError("node-modules-not-ignored", "add /node_modules/ to .gitignore");
     }
     for (const { pin } of tools) {
       rejectNpmPin(repo, pin.name);
@@ -331,7 +338,6 @@ export const install: Handler = (io, root, args) => {
     io.out(`${JSON.stringify({ installation, schema: 1 })}\n`);
     return EXIT_OK;
   } catch (error) {
-    io.err(`coordination-kit: ${errorMessage(error)}\n`);
-    return error instanceof Usage ? EXIT_USAGE : EXIT_INVALID;
+    return fail(io, error);
   }
 };

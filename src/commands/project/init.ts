@@ -1,7 +1,7 @@
 import { appendFileSync, lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
+import { EXIT_OK, type Handler, type Io } from "../../core/cli/io.ts";
 import { externalFileExists, externalPaths } from "../../core/configuration/externalPaths.ts";
 import {
   assertNoAlternateWorkspaceState,
@@ -21,15 +21,8 @@ import { type GitRunner, systemGit } from "../../core/git.ts";
 import { ValidationError } from "../../core/validate.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { createRegistry, readRegistry } from "../../registry/store.ts";
-import {
-  errorMessage,
-  parseOptions,
-  required,
-  systemClock,
-  text,
-  Usage,
-  type Values,
-} from "../args.ts";
+import { ReasonedStoreError, StoreError } from "../../store/types.ts";
+import { fail, parseOptions, required, systemClock, text, Usage, type Values } from "../args.ts";
 
 export const INIT_OPTIONS = {
   "default-branch": { type: "string" },
@@ -38,11 +31,6 @@ export const INIT_OPTIONS = {
   remote: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
-
-function refuse(io: Io, error: unknown): number {
-  io.err(`coordination-kit: ${errorMessage(error)}\n`);
-  return error instanceof Usage ? EXIT_USAGE : EXIT_INVALID;
-}
 
 /** The primary checkout anchors the runtime state, including for registered linked worktrees. */
 export function projectRoot(git: GitRunner, root: string): string {
@@ -57,7 +45,10 @@ export function projectRoot(git: GitRunner, root: string): string {
     .trimEnd()
     .split("\n");
   if (realpathSync(top!) !== canonical || realpathSync(gitDir!) !== realpathSync(common!)) {
-    throw new Error("standalone commands require the primary Git checkout as --root");
+    throw new ReasonedStoreError(
+      "project-primary-root-required",
+      "use --root with the primary checkout",
+    );
   }
   return canonical;
 }
@@ -75,7 +66,7 @@ export function projectRole(
 function regularFile(path: string): boolean {
   try {
     if (!lstatSync(path).isFile()) {
-      throw new Error(`${path}: expected a regular file`);
+      throw new ReasonedStoreError("path-conflict", `${basename(path)} is not a regular file`);
     }
     return true;
   } catch (error) {
@@ -95,7 +86,7 @@ export function ensureProjectDirectory(path: string): void {
     }
   }
   if (!lstatSync(path).isDirectory()) {
-    throw new Error(`${path}: expected a directory`);
+    throw new ReasonedStoreError("path-conflict", `${basename(path)} is not a directory`);
   }
 }
 
@@ -189,7 +180,7 @@ function existingConfig(path: string): ProjectSettings | undefined {
   }
   const settings = projectSettings({ config: validateConfig(readJson(path), path) });
   if (settings === undefined) {
-    throw new Error("this checkout already has a shared workspace layout");
+    throw new StoreError("shared-workspace-layout");
   }
   return settings;
 }
@@ -199,7 +190,7 @@ function checkInit(
   requested: ReturnType<typeof proposedConfig>,
 ): ProjectSettings | undefined {
   if (config !== undefined && !sameInit(config, requested)) {
-    throw new Error(`${CONFIG_FILE_NAME} conflicts with the requested project settings`);
+    throw new StoreError("init-config-conflict");
   }
   return config;
 }
@@ -238,7 +229,7 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
       end === undefined ||
       start >= end
     ) {
-      throw new Error(`${INSTRUCTIONS} has invalid Coordination Kit section markers`);
+      throw new ReasonedStoreError("instructions-markers-invalid", "invalid section markers");
     }
     const prefixMarkers = lines
       .slice(0, start)
@@ -247,7 +238,10 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
       prefixMarkers.at(-1)?.startsWith("<!-- BEGIN") === true ||
       lines.slice(start + 1, end).some((line) => /^<!-- (?:BEGIN|END) faramir:/.test(line))
     ) {
-      throw new Error(`${INSTRUCTIONS} has overlapping managed instruction sections`);
+      throw new ReasonedStoreError(
+        "instructions-markers-invalid",
+        "overlapping managed instruction sections",
+      );
     }
     const endLine = lines[end]!.endsWith("\n") ? newline : "";
     updated = lines.slice(0, start).join("") + content + endLine + lines.slice(end + 1).join("");
@@ -329,7 +323,7 @@ function applyScaffold(git: GitRunner, repo: string, config: ProjectSettings) {
     appendFileSync(report.localExclude, `${prefix}/${INSTRUCTIONS}${line}`, { mode: 0o644 });
   }
   if (!isIgnored(git, repo, INSTRUCTIONS)) {
-    throw new Error(`${INSTRUCTIONS} must be ignored before scaffolding`);
+    throw new StoreError("instructions-not-ignored");
   }
   const { path } = report.instructions;
   if (updated !== existing) {
@@ -389,7 +383,7 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
       const registryExists = externalFileExists(registryFile);
       externalFileExists(join(varDir, "registry.lock"));
       if (registryExists && existing === undefined) {
-        throw new Error("external registry exists without project configuration");
+        throw new StoreError("registry-without-config");
       }
       if (!current.hasBinding) {
         writeJsonDurable(bindingFile, current.binding, { exclusive: true, mode: 0o600 });
@@ -459,7 +453,7 @@ export const init: Handler = (io, root, args) => {
     const configFile = join(repo, CONFIG_FILE_NAME);
     const configured = existingConfig(configFile);
     if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
-      throw new Error(`${STATE_DIR_NAME}/ already contains tracked files`);
+      throw new StoreError("state-dir-tracked");
     }
     assertNoAlternateWorkspaceState(join(repo, LEGACY_STATE_DIR));
     const varDir = join(repo, STATE_DIR_NAME);
@@ -476,7 +470,7 @@ export const init: Handler = (io, root, args) => {
         const registryExists = regularFile(join(varDir, "registry.json"));
         regularFile(join(varDir, "registry.lock"));
         if (registryExists && existing === undefined) {
-          throw new Error(`${STATE_DIR_NAME}/registry.json exists without project configuration`);
+          throw new StoreError("registry-without-config");
         }
         const current = registryExists ? readRegistry(loadLayout(repo)) : undefined;
         ignoreRuntime(git, repo);
@@ -504,7 +498,7 @@ export const init: Handler = (io, root, args) => {
       { timeoutSeconds: 30 },
     );
   } catch (error) {
-    return refuse(io, error);
+    return fail(io, error);
   }
 };
 
@@ -527,7 +521,7 @@ export function qualifyWorktree(git: GitRunner, root: string, worktree: string):
     "--git-common-dir",
   ]).trimEnd();
   if (realpathSync(common!) !== realpathSync(projectGit) || realpathSync(top!) !== absolute) {
-    throw new Error("the worktree must be a checkout root in this Git repository");
+    throw new Usage("--worktree must be a checkout root in this Git repository");
   }
   return relative(root, absolute) || ".";
 }

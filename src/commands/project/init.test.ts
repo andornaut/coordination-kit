@@ -12,7 +12,13 @@ import { basename, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
+import {
+  EXIT_INVALID,
+  EXIT_OK,
+  EXIT_REFUSED,
+  EXIT_USAGE,
+  type Handler,
+} from "../../core/cli/io.ts";
 import { loadLayout, validateConfig } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { readJson } from "../../core/files/durable.ts";
@@ -95,8 +101,8 @@ describe("standalone init", () => {
     const overlap = `${first.replace(brokerEnd, "")}${brokerEnd}`;
     writeFileSync(path, overlap);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("overlapping managed instruction sections"),
+      code: EXIT_REFUSED,
+      err: '{"error":"instructions-markers-invalid","reason":"overlapping managed instruction sections"}\n',
     });
     expect(readFileSync(path, "utf8")).toBe(overlap);
   });
@@ -193,8 +199,8 @@ describe("standalone init", () => {
     writeFileSync(configPath, JSON.stringify(config));
 
     expect(await run(init, root, "--project", "sample")).toEqual({
-      code: EXIT_INVALID,
-      err: "coordination-kit: this checkout already has a shared workspace layout\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"shared-workspace-layout"}\n',
       json: null,
     });
     expect(Object.keys(loadLayout(root).config.apps)).toEqual(["example", "workspace"]);
@@ -245,7 +251,7 @@ describe("standalone init", () => {
       code: EXIT_OK,
       json: { duplicate: true, revision: 1 },
     });
-    expect(await run(init, root, "--project", "different")).toMatchObject({ code: EXIT_INVALID });
+    expect(await run(init, root, "--project", "different")).toMatchObject({ code: EXIT_REFUSED });
     expect(
       [layout.configFile, layout.registryFile, ignore].map((path) => readFileSync(path)),
     ).toEqual(before);
@@ -279,12 +285,14 @@ describe("standalone init", () => {
       });
     }
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
+    // Outside a Git checkout, Git itself fails.
     expect(await run(init, fixture(false), "--project", "sample")).toMatchObject({
       code: EXIT_INVALID,
+      err: expect.stringContaining("coordination-kit: git-failed: "),
     });
     const target = fixture();
     symlinkSync(target, join(root, ".coordination-kit"), "dir");
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_INVALID });
+    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_REFUSED });
     expect(existsSync(join(target, "registry.json"))).toBe(false);
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
 
@@ -293,8 +301,8 @@ describe("standalone init", () => {
     mkdirSync(join(managed, "var"));
     writeFileSync(join(managed, "var", "registry.json"), "{}");
     expect(await run(init, managed, "--project", "sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("conflicting workspace state"),
+      code: EXIT_REFUSED,
+      err: '{"error":"workspace-state-conflict"}\n',
     });
     expect(existsSync(join(managed, ".coordination-kit"))).toBe(false);
   });
@@ -304,7 +312,7 @@ describe("standalone init", () => {
     const configPath = join(root, "coordination-kit.json");
     const config = '{"schema":2,"apps":{"sample":{"path":"."}}}';
     writeFileSync(configPath, config);
-    expect(await run(init, root, "--project", "other")).toMatchObject({ code: EXIT_INVALID });
+    expect(await run(init, root, "--project", "other")).toMatchObject({ code: EXIT_REFUSED });
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
@@ -317,8 +325,8 @@ describe("standalone init", () => {
     writeFileSync(join(tracked, ".coordination-kit", "fixture"), "tracked");
     git(tracked, ["add", "--", ".coordination-kit/fixture"]);
     expect(await run(init, tracked, "--project", "sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("already contains tracked files"),
+      code: EXIT_REFUSED,
+      err: '{"error":"state-dir-tracked"}\n',
     });
   });
 
@@ -428,16 +436,16 @@ describe("standalone join", () => {
     await run(init, root, "--project", "sample");
     const both = { CLAUDE_CODE_SESSION_ID: REVIEWER, CODEX_THREAD_ID: MAINTAINER };
     expect(await joiner(root, {})("sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: session-required\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"session-required"}\n',
     });
     expect(await joiner(root, both)("sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: caller-ambiguous\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"caller-ambiguous"}\n',
     });
     expect(await joiner(root, { CODEX_THREAD_ID: "malformed" })("sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: invalid-native-id\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"invalid-native-id"}\n',
     });
     expect(readRegistry(loadLayout(root)).revision).toBe(1);
   });
@@ -448,23 +456,23 @@ describe("standalone join", () => {
     const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
     const reviewer = joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER });
     expect(await maintainer("sample")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: role-required: address one role as app/role\n",
+      code: EXIT_REFUSED,
+      err: '{"error":"role-required","reason":"address one role as app/role"}\n',
     });
-    expect(await maintainer()).toMatchObject({ err: "coordination-kit: caller-unbound\n" });
+    expect(await maintainer()).toMatchObject({ err: '{"error":"caller-unbound"}\n' });
     expect(await maintainer("sample/maintainer")).toMatchObject({
       code: EXIT_OK,
       json: { bound: true, registry: { revision: 2 }, role: "sample/maintainer" },
     });
     expect(await maintainer("sample/reviewer")).toMatchObject({
-      err: "coordination-kit: caller-bound\n",
+      err: '{"error":"caller-bound"}\n',
     });
     expect(await reviewer("sample/reviewer")).toMatchObject({
       code: EXIT_OK,
       json: { harness: "claude", registry: { revision: 3 } },
     });
     expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
-      err: "coordination-kit: role-bound: take it over with join --replace\n",
+      err: '{"error":"role-bound","reason":"take it over with join --replace"}\n',
     });
     expect(readRegistry(loadLayout(root))).toMatchObject({
       revision: 3,
@@ -515,6 +523,6 @@ describe("standalone join", () => {
       json: { role: "sample", session: { cwd: linked } },
     });
     expect(readRegistry(loadLayout(root)).roles.sample?.worktree).toBe(".");
-    expect(await run(init, linked, "--project", "sample")).toMatchObject({ code: EXIT_INVALID });
+    expect(await run(init, linked, "--project", "sample")).toMatchObject({ code: EXIT_REFUSED });
   });
 });

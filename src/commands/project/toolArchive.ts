@@ -4,6 +4,8 @@ import { createHash } from "node:crypto";
 import { closeSync, constants, fstatSync, openSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 
+import { ReasonedStoreError } from "../../store/types.ts";
+
 const MAX_ARCHIVE = 64 * 1024 * 1024;
 const BLOCK = 512;
 export const SHA256 = /^[a-f0-9]{64}$/;
@@ -31,7 +33,7 @@ function field(header: Buffer, offset: number, size: number): string {
   const end = bytes.indexOf(0);
   const value = end < 0 ? bytes : bytes.subarray(0, end);
   if (!isUtf8(value)) {
-    throw new Error("archive header is not UTF-8");
+    throw new ReasonedStoreError("archive-invalid", "archive header is not UTF-8");
   }
   return value.toString();
 }
@@ -39,7 +41,7 @@ function field(header: Buffer, offset: number, size: number): string {
 function octal(header: Buffer, offset: number, size: number): number {
   const value = field(header, offset, size).trim();
   if (!/^[0-7]+$/.test(value)) {
-    throw new Error("invalid archive header number");
+    throw new ReasonedStoreError("archive-invalid", "invalid archive header number");
   }
   return Number.parseInt(value, 8);
 }
@@ -69,7 +71,7 @@ export function archiveFiles(archive: Buffer): ReadonlyMap<string, ArchiveFile> 
       checksum !== octal(header, 148, 8) ||
       (header[156] !== 0 && header[156] !== 48)
     ) {
-      throw new Error("unsupported npm archive entry");
+      throw new ReasonedStoreError("archive-invalid", "unsupported npm archive entry");
     }
     const prefix = field(header, 345, 155);
     const name = field(header, 0, 100);
@@ -83,16 +85,16 @@ export function archiveFiles(archive: Buffer): ReadonlyMap<string, ArchiveFile> 
       files.has(path) ||
       files.size >= 4096
     ) {
-      throw new Error("invalid npm archive path");
+      throw new ReasonedStoreError("archive-invalid", "invalid npm archive path");
     }
     const size = octal(header, 124, 12);
     const start = offset + BLOCK;
     offset = start + Math.ceil(size / BLOCK) * BLOCK;
     if (offset > tar.length) {
-      throw new Error("truncated npm archive entry");
+      throw new ReasonedStoreError("archive-invalid", "truncated npm archive entry");
     }
     const mode = (octal(header, 100, 8) & 0o111) === 0 ? 0o644 : 0o755;
     files.set(path, { bytes: tar.subarray(start, start + size), mode });
   }
-  throw new Error("missing npm archive end marker");
+  throw new ReasonedStoreError("archive-invalid", "missing npm archive end marker");
 }

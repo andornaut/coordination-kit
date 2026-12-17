@@ -5,7 +5,7 @@ import type { Layout } from "../core/configuration/layout.ts";
 import { readJsonIfExists } from "../core/files/durable.ts";
 import type { Store } from "../store/db.ts";
 import { canonicalJson, sha256 } from "../store/eventCodec.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError } from "../store/types.ts";
 import {
   compact,
   type Entry,
@@ -193,7 +193,7 @@ export function transport(
       timeout: 60000,
     });
     if (result.status !== 0) {
-      throw new StoreError(`work-git-${args[0]}-failed`);
+      throw new ReasonedStoreError("work-git-failed", `git ${args[0]}`);
     }
     return result.stdout.trimEnd();
   }
