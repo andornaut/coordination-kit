@@ -11,6 +11,7 @@ import type {
   Layout,
   Ports,
   ProcessResult,
+  RoleCheckReport,
   RoleCheckResult,
   RoleEntry,
   RoleList,
@@ -288,35 +289,66 @@ export function wakeControl(ports: Ports, root: string): CkWakeControl {
 }
 
 /**
+ * Normalise `role check` output (Coordination Kit 20):
+ *
+ *   {"ok": BOOLEAN, "revision": N, "roles": [{"address", "harness", "conversation",
+ *    "bound", "exists", "socket", "ok", "problem": TEXT|null}]}
+ *
+ * `ok` must agree with the exit status. Returns the report unchanged.
+ */
+function normaliseRoleCheck(raw: unknown, passed: boolean): RoleCheckReport {
+  if (
+    !isObject(raw) ||
+    raw.ok !== passed ||
+    typeof raw.revision !== "number" ||
+    !Array.isArray(raw.roles) ||
+    !(raw.roles as unknown[]).every(
+      (role) =>
+        isObject(role) &&
+        text(role.address) &&
+        typeof role.ok === "boolean" &&
+        (role.problem === null || text(role.problem)),
+    )
+  ) {
+    throw new Error("Unexpected coordination-kit role check output");
+  }
+  return raw as unknown as RoleCheckReport;
+}
+
+/**
  * Run `role check [ADDRESS...]`, which checks each role without changing it: the
  * role is bound, its conversation exists on its harness and the Codex control
  * socket answers. It exits 0 when every check passes and 1 otherwise. Returns
- * {passed, report} with the printed JSON; other exits and unreadable output throw.
+ * {passed, report} with the printed JSON; other exits and unexpected output throw.
  */
-// CLEANUP (added 2026-12-17): the role check JSON shape is unconfirmed, so the
-// report carries it unchanged. Once Coordination Kit 20 publishes the shape,
-// validate it here and name the failing roles in the issue, then remove this note.
 export function roleCheck(ports: Ports, root: string, addresses: string[]): RoleCheckResult {
   const result = runCk(ports, root, ["role", "check", ...addresses]);
   if (result.error || (result.status !== 0 && result.status !== 1)) {
     throw new Error(`coordination-kit role check failed: ${failure(result)}`);
   }
+  let output: unknown;
   try {
-    return { passed: result.status === 0, report: JSON.parse(result.stdout ?? "") };
+    output = JSON.parse(result.stdout ?? "");
   } catch {
     throw new Error("coordination-kit role check printed invalid JSON");
   }
+  const passed = result.status === 0;
+  return { passed, report: normaliseRoleCheck(output, passed) };
+}
+
+/** Each failing role of a role check report as `ADDRESS (PROBLEM)`. */
+export function failingRoles(report: RoleCheckReport): string[] {
+  return report.roles
+    .filter((role) => !role.ok)
+    .map((role) => `${role.address} (${role.problem ?? "failed"})`);
 }
 
 /**
  * Run `coordination-kit check`, which validates each app's work files and
- * documentation. It prints `{schema, ok, apps}` and exits 0 when ok, else refuses
- * with `check-failed` (exit 3) after the report. Returns the report, or {error}
- * when the call fails or prints anything else.
+ * documentation. It prints `{schema, ok, apps}` and exits 0 when ok, else 1 after
+ * the report. Returns the report, or {error} when the call fails or prints
+ * anything else.
  */
-// CLEANUP (added 2026-12-17): the check report and its exit 3 come from the
-// Coordination Kit 20 source. Confirm them against the Coordination Kit 20
-// release, then remove this note.
 export function coordinationCheck(ports: Ports, root: string): Record<string, unknown> {
   let result: ProcessResult;
   try {
@@ -324,7 +356,7 @@ export function coordinationCheck(ports: Ports, root: string): Record<string, un
   } catch (error) {
     return { error: errorMessage(error) };
   }
-  if (!result.error && (result.status === 0 || result.status === 3)) {
+  if (!result.error && (result.status === 0 || result.status === 1)) {
     try {
       const output: unknown = JSON.parse(result.stdout ?? "");
       if (

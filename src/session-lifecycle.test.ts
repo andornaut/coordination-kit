@@ -112,7 +112,22 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.deepEqual(report.delivery.runner, { status: "unavailable" });
   assert.deepEqual(report.roleCheck, {
     passed: true,
-    report: { roles: [{ address: "coordinator", passed: true }] },
+    report: {
+      ok: true,
+      revision: state.revision,
+      roles: [
+        {
+          address: "coordinator",
+          harness: "codex",
+          conversation: id,
+          bound: true,
+          exists: true,
+          socket: true,
+          ok: true,
+          problem: null,
+        },
+      ],
+    },
   });
   assert.deepEqual(report.problems, []);
   assert.deepEqual(
@@ -126,7 +141,9 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
   assert.equal(report.roleCheck.passed, false);
   assert.equal(report.sessions[0].state, "unbound");
-  assert.deepEqual(report.problems, ["coordination-kit role check reported failing roles"]);
+  assert.deepEqual(report.problems, [
+    "coordination-kit role check reported failing roles: coordinator (unbound)",
+  ]);
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {
@@ -705,10 +722,11 @@ for (const mode of [
         if (mode === "role-check") {
           assert.equal(session.state, "blocked");
           assert.equal(session.reason, "coordination-kit role check failed");
-          assert.deepEqual(session.roleCheck, {
-            failing: ["coordinator"],
-            reason: "socket unavailable",
-          });
+          assert.equal(session.roleCheck.ok, false);
+          assert.deepEqual(
+            session.roleCheck.roles.map(({ address, problem }: any) => [address, problem]),
+            [["coordinator", "socket-unavailable"]],
+          );
         }
       },
     };

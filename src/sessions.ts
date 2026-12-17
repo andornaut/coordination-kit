@@ -15,6 +15,7 @@ import { EXIT_OK, helpText, parseCommand, workspaceRoot } from "./command-line.t
 import {
   controlSocket,
   errorMessage,
+  failingRoles,
   readRoleList,
   resolveAddresses,
   roleCheck,
@@ -92,7 +93,8 @@ export const CHANNEL_SERVER = "coordination-kit";
 
 /**
  * The launch configuration of a Claude frontend's wake channel, which runs
- * `coordination-kit wake channel --conversation ID`. Codex sessions have none.
+ * `coordination-kit wake channel`. The channel takes its role from the Claude
+ * session that starts it. Codex sessions have none.
  */
 export function roleChannel<S extends Pick<Session, "harness" | "id">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
@@ -114,7 +116,7 @@ export function roleChannel<S extends Pick<Session, "harness" | "id">>(
       mcpServers: {
         [server]: {
           command: process.execPath,
-          args: [messaging.cli, "--root", root, "wake", "channel", "--conversation", session.id],
+          args: [messaging.cli, "--root", root, "wake", "channel"],
         },
       },
     },
@@ -551,7 +553,9 @@ export async function runSessions(
     try {
       identity = roleCheck(ports, root, options.roles);
       if (!identity.passed) {
-        problems.push("coordination-kit role check reported failing roles");
+        problems.push(
+          `coordination-kit role check reported failing roles: ${failingRoles(identity.report).join(", ")}`,
+        );
       }
     } catch (error) {
       problems.push(errorMessage(error));

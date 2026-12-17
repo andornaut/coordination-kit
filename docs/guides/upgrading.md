@@ -86,7 +86,8 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    now the path `codexControlSocket`. Socket and binding failures still block
    `start` and `brief --send`, now through `coordination-kit role check
 ADDRESS`, run once per selected role before each launch or send. A failing
-   role is reported as blocked with the check's JSON as `roleCheck`.
+   role is reported as blocked with the check's JSON as `roleCheck`, and
+   `status` names each failing role and its `problem`.
    `start --no-brief` skips the check. A role without a conversation has the
    state `unbound` in `status` instead of `blocked`.
 8. The JSON reports use the shared vocabulary of app, role, session and
@@ -101,8 +102,10 @@ ADDRESS`, run once per selected role before each launch or send. A failing
 
 9. Claude frontends receive wakes through `coordination-kit wake channel`
    instead of `claude channel`, and the orientation follow-up names
-   `msg peek ID` instead of `msg status ID`. Step 4 removes the old frontend
-   configurations, so `start` writes them again.
+   `msg peek ID` instead of `msg status ID`. Orientation is sent with
+   `msg send --key`, so its ID is the message ID Coordination Kit assigns.
+   Step 4 removes the old frontend configurations, so `start` writes them
+   again.
 10. `start` and `stop` print a JSON report (`sessions`, `runner` and
     `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
     Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or

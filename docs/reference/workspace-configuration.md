@@ -46,7 +46,8 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                      |
 
 Each Claude frontend receives wakes through an MCP server named
-`coordination-kit`, which runs `coordination-kit wake channel --conversation ID`.
+`coordination-kit`, which runs `coordination-kit wake channel`. The channel
+takes its role from the Claude session that starts it.
 Workspace Kit writes its launch configuration under `.workspace-kit/`.
 
 Workspace Kit is a CLI only: the package exports no modules.
@@ -135,7 +136,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                |
 | `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                            |
-| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                                                                                     |
+| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                       |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                       |
 
 `start`, `stop`, `status` and `brief` read `role list` again before each

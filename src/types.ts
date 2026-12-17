@@ -174,10 +174,18 @@ export interface Request {
   handoffMarker: string | undefined;
 }
 
+/** The fields Workspace Kit reads from `coordination-kit role check`. */
+export interface RoleCheckReport {
+  ok: boolean;
+  revision: number;
+  roles: { address: string; ok: boolean; problem: string | null; [field: string]: unknown }[];
+  [field: string]: unknown;
+}
+
 /** The outcome of `coordination-kit role check`: whether it passed and its printed JSON. */
 export interface RoleCheckResult {
   passed: boolean;
-  report: unknown;
+  report: RoleCheckReport;
 }
 
 export interface WakeControl {

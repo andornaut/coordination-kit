@@ -5,6 +5,8 @@ import { test } from "vitest";
 import {
   ckJson,
   controlSocket,
+  coordinationCheck,
+  failingRoles,
   normaliseQuestionList,
   normaliseRoleList,
   pendingQuestionRoles,
@@ -163,11 +165,37 @@ test("role check passes or fails by exit status and refuses other exits", () => 
       return { status, stdout, stderr };
     },
   });
-  assert.deepEqual(roleCheck(reply(0, '{"roles":[]}'), "/", ["ada/tech"]), {
-    passed: true,
-    report: { roles: [] },
-  });
-  assert.equal(roleCheck(reply(1, "{}"), "/", ["ada/tech"]).passed, false);
+  const checked = (ok: boolean, problem: string | null) =>
+    JSON.stringify({
+      ok,
+      revision: 3,
+      roles: [
+        {
+          address: "ada/tech",
+          harness: "claude",
+          conversation: id,
+          bound: true,
+          exists: ok,
+          socket: null,
+          ok,
+          problem,
+        },
+      ],
+    });
+  const passed = roleCheck(reply(0, checked(true, null)), "/", ["ada/tech"]);
+  assert.equal(passed.passed, true);
+  assert.deepEqual(failingRoles(passed.report), []);
+  const failed = roleCheck(reply(1, checked(false, "conversation-missing")), "/", ["ada/tech"]);
+  assert.equal(failed.passed, false);
+  assert.deepEqual(failingRoles(failed.report), ["ada/tech (conversation-missing)"]);
+  assert.throws(
+    () => roleCheck(reply(1, checked(true, null)), "/", ["ada/tech"]),
+    /Unexpected coordination-kit role check output/,
+  );
+  assert.throws(
+    () => roleCheck(reply(0, '{"roles":[]}'), "/", ["ada/tech"]),
+    /Unexpected coordination-kit role check output/,
+  );
   assert.throws(
     () => roleCheck(reply(2, "", "usage\n"), "/", ["ada/tech"]),
     /coordination-kit role check failed: usage$/,
@@ -176,4 +204,28 @@ test("role check passes or fails by exit status and refuses other exits", () => 
     () => roleCheck(reply(1, "not json"), "/", ["ada/tech"]),
     /role check printed invalid JSON/,
   );
+});
+
+test("coordination check returns its report on exit 0 or 1 and an error otherwise", () => {
+  const reply = (status: number, stdout: string, stderr = "") => ({
+    ck: (_root: string, args: string[]) => {
+      assert.deepEqual(args, ["check"]);
+      return { status, stdout, stderr };
+    },
+  });
+  const report = (ok: boolean) => JSON.stringify({ schema: 1, ok, apps: [] });
+  assert.deepEqual(coordinationCheck(reply(0, report(true)), "/"), {
+    schema: 1,
+    ok: true,
+    apps: [],
+  });
+  assert.deepEqual(coordinationCheck(reply(1, report(false)), "/"), {
+    schema: 1,
+    ok: false,
+    apps: [],
+  });
+  assert.deepEqual(coordinationCheck(reply(1, report(true)), "/"), { error: "exit 1" });
+  assert.deepEqual(coordinationCheck(reply(3, "", '{"error":"config-missing"}'), "/"), {
+    error: '{"error":"config-missing"}',
+  });
 });

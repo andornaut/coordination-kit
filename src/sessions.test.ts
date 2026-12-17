@@ -10,7 +10,12 @@ import { test, type TestContext } from "vitest";
 
 import { main as check } from "./check.ts";
 import { installedMessaging, roleTools } from "./role-tools.ts";
-import { orientationId, queueOrientation } from "./session-brief.ts";
+import {
+  operatorMessageId,
+  orientationId,
+  orientationKey,
+  queueOrientation,
+} from "./session-brief.ts";
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
@@ -371,7 +376,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.deepEqual(output.problems, []);
 });
 
-test("the wake channel binds the exact installed CLI and registered conversation", (t) => {
+test("the wake channel runs the exact installed CLI for the workspace root", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
   const session = { harness: "claude" as Harness, id: "registered-conversation" };
@@ -382,7 +387,7 @@ test("the wake channel binds the exact installed CLI and registered conversation
     mcpServers: {
       [server]: {
         command: process.execPath,
-        args: [cli, "--root", layout.root, "wake", "channel", "--conversation", session.id],
+        args: [cli, "--root", layout.root, "wake", "channel"],
       },
     },
   });
@@ -413,9 +418,10 @@ test("orientation reports sender verification independently of its wake outcome"
       layout.root,
       "msg",
       "send",
-      id,
       "--to",
       session.role,
+      "--key",
+      orientationKey(session, brief),
       "--body-file",
       brief.path,
     ]);
@@ -428,6 +434,14 @@ test("orientation reports sender verification independently of its wake outcome"
     wake: "guarded",
     handling: "unverified",
   });
+});
+
+test("orientation IDs are the message IDs Coordination Kit gives operator keys", () => {
+  // Observed from Coordination Kit 20.0.0 msg send --key at a plain shell.
+  assert.equal(
+    operatorMessageId("5e0c2b44-0000-5000-8000-000000000000"),
+    "3f78f250-8bde-598f-8bc0-b759c20a2e88",
+  );
 });
 
 test("start passes the registered role key to the nested session command", async (t) => {

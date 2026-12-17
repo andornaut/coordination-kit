@@ -467,8 +467,20 @@ test("start launches only roles whose role check passes, one check per role", as
       state: "blocked",
       reason: "coordination-kit role check failed",
       roleCheck: {
-        failing: ["reporting/operator"],
-        reason: "socket unavailable",
+        ok: false,
+        revision: 1,
+        roles: [
+          {
+            address: "reporting/operator",
+            harness: "codex",
+            conversation: "reporting/operator",
+            bound: true,
+            exists: null,
+            socket: false,
+            ok: false,
+            problem: "socket-unavailable",
+          },
+        ],
       },
     },
   ]);

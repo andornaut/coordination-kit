@@ -109,14 +109,28 @@ function writeBrief(directories: string[], path: string, text: string): void {
   }
 }
 
-export function orientationId(
+/** The `msg send --key` of a role's orientation for one brief. */
+export function orientationKey(
   session: Pick<Session, "harness" | "id" | "role">,
   brief: Pick<Brief, "hash">,
 ): string {
-  const bytes = createHash("sha256")
+  const digest = createHash("sha256")
     .update(
       JSON.stringify(["role-orientation", session.role, session.harness, session.id, brief.hash]),
     )
+    .digest("hex");
+  return `orientation:${digest}`;
+}
+
+// Coordination Kit names a keyed message with the UUIDv5, in the URL namespace,
+// of `coordination-kit:msg:SENDER:KEY`. Workspace Kit sends as the operator.
+const URL_NAMESPACE = Buffer.from("6ba7b8119dad11d180b400c04fd430c8", "hex");
+
+/** The ID Coordination Kit gives an operator message sent with `--key KEY`. */
+export function operatorMessageId(key: string): string {
+  const bytes = createHash("sha1")
+    .update(URL_NAMESPACE)
+    .update(`coordination-kit:msg:coordination-kit/operator:${key}`)
     .digest()
     .subarray(0, 16);
   bytes.writeUInt8((bytes.readUInt8(6) & 0x0f) | 0x50, 6);
@@ -125,15 +139,29 @@ export function orientationId(
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-const sendJson = (args: string[]): unknown =>
-  JSON.parse(
+/** The Coordination Kit message ID of a role's orientation for one brief. */
+export function orientationId(
+  session: Pick<Session, "harness" | "id" | "role">,
+  brief: Pick<Brief, "hash">,
+): string {
+  return operatorMessageId(orientationKey(session, brief));
+}
+
+// Workspace Kit sends as the operator, never as the calling conversation.
+const sendJson = (args: string[]): unknown => {
+  const env = { ...process.env };
+  delete env.CLAUDE_CODE_SESSION_ID;
+  delete env.CODEX_THREAD_ID;
+  return JSON.parse(
     execFileSync(process.execPath, args, {
       encoding: "utf8",
+      env,
       maxBuffer: 65536,
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 30000,
     }),
   );
+};
 
 export function queueOrientation(
   root: string,
@@ -154,16 +182,17 @@ export function queueOrientation(
       root,
       "msg",
       "send",
-      id,
       "--to",
       session.role,
+      "--key",
+      orientationKey(session, brief),
       "--body-file",
       brief.path,
     ]);
     const message = isObject(sent) && isObject(sent.message) ? sent.message : {};
     const wake = isObject(sent) && isObject(sent.wake) ? sent.wake : {};
     return {
-      id,
+      id: typeof message.id === "string" ? message.id : id,
       state: (message.state as string | undefined) ?? "unknown",
       senderVerification: (message.senderVerification as string | undefined) ?? "unknown",
       wake: (wake.status as string | undefined) ?? "unknown",

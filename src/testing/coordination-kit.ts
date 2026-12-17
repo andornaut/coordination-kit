@@ -42,7 +42,7 @@ export interface FixtureState {
   apps?: unknown[];
   questions?: unknown[];
   paused?: boolean;
-  /** Findings `check` reports; it refuses with exit 3 when there are any. */
+  /** Findings `check` reports; it exits 1 when there are any. */
   findings?: unknown[];
   [field: string]: unknown;
 }
@@ -81,29 +81,26 @@ export function coordinationKit(state: FixtureState): FixturePort {
         roles: state.roles,
       };
     } else if (command === "role check") {
-      // The real output shape is unconfirmed; Workspace Kit passes it through.
       const addresses = args.slice(2);
       const roles = listed
         .filter((entry) => !addresses.length || addresses.includes(entry.address))
-        .map((entry) => ({
-          address: entry.address,
-          passed: entry.conversations[entry.harness] !== null,
-        }));
+        .map((entry) => checkedRole(entry, null));
+      const ok = roles.every((role) => role.ok);
       return {
-        status: roles.every((role) => role.passed) ? 0 : 1,
-        stdout: JSON.stringify({ roles }),
+        status: ok ? 0 : 1,
+        stdout: JSON.stringify({ ok, revision: state.revision, roles }),
         stderr: "",
       };
     } else if (command === "check") {
       const findings = state.findings ?? [];
       return {
-        status: findings.length ? 3 : 0,
+        status: findings.length ? 1 : 0,
         stdout: JSON.stringify({
           apps: [{ app: "fixture", findings }],
           ok: !findings.length,
           schema: 1,
         }),
-        stderr: findings.length ? JSON.stringify({ error: "check-failed" }) : "",
+        stderr: "",
       };
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };
@@ -120,6 +117,22 @@ export function coordinationKit(state: FixtureState): FixturePort {
   return Object.assign(port, { calls, state });
 }
 
+/** One `role check` entry; `problem` overrides the binding check. */
+export function checkedRole(entry: FixtureRole, problem: string | null) {
+  const conversation = entry.conversations[entry.harness] ?? null;
+  const failure = problem ?? (conversation === null ? "unbound" : null);
+  return {
+    address: entry.address,
+    harness: entry.harness,
+    conversation,
+    bound: conversation !== null,
+    exists: conversation === null || failure === "socket-unavailable" ? null : failure === null,
+    socket: entry.harness === "codex" ? failure !== "socket-unavailable" : null,
+    ok: failure === null,
+    problem: failure,
+  };
+}
+
 /** Wrap a Coordination Kit port so that `role check` fails for the given addresses. */
 export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { checks: string[][] } {
   const checks: string[][] = [];
@@ -129,13 +142,18 @@ export function failingRoleCheck(ck: CkPort, addresses: string[]): CkPort & { ch
     }
     checks.push(args.slice(2));
     const failing = args.slice(2).filter((address) => addresses.includes(address));
-    return failing.length
-      ? {
-          status: 1,
-          stdout: JSON.stringify({ failing, reason: "socket unavailable" }),
-          stderr: "",
-        }
-      : ck(root, args, env);
+    if (!failing.length) {
+      return ck(root, args, env);
+    }
+    const roles = args
+      .slice(2)
+      .map((address) =>
+        checkedRole(
+          roleEntry(address, { harness: "codex", conversations: { codex: address } }),
+          failing.includes(address) ? "socket-unavailable" : null,
+        ),
+      );
+    return { status: 1, stdout: JSON.stringify({ ok: false, revision: 1, roles }), stderr: "" };
   };
   return Object.assign(port, { checks });
 }
