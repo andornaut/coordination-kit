@@ -23,39 +23,47 @@
 
 ## Upgrade to 0.15.0
 
-Apply these changes during step 4 of the planned downtime. See
+Workspace Kit 0.15.0 requires Coordination Kit 20.3 (`>=20.3.0 <21.0.0`),
+which reports each role's brief document. Apply the
+[Coordination Kit 20.3 upgrade](https://github.com/andornaut/coordination-kit/blob/v20.3.0/docs/guides/upgrading.md#upgrade-to-coordination-kit-203)
+and these changes during step 4 of the planned downtime. See
 [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
 
-1. Rename `sessions.remoteControl` to `sessions.claudeRemoteControl`. The value
+1. Install Coordination Kit 20.3.0 or later with Workspace Kit 0.15.0. An
+   earlier Coordination Kit is outside the peer range, and its `role list`
+   output, which lacks each role's `brief`, is refused.
+2. Rename `sessions.remoteControl` to `sessions.claudeRemoteControl`. The value
    and the `true` default are unchanged, and it still controls only Claude's
    `--remote-control`. Codex Remote Control belongs to the Codex app-server
    daemon, which Workspace Kit does not manage. The old key is now a settings
    error that tells you to rename it.
-2. Delete `sessions.claudeModel`. `start` no longer passes `--model` to Claude;
+3. Delete `sessions.claudeModel`. `start` no longer passes `--model` to Claude;
    choose the model in Claude's own settings or with `/model`. The key is now a
    settings error that tells you to delete it.
-3. Delete `delivery.sshAgent`. The Delivery Kit runner always starts without
+4. Delete `delivery.sshAgent`. The Delivery Kit runner always starts without
    `SSH_AUTH_SOCK`, as `checkout` did, so its pushes use the repository's SSH
    configuration, such as a key or an `IdentityAgent` in the SSH config. Before
    you restart a runner that used `inherit` or `desktop`, make sure each app's
    remote pushes without an agent socket. The key is now a settings error that
    tells you to delete it.
-4. Delete `briefs`, the role catalog. The key is now a settings error that
+5. Delete `briefs`, the role catalog. The key is now a settings error that
    tells you to delete it. A startup brief now carries only live facts, followed
-   by the role's brief document once Coordination Kit reports one; see
+   by the role's brief document; see
    [Startup briefs](../reference/workspace-configuration.md#startup-briefs).
    Move role responsibilities, boundaries and shared protocol into each role's
    Markdown brief document, `<briefRoot>/docs/roles/<role>.md` or, for a
    single-role app, `<briefRoot>/docs/roles/<app>.md`, where `briefRoot`
-   defaults to the app's checkout, or into the workspace's own documentation.
+   defaults to the app's directory, or into the workspace's own documentation.
+   Until a role's document exists, `check` fails with Coordination Kit's
+   `brief-missing` finding for it.
    A brief no longer lists registered contacts; sessions read the other roles
    from `coordination-kit role list`. The brief text changes, so each role's brief
    and orientation message ID change once, and the next `start` or
    `brief --send` sends a new orientation.
-5. Update report readers. `status`, `brief` and `start` no longer report a
+6. Update report readers. `status`, `brief` and `start` no longer report a
    session's `tools`, and `status` no longer adds a problem for a missing
    frontend, `tmux` or `flock` binary.
-6. Replace `--no-brief` with `--held` in scripts and handoff procedures, for
+7. Replace `--no-brief` with `--held` in scripts and handoff procedures, for
    example `workspace-kit start ADDRESS --harness claude --held --new`. The
    behaviour is unchanged. `--no-brief` is now a usage error (exit 2) that
    names `--held`.

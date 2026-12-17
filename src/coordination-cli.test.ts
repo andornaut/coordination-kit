@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
@@ -24,8 +25,8 @@ const output = (fields = {}) => ({
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
   apps: [
-    { app: "ada", path: "/ada", short: "ada" },
-    { app: "games-workspace", path: "/games", short: "games-workspace" },
+    { app: "ada", name: "Ada the Navigator", path: "/ada", short: "ada" },
+    { app: "games-workspace", name: "games-workspace", path: "/games", short: "games-workspace" },
   ],
   roles: [
     roleEntry("games-workspace", {
@@ -39,6 +40,7 @@ const output = (fields = {}) => ({
       conversations: { codex: id },
       worktree: "/ada/.worktrees/tech",
       cwd: "/ada/.worktrees/tech",
+      brief: "/ada/docs/roles/tech.md",
     }),
   ],
   ...fields,
@@ -65,18 +67,26 @@ test("role list output is keyed by address and supplies the layout", () => {
     "games-workspace": { app: "games-workspace", path: "/games", short: "games-workspace" },
   });
   assert.equal(list.roles["ada/tech"]?.short, "ada");
-  assert.equal(Object.hasOwn(list.roles["ada/tech"]!, "roleBrief"), false);
-  const [kit, tech] = output().roles;
-  const briefs = normaliseRoleList(
-    output({
-      roles: [
-        { ...kit, brief: null },
-        { ...tech, brief: "/ada/docs/roles/tech.md" },
-      ],
-    }),
+  assert.equal(list.roles["games-workspace"]?.roleBrief, null);
+  assert.equal(list.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
+});
+
+test("real Coordination Kit 20.3 role list output is accepted with each role's brief", () => {
+  // Captured from a throwaway root with briefRoot ".", docs/roles/tech.md and the placeholder
+  // docs/roles/workspace.md, with the root path replaced by /workspace.
+  const captured = JSON.parse(
+    readFileSync(new URL("testing/coordination-kit-20.3.json", import.meta.url), "utf8"),
+  ) as { "role-list": unknown };
+  const list = normaliseRoleList(captured["role-list"]);
+  assert.deepEqual(
+    Object.values(list.roles).map(({ address, roleBrief }) => [address, roleBrief]),
+    [
+      ["ada/art", null],
+      ["ada/tech", "/workspace/docs/roles/tech.md"],
+      ["workspace", "/workspace/docs/roles/workspace.md"],
+    ],
   );
-  assert.equal(briefs.roles["games-workspace"]?.roleBrief, null);
-  assert.equal(briefs.roles["ada/tech"]?.roleBrief, "/ada/docs/roles/tech.md");
+  assert.deepEqual(list.apps.ada, { app: "ada", path: "/workspace/ada", short: "ada" });
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -109,6 +119,7 @@ test("role list output that breaks the contract is refused", () => {
     [roles({ ...kit, cwd: "." }), /games-workspace/],
     [roles({ ...kit, worktree: "edits" }), /games-workspace/],
     [roles({ ...kit, brief: "docs/roles/games-workspace.md" }), /games-workspace: invalid brief/],
+    [roles({ ...kit, brief: undefined }), /games-workspace: invalid brief/],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),

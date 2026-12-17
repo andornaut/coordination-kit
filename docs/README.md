@@ -11,8 +11,8 @@ and run the first workspace checks.
 - [Work tracking](design/work-tracking.md#work-items) lists the kit's work
   records.
 
-Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/v20.2.0/docs/reference/registry.md)
-and [work records](https://github.com/andornaut/coordination-kit/blob/v20.2.0/docs/reference/store.md#work-records).
+Coordination Kit owns the [registry](https://github.com/andornaut/coordination-kit/blob/v20.3.0/docs/reference/registry.md)
+and [work records](https://github.com/andornaut/coordination-kit/blob/v20.3.0/docs/reference/store.md#work-records).
 Delivery Kit owns the [resident runner](https://github.com/andornaut/delivery-kit/blob/v16.0.0/docs/reference/runner.md).
 Workspace Kit reads Coordination Kit state only through its CLI, as described
 in [Coordination Kit interface](reference/workspace-configuration.md#coordination-kit-interface).

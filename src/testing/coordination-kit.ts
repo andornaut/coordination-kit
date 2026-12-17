@@ -1,11 +1,11 @@
-// A Coordination Kit 20.2 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 20.3 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
 
 /**
  * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
- * app ID, as in Coordination Kit.
+ * app ID, as in Coordination Kit, and `brief` to null, a role whose brief file is missing.
  */
 export interface FixtureRole {
   address: string;
@@ -15,6 +15,7 @@ export interface FixtureRole {
   harness: string;
   worktree: string;
   cwd: string;
+  brief: string | null;
   conversations: Record<string, string | null>;
   [field: string]: unknown;
 }
@@ -32,6 +33,7 @@ export function roleEntry(
     harness: "codex",
     worktree: "/workspace",
     cwd: "/workspace",
+    brief: null,
     ...fields,
     short: String(fields.short ?? fields.app ?? address),
     conversations: { claude: null, codex: null, ...fields.conversations },
@@ -61,9 +63,9 @@ export type FixturePort = CkPort & {
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?,
  * questions?: [], paused?: boolean, findings?: []}. Like Coordination Kit, the port reports the
  * --root it was given, a state directory beneath it, and every app of the listed
- * roles with its short name. An app's path is the directory above its first role's
- * `.worktrees/`, else that role's cwd for a named role and the root for a single-role app. Tests
- * mutate state between calls to simulate concurrent writes.
+ * roles with its ID as its name and its short name. An app's path is the directory above its first
+ * role's `.worktrees/`, else that role's cwd for a named role and the root for a single-role app.
+ * Tests mutate state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
   const calls: { root: string; args: string[] }[] = [];
@@ -85,7 +87,7 @@ export function coordinationKit(state: FixtureState): FixturePort {
             const worktree = first.cwd.indexOf("/.worktrees/");
             const path =
               worktree >= 0 ? first.cwd.slice(0, worktree) : first.role === null ? root : first.cwd;
-            return { app, path, short: first.short };
+            return { app, name: app, path, short: first.short };
           }),
         roles: state.roles,
       };

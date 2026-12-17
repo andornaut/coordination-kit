@@ -107,9 +107,14 @@ test("a single-role app's session is its short name and a named role's is short-
   });
   const games = readRoleList({ ck }, "/games");
   assert.deepEqual(JSON.parse(String(ck("/games", ["role", "list"]).stdout)).apps, [
-    { app: "delivery-kit", path: "/games", short: "delivery-kit" },
-    { app: "games-workspace", path: "/games", short: "games-workspace" },
-    { app: "archies-dog-walks", path: "/archies-dog-walks", short: "archie" },
+    { app: "delivery-kit", name: "delivery-kit", path: "/games", short: "delivery-kit" },
+    { app: "games-workspace", name: "games-workspace", path: "/games", short: "games-workspace" },
+    {
+      app: "archies-dog-walks",
+      name: "archies-dog-walks",
+      path: "/archies-dog-walks",
+      short: "archie",
+    },
   ]);
   assert.deepEqual(Object.values(games.roles).map(sessionName), [
     "delivery-kit",

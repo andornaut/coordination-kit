@@ -17,8 +17,8 @@ function fromRoot(root: string, path: string): string {
 }
 
 /** A role's brief document, verbatim under a heading that names it, or nothing. */
-function roleBriefSection(root: string, path: string | null | undefined): string {
-  if (typeof path !== "string") {
+function roleBriefSection(root: string, path: string | null): string {
+  if (path === null) {
     return "";
   }
   let text;
@@ -33,8 +33,8 @@ function roleBriefSection(root: string, path: string | null | undefined): string
 /**
  * Write or locate a role's startup brief. It carries only live facts: the role, harness,
  * conversation, registry revision, Coordination Kit command, checkpoint, worktree and working
- * directory and the hold or join instruction. The role's brief document,
- * when Coordination Kit reports one, follows verbatim.
+ * directory and the hold or join instruction. The role's brief document, when the file exists,
+ * follows verbatim.
  */
 export function startupBrief(
   layout: Layout,

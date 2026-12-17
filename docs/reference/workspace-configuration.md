@@ -130,16 +130,17 @@ carries only live facts:
 A brief lists no other roles; a session reads them from
 `coordination-kit role list`.
 
-When `role list` reports a brief document for the role, the brief adds it
-verbatim after these facts, under the heading `## Role brief: PATH`, with
-`PATH` relative to the workspace root when it lies below it. Coordination Kit
-resolves the document as `<briefRoot>/docs/roles/<role>.md` for a role of an
-app with named roles and `<briefRoot>/docs/roles/<app>.md` for a single-role
-app, where `<app>` is the app ID. `briefRoot` is an optional top-level key of
-`coordination-kit.json`, relative to that file; without it, each app's own
-checkout is the root. A workspace can set it to keep every role's brief in one
-checkout. The Coordination Kit releases inside the current peer range do not
-report the document yet, so briefs carry the facts alone. A reported document
+After these facts, the brief adds the role's brief document verbatim, under
+the heading `## Role brief: PATH`, with `PATH` relative to the workspace root
+when it lies below it. Coordination Kit resolves the document as
+`<briefRoot>/docs/roles/<role>.md` for a role of an app with named roles and
+`<briefRoot>/docs/roles/<app>.md` for a single-role app, where `<app>` is the
+app ID, and reports it as the role's `brief` in `role list`. `briefRoot` is an
+optional top-level key of `coordination-kit.json`, relative to that file;
+without it, each app's own directory is the root. A workspace can set it to keep
+every role's brief in one checkout. When the file is missing, `role list`
+reports `null`, the brief carries the facts alone, and `check` fails with
+Coordination Kit's `brief-missing` finding for the role. A reported document
 that cannot be read fails the brief.
 
 The text of a brief identifies it: a changed fact produces a new brief and a
@@ -262,7 +263,7 @@ reported state directory, and Workspace Kit locks and briefs under
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.2.0 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=20.3.0 <21.0.0` and Delivery Kit
 `>=16.0.0 <17.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or

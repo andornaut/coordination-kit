@@ -89,35 +89,29 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
   }
 }
 
-// CLEANUP (added 2026-12-17): Coordination Kit 20.3.0 reports each role's resolved brief document,
-// <briefRoot>/docs/roles/<role>.md or <briefRoot>/docs/roles/<app>.md for a single-role app, under
-// a field name that is not settled yet. Set it here, and require the field once the peer range starts
-// at 20.3.0.
-const ROLE_BRIEF_FIELD = "brief";
-
 /**
- * A role's brief document from its `role list` entry: an absolute path, `null` when the role has
- * none, or `undefined` when Coordination Kit does not report the field. Throws on any other value.
+ * A role's brief document from its `role list` entry: an absolute path, or `null` when the file is
+ * missing. Throws on any other value, including a missing `brief`.
  */
-export function roleBriefPath(entry: Record<string, unknown>): string | null | undefined {
-  const value = entry[ROLE_BRIEF_FIELD];
-  if (value === undefined || value === null || absolute(value)) {
+export function roleBriefPath(entry: Record<string, unknown>): string | null {
+  const value = entry.brief;
+  if (value === null || absolute(value)) {
     return value;
   }
-  throw new Error(`invalid ${ROLE_BRIEF_FIELD}`);
+  throw new Error("invalid brief");
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20.2):
+ * Normalise `role list` output (Coordination Kit 20.3):
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
- *    "apps": [{"app", "path": ABS|null, "short"}],
- *    "roles": [{"address", "app", "short", "role", "harness",
- *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
+ *    "apps": [{"app", "name", "path": ABS|null, "short"}],
+ *    "roles": [{"address", "app", "short", "role", "default", "harness",
+ *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS, "brief": ABS|null}]}
  *
  * `short` is the app's short name, a slug that is unique among the apps; a role
- * reports its app's. `worktree` and `cwd` are derived and may not exist yet. A role may also report
- * its brief document; see roleBriefPath.
+ * reports its app's. `worktree` and `cwd` are derived and may not exist yet. `brief` is the role's
+ * brief document; see roleBriefPath. Workspace Kit ignores `name` and `default`.
  * Delivery apps resolve their checkout through `apps`. Returns the fields with
  * `apps` keyed by app and `roles` keyed by address.
  */
@@ -188,7 +182,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     ) {
       throw invalid(address);
     }
-    let roleBrief;
+    let roleBrief: string | null;
     try {
       roleBrief = roleBriefPath(entry);
     } catch (error) {
@@ -206,7 +200,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
       },
       worktree: entry.worktree,
       cwd: entry.cwd,
-      ...(roleBrief === undefined ? {} : { roleBrief }),
+      roleBrief,
     };
   }
   return { revision, root, stateDir, codexControlSocket, apps, roles };
