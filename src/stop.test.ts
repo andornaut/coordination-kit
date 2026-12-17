@@ -14,7 +14,7 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import type { Env, Pane, Ports, ProcessInfo, Tmux } from "./types.ts";
+import type { Env, Pane, Ports, ProcessInfo, Session, Tmux } from "./types.ts";
 
 const id = "12345678-1234-1234-1234-123456789abc";
 
@@ -278,8 +278,8 @@ test("start clears the fence only after full exact restart", async (t) => {
     wakePaused: () => true,
     processes: () => [frontend],
     panes: () => [pane],
-    sessions: async ({ output }: Ports) => {
-      output!(JSON.stringify({ sessions: [{ harness: "codex", state: "live" }] }));
+    launchSessions: async () => {
+      return [{ harness: "codex", state: "live" }] as Session[];
     },
     dk: (args: string[]) => {
       calls.push([args[0]]);

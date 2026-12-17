@@ -20,7 +20,7 @@ import {
 import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
-import type { Harness, Layout, Ports, Request } from "./types.ts";
+import type { Harness, Layout, Ports, Request, Session } from "./types.ts";
 import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
@@ -487,21 +487,17 @@ test("start passes the registered role key to the nested session command", async
     {
       ck: coordinationKit(roles),
       readFile: () => JSON.stringify({ schema: 2 }),
-      sessions: ({ output }: Ports, request: Request, revision?: number) => {
+      launchSessions: async (_ports: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);
-        output!(
-          JSON.stringify({
-            sessions: [{ role: request.addresses[0], state: "live" }],
-          }),
-        );
+        return [{ role: request.addresses[0], state: "live" }] as Session[];
       },
       output: (text) => messages.push(text),
     },
     ["--root", layout.root],
   );
   assert.equal(exit, 0);
-  assert.deepEqual(calls, [["launch", "workspace-coordinator", layout.root]]);
+  assert.deepEqual(calls, [["start", "workspace-coordinator", layout.root]]);
   assert.deepEqual(JSON.parse(messages[0]!), {
     schema: 1,
     sessions: [{ role: "workspace-coordinator", state: "live" }],

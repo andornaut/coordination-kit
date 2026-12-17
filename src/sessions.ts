@@ -277,9 +277,6 @@ export async function main(
     output(helpText(request.command));
     return EXIT_OK;
   }
-  if (!["status", "brief"].includes(request.command)) {
-    throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
-  }
   const sessions = await runSessions(ports, request);
   const unsent = sessions.some((session) =>
     ["not-sent", "unavailable"].includes(session.orientation?.state ?? ""),
@@ -287,16 +284,37 @@ export async function main(
   return request.command === "brief" && request.send && unsent ? EXIT_PROBLEMS : EXIT_OK;
 }
 
+/** Run `status` or `brief` for a parsed request, print its report and return its sessions. */
+export async function runSessions(ports: Ports, request: Request): Promise<Session[]> {
+  if (request.command !== "status" && request.command !== "brief") {
+    throw new Error(`Run workspace-kit ${request.command} through its own entry point`);
+  }
+  const { report, sessions } = await sessionReport(ports, request, request.command);
+  (ports.output ?? console.log)(JSON.stringify(report, null, 2));
+  return sessions;
+}
+
 /**
- * Run status, brief or the internal launch step of start for a parsed request, print the report
- * and return its sessions. Start passes the role list revision it planned with as expectedRevision.
+ * Launch the sessions `start` selected and return them. Start passes the role list revision it
+ * planned with as expectedRevision.
  */
-export async function runSessions(
+export async function launchSessions(
   ports: Ports,
   request: Request,
   expectedRevision?: number,
 ): Promise<Session[]> {
-  const { addresses, command } = request;
+  return (await sessionReport(ports, request, "launch", expectedRevision)).sessions;
+}
+
+type SessionMode = "status" | "brief" | "launch";
+
+async function sessionReport(
+  ports: Ports,
+  request: Request,
+  command: SessionMode,
+  expectedRevision?: number,
+): Promise<{ report: Record<string, unknown>; sessions: Session[] }> {
+  const { addresses } = request;
   if (!addresses.length && command !== "status") {
     throw new Error("Select at least one ADDRESS");
   }
@@ -577,20 +595,14 @@ export async function runSessions(
       delivery: { managed: workspaceSettings.deliveryManaged, ...delivery },
     };
   }
-  (ports.output ?? console.log)(
-    JSON.stringify(
-      {
-        schema: 1,
-        revision: roleList.revision,
-        verification,
-        codexControlSocket: socketPath,
-        ...status,
-        sessions,
-        problems,
-      },
-      null,
-      2,
-    ),
-  );
-  return sessions;
+  const report = {
+    schema: 1,
+    revision: roleList.revision,
+    verification,
+    codexControlSocket: socketPath,
+    ...status,
+    sessions,
+    problems,
+  };
+  return { report, sessions };
 }

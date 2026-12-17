@@ -225,7 +225,12 @@ export interface Ports {
   sleep?: Sleep;
   now?: () => number;
   socket?: string | undefined;
-  sessions?: (ports: Ports, request: Request, expectedRevision?: number) => unknown;
+  /** Launch the sessions `start` selected; see launchSessions. */
+  launchSessions?: (
+    ports: Ports,
+    request: Request,
+    expectedRevision?: number,
+  ) => Promise<Session[]>;
 }
 
 export interface ToolSelection {

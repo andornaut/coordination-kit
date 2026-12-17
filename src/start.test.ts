@@ -23,7 +23,7 @@ import {
   type FixtureState,
   roleEntry,
 } from "./testing/coordination-kit.ts";
-import type { Env, Ports, Request, Tmux } from "./types.ts";
+import type { Env, Ports, Request, Session, Tmux } from "./types.ts";
 
 const root = "/workspace";
 const notify = ["games-workspace"];
@@ -183,24 +183,20 @@ test(
               schema: 2,
               delivery: { managed: true, notify: ["sample"], sshAgent: mode },
             }),
-          sessions: ({ output }, request) => {
+          launchSessions: async (_ports, request) => {
             const [role] = request.addresses;
             if (selectedRole) {
               assert.equal(role, selectedRole);
             }
-            assert.equal(request.command, "launch");
+            assert.equal(request.command, "start");
             assert.equal(request.root, workspace.root);
             assert.equal(request.noBrief, false);
-            output!(
-              JSON.stringify({
-                sessions: [
-                  {
-                    role,
-                    state: role === "maintainer" ? "blocked" : "live",
-                  },
-                ],
-              }),
-            );
+            return [
+              {
+                role,
+                state: role === "maintainer" ? "blocked" : "live",
+              },
+            ] as Session[];
           },
           output: (text) => output.push(text),
         },
@@ -384,7 +380,10 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
   const ports = {
     ...workspacePorts(t, roleState),
     readFile: () => JSON.stringify({ schema: 2 }),
-    sessions: () => touched.push("sessions"),
+    launchSessions: async () => {
+      touched.push("sessions");
+      return [];
+    },
     dk: () => {
       touched.push("dk");
       return { status: 1 };
@@ -405,13 +404,9 @@ test("held preparation launches another harness without runners or wakes", async
       ...ports,
       readFile: () => JSON.stringify({ schema: 2, delivery: { managed: true } }),
       dk: () => assert.fail("held preparation contacted a runner"),
-      sessions: ({ output }, request) => {
+      launchSessions: async (_ports, request) => {
         requests.push(request);
-        output!(
-          JSON.stringify({
-            sessions: [{ role: request.addresses[0], state: "live" }],
-          }),
-        );
+        return [{ role: request.addresses[0], state: "live" }] as Session[];
       },
       output: () => {},
     },
@@ -444,22 +439,18 @@ test("start reports the fresh conversation of an unregistered handoff target", a
     {
       ...ports,
       readFile: () => JSON.stringify({ schema: 2 }),
-      sessions: ({ output: write }, request) => {
-        write!(
-          JSON.stringify({
-            sessions: [
-              {
-                role: request.addresses[0],
-                harness: "claude",
-                id: conversation,
-                registered: false,
-                state: "missing",
-                observedState: "unverified",
-                action: "launch-requested",
-              },
-            ],
-          }),
-        );
+      launchSessions: async (_ports, request) => {
+        return [
+          {
+            role: request.addresses[0],
+            harness: "claude",
+            id: conversation,
+            registered: false,
+            state: "missing",
+            observedState: "unverified",
+            action: "launch-requested",
+          },
+        ] as Session[];
       },
       output: (text) => output.push(text),
     },
@@ -488,13 +479,9 @@ test("start launches only roles whose role check passes, one check per role", as
       ...ports,
       ck,
       readFile: () => JSON.stringify({ schema: 2 }),
-      sessions: ({ output }, request) => {
+      launchSessions: async (_ports, request) => {
         launched.push(request.addresses[0]);
-        output!(
-          JSON.stringify({
-            sessions: [{ role: request.addresses[0], state: "live" }],
-          }),
-        );
+        return [{ role: request.addresses[0], state: "live" }] as Session[];
       },
       output: (text) => output.push(text),
     },
@@ -539,16 +526,12 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const ports = {
     ...workspacePorts(t, state),
     readFile: () => JSON.stringify({ schema: 2 }),
-    sessions: ({ output }: Ports, request: Request) => {
+    launchSessions: async (_ports: Ports, request: Request) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
         throw new Error("unbound: no registered codex conversation");
       }
-      output!(
-        JSON.stringify({
-          sessions: [{ role: request.addresses[0], state: "live" }],
-        }),
-      );
+      return [{ role: request.addresses[0], state: "live" }] as Session[];
     },
     output: (text: string) => output.push(text),
   };
@@ -570,7 +553,7 @@ test("start rejects an old workspace-kit.json before reconciling sessions or run
         ...workspace,
         dk: () => assert.fail("start contacted Delivery Kit with invalid metadata"),
         readFile: () => JSON.stringify({ deliveryStartup: { reporting: "coordinator" } }),
-        sessions: () => assert.fail("start used invalid metadata"),
+        launchSessions: () => assert.fail("start used invalid metadata"),
       },
       ["--root", workspace.root],
     ),
@@ -615,14 +598,10 @@ test("start passes the role list revision on and a scoped start leaves the runne
       ...ports,
       readFile: () => JSON.stringify({ schema: 2, delivery: { managed: true } }),
       dk: () => assert.fail("a scoped start contacted the runner"),
-      sessions: ({ ck, output }, request, revision) => {
+      launchSessions: async ({ ck }, request, revision) => {
         assert.equal(ck, ports.ck);
         revisions.push(revision);
-        output!(
-          JSON.stringify({
-            sessions: [{ role: request.addresses[0], state: "live" }],
-          }),
-        );
+        return [{ role: request.addresses[0], state: "live" }] as Session[];
       },
       output: () => {},
     },

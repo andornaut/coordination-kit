@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -24,8 +23,8 @@ import {
   startReceiptPid,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { observeRegisteredSessions } from "./session-observation.ts";
-import { CHANNEL_SERVER, resumeLock, runSessions } from "./sessions.ts";
+import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
+import { CHANNEL_SERVER, launchSessions, resumeLock } from "./sessions.ts";
 import type {
   DkPort,
   Env,
@@ -233,10 +232,10 @@ interface LaunchOptions {
   handoffMarker: string | undefined;
 }
 
-// Launch one role's session through the internal launch step of the session commands.
-// Without --no-brief, Coordination Kit's role check must pass before the launch.
+// Launch one role's session with every start port. Without --no-brief, Coordination Kit's role
+// check must pass before the launch.
 export async function launchRole(
-  ports: Ports & { sessions: NonNullable<Ports["sessions"]> },
+  ports: Ports & { launchSessions: NonNullable<Ports["launchSessions"]> },
   root: string,
   options: LaunchOptions,
   revision: number,
@@ -248,15 +247,12 @@ export async function launchRole(
       return { role, state: "blocked", ...block };
     }
   }
-  const captured: string[] = [];
+  let session: Session | undefined;
   try {
-    await ports.sessions(
+    [session] = await ports.launchSessions(
+      ports,
       {
-        output: (text) => captured.push(text),
-        ...(ports.ck ? { ck: ports.ck } : {}),
-      },
-      {
-        command: "launch",
+        command: "start",
         addresses: [role],
         root,
         harness: options.harness,
@@ -268,11 +264,12 @@ export async function launchRole(
       },
       revision,
     );
+    if (session === undefined) {
+      throw new Error(`${role}: no session launched`);
+    }
   } catch (error) {
     return { role, state: "blocked", reason: errorMessage(error) };
   }
-  const report = JSON.parse(captured.join("\n")) as { sessions: Session[] };
-  const session = report.sessions[0] as Session;
   return {
     role,
     harness: session.harness,
@@ -346,19 +343,15 @@ function mergePrompts(roles: RoleResult[], prompts: PromptItem[]): RoleResult[] 
 }
 
 type StartPorts = Ports &
-  Required<Pick<Ports, "env" | "now" | "output" | "readFile" | "sessions" | "sleep" | "tmux">>;
+  Required<
+    Pick<Ports, "env" | "launchSessions" | "now" | "output" | "readFile" | "sleep" | "tmux">
+  >;
 
 function defaultPorts(): StartPorts {
   return {
     readFile: readFileSync,
-    sessions: runSessions,
-    tmux: (args) => {
-      const result = spawnSync("tmux", args, { encoding: "utf8" });
-      if (result.status !== 0) {
-        throw new Error(result.stderr.trim());
-      }
-      return result.stdout;
-    },
+    launchSessions,
+    tmux: runTmux,
     sleep: (ms) => delay(ms),
     now: () => Date.now(),
     env: process.env,

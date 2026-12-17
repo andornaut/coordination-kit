@@ -11,11 +11,11 @@ import { operatorMessageId, queueOrientation } from "./session-brief.ts";
 import { inspectPanes, processes } from "./session-observation.ts";
 import {
   launchSession,
+  launchSessions,
   lockFailure,
   main,
   resumeLock,
   roleChannel,
-  runSessions,
 } from "./sessions.ts";
 import {
   coordinationKit,
@@ -25,12 +25,11 @@ import {
 } from "./testing/coordination-kit.ts";
 import type { Pane, Ports, ProcessInfo, Session, SessionSettings } from "./types.ts";
 
-// The launch step that start runs for each selected role.
-const launch = (ports: Ports, args: string[]) =>
-  runSessions(ports, {
-    ...parseCommand(["start", ...args]),
-    command: "launch",
-  });
+// The launch that start runs for each selected role, with its sessions sent to ports.output.
+const launch = async (ports: Ports, args: string[]) => {
+  const sessions = await launchSessions(ports, parseCommand(["start", ...args]));
+  ports.output?.(JSON.stringify({ sessions }));
+};
 
 const id = "12345678-1234-1234-1234-123456789abc";
 const target = "abcdefab-1234-1234-1234-123456789abc";
