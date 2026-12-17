@@ -82,6 +82,21 @@ function inboxRead(index: ProjectionIndex, event: StoredEvent): void {
     collect(index, event, id, role);
   }
   index.put("wake_state", [role], { outstanding: null, pending: 0, role });
+  index.put("wake_failures", [role], { count: 0, read_seq: event.seq, role, wakes: "[]" });
+}
+
+const RECENT_FAILURES = 20;
+
+/** Count a guarded or failed wake toward the role's streak since its last inbox read. */
+function wakeFailed(index: ProjectionIndex, role: string, wake: string): void {
+  const row = index.get("wake_failures", [role]);
+  const wakes = JSON.parse((row?.wakes as string | undefined) ?? "[]") as string[];
+  index.put("wake_failures", [role], {
+    count: Number(row?.count ?? 0) + 1,
+    read_seq: row?.read_seq ?? 0,
+    role,
+    wakes: JSON.stringify([...wakes, wake].slice(-RECENT_FAILURES)),
+  });
 }
 
 function collected(index: ProjectionIndex, event: StoredEvent): void {
@@ -170,7 +185,9 @@ function wakeAttempt(index: ProjectionIndex, event: StoredEvent): void {
     role,
     seq: event.seq,
   });
-  if (!guarded) {
+  if (guarded) {
+    wakeFailed(index, role, id);
+  } else {
     const row = index.get("wake_state", [role]);
     index.put("wake_state", [role], { outstanding: id, pending: row?.pending ?? 1, role });
   }
@@ -195,9 +212,12 @@ function wakeCompleted(index: ProjectionIndex, event: StoredEvent): void {
       outcome: text(p, "outcome"),
     });
   }
-  // A wake refused before any native action leaves nothing outstanding.
-  if (p.outcome === "guarded") {
-    clearWake(index, text(p, "role")!, id);
+  // A guarded or failed wake leaves nothing outstanding, so the next stored original retries
+  // one wake. Accepted and ambiguous wakes coalesce later sends until the recipient pulls.
+  if (p.outcome === "guarded" || p.outcome === "failed") {
+    const role = text(p, "role")!;
+    clearWake(index, role, id);
+    wakeFailed(index, role, id);
   }
 }
 
@@ -224,5 +244,5 @@ export const MESSAGES_PROJECTION: Projection = {
     "wake.guarded": wakeAttempt,
     "wake.rearmed": (index, { payload }) => clearWake(index, text(payload, "role")!),
   },
-  tables: ["messages", "wake_state", "wakes"],
+  tables: ["messages", "wake_failures", "wake_state", "wakes"],
 };

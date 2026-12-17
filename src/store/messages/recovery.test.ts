@@ -1,0 +1,163 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
+import { NativeTimeout } from "../../adapters/codex/rpc.ts";
+import type { Layout } from "../../core/configuration/layout.ts";
+import { TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { Store } from "../db.ts";
+import { openQuestion } from "../decisions/questions.ts";
+import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
+import { messageRows, readInbox, sendMessage } from "./messages.ts";
+import { wakeFailureReportId, workspaceCoordinator } from "./recovery.ts";
+import { type WakePorts, wakeRecipient, wakeState } from "./wake.ts";
+
+const SENDER = { nativeId: COORDINATOR, role: "game-coordinator" };
+const TECH_ACTOR = { nativeId: TECH, role: "archies-dog-walks/tech" };
+const TECH_ROLE = TECH_ACTOR.role;
+const ART_ROLE = "archies-dog-walks/art";
+
+function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+}
+
+function writeRoute(layout: Layout, recipient = "game-coordinator"): void {
+  mkdirSync(dirname(layout.routeFile), { recursive: true });
+  writeFileSync(
+    layout.routeFile,
+    JSON.stringify({
+      host: "archies-dog-walks",
+      recipient,
+      schema: 3,
+      state: "active",
+      targets: [],
+    }),
+  );
+}
+
+/** Make the role's Claude wake file unwritable, so each Claude wake fails. */
+function breakWakeFile(layout: Layout, role: string): void {
+  mkdirSync(wakeFilePath(layout, role), { recursive: true });
+}
+
+function setup(options: { route?: boolean; ports?: WakePorts } = {}) {
+  const fixture = storeFixture();
+  if (options.route !== false) {
+    writeRoute(fixture.layout);
+  }
+  const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+  let n = 0;
+  const send = async (to: string) => {
+    n++;
+    sendMessage(store, SENDER, { body: `Original ${n}.`, id: uuid(n), intent: "queue", to });
+    return wakeRecipient(
+      {
+        env: {},
+        layout: fixture.layout,
+        store,
+        ...(options.ports ? { ports: options.ports } : {}),
+      },
+      to,
+    );
+  };
+  const reports = () =>
+    messageRows(store, "game-coordinator").filter((row) => row.from_role === "delivery-kit");
+  return { ...fixture, reports, send, store };
+}
+
+describe("wake recovery", () => {
+  it("clears a failed Claude wake so the next stored original retries one wake", async () => {
+    const { layout, send, store } = setup();
+    breakWakeFile(layout, TECH_ROLE);
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
+    expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "failed" });
+    store.rebuild();
+    expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: true });
+  });
+
+  it("keeps an ambiguous Codex wake outstanding, so later sends coalesce", async () => {
+    const codex = fakeCodex(ART, () => {
+      throw new NativeTimeout("unknown outcome");
+    });
+    const { send, store } = setup({ ports: { connect: () => Promise.resolve(codex.client) } });
+    const first = await send(ART_ROLE);
+    expect(first).toMatchObject({ status: "ambiguous" });
+    expect(await send(ART_ROLE)).toEqual({ status: "coalesced", wake: first.wake });
+    expect(store.index.get("wake_failures", [ART_ROLE])).toBeUndefined();
+  });
+
+  it("reports a role once after three guarded or failed wakes, and a pull resets the streak", async () => {
+    const { layout, reports, send, store } = setup();
+    breakWakeFile(layout, TECH_ROLE);
+    const failed = [await send(TECH_ROLE), await send(TECH_ROLE)];
+    expect(reports()).toEqual([]);
+    // A guarded wake counts toward the same streak.
+    openQuestion(store, TECH_ACTOR, { id: "q-tech-1", title: "Proceed?" });
+    const guarded = await send(TECH_ROLE);
+    expect(guarded).toMatchObject({ reason: "recipient-question-pending", status: "guarded" });
+    const wakes = [...failed, guarded].map(({ wake }) => wake!);
+    const first = wakeFailureReportId(TECH_ROLE, 0);
+    expect(reports().map(({ id }) => id)).toEqual([first]);
+    const report = messageRows(store, "game-coordinator").find(({ id }) => id === first)!;
+    expect(report.body).toContain(`Wakes for ${TECH_ROLE} keep failing: 3 guarded or failed`);
+    expect(report.body).toContain(`Wakes: ${wakes.join(", ")}.`);
+    expect(report.body).toContain(`Unread messages: ${uuid(1)}, ${uuid(2)}, ${uuid(3)}.`);
+    expect(JSON.parse(report.links as string)).toEqual(
+      expect.arrayContaining([
+        { kind: "event-kind", ref: "wake-failure-report" },
+        { kind: "role", ref: TECH_ROLE },
+        { kind: "wake", ref: wakes[0] },
+        { kind: "message", ref: uuid(3) },
+      ]),
+    );
+    // The coordinator gets one wake for the report.
+    expect(
+      store.index.rows("wakes").filter(({ role }) => role === "game-coordinator"),
+    ).toMatchObject([{ outcome: "accepted" }]);
+
+    await send(TECH_ROLE);
+    expect(reports()).toHaveLength(1);
+
+    readInbox(store, TECH_ACTOR);
+    const epoch = store.head().seq;
+    await send(TECH_ROLE);
+    await send(TECH_ROLE);
+    expect(reports()).toHaveLength(1);
+    await send(TECH_ROLE);
+    expect(reports().map(({ id }) => id)).toEqual([first, wakeFailureReportId(TECH_ROLE, epoch)]);
+
+    const projected = store.index.get("wake_failures", [TECH_ROLE]);
+    store.rebuild();
+    expect(store.index.get("wake_failures", [TECH_ROLE])).toEqual(projected);
+  });
+
+  it("never reports the coordinator's own wakes", async () => {
+    const { layout, reports, send, store } = setup();
+    breakWakeFile(layout, "game-coordinator");
+    for (let n = 0; n < 4; n++) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await send("game-coordinator")).toMatchObject({ status: "failed" });
+    }
+    expect(reports()).toEqual([]);
+    expect(store.index.get("wake_failures", ["game-coordinator"])).toMatchObject({ count: 4 });
+  });
+
+  it("stores no report without a review route that names a coordinator", async () => {
+    const { layout, reports, send, store } = setup({ route: false });
+    expect(workspaceCoordinator(layout)).toBeNull();
+    breakWakeFile(layout, TECH_ROLE);
+    for (let n = 0; n < 3; n++) {
+      // eslint-disable-next-line no-await-in-loop
+      await send(TECH_ROLE);
+    }
+    expect(reports()).toEqual([]);
+    writeRoute(layout);
+    expect(workspaceCoordinator(layout)).toBe("game-coordinator");
+    await send(TECH_ROLE);
+    expect(reports().map(({ id }) => id)).toEqual([wakeFailureReportId(TECH_ROLE, 0)]);
+    store.close();
+  });
+});

@@ -552,11 +552,8 @@ describe("stored review brief", () => {
     ]);
     expect(seq(`${GAME}/gameplay`)).toBe("absent");
     await deliverReview({ ...TEST_CONTEXT, env: {}, wakePorts: ports }, layout, game, NEXT);
-    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([
-      3,
-      3,
-      "absent",
-    ]);
+    // The held role's third guarded wake reports it once and wakes the coordinator.
+    expect([seq(TECH_ROLE), codex.adds().length, seq("game-coordinator")]).toEqual([3, 3, 1]);
     expect(seq(`${GAME}/gameplay`)).toBe("absent");
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {

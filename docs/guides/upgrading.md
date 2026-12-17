@@ -1,5 +1,17 @@
 # Upgrading
 
+## Recover failed wakes
+
+Coordination Kit 20 clears the outstanding wake after a `failed` wake, as it already did after
+a `guarded` one, so the next stored original attempts one new wake. Stores replay earlier
+failed wakes the same way. Finish pending role mappings and cutovers, whose audits record a
+projection digest, before upgrading.
+
+A role with three guarded or failed wakes since its last inbox read is reported once to the
+[review route](../reference/review.md#review-route) recipient. Keep `route.json` with the
+coordinator as its recipient to receive these reports. See
+[wake failure reports](../reference/store.md#wake-failure-reports).
+
 ## Update command selectors
 
 Update scripts when installing the new CLI. Stored tasks, holds and handoffs

@@ -5,9 +5,11 @@ happens, and the recipient pulls it with `msg inbox`. The payload-free notice as
 to act now within existing authority and prompt only for a required user decision. One
 adapter per harness delivers it to the role's current binding: a per-role wake file that the
 Claude channel announces, so it follows a `/clear` rebind, or one guarded Codex control-socket
-queue add. Registry state and role and policy holds guard every wake. The scheduled review
-can rearm unread originals once per recipient per slot. It skips the store question check
-while preserving Codex native input checks and queue deduplication.
+queue add. Registry state and role and policy holds guard every wake. A guarded or failed
+wake leaves nothing outstanding, so the next stored original retries one wake. Three guarded
+or failed wakes without an inbox read send one report to the workspace coordinator. A
+configured scheduled review can rearm unread originals once per recipient per slot. It skips
+the store question check while preserving Codex native input checks and queue deduplication.
 
 Native or channel acceptance records a wake result. The recipient's inbox pull records message
 delivery. The recipient records handling or an explicit deferral with its next boundary and
@@ -33,3 +35,4 @@ Reference: [messages](../reference/messages.md), [store wakes](../reference/stor
 | ck-0069 | Preserve a user decision for each unverified original                  | [ck-0069.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0069.md) |
 | ck-0159 | Trust journaled messages and select routine role addresses             | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |
 | ck-0160 | Act on authorized handoffs and reconcile exact message batches         | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
+| ck-0184 | Retry failed wakes and report roles whose wakes keep failing           | [ck-0184.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0184.md) |

@@ -56,6 +56,7 @@ import {
 } from "../types.ts";
 import { codexWakeProof } from "./codexWakeProof.ts";
 import { messageRows } from "./messages.ts";
+import { reportWakeFailures } from "./recovery.ts";
 import { coalescedMessages } from "./wakeEvidence.ts";
 import { isCurrentWorkAction } from "./workActions.ts";
 
@@ -228,8 +229,9 @@ export function pendingWakeRoles(store: Store): string[] {
 
 /**
  * Clear a recipient's outstanding wake so the next `wakeRecipient` may send one again. Only the
- * scheduled review calls this. A planned attempt is reserved before native I/O, even if there
- * is nothing to clear. It never rearms a newer outstanding wake or reserves the same key twice.
+ * scheduled review calls this; guarded and failed wakes leave nothing outstanding. A planned
+ * attempt is reserved before native I/O, even if there is nothing to clear. It never rearms a
+ * newer outstanding wake or reserves the same key twice.
  */
 export function rearmWake(
   store: Store,
@@ -632,7 +634,7 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     initial?.harness === "codex" && "conversation" in initial
       ? await checkStandaloneBinding(context, role, initial)
       : undefined;
-  const claim = store.transaction<WakeResult | WakeClaim>(() => {
+  const claim = store.transaction<(WakeResult & { reported?: string | null }) | WakeClaim>(() => {
     const state = wakeState(store, role);
     const messages = undeliveredIds(store, role);
     const count = messages.length;
@@ -682,7 +684,12 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
           wake,
         },
       });
-      return { reason, status: "guarded", wake };
+      return {
+        reason,
+        reported: reportWakeFailures(store, context.layout, role),
+        status: "guarded",
+        wake,
+      };
     }
     store.append({
       actor: SYSTEM,
@@ -701,7 +708,9 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
     return { count, target };
   });
   if ("status" in claim) {
-    return claim;
+    const { reported, ...result } = claim;
+    await wakeCoordinator(context, reported);
+    return result;
   }
   const { target } = claim;
   let delivery: Delivery;
@@ -717,18 +726,34 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
       outcome: target.harness === "claude" ? "failed" : "ambiguous",
     };
   }
-  store.append({
-    actor: SYSTEM,
-    key: `wake.completed:${wake}`,
-    kind: "wake.completed",
-    payload: {
-      blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
-      ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
-      detail: delivery.detail,
-      outcome: delivery.outcome,
-      role,
-      wake,
-    },
+  const reported = store.transaction(() => {
+    store.append({
+      actor: SYSTEM,
+      key: `wake.completed:${wake}`,
+      kind: "wake.completed",
+      payload: {
+        blocker: blockerPayload(storedWakeBlocker(store.index, delivery.blocker, role)),
+        ...(delivery.codexReceipt === undefined ? {} : { codexReceipt: delivery.codexReceipt }),
+        detail: delivery.detail,
+        outcome: delivery.outcome,
+        role,
+        wake,
+      },
+    });
+    return delivery.outcome === "guarded" || delivery.outcome === "failed"
+      ? reportWakeFailures(store, context.layout, role)
+      : null;
   });
+  await wakeCoordinator(context, reported);
   return { status: delivery.outcome, wake };
+}
+
+/** Wake the coordinator after a stored failure report. It never reports its own wakes. */
+async function wakeCoordinator(
+  context: WakeContext,
+  coordinator: string | null | undefined,
+): Promise<void> {
+  if (coordinator != null) {
+    await wakeRecipient(context, coordinator);
+  }
 }

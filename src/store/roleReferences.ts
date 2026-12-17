@@ -14,6 +14,7 @@ const ROLE_FIELDS: Record<string, string[]> = {
   review_briefs: ["recipient"],
   review_retention_routes: ["owner"],
   sessions: ["role"],
+  wake_failures: ["role"],
   wake_state: ["role"],
   wakes: ["role"],
   work: ["owner"],

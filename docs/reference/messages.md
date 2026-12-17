@@ -84,8 +84,11 @@ the scope of the user's answer when acting.
 - `msg send` stores the original, marks the recipient wake-pending and attempts at most one
   guarded wake, which carries no payload. Repeating the same original returns its recorded
   evidence without another native attempt. A wake outcome never changes message state.
-- A recipient whose wake was guarded or failed keeps its originals in its inbox and in the
-  scheduled review, which wakes it once per review while they stay unread
+- A recipient whose wake was guarded or failed keeps its originals in its inbox. The failed
+  wake leaves nothing outstanding, so the next stored original attempts one new wake. After
+  three guarded or failed wakes without an inbox read, the store sends one
+  [wake failure report](store.md#wake-failure-reports) to the workspace coordinator.
+  A configured scheduled review also wakes it once per review while they stay unread
   ([store wakes](store.md#wakes)). `--intent unblock` marks urgency for the recipient; it
   creates no coordinator notice.
 - For a standalone Codex role with an archived conversation, the next wake can

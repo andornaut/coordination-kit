@@ -131,6 +131,13 @@ export {
 } from "./store/messages/messages.ts";
 export { derivedId, type Notice, reportsRecipient, storeNotice } from "./store/messages/notices.ts";
 export {
+  reportWakeFailures,
+  WAKE_FAILURE_REPORT,
+  WAKE_FAILURE_THRESHOLD,
+  wakeFailureReportId,
+  workspaceCoordinator,
+} from "./store/messages/recovery.ts";
+export {
   storeDone,
   storeExport,
   storeHistory,

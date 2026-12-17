@@ -456,7 +456,7 @@ describe("Codex wakes", () => {
     expect(codex.adds()).toHaveLength(1);
   });
 
-  it("logs a native refusal as failed and keeps it outstanding until the review rearms it", async () => {
+  it("logs a native refusal as failed and leaves nothing outstanding for the next send", async () => {
     const codex = fakeCodex(ART, () => {
       throw new RpcError({ code: -32600, message: "refused" }, "thread/queue/add");
     });
@@ -467,9 +467,10 @@ describe("Codex wakes", () => {
       recipient: ART,
       status: "rejected",
     });
-    expect(wakeState(store, ART_ROLE).outstanding).not.toBeNull();
-    expect(rearmWake(store, SENDER, ART_ROLE, "review")).toBe(true);
     expect(wakeState(store, ART_ROLE)).toEqual({ outstanding: null, pending: true });
+    expect(rearmWake(store, SENDER, ART_ROLE, "review")).toBe(false);
+    expect(await send(ART_ROLE)).toMatchObject({ status: "failed" });
+    expect(codex.adds()).toHaveLength(2);
   });
 
   it("keeps an ambiguous native send outside terminal proof", async () => {

@@ -16,6 +16,7 @@ contract cases.
 Decisions the cases assert:
 
 - Event ingest: events-ingest runs `events ingest` over `fixtures/events.jsonl`, a log in the format agreed with delivery-kit 6.1 (one malformed line, a torn tail), and reads the stored messages back through `inbox`.
+- Wake recovery: wake-recovery forces failed Claude wakes with an unwritable wake file and reads the coordinator's single report per pull epoch back through `inbox`.
 - Usage errors exit 2; an unavailable read exits 1.
 - Coordinator root: `--root`, then `COORDINATION_KIT_ROOT`, then `DELIVERY_KIT_ROOT`.
 

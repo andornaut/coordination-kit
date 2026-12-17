@@ -745,6 +745,8 @@ In-memory projection maps derived from committed events:
   state (`sent`, `delivered`, `handled`, `retained` or `superseded`), `unconfirmed`, delivery and
   close times, work ID, superseding ID, evidence, retention and legacy provenance. Look up messages by recipient, sender or ID.
 - `wake_state`: per recipient, `pending` (a send since its last pull) and the `outstanding` wake.
+- `wake_failures`: per recipient, the sequence of its last `inbox.read` (`read_seq`, 0 before
+  any), the count of guarded and failed wakes since then and the latest 20 of their IDs.
 - `wakes`: the wake log, one row per claimed or guarded wake with its harness, conversation,
   count, outcome and detail.
 
@@ -999,13 +1001,34 @@ also withholds the wake. A guard refusal is
 logged as `guarded` and leaves nothing outstanding. An identical send returns the original's
 recorded evidence without a native attempt.
 
-Pulling the durable inbox clears the outstanding wake on either harness. An original arriving
-behind an outstanding wake records `wake.coalesced` with its own ID and the prior wake reference.
-A rebind leaves the earlier binding's outstanding wake unmatched, so the next send wakes the new
-binding once.
+Pulling the durable inbox clears the outstanding wake on either harness. A `guarded` or `failed`
+completion also leaves nothing outstanding, so the next stored original attempts one new wake.
+An `accepted` or Codex `ambiguous` wake stays outstanding until the recipient pulls. An original
+arriving behind an outstanding wake records `wake.coalesced` with its own ID and the prior wake
+reference. A rebind leaves the earlier binding's outstanding wake unmatched, so the next send
+wakes the new binding once.
 
-The scheduled review is the rearm backstop. After storing its brief, it can rearm the wake of
-each recipient with actionable unread originals and send one wake through its adapter.
+Replay applies the same rule to failed completions recorded by earlier releases, which kept them
+outstanding until a pull or a review rearm. See [upgrading](../guides/upgrading.md#recover-failed-wakes).
+
+### Wake failure reports
+
+Each guarded or failed wake counts toward its recipient's streak since its last `inbox.read`:
+`wake.guarded` events and `wake.completed` with outcome `guarded` or `failed`. When the streak
+reaches 3, the store sends one message to the workspace coordinator. It names the role, the
+wake IDs and the role's unread message IDs, and links them as `wake` and `message` with
+`event-kind=wake-failure-report`. The sender is `delivery-kit`, as for other notices the kit
+stores. The message ID derives from the role and the `read_seq` of its streak, so later failures
+in the same streak store nothing. The role's next inbox read starts a new streak. The store
+then attempts one guarded wake to the coordinator.
+
+The coordinator is the recipient of the [review route](review.md#review-route) in the state
+directory, resolved through the registry, for workspaces and standalone projects alike. A layout
+without a valid route stores no report. The coordinator's own failed wakes are never reported.
+
+The scheduled review is the rearm backstop where a workspace still configures `wakeMinutes`.
+After storing its brief, it can rearm the wake of each recipient with actionable unread
+originals and send one wake through its adapter.
 Generic inbox copies of earlier scheduled briefs remain readable and are passive.
 Pending questions withhold send-time wakes and the review's wakes to peer roles, including
 `--intent unblock` messages. The scheduled brief recipient retains its review backstop.
@@ -1627,7 +1650,9 @@ layout)`, `storePath(layout)` and `storeRoot(layout)`. `clock` times the events 
   `Actor`; a caller that is not the CLI resolves it with `resolveCaller(registry, env, options)`
   or passes a role it owns, such as delivery-kit for a stored brief.
 - Wakes: `wakeRecipient(context, role)` after a committed send, `wakeState`, `pendingWakeRoles`
-  and `rearmWake(store, actor, role, reason)` for the review.
+  and `rearmWake(store, actor, role, reason)` for the review. `reportWakeFailures`,
+  `wakeFailureReportId`, `workspaceCoordinator`, `WAKE_FAILURE_THRESHOLD` and
+  `WAKE_FAILURE_REPORT` implement [wake failure reports](#wake-failure-reports).
 - Projections: `PROJECTIONS` and `MESSAGES_PROJECTION`. A new projection is a `Projection` with
   its index names and one applier per event kind. Appliers populate JavaScript maps.
   `rebuild` replays existing events into fresh maps.
