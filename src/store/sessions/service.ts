@@ -1,54 +1,49 @@
-// `session start` and handoff participant transitions use their registry bindings.
-// `handoff open` and `handoff state` record an operator binding when available.
-// `session start` alone may rebind an unbound Claude caller whose transcript proves a /clear of
-// exactly one role's current binding.
-// `handoff ready` admits only the role's source binding and `handoff active` only its target
-// binding, which `harness select` makes effective. `handoff show` takes no caller.
+// `join` binds the calling session to a role and records its session start; handoffs move roles
+// between harnesses. Identity comes only from the session binding: `join` and `handoff ready`
+// need a session, while `handoff open|send|complete|cancel` attribute a plain shell to the
+// operator. `handoff show` takes no caller.
 import { randomUUID } from "node:crypto";
 import { join, relative } from "node:path";
 
+import { AddressError, resolveAddress, resolveAddresses } from "../../core/address.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
-import { resolveConversation, resolveHarness, UnknownRole } from "../../registry/resolve.ts";
-import type { Harness, Registry } from "../../registry/schema.ts";
-import { RevisionConflict, updateRegistry } from "../../registry/store.ts";
-import {
-  optionalRegistry,
-  registry,
-  roleAddress,
-  type StoreServiceContext,
-  withStore,
-} from "../context.ts";
+import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import type { Harness, Registry, RegistryDraft } from "../../registry/schema.ts";
+import { applyHarness, switchHarness } from "../../registry/selection.ts";
+import { createRegistry, RevisionConflict, updateRegistry } from "../../registry/store.ts";
+import { optionalRegistry, registry, type StoreServiceContext, withStore } from "../context.ts";
+import type { Store } from "../db.ts";
 import { type HoldView, listQuestions, type QuestionView } from "../decisions/questions.ts";
 import { wakeOwner } from "../decisions/questionService.ts";
 import type { WakeStatus } from "../messages/wake.ts";
-import { ReasonedStoreError, StoreError } from "../types.ts";
+import { type Actor, ReasonedStoreError, StoreError } from "../types.ts";
 import {
-  activeHandoff,
+  HANDOFF_TRANSITIONS,
   handoffHolds,
+  type HandoffMove,
   type HandoffResult,
   type HandoffState,
   type HandoffView,
   latestHandoff,
+  moveHandoff,
   openHandoff,
   openHandoffsFor,
   readHandoff,
   readyHandoff,
   recordSession,
-  setHandoffState,
+  requireHandoff,
 } from "./handoffs.ts";
-import {
-  type CallerOptions,
-  NATIVE_ID_VARIABLES,
-  resolveCaller,
-  resolveOperator,
-} from "./identity.ts";
+import { identifyCaller, identifySession, type SessionActor, sessionOf } from "./identity.ts";
 
+/** The orientation `join` prints once the session has started. */
 export interface SessionOutput {
   readonly schema: 1;
   readonly role: string;
   readonly harness: Harness;
   readonly conversation: string;
+  /** True when this join wrote the binding: a first bind or a rebind after a Claude /clear. */
+  readonly bound: boolean;
   readonly registry: {
     readonly revision: number;
     readonly phase: string | null;
@@ -66,7 +61,6 @@ export interface SessionOutput {
     readonly state: HandoffState;
     readonly to: Harness;
     readonly readyAt: string | null;
-    readonly activeAt: string | null;
   }[];
   readonly session: {
     readonly seq: number;
@@ -74,143 +68,280 @@ export interface SessionOutput {
     readonly version: string;
     readonly cwd: string;
   };
-  /** Present only when this start rebound the role after a Claude /clear. */
-  readonly rotation?: SessionRotation;
+  /** Present only when this join rebound the role after a Claude /clear. */
+  readonly rotation?: { readonly from: string; readonly revision: number };
 }
-
-interface SessionRotation {
-  /** The Claude conversation the role was bound to before the rebind. */
-  readonly from: string;
-  /** The registry revision the rebind wrote. */
-  readonly revision: number;
-}
-
-type Caller = ReturnType<typeof resolveCaller>;
 
 /**
- * Rebind the one Claude role whose current binding the caller was cleared from, then resolve the
- * caller again. Requires `refusal` to be `caller-unbound`, no `--native-id` and a valid
- * `CLAUDE_CODE_SESSION_ID` whose transcript proves the /clear. The role must not be held
- * (`session-held`) or in an open handoff. The write uses the revision of `roles` and refuses
- * `rotation-conflict` when it changed. Any other failure rethrows `refusal`.
+ * What `join` prints for a session on a handoff's target harness: the conversation is registered
+ * for the role, which stays on its source harness until `handoff complete`. No session starts.
  */
-async function rebindAfterClear(
-  context: StoreServiceContext,
-  options: CallerOptions,
-  roles: Registry,
-  refusal: unknown,
-): Promise<{ actor: Caller; roles: Registry; rotation: SessionRotation }> {
-  const nativeId = context.env[NATIVE_ID_VARIABLES.claude];
-  const projects = claudeProjectsDir(context.env);
-  if (
-    !(refusal instanceof StoreError) ||
-    refusal.code !== "caller-unbound" ||
-    options.nativeId !== undefined ||
-    nativeId === undefined ||
-    !CONVERSATION_ID_PATTERN.test(nativeId) ||
-    projects === null
-  ) {
-    throw refusal;
+export interface HandoffTargetOutput {
+  readonly schema: 1;
+  readonly role: string;
+  readonly harness: Harness;
+  readonly conversation: string;
+  readonly bound: boolean;
+  readonly registry: { readonly revision: number };
+  readonly handoff: { readonly id: string; readonly state: HandoffState };
+}
+
+export type JoinOutput = SessionOutput | HandoffTargetOutput;
+
+type Session = NonNullable<ReturnType<typeof sessionOf>>;
+
+/** Point a role bound to another conversation at the handoff that moves it. */
+function roleBound(): never {
+  throw new ReasonedStoreError("role-bound", "move it with handoff open");
+}
+
+function held(record: { readonly phase?: string } | undefined): void {
+  if (record?.phase === "held" || record?.phase === "source-held") {
+    throw new ReasonedStoreError("session-held", `phase ${record.phase}`);
   }
-  const from = clearPredecessor(projects, nativeId);
+}
+
+/** The configured role an address names, or `role-unconfigured`. */
+function configuredRole(context: StoreServiceContext, address: string): string {
+  try {
+    return resolveAddress(context.layout.config.apps, address)[0]!;
+  } catch (error) {
+    if (error instanceof AddressError) {
+      throw new StoreError("role-unconfigured");
+    }
+    throw error;
+  }
+}
+
+/** Write the registry, refusing `registry-conflict` when it changed since `roles` was read. */
+function writeRegistry(
+  context: StoreServiceContext,
+  roles: Registry,
+  mutate: (draft: RegistryDraft) => void,
+): Registry {
+  try {
+    return updateRegistry(context.clock, context.layout, roles.revision, mutate);
+  } catch (error) {
+    if (error instanceof RevisionConflict) {
+      throw new StoreError("registry-conflict");
+    }
+    throw error;
+  }
+}
+
+/** The role the calling session is bound to, or null when it is bound to none. */
+function sessionRole(roles: Registry, env: NodeJS.ProcessEnv): string | null {
+  try {
+    return identifyCaller(roles, env).role;
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "caller-unbound") {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/** The Claude role whose current binding the session was cleared from, or null without proof. */
+function clearedFrom(context: StoreServiceContext, roles: Registry, session: Session) {
+  const projects = claudeProjectsDir(context.env);
+  if (session.harness !== "claude" || projects === null) {
+    return null;
+  }
+  const from = clearPredecessor(projects, session.nativeId);
   if (from === null) {
-    throw refusal;
+    return null;
   }
   const matches = Object.keys(roles.roles).filter(
     (role) => resolveHarness(roles, role) === "claude" && resolveConversation(roles, role) === from,
   );
-  if (matches.length !== 1) {
-    throw refusal;
-  }
-  const [role] = matches as [string];
-  const { phase } = roles.roles[role]!;
-  if (phase === "held" || phase === "source-held") {
-    throw new ReasonedStoreError("session-held", `phase ${phase}`);
-  }
-  const handoffs = await withStore(context, (store) => openHandoffsFor(store, role).length, {
+  return matches.length === 1 ? { from, role: matches[0]! } : null;
+}
+
+/**
+ * Rebind a role after a Claude /clear the transcript proves. The role must not be held
+ * (`session-held`) or in an open handoff (`refuse`).
+ */
+async function rotate(
+  context: StoreServiceContext,
+  roles: Registry,
+  session: Session,
+  cleared: { readonly role: string; readonly from: string },
+  refuse: () => never,
+) {
+  held(roles.roles[cleared.role]);
+  const open = await withStore(context, (store) => openHandoffsFor(store, cleared.role).length, {
     createMissing: false,
   });
-  if (handoffs > 0) {
-    throw refusal;
+  if (open > 0) {
+    refuse();
   }
-  let next: Registry;
-  try {
-    next = updateRegistry(context.clock, context.layout, roles.revision, (draft) => {
-      draft.roles[role]!.conversations.claude = nativeId;
-    });
-  } catch (error) {
-    if (error instanceof RevisionConflict) {
-      throw new StoreError("rotation-conflict");
-    }
-    throw error;
-  }
-  return {
-    actor: resolveCaller(next, context.env, options),
-    roles: next,
-    rotation: { from, revision: next.revision },
-  };
+  const next = writeRegistry(context, roles, (draft) => {
+    draft.roles[cleared.role]!.conversations.claude = session.nativeId;
+  });
+  return { from: cleared.from, next };
 }
 
-function participant(context: StoreServiceContext, roles: Registry, options: CallerOptions) {
-  return resolveCaller(roles, context.env, options);
-}
-
-function operator(context: StoreServiceContext, roles: Registry, options: CallerOptions) {
-  return resolveOperator(roles, context.env, options);
-}
-
-function publicHandoff(context: StoreServiceContext, handoff: HandoffView): HandoffView {
-  const roles = optionalRegistry(context);
-  if (!roles) {
-    return handoff;
-  }
-  const { publicName } = roleAddress(context, roles);
-  return {
-    ...handoff,
-    roles: handoff.roles.map((entry) => ({ ...entry, role: publicName(entry.role) })),
-    scope: handoff.scope.map(publicName),
-  };
-}
-
-function output(context: StoreServiceContext, result: HandoffResult): HandoffOutput {
-  return { ...result, handoff: publicHandoff(context, result.handoff), schema: 1 };
-}
-
-/** The fenced caller, or the caller `rebindAfterClear` binds when the fence refuses it. */
-async function bindCaller(
+/**
+ * Bind a role with no conversation on its effective harness to the session, making the session's
+ * harness the role's harness. A new role record works in its app's directory. Without a registry,
+ * this writes the first one, with the session's harness as the default.
+ */
+function firstBind(
   context: StoreServiceContext,
-  options: CallerOptions,
-  roles: Registry,
-): Promise<{ actor: Caller; roles: Registry; rotation?: SessionRotation }> {
-  try {
-    return { actor: resolveCaller(roles, context.env, options), roles };
-  } catch (refusal) {
-    return rebindAfterClear(context, options, roles, refusal);
+  roles: Registry | undefined,
+  session: Session,
+  role: string,
+): Registry {
+  const app = context.layout.config.apps[role.split("/")[0]!]!;
+  const bind = (draft: RegistryDraft) => {
+    draft.roles[role] ??= { conversations: {}, ownership: "active", worktree: app.path };
+    draft.roles[role].conversations[session.harness] = session.nativeId;
+    applyHarness(draft, [role], session.harness);
+  };
+  if (roles !== undefined) {
+    return writeRegistry(context, roles, bind);
+  }
+  const draft = {
+    harness: session.harness,
+    host: { nativeProjectId: Object.keys(context.layout.config.apps)[0]!, root: "." },
+    operations: {},
+    roles: {},
+    schema: 1,
+    transfers: [],
+  } as unknown as RegistryDraft;
+  bind(draft);
+  return createRegistry(context.clock, context.layout, draft);
+}
+
+/** A conversation holds at most one role: refuse a session registered for another role. */
+function registeredElsewhere(roles: Registry | undefined, role: string, nativeId: string): void {
+  const other = Object.entries(roles?.roles ?? {}).some(
+    ([key, record]) => key !== role && Object.values(record.conversations).includes(nativeId),
+  );
+  if (other) {
+    throw new StoreError("caller-bound");
   }
 }
 
 /**
- * Record a `session.started` event for the fenced caller and print its orientation: binding,
- * registry phase and ownership, checkpoint path, counts of pending questions, active holds that
- * cover it and open inbox messages, and its open handoffs. A held role is refused. An unbound
- * Claude caller with a proved /clear is rebound first, and the output carries `rotation`.
+ * Bind the calling session to the role `address` names and record its session start, or resume
+ * the session's existing binding without an address. A plain shell is `session-required`.
+ *
+ * - A role with no conversation on its effective harness is bound to the session, which also
+ *   makes the session's harness the role's harness (`bound`).
+ * - A role bound to another conversation is `role-bound`, unless a Claude /clear transcript
+ *   proves the session succeeds that binding (rebound, with `rotation`), or an open handoff
+ *   moves the role to the session's harness: then the session is registered as the target
+ *   conversation and no session starts until `handoff complete`.
+ * - A session already bound to another role is `caller-bound`.
+ * - Without an address, an unbound session is `caller-unbound` unless the /clear proof applies.
  */
-export async function storeSessionStart(
+export async function storeJoin(
   context: StoreServiceContext,
-  options: CallerOptions,
-  request: { readonly version: string; readonly cwd: string },
-): Promise<SessionOutput> {
-  const { actor, roles, rotation } = await bindCaller(context, options, registry(context));
-  const { publicName } = roleAddress(context, roles);
-  const record = roles.roles[actor.role]!;
-  if (record.phase === "held" || record.phase === "source-held") {
-    throw new ReasonedStoreError("session-held", `phase ${record.phase}`);
+  request: { readonly address?: string; readonly version: string; readonly cwd: string },
+): Promise<JoinOutput> {
+  const session = sessionOf(context.env);
+  if (session === null) {
+    throw new StoreError("session-required");
   }
-  const harness = resolveHarness(roles, actor.role);
-  const apps = Object.entries(context.layout.config.apps)
-    .filter(([, app]) => app.roles.includes(actor.role))
-    .map(([id]) => id);
-  const appScopes = new Set(apps.map((id) => `app:${id}`));
+  if (!CONVERSATION_ID_PATTERN.test(session.nativeId)) {
+    throw new StoreError("invalid-native-id");
+  }
+  const target = request.address === undefined ? null : configuredRole(context, request.address);
+  const roles = optionalRegistry(context);
+  const current = roles === undefined ? null : sessionRole(roles, context.env);
+  if (current !== null) {
+    if (target !== null && target !== current) {
+      throw new StoreError("caller-bound");
+    }
+    return startSession(context, roles!, current, request, {});
+  }
+  const unbound = (): never => {
+    throw new StoreError("caller-unbound");
+  };
+  if (target === null) {
+    const cleared = roles === undefined ? null : clearedFrom(context, roles, session);
+    if (cleared === null) {
+      unbound();
+    }
+    const { from, next } = await rotate(context, roles!, session, cleared!, unbound);
+    return startSession(context, next, cleared!.role, request, {
+      rotation: { from, revision: next.revision },
+    });
+  }
+  registeredElsewhere(roles, target, session.nativeId);
+  const record = roles?.roles[target];
+  if (record === undefined || resolveConversation(roles!, target) === null) {
+    held(record);
+    const next = firstBind(context, roles, session, target);
+    return startSession(context, next, target, request, { bound: true });
+  }
+  if (resolveHarness(roles!, target) === session.harness) {
+    const cleared = clearedFrom(context, roles!, session);
+    if (cleared?.role !== target) {
+      roleBound();
+    }
+    const { from, next } = await rotate(context, roles!, session, cleared, roleBound);
+    return startSession(context, next, target, request, {
+      rotation: { from, revision: next.revision },
+    });
+  }
+  return joinHandoffTarget(context, roles!, session, target);
+}
+
+/** Register the session as `role`'s conversation on the target harness of its open handoff. */
+async function joinHandoffTarget(
+  context: StoreServiceContext,
+  roles: Registry,
+  session: Session,
+  role: string,
+): Promise<HandoffTargetOutput> {
+  const handoff = await withStore(
+    context,
+    (store) => openHandoffsFor(store, role).find((item) => item.to === session.harness),
+    { createMissing: false },
+  );
+  if (handoff === undefined) {
+    roleBound();
+  }
+  const bound = roles.roles[role]!.conversations[session.harness] !== session.nativeId;
+  const next = bound
+    ? writeRegistry(context, roles, (draft) => {
+        draft.roles[role]!.conversations[session.harness] = session.nativeId;
+      })
+    : roles;
+  return {
+    bound,
+    conversation: session.nativeId,
+    handoff: { id: handoff.id, state: handoff.state },
+    harness: session.harness,
+    registry: { revision: next.revision },
+    role,
+    schema: 1,
+  };
+}
+
+/**
+ * Record a `session.started` event for `role` and print its orientation: binding, registry phase
+ * and ownership, checkpoint path, counts of pending questions, active holds that cover it and
+ * open inbox messages, and its open handoffs. A held role is refused.
+ */
+function startSession(
+  context: StoreServiceContext,
+  roles: Registry,
+  role: string,
+  request: { readonly version: string; readonly cwd: string },
+  change: { readonly bound?: boolean; readonly rotation?: SessionOutput["rotation"] },
+): Promise<SessionOutput> {
+  const record = roles.roles[role]!;
+  held(record);
+  const actor: SessionActor = { nativeId: resolveConversation(roles, role)!, role };
+  const harness = resolveHarness(roles, role);
+  const appScopes = new Set(
+    Object.entries(context.layout.config.apps)
+      .filter(([, app]) => app.roles.includes(role))
+      .map(([id]) => `app:${id}`),
+  );
   return withStore(context, (store) => {
     const event = recordSession(store, actor, {
       harness,
@@ -221,18 +352,18 @@ export async function storeSessionStart(
       .rows("messages")
       .filter(
         (message) =>
-          message.to_role === actor.role &&
-          (message.state === "sent" || message.state === "delivered"),
+          message.to_role === role && (message.state === "sent" || message.state === "delivered"),
       );
     const pending =
       harness === "codex"
-        ? listQuestions(store, { role: actor.role, states: ["pending"] }).filter(
+        ? listQuestions(store, { role, states: ["pending"] }).filter(
             (question) => question.codex !== undefined,
           )
         : [];
-    const checkpoint = join(context.layout.handoffsDir, actor.role, "current.md");
+    const checkpoint = join(context.layout.handoffsDir, role, "current.md");
     const external = context.layout.externalRoot;
     return {
+      bound: change.bound === true || change.rotation !== undefined,
       checkpoint: external === undefined ? relative(context.layout.root, checkpoint) : checkpoint,
       ...(external === undefined ? {} : { instructions: join(external, "AGENTS.md") }),
       conversation: actor.nativeId,
@@ -242,34 +373,26 @@ export async function storeSessionStart(
           .filter(
             (hold) =>
               hold.state === "active" &&
-              ((hold.role === actor.role && hold.scope === "role") ||
+              ((hold.role === role && hold.scope === "role") ||
                 appScopes.has(hold.scope as string)),
           ).length,
         inbox: inbox.length,
         questions: store.index
           .rows("questions")
-          .filter((question) => question.role === actor.role && question.state === "pending")
-          .length,
+          .filter((question) => question.role === role && question.state === "pending").length,
       },
-      handoffs: openHandoffsFor(store, actor.role).map((handoff) => {
-        const entry = handoff.roles.find((item) => item.role === actor.role)!;
-        return {
-          activeAt: entry.activeAt,
-          id: handoff.id,
-          readyAt: entry.readyAt,
-          state: handoff.state,
-          to: handoff.to,
-        };
-      }),
+      handoffs: openHandoffsFor(store, role).map((handoff) => ({
+        id: handoff.id,
+        readyAt: handoff.roles.find((item) => item.role === role)!.readyAt,
+        state: handoff.state,
+        to: handoff.to,
+      })),
       harness,
       ...(pending.length === 0
         ? {}
         : {
             questionRecovery: {
-              pending: pending.map((question) => ({
-                ...question,
-                role: publicName(question.role),
-              })),
+              pending,
               unread: inbox.filter((message) => message.state === "sent").length,
             },
           }),
@@ -278,8 +401,8 @@ export async function storeSessionStart(
         phase: record.phase ?? null,
         revision: roles.revision,
       },
-      role: publicName(actor.role),
-      ...(rotation === undefined ? {} : { rotation }),
+      role,
+      ...(change.rotation === undefined ? {} : { rotation: change.rotation }),
       schema: 1 as const,
       session: { at: event.at, cwd: request.cwd, seq: event.seq, version: request.version },
     };
@@ -290,96 +413,130 @@ export interface HandoffOutput extends HandoffResult {
   readonly schema: 1;
 }
 
-/** Open a handoff for explicit roles, or `all` registered roles not yet on `to`. */
+/**
+ * Open a handoff to `to` for the roles the addresses name (`APP/*` for every role of an app), or
+ * `all` alone for every registered role not yet on `to`.
+ */
 export async function storeHandoffOpen(
   context: StoreServiceContext,
-  options: CallerOptions,
-  request: { readonly scope: readonly string[]; readonly to: Harness; readonly id?: string },
+  request: { readonly addresses: readonly string[]; readonly to: Harness },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  const actor = operator(context, roles, options);
-  const all = request.scope.includes("all");
-  if (all && request.scope.length > 1) {
+  const actor = identifyCaller(roles, context.env);
+  const all = request.addresses.includes("all");
+  if (all && request.addresses.length > 1) {
     throw new StoreError("invalid-scope");
   }
   let names: string[];
   try {
     names = all
       ? Object.keys(roles.roles).filter((role) => resolveHarness(roles, role) !== request.to)
-      : [...new Set(request.scope.map(roleAddress(context, roles).storedRole))];
+      : resolveAddresses(context.layout.config.apps, request.addresses, { all: true });
   } catch (error) {
-    if (error instanceof UnknownRole) {
+    if (error instanceof AddressError) {
       throw new StoreError("role-unregistered");
     }
     throw error;
   }
-  for (const role of names) {
-    if (!Object.hasOwn(roles.roles, role)) {
-      throw new StoreError("role-unregistered");
-    }
+  if (!names.every((role) => Object.hasOwn(roles.roles, role))) {
+    throw new StoreError("role-unregistered");
   }
-  return withStore(context, (store) =>
-    output(
-      context,
-      openHandoff(store, actor, {
-        roles: names.map((role) => ({ from: resolveHarness(roles, role), role })),
-        to: request.to,
-        ...(request.id === undefined ? {} : { id: request.id }),
-      }),
-    ),
-  );
+  return withStore(context, (store) => ({
+    ...openHandoff(store, actor, {
+      roles: names.map((role) => ({ from: resolveHarness(roles, role), role })),
+      to: request.to,
+    }),
+    schema: 1 as const,
+  }));
 }
 
+/** Mark the calling session's role ready from its source binding and set its handoff hold. */
 export async function storeHandoffReady(
   context: StoreServiceContext,
-  options: CallerOptions,
   request: { readonly id?: string },
 ): Promise<HandoffOutput> {
   const roles = registry(context);
-  const actor = participant(context, roles, options);
-  return withStore(context, (store) =>
-    output(
-      context,
-      readyHandoff(store, actor, { ...request, harness: resolveHarness(roles, actor.role) }),
-    ),
-  );
+  const actor = identifySession(roles, context.env);
+  return withStore(context, (store) => ({
+    ...readyHandoff(store, actor, { ...request, harness: resolveHarness(roles, actor.role) }),
+    schema: 1 as const,
+  }));
 }
 
-export async function storeHandoffActive(
-  context: StoreServiceContext,
-  options: CallerOptions,
-  request: { readonly id?: string },
-): Promise<HandoffOutput & { readonly wake: { readonly status: WakeStatus } | null }> {
-  const roles = registry(context);
-  const actor = participant(context, roles, options);
-  return withStore(context, async (store) => {
-    const harness = resolveHarness(roles, actor.role);
-    const { released, ...result } = store.transaction(() =>
-      activeHandoff(store, actor, { ...request, harness }),
-    );
-    return {
-      ...output(context, result),
-      wake: released ? await wakeOwner(context, store, actor.role) : null,
-    };
-  });
+export interface HandoffMoveOutput extends HandoffOutput {
+  /** The roles whose handoff hold this move released, each woken once. */
+  readonly released: readonly string[];
+  readonly wakes: readonly { readonly role: string; readonly status: WakeStatus }[];
+  /** The registry revision after `complete` or `cancel` selected the harnesses. */
+  readonly registry: { readonly revision: number };
 }
 
-export async function storeHandoffState(
+/** Check the move's order before any registry write; the store transaction checks it again. */
+function checkOrder(store: Store, id: string, state: HandoffMove): HandoffView {
+  const handoff = requireHandoff(store, id);
+  const from: readonly HandoffState[] = HANDOFF_TRANSITIONS[state];
+  if (handoff.state !== state && !from.includes(handoff.state)) {
+    throw new StoreError("invalid-transition");
+  }
+  return handoff;
+}
+
+/** Make each role's target harness effective on `complete`, or its source on `cancel`. */
+function selectHarnesses(
   context: StoreServiceContext,
-  options: CallerOptions,
-  request: { readonly id: string; readonly state: HandoffState },
-): Promise<HandoffOutput & { readonly released: readonly string[] }> {
+  roles: Registry,
+  handoff: HandoffView,
+  state: HandoffMove,
+): Registry {
+  if (state === "sent" || handoff.state === state) {
+    return roles;
+  }
+  const keys = handoff.roles.map((item) => item.role);
+  try {
+    if (state === "completed") {
+      if (keys.some((role) => roles.roles[role]?.conversations[handoff.to] == null)) {
+        throw new StoreError("handoff-target-unbound");
+      }
+      return switchHarness(context.clock, context.layout, roles, keys, handoff.to);
+    }
+    let next = roles;
+    for (const harness of new Set(handoff.roles.map((item) => item.from))) {
+      const source = handoff.roles.filter((item) => item.from === harness).map((item) => item.role);
+      next = switchHarness(context.clock, context.layout, next, source, harness);
+    }
+    return next;
+  } catch (error) {
+    if (error instanceof RevisionConflict) {
+      throw new StoreError("registry-conflict");
+    }
+    throw error;
+  }
+}
+
+/**
+ * `send`, `complete` or `cancel` a handoff. `send` requires every role ready. `complete`
+ * requires a target conversation for every role (`handoff-target-unbound`) and makes the target
+ * harness effective for the scope; `cancel` makes each role's source harness effective again.
+ * Both release the handoff holds and wake each released role once on its now effective harness.
+ * Repeating the current state is a no-op.
+ */
+export async function storeHandoffMove(
+  context: StoreServiceContext,
+  request: { readonly id: string; readonly state: HandoffMove },
+): Promise<HandoffMoveOutput> {
   const roles = registry(context);
-  const actor = operator(context, roles, options);
-  const { publicName } = roleAddress(context, roles);
+  const actor: Actor = identifyCaller(roles, context.env);
   return withStore(context, async (store) => {
-    const result = setHandoffState(store, actor, request.id, request.state);
+    const handoff = checkOrder(store, request.id, request.state);
+    const next = selectHarnesses(context, roles, handoff, request.state);
+    const result = moveHandoff(store, actor, request.id, request.state);
+    const wakes = [];
     for (const role of result.released) {
       // One guarded wake per released role, each on its own fresh registry read.
       // eslint-disable-next-line no-await-in-loop
-      await wakeOwner(context, store, role);
+      wakes.push({ role, status: (await wakeOwner(context, store, role)).status });
     }
-    return { ...output(context, result), released: result.released.map(publicName) };
+    return { ...result, registry: { revision: next.revision }, schema: 1 as const, wakes };
   });
 }
 
@@ -392,8 +549,6 @@ export async function storeHandoffShow(
   readonly handoff: HandoffView | null;
   readonly holds: readonly HoldView[];
 }> {
-  const roles = optionalRegistry(context);
-  const publicName = roles ? roleAddress(context, roles).publicName : (role: string) => role;
   return withStore(
     context,
     (store) => {
@@ -403,14 +558,8 @@ export async function storeHandoffShow(
         throw new StoreError("handoff-missing");
       }
       return {
-        handoff: handoff && publicHandoff(context, handoff),
-        holds:
-          handoff === null
-            ? []
-            : handoffHolds(store, handoff).map((hold) => ({
-                ...hold,
-                role: hold.role === null ? null : publicName(hold.role),
-              })),
+        handoff,
+        holds: handoff === null ? [] : handoffHolds(store, handoff),
         schema: 1 as const,
       };
     },

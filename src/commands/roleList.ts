@@ -39,6 +39,19 @@ export interface RoleList {
   readonly roles: readonly RoleListEntry[];
 }
 
+/**
+ * The directory a role's session runs in: its app's directory for an app with several roles, else
+ * the host root, as `role list` reports it.
+ */
+export function roleCwd(layout: Layout, registry: Registry, role: string): string {
+  const root = realpathSync(layout.root);
+  const { app, role: name } = splitRoleKey(role);
+  const entry = Object.hasOwn(layout.config.apps, app) ? layout.config.apps[app] : undefined;
+  return name !== null && entry !== undefined
+    ? resolve(root, entry.path)
+    : resolve(root, registry.host.root);
+}
+
 /** The registered roles selected by `addresses`, or all of them, with their launch facts. */
 export function roleList(
   layout: Layout,
@@ -47,7 +60,6 @@ export function roleList(
   addresses: readonly string[],
 ): RoleList {
   const root = realpathSync(layout.root);
-  const host = resolve(root, registry.host.root);
   const { apps } = layout.config;
   const selected =
     addresses.length === 0
@@ -59,7 +71,6 @@ export function roleList(
     const record = registry.roles[key]!;
     const { app, role } = splitRoleKey(key);
     const entry = Object.hasOwn(apps, app) ? apps[app] : undefined;
-    const path = role !== null && entry !== undefined ? resolve(root, entry.path) : host;
     return {
       address: key,
       app,
@@ -67,7 +78,7 @@ export function roleList(
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
       },
-      cwd: path,
+      cwd: roleCwd(layout, registry, key),
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       role,

@@ -17,15 +17,12 @@ import { loadLayout, validateConfig } from "../../core/configuration/layout.ts";
 import { stateRoot } from "../../core/configuration/stateRoot.ts";
 import { readJson } from "../../core/files/durable.ts";
 import { systemGit } from "../../core/git.ts";
-import { TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry } from "../../registry/store.ts";
-import { Store } from "../../store/db.ts";
-import { setHold } from "../../store/decisions/questions.ts";
-import { init, projectRegister } from "./init.ts";
-import { taskClose, taskPropose, taskShow, taskStart, taskWorkFile } from "./tasks.ts";
+import { init } from "./init.ts";
 
 const MAINTAINER = "00000000-0000-4000-8000-000000000001";
 const REVIEWER = "00000000-0000-4000-8000-000000000002";
+const OTHER = "00000000-0000-4000-8000-000000000003";
 const git = systemGit({});
 
 function fixture(initGit = true): string {
@@ -47,28 +44,20 @@ async function run(handler: Handler, root: string, ...args: string[]) {
   return { code, err, json: out === "" ? null : (JSON.parse(out) as unknown) };
 }
 
+/** `join` through the CLI from `root` as the session `env` names. */
+function joiner(root: string, env: NodeJS.ProcessEnv, cwd = root) {
+  return (...args: string[]) =>
+    run(
+      (io, _root, argv) => main({ ...io, cwd, env }, argv),
+      root,
+      "--root",
+      root,
+      "join",
+      ...args,
+    );
+}
+
 describe("standalone init", () => {
-  it("registers only an unambiguous native session for the configured role", async () => {
-    const root = fixture();
-    await run(init, root, "--project", "sample", "--role", "builder");
-    const register = (env: NodeJS.ProcessEnv, ...args: string[]) =>
-      run((io, repo, argv) => projectRegister({ ...io, env }, repo, argv), root, ...args);
-    const both = { CLAUDE_CODE_SESSION_ID: REVIEWER, CODEX_THREAD_ID: MAINTAINER };
-    expect((await register(both)).code).toBe(EXIT_USAGE);
-    expect((await register({ CODEX_THREAD_ID: "malformed" })).code).toBe(EXIT_USAGE);
-    expect(readRegistry(loadLayout(root)).revision).toBe(1);
-    expect(await register({ CLAUDE_CODE_SESSION_ID: REVIEWER })).toMatchObject({
-      code: EXIT_OK,
-      json: { role: "builder", harness: "claude", nativeId: REVIEWER, revision: 2 },
-    });
-    expect(await register(both, "--harness", "claude")).toMatchObject({
-      json: { duplicate: true },
-    });
-    expect(await register(both, "--native-id", REVIEWER)).toMatchObject({
-      json: { duplicate: true },
-    });
-    expect((await register(both, "--harness", "codex")).code).toBe(EXIT_INVALID);
-  });
   it("updates only its local managed section", async () => {
     const root = fixture();
     const path = join(root, "AGENTS.md");
@@ -86,7 +75,7 @@ describe("standalone init", () => {
     });
     const first = readFileSync(path, "utf8");
     expect(first.startsWith(custom)).toBe(true);
-    expect(first).toContain("Follow the configured review policy");
+    expect(first).toContain("follow the configured review policy");
     expect(first).toContain("skip routine lifecycle skill announcements.");
     expect(first).toContain("Surface meaningful decisions, blockers, approvals, and results");
     expect(existsSync(join(root, "docs", "work"))).toBe(true);
@@ -98,7 +87,7 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(first);
     writeFileSync(
       path,
-      `${first.replace("Follow the configured review policy", "Stale managed instructions.")}After.\r\n`,
+      `${first.replace("follow the configured review policy", "Stale managed instructions.")}After.\r\n`,
     );
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     expect(readFileSync(path, "utf8")).toBe(`${first}After.\r\n`);
@@ -112,13 +101,35 @@ describe("standalone init", () => {
     expect(readFileSync(path, "utf8")).toBe(overlap);
   });
 
-  it("creates local instructions and preserves an independently tracked file", async () => {
+  it("names join and the work verbs in local instructions and preserves a tracked file", async () => {
     const root = fixture();
     expect(await run(init, root, "--project", "sample")).toMatchObject({
       code: EXIT_OK,
       json: { scaffold: { instructions: { action: "create" } } },
     });
-    expect(readFileSync(join(root, "AGENTS.md"), "utf8")).toContain("task work-file ID --write");
+    const instructions = readFileSync(join(root, "AGENTS.md"), "utf8");
+    expect(instructions).toContain("run `join sample` once");
+    for (const verb of [
+      "propose",
+      "start",
+      "file",
+      "commit",
+      "ready",
+      "ai-review",
+      "pr",
+      "merge",
+      "verify",
+      "list",
+      "show",
+    ]) {
+      expect(instructions).toContain(`\`work ${verb}`);
+    }
+    expect(instructions).not.toMatch(/task |session start|project register/);
+    const several = fixture();
+    await run(init, several, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
+    expect(readFileSync(join(several, "AGENTS.md"), "utf8")).toContain(
+      "Coordination Kit roles: sample/maintainer, sample/reviewer.",
+    );
     const other = fixture();
     writeFileSync(join(other, "AGENTS.md"), "# Tracked instructions\n");
     git(other, ["add", "AGENTS.md"]);
@@ -129,240 +140,28 @@ describe("standalone init", () => {
     expect(readFileSync(join(other, "AGENTS.md"), "utf8")).toBe("# Tracked instructions\n");
   });
 
-  it.each([
-    ["codex", ".agents", ".claude"],
-    ["claude", ".claude", ".agents"],
-  ])(
-    "installs the managed set only for the registered %s harness",
-    async (harness, installed, other) => {
-      const root = fixture();
-      await run(init, root, "--project", "sample");
-      expect(
-        await run(
-          projectRegister,
-          root,
-          "--role",
-          "maintainer",
-          "--harness",
-          harness,
-          "--native-id",
-          MAINTAINER,
-        ),
-      ).toMatchObject({
-        code: EXIT_OK,
-        json: { harness, skillSync: { status: "synced" } },
-      });
-      for (const skill of ["lifecycle", "status"]) {
-        expect(
-          existsSync(join(root, installed, "skills", `coordination-${skill}`, "SKILL.md")),
-        ).toBe(true);
-      }
-      expect(existsSync(join(root, installed, "skills", ".coordination-kit.json"))).toBe(true);
-      for (const skill of ["session", "handoff", "recovery"]) {
-        expect(existsSync(join(root, installed, "skills", `coordination-${skill}`))).toBe(false);
-      }
-      expect(existsSync(join(root, installed, "skills", "agent-cleanup"))).toBe(false);
-      expect(existsSync(join(root, other, "skills"))).toBe(false);
-    },
-  );
-
-  it("registers the binding and reports an untouched unmanaged skill conflict", async () => {
-    const root = fixture();
-    await run(init, root, "--project", "sample");
-    const path = join(root, ".agents", "skills", "coordination-lifecycle");
-    mkdirSync(path, { recursive: true });
-    writeFileSync(join(path, "SKILL.md"), "Local lifecycle.\n");
-    const result = await run(
-      projectRegister,
-      root,
-      "--role",
-      "maintainer",
-      "--harness",
-      "codex",
-      "--native-id",
-      MAINTAINER,
-    );
-    expect(result).toMatchObject({
-      code: EXIT_OK,
-      json: { nativeId: MAINTAINER, skillSync: { status: "conflict" } },
-    });
-    expect(result.err).toContain("skills sync conflict");
-    expect(readRegistry(loadLayout(root)).roles.maintainer?.conversations.codex).toBe(MAINTAINER);
-    expect(readFileSync(join(path, "SKILL.md"), "utf8")).toBe("Local lifecycle.\n");
-    expect(existsSync(join(root, ".agents", "skills", "coordination-status"))).toBe(false);
-  });
-
-  it("infers the project ID and supports tasks immediately after bare init", async () => {
+  it("infers the project ID and points the next steps at join and work", async () => {
     const root = join(fixture(false), "sample-project");
     mkdirSync(root);
     git(root, ["init", "-q", "-b", "main"]);
+    const project = basename(root);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_OK,
       json: {
-        project: basename(root),
-        roles: ["maintainer"],
+        project,
+        roles: [project],
         scaffold: {
-          next: expect.arrayContaining([expect.stringContaining("task propose")]),
-          routedSessionSetup: expect.arrayContaining([expect.stringContaining("session start")]),
+          next: [
+            `coordination-kit --root "$primary" join ${project}`,
+            'coordination-kit --root "$primary" work list',
+          ],
         },
       },
     });
-    expect(readJson(join(root, "coordination-kit.json"))).not.toHaveProperty("review");
-    expect(
-      await run(
-        taskPropose,
-        root,
-        "fix",
-        "--title",
-        "Fix input",
-        "--description",
-        "Reject blanks.",
-      ),
-    ).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        task: {
-          owner: "maintainer",
-          proposal: { actor: { nativeId: null, role: "maintainer" } },
-        },
-      },
+    expect(readJson(join(root, "coordination-kit.json"))).toEqual({
+      apps: { [project]: { path: "." } },
+      schema: 2,
     });
-
-    expect(await run(taskStart, root, "fix")).toMatchObject({
-      code: EXIT_OK,
-      json: { task: { start: { actor: { nativeId: null, role: "maintainer" } } } },
-    });
-    expect(await run(taskShow, root, "fix")).toMatchObject({
-      code: EXIT_OK,
-      json: {
-        task: {
-          approval: null,
-          state: "in-progress",
-        },
-      },
-    });
-    let file = "";
-    expect(
-      await run(
-        (io, repo, argv) => taskWorkFile({ ...io, out: (text) => (file += text) }, repo, argv),
-        root,
-        "fix",
-      ),
-    ).toMatchObject({ code: EXIT_OK });
-    expect(file).toContain("Started:");
-    expect(file).toContain("## Scope");
-    expect(file).toContain("Reject blanks.");
-  });
-
-  it("honours the holds of both the assigned owner and the project maintainer", async () => {
-    const root = fixture();
-    await run(
-      init,
-      root,
-      "--project",
-      "sample",
-      "--role",
-      "maintainer",
-      "--role",
-      "reviewer",
-      "--role",
-      "observer",
-    );
-    const propose = (id: string) =>
-      run(
-        taskPropose,
-        root,
-        id,
-        "--owner",
-        "reviewer",
-        "--title",
-        "Review",
-        "--description",
-        "Check.",
-      );
-    const proposed = async (id: string) => {
-      expect(await propose(id)).toMatchObject({
-        code: EXIT_OK,
-        json: { task: { owner: "reviewer", proposal: { actor: { role: "maintainer" } } } },
-      });
-    };
-    await proposed("first");
-    await proposed("second");
-    expect(await run(taskStart, root, "first")).toMatchObject({
-      code: EXIT_OK,
-      json: { task: { start: { actor: { nativeId: null, role: "reviewer" } } } },
-    });
-    expect(
-      await run(
-        taskPropose,
-        root,
-        "third",
-        "--owner",
-        "reviewer",
-        "--role",
-        "reviewer",
-        "--title",
-        "Third",
-        "--description",
-        "Test",
-      ),
-    ).toMatchObject({
-      code: EXIT_OK,
-      json: { task: { proposal: { actor: { nativeId: null, role: "reviewer" } } } },
-    });
-    const observer = "00000000-0000-4000-8000-000000000003";
-    expect(
-      await run(
-        projectRegister,
-        root,
-        "--role",
-        "observer",
-        "--harness",
-        "codex",
-        "--native-id",
-        observer,
-      ),
-    ).toMatchObject({ code: EXIT_OK });
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
-    try {
-      setHold(
-        store,
-        { nativeId: REVIEWER, role: "reviewer" },
-        {
-          id: "reviewer-hold",
-          reason: "Waiting for input",
-          scope: "role",
-        },
-      );
-      setHold(
-        store,
-        { nativeId: MAINTAINER, role: "maintainer" },
-        {
-          id: "maintainer-hold",
-          reason: "Waiting for decision",
-          scope: "role",
-        },
-      );
-    } finally {
-      store.close();
-    }
-    expect(await run(taskStart, root, "second")).toMatchObject({
-      code: EXIT_INVALID,
-      err: expect.stringContaining("project-role-held"),
-    });
-    expect(
-      await run(
-        taskClose,
-        root,
-        "third",
-        "--as",
-        "declined",
-        "--reason",
-        "Not needed.",
-        "--native-id",
-        observer,
-      ),
-    ).toMatchObject({ code: EXIT_INVALID, err: expect.stringContaining("project-role-held") });
   });
 
   it("validates the inferred name and reuses an existing explicit project ID", async () => {
@@ -371,7 +170,7 @@ describe("standalone init", () => {
     git(root, ["init", "-q", "-b", "main"]);
     expect(await run(init, root)).toMatchObject({
       code: EXIT_USAGE,
-      err: expect.stringContaining("/project/id"),
+      err: expect.stringContaining("/apps/Invalid Project"),
     });
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
@@ -404,70 +203,6 @@ describe("standalone init", () => {
     expect(existsSync(join(root, ".gitignore"))).toBe(false);
   });
 
-  it("refuses linked task roots and reports missing tasks without a native caller", async () => {
-    const root = fixture();
-    const cli: Handler = (io, _root, args) => main(io, args);
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
-    expect(await run(cli, root, "task", "start", "task-001")).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: project-task-missing\n",
-    });
-    expect(existsSync(join(root, ".coordination-kit", "coordination.db"))).toBe(false);
-
-    git(root, ["add", "coordination-kit.json", ".gitignore"]);
-    git(root, [
-      "-c",
-      "user.name=Test",
-      "-c",
-      "user.email=test@example.test",
-      "commit",
-      "-qm",
-      "init",
-    ]);
-    const parent = mkdtempSync(join(tmpdir(), "standalone-linked-"));
-    const linked = join(parent, "worktree");
-    git(root, ["worktree", "add", "--detach", linked, "HEAD"]);
-    const refusal = {
-      code: EXIT_INVALID,
-      err: "coordination-kit: project-primary-root-required: use --root with the primary checkout\n",
-      json: null,
-    };
-    expect(await run(cli, linked, "task", "list")).toEqual(refusal);
-    expect(await run(cli, linked, "task", "start", "task-001")).toEqual(refusal);
-    expect(existsSync(join(linked, ".coordination-kit"))).toBe(false);
-    expect(await run(cli, linked, "task", "list", "--root", root)).toMatchObject({
-      code: EXIT_OK,
-      json: { tasks: [] },
-    });
-  });
-
-  it("registers a role added to an existing project configuration", async () => {
-    const root = fixture();
-    await run(init, root, "--project", "sample");
-    const config = join(root, "coordination-kit.json");
-    writeFileSync(
-      config,
-      JSON.stringify({
-        apps: { sample: { path: ".", roles: ["maintainer", "constructor"] } },
-        schema: 2,
-      }),
-    );
-    const result = await run(
-      projectRegister,
-      root,
-      "--role",
-      "constructor",
-      "--harness",
-      "codex",
-      "--native-id",
-      REVIEWER,
-    );
-    expect(result).toMatchObject({ code: EXIT_OK, json: { revision: 2, role: "constructor" } });
-    const roles = readRegistry(loadLayout(root)).roles;
-    expect(Object.hasOwn(roles, "constructor")).toBe(true);
-    expect(roles.constructor).toMatchObject({ conversations: { codex: REVIEWER } });
-  });
-
   it("scaffolds scoped Git files, leaves unrelated config and state intact and repeats unchanged", async () => {
     const root = fixture();
     const unrelated = join(root, "config.json");
@@ -477,38 +212,26 @@ describe("standalone init", () => {
     mkdirSync(varDir);
     writeFileSync(join(varDir, "fixture"), "untouched");
     writeFileSync(ignore, "unrelated-pattern");
-
     const args = ["--project", "sample-project", "--role", "maintainer", "--role", "reviewer"];
+    const roles = ["sample-project/maintainer", "sample-project/reviewer"];
     expect(await run(init, root, ...args)).toMatchObject({
       code: EXIT_OK,
-      json: {
-        duplicate: false,
-        project: "sample-project",
-        revision: 1,
-        roles: ["maintainer", "reviewer"],
-      },
+      json: { duplicate: false, project: "sample-project", revision: 1, roles },
     });
     expect(readFileSync(ignore, "utf8")).toBe("unrelated-pattern\n/.coordination-kit/\n");
     expect(readFileSync(unrelated, "utf8")).toBe('{"unrelated":true}\n');
     expect(readFileSync(join(varDir, "fixture"), "utf8")).toBe("untouched");
     const layout = loadLayout(root);
     expect(layout).toMatchObject({
-      config: {
-        apps: {
-          "sample-project": {
-            path: ".",
-            roles: ["sample-project/maintainer", "sample-project/reviewer"],
-          },
-        },
-      },
+      config: { apps: { "sample-project": { path: ".", roles } } },
       configFile: join(root, "coordination-kit.json"),
       varDir: join(root, ".coordination-kit"),
     });
     expect(stateRoot(layout)).toBe(layout.varDir);
     expect(readRegistry(layout)).toMatchObject({
       roles: {
-        maintainer: { conversations: {}, worktree: "." },
-        reviewer: { conversations: {}, worktree: "." },
+        "sample-project/maintainer": { conversations: {}, worktree: "." },
+        "sample-project/reviewer": { conversations: {}, worktree: "." },
       },
     });
     expect(git(root, ["check-ignore", "--", ".coordination-kit/registry.json"])).toContain(
@@ -528,25 +251,16 @@ describe("standalone init", () => {
     ).toEqual(before);
   });
 
-  it("creates a default role, stores provider options and keeps the new config visible to Git", async () => {
+  it("writes no forge integration and keeps the new config visible to Git", async () => {
     const root = fixture();
     writeFileSync(join(root, ".gitignore"), "*.json\n");
-    expect(
-      await run(
-        init,
-        root,
-        "--project",
-        "sample",
-        "--provider",
-        "gitlab",
-        "--repository",
-        "group/subgroup/repo",
-      ),
-    ).toMatchObject({ code: EXIT_OK, json: { roles: ["maintainer"] } });
-    const config = readJson(join(root, "coordination-kit.json"));
-    expect(config).toMatchObject({
-      integration: { provider: "gitlab", repository: "group/subgroup/repo" },
+    expect(await run(init, root, "--project", "sample")).toMatchObject({
+      code: EXIT_OK,
+      json: { roles: ["sample"] },
+    });
+    expect(readJson(join(root, "coordination-kit.json"))).toEqual({
       apps: { sample: { path: "." } },
+      schema: 2,
     });
     expect(git(root, ["status", "--porcelain"])).toContain("?? coordination-kit.json");
     expect(git(root, ["status", "--porcelain"])).not.toContain(".coordination-kit/");
@@ -554,9 +268,16 @@ describe("standalone init", () => {
 
   it("rejects invalid input and existing managed or symlinked state before overwriting", async () => {
     const root = fixture();
-    expect(await run(init, root, "--project", "sample", "--provider", "github")).toMatchObject({
-      code: EXIT_USAGE,
-    });
+    for (const args of [
+      ["--provider", "github"],
+      ["--repository", "owner/repo"],
+      ["--role", "only"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run(init, root, "--project", "sample", ...args), args[0]).toMatchObject({
+        code: EXIT_USAGE,
+      });
+    }
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
     expect(await run(init, fixture(false), "--project", "sample")).toMatchObject({
       code: EXIT_INVALID,
@@ -573,7 +294,7 @@ describe("standalone init", () => {
     writeFileSync(join(managed, "var", "registry.json"), "{}");
     expect(await run(init, managed, "--project", "sample")).toMatchObject({
       code: EXIT_INVALID,
-      err: expect.stringContaining("already has a shared workspace layout"),
+      err: expect.stringContaining("conflicting workspace state"),
     });
     expect(existsSync(join(managed, ".coordination-kit"))).toBe(false);
   });
@@ -581,7 +302,7 @@ describe("standalone init", () => {
   it("preserves a pending initial configuration and refuses independently tracked runtime paths", async () => {
     const root = fixture();
     const configPath = join(root, "coordination-kit.json");
-    const config = '{"schema":1,"project":{"id":"sample","roles":["maintainer"]}}';
+    const config = '{"schema":2,"apps":{"sample":{"path":"."}}}';
     writeFileSync(configPath, config);
     expect(await run(init, root, "--project", "other")).toMatchObject({ code: EXIT_INVALID });
     expect(existsSync(join(root, ".coordination-kit"))).toBe(false);
@@ -663,53 +384,137 @@ describe("standalone init", () => {
   });
 });
 
-describe("standalone project register", () => {
-  it("records exact revisions and prevents replacing or duplicating bindings", async () => {
+describe("standalone join", () => {
+  it.each([
+    ["CODEX_THREAD_ID", "codex", ".agents", ".claude"],
+    ["CLAUDE_CODE_SESSION_ID", "claude", ".claude", ".agents"],
+  ])(
+    "binds the sole role from a %s session and syncs the managed set for that harness",
+    async (variable, harness, installed, other) => {
+      const root = fixture();
+      await run(init, root, "--project", "sample");
+      const join_ = joiner(root, { [variable]: MAINTAINER });
+      expect(await join_("sample")).toMatchObject({
+        code: EXIT_OK,
+        json: {
+          bound: true,
+          conversation: MAINTAINER,
+          harness,
+          role: "sample",
+          skillSync: { status: "synced" },
+        },
+      });
+      for (const skill of ["lifecycle", "session", "status"]) {
+        expect(
+          existsSync(join(root, installed, "skills", `coordination-${skill}`, "SKILL.md")),
+        ).toBe(true);
+      }
+      expect(existsSync(join(root, installed, "skills", ".coordination-kit.json"))).toBe(true);
+      for (const skill of ["handoff", "recovery"]) {
+        expect(existsSync(join(root, installed, "skills", `coordination-${skill}`))).toBe(false);
+      }
+      expect(existsSync(join(root, installed, "skills", "agent-cleanup"))).toBe(false);
+      expect(existsSync(join(root, other, "skills"))).toBe(false);
+      expect(readRegistry(loadLayout(root)).roles.sample).toMatchObject({
+        conversations: { [harness]: MAINTAINER },
+        worktree: ".",
+      });
+      expect(await join_()).toMatchObject({ code: EXIT_OK, json: { bound: false } });
+    },
+  );
+
+  it("binds and reports an untouched unmanaged skill conflict", async () => {
+    const root = fixture();
+    await run(init, root, "--project", "sample");
+    const path = join(root, ".agents", "skills", "coordination-lifecycle");
+    mkdirSync(path, { recursive: true });
+    writeFileSync(join(path, "SKILL.md"), "Local lifecycle.\n");
+    const result = await joiner(root, { CODEX_THREAD_ID: MAINTAINER })("sample");
+    expect(result).toMatchObject({
+      code: EXIT_OK,
+      json: {
+        conversation: MAINTAINER,
+        skillSync: { conflicts: [{ reason: "unmanaged-bytes" }], status: "conflict" },
+      },
+    });
+    expect(readRegistry(loadLayout(root)).roles.sample?.conversations.codex).toBe(MAINTAINER);
+    expect(readFileSync(join(path, "SKILL.md"), "utf8")).toBe("Local lifecycle.\n");
+    expect(existsSync(join(root, ".agents", "skills", "coordination-status"))).toBe(false);
+  });
+
+  it("refuses a plain shell and an ambiguous session without changing the registry", async () => {
+    const root = fixture();
+    await run(init, root, "--project", "sample");
+    const both = { CLAUDE_CODE_SESSION_ID: REVIEWER, CODEX_THREAD_ID: MAINTAINER };
+    expect(await joiner(root, {})("sample")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: session-required\n",
+    });
+    expect(await joiner(root, both)("sample")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: caller-ambiguous\n",
+    });
+    expect(await joiner(root, { CODEX_THREAD_ID: "malformed" })("sample")).toMatchObject({
+      code: EXIT_INVALID,
+      err: "coordination-kit: invalid-native-id\n",
+    });
+    expect(readRegistry(loadLayout(root)).revision).toBe(1);
+  });
+
+  it("addresses each role of a project with several and binds one conversation per role", async () => {
     const root = fixture();
     await run(init, root, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
-    const maintainer = ["--role", "maintainer", "--harness", "codex", "--native-id", MAINTAINER];
-    expect(
-      await run(projectRegister, root, ...maintainer, "--native-project-id", "session-project"),
-    ).toMatchObject({ code: EXIT_OK, json: { duplicate: false, revision: 2, worktree: "." } });
-    expect(await run(projectRegister, root, ...maintainer)).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true, revision: 2 },
-    });
-    const reviewer = ["--role", "reviewer", "--harness", "claude", "--native-id"];
-    expect(await run(projectRegister, root, ...reviewer, MAINTAINER)).toMatchObject({
+    const maintainer = joiner(root, { CODEX_THREAD_ID: MAINTAINER });
+    const reviewer = joiner(root, { CLAUDE_CODE_SESSION_ID: REVIEWER });
+    expect(await maintainer("sample")).toMatchObject({
       code: EXIT_INVALID,
-      err: expect.stringContaining("already bound to another role"),
+      err: "coordination-kit: role-unconfigured\n",
     });
-    expect(
-      await run(projectRegister, root, ...reviewer, REVIEWER, "--native-project-id", "unrelated"),
-    ).toMatchObject({ code: EXIT_INVALID, err: expect.stringContaining("already in use") });
-    expect(await run(projectRegister, root, ...reviewer, REVIEWER)).toMatchObject({
+    expect(await maintainer()).toMatchObject({ err: "coordination-kit: caller-unbound\n" });
+    expect(await maintainer("sample/maintainer")).toMatchObject({
       code: EXIT_OK,
-      json: { revision: 3 },
+      json: { bound: true, registry: { revision: 2 }, role: "sample/maintainer" },
     });
-    expect(
-      await run(
-        projectRegister,
-        root,
-        "--role",
-        "maintainer",
-        "--harness",
-        "claude",
-        "--native-id",
-        MAINTAINER,
-      ),
-    ).toMatchObject({ code: EXIT_INVALID });
+    expect(await maintainer("sample/reviewer")).toMatchObject({
+      err: "coordination-kit: caller-bound\n",
+    });
+    expect(await reviewer("sample/reviewer")).toMatchObject({
+      code: EXIT_OK,
+      json: { harness: "claude", registry: { revision: 3 } },
+    });
+    expect(await joiner(root, { CODEX_THREAD_ID: OTHER })("sample/maintainer")).toMatchObject({
+      err: "coordination-kit: role-bound: move it with handoff open\n",
+    });
     expect(readRegistry(loadLayout(root))).toMatchObject({
-      host: { nativeProjectId: "session-project" },
       revision: 3,
       roles: {
-        maintainer: { conversations: { codex: MAINTAINER }, harness: "codex" },
-        reviewer: { conversations: { claude: REVIEWER }, harness: "claude" },
+        "sample/maintainer": { conversations: { codex: MAINTAINER } },
+        "sample/reviewer": { conversations: { claude: REVIEWER }, harness: "claude" },
       },
     });
   });
 
-  it("derives the caller checkout from a nested directory in a linked worktree", async () => {
+  it("binds a role added to an existing project configuration", async () => {
+    const root = fixture();
+    await run(init, root, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
+    writeFileSync(
+      join(root, "coordination-kit.json"),
+      JSON.stringify({
+        apps: { sample: { path: ".", roles: ["maintainer", "reviewer", "constructor"] } },
+        schema: 2,
+      }),
+    );
+    expect(await joiner(root, { CODEX_THREAD_ID: REVIEWER })("sample/constructor")).toMatchObject({
+      code: EXIT_OK,
+      json: { registry: { revision: 2 }, role: "sample/constructor" },
+    });
+    expect(readRegistry(loadLayout(root)).roles["sample/constructor"]).toMatchObject({
+      conversations: { codex: REVIEWER },
+      worktree: ".",
+    });
+  });
+
+  it("joins from a linked worktree with the primary checkout as the root", async () => {
     const root = fixture();
     git(root, [
       "-c",
@@ -724,152 +529,11 @@ describe("standalone project register", () => {
     expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
     const linked = join(root, "linked");
     git(root, ["worktree", "add", "--detach", linked, "HEAD"]);
-    const nested = join(linked, "nested");
-    mkdirSync(nested);
-    const register = (cwd: string, ...args: string[]) =>
-      run(
-        (io, _, argv) => main({ ...io, cwd, env: { CODEX_THREAD_ID: MAINTAINER } }, argv),
-        root,
-        "--repository-root",
-        root,
-        "project",
-        "register",
-        ...args,
-      );
-    expect(await register(nested)).toMatchObject({
+    expect(await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, linked)("sample")).toMatchObject({
       code: EXIT_OK,
-      json: { worktree: "linked", duplicate: false },
+      json: { role: "sample", session: { cwd: linked } },
     });
-    expect(await register(linked)).toMatchObject({ code: EXIT_OK, json: { duplicate: true } });
-    expect(await register(root)).toMatchObject({ code: EXIT_INVALID });
-    expect(await register(root, "--worktree", "linked")).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true },
-    });
-    expect(readRegistry(loadLayout(root)).roles.maintainer?.worktree).toBe("linked");
-  });
-
-  it("requires an explicit worktree outside the project's checkouts", async () => {
-    const root = fixture();
-    expect(await run(init, root, "--project", "sample")).toMatchObject({ code: EXIT_OK });
-    const register = (cwd: string, ...args: string[]) =>
-      run(
-        (io, repo, argv) =>
-          projectRegister({ ...io, cwd, env: { CODEX_THREAD_ID: MAINTAINER } }, repo, argv),
-        root,
-        ...args,
-      );
-    const unrelated = fixture();
-    const outside = fixture(false);
-    const denied = { code: EXIT_USAGE, err: expect.stringContaining("--worktree") };
-    expect(await register(unrelated)).toMatchObject(denied);
-    expect(await register(outside)).toMatchObject(denied);
-    expect(readRegistry(loadLayout(root)).revision).toBe(1);
-    expect(await register(outside, "--worktree", ".")).toMatchObject({
-      code: EXIT_OK,
-      json: { worktree: ".", revision: 2 },
-    });
-  });
-
-  it("accepts an in-repository linked checkout and rejects an unrelated or nested target", async () => {
-    const root = fixture();
-    git(root, [
-      "-c",
-      "user.name=Fixture",
-      "-c",
-      "user.email=fixture@example.invalid",
-      "commit",
-      "--allow-empty",
-      "-qm",
-      "Start the project",
-    ]);
-    await run(init, root, "--project", "sample");
-    const path = join(root, "linked");
-    git(root, ["worktree", "add", "-qb", "worker", path]);
-    const args = ["--role", "maintainer", "--harness", "codex", "--native-id", MAINTAINER];
-    mkdirSync(join(path, "nested"));
-    expect(await run(projectRegister, root, ...args, "--worktree", "linked/nested")).toMatchObject({
-      code: EXIT_INVALID,
-    });
-    expect(await run(projectRegister, root, ...args, "--worktree", fixture())).toMatchObject({
-      code: EXIT_USAGE,
-    });
-    expect(await run(projectRegister, root, ...args, "--worktree", "linked")).toMatchObject({
-      code: EXIT_OK,
-      json: { worktree: "linked" },
-    });
-    expect(await run(init, path, "--project", "sample")).toMatchObject({ code: EXIT_INVALID });
-  });
-});
-
-describe("standalone project role defaults", () => {
-  const registration = ["--harness", "codex", "--native-id", MAINTAINER];
-  const proposal = [
-    "task-0001",
-    "--native-id",
-    MAINTAINER,
-    "--title",
-    "Check the workflow",
-    "--description",
-    "Check the project inputs.",
-  ];
-
-  it("uses the sole configured role and still rejects invalid explicit roles", async () => {
-    const root = fixture();
-    await run(init, root, "--project", "sample", "--role", "builder");
-    expect(await run(projectRegister, root, "--native-id", MAINTAINER)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--harness"),
-    });
-    expect(await run(projectRegister, root, "--harness", "codex")).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--native-id"),
-    });
-    expect(await run(projectRegister, root, ...registration)).toMatchObject({
-      code: EXIT_OK,
-      json: { role: "builder" },
-    });
-    expect(await run(projectRegister, root, ...registration, "--role", "builder")).toMatchObject({
-      code: EXIT_OK,
-      json: { duplicate: true, role: "builder" },
-    });
-    expect(await run(projectRegister, root, ...registration, "--role", "")).toMatchObject({
-      code: EXIT_INVALID,
-    });
-    expect(await run(projectRegister, root, ...registration, "--role", "maintainer")).toMatchObject(
-      {
-        code: EXIT_INVALID,
-      },
-    );
-    expect(await run(taskPropose, root, ...proposal, "--owner", "")).toMatchObject({
-      code: EXIT_USAGE,
-    });
-    expect(await run(taskPropose, root, ...proposal, "--owner", "maintainer")).toMatchObject({
-      code: EXIT_INVALID,
-    });
-    expect(await run(taskPropose, root, ...proposal)).toMatchObject({
-      code: EXIT_OK,
-      json: { task: { owner: "builder" } },
-    });
-  });
-
-  it("requires an explicit selection when several roles are configured", async () => {
-    const root = fixture();
-    await run(init, root, "--project", "sample", "--role", "maintainer", "--role", "reviewer");
-    expect(await run(projectRegister, root, ...registration)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--role"),
-    });
-    expect(await run(projectRegister, root, ...registration, "--role", "maintainer")).toMatchObject(
-      { code: EXIT_OK },
-    );
-    expect(await run(taskPropose, root, ...proposal)).toMatchObject({
-      code: EXIT_USAGE,
-      err: expect.stringContaining("--owner"),
-    });
-    expect(await run(taskPropose, root, ...proposal, "--owner", "maintainer")).toMatchObject({
-      code: EXIT_OK,
-      json: { task: { owner: "maintainer" } },
-    });
+    expect(readRegistry(loadLayout(root)).roles.sample?.worktree).toBe(".");
+    expect(await run(init, linked, "--project", "sample")).toMatchObject({ code: EXIT_INVALID });
   });
 });

@@ -2,19 +2,21 @@ import { statSync } from "node:fs";
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { effectiveReadiness, harnessReadiness } from "../../commands/harness/readiness.ts";
-import type { Layout } from "../../core/configuration/layout.ts";
-import { coordinatorConfig, registryInput } from "../../core/testFixtures.ts";
+import { roleCheck } from "../../commands/roleCheck.ts";
+import { type Layout, validateConfig } from "../../core/configuration/layout.ts";
+import { CODEX_TECH, coordinatorConfig, registryInput } from "../../core/testFixtures.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { connectControl } from "../codex/rpc.ts";
 import { resolveCodexControlSocket } from "./endpoints.ts";
 
-const SOCKET_MISSING =
-  "set CODEX_CONTROL_SOCKET to an available absolute Codex control socket path";
 const HOME = "/managed-home";
 const MANAGED = `${HOME}/.codex/app-server-control/app-server-control.sock`;
-const SCOPE = { roles: ["archies-dog-walks/tech"] };
-const LAYOUT = { config: coordinatorConfig() } as unknown as Layout;
+const ROLES = ["archies-dog-walks/tech"];
+const UNAVAILABLE = {
+  ok: false,
+  roles: [{ exists: null, problem: "socket-unavailable", socket: false }],
+};
+const LAYOUT = { config: validateConfig(coordinatorConfig()) } as unknown as Layout;
 const REGISTRY = { ...registryInput(), harness: "codex" } as unknown as Registry;
 
 vi.mock("node:fs", async (original) => ({
@@ -62,36 +64,24 @@ describe("Codex endpoint selection", () => {
     );
   });
 
-  it("uses the same managed socket for direct and mixed readiness", async () => {
+  it("checks a Codex role over the managed socket", async () => {
     const close = vi.fn();
-    const call = vi.fn();
-    vi.mocked(connectControl).mockResolvedValueOnce({ call, close }).mockResolvedValueOnce({
-      call,
-      close,
+    const call = vi.fn(() => Promise.resolve({ thread: { id: CODEX_TECH } }));
+    vi.mocked(connectControl).mockResolvedValueOnce({ call, close });
+    const result = await roleCheck({ HOME }, LAYOUT, REGISTRY, ROLES);
+    expect(result).toMatchObject({ ok: true, roles: [{ exists: true, socket: true }] });
+    expect(statSync).toHaveBeenCalledExactlyOnceWith(MANAGED);
+    expect(connectControl).toHaveBeenCalledExactlyOnceWith(expect.any(Number), MANAGED);
+    expect(call).toHaveBeenCalledExactlyOnceWith("thread/read", {
+      includeTurns: false,
+      threadId: CODEX_TECH,
     });
-    const direct = await harnessReadiness({ HOME }, LAYOUT, REGISTRY, "codex", SCOPE);
-    const mixed = await effectiveReadiness({ HOME }, LAYOUT, REGISTRY, SCOPE);
-
-    expect(direct.ready).toBe(true);
-    expect(mixed.ready).toBe(true);
-    expect(mixed.adapters.codex).toEqual(direct.adapter);
-    expect(statSync).toHaveBeenCalledTimes(2);
-    expect(connectControl).toHaveBeenNthCalledWith(1, expect.any(Number), MANAGED);
-    expect(connectControl).toHaveBeenNthCalledWith(2, expect.any(Number), MANAGED);
-    expect(close).toHaveBeenCalledTimes(2);
-    expect(call).not.toHaveBeenCalled();
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("refuses a socket override containing NUL without managed discovery", async () => {
-    const result = await harnessReadiness(
-      { CODEX_CONTROL_SOCKET: "/explicit\0socket", HOME },
-      LAYOUT,
-      REGISTRY,
-      "codex",
-      SCOPE,
-    );
-    expect(result.adapter).toEqual({ reason: SOCKET_MISSING, status: "unavailable" });
-    expect(result.ready).toBe(false);
+    const env = { CODEX_CONTROL_SOCKET: "/explicit\0socket", HOME };
+    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
     expect(statSync).not.toHaveBeenCalled();
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -100,14 +90,8 @@ describe("Codex endpoint selection", () => {
     vi.mocked(statSync).mockImplementationOnce(() => {
       throw new Error("missing socket");
     });
-    const result = await effectiveReadiness(
-      { CODEX_CONTROL_SOCKET: "/explicit/missing.sock", HOME },
-      LAYOUT,
-      REGISTRY,
-      SCOPE,
-    );
-    expect(result.adapters.codex).toEqual({ reason: SOCKET_MISSING, status: "unavailable" });
-    expect(result.ready).toBe(false);
+    const env = { CODEX_CONTROL_SOCKET: "/explicit/missing.sock", HOME };
+    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
     expect(statSync).toHaveBeenCalledExactlyOnceWith("/explicit/missing.sock");
     expect(connectControl).not.toHaveBeenCalled();
   });
@@ -116,29 +100,14 @@ describe("Codex endpoint selection", () => {
     vi.mocked(statSync).mockImplementationOnce(() => {
       throw new Error("missing socket");
     });
-    const result = await harnessReadiness({ HOME }, LAYOUT, REGISTRY, "codex", SCOPE);
-    expect(result.adapter).toEqual({
-      reason: "the managed Codex control socket is unavailable",
-      status: "unavailable",
-    });
-    expect(result.ready).toBe(false);
+    expect(await roleCheck({ HOME }, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
     expect(statSync).toHaveBeenCalledExactlyOnceWith(MANAGED);
     expect(connectControl).not.toHaveBeenCalled();
   });
 
   it("does not fall back when the explicitly configured socket refuses a probe", async () => {
-    const result = await harnessReadiness(
-      { CODEX_CONTROL_SOCKET: "/explicit/refused.sock", HOME },
-      LAYOUT,
-      REGISTRY,
-      "codex",
-      SCOPE,
-    );
-    expect(result.adapter).toEqual({
-      reason: "the Codex control socket refused the connection",
-      status: "unavailable",
-    });
-    expect(result.ready).toBe(false);
+    const env = { CODEX_CONTROL_SOCKET: "/explicit/refused.sock", HOME };
+    expect(await roleCheck(env, LAYOUT, REGISTRY, ROLES)).toMatchObject(UNAVAILABLE);
     expect(connectControl).toHaveBeenCalledExactlyOnceWith(
       expect.any(Number),
       "/explicit/refused.sock",

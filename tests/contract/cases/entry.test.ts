@@ -66,7 +66,7 @@ suite("entry", () => {
     async () => {
       const ws = workspace();
       const status = ["question", "list"];
-      const ok = impl.command(ws, ["harness", "ready"]);
+      const ok = impl.command(ws, ["role", "check"]);
       const run = (env: Record<string, string>, extra: string[] = []) =>
         execute({
           ...ok,

@@ -25,7 +25,7 @@ export function claudeProjectsDir(env: NodeJS.ProcessEnv): string | null {
 }
 
 /** The one regular file `<id>.jsonl` across the project directories; null for none or several. */
-function transcriptPath(projectsDir: string, sessionId: string): string | null {
+export function transcriptPath(projectsDir: string, sessionId: string): string | null {
   let projects;
   try {
     projects = readdirSync(projectsDir, { withFileTypes: true });

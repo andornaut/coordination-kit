@@ -112,7 +112,7 @@ describe("dispatcher", () => {
       "question open [SAFE_ID] --title TEXT [--work WORK_ID] [--option LABEL ...]",
     );
     expect(exact.out).not.toContain("--options-file");
-    expect((await dispatch("help", "harness")).out).toContain("harness doctor --role ROLE ...");
+    expect((await dispatch("help", "role")).out).toContain("role check [ADDRESS...]");
     expect((await dispatch("help", "work")).out).toContain("work check [--decisions]\n");
   });
 
@@ -139,13 +139,12 @@ describe("dispatcher", () => {
   it("requires positional syntax for every supplied ID", () => {
     const commands = Object.entries(SPECS).filter(([, spec]) => "id" in spec.options);
     expect(commands).toHaveLength(13);
-    for (const [name, { options }] of commands) {
-      const rest = name === "handoff state" ? ["prepared"] : [];
-      const parse = (...args: string[]) => parseOptions(options, [...args, ...rest], rest.length);
-      expect(parse("item")).toEqual({ positionals: rest, values: { id: "item" } });
+    for (const [, { options }] of commands) {
+      const parse = (...args: string[]) => parseOptions(options, args);
+      expect(parse("item")).toEqual({ positionals: [], values: { id: "item" } });
       expect(() => parse("--id", "item")).toThrow(Usage);
       expect(() => parse("--id=-item")).toThrow(Usage);
-      expect(parse("--", "-item")).toEqual({ positionals: rest, values: { id: "-item" } });
+      expect(parse("--", "-item")).toEqual({ positionals: [], values: { id: "-item" } });
       expect(() => parse("item", "--id=item")).toThrow(Usage);
     }
   });
@@ -158,12 +157,11 @@ describe("dispatcher", () => {
         const help = await dispatch(...words, "--help");
         expect(help.code).toBe(EXIT_OK);
         expect(help.out).not.toContain("--id");
-        const rest = name === "handoff state" ? ["sent"] : [];
-        expect(await dispatch(...words, ...rest, "--id", "item")).toMatchObject({
+        expect(await dispatch(...words, "--id", "item")).toMatchObject({
           code: EXIT_USAGE,
           out: "",
         });
-        expect(await dispatch(...words, ...rest, "--id=item")).toMatchObject({
+        expect(await dispatch(...words, "--id=item")).toMatchObject({
           code: EXIT_USAGE,
           out: "",
         });
@@ -210,7 +208,7 @@ describe("dispatcher", () => {
     expect(help.out).toContain("usage: coordination-kit msg send");
     expect(help.out).toContain("--to ROLE");
     expect(help.out).toContain("--root DIR");
-    expect(help.out).not.toContain("harness doctor");
+    expect(help.out).not.toContain("role check");
     const invalid = await Promise.all(
       [
         ["--help", "--help"],
@@ -289,25 +287,18 @@ describe("retired commands", () => {
   });
 });
 
-describe("harness ready", () => {
-  it("reports a missing registry or an unreadable layout as not ready, not as a usage error", async () => {
+describe("role check", () => {
+  it("reports a missing registry or an unreadable layout as a failure, not as a usage error", async () => {
     const { base, root } = makeFixture();
-    const absent = await run(root, "harness", "ready", "--harness", "codex");
+    const absent = await run(root, "role", "check");
     expect(absent.code).toBe(EXIT_INVALID);
     expect(absent.out).toBe("");
     expect(absent.err).toMatch(/^coordination-kit: /);
-    const missing = await run(
-      join(base, "no-game-coordinator"),
-      "harness",
-      "ready",
-      "--harness",
-      "claude",
-    );
+    const missing = await run(join(base, "no-game-coordinator"), "role", "check");
     expect(missing.code).toBe(EXIT_INVALID);
     expect(missing.err).toMatch(/^coordination-kit: /);
-    expect((await run(root, "harness", "ready", "--harness", "claude", "--extra")).code).toBe(
-      EXIT_USAGE,
-    );
+    expect((await run(root, "role", "check", "--harness", "claude")).code).toBe(EXIT_USAGE);
+    expect((await run(root, "role", "check", "Bad App")).code).toBe(EXIT_USAGE);
   });
 });
 

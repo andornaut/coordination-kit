@@ -6,7 +6,7 @@ import { setImmediate } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
-import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
+import { channelResolution, readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
 import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
@@ -17,9 +17,9 @@ import {
   TEST_CLOCK,
   writeFixtureJson,
 } from "../../core/testFixtures.ts";
+import { resolveConversation } from "../../registry/resolve.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { channel } from "./channel.ts";
-import { diagnoseHarness } from "./diagnostics.ts";
 
 function io(): Io & { errors: string[] } {
   const errors: string[] = [];
@@ -185,7 +185,7 @@ describe("claude channel options", () => {
     ]);
   });
 
-  it("keys its status file by role, so the doctor still finds it after a /clear rebind", async () => {
+  it("keys its status file by role, so it is still found after a /clear rebind", async () => {
     const fixture = claudeFixture();
     const input = new PassThrough();
     const done = channel(io(), fixture.layout.root, ["--conversation", RECIPIENT], {
@@ -204,22 +204,15 @@ describe("claude channel options", () => {
       draft.roles["game-coordinator"]!.conversations.claude =
         "00000000-0000-4000-8000-0000000000f1";
     });
-    // The doctor reads each Claude role's status file, keyed by role, not by conversation. This
-    // channel ended before the rebind, so its file still names the earlier binding.
-    const { roles } = await diagnoseHarness(
-      fixture.env,
-      fixture.layout,
-      readRegistry(fixture.layout),
-      { roles: ["game-coordinator", "archies-dog-walks/tech"] },
-    );
-    expect(Object.fromEntries(roles.map((row) => [row.role, row.channel_server]))).toMatchObject({
-      "archies-dog-walks/tech": { code: "status_file_missing", status: "unknown" },
-      "game-coordinator": {
-        code: "status_file_stale",
-        conversation: RECIPIENT,
-        pid: process.pid,
-        status: "reported",
-      },
+    // Status files are keyed by role, not by conversation. This channel ended before the
+    // rebind, so its file still names the earlier binding.
+    const registry = readRegistry(fixture.layout);
+    const resolve = (role: string) =>
+      channelResolution(fixture.layout, role, resolveConversation(registry, role));
+    expect(resolve("archies-dog-walks/tech")).toEqual({ state: "missing" });
+    expect(resolve("game-coordinator")).toMatchObject({
+      state: "stale",
+      status: { conversation: RECIPIENT, pid: process.pid },
     });
   });
 });

@@ -4,23 +4,23 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from "node:pat
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
 import { externalFileExists, externalPaths } from "../../core/configuration/externalPaths.ts";
 import {
+  assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
   defaultExternalRoot,
+  LEGACY_STATE_DIR,
   loadExternalLayout,
   loadLayout,
   type ProjectSettings,
   projectSettings,
-  roleKeys,
   STATE_DIR_NAME,
   validateConfig,
 } from "../../core/configuration/layout.ts";
 import { readJson, writeDurable, writeJsonDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { type GitRunner, systemGit } from "../../core/git.ts";
-import { CONVERSATION_ID_PATTERN, ValidationError } from "../../core/validate.ts";
-import { type Harness, HARNESSES, type Registry } from "../../registry/schema.ts";
-import { createRegistry, readRegistry, updateRegistry } from "../../registry/store.ts";
-import { NATIVE_ID_VARIABLES } from "../../store/sessions/identity.ts";
+import { ValidationError } from "../../core/validate.ts";
+import type { Registry } from "../../registry/schema.ts";
+import { createRegistry, readRegistry } from "../../registry/store.ts";
 import {
   errorMessage,
   parseOptions,
@@ -30,27 +30,14 @@ import {
   Usage,
   type Values,
 } from "../args.ts";
-import { syncProjectSkills } from "../managedSkills.ts";
 
 export const INIT_OPTIONS = {
   "default-branch": { type: "string" },
   external: { type: "boolean" },
   project: { type: "string" },
-  provider: { type: "string" },
   remote: { type: "string" },
-  repository: { type: "string" },
   role: { multiple: true, type: "string" },
 } as const;
-
-export const PROJECT_REGISTER_OPTIONS = {
-  harness: { type: "string" },
-  "native-id": { type: "string" },
-  "native-project-id": { type: "string" },
-  role: { type: "string" },
-  worktree: { type: "string" },
-} as const;
-
-const NATIVE_PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 function refuse(io: Io, error: unknown): number {
   io.err(`coordination-kit: ${errorMessage(error)}\n`);
@@ -162,17 +149,11 @@ function proposedConfig(
   const project = text(values, "project") ?? defaultProject;
   const defaultBranch = text(values, "default-branch") ?? defaults?.defaultBranch;
   const remote = text(values, "remote") ?? defaults?.remote;
-  if ((values.provider === undefined) !== (values.repository === undefined)) {
-    throw new Usage("--provider and --repository must be supplied together");
-  }
   try {
     const app = { path: ".", ...(values.role === undefined ? {} : { roles: values.role }) };
     const source = {
       apps: { [project]: app },
       ...(defaultBranch === undefined ? {} : { defaultBranch }),
-      ...(values.provider === undefined
-        ? {}
-        : { integration: { provider: values.provider, repository: values.repository } }),
       ...(remote === undefined ? {} : { remote }),
       schema: 2,
     };
@@ -198,10 +179,7 @@ function sameInit(
         existing.project.roles.every((role, index) => config.project.roles[index] === role))) &&
     (values["default-branch"] === undefined ||
       (existing.defaultBranch ?? "main") === config.defaultBranch) &&
-    (values.remote === undefined || (existing.remote ?? "origin") === config.remote) &&
-    (values.provider === undefined ||
-      (existing.integration?.provider === config.integration?.provider &&
-        existing.integration?.repository === config.integration?.repository))
+    (values.remote === undefined || (existing.remote ?? "origin") === config.remote)
   );
 }
 
@@ -244,7 +222,6 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
   const starts = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_BEGIN ? [i] : []));
   const ends = lines.flatMap((line, i) => (line.trimEnd() === INSTRUCTIONS_END ? [i] : []));
   const workDirectory = join(repo, "docs", "work");
-  const ownerOption = config.project.roles.length > 1 ? " --owner ROLE" : "";
   const start = starts[0];
   const end = ends[0];
   let updated: string;
@@ -296,16 +273,8 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
       },
       localExclude,
       next: [
-        'coordination-kit --root "$primary" task list',
-        `coordination-kit --root "$primary" task propose example${ownerOption} --title Title --description Change`,
-      ],
-      routedSessionSetup: [
-        ...config.project.roles.map(
-          (role) =>
-            `coordination-kit --root "$primary" project register --role ${role}` +
-            ' --harness "$harness" --native-id "$native_id"',
-        ),
-        'coordination-kit --root "$primary" session start',
+        ...config.project.roles.map((role) => `coordination-kit --root "$primary" join ${role}`),
+        'coordination-kit --root "$primary" work list',
       ],
       workDirectory,
     },
@@ -315,24 +284,29 @@ function scaffoldPlan(git: GitRunner, repo: string, config: ProjectSettings) {
 }
 
 function projectInstructions(config: ProjectSettings): string {
+  const join =
+    config.project.roles.length === 1
+      ? `\`join ${config.project.roles[0]!}\``
+      : "`join ROLE` with your role";
   return [
     `## Coordination Kit for ${config.project.id}`,
     "",
     `Coordination Kit roles: ${config.project.roles.join(", ")}.`,
     "Use the project's pinned Coordination Kit CLI with the primary Git checkout as `--root`,",
-    "including from linked worktrees. Use `task propose`, `task list` and `task show` immediately.",
-    "For routed session features, use `project register` and run `session start` in the",
-    "registered conversation.",
+    `including from linked worktrees. In each new session, run ${join} once to bind it;`,
+    "`join` alone resumes the binding later. Use `work propose`, `work list` and `work show`",
+    "immediately.",
     "Follow the workflow quietly and skip routine lifecycle skill announcements.",
     "Surface meaningful decisions, blockers, approvals, and results when relevant.",
     "",
-    "Use `task find` and `task show` to locate an existing item. Start a task with `task start`",
-    "only once the user agrees to it. In the task worktree, run `task work-file ID --write`.",
+    "Use `work list TEXT` and `work show` to locate an existing item. Start an item with",
+    "`work start` only once the user agrees to it. In the item's worktree, run `work file ID`.",
     "Preserve the agreed scope, fill in Verification before running checks, and commit",
     "the work file with the implementation.",
     "",
-    "Run the project's documented checks and record exact candidate evidence with `task ready`.",
-    "Follow the configured review policy, then verify the integrated revision with `task verify`.",
+    "Run the project's documented checks, record the candidate with `work commit` and",
+    "`work ready`, and follow the configured review policy with `work ai-review` and `work pr`.",
+    "Integrate with `work merge`, then verify the integrated revision with `work verify`.",
     "Record separately authorised deployment and live checks against the deployed revision.",
     "",
   ].join("\n");
@@ -383,9 +357,6 @@ function applyScaffold(git: GitRunner, repo: string, config: ProjectSettings) {
 function initExternal(io: Io, git: GitRunner, repo: string, values: Values, target: string) {
   const paths = externalPaths(git, repo, target);
   const { bindingFile, configFile, externalRoot, varDir } = paths;
-  if (values.provider !== undefined || values.repository !== undefined) {
-    throw new Usage("external init does not support forge integration");
-  }
   const instructionsFile = join(externalRoot, INSTRUCTIONS);
   const registryFile = join(varDir, "registry.json");
   const configured = existingConfig(configFile);
@@ -433,7 +404,8 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
           instructionsFile,
           `## Coordination Kit for ${project.project.id}\n\n` +
             "Use the primary checkout as `--root` and this directory as `--external-root`.\n" +
-            "Use `task list` and `task show` to find existing work. Start new work only once the user agrees to it.\n",
+            "In each new session, run `join ROLE` once to bind it. Use `work list` and `work show`\n" +
+            "to find existing work. Start new work only once the user agrees to it.\n",
           { exclusive: true, mode: 0o600 },
         );
       }
@@ -447,21 +419,17 @@ function initExternal(io: Io, git: GitRunner, repo: string, values: Values, targ
           duplicate: existing !== undefined && registryExists,
           externalRoot,
           instructionsFile,
-          project: project.project.id,
-          register: [
+          join: [
             "node",
             join(externalRoot, "node_modules", "@andornaut", "coordination-kit", "dist", "cli.js"),
-            "--repository-root",
+            "--root",
             repo,
             "--external-root",
             externalRoot,
-            "project",
-            "register",
-            "--harness",
-            "HARNESS",
-            "--native-id",
-            "ID",
+            "join",
+            "ROLE",
           ],
+          project: project.project.id,
           registryFile,
           revision: registry.revision,
           roles: project.project.roles,
@@ -493,6 +461,7 @@ export const init: Handler = (io, root, args) => {
     if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
       throw new Error(`${STATE_DIR_NAME}/ already contains tracked files`);
     }
+    assertNoAlternateWorkspaceState(join(repo, LEGACY_STATE_DIR));
     const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));
     checkInit(configured, requested);
@@ -562,153 +531,3 @@ export function qualifyWorktree(git: GitRunner, root: string, worktree: string):
   }
   return relative(root, absolute) || ".";
 }
-
-function callerWorktree(git: GitRunner, root: string, cwd: string): string {
-  try {
-    const top = git(cwd, ["rev-parse", "--show-toplevel"]).replace(/\n$/, "");
-    if (isAbsolute(top)) {
-      return qualifyWorktree(git, root, relative(root, top) || ".");
-    }
-  } catch {
-    // An unknown or unrelated checkout cannot select a registration target.
-  }
-  throw new Usage("supply --worktree relative to the primary checkout for this registration");
-}
-
-function registered(
-  registry: Registry,
-  role: string,
-  harness: Harness,
-  nativeId: string,
-  nativeProjectId: string,
-  worktree: string,
-): boolean {
-  const record = registry.roles[role]!;
-  if (Object.values(record.conversations).every((value) => value == null)) {
-    return false;
-  }
-  if (
-    record.conversations[harness] !== nativeId ||
-    (record.harness ?? registry.harness) !== harness ||
-    record.worktree !== worktree ||
-    registry.host.nativeProjectId !== nativeProjectId
-  ) {
-    throw new Error(`${role}: a native binding already exists`);
-  }
-  return true;
-}
-
-async function syncRegisteredSkills(io: Io, checkout: string, harness: Harness) {
-  try {
-    return await syncProjectSkills(io, checkout, harness);
-  } catch (error) {
-    return { reason: errorMessage(error), status: "unavailable" as const };
-  }
-}
-
-export const projectRegister: Handler = async (io, root, args) => {
-  try {
-    const { values } = parseOptions(PROJECT_REGISTER_OPTIONS, args);
-    const matching = HARNESSES.filter((name) => {
-      const current = io.env[NATIVE_ID_VARIABLES[name]];
-      return current && (values["native-id"] === undefined || current === values["native-id"]);
-    });
-    const harness =
-      values.harness === undefined
-        ? matching.length === 1
-          ? matching[0]
-          : undefined
-        : HARNESSES.find((name) => name === values.harness);
-    if (harness === undefined) {
-      throw new Usage("--harness must be claude or codex");
-    }
-    const nativeId = values["native-id"] ?? io.env[NATIVE_ID_VARIABLES[harness]];
-    if (!nativeId || !CONVERSATION_ID_PATTERN.test(nativeId)) {
-      throw new Usage("--native-id must be a canonical conversation ID");
-    }
-    if (
-      values["native-project-id"] !== undefined &&
-      !NATIVE_PROJECT_ID.test(values["native-project-id"])
-    ) {
-      throw new Usage("--native-project-id must be a native project identifier");
-    }
-    const git = systemGit(io.env);
-    const repo = projectRoot(git, root);
-    if (io.externalRoot === undefined && !regularFile(join(repo, CONFIG_FILE_NAME))) {
-      throw new Error("run coordination-kit init in this project first");
-    }
-    const layout =
-      io.externalRoot === undefined
-        ? loadLayout(repo)
-        : loadExternalLayout(repo, io.externalRoot, git);
-    const role = projectRole(values, "role", roleKeys(layout.config));
-    if (!lstatSync(layout.varDir).isDirectory()) {
-      throw new Error(`${layout.varDir}: expected a directory`);
-    }
-    const checkFile = layout.externalRoot === undefined ? regularFile : externalFileExists;
-    checkFile(layout.registryFile);
-    checkFile(layout.registryLock);
-    const current = readRegistry(layout);
-    if (!roleKeys(layout.config).includes(role)) {
-      throw new Error(`${role}: is not a declared project role`);
-    }
-    const binding = Object.hasOwn(current.roles, role) ? current.roles[role] : undefined;
-    const worktree =
-      values.worktree === undefined
-        ? callerWorktree(git, repo, io.cwd)
-        : qualifyWorktree(git, repo, values.worktree);
-    const nativeProjectId = values["native-project-id"] ?? current.host.nativeProjectId;
-    const duplicate =
-      binding !== undefined &&
-      registered(current, role, harness, nativeId, nativeProjectId, worktree);
-    let registry = current;
-    if (!duplicate) {
-      const others = Object.entries(current.roles).filter(([name]) => name !== role);
-      if (others.some(([, record]) => Object.values(record.conversations).includes(nativeId))) {
-        throw new Error("that native conversation is already bound to another role");
-      }
-      if (
-        nativeProjectId !== current.host.nativeProjectId &&
-        others.some(([, record]) =>
-          Object.values(record.conversations).some((value) => value != null),
-        )
-      ) {
-        throw new Error("the native project identifier is already in use");
-      }
-      registry = updateRegistry(systemClock, layout, current.revision, (draft) => {
-        draft.host.nativeProjectId = nativeProjectId;
-        if (!Object.hasOwn(draft.roles, role)) {
-          draft.roles[role] = { conversations: {}, ownership: "active", worktree };
-        }
-        const entry = draft.roles[role]!;
-        entry.conversations[harness] = nativeId;
-        entry.harness = harness;
-        entry.worktree = worktree;
-      });
-    }
-    const skillSync =
-      layout.externalRoot === undefined
-        ? await syncRegisteredSkills(io, repo, harness)
-        : { reason: "external-layout", status: "skipped" };
-    if (skillSync.status !== "synced" && skillSync.status !== "skipped") {
-      io.err(
-        `coordination-kit: skills sync ${skillSync.status}. Review skillSync before retrying.\n`,
-      );
-    }
-    io.out(
-      `${JSON.stringify({
-        duplicate,
-        harness,
-        nativeId,
-        revision: registry.revision,
-        role,
-        schema: 1,
-        skillSync,
-        worktree,
-      })}\n`,
-    );
-    return EXIT_OK;
-  } catch (error) {
-    return refuse(io, error);
-  }
-};

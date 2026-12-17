@@ -1,12 +1,9 @@
 // Every command's options: the one source for argument parsing and for the help text, so a flag a
 // command accepts always appears in exact-command help.
 import { type CommandSpec, formSynopsis, usageText } from "../core/cli/usage.ts";
-import { CALLER } from "./args.ts";
 import { DOCS_AUDIT_OPTIONS, DOCS_COMPACT_OPTIONS } from "./documentation.ts";
 import { GRAPH_OPTIONS, GRAPH_WHY_OPTIONS } from "./graph.ts";
-import { DOCTOR_OPTIONS } from "./harness/doctor.ts";
-import { HARNESS_READY_SPEC } from "./harness/ready.ts";
-import { INIT_OPTIONS, PROJECT_REGISTER_OPTIONS } from "./project/init.ts";
+import { INIT_OPTIONS } from "./project/init.ts";
 import {
   TASK_AI_REVIEW_OPTIONS,
   TASK_CLOSE_OPTIONS,
@@ -21,9 +18,9 @@ import {
   TASK_WORK_FILE_OPTIONS,
   TASK_WRITE_OPTIONS,
 } from "./project/tasks.ts";
-import { TOOLS_INSTALL_OPTIONS } from "./project/toolInstall.ts";
+import { INSTALL_OPTIONS } from "./project/toolInstall.ts";
+import { ROLE_CHECK_OPTIONS } from "./roleCheck.ts";
 import { ROLE_LIST_OPTIONS, WAKE_OPTIONS } from "./roleList.ts";
-import { SKILLS_INSTALL_OPTIONS, SKILLS_SYNC_OPTIONS } from "./skills.ts";
 import { STATUS_SPEC } from "./status.ts";
 import { HISTORY_PRUNE_OPTIONS } from "./store/historyPrune.ts";
 import { STORE_REBUILD_OPTIONS } from "./store/maintenance.ts";
@@ -47,13 +44,7 @@ import {
   QUESTION_OPEN_OPTIONS,
   QUESTION_PROJECT_OPTIONS,
 } from "./store/questions.ts";
-import {
-  HANDOFF_OPEN_OPTIONS,
-  HANDOFF_ROLE_OPTIONS,
-  HANDOFF_SHOW_OPTIONS,
-  HANDOFF_STATE_OPTIONS,
-  SESSION_START_OPTIONS,
-} from "./store/session.ts";
+import { HANDOFF_ID_OPTIONS, HANDOFF_OPEN_OPTIONS, JOIN_OPTIONS } from "./store/session.ts";
 import {
   WORK_BLOCK_OPTIONS,
   WORK_CHECK_OPTIONS,
@@ -77,8 +68,6 @@ const VALUES: Readonly<Record<string, string>> = {
   conversation: "UUID",
   "depends-on": "REPOSITORY:WORK_ID",
   evidence: "REF",
-  "expected-revision": "N",
-  harness: "claude|codex|default",
   id: "SAFE_ID",
   intent: "queue|unblock",
   limit: "N",
@@ -115,10 +104,6 @@ interface GroupedSpec extends CommandSpec {
     | "role"
     | "wake";
 }
-const SCOPE = {
-  app: { multiple: true, type: "string" },
-  role: { multiple: true, type: "string" },
-} as const;
 const INBOX = {
   forms: [["all?", "role?", "native-id?", "worker?"]],
   group: "msg",
@@ -147,48 +132,27 @@ export const SPECS = {
   init: {
     forms: [
       ["project?", "role?"],
-      ["project?", "role?", "provider", "repository"],
       ["external", "project?", "remote?", "default-branch?"],
     ],
     group: "project",
     options: INIT_OPTIONS,
     summary:
       "set up Coordination Kit in a Git repository, defaulting the project ID from its checkout",
-    values: {
-      "default-branch": "BRANCH",
-      project: "ID",
-      remote: "REMOTE",
-      provider: "github|gitlab",
-      repository: "OWNER/REPO",
-    },
+    values: { "default-branch": "BRANCH", project: "ID", remote: "REMOTE" },
   },
-  "tools install": {
+  install: {
     forms: [["archives"]],
     group: "project",
-    options: TOOLS_INSTALL_OPTIONS,
+    options: INSTALL_OPTIONS,
     summary: "install pinned tool archives from a local directory",
     values: { archives: "DIR" },
   },
-  "skills install": {
-    forms: [["SKILL", "harness"]],
-    group: "project",
-    options: SKILLS_INSTALL_OPTIONS,
-    summary: "install lifecycle, status, session, agent-cleanup or legacy handoff and recovery",
-    values: { harness: "codex|claude" },
-  },
-  "skills sync": {
-    forms: [["harness", "adopt?"]],
-    group: "project",
-    options: SKILLS_SYNC_OPTIONS,
-    summary: "install or update managed reusable skills and report local conflicts",
-    values: { adopt: "SKILL=SHA256", harness: "codex|claude" },
-  },
-  "project register": {
-    forms: [["role?", "harness?", "native-id?", "native-project-id?", "worktree?"]],
-    group: "project",
-    options: PROJECT_REGISTER_OPTIONS,
-    summary: "register the sole configured role and unique native session by default",
-    values: { harness: "claude|codex", "native-project-id": "ID", worktree: "PATH" },
+  join: {
+    forms: [["[ADDRESS]"]],
+    group: "session",
+    options: JOIN_OPTIONS,
+    summary:
+      "bind this session to a role, or resume its binding, then record the session start and sync managed skills",
   },
   "task propose": {
     forms: [
@@ -467,71 +431,61 @@ export const SPECS = {
     options: DECISION_LIST_OPTIONS,
     summary: "list decision records in recording order",
   },
-  "session start": {
-    forms: [["native-id?", "worker?"]],
-    group: "session",
-    options: SESSION_START_OPTIONS,
-    summary: "record your session start and print your binding, checkpoint and open counts",
-  },
   "handoff open": {
-    forms: [["role", "to", "id?", "native-id?", "worker?"]],
+    forms: [["HARNESS", "ADDRESS..."]],
     group: "session",
     options: HANDOFF_OPEN_OPTIONS,
-    summary: "open a handoff for selected roles or the full workspace",
-    values: { id: "ID", role: "ROLE|all", to: "claude|codex" },
+    summary:
+      "open a handoff to HARNESS (claude or codex) for the addressed roles, or all for every role on the other harness",
   },
   "handoff ready": {
-    forms: [["id?", "native-id?", "worker?"]],
+    forms: [["id?"]],
     group: "session",
-    options: HANDOFF_ROLE_OPTIONS,
+    options: HANDOFF_ID_OPTIONS,
     summary: "record your role ready from its source binding and set its handoff hold",
-  },
-  "handoff state": {
-    forms: [["STATE", "id", "native-id?", "worker?"]],
-    group: "session",
-    options: HANDOFF_STATE_OPTIONS,
-    summary: "move a handoff to prepared, sent, completed or cancelled",
     values: { id: "ID" },
   },
-  "handoff active": {
-    forms: [["id?", "native-id?", "worker?"]],
+  "handoff send": {
+    forms: [["id"]],
     group: "session",
-    options: HANDOFF_ROLE_OPTIONS,
-    summary: "record your role active from its target binding and release its handoff hold",
+    options: HANDOFF_ID_OPTIONS,
+    summary: "mark a handoff sent once every role is ready",
+    values: { id: "ID" },
+  },
+  "handoff complete": {
+    forms: [["id"]],
+    group: "session",
+    options: HANDOFF_ID_OPTIONS,
+    summary:
+      "make the target harness effective for every role, release the handoff holds and wake each role",
+    values: { id: "ID" },
+  },
+  "handoff cancel": {
+    forms: [["id"]],
+    group: "session",
+    options: HANDOFF_ID_OPTIONS,
+    summary: "keep each role on its source harness, release the handoff holds and wake each role",
+    values: { id: "ID" },
   },
   "handoff show": {
     forms: [["id?"]],
     group: "session",
-    options: HANDOFF_SHOW_OPTIONS,
-    summary: "print a handoff, else the latest, with per-role times and its holds",
+    options: HANDOFF_ID_OPTIONS,
+    summary: "print a handoff, else the latest, with per-role ready times and its holds",
     values: { id: "ID" },
-  },
-  "harness doctor": {
-    forms: [["app", "role?"], ["role"], []],
-    group: "harness",
-    options: DOCTOR_OPTIONS,
-    summary: "diagnose selected roles or the sole configured role without sending or activating",
-  },
-  "harness ready": HARNESS_READY_SPEC,
-  "harness select": {
-    forms: [
-      ["harness", "expected-revision", "app", "role?", "native-id?"],
-      ["harness", "expected-revision", "role", "native-id?"],
-    ],
-    group: "harness",
-    options: {
-      "native-id": CALLER["native-id"],
-      ...SCOPE,
-      "expected-revision": { type: "string" },
-      harness: { type: "string" },
-    },
-    summary: "atomically select harness overrides for an explicit scope without activating roles",
   },
   "role list": {
     forms: [["[ADDRESS...]"]],
     group: "role",
     options: ROLE_LIST_OPTIONS,
     summary: "print registered roles with their launch facts as JSON; needs no session",
+  },
+  "role check": {
+    forms: [["[ADDRESS...]"]],
+    group: "role",
+    options: ROLE_CHECK_OPTIONS,
+    summary:
+      "check each role's binding, its conversation on its harness and the Codex control socket; exit 1 unless all pass",
   },
   "wake status": {
     forms: [[]],

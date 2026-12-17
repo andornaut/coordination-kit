@@ -43,12 +43,7 @@ export {
   type TransferPhase,
   validateRegistry,
 } from "./schema.ts";
-export {
-  type HarnessSelection,
-  resolveSelectedRoles,
-  type RoleSelection,
-  selectHarness,
-} from "./selection.ts";
+export { applyHarness, switchHarness } from "./selection.ts";
 export {
   createRegistry,
   readRegistry,

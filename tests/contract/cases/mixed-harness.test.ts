@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -43,122 +43,123 @@ function uuid(n: number): string {
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
 }
 
+/** The roles of a game in configuration order, with their Claude and Codex conversation IDs. */
+function gameRoles(first: number, claude: boolean) {
+  return ["art", "gameplay", "tech"].map((role, offset) => ({
+    claude: claude ? uuid(first + offset * 2) : null,
+    codex: uuid(first + offset * 2 + (claude ? 1 : 0)),
+    role,
+  }));
+}
+
+/** Run a command as a plain shell, or as a session when `env` names one. */
+function run(ws: Workspace, words: string[], env: Record<string, string> = {}) {
+  const command = impl.bare(ws, words);
+  return execute({ ...command, env: { ...command.env, ...env } });
+}
+
+function registryText(ws: Workspace): string {
+  return readFileSync(join(ws.coordinator, ".coordination-kit", "registry.json"), "utf8");
+}
+
 suite("mixed harness CLI", () => {
   const workspace = workspaces();
 
   contract(
-    "target probes and scoped selection preserve unselected owners and delivery state",
+    "a handoff moves the selected roles and preserves unselected owners and delivery state",
     async () => {
       const ws = workspace({ game: ARCHIE });
       configure(ws);
       const before = structuredClone(ws.registry());
       const control = ws.read("delivery-control.json");
-      const target = await execute(
-        impl.bare(ws, ["harness", "ready", "--harness", "claude", "--app", ARCHIE, "--app", CHIBI]),
-      );
-      expect(target.code, target.stderr).toBe(0);
-      expect(JSON.parse(target.stdout).roles).toHaveLength(6);
+      const opened = await run(ws, ["handoff", "open", "claude", `${ARCHIE}/*`, `${CHIBI}/*`]);
+      expect(opened.code, opened.stderr).toBe(0);
+      const { handoff } = JSON.parse(opened.stdout);
+      expect(handoff).toMatchObject({ from: "codex", state: "preparing", to: "claude" });
+      expect(handoff.scope).toHaveLength(6);
       expect(ws.registry()).toEqual(before);
-      const selected = await execute(
-        impl.bare(ws, [
-          "harness",
-          "select",
-          "--harness",
-          "claude",
-          "--expected-revision",
-          "1",
-          "--app",
-          ARCHIE,
-          "--app",
-          CHIBI,
-        ]),
-      );
-      expect(selected.code, selected.stderr).toBe(0);
-      expect(JSON.parse(selected.stdout)).toEqual(ws.registry());
-      expect(ws.registry().harness).toBe("codex");
+      for (const { codex } of [...gameRoles(1, true), ...gameRoles(7, true)]) {
+        const ready = await run(ws, ["handoff", "ready"], { CODEX_THREAD_ID: codex });
+        expect(ready.code, ready.stderr).toBe(0);
+      }
+      expect((await run(ws, ["handoff", "send", handoff.id])).code).toBe(0);
+      const completed = await run(ws, ["handoff", "complete", handoff.id]);
+      expect(completed.code, completed.stderr).toBe(0);
+      expect(JSON.parse(completed.stdout).released).toHaveLength(6);
+      const after = ws.registry();
+      expect(after.harness).toBe("codex");
       for (const key of [`${ADA}/tech`, "game-coordinator", "art-kit"]) {
-        expect(ws.registry().roles[key]).toEqual(before.roles[key]);
+        expect(after.roles[key]).toEqual(before.roles[key]);
       }
       for (const game of [ARCHIE, CHIBI]) {
         for (const role of ["art", "gameplay", "tech"]) {
-          expect(ws.registry().roles[`${game}/${role}`]).toMatchObject({ harness: "claude" });
+          expect(after.roles[`${game}/${role}`]).toMatchObject({ harness: "claude" });
         }
       }
       expect(ws.read("delivery-control.json")).toBe(control);
       expect(ws.exists("runner.lock")).toBe(false);
-      expect(
-        ws
-          .calls()
-          .every((call) => call.tool === "claude" && call.args.join(" ") === "agents --json"),
-      ).toBe(true);
     },
   );
 
-  contract("mixed effective probes never query Claude identities through Codex", async () => {
+  contract("role check probes each role on its own harness and changes nothing", async () => {
     const ws = workspace({ game: ARCHIE });
     configure(ws);
-    const selected = await execute(
-      impl.bare(ws, [
-        "harness",
-        "select",
-        "--harness",
-        "claude",
-        "--expected-revision",
-        "1",
-        "--app",
-        ARCHIE,
-      ]),
-    );
-    expect(selected.code, selected.stderr).toBe(0);
+    const registry = ws.registry();
+    for (const role of ["art", "gameplay", "tech"]) {
+      registry.roles[`${ARCHIE}/${role}`]!.harness = "claude";
+    }
+    ws.writeRegistry(registry);
+    // Only Archie's Art has a Claude transcript; Chibi's Tech is the only unknown Codex thread.
+    const [art] = gameRoles(1, true);
+    const projects = join(ws.home, ".claude", "projects", "fixture");
+    mkdirSync(projects, { recursive: true });
+    writeFileSync(join(projects, `${art!.claude!}.jsonl`), "{}\n");
+    const unknown = gameRoles(7, true)[2]!.codex;
     const socket = await new CodexSocket(ws).listen();
+    socket.on("thread/read", (params: Record<string, unknown>) =>
+      params.threadId === unknown
+        ? { error: { message: "thread not found" } }
+        : { thread: { id: params.threadId } },
+    );
     ws.env.CODEX_CONTROL_SOCKET = socket.path;
     try {
-      const before = readFileSync(
-        join(ws.coordinator, ".coordination-kit", "registry.json"),
-        "utf8",
-      );
-      const result = await execute(
-        impl.bare(ws, [
-          "harness",
-          "ready",
-          "--app",
-          ARCHIE,
-          "--app",
-          CHIBI,
-          "--role",
-          "game-coordinator",
-        ]),
-      );
-      expect(result.code, result.stderr).toBe(0);
-      expect(JSON.parse(result.stdout)).toMatchObject({
-        harness: "mixed",
-        ready: true,
-        adapters: { claude: { status: "available" }, codex: { status: "available" } },
+      const before = registryText(ws);
+      const archie = await run(ws, ["role", "check", `${ARCHIE}/*`]);
+      expect(archie.code).toBe(1);
+      expect(JSON.parse(archie.stdout)).toMatchObject({
+        ok: false,
+        roles: [
+          { address: `${ARCHIE}/art`, exists: true, harness: "claude", ok: true },
+          { address: `${ARCHIE}/gameplay`, harness: "claude", problem: "conversation-missing" },
+          { address: `${ARCHIE}/tech`, harness: "claude", problem: "conversation-missing" },
+        ],
       });
-      expect(JSON.parse(result.stdout).roles).toHaveLength(7);
-      expect(socket.methods()).toEqual(["initialize", "initialized"]);
-      expect(readFileSync(join(ws.coordinator, ".coordination-kit", "registry.json"), "utf8")).toBe(
-        before,
-      );
-      const unavailable = await execute(
-        impl.bare(ws, ["harness", "ready", "--harness", "claude", "--app", ADA]),
-      );
-      expect(unavailable.code).toBe(1);
+      // Claude roles never reach the Codex socket.
+      expect(socket.methods()).toEqual([]);
+      const codex = await run(ws, ["role", "check", `${ADA}/*`, `${CHIBI}/art`]);
+      expect(codex.code, codex.stderr).toBe(0);
+      expect(JSON.parse(codex.stdout).roles).toHaveLength(4);
+      expect(socket.callsOf("thread/read")).toHaveLength(4);
+      const all = await run(ws, ["role", "check"]);
+      expect(all.code).toBe(1);
       expect(
-        JSON.parse(unavailable.stdout).roles.every(
-          (row: { status: string }) => row.status === "unavailable",
-        ),
-      ).toBe(true);
-      expect(
-        (
-          await execute(
-            impl.bare(ws, ["harness", "select", "--harness", "codex", "--expected-revision", "2"]),
-          )
-        ).code,
-      ).toBe(2);
-      expect((await execute(impl.bare(ws, ["harness", "ready", "--app", "unknown"]))).code).toBe(1);
+        JSON.parse(all.stdout)
+          .roles.filter((row: { ok: boolean }) => !row.ok)
+          .map((row: { address: string; problem: string }) => [row.address, row.problem]),
+      ).toEqual([
+        [`${ARCHIE}/gameplay`, "conversation-missing"],
+        [`${ARCHIE}/tech`, "conversation-missing"],
+        [`${CHIBI}/tech`, "conversation-unknown"],
+      ]);
+      expect(registryText(ws)).toBe(before);
+      expect((await run(ws, ["role", "check", "unknown"])).code).toBe(2);
+      expect((await run(ws, ["role", "check", "--harness", "claude"])).code).toBe(2);
     } finally {
       await socket.close();
     }
+    delete ws.env.CODEX_CONTROL_SOCKET;
+    expect((await run(ws, ["role", "check", `${ADA}/art`])).stdout).toContain(
+      '"problem":"socket-unavailable"',
+    );
   });
 });

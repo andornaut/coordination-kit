@@ -61,7 +61,7 @@ const WORKSPACE_STATE_FILES = [
 ] as const;
 
 /** Refuse coordination state left in `var/` by an unfinished layout migration. */
-function assertNoAlternateWorkspaceState(path: string): void {
+export function assertNoAlternateWorkspaceState(path: string): void {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (stat === undefined || (!stat.isDirectory() && !stat.isSymbolicLink())) {
     return;

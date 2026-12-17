@@ -84,29 +84,8 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       };
       writeFileSync(configFile, JSON.stringify(config));
     }
-    await setup(
-      "project",
-      "register",
-      "--role",
-      "product/maintainer",
-      "--harness",
-      "codex",
-      "--native-id",
-      MAINTAINER,
-      "--native-project-id",
-      "product",
-    );
-    await setup(
-      "project",
-      "register",
-      "--role",
-      "product/implementation",
-      "--harness",
-      "codex",
-      "--native-id",
-      OWNER,
-    );
-    expect(JSON.parse(await ok(OWNER, "session", "start")).checkpoint).toBe(
+    await setup("join", "product/maintainer");
+    expect(JSON.parse(await ok(OWNER, "join", "product/implementation")).checkpoint).toBe(
       ".coordination-kit/handoffs/product/implementation/current.md",
     );
 
@@ -554,16 +533,7 @@ it("keeps external task files private through readiness and a source-only merge"
     };
 
     await ok("init", "--project", "product");
-    await ok(
-      "project",
-      "register",
-      "--role",
-      "product",
-      "--harness",
-      "codex",
-      "--native-id",
-      MAINTAINER,
-    );
+    await ok("join", "product");
     await ok(
       "task",
       "propose",

@@ -133,18 +133,8 @@ it.each(["default", "explicit", "environment"] as const)(
         expect(existsSync(fallback)).toBe(false);
       }
 
-      await ok(
-        repo,
-        "project",
-        "register",
-        "--role",
-        "fixture",
-        "--harness",
-        "codex",
-        "--native-id",
-        CALLER,
-      );
-      const session = JSON.parse(await ok(linked, "session", "start"));
+      expect(JSON.parse(await ok(repo, "join", "fixture"))).toMatchObject({ bound: true });
+      const session = JSON.parse(await ok(linked, "join"));
       expect(session.checkpoint.startsWith(external + sep)).toBe(true);
 
       const id = "private-fixture";

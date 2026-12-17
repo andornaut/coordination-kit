@@ -257,7 +257,7 @@ describe("question commands", () => {
       },
     });
     await coordinator("msg", "send", "--to", ART_ROLE, "--body", "Independent work.");
-    expect((await art("session", "start")).json).toMatchObject({
+    expect((await art("join")).json).toMatchObject({
       questionRecovery: { pending: [{ id: "q-codex", title }], unread: 1 },
     });
     expect((await reader("question", "list", "--state", "pending")).json).toMatchObject({

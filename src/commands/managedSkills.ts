@@ -16,14 +16,18 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { Io } from "../core/cli/io.ts";
+import { VERSION } from "../core/cli/version.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
 
 export const SKILL_DIRECTORIES = { claude: ".claude", codex: ".agents" } as const;
+/** The bundled skills `join` keeps in sync. Handoff and recovery stay managed only where a sync
+ * before Coordination Kit 13 installed them. */
 export const MANAGED_SKILLS = {
   handoff: "coordination-handoff",
   lifecycle: "coordination-lifecycle",
   recovery: "coordination-recovery",
+  session: "coordination-session",
   status: "coordination-status",
 } as const;
 
@@ -42,10 +46,11 @@ interface ManifestEntry {
 interface Manifest {
   readonly schema: 1;
   readonly skills: Partial<Record<Skill, ManifestEntry>>;
+  /** The Coordination Kit version of the last completed sync. */
+  readonly version?: string;
 }
 
 type ConflictReason =
-  | "adoption-digest-mismatch"
   | "entry-changed"
   | "invalid-manifest"
   | "not-directory"
@@ -206,7 +211,8 @@ function manifestOf(path: string, bytes: Buffer | null): Manifest {
     !object(parsed) ||
     parsed.schema !== 1 ||
     !object(parsed.skills) ||
-    Object.keys(parsed).length !== 2
+    (parsed.version !== undefined && typeof parsed.version !== "string") ||
+    !Object.keys(parsed).every((key) => ["schema", "skills", "version"].includes(key))
   ) {
     conflict(path, "invalid-manifest");
   }
@@ -226,27 +232,11 @@ function manifestOf(path: string, bytes: Buffer | null): Manifest {
       sha256: entry.sha256,
     };
   }
-  return { schema: 1, skills };
-}
-
-type Approvals = ReadonlyMap<Skill, string>;
-
-export function skillAdoptions(values: readonly string[]): Approvals | null {
-  const approvals = new Map<Skill, string>();
-  for (const value of values) {
-    const [name, expected, ...other] = value.split("=");
-    const skill = name as Skill;
-    if (
-      !Object.hasOwn(MANAGED_SKILLS, skill) ||
-      !sha(expected) ||
-      other.length > 0 ||
-      approvals.has(skill)
-    ) {
-      return null;
-    }
-    approvals.set(skill, expected);
-  }
-  return approvals;
+  return {
+    schema: 1,
+    skills,
+    ...(typeof parsed.version === "string" ? { version: parsed.version } : {}),
+  };
 }
 
 function planSkill(
@@ -254,7 +244,6 @@ function planSkill(
   checkout: string,
   base: string,
   manifest: Manifest,
-  approvals: Approvals,
   skill: Skill,
 ): SkillUpdate {
   const folder = join(base, MANAGED_SKILLS[skill]);
@@ -264,17 +253,13 @@ function planSkill(
   const sha256 = digest(bytes);
   const current = digestOf(readEntry(checkout, path));
   const managed = manifest.skills[skill];
-  const approved = approvals.get(skill);
-  if (current !== null && current !== sha256) {
-    const reason =
-      approved !== undefined && approved !== current
-        ? "adoption-digest-mismatch"
-        : approved !== current && managed?.sha256 !== current && managed?.previous !== current
-          ? "unmanaged-bytes"
-          : null;
-    if (reason !== null) {
-      throw new SkillConflict({ path, reason, sha256: current, skill });
-    }
+  if (
+    current !== null &&
+    current !== sha256 &&
+    managed?.sha256 !== current &&
+    managed?.previous !== current
+  ) {
+    throw new SkillConflict({ path, reason: "unmanaged-bytes", sha256: current, skill });
   }
   const action =
     current === null
@@ -287,6 +272,7 @@ function planSkill(
   return { bytes, current, result: { action, path, sha256, skill } };
 }
 
+/** The pending manifest names no version, so an interrupted sync runs again at the next join. */
 function manifestBytes(updates: readonly SkillUpdate[], pending: boolean): Buffer {
   const skills = Object.fromEntries(
     updates.map(({ current, result }) => [
@@ -297,7 +283,8 @@ function manifestBytes(updates: readonly SkillUpdate[], pending: boolean): Buffe
       },
     ]),
   );
-  return Buffer.from(`${JSON.stringify({ schema: 1, skills }, null, 2)}\n`);
+  const manifest = pending ? { schema: 1, skills } : { schema: 1, skills, version: VERSION };
+  return Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`);
 }
 
 // File replacement runs under the checkout lock and also rejects edits made during preflight.
@@ -318,7 +305,6 @@ function sync(
   harness: SkillHarness,
   harnessDirectory: string,
   manifest: string,
-  approvals: Approvals,
 ): SkillSyncResult {
   const base = dirname(manifest);
   checkDirectory(checkout, harnessDirectory);
@@ -328,16 +314,12 @@ function sync(
   const updates: SkillUpdate[] = [];
   const conflicts: Conflict[] = [];
   for (const skill of SKILLS) {
-    // Keep managing existing 12.5 entries and honour explicit adoption on upgrades.
-    if (
-      (skill === "handoff" || skill === "recovery") &&
-      current.skills[skill] === undefined &&
-      !approvals.has(skill)
-    ) {
+    // Keep managing only existing 12.5 entries of the legacy skills.
+    if ((skill === "handoff" || skill === "recovery") && current.skills[skill] === undefined) {
       continue;
     }
     try {
-      updates.push(planSkill(io, checkout, base, current, approvals, skill));
+      updates.push(planSkill(io, checkout, base, current, skill));
     } catch (error) {
       if (!(error instanceof SkillConflict)) {
         throw error;
@@ -388,21 +370,24 @@ function sync(
   return { harness, manifest, skills: updates.map(({ result }) => result), status: "synced" };
 }
 
-export function syncManagedProjectSkills(
+function manifestPath(harness: SkillHarness): string {
+  return join(SKILL_DIRECTORIES[harness], "skills", MANIFEST);
+}
+
+/** Install or update the managed skills in `checkout` for `harness` and record the version. */
+export function syncProjectSkills(
   io: Io,
   checkout: string,
   harness: SkillHarness,
-  approvals: Approvals,
 ): SkillSyncResult {
   const harnessDirectory = SKILL_DIRECTORIES[harness];
-  const manifest = join(harnessDirectory, "skills", MANIFEST);
+  const manifest = manifestPath(harness);
   try {
     checkDirectory(checkout, ".");
-    return withLock(
-      checkout,
-      () => sync(io, checkout, harness, harnessDirectory, manifest, approvals),
-      { nonBlocking: true, readOnly: true },
-    );
+    return withLock(checkout, () => sync(io, checkout, harness, harnessDirectory, manifest), {
+      nonBlocking: true,
+      readOnly: true,
+    });
   } catch (error) {
     if (error instanceof LockBusy) {
       return {
@@ -419,10 +404,39 @@ export function syncManagedProjectSkills(
   }
 }
 
-export function syncProjectSkills(
+/** The version the last completed sync recorded, or null. */
+function syncedVersion(checkout: string, harness: SkillHarness): string | null {
+  try {
+    const path = manifestPath(harness);
+    return manifestOf(path, readEntry(checkout, path)).version ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export type JoinSkillSync =
+  SkillSyncResult | { readonly status: "unavailable"; readonly reason: string };
+
+/**
+ * The managed skill sync `join` runs in the role's directory: on a new binding, or when the last
+ * completed sync recorded another Coordination Kit version. Null when no sync was needed. A
+ * failure is reported, never thrown, so the session still starts.
+ */
+export function syncJoinedSkills(
   io: Io,
   checkout: string,
   harness: SkillHarness,
-): SkillSyncResult {
-  return syncManagedProjectSkills(io, checkout, harness, new Map());
+  bound: boolean,
+): JoinSkillSync | null {
+  if (!bound && syncedVersion(checkout, harness) === VERSION) {
+    return null;
+  }
+  try {
+    return syncProjectSkills(io, checkout, harness);
+  } catch (error) {
+    return {
+      reason: error instanceof Error ? error.message : String(error),
+      status: "unavailable",
+    };
+  }
 }

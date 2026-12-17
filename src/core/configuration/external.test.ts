@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 import { expect, test } from "vitest";
 
-import { init, projectRegister } from "../../commands/project/init.ts";
+import { init } from "../../commands/project/init.ts";
+import { join as joinRole } from "../../commands/store/session.ts";
 import { systemGit } from "../git.ts";
 import { defaultExternalRoot, discoverExternalRoot, loadExternalLayout } from "./external.ts";
 
@@ -29,14 +30,12 @@ test("external init binds runtime to one primary checkout", async () => {
     expect(discoverExternalRoot(git, source, env)).toBe(externalRoot);
     const externalIo = { ...io, externalRoot };
     expect(await init(externalIo, source, [])).toBe(0);
-    expect(
-      await projectRegister(externalIo, source, [
-        "--harness",
-        "codex",
-        "--native-id",
-        "00000000-0000-4000-8000-000000000001",
-      ]),
-    ).toBe(0);
+    const session = {
+      ...env,
+      CLAUDE_CODE_SESSION_ID: undefined,
+      CODEX_THREAD_ID: "00000000-0000-4000-8000-000000000001",
+    };
+    expect(await joinRole({ ...externalIo, env: session }, source, ["source"])).toBe(0);
     expect(loadExternalLayout(source, externalRoot, git)).toMatchObject({
       externalRoot,
       root: source,

@@ -5,10 +5,7 @@ import { errorMessage, parseOptions } from "./commands/args.ts";
 import { docsAudit, docsCompact } from "./commands/documentation.ts";
 import { graph, graphWhy } from "./commands/graph.ts";
 import { channel } from "./commands/harness/channel.ts";
-import { harnessDoctor } from "./commands/harness/doctor.ts";
-import { harnessReady } from "./commands/harness/ready.ts";
-import { harnessSelect } from "./commands/harness/select.ts";
-import { init, projectRegister } from "./commands/project/init.ts";
+import { init } from "./commands/project/init.ts";
 import {
   taskAiReview,
   taskClose,
@@ -25,9 +22,9 @@ import {
   taskVerify,
   taskWorkFile,
 } from "./commands/project/tasks.ts";
-import { toolsInstall } from "./commands/project/toolInstall.ts";
+import { install } from "./commands/project/toolInstall.ts";
+import { roleCheckCommand } from "./commands/roleCheck.ts";
 import { roleListCommand, wakePause, wakeResume, wakeStatus } from "./commands/roleList.ts";
-import { skillsInstall, skillsSync } from "./commands/skills.ts";
 import { type Command, commandUsage, SPECS, synopsis } from "./commands/spec.ts";
 import { status } from "./commands/status.ts";
 import { historyPrune } from "./commands/store/historyPrune.ts";
@@ -53,12 +50,13 @@ import {
   questionProject,
 } from "./commands/store/questions.ts";
 import {
-  handoffActive,
+  handoffCancel,
+  handoffComplete,
   handoffOpen,
   handoffReady,
+  handoffSend,
   handoffShow,
-  handoffState,
-  sessionStart,
+  join,
 } from "./commands/store/session.ts";
 import {
   workBlock,
@@ -164,10 +162,10 @@ const USAGE = [
   "  coordination-kit status             Show workspace progress",
   "",
   "Topics:",
-  "  Project setup       init, project, skills, tools",
+  "  Project setup       init, install",
   "  Tasks and work      task, work, docs, status, graph",
   "  Coordination        msg, question, hold, decision",
-  "  Sessions            session, handoff, harness, claude, role, wake",
+  "  Sessions            join, handoff, claude, role, wake",
   "  Maintenance         store",
   "",
   "Use help TOPIC for preferred forms or help TOPIC VERB for syntax and root defaults.",
@@ -182,18 +180,18 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "docs compact": docsCompact,
   graph,
   "graph why": graphWhy,
-  "handoff active": handoffActive,
+  "handoff cancel": handoffCancel,
+  "handoff complete": handoffComplete,
   "handoff open": handoffOpen,
   "handoff ready": handoffReady,
+  "handoff send": handoffSend,
   "handoff show": handoffShow,
-  "handoff state": handoffState,
-  "harness doctor": harnessDoctor,
-  "harness ready": harnessReady,
-  "harness select": harnessSelect,
   "hold list": holdList,
   "hold release": holdRelease,
   "hold set": holdSet,
   init,
+  install,
+  join,
   "msg done": msgDone,
   "msg history": msgHistory,
   "msg inbox": inbox,
@@ -201,16 +199,13 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "msg send": msgSend,
   "msg status": msgStatus,
   "msg transfer": msgTransfer,
-  "project register": projectRegister,
   "question answer": questionAnswer,
   "question cancel": questionCancel,
   "question list": questionList,
   "question open": questionOpen,
   "question project": questionProject,
+  "role check": roleCheckCommand,
   "role list": roleListCommand,
-  "session start": sessionStart,
-  "skills install": skillsInstall,
-  "skills sync": skillsSync,
   status,
   "store history prune": historyPrune,
   "store rebuild": storeRebuildCommand,
@@ -228,7 +223,6 @@ const HANDLERS: Readonly<Record<Command, Handler>> = {
   "task start": taskStart,
   "task verify": taskVerify,
   "task work-file": taskWorkFile,
-  "tools install": toolsInstall,
   "wake pause": wakePause,
   "wake resume": wakeResume,
   "wake status": wakeStatus,
@@ -318,9 +312,8 @@ function externalCommand(command: Command): boolean {
     (command.startsWith("task ") &&
       command !== "task open-review" &&
       command !== "task link-review") ||
-    command === "project register" ||
-    command === "session start" ||
-    command === "tools install"
+    command === "join" ||
+    command === "install"
   );
 }
 

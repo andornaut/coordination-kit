@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import {
   lstatSync,
@@ -12,13 +11,12 @@ import {
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
-import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler, type Io } from "../../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_USAGE, type Handler } from "../../core/cli/io.ts";
 import { fsyncDirectory, writeDurable } from "../../core/files/durable.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
 import { isObject } from "../../core/validate.ts";
 import { errorMessage, parseOptions, required, Usage } from "../args.ts";
-import { SKILL_DIRECTORIES } from "../managedSkills.ts";
 import { ensureProjectDirectory, isIgnored, projectRoot } from "./init.ts";
 import {
   type ArchiveFile,
@@ -29,7 +27,7 @@ import {
   SOURCE_COMMIT,
 } from "./toolArchive.ts";
 
-export const TOOLS_INSTALL_OPTIONS = { archives: { type: "string" } } as const;
+export const INSTALL_OPTIONS = { archives: { type: "string" } } as const;
 
 const PIN_FILE = "tool-pins.json";
 const SCOPE = "node_modules/@andornaut";
@@ -268,45 +266,9 @@ function rejectNpmPin(root: string, name: Tool): void {
   }
 }
 
-function refreshSkills(io: Io, root: string, cli: string) {
-  return Object.entries(SKILL_DIRECTORIES).flatMap(([harness, directory]) => {
-    const base = join(root, directory, "skills");
-    if (
-      !lstatSync(join(root, directory), { throwIfNoEntry: false })?.isDirectory() ||
-      !lstatSync(base, { throwIfNoEntry: false })?.isDirectory()
-    ) {
-      return [];
-    }
-    const path = join(base, ".coordination-kit.json");
-    if (lstatSync(path, { throwIfNoEntry: false }) === undefined) {
-      return [];
-    }
-    const child = spawnSync(
-      process.execPath,
-      [cli, "--root", root, "skills", "sync", "--harness", harness],
-      { cwd: root, encoding: "utf8", env: io.env, timeout: 30_000 },
-    );
-    let result: unknown;
-    try {
-      result = JSON.parse(child.stdout || "null");
-    } catch {
-      result = null;
-    }
-    if (
-      isObject(result) &&
-      result.harness === harness &&
-      ((child.status === EXIT_OK && result.status === "synced") ||
-        (child.status === EXIT_INVALID && result.status === "conflict"))
-    ) {
-      return [result];
-    }
-    return [{ harness, manifest: relative(root, path), status: "failed" }];
-  });
-}
-
-export const toolsInstall: Handler = (io, root, args) => {
+export const install: Handler = (io, root, args) => {
   try {
-    const { values } = parseOptions(TOOLS_INSTALL_OPTIONS, args);
+    const { values } = parseOptions(INSTALL_OPTIONS, args);
     const archiveDirectory = required(values, "archives");
     if (archiveDirectory.trim() === "") {
       throw new Usage("--archives must name a local directory");
@@ -339,7 +301,7 @@ export const toolsInstall: Handler = (io, root, args) => {
     for (const directory of directories) {
       ensureProjectDirectory(directory);
     }
-    const { installation, skills } = withLock(
+    const installation = withLock(
       scope,
       () => {
         if (!regularBytes(pinPath).equals(pins)) {
@@ -358,21 +320,16 @@ export const toolsInstall: Handler = (io, root, args) => {
         if (tools.some(({ pin }, index) => installed(scope, pin.name) !== existing[index])) {
           throw new Error("installed tool changed during staging");
         }
-        const installation = tools.map(({ pin }, index) => ({
+        return tools.map(({ pin }, index) => ({
           ...pin,
           changed: select(scope, pin, existing[index]!),
           path: join(SCOPE, pin.name),
         }));
-        const cli = join(scope, placement(tools[0]!.pin), "dist", "cli.js");
-        return {
-          installation,
-          skills: io.externalRoot === undefined ? refreshSkills(io, repo, cli) : [],
-        };
       },
       { nonBlocking: true, readOnly: true },
     );
-    io.out(`${JSON.stringify({ installation, schema: 1, skills })}\n`);
-    return skills.every(({ status }) => status === "synced") ? EXIT_OK : EXIT_INVALID;
+    io.out(`${JSON.stringify({ installation, schema: 1 })}\n`);
+    return EXIT_OK;
   } catch (error) {
     io.err(`coordination-kit: ${errorMessage(error)}\n`);
     return error instanceof Usage ? EXIT_USAGE : EXIT_INVALID;

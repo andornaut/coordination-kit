@@ -6,19 +6,10 @@ import { describe, expect, it } from "vitest";
 import { main } from "../../cli.ts";
 import { EXIT_INVALID, EXIT_OK, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import {
-  makeFixture,
-  TEST_CLOCK,
-  TEST_CONTEXT,
-  writeFixtureJson,
-} from "../../core/testFixtures.ts";
-import { createRegistry, readRegistry, updateRegistry } from "../../registry/store.ts";
+import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
+import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store, storePath } from "../../store/db.ts";
-import {
-  storeHandoffOpen,
-  storeHandoffState,
-  storeSessionStart,
-} from "../../store/sessions/service.ts";
+import { storeJoin } from "../../store/sessions/service.ts";
 import {
   COORDINATOR,
   GAME,
@@ -27,12 +18,14 @@ import {
   TECH,
   TECH_CODEX,
 } from "../../store/testStore.ts";
+import type { Actor } from "../../store/types.ts";
 
 const KIT = "art-kit";
 const KIT_CLAUDE = "00000000-0000-4000-8000-0000000000c7";
 const KIT_CODEX = "00000000-0000-4000-8000-0000000000d7";
 const TECH_ROLE = "archies-dog-walks/tech";
 const STRANGER = "00000000-0000-4000-8000-0000000000e9";
+const FRESH_CODEX = "00000000-0000-4000-8000-0000000000ea";
 const CLEARED = "00000000-0000-4000-8000-0000000000f1";
 
 function cli(root: string, cwd: string, env: NodeJS.ProcessEnv) {
@@ -66,36 +59,48 @@ function setup() {
     cli(fixture.root, fixture.base, { CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const codex = (id: string) =>
     cli(fixture.root, fixture.base, { CODEX_THREAD_ID: id, PATH: process.env.PATH });
-  const coordinator = claude(COORDINATOR);
   return {
     ...fixture,
-    coordinator,
+    claude,
+    codex,
+    coordinator: claude(COORDINATOR),
     gameplay: claude(GAMEPLAY),
     kit: claude(KIT_CLAUDE),
     kitTarget: codex(KIT_CODEX),
-    reader: cli(fixture.root, fixture.base, { PATH: process.env.PATH }),
+    operator: cli(fixture.root, fixture.base, { PATH: process.env.PATH }),
     stranger: claude(STRANGER),
     tech: claude(TECH),
     techTarget: codex(TECH_CODEX),
-    async select(...roles: string[]) {
-      const revision = readRegistry(fixture.layout).revision;
-      const scope = roles.flatMap((role) => ["--role", role]);
-      const args = ["--harness", "codex", "--expected-revision", String(revision), ...scope];
-      const result = await coordinator("harness", "select", ...args);
-      expect(result.code, result.err).toBe(EXIT_OK);
+    /** Append raw events, as any writer of the journal would have recorded them. */
+    append(actor: Actor, events: readonly { kind: string; key: string; payload: object }[]) {
+      const store = Store.forLayout(TEST_CONTEXT, fixture.layout);
+      try {
+        for (const event of events) {
+          store.append({ ...event, actor, payload: { ...event.payload } });
+        }
+      } finally {
+        store.close();
+      }
     },
   };
 }
 
-describe("session start", () => {
+describe("join", () => {
   it("records the session and prints binding, checkpoint and counts, repeatably", async () => {
-    const { base, coordinator, kit, layout } = setup();
-    await kit("hold", "set", "k-1", "--role", KIT, "--reason", "Paused");
+    const { append, base, coordinator, kit, layout, root } = setup();
+    append({ nativeId: KIT_CLAUDE, role: KIT }, [
+      {
+        key: "hold.set:k-1",
+        kind: "hold.set",
+        payload: { id: "k-1", reason: "Paused", role: KIT, scope: "role" },
+      },
+    ]);
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    const first = await kit("session", "start");
+    const first = await kit("join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
+      bound: false,
       checkpoint: ".coordination-kit/handoffs/art-kit/current.md",
       conversation: KIT_CLAUDE,
       counts: { holds: 1, inbox: 1, questions: 1 },
@@ -105,7 +110,10 @@ describe("session start", () => {
       role: KIT,
       schema: 1,
       session: { cwd: base, version: expect.any(String) },
+      skillSync: { harness: "claude", status: "synced" },
     });
+    // A single-role app works from the host root, where the managed skills land.
+    expect(existsSync(join(root, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       const session = first.json!.session as { version: string };
@@ -115,55 +123,44 @@ describe("session start", () => {
         role: KIT,
         version: session.version,
       });
-      expect(store.index.rows("sessions")).toMatchObject([
-        { cwd: null, role: KIT, native_id: KIT_CLAUDE, version: session.version },
-      ]);
     } finally {
       store.close();
     }
-    const second = await kit("session", "start");
+    const second = await kit("join", KIT);
     expect(second.code, second.err).toBe(EXIT_OK);
+    expect(second.json).not.toHaveProperty("skillSync");
     expect((second.json!.session as { seq: number }).seq).toBeGreaterThan(
       (first.json!.session as { seq: number }).seq,
     );
   });
 
-  it("counts canonical and historical policy app holds and releases both with hold release", async () => {
-    const { coordinator, layout, tech } = setup();
+  it("counts canonical and historical policy app holds", async () => {
+    const { append, tech } = setup();
     const actor = { nativeId: COORDINATOR, role: "game-coordinator" };
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    store.append({
-      actor,
-      key: "hold.set:historical",
-      kind: "hold.set",
-      payload: {
-        id: "historical",
-        reason: "Earlier hold.",
-        role: actor.role,
-        scope: `app:${GAME}`,
+    const scope = `app:${GAME}`;
+    append(actor, [
+      {
+        key: "hold.set:historical",
+        kind: "hold.set",
+        payload: { id: "historical", reason: "Earlier hold.", role: actor.role, scope },
       },
-    });
-    store.append({
-      actor,
-      key: "hold.policy-set:policy-historical",
-      kind: "hold.policy-set",
-      payload: {
-        approval: "original",
-        id: "policy-historical",
-        issuer: actor.role,
-        reason: "Earlier policy.",
-        scope: `app:${GAME}`,
+      {
+        key: "hold.policy-set:policy-historical",
+        kind: "hold.policy-set",
+        payload: {
+          approval: "original",
+          id: "policy-historical",
+          issuer: actor.role,
+          reason: "Earlier policy.",
+          scope,
+        },
       },
-    });
-    store.close();
-    const set = (id: string, app: string) =>
-      coordinator("hold", "set", id, "--app", app, "--reason", "New hold.");
-    expect((await set("new-app", GAME)).code).toBe(EXIT_OK);
-    expect((await set("old-alias", `game:${GAME}`)).err).toContain("invalid-scope");
-    expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 3 } });
-    expect((await coordinator("hold", "release", "historical")).code).toBe(EXIT_OK);
-    expect((await coordinator("hold", "release", "policy-historical")).code).toBe(EXIT_OK);
-    expect((await tech("session", "start")).json).toMatchObject({ counts: { holds: 1 } });
+    ]);
+    expect((await tech("join")).json).toMatchObject({ counts: { holds: 2 } });
+    append(actor, [
+      { key: "hold.released:historical", kind: "hold.released", payload: { id: "historical" } },
+    ]);
+    expect((await tech("join")).json).toMatchObject({ counts: { holds: 1 } });
   });
 
   it("writes the journal locally when an external artifact root is configured", async () => {
@@ -174,7 +171,7 @@ describe("session start", () => {
       join(layout.varDir, "work-protocol.json"),
       JSON.stringify({ schema: 2, stateRoot: state }),
     );
-    expect((await kit("session", "start")).code).toBe(EXIT_OK);
+    expect((await kit("join")).code).toBe(EXIT_OK);
     expect(existsSync(storePath(layout))).toBe(true);
     expect(existsSync(join(state, "coordination"))).toBe(false);
   });
@@ -186,17 +183,89 @@ describe("session start", () => {
       env: { CLAUDE_CODE_SESSION_ID: TECH, PATH: process.env.PATH },
       layout: { ...layout, handoffsDir: join(layout.root, ".coordination-kit", "handoffs") },
     };
-    const result = await storeSessionStart(context, {}, { cwd: layout.root, version: "9.0.0" });
-    expect(result.checkpoint).toBe(".coordination-kit/handoffs/archies-dog-walks/tech/current.md");
+    const result = await storeJoin(context, { cwd: layout.root, version: "9.0.0" });
+    expect(result).toMatchObject({
+      checkpoint: ".coordination-kit/handoffs/archies-dog-walks/tech/current.md",
+    });
   });
 
-  it("refuses an unidentified, unbound or held caller", async () => {
-    const { gameplay, reader, stranger } = setup();
-    expect((await reader("session", "start")).err).toBe("coordination-kit: caller-unidentified\n");
-    expect((await stranger("session", "start")).err).toBe("coordination-kit: caller-unbound\n");
-    const held = await gameplay("session", "start");
+  it("binds a configured role on the harness it first joins from", async () => {
+    const { claude, codex, layout, stranger } = setup();
+    const before = readRegistry(layout);
+    const tech = await stranger("join", "chibis-way-home/tech");
+    expect(tech.code, tech.err).toBe(EXIT_OK);
+    expect(tech.json).toMatchObject({
+      bound: true,
+      conversation: STRANGER,
+      harness: "claude",
+      registry: { revision: before.revision + 1 },
+      role: "chibis-way-home/tech",
+      skillSync: { status: "synced" },
+    });
+    // A multi-role app works from its own directory.
+    const app = join(layout.root, "..", "chibis-way-home");
+    expect(existsSync(join(app, ".claude/skills/.coordination-kit.json"))).toBe(true);
+    const art = await codex(FRESH_CODEX)("join", "chibis-way-home/art");
+    expect(art.json).toMatchObject({ bound: true, harness: "codex" });
+    const roles = readRegistry(layout).roles;
+    expect(roles["chibis-way-home/tech"]).toEqual({
+      conversations: { claude: STRANGER },
+      ownership: "active",
+      worktree: "../chibis-way-home",
+    });
+    expect(roles["chibis-way-home/art"]).toMatchObject({
+      conversations: { codex: FRESH_CODEX },
+      harness: "codex",
+    });
+    expect((await stranger("join")).json).toMatchObject({ bound: false });
+    const other = claude("00000000-0000-4000-8000-0000000000eb");
+    expect((await other("join", "chibis-way-home/tech")).err).toBe(
+      "coordination-kit: role-bound: move it with handoff open\n",
+    );
+  });
+
+  it("writes the first registry when a workspace has none", async () => {
+    const { root } = makeFixture();
+    const layout = loadLayout(root);
+    const env = { CODEX_THREAD_ID: FRESH_CODEX, PATH: process.env.PATH };
+    const joined = await cli(root, root, env)("join", "game-coordinator");
+    expect(joined.code, joined.err).toBe(EXIT_OK);
+    expect(readRegistry(layout)).toMatchObject({
+      harness: "codex",
+      host: { root: "." },
+      revision: 1,
+      roles: { "game-coordinator": { conversations: { codex: FRESH_CODEX }, worktree: "." } },
+    });
+  });
+
+  it("refuses a plain shell, an unbound or held caller and a wrong target", async () => {
+    const { base, gameplay, kit, layout, operator, root, stranger } = setup();
+    const before = readRegistry(layout);
+    expect((await operator("join", KIT)).err).toBe("coordination-kit: session-required\n");
+    expect((await stranger("join")).err).toBe("coordination-kit: caller-unbound\n");
+    const held = await gameplay("join");
     expect(held.code).toBe(EXIT_INVALID);
     expect(held.err).toBe("coordination-kit: session-held: phase held\n");
+    expect((await stranger("join", GAME)).err).toBe(
+      "coordination-kit: role-bound: move it with handoff open\n",
+    );
+    expect((await stranger("join", "unknown-app")).err).toBe(
+      "coordination-kit: role-unconfigured\n",
+    );
+    expect((await stranger("join", `${KIT}/tech`)).err).toBe(
+      "coordination-kit: role-unconfigured\n",
+    );
+    expect((await kit("join", TECH_ROLE)).err).toBe("coordination-kit: caller-bound\n");
+    expect((await stranger("join", "Bad App")).code).toBe(EXIT_USAGE);
+    expect((await stranger("join", KIT, TECH_ROLE)).code).toBe(EXIT_USAGE);
+    expect((await stranger("join", "--role", KIT)).code).toBe(EXIT_USAGE);
+    expect((await kit("join", "--native-id", KIT_CLAUDE)).code).toBe(EXIT_USAGE);
+    const both = cli(root, base, {
+      CLAUDE_CODE_SESSION_ID: KIT_CLAUDE,
+      CODEX_THREAD_ID: TECH_CODEX,
+    });
+    expect((await both("join")).err).toBe("coordination-kit: caller-ambiguous\n");
+    expect(readRegistry(layout)).toEqual(before);
   });
 });
 
@@ -229,29 +298,33 @@ function clearSetup() {
 
 type ClearSetup = ReturnType<typeof clearSetup>;
 
-describe("session start after /clear", () => {
-  it("rebinds the cleared Claude role and names the rotation once", async () => {
-    const { cleared, kit, layout, transcript } = clearSetup();
-    transcript(KIT_CLAUDE);
-    const revision = readRegistry(layout).revision + 1;
-    const started = await cleared("session", "start");
-    expect(started.code, started.err).toBe(EXIT_OK);
-    expect(started.json).toMatchObject({
-      conversation: CLEARED,
-      harness: "claude",
-      registry: { revision },
-      role: KIT,
-      rotation: { from: KIT_CLAUDE, revision },
-    });
-    expect(readRegistry(layout).roles[KIT]!.conversations).toEqual({
-      claude: CLEARED,
-      codex: KIT_CODEX,
-    });
-    expect((await kit("session", "start")).err).toBe("coordination-kit: caller-unbound\n");
-    const again = await cleared("session", "start");
-    expect(again.code, again.err).toBe(EXIT_OK);
-    expect(again.json).not.toHaveProperty("rotation");
-  });
+describe("join after /clear", () => {
+  it.each([[], [KIT]])(
+    "rebinds the cleared Claude role and names the rotation once %j",
+    async (...address) => {
+      const { cleared, kit, layout, transcript } = clearSetup();
+      transcript(KIT_CLAUDE);
+      const revision = readRegistry(layout).revision + 1;
+      const started = await cleared("join", ...address);
+      expect(started.code, started.err).toBe(EXIT_OK);
+      expect(started.json).toMatchObject({
+        bound: true,
+        conversation: CLEARED,
+        harness: "claude",
+        registry: { revision },
+        role: KIT,
+        rotation: { from: KIT_CLAUDE, revision },
+      });
+      expect(readRegistry(layout).roles[KIT]!.conversations).toEqual({
+        claude: CLEARED,
+        codex: KIT_CODEX,
+      });
+      expect((await kit("join")).err).toBe("coordination-kit: caller-unbound\n");
+      const again = await cleared("join");
+      expect(again.code, again.err).toBe(EXIT_OK);
+      expect(again.json).not.toHaveProperty("rotation");
+    },
+  );
 
   it.each<{
     name: string;
@@ -279,9 +352,9 @@ describe("session start after /clear", () => {
       },
     },
     {
-      args: ["--native-id", CLEARED],
-      err: "caller-unbound",
-      name: "an explicit --native-id",
+      args: [TECH_ROLE],
+      err: "role-bound: move it with handoff open",
+      name: "an address other than the cleared role",
       prepare: ({ transcript }) => transcript(KIT_CLAUDE),
     },
     {
@@ -294,103 +367,46 @@ describe("session start after /clear", () => {
       name: "a role in an open handoff",
       prepare: async ({ coordinator, transcript }) => {
         transcript(KIT_CLAUDE);
-        await coordinator("handoff", "open", "--role", KIT, "--to", "codex");
+        await coordinator("handoff", "open", "codex", KIT);
       },
     },
     {
       err: "caller-unbound",
       name: "a Codex-harness role with that Claude ID",
-      prepare: async ({ select, transcript }) => {
+      prepare: ({ layout, transcript }) => {
         transcript(TECH);
-        await select(TECH_ROLE);
+        updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+          draft.roles[TECH_ROLE]!.harness = "codex";
+        });
       },
     },
   ])("refuses $name and leaves the registry unchanged", async ({ args = [], err, prepare }) => {
     const fixture = clearSetup();
     await prepare(fixture);
     const before = readRegistry(fixture.layout);
-    const refused = await fixture.cleared("session", "start", ...args);
+    const refused = await fixture.cleared("join", ...args);
     expect(refused.code).toBe(EXIT_INVALID);
     expect(refused.err).toBe(`coordination-kit: ${err}\n`);
     expect(readRegistry(fixture.layout)).toEqual(before);
   });
 
-  it("refuses rotation-conflict when the registry changed after the read", async () => {
+  it("refuses registry-conflict when the registry changed after the read", async () => {
     const { env, layout, transcript } = clearSetup();
     transcript(KIT_CLAUDE);
     const { revision } = readRegistry(layout);
-    // The start reads the registry before its first await and rebinds after it, so this write
+    // The join reads the registry before its first await and rebinds after it, so this write
     // lands between the read and the rebind.
-    const started = storeSessionStart(
-      { clock: TEST_CLOCK, env, layout },
-      {},
-      { cwd: "/", version: "0.0.0-test" },
-    );
+    const started = storeJoin({ clock: TEST_CLOCK, env, layout }, { cwd: "/", version: "0.0.0" });
     updateRegistry(TEST_CLOCK, layout, revision, () => {});
-    await expect(started).rejects.toMatchObject({ code: "rotation-conflict" });
+    await expect(started).rejects.toMatchObject({ code: "registry-conflict" });
     expect(readRegistry(layout).roles[KIT]!.conversations.claude).toBe(KIT_CLAUDE);
   });
 });
 
 describe("handoff", () => {
-  it("opens and cancels an app-mode handoff with optional operator attribution", async () => {
-    const { root } = makeFixture();
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      apps: {
-        "game-coordinator": { path: "." },
-        operator: { name: "Example", path: "../example-app" },
-        scoped: { name: "Example", path: "../example-app" },
-      },
-      schema: 2,
-    });
-    const layout = loadLayout(root);
-    createRegistry(TEST_CLOCK, layout, {
-      harness: "claude",
-      host: { nativeProjectId: "fixture", root: "." },
-      operations: {},
-      roles: {
-        "game-coordinator": {
-          conversations: { claude: COORDINATOR },
-          ownership: "active",
-          worktree: ".",
-        },
-        operator: { conversations: { claude: TECH }, ownership: "active", worktree: "." },
-        scoped: { conversations: { claude: KIT_CLAUDE }, ownership: "active", worktree: "." },
-      },
-      schema: 1,
-      transfers: [],
-    });
-    const context = { ...TEST_CONTEXT, layout };
-    const operator = { nativeId: TECH };
-    const id = "app-handoff";
-    const request = { id, scope: ["operator"], to: "codex" } as const;
-    await expect(
-      storeSessionStart(context, operator, { cwd: "/", version: "0.0.0-test" }),
-    ).resolves.toMatchObject({
-      checkpoint: ".coordination-kit/handoffs/operator/current.md",
-      role: "operator",
-    });
-    await expect(storeHandoffOpen(context, operator, request)).resolves.toMatchObject({
-      handoff: { id, roles: [{ role: "operator" }] },
-    });
-    const state = { id, state: "cancelled" } as const;
-    await expect(storeHandoffState(context, {}, state)).resolves.toMatchObject({
-      handoff: { id, state: "cancelled" },
-    });
-  });
-
-  it("runs open, ready, prepared, sent, select, active and completed", async () => {
-    const { coordinator, kit, kitTarget, reader, select, tech, techTarget } = setup();
-    const opened = await coordinator(
-      "handoff",
-      "open",
-      "--role",
-      KIT,
-      "--role",
-      TECH_ROLE,
-      "--to",
-      "codex",
-    );
+  it("runs open, ready, send, target join and complete", async () => {
+    const { codex, coordinator, kit, layout, operator, tech, techTarget } = setup();
+    const opened = await coordinator("handoff", "open", "codex", KIT, TECH_ROLE);
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       duplicate: false,
@@ -401,43 +417,56 @@ describe("handoff", () => {
         state: "preparing",
         to: "codex",
       },
+      schema: 1,
     });
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: false });
     expect((await kit("handoff", "ready")).json).toMatchObject({ duplicate: true });
-    expect((await coordinator("handoff", "state", "h-1", "prepared")).err).toBe(
+    expect((await coordinator("handoff", "send", "h-1")).err).toBe(
       "coordination-kit: handoff-not-ready\n",
     );
     await tech("handoff", "ready", "h-1");
-    expect((await kit("session", "start")).json).toMatchObject({
+    expect((await kit("join")).json).toMatchObject({
       counts: { holds: 1 },
-      handoffs: [{ id: "h-1", state: "preparing", to: "codex" }],
+      handoffs: [{ id: "h-1", readyAt: expect.any(String), state: "preparing", to: "codex" }],
     });
-    expect((await coordinator("handoff", "state", "h-1", "prepared")).code).toBe(EXIT_OK);
-    expect((await coordinator("handoff", "state", "h-1", "sent")).code).toBe(EXIT_OK);
-    // The target binding is not effective before select.
-    expect((await kitTarget("handoff", "active")).err).toBe("coordination-kit: caller-unbound\n");
-    expect((await kit("handoff", "active")).err).toBe("coordination-kit: not-target\n");
-    await select(KIT, TECH_ROLE);
-    // Select fences out the source sessions.
-    expect((await kit("session", "start")).err).toBe("coordination-kit: caller-unbound\n");
-    expect((await kitTarget("session", "start")).json).toMatchObject({
-      conversation: KIT_CODEX,
+    expect((await coordinator("handoff", "send", "h-1")).json).toMatchObject({
+      handoff: { state: "sent" },
+      released: [],
+    });
+    // A target session registers its conversation but starts no session before complete.
+    const fresh = codex(FRESH_CODEX);
+    expect((await fresh("join", KIT)).json).toMatchObject({
+      bound: true,
+      conversation: FRESH_CODEX,
+      handoff: { id: "h-1", state: "sent" },
       harness: "codex",
+      role: KIT,
     });
-    expect((await kitTarget("handoff", "active")).json).toMatchObject({ duplicate: false });
-    expect((await coordinator("handoff", "state", "h-1", "completed")).err).toBe(
-      "coordination-kit: handoff-not-active\n",
-    );
-    await techTarget("handoff", "active");
-    const completed = await coordinator("handoff", "state", "h-1", "completed");
-    expect(completed.json).toMatchObject({ handoff: { state: "completed" } });
-    const shown = await reader("handoff", "show", "h-1");
-    expect(await reader("handoff", "show", "h-1")).toEqual(shown);
+    expect((await fresh("join", KIT)).json).toMatchObject({ bound: false });
+    expect(readRegistry(layout).roles[KIT]!.conversations.codex).toBe(FRESH_CODEX);
+    expect((await fresh("join")).err).toBe("coordination-kit: caller-unbound\n");
+    const completed = await operator("handoff", "complete", "h-1");
+    expect(completed.code, completed.err).toBe(EXIT_OK);
+    expect(completed.json).toMatchObject({
+      handoff: { state: "completed" },
+      registry: { revision: readRegistry(layout).revision },
+      released: [TECH_ROLE, KIT],
+      wakes: [{ role: TECH_ROLE }, { role: KIT }],
+    });
+    expect((await operator("handoff", "complete", "h-1")).json).toMatchObject({
+      duplicate: true,
+    });
+    // Complete fences out the source sessions and admits the targets.
+    expect((await kit("join")).err).toBe("coordination-kit: caller-unbound\n");
+    expect((await fresh("join")).json).toMatchObject({ harness: "codex", role: KIT });
+    expect((await techTarget("join")).json).toMatchObject({ conversation: TECH_CODEX });
+    const shown = await operator("handoff", "show", "h-1");
+    expect(await operator("handoff", "show", "h-1")).toEqual(shown);
     expect(shown.json).toMatchObject({
       handoff: {
         roles: [
-          { activeAt: expect.any(String), readyAt: expect.any(String), role: TECH_ROLE },
-          { activeAt: expect.any(String), readyAt: expect.any(String), role: KIT },
+          { readyAt: expect.any(String), role: TECH_ROLE },
+          { readyAt: expect.any(String), role: KIT },
         ],
         state: "completed",
       },
@@ -446,95 +475,125 @@ describe("handoff", () => {
         { id: "handoff-h-1-archies-dog-walks-tech", role: TECH_ROLE, state: "released" },
       ],
     });
-    expect((await reader("handoff", "show")).json).toMatchObject({ handoff: { id: "h-1" } });
+    expect((await operator("handoff", "show")).json).toMatchObject({ handoff: { id: "h-1" } });
+    const store = Store.forLayout(TEST_CONTEXT, layout);
+    try {
+      const actors = store
+        .events()
+        .filter((event) => event.kind === "handoff.state")
+        .map((event) => event.actor.role);
+      expect(actors).toEqual(["game-coordinator", "coordination-kit/operator"]);
+    } finally {
+      store.close();
+    }
   });
 
-  it("preserves handoff participation, conflicts and state transitions", async () => {
-    const { coordinator, kit, reader, tech } = setup();
-    expect((await coordinator("handoff", "open", "--role", KIT, "--to", "claude")).err).toBe(
+  it("refuses complete until every role has a target conversation", async () => {
+    const { codex, coordinator, operator } = setup();
+    await operator("handoff", "open", "codex", "game-coordinator");
+    await coordinator("handoff", "ready");
+    await operator("handoff", "send", "h-1");
+    expect((await operator("handoff", "complete", "h-1")).err).toBe(
+      "coordination-kit: handoff-target-unbound\n",
+    );
+    expect((await codex(FRESH_CODEX)("join", "game-coordinator")).code).toBe(EXIT_OK);
+    expect((await operator("handoff", "complete", "h-1")).code).toBe(EXIT_OK);
+  });
+
+  it("preserves handoff participation, conflicts and order", async () => {
+    const { coordinator, kit, operator, tech } = setup();
+    expect((await coordinator("handoff", "open", "claude", KIT)).err).toBe(
       "coordination-kit: already-on-target\n",
     );
-    expect((await coordinator("handoff", "open", "--role", "nobody", "--to", "codex")).err).toBe(
+    expect((await coordinator("handoff", "open", "codex", "nobody")).err).toBe(
       "coordination-kit: role-unregistered\n",
     );
-    expect((await coordinator("handoff", "open", "--to", "codex")).code).toBe(EXIT_USAGE);
-    await coordinator("handoff", "open", "--role", KIT, "--to", "codex");
-    expect(
-      (await coordinator("handoff", "open", "--role", KIT, "--role", TECH_ROLE, "--to", "codex"))
-        .err,
-    ).toBe("coordination-kit: handoff-conflict\n");
+    expect((await coordinator("handoff", "open", "codex", "chibis-way-home/*")).err).toBe(
+      "coordination-kit: role-unregistered\n",
+    );
+    for (const args of [
+      ["codex"],
+      ["other", KIT],
+      ["codex", "Bad App"],
+      ["codex", KIT, "--to", "codex"],
+      ["codex", "--role", KIT],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await coordinator("handoff", "open", ...args)).code, args.join(" ")).toBe(EXIT_USAGE);
+    }
+    await coordinator("handoff", "open", "codex", KIT);
+    expect((await coordinator("handoff", "open", "codex", KIT, TECH_ROLE)).err).toBe(
+      "coordination-kit: handoff-conflict\n",
+    );
     expect((await tech("handoff", "ready")).err).toBe("coordination-kit: not-in-handoff\n");
     expect((await tech("handoff", "ready", "h-1")).err).toBe("coordination-kit: not-in-handoff\n");
-    expect((await kit("handoff", "state", "h-1", "prepared")).err).toBe(
-      "coordination-kit: handoff-not-ready\n",
-    );
-    expect((await coordinator("handoff", "state", "h-1", "sent")).err).toBe(
+    expect((await operator("handoff", "ready")).err).toBe("coordination-kit: session-required\n");
+    expect((await kit("handoff", "send", "h-1")).err).toBe("coordination-kit: handoff-not-ready\n");
+    expect((await coordinator("handoff", "complete", "h-1")).err).toBe(
       "coordination-kit: invalid-transition\n",
     );
-    expect((await coordinator("handoff", "state", "h-1", "completed")).err).toBe(
-      "coordination-kit: invalid-transition\n",
-    );
-    expect((await coordinator("handoff", "state", "h-1", "preparing")).code).toBe(EXIT_USAGE);
-    expect((await reader("handoff", "show", "h-9")).err).toBe(
+    expect((await coordinator("handoff", "send")).code).toBe(EXIT_USAGE);
+    expect((await operator("handoff", "show", "h-9")).err).toBe(
       "coordination-kit: handoff-missing\n",
     );
+    for (const words of [
+      ["handoff", "state", "h-1", "sent"],
+      ["handoff", "active"],
+      ["session", "start"],
+      ["project", "register"],
+      ["harness", "select"],
+      ["harness", "ready"],
+      ["harness", "doctor"],
+      ["skills", "sync"],
+      ["tools", "install"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await operator(...words)).code, words.join(" ")).toBe(EXIT_USAGE);
+    }
   });
 
-  it("cancels from an open state and releases the handoff holds", async () => {
-    const { coordinator, kit, reader, tech } = setup();
-    await coordinator("handoff", "open", "--role", "all", "--to", "codex", "kit-move");
+  it("cancels from an open state, restores the source harness and releases the holds", async () => {
+    const { coordinator, kit, layout, operator, tech } = setup();
+    await operator("handoff", "open", "codex", "all");
     await kit("handoff", "ready");
-    expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({
-      holds: [{ id: "handoff-kit-move-art-kit", role: KIT }],
+    expect((await operator("hold", "list", "--state", "active")).json).toMatchObject({
+      holds: [{ id: "handoff-h-1-art-kit", role: KIT }],
     });
-    const cancelled = await reader("handoff", "state", "kit-move", "cancelled");
+    updateRegistry(TEST_CLOCK, layout, readRegistry(layout).revision, (draft) => {
+      draft.roles[KIT]!.harness = "codex";
+    });
+    const cancelled = await operator("handoff", "cancel", "h-1");
     expect(cancelled.json).toMatchObject({ handoff: { state: "cancelled" }, released: [KIT] });
-    expect((await reader("hold", "list", "--state", "active")).json).toMatchObject({ holds: [] });
-    expect((await tech("handoff", "ready", "kit-move")).err).toBe(
+    expect(readRegistry(layout).roles[KIT]).not.toHaveProperty("harness");
+    expect((await operator("hold", "list", "--state", "active")).json).toMatchObject({
+      holds: [],
+    });
+    expect((await tech("handoff", "ready", "h-1")).err).toBe(
       "coordination-kit: handoff-not-preparing\n",
     );
-    expect((await coordinator("handoff", "state", "kit-move", "sent")).err).toBe(
+    expect((await coordinator("handoff", "send", "h-1")).err).toBe(
       "coordination-kit: invalid-transition\n",
     );
     // A cancelled handoff no longer conflicts.
-    expect((await coordinator("handoff", "open", "--role", KIT, "--to", "codex")).code).toBe(
-      EXIT_OK,
-    );
+    expect((await coordinator("handoff", "open", "codex", KIT)).code).toBe(EXIT_OK);
   });
 
-  it("withholds wakes while a role sits ready with its handoff hold", async () => {
-    const { coordinator, kit } = setup();
+  it("withholds wakes while a role sits ready, and wakes the target after complete", async () => {
+    const { coordinator, kit, layout } = setup();
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "Before.")).json).toMatchObject(
       { wake: { status: "accepted" } },
     );
     await kit("msg", "inbox");
-    await coordinator("handoff", "open", "--role", KIT, "--to", "codex");
+    await coordinator("handoff", "open", "codex", KIT);
     await kit("handoff", "ready");
     expect((await coordinator("msg", "send", "--to", KIT, "--body", "During.")).json).toMatchObject(
       { wake: { status: "guarded" } },
     );
-    const cancelled = await coordinator("handoff", "state", "h-1", "cancelled");
-    expect(cancelled.json).toMatchObject({ released: [KIT] });
-    await kit("msg", "inbox");
-    expect((await coordinator("msg", "send", "--to", KIT, "--body", "After.")).json).toMatchObject({
-      wake: { status: "accepted" },
-    });
-  });
-
-  it("wakes the target through its handoff hold once harness select binds it", async () => {
-    const { coordinator, kit, layout, select } = setup();
-    await coordinator("handoff", "open", "--role", KIT, "--to", "codex");
-    await kit("handoff", "ready");
-    await coordinator("handoff", "state", "h-1", "prepared");
-    await coordinator("handoff", "state", "h-1", "sent");
-    expect((await coordinator("msg", "send", "--to", KIT, "--body", "Source.")).json).toMatchObject(
-      { wake: { status: "guarded" } },
-    );
-    await select(KIT);
-    const target = await coordinator("msg", "send", "--to", KIT, "--body", "Run complete.");
-    expect(target.code, target.err).toBe(EXIT_OK);
-    // The store guard passes it: the wake is claimed for the Codex target (the fixture has no
-    // control socket, so the native attempt itself does not succeed).
+    await coordinator("handoff", "send", "h-1");
+    const completed = await coordinator("handoff", "complete", "h-1");
+    expect(completed.json).toMatchObject({ released: [KIT], wakes: [{ role: KIT }] });
+    // The wake is claimed for the Codex target (the fixture has no control socket, so the native
+    // attempt itself does not succeed).
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       const last = store.index.rows("wakes").findLast(({ role }) => role === KIT);

@@ -1,9 +1,10 @@
 // Sessions and harness handoffs over the store. `session.started` records a role's startup or
-// resume; a handoff record carries a scope of roles from one harness to the other through
-// preparing, prepared, sent and completed, or cancelled from any open state. A role marks itself
-// ready from its source binding, which sets a role-scope hold so wakes are withheld while it sits
-// idle, and active from its target binding, which releases that hold. The service resolves
-// participant bindings and attributes operator actions.
+// resume. A handoff record carries a scope of roles from one harness to the other: it opens
+// `preparing`, each role marks itself ready from its source binding (which sets a role-scope hold
+// so wakes are withheld while it sits idle), `send` moves it to `sent` once every role is ready,
+// and `complete` or `cancel` closes it, releasing the handoff holds. Journals written before
+// Coordination Kit 20 also hold a `prepared` state between `preparing` and `sent`, and per-role
+// `handoff.active` events; both still replay.
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { type HoldView, listHolds } from "../decisions/questions.ts";
@@ -12,6 +13,7 @@ import { handoffHoldId } from "../projections/handoffs.ts";
 import { type Actor, ensure, type StoredEvent } from "../types.ts";
 
 export type HandoffState = "preparing" | "prepared" | "sent" | "completed" | "cancelled";
+/** Every recorded state. `prepared` appears only in journals written before Coordination Kit 20. */
 export const HANDOFF_STATES: readonly HandoffState[] = [
   "preparing",
   "prepared",
@@ -21,13 +23,14 @@ export const HANDOFF_STATES: readonly HandoffState[] = [
 ];
 export const OPEN_HANDOFF_STATES: readonly HandoffState[] = ["preparing", "prepared", "sent"];
 
-/** Each state `handoff state` may set, from the state it requires. Cancelled is from any open one. */
-export const HANDOFF_TRANSITIONS: Readonly<Record<string, readonly HandoffState[]>> = {
+/** Each closing or advancing state, from the states it requires. */
+export const HANDOFF_TRANSITIONS = {
   cancelled: OPEN_HANDOFF_STATES,
   completed: ["sent"],
-  prepared: ["preparing"],
-  sent: ["prepared"],
-};
+  sent: ["preparing", "prepared"],
+} as const satisfies Readonly<Record<string, readonly HandoffState[]>>;
+
+export type HandoffMove = keyof typeof HANDOFF_TRANSITIONS;
 
 const HANDOFF_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -35,7 +38,6 @@ export interface HandoffRoleView {
   readonly role: string;
   readonly from: Harness;
   readonly readyAt: string | null;
-  readonly activeAt: string | null;
   /** The role-scope hold `handoff ready` sets. */
   readonly hold: string;
 }
@@ -89,7 +91,6 @@ function view(store: Store, row: ProjectionRow): HandoffView {
       String(a.role) < String(b.role) ? -1 : String(a.role) > String(b.role) ? 1 : 0,
     )
     .map((item) => ({
-      activeAt: (item.active_at as string | null) ?? null,
       from: item.from_harness as Harness,
       hold: handoffHoldId(id, item.role as string),
       readyAt: (item.ready_at as string | null) ?? null,
@@ -148,20 +149,17 @@ function nextId(store: Store): string {
 }
 
 /**
- * Open a handoff for `roles`, each moving from its current harness to `to`. Repeating it with the
- * same ID, scope and target is a no-op; any other reuse of the ID is `id-conflict`. An open
+ * Open a handoff `h-<n>` for `roles`, each moving from its current harness to `to`. An open
  * handoff that covers any of the roles is `handoff-conflict`.
  */
 export function openHandoff(
   store: Store,
   actor: Actor,
   input: {
-    readonly id?: string;
     readonly to: Harness;
     readonly roles: readonly { readonly role: string; readonly from: Harness }[];
   },
 ): HandoffResult {
-  ensure(input.id === undefined || HANDOFF_ID.test(input.id), "invalid-id");
   ensure(input.roles.length > 0, "empty-scope");
   ensure(
     input.roles.every((item) => item.from !== input.to),
@@ -169,22 +167,11 @@ export function openHandoff(
   );
   const roles = [...input.roles].sort((a, b) => a.role.localeCompare(b.role));
   return store.transaction(() => {
-    if (input.id !== undefined) {
-      const existing = readHandoff(store, input.id);
-      if (existing !== null) {
-        ensure(
-          existing.to === input.to &&
-            existing.scope.join("\n") === roles.map((item) => item.role).join("\n"),
-          "id-conflict",
-        );
-        return { duplicate: true, handoff: existing };
-      }
-    }
     ensure(
       roles.every((item) => openHandoffsFor(store, item.role).length === 0),
       "handoff-conflict",
     );
-    const id = input.id ?? nextId(store);
+    const id = nextId(store);
     store.append({
       actor,
       key: `handoff.opened:${id}`,
@@ -200,12 +187,18 @@ export function openHandoff(
   });
 }
 
+/** The handoff `id`, which must exist. */
+export function requireHandoff(store: Store, id: string): HandoffView {
+  ensure(HANDOFF_ID.test(id), "invalid-id");
+  const handoff = readHandoff(store, id);
+  ensure(handoff !== null, "handoff-missing");
+  return handoff;
+}
+
 /** The caller's open handoff: the named one, which must include it, or the one covering it. */
 function ownHandoff(store: Store, role: string, id: string | undefined): HandoffView {
   if (id !== undefined) {
-    ensure(HANDOFF_ID.test(id), "invalid-id");
-    const handoff = readHandoff(store, id);
-    ensure(handoff !== null, "handoff-missing");
+    const handoff = requireHandoff(store, id);
     ensure(
       handoff.roles.some((item) => item.role === role),
       "not-in-handoff",
@@ -270,64 +263,30 @@ function releaseHandoffHold(store: Store, actor: Actor, handoff: string, hold: s
 }
 
 /**
- * Mark the caller active from its target binding once the handoff is sent, and release its
- * handoff hold. A repeat is a no-op. Returns whether a hold was released.
+ * Move a handoff to `state` along `HANDOFF_TRANSITIONS`. `sent` requires every role ready
+ * (`handoff-not-ready`); `completed` and `cancelled` release the handoff holds still active.
+ * Repeating the current state is a no-op; any other order is `invalid-transition`. Returns the
+ * roles whose hold was released.
  */
-export function activeHandoff(
-  store: Store,
-  actor: Actor & { readonly role: string },
-  input: { readonly id?: string; readonly harness: Harness },
-): HandoffResult & { readonly released: boolean } {
-  return store.transaction(() => {
-    const handoff = ownHandoff(store, actor.role, input.id);
-    const entry = handoff.roles.find((item) => item.role === actor.role)!;
-    ensure(input.harness === handoff.to, "not-target");
-    if (entry.activeAt !== null) {
-      return { duplicate: true, handoff, released: false };
-    }
-    ensure(handoff.state === "sent", "handoff-not-sent");
-    store.append({
-      actor,
-      key: `handoff.active:${handoff.id}:${actor.role}`,
-      kind: "handoff.active",
-      payload: { id: handoff.id, role: actor.role },
-    });
-    const released = releaseHandoffHold(store, actor, handoff.id, entry.hold);
-    return { duplicate: false, handoff: readHandoff(store, handoff.id)!, released };
-  });
-}
-
-/**
- * Move a handoff to `state` along `HANDOFF_TRANSITIONS`. `prepared` requires every role ready,
- * `completed` every role active, and `cancelled` releases the handoff holds still active. Setting
- * the current state again is a no-op. Returns the roles whose hold was released.
- */
-export function setHandoffState(
+export function moveHandoff(
   store: Store,
   actor: Actor,
   id: string,
-  state: HandoffState,
+  state: HandoffMove,
 ): HandoffResult & { readonly released: readonly string[] } {
-  ensure(HANDOFF_ID.test(id), "invalid-id");
-  const from = HANDOFF_TRANSITIONS[state];
-  ensure(from !== undefined, "invalid-state");
   return store.transaction(() => {
-    const handoff = readHandoff(store, id);
-    ensure(handoff !== null, "handoff-missing");
+    const handoff = requireHandoff(store, id);
     if (handoff.state === state) {
       return { duplicate: true, handoff, released: [] };
     }
-    ensure(from.includes(handoff.state), "invalid-transition");
-    if (state === "prepared") {
+    ensure(
+      (HANDOFF_TRANSITIONS[state] as readonly HandoffState[]).includes(handoff.state),
+      "invalid-transition",
+    );
+    if (state === "sent") {
       ensure(
         handoff.roles.every((item) => item.readyAt !== null),
         "handoff-not-ready",
-      );
-    }
-    if (state === "completed") {
-      ensure(
-        handoff.roles.every((item) => item.activeAt !== null),
-        "handoff-not-active",
       );
     }
     store.append({
@@ -337,11 +296,11 @@ export function setHandoffState(
       payload: { from: handoff.state, id, state },
     });
     const released =
-      state === "cancelled"
-        ? handoff.roles
+      state === "sent"
+        ? []
+        : handoff.roles
             .filter((item) => releaseHandoffHold(store, actor, id, item.hold))
-            .map((item) => item.role)
-        : [];
+            .map((item) => item.role);
     return { duplicate: false, handoff: readHandoff(store, id)!, released };
   });
 }

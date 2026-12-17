@@ -1,13 +1,9 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { loadLayout, roleKeys } from "../core/configuration/layout.ts";
-import { holdLock, LockBusy } from "../core/files/lock.ts";
 import {
-  CLAUDE_TECH,
-  CODEX_TECH,
   coordinatorConfig,
   makeFixture,
   registryInput,
@@ -20,10 +16,8 @@ import {
   type Registry,
   type RegistryDraft,
   resolveHarness,
-  resolveSelectedRoles,
   RevisionConflict,
-  selectHarness,
-  UnknownRole,
+  switchHarness,
   updateRegistry,
 } from "./index.ts";
 
@@ -64,148 +58,52 @@ function setup() {
 
 const ARCHIE = "archies-dog-walks";
 
-describe("resolveSelectedRoles", () => {
-  it("expands configured game roles and deduplicates explicit roles", () => {
-    const layout = setup();
-    expect(
-      resolveSelectedRoles(layout, readRegistry(layout), {
-        apps: [ARCHIE],
-        roles: ["game-coordinator", `${ARCHIE}/tech`],
-      }),
-    ).toEqual([`${ARCHIE}/art`, `${ARCHIE}/gameplay`, `${ARCHIE}/tech`, "game-coordinator"]);
-  });
-
-  it("selects a configured unprefixed app role using its app selector", () => {
-    const { root } = makeFixture();
-    writeFixtureJson(join(root, "coordination-kit.json"), {
-      apps: { operator: { name: "Dashboard", path: "../dashboard" } },
-      schema: 2,
-    });
-    const layout = loadLayout(root);
-    const registry = createRegistry(TEST_CLOCK, layout, {
-      harness: "codex",
-      host: { nativeProjectId: "project-1", root: "." },
-      operations: { operator: { busOwner: "operator" } },
-      roles: {
-        operator: {
-          conversations: { claude: CLAUDE_TECH, codex: CODEX_TECH },
-          ownership: "active",
-          worktree: "../dashboard",
-        },
-      },
-      schema: 1,
-      transfers: [],
-    });
-    expect(resolveSelectedRoles(layout, registry, { apps: ["operator"] })).toEqual(["operator"]);
-    const updated = selectHarness(TEST_CLOCK, layout, registry.revision, {
-      apps: ["operator"],
-      harness: "claude",
-    });
-    expect(updated.roles.operator?.harness).toBe("claude");
-    expect(updated.operations).toEqual(registry.operations);
-  });
-});
-
-describe("selectHarness", () => {
-  it("changes only selected overrides and preserves Ada, Chibi, kits and operational evidence", () => {
+describe("switchHarness", () => {
+  it("moves only the listed roles and keeps every other field", () => {
     const layout = setup();
     const before = readRegistry(layout);
-    const next = selectHarness(TEST_CLOCK, layout, before.revision, {
-      harness: "claude",
-      apps: [ARCHIE],
-    });
+    const next = switchHarness(
+      TEST_CLOCK,
+      layout,
+      before,
+      layout.config.apps[ARCHIE]!.roles,
+      "claude",
+    );
     const expected = structuredClone(before.roles) as RegistryDraft["roles"];
     for (const role of layout.config.apps[ARCHIE]!.roles) {
       expected[role]!.harness = "claude";
     }
-    expect(next.roles).toEqual(expected);
     expect(next).toEqual({ ...before, revision: 2, updatedAt: next.updatedAt, roles: expected });
     expect(readRegistry(layout)).toEqual(next);
-    expect(resolveHarness(next, `${ARCHIE}/tech`)).toBe("claude");
     expect(resolveHarness(next, "chibis-way-home/tech")).toBe("codex");
-    expect(resolveHarness(next, "ada/tech")).toBe("codex");
-    expect(resolveHarness(next, "game-coordinator")).toBe("codex");
     expect(next.roles[`${ARCHIE}/tech`]!.phase).toBe("source-held");
   });
 
-  it("clears only selected overrides for default and resolves the global transport", () => {
+  it("clears the override when the target is the registry default and skips unchanged roles", () => {
     const layout = setup();
-    const selected = selectHarness(TEST_CLOCK, layout, 1, { harness: "claude", apps: [ARCHIE] });
-    const next = selectHarness(TEST_CLOCK, layout, selected.revision, {
-      harness: "default",
-      roles: [`${ARCHIE}/tech`],
-    });
-    expect(Object.hasOwn(next.roles[`${ARCHIE}/tech`]!, "harness")).toBe(false);
-    expect(resolveHarness(next, `${ARCHIE}/tech`)).toBe("codex");
-    expect(next.roles[`${ARCHIE}/art`]).toEqual(selected.roles[`${ARCHIE}/art`]);
-    expect(next.roles[`${ARCHIE}/gameplay`]).toEqual(selected.roles[`${ARCHIE}/gameplay`]);
+    const moved = switchHarness(
+      TEST_CLOCK,
+      layout,
+      readRegistry(layout),
+      [`${ARCHIE}/tech`],
+      "claude",
+    );
+    const back = switchHarness(TEST_CLOCK, layout, moved, [`${ARCHIE}/tech`], "codex");
+    expect(Object.hasOwn(back.roles[`${ARCHIE}/tech`]!, "harness")).toBe(false);
+    expect(switchHarness(TEST_CLOCK, layout, back, [`${ARCHIE}/tech`, "absent"], "codex")).toBe(
+      back,
+    );
+    expect(readRegistry(layout).revision).toBe(back.revision);
   });
 
-  it("rejects a partially invalid selection atomically", () => {
+  it("refuses a stale revision and leaves the file unchanged", () => {
     const layout = setup();
+    const stale = readRegistry(layout);
+    updateRegistry(TEST_CLOCK, layout, stale.revision, () => {});
     const before = readFileSync(layout.registryFile);
-    expect(() =>
-      selectHarness(TEST_CLOCK, layout, 1, {
-        harness: "claude",
-        roles: [`${ARCHIE}/tech`, "absent"],
-      }),
-    ).toThrow(UnknownRole);
+    expect(() => switchHarness(TEST_CLOCK, layout, stale, ["game-coordinator"], "claude")).toThrow(
+      RevisionConflict,
+    );
     expect(readFileSync(layout.registryFile)).toEqual(before);
-  });
-
-  it("rejects an unavailable selected ID without falling back to the other provider", () => {
-    const layout = setup();
-    const registry = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      draft.roles[`${ARCHIE}/art`]!.conversations.claude = null;
-    });
-    const before = readFileSync(layout.registryFile);
-    expect(() =>
-      selectHarness(TEST_CLOCK, layout, registry.revision, { harness: "claude", apps: [ARCHIE] }),
-    ).toThrow(/selected conversation is unavailable/);
-    expect(readFileSync(layout.registryFile)).toEqual(before);
-  });
-
-  it("checks the revision before resolving selection against the locked current registry", () => {
-    const layout = setup();
-    updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
-      delete draft.roles["art-kit"];
-    });
-    const before = readFileSync(layout.registryFile);
-    expect(() =>
-      selectHarness(TEST_CLOCK, layout, 1, { harness: "claude", roles: ["art-kit"] }),
-    ).toThrow(RevisionConflict);
-    expect(() =>
-      selectHarness(TEST_CLOCK, layout, 2, { harness: "claude", roles: ["art-kit"] }),
-    ).toThrow(UnknownRole);
-    expect(readFileSync(layout.registryFile)).toEqual(before);
-  });
-
-  it("uses the existing lock and supports the caller's held registry lock", () => {
-    const layout = setup();
-    const held = holdLock(layout.registryLock);
-    const before = readFileSync(layout.registryFile);
-    try {
-      expect(() =>
-        selectHarness(
-          TEST_CLOCK,
-          layout,
-          1,
-          { harness: "claude", roles: ["game-coordinator"] },
-          { timeoutSeconds: 0 },
-        ),
-      ).toThrow(LockBusy);
-      expect(readFileSync(layout.registryFile)).toEqual(before);
-      expect(
-        selectHarness(
-          TEST_CLOCK,
-          layout,
-          1,
-          { harness: "claude", roles: ["game-coordinator"] },
-          { held },
-        ).revision,
-      ).toBe(2);
-    } finally {
-      held.release();
-    }
   });
 });

@@ -114,22 +114,23 @@ export { REQUESTS_PROJECTION } from "./store/projections/requests.ts";
 export { WORK_KINDS, WORK_PROJECTION } from "./store/projections/work.ts";
 export { SECRET_SHAPES, secretShape } from "./store/secrets.ts";
 export {
-  activeHandoff,
   HANDOFF_STATES,
   HANDOFF_TRANSITIONS,
   handoffHolds,
+  type HandoffMove,
   type HandoffResult,
   type HandoffRoleView,
   type HandoffState,
   type HandoffView,
   latestHandoff,
+  moveHandoff,
   OPEN_HANDOFF_STATES,
   openHandoff,
   openHandoffsFor,
   readHandoff,
   readyHandoff,
   recordSession,
-  setHandoffState,
+  requireHandoff,
 } from "./store/sessions/handoffs.ts";
 export {
   type CallerOptions,
@@ -141,14 +142,16 @@ export {
   resolveCaller,
 } from "./store/sessions/identity.ts";
 export {
+  type HandoffMoveOutput,
   type HandoffOutput,
+  type HandoffTargetOutput,
+  type JoinOutput,
   type SessionOutput,
-  storeHandoffActive,
+  storeHandoffMove,
   storeHandoffOpen,
   storeHandoffReady,
   storeHandoffShow,
-  storeHandoffState,
-  storeSessionStart,
+  storeJoin,
 } from "./store/sessions/service.ts";
 export {
   type Actor,
