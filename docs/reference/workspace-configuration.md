@@ -3,8 +3,7 @@
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
 Workspace Kit takes roles from `coordination-kit role list`. Command arguments
 take an `APP` address for all of the app's roles or an `APP/ROLE` address for
-one role. Use the registered role address for `sessions.windows`, panes, and
-checkpoints.
+one role. Use the registered role address for panes and checkpoints.
 
 ## Workspace Kit settings
 
@@ -15,10 +14,7 @@ example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 ```json
 {
   "schema": 2,
-  "sessions": {
-    "namespace": "example",
-    "windows": { "maintainer": "editor" }
-  },
+  "sessions": { "namespace": "example" },
   "delivery": {
     "managed": true,
     "notify": ["example/maintainer"],
@@ -36,7 +32,6 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | Key                                       | Default                   | Meaning                                                                                                                                             |
 | ----------------------------------------- | ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                                                                                  |
-| `sessions.windows`                        | `{}`                      | Window name per registered role address. `check` requires one per role.                                                                             |
 | `sessions.remoteControl`                  | `true`                    | Launch Claude with Remote Control.                                                                                                                  |
 | `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                                                                              |
 | `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                                                                             |
@@ -45,12 +40,16 @@ level, in `sessions`, in `delivery` or in `briefs` is refused.
 | `delivery.sshAgent`                       | `inherit`                 | The runner's `SSH_AUTH_SOCK` when `start` starts it: `inherit` keeps the caller's, `checkout` unsets it and `desktop` sets `/run/user/UID/gcr/ssh`. |
 | `briefs`                                  | `{}`                      | The role catalog for startup briefs.                                                                                                                |
 
-`sessions.namespace` and every `sessions.windows` name must be valid tmux
-names: a letter or digit followed by letters, digits, hyphens or underscores.
-Any other character, including `.`, is a settings error, which `check` reports.
+`sessions.namespace` must be a valid tmux name: a letter or digit followed by
+letters, digits, hyphens or underscores. Any other character, including `.`,
+is a settings error, which `check` reports.
 Without `sessions.namespace`, Workspace Kit takes the root's directory name and
 replaces every other character with a hyphen, so `my.app` becomes `my-app`. It
 uses `workspace` when the result does not start with a letter or digit.
+
+Session names come from `coordination-kit.json`; see
+[Session names](#session-names). A `sessions.windows` key is a settings error
+that asks you to delete it.
 
 Each Claude frontend receives wakes through an MCP server named
 `coordination-kit`, which runs `coordination-kit wake channel`. The channel
@@ -80,6 +79,35 @@ Workspace Kit is a CLI only: the package exports no modules.
 `brief --send` send no brief when the catalog changes while they run: `start`
 reports a role it has not launched yet as blocked, and `brief --send` reports
 the brief as `not-sent`.
+
+## Session names
+
+A role's session name comes from its app's short name, the `short` of the app
+in `coordination-kit.json`, which defaults to the app ID and which `role list`
+reports. A role of an app with named roles is named `<short>-<role>`, such as
+`ada-tech`, and the role of a single-role app, such as a kit or the workspace
+role, is named `<short>`, such as `workspace-kit`. Set `short` for an app
+whose ID should not name its sessions:
+
+```json
+{
+  "schema": 2,
+  "apps": {
+    "ada-the-navigator": {
+      "path": "../ada-the-navigator",
+      "short": "ada",
+      "roles": ["art", "gameplay", "tech"],
+      "defaultRole": "tech"
+    }
+  }
+}
+```
+
+The name is the role's tmux window in `claude-NAMESPACE` or
+`codex-NAMESPACE`, its Claude `--name` and its Claude Remote Control title
+(`PREFIX: NAME` with `sessions.claudeRemoteControlTitlePrefix`, else the name). `check` reports two selected roles whose names
+collide in one tmux session. `start` places a new window at its alphabetical
+place; see [Start and recover sessions](../guides/session-operations.md#start-and-recover-sessions).
 
 ## Delegated runner startup
 
@@ -153,27 +181,25 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                                                                                          |
-| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, the apps for `delivery.notify`, and each role's app, role, harness, conversations and paths                                |
-| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                    |
-| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                |
-| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                            |
-| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                       |
-| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                       |
+| Command                                    | Workspace Kit uses                                                                                                                                                                                              |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, each app's path and short name, and each role's app, short name, role, harness, conversations, worktree and `cwd`                              |
+| `check`                                    | Part of `check`: each app's work files and documentation                                                                                                                                                        |
+| `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, the Codex socket answers and the worktree exists |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                                    |
+| `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                                                |
+| `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                                           |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                           |
 
 `start`, `stop`, `status` and `brief` read `role list` again before each
 change and refuse when its revision has changed. Checkpoints live under the
 reported state directory, and Workspace Kit locks and briefs under
-`<root>/.workspace-kit/`. A named role (non-null `role`) gets the default
-window name `app_<app>_<address>`, and the role of a single-role app, such as a
-kit or the workspace role, gets `role_<address>`. Slashes in the address become
-underscores, and `sessions.windows` overrides either name.
+`<root>/.workspace-kit/`. Session names come from `role list`; see
+[Session names](#session-names).
 
 ## Compatibility
 
-Package peers are Coordination Kit `>=20.0.0 <21.0.0` and Delivery Kit
+Package peers are Coordination Kit `>=20.2.0 <21.0.0` and Delivery Kit
 `>=16.0.0 <17.0.0`. Workspace Kit finds each kit's CLI through the `bin` entry
 of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or

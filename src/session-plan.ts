@@ -37,17 +37,15 @@ export function appForRole(entry: RoleEntry): string | null {
   return entry.role === null ? null : entry.app;
 }
 
-export function windowName(entry: RoleEntry, settings?: SessionSettings): string {
-  const role = entry.address;
-  const windows = settings?.windows ?? {};
-  if (Object.hasOwn(windows, role)) {
-    return tmuxName(windows[role], `window name for ${role}`);
-  }
-  const app = appForRole(entry);
-  const roleToken = role.replaceAll("/", "_");
+/**
+ * The name of a role's session: its tmux window and its Claude `--name`.
+ * A role of an app with named roles is `<short>-<role>`, and the role of a single-role app is
+ * `<short>`, where `<short>` is the app's short name from `role list`.
+ */
+export function sessionName(entry: RoleEntry): string {
   return tmuxName(
-    app === null ? `role_${roleToken}` : `app_${app}_${roleToken}`,
-    `window name for ${role}`,
+    entry.role === null ? entry.short : `${entry.short}-${entry.role}`,
+    `session name for ${entry.address}`,
   );
 }
 
@@ -194,7 +192,7 @@ export function plan(
     const { cwd, worktree } = record;
     const appId = appForRole(record);
     const tmuxSession = `${harness}-${namespace}`;
-    const name = windowName(record, settings);
+    const name = sessionName(record);
     const titlePrefix = settings?.claudeRemoteControlTitlePrefix;
     const target = `${tmuxSession}:${name}`;
     if (targets.has(target)) {

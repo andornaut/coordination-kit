@@ -80,9 +80,14 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (!isObject(sessions)) {
     throw new Error(`${file}: sessions must be an object`);
   }
+  if (Object.hasOwn(sessions, "windows")) {
+    throw new Error(
+      `${file}: sessions.windows is no longer supported; delete it. Session names now come ` +
+        "from each app's short name in coordination-kit.json (apps[].short)",
+    );
+  }
   const extraSessions = unknownKeys(sessions, [
     "namespace",
-    "windows",
     "remoteControl",
     "claudeRemoteControlTitlePrefix",
     "claudeModel",
@@ -90,7 +95,7 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   if (extraSessions.length) {
     throw new Error(`${file}: unknown session settings ${extraSessions.join(", ")}`);
   }
-  // tmux session and window names follow one rule, so start accepts every name check accepts.
+  // tmux session names follow one rule, so start accepts every name check accepts.
   const tmuxName = (value: unknown): value is string =>
     typeof value === "string" && TMUX_NAME.test(value);
   const inferred = basename(root).replaceAll(/[^A-Za-z0-9_-]/g, "-");
@@ -99,18 +104,12 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
     claudeRemoteControlTitlePrefix,
     namespace = tmuxName(inferred) ? inferred : "workspace",
     remoteControl = true,
-    windows = {},
   } = sessions;
-  if (typeof remoteControl !== "boolean" || !isObject(windows)) {
+  if (typeof remoteControl !== "boolean") {
     throw new Error(`${file}: invalid session settings`);
   }
   if (!tmuxName(namespace)) {
     throw new Error(`${file}: invalid sessions.namespace: ${TMUX_NAME_RULE}`);
-  }
-  for (const [role, name] of Object.entries(windows)) {
-    if (!tmuxName(name)) {
-      throw new Error(`${file}: invalid sessions.windows name for ${role}: ${TMUX_NAME_RULE}`);
-    }
   }
   const optionalToken = (value: unknown, label: string): string | undefined => {
     if (value !== undefined && (typeof value !== "string" || !token.test(value))) {
@@ -131,7 +130,6 @@ function parseSettings(root: string, file: string, metadata: unknown): Workspace
   return {
     sessions: {
       namespace,
-      windows: windows as Record<string, string>,
       remoteControl,
       claudeRemoteControlTitlePrefix: titlePrefix,
       claudeModel: model,

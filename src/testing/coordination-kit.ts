@@ -1,12 +1,16 @@
-// A Coordination Kit 20 CLI port that serves its JSON output from a mutable state.
+// A Coordination Kit 20.2 CLI port that serves its JSON output from a mutable state.
 import { join } from "node:path";
 
 import type { CkPort, ProcessResult } from "../types.ts";
 
-/** A role list entry. Tests may set any field, including invalid values. */
+/**
+ * A role list entry. Tests may set any field, including invalid values. `short` defaults to the
+ * app ID, as in Coordination Kit.
+ */
 export interface FixtureRole {
   address: string;
   app: string;
+  short: string;
   role: string | null;
   harness: string;
   worktree: string;
@@ -29,6 +33,7 @@ export function roleEntry(
     worktree: "/workspace",
     cwd: "/workspace",
     ...fields,
+    short: String(fields.short ?? fields.app ?? address),
     conversations: { claude: null, codex: null, ...fields.conversations },
   };
 }
@@ -56,8 +61,9 @@ export type FixturePort = CkPort & {
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?,
  * questions?: [], paused?: boolean, findings?: []}. Like Coordination Kit, the port reports the
  * --root it was given, a state directory beneath it, and every app of the listed
- * roles, with a path only for apps with named roles. Tests mutate state between
- * calls to simulate concurrent writes.
+ * roles with its short name. An app's path is the directory above its first role's
+ * `.worktrees/`, else that role's cwd for a named role and the root for a single-role app. Tests
+ * mutate state between calls to simulate concurrent writes.
  */
 export function coordinationKit(state: FixtureState): FixturePort {
   const calls: { root: string; args: string[] }[] = [];
@@ -75,8 +81,11 @@ export function coordinationKit(state: FixtureState): FixturePort {
         apps:
           state.apps ??
           [...new Set(listed.map((entry) => entry.app))].map((app) => {
-            const named = listed.find((entry) => entry.app === app && entry.role !== null);
-            return { app, path: named ? named.cwd : null };
+            const first = listed.find((entry) => entry.app === app)!;
+            const worktree = first.cwd.indexOf("/.worktrees/");
+            const path =
+              worktree >= 0 ? first.cwd.slice(0, worktree) : first.role === null ? root : first.cwd;
+            return { app, path, short: first.short };
           }),
         roles: state.roles,
       };

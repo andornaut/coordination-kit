@@ -91,7 +91,7 @@ function workspace(t: TestContext) {
   const pane: Pane = {
     pane: "%1",
     session: "codex-fixture",
-    name: "app_example_operator",
+    name: "example",
     role: "operator",
     harness: "codex",
     id,

@@ -8,8 +8,8 @@ import {
   launchArgs,
   marker,
   plan,
+  sessionName,
   sessionNamespace,
-  windowName,
 } from "./session-plan.ts";
 import { launchSession, markPane } from "./sessions.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
@@ -21,18 +21,21 @@ const socket = "/tmp/control.sock";
 const roles = ["maintainer", "other/editor", "ops"];
 const apps: Record<string, string> = { maintainer: "first", "other/editor": "second" };
 const paths: Record<string, string> = { first: "/fixture/project-a", second: "/fixture/project-b" };
+const shorts: Record<string, string> = { first: "ada", second: "second" };
 const roleList = normaliseRoleList({
   revision: 3,
   root,
   stateDir: "/fixture/.coordination-kit",
   codexControlSocket: socket,
   apps: [
-    ...Object.entries(paths).map(([app, path]) => ({ app, path })),
-    { app: "ops", path: null },
+    ...Object.entries(paths).map(([app, path]) => ({ app, path, short: shorts[app] })),
+    { app: "ops", path: root, short: "ops" },
   ],
   roles: roles.map((role, index) =>
     roleEntry(role, {
-      ...(apps[role] ? { app: apps[role], role: role.split("/").at(-1) } : {}),
+      ...(apps[role]
+        ? { app: apps[role], short: shorts[apps[role]], role: role.split("/").at(-1) }
+        : {}),
       worktree: `/fixture/edits/${index}`,
       cwd: paths[apps[role] ?? ""] ?? root,
       conversations: {
@@ -42,11 +45,8 @@ const roleList = normaliseRoleList({
   ),
 });
 
-test("uses exact app membership and independent workspace presentation", () => {
-  const settings = {
-    namespace: "team",
-    windows: { "other/editor": "editor" },
-  };
+test("uses exact app membership and names sessions after app short names", () => {
+  const settings = { namespace: "team" };
   const sessions = plan(roleList, { roles, settings }, [], []);
   assert.deepEqual(
     sessions.map(({ appId, cwd, name, role, tmuxSession, worktree }) => ({
@@ -64,7 +64,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         cwd: "/fixture/project-a",
         worktree: "/fixture/edits/0",
         tmuxSession: "codex-team",
-        name: "app_first_maintainer",
+        name: "ada-maintainer",
       },
       {
         role: "ops",
@@ -72,7 +72,7 @@ test("uses exact app membership and independent workspace presentation", () => {
         cwd: "/fixture",
         worktree: "/fixture/edits/2",
         tmuxSession: "codex-team",
-        name: "role_ops",
+        name: "ops",
       },
       {
         role: "other/editor",
@@ -80,53 +80,46 @@ test("uses exact app membership and independent workspace presentation", () => {
         cwd: "/fixture/project-b",
         worktree: "/fixture/edits/1",
         tmuxSession: "codex-team",
-        name: "editor",
+        name: "second-editor",
       },
     ],
   );
   const editor = roleList.roles["other/editor"]!;
-  assert.equal(windowName(editor), "app_second_other_editor");
+  assert.equal(sessionName(editor), "second-editor");
   assert.equal(appForRole(editor), "second");
   assert.equal(appForRole(roleList.roles.ops!), null);
 });
 
-test("kits, the workspace role and game roles keep their window names", () => {
+test("a single-role app's session is its short name and a named role's is short-role", () => {
   // The fixture port lists every app, kits and the workspace role included.
   const ck = coordinationKit({
     revision: 1,
     roles: [
-      roleEntry("delivery-kit", { cwd: "/games" }),
-      roleEntry("games-workspace", { cwd: "/games" }),
+      roleEntry("delivery-kit", { cwd: "/games/.worktrees/default" }),
+      roleEntry("games-workspace", { cwd: "/games/.worktrees/default" }),
       roleEntry("archies-dog-walks/tech", {
         app: "archies-dog-walks",
+        short: "archie",
         role: "tech",
-        cwd: "/archies-dog-walks",
+        cwd: "/archies-dog-walks/.worktrees/tech",
       }),
     ],
   });
   const games = readRoleList({ ck }, "/games");
   assert.deepEqual(JSON.parse(String(ck("/games", ["role", "list"]).stdout)).apps, [
-    { app: "delivery-kit", path: null },
-    { app: "games-workspace", path: null },
-    { app: "archies-dog-walks", path: "/archies-dog-walks" },
+    { app: "delivery-kit", path: "/games", short: "delivery-kit" },
+    { app: "games-workspace", path: "/games", short: "games-workspace" },
+    { app: "archies-dog-walks", path: "/archies-dog-walks", short: "archie" },
   ]);
-  const names = (settings?: SessionSettings) =>
-    Object.values(games.roles).map((entry) => windowName(entry, settings));
-  assert.deepEqual(names(), [
-    "role_delivery-kit",
-    "role_games-workspace",
-    "app_archies-dog-walks_archies-dog-walks_tech",
+  assert.deepEqual(Object.values(games.roles).map(sessionName), [
+    "delivery-kit",
+    "games-workspace",
+    "archie-tech",
   ]);
-  const windows = {
-    "delivery-kit": "delivery-kit",
-    "games-workspace": "games-workspace",
-    "archies-dog-walks/tech": "archie-tech",
-  };
-  assert.deepEqual(names({ windows }), ["delivery-kit", "games-workspace", "archie-tech"]);
 });
 
 test("requires an exact registered role while preserving the existing pane binding", () => {
-  const settings = { windows: { ops: "workspace" } };
+  const settings = {};
   assert.throws(
     () => plan(roleList, { roles: ["former-operator"] }, [], []),
     /Unknown ADDRESS former-operator/,
@@ -140,7 +133,7 @@ test("requires an exact registered role while preserving the existing pane bindi
     harness: "codex",
     id,
     session: "codex-workspace",
-    name: "workspace",
+    name: "ops",
     dead: false,
     frontends: [frontend],
   };
@@ -176,7 +169,6 @@ test("reads schema 2 settings with defaults for every key but the schema", () =>
     {
       sessions: {
         namespace: "workspace",
-        windows: {},
         remoteControl: true,
         claudeRemoteControlTitlePrefix: undefined,
         claudeModel: undefined,
@@ -234,21 +226,21 @@ test("rejects other schemas, unknown keys and invalid values", () => {
   }
   assert.throws(() => settings({ schema: 2, roles: {} }), /unknown settings roles/);
   assert.throws(
+    () => settings({ schema: 2, sessions: { windows: { maintainer: "ada-tech" } } }),
+    /sessions\.windows is no longer supported; delete it\. .* coordination-kit\.json \(apps\[\]\.short\)/,
+  );
+  assert.throws(
     () => settings({ schema: 2, briefs: { schema: 1 } }),
     /briefs: Unknown role catalog keys: schema/,
   );
 });
 
-test("settings apply the tmux name rule to the namespace and window names", () => {
+test("settings apply the tmux name rule to the namespace", () => {
   const settings = (root: string, sessions: unknown = {}) =>
     readWorkspaceSettings(root, () => JSON.stringify({ schema: 2, sessions })).sessions;
   assert.throws(
     () => settings("/workspace", { namespace: "my.app" }),
     /invalid sessions\.namespace: use letters, digits, hyphens or underscores/,
-  );
-  assert.throws(
-    () => settings("/workspace", { windows: { maintainer: "ada.tech" } }),
-    /invalid sessions\.windows name for maintainer/,
   );
   const inferred = settings("/srv/my.app");
   assert.equal(inferred.namespace, "my-app");
@@ -257,18 +249,12 @@ test("settings apply the tmux name rule to the namespace and window names", () =
 });
 
 test("rejects duplicate launch targets", () => {
+  const colliding = structuredClone(roleList);
+  colliding.apps.ops!.short = "ada-maintainer";
+  colliding.roles.ops!.short = "ada-maintainer";
   assert.throws(
-    () =>
-      plan(
-        roleList,
-        {
-          roles,
-          settings: { windows: { maintainer: "one", ops: "one" } },
-        },
-        [],
-        [],
-      ),
-    /Duplicate launch target codex-workspace:one/,
+    () => plan(colliding, { roles }, [], []),
+    /Duplicate launch target codex-workspace:ada-maintainer/,
   );
 });
 
@@ -281,7 +267,7 @@ test("ignores role names in other namespaces but preserves exact or ambiguous fr
     harness: "codex",
     id: roleList.roles.ops!.conversations.codex,
     session: "codex-other",
-    name: "app_first_maintainer",
+    name: "ada-maintainer",
     dead: false,
     frontends: [],
   };
@@ -360,7 +346,6 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
         schema: 2,
         sessions: {
           namespace: "games",
-          windows: { maintainer: "ada-tech" },
           claudeRemoteControlTitlePrefix: "games-workspace",
           ...overrides,
         },
@@ -370,19 +355,23 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
   const settings = readSettings();
   const [claude, codex] = select(settings) as [Session, Session];
-  const localArgs = ["claude", "--resume", id, "--name", "ada-tech"];
+  const localArgs = ["claude", "--resume", id, "--name", "ada-maintainer"];
   assert.equal(claude.tmuxSession, "claude-games");
-  assert.equal(claude.name, "ada-tech");
+  assert.equal(claude.name, "ada-maintainer");
   assert.equal(claude.effectiveHarness, "claude");
   assert.deepEqual(launchArgs(claude, socket), [
     ...localArgs,
     "--remote-control",
-    "games-workspace: ada-tech",
+    "games-workspace: ada-maintainer",
   ]);
   const [plainClaude, plainCodex] = select(
     readSettings({ claudeRemoteControlTitlePrefix: undefined }),
   ) as [Session, Session];
-  assert.deepEqual(launchArgs(plainClaude, socket), [...localArgs, "--remote-control", "ada-tech"]);
+  assert.deepEqual(launchArgs(plainClaude, socket), [
+    ...localArgs,
+    "--remote-control",
+    "ada-maintainer",
+  ]);
   assert.equal(claude.marker, plainClaude.marker);
   assert.deepEqual(codex, plainCodex);
   assert.deepEqual(

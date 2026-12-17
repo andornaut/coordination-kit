@@ -25,6 +25,9 @@ export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === "string" && value.length > 0;
 const absolute = (value: unknown): value is string => text(value) && isAbsolute(value);
+/** Coordination Kit's slug rule, which app IDs, role names and short names follow. */
+const SLUG = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const slug = (value: unknown): value is string => typeof value === "string" && SLUG.test(value);
 export const isHarness = (value: unknown): value is Harness =>
   typeof value === "string" && HARNESSES.includes(value);
 
@@ -87,16 +90,17 @@ export function ckJson(ports: Ports, root: string, args: string[]): unknown {
 }
 
 /**
- * Normalise `role list` output (Coordination Kit 20):
+ * Normalise `role list` output (Coordination Kit 20.2):
  *
  *   {"revision": N, "root": ABS, "stateDir": ABS, "codexControlSocket": ABS|null,
- *    "apps": [{"app", "path": ABS|null}],
- *    "roles": [{"address", "app", "role", "harness",
+ *    "apps": [{"app", "path": ABS|null, "short"}],
+ *    "roles": [{"address", "app", "short", "role", "harness",
  *      "conversations": {"claude", "codex"}, "worktree": ABS, "cwd": ABS}]}
  *
- * Role naming comes from each role entry. Delivery apps resolve their checkout
- * through `apps`. Returns the fields with `apps` keyed by app and `roles`
- * keyed by address.
+ * `short` is the app's short name, a slug that is unique among the apps; a role
+ * reports its app's. `worktree` and `cwd` are derived and may not exist yet.
+ * Delivery apps resolve their checkout through `apps`. Returns the fields with
+ * `apps` keyed by app and `roles` keyed by address.
  */
 export function normaliseRoleList(raw: unknown): RoleList {
   const invalid = (detail: string) =>
@@ -123,16 +127,20 @@ export function normaliseRoleList(raw: unknown): RoleList {
     throw invalid("apps");
   }
   const apps: Record<string, AppEntry> = {};
+  const shortNames = new Set<string>();
   for (const entry of raw.apps as unknown[]) {
     if (
       !isObject(entry) ||
       !text(entry.app) ||
       Object.hasOwn(apps, entry.app) ||
-      !(entry.path === null || absolute(entry.path))
+      !(entry.path === null || absolute(entry.path)) ||
+      !slug(entry.short) ||
+      shortNames.has(entry.short)
     ) {
       throw invalid(`app ${isObject(entry) ? String(entry.app) : undefined}`);
     }
-    apps[entry.app] = { app: entry.app, path: entry.path };
+    shortNames.add(entry.short);
+    apps[entry.app] = { app: entry.app, path: entry.path, short: entry.short };
   }
   if (!Array.isArray(raw.roles)) {
     throw invalid("roles");
@@ -148,6 +156,8 @@ export function normaliseRoleList(raw: unknown): RoleList {
     }
     if (
       !text(entry.app) ||
+      !Object.hasOwn(apps, entry.app) ||
+      entry.short !== apps[entry.app]?.short ||
       !(entry.role === null || text(entry.role)) ||
       !isHarness(entry.harness) ||
       !isObject(conversations) ||
@@ -162,6 +172,7 @@ export function normaliseRoleList(raw: unknown): RoleList {
     roles[address] = {
       address,
       app: entry.app,
+      short: entry.short as string,
       role: entry.role,
       harness: entry.harness,
       conversations: {

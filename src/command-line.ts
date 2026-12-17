@@ -80,9 +80,10 @@ export const commands: Record<string, CommandSpec> = {
     title: "Check the workspace configuration and kit installs.",
     description:
       "Read-only and configuration only. Validate workspace-kit.json, the kits installed at " +
-      "the workspace root and their peer ranges, the window map and the notify addresses, " +
-      "and run coordination-kit check and delivery-kit check. Print one JSON report and " +
-      "exit 1 if it lists problems. ADDRESS limits the window map check to those roles.",
+      "the workspace root and their peer ranges, the roles' session names and the notify " +
+      "addresses, and run coordination-kit check and delivery-kit check. Print one JSON " +
+      "report and exit 1 if it lists problems. ADDRESS limits the session name check to " +
+      "those roles.",
   },
   status: {
     addresses: "optional",

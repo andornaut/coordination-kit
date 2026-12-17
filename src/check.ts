@@ -1,29 +1,42 @@
 // `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json with its role
-// catalog, the kits installed at the workspace root, the window map and the notify addresses, then
-// runs `coordination-kit check` and `delivery-kit check --root ROOT`. It inspects no process, pane
-// or conversation.
+// catalog, the kits installed at the workspace root, the selected roles' session names and the
+// notify addresses, then runs `coordination-kit check` and `delivery-kit check --root ROOT`. It
+// inspects no process, pane or conversation.
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
   coordinationCheck,
   errorMessage,
   readRoleList,
   resolveAddresses,
+  roleEntry,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
 import { Refusal } from "./refusal.ts";
 import { kitProblems, kitVersions } from "./role-tools.ts";
-import type { Ports, RoleList, WorkspaceSettings } from "./types.ts";
+import { sessionName, sessionNamespace } from "./session-plan.ts";
+import type { Ports, RoleList, SessionSettings, WorkspaceSettings } from "./types.ts";
 import { readWorkspaceSettings } from "./workspace-settings.ts";
 
-/** Problems with sessions.windows: one window per selected role and none for unknown roles. */
-export function windowProblems(roleList: RoleList, roles: string[], windows: object): string[] {
-  const problems = Object.keys(windows)
-    .filter((role) => !Object.hasOwn(roleList.roles, role))
-    .sort()
-    .map((role) => `sessions.windows names an unregistered role: ${role}`);
+/**
+ * Problems with the selected roles' sessions: two roles whose derived session names collide in
+ * one tmux session.
+ */
+export function sessionProblems(
+  settings: SessionSettings,
+  roleList: RoleList,
+  roles: string[],
+): string[] {
+  const problems: string[] = [];
+  const namespace = sessionNamespace(settings);
+  const targets = new Map<string, string>();
   for (const role of roles) {
-    if (!Object.hasOwn(windows, role)) {
-      problems.push(`sessions.windows has no window for ${role}`);
+    const entry = roleEntry(roleList, role);
+    const target = `${entry.harness}-${namespace}:${sessionName(entry)}`;
+    const other = targets.get(target);
+    if (other === undefined) {
+      targets.set(target, role);
+    } else {
+      problems.push(`${other} and ${role} both use the tmux window ${target}`);
     }
   }
   return problems;
@@ -61,7 +74,7 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
       ? resolveAddresses(roleList, request.addresses)
       : Object.keys(roleList.roles).sort();
     if (settings) {
-      problems.push(...windowProblems(roleList, roles, settings.sessions.windows ?? {}));
+      attempt(() => problems.push(...sessionProblems(settings.sessions, roleList, roles)));
       attempt(() => assertNotifyAddresses(roleList, settings.deliveryNotify));
     }
   }

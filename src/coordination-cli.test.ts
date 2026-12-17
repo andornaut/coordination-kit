@@ -24,21 +24,21 @@ const output = (fields = {}) => ({
   stateDir: "/games/.coordination-kit",
   codexControlSocket: "/run/codex.sock",
   apps: [
-    { app: "ada", path: "/ada" },
-    { app: "games-workspace", path: null },
+    { app: "ada", path: "/ada", short: "ada" },
+    { app: "games-workspace", path: "/games", short: "games-workspace" },
   ],
   roles: [
     roleEntry("games-workspace", {
       conversations: { claude: id },
-      worktree: "/games",
-      cwd: "/games",
+      worktree: "/games/.worktrees/default",
+      cwd: "/games/.worktrees/default",
     }),
     roleEntry("ada/tech", {
       app: "ada",
       role: "tech",
       conversations: { codex: id },
       worktree: "/ada/.worktrees/tech",
-      cwd: "/ada",
+      cwd: "/ada/.worktrees/tech",
     }),
   ],
   ...fields,
@@ -61,9 +61,10 @@ test("role list output is keyed by address and supplies the layout", () => {
     handoffsDir: "/games/.coordination-kit/handoffs",
   });
   assert.deepEqual(list.apps, {
-    ada: { app: "ada", path: "/ada" },
-    "games-workspace": { app: "games-workspace", path: null },
+    ada: { app: "ada", path: "/ada", short: "ada" },
+    "games-workspace": { app: "games-workspace", path: "/games", short: "games-workspace" },
   });
+  assert.equal(list.roles["ada/tech"]?.short, "ada");
 });
 
 test("role list output that breaks the contract is refused", () => {
@@ -75,7 +76,20 @@ test("role list output that breaks the contract is refused", () => {
     [output({ stateDir: undefined }), /stateDir/],
     [output({ codexControlSocket: undefined }), /codexControlSocket/],
     [output({ roles: {} }), /roles/],
-    [output({ apps: [{ app: "ada", path: "ada" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "ada", short: "ada" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "/ada" }] }), /app ada/],
+    [output({ apps: [{ app: "ada", path: "/ada", short: "Ada" }] }), /app ada/],
+    [
+      output({
+        apps: [
+          { app: "ada", path: "/ada", short: "games" },
+          { app: "games-workspace", path: "/games", short: "games" },
+        ],
+      }),
+      /app games-workspace/,
+    ],
+    [roles({ ...kit, short: "kit" }), /games-workspace/],
+    [roles({ ...kit, app: "unlisted", short: "unlisted" }), /games-workspace/],
     [roles(kit, kit), /duplicate games-workspace/],
     [roles({ ...kit, app: null }), /games-workspace/],
     [roles({ ...kit, harness: "other" }), /games-workspace/],

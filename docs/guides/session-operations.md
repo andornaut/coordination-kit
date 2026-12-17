@@ -31,9 +31,9 @@ caller's own native verification.
 conversation. It validates `workspace-kit.json` with its role catalog and
 [tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
 checks that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
-workspace root and inside the peer ranges, that `sessions.windows` names a
-window for each selected role and no unregistered role, and that each
-`delivery.notify` entry is a registered address. It then runs
+workspace root and inside the peer ranges, that no two selected roles share a
+[session name](../reference/workspace-configuration.md#session-names) in one
+tmux session, and that each `delivery.notify` entry is a registered address. It then runs
 `coordination-kit check` and `delivery-kit check --root ROOT`.
 
 `status` covers runtime only and changes nothing. It reports each selected
@@ -61,7 +61,7 @@ where `distSha256` is the SHA-256 of the running CLI file, like
 
 | Command               | Without `ADDRESS`                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------------- |
-| `check [ADDRESS...]`  | Check the window of every registered role. With `ADDRESS`, only those roles' windows.                   |
+| `check [ADDRESS...]`  | Check the session name of every registered role. With `ADDRESS`, only those roles' names.               |
 | `status [ADDRESS...]` | Report every registered role, including unbound ones.                                                   |
 | `start [ADDRESS...]`  | Select every registered role and the workspace-managed runner, and resume wakes after a verified start. |
 | `brief ADDRESS...`    | Not allowed.                                                                                            |
@@ -72,8 +72,9 @@ where `distSha256` is the SHA-256 of the running CLI file, like
 Use `workspace-kit start` to launch registered sessions. Without addresses
 it also starts the workspace's Delivery Kit runner when the workspace manages
 it and it is missing. Live sessions are kept. A missing or
-exited session is launched in its tmux window, with `claude --resume` or
-`codex resume`, and receives its startup brief. Pass addresses to limit the
+exited session is launched in its tmux window, named after the role's
+[session name](../reference/workspace-configuration.md#session-names), with
+`claude --resume` or `codex resume`, and receives its startup brief. Pass addresses to limit the
 scope, for example `workspace-kit start ADDRESS` for one session, and
 `--harness claude|codex` to require the registered harness. Codex uses the
 control socket that `coordination-kit role list` reports.

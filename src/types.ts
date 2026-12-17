@@ -20,11 +20,15 @@ export type DkPort = (args: string[], env?: Env) => ProcessResult;
 export interface AppEntry {
   app: string;
   path: string | null;
+  /** The app's short name, which names its sessions. */
+  short: string;
 }
 
 export interface RoleEntry {
   address: string;
   app: string;
+  /** The short name of the role's app. */
+  short: string;
   role: string | null;
   harness: Harness;
   conversations: Record<Harness, string | null>;
@@ -49,7 +53,6 @@ export interface Layout {
 
 export interface SessionSettings {
   namespace?: string;
-  windows?: Record<string, string>;
   remoteControl?: boolean;
   claudeRemoteControlTitlePrefix?: string | undefined;
   claudeModel?: string | undefined;

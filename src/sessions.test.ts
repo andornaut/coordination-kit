@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
@@ -100,7 +100,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     root,
     stateDir: layout.stateDir,
     codexControlSocket: null,
-    apps: [{ app: "example", path: null }],
+    apps: [{ app: "example", path: root, short: "example" }],
     roles: [roleEntry("operator", { app: "example", worktree: root, cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
@@ -125,7 +125,7 @@ test("only Claude sessions get a wake channel, which needs the installed CLI", (
   assert.throws(() => roleChannel(layout, true, session), /Workspace Coordination Kit CLI/);
 });
 
-function installMessagingFixture(layout: Pick<Layout, "root">, version = "20.0.0") {
+function installMessagingFixture(layout: Pick<Layout, "root">, version = "20.2.0") {
   const dependency = join(layout.root, "node_modules/@andornaut/coordination-kit");
   const cli = join(dependency, "lib/entry.mjs");
   mkdirSync(join(dependency, "lib"), { recursive: true });
@@ -143,7 +143,7 @@ function installMessagingFixture(layout: Pick<Layout, "root">, version = "20.0.0
 
 test("messaging discovers stable Coordination Kit CLIs in the declared peer range", (t) => {
   const layout = workspace(t);
-  for (const version of ["20.0.0", "20.1.2"]) {
+  for (const version of ["20.2.0", "20.3.2"]) {
     const cli = installMessagingFixture(layout, version);
     assert.deepEqual(installedMessaging(layout.root), {
       status: "available",
@@ -151,11 +151,11 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
       version,
     });
   }
-  for (const version of ["19.0.0", "20.0.0-rc.1", "21.0.0", "020.0.0", "20"]) {
+  for (const version of ["19.0.0", "20.1.9", "20.2.0-rc.1", "21.0.0", "020.2.0", "20"]) {
     installMessagingFixture(layout, version);
     const messaging = installedMessaging(layout.root);
     assert.equal(messaging.status, "missing");
-    assert.match(String(messaging.reason), /stable peer range >=20\.0\.0 <21\.0\.0/);
+    assert.match(String(messaging.reason), /stable peer range >=20\.2\.0 <21\.0\.0/);
   }
   // The lookup applies the whole peer range, not only its major versions.
   const floor = { ...coordinationCli, range: ">=20.1.0 <21.0.0" };
@@ -180,7 +180,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const { root } = layout;
   const write = (value: unknown) =>
     writeFileSync(join(root, "workspace-kit.json"), JSON.stringify(value));
-  installMessagingFixture(layout, "20.0.0");
+  installMessagingFixture(layout, "20.2.0");
   installPackage(root, "@andornaut/workspace-kit", "0.5.1");
   let report: any;
   const dkCalls: string[][] = [];
@@ -213,18 +213,14 @@ test("check validates configuration and kit installs without inspecting sessions
   const args = ["--root", root];
   assert.throws(() => check(ports, args), ConfigMissing);
 
-  write({
-    schema: 2,
-    sessions: { windows: { operator: "operator" } },
-    delivery: { managed: true },
-  });
+  write({ schema: 2, delivery: { managed: true } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
   ]);
   assert.equal(report.schema, 1);
   assert.equal(report.ok, false);
-  assert.equal(report.kits.installed.coordinationKit, "20.0.0");
+  assert.equal(report.kits.installed.coordinationKit, "20.2.0");
   assert.equal(report.kits.installed.deliveryKit, null);
   assert.equal(report.kits.installed.workspaceKit, "0.5.1");
 
@@ -257,24 +253,38 @@ test("check validates configuration and kit installs without inspecting sessions
     problems: [],
   });
 
-  write({ schema: 2, sessions: { windows: { ghost: "ghost" } }, delivery: { notify: ["nobody"] } });
+  write({ schema: 2, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
-  assert.deepEqual(report.problems, [
-    "sessions.windows names an unregistered role: ghost",
-    "sessions.windows has no window for operator",
-    "Unknown address in delivery.notify: nobody",
-  ]);
+  assert.deepEqual(report.problems, ["Unknown address in delivery.notify: nobody"]);
 
-  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "coordinator" });
+  write({ schema: 2, sessions: { windows: { operator: "operator" } } });
+  check(ports, args);
+  assert.match(String(report.problems[0]), /sessions\.windows is no longer supported; delete it/);
+
+  // ops's short name is the session name of example/tech.
+  write({ schema: 2 });
+  state.roles.push(
+    roleEntry("example/tech", { app: "example", role: "tech", worktree: root, cwd: root }),
+    roleEntry("ops", { app: "ops", short: "example-tech", worktree: root, cwd: root }),
+  );
+  check(ports, args);
+  assert.deepEqual(report.problems, [
+    `example/tech and ops both use the tmux window codex-${basename(root)}:example-tech`,
+  ]);
+  check(ports, [...args, "ops", "operator"]);
+  assert.deepEqual(report.problems, []);
+  state.roles.splice(1);
+
+  write({ deliveryStartup: "coordinator" });
   check(ports, args);
   assert.match(String(report.problems[0]), /schema must be 2/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 2, sessions: { windows: { operator: "operator" } }, briefs: { roles: [] } });
+  write({ schema: 2, briefs: { roles: [] } });
   check(ports, args);
   assert.match(String(report.problems[0]), /briefs: Invalid role catalog/);
 
-  write({ schema: 2, sessions: { windows: { operator: "operator" } } });
+  write({ schema: 2 });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = ["delivery-kit.json: schedule must be an object"];
   assert.equal(check(ports, args), 1);
@@ -294,7 +304,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     join(root, "workspace-kit.json"),
     JSON.stringify({ schema: 2, delivery: { managed: true } }),
   );
-  installMessagingFixture(layout, "20.0.0");
+  installMessagingFixture(layout, "20.2.0");
   let output: any;
   let includeLegacyIdentity = false;
   let runnerFields = true;
@@ -364,7 +374,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.equal(await sessions(ports, ["status", "--root", root]), 0);
   assert.deepEqual(output.problems, []);
   assert.deepEqual(calls, [["status", "--root", root]]);
-  assert.equal(output.sessions[0].tools.launch.messaging.peerRange, ">=20.0.0 <21.0.0");
+  assert.equal(output.sessions[0].tools.launch.messaging.peerRange, ">=20.2.0 <21.0.0");
   assert.equal(output.roleCheck.passed, true);
   const runner = {
     status: "running",

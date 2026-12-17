@@ -71,14 +71,8 @@ const pane: Pane = {
   id,
   frontends: [frontend],
 };
-const windows: Record<string, string> = {
-  coordinator: "coordinator",
-  "tools-kit": "tools-kit",
-  "reporting/reviewer": "reporting-reviewer",
-};
 const settings: SessionSettings = {
   namespace: "fixture",
-  windows,
   remoteControl: true,
 };
 const session = (): Session => ({
