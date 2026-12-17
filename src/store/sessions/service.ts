@@ -12,7 +12,7 @@ import {
   resolveRecipient,
   resolveTargetList,
 } from "../../core/address.ts";
-import { type GitRunner, systemGit } from "../../core/git.ts";
+import { type GitRunner, outsideRepository, systemGit } from "../../core/git.ts";
 import { CONVERSATION_ID_PATTERN } from "../../core/validate.ts";
 import { claudeProjectsDir, clearPredecessor } from "../../registry/claudeLineage.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
@@ -223,7 +223,10 @@ async function rebind(
   return { from, next };
 }
 
-/** A checkout's root and common Git directory, real paths; null outside a Git checkout. */
+/**
+ * A checkout's root and common Git directory, real paths; null outside a Git checkout. Any other
+ * Git failure propagates.
+ */
 function checkoutOf(git: GitRunner, directory: string) {
   try {
     const [top, common] = git(directory, [
@@ -235,8 +238,11 @@ function checkoutOf(git: GitRunner, directory: string) {
       .trimEnd()
       .split("\n");
     return { common: realpathSync(common!), top: realpathSync(top!) };
-  } catch {
-    return null;
+  } catch (error) {
+    if (outsideRepository(error)) {
+      return null;
+    }
+    throw error;
   }
 }
 

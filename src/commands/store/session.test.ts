@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
+import { EXIT_INVALID, EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
 import { makeFixture, TEST_CLOCK, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
@@ -854,6 +854,19 @@ describe("join worktree", () => {
     const rebound = await cli(root, other, env(unbound))("join", ROLE);
     expect(rebound.json).toMatchObject({ bound: true });
     expect(readRegistry(layout).roles[ROLE]!.worktree).toBe(`../${APP}/.worktrees/tech`);
+  });
+
+  it("propagates a Git failure other than a directory outside any repository", async () => {
+    const { base, layout, root } = setup();
+    checkout(join(base, APP), ".", "tech");
+    const before = readRegistry(layout).roles[ROLE];
+    const env = { CLAUDE_CODE_SESSION_ID: STRANGER, PATH: "/nonexistent" };
+    const joined = await cli(root, join(base, APP, ".worktrees/tech"), env)("join", ROLE);
+    expect(joined).toMatchObject({
+      code: EXIT_INVALID,
+      err: expect.stringContaining("git-unavailable"),
+    });
+    expect(readRegistry(layout).roles[ROLE]).toEqual(before);
   });
 
   it("carries a monorepo app's subdirectory into the session's linked worktree", async () => {
