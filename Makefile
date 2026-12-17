@@ -6,8 +6,9 @@ SHELLCHECK_IMAGE := koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66
 export NODE_IMAGE SHELLCHECK_IMAGE
 export CHECK_TIMEOUT_SECONDS CHECK_MEMORY CHECK_SCRATCH_SIZE CHECK_WORK_SIZE CHECK_TMP_SIZE
 
-# check runs lint, test and build. lint also runs shellcheck on the container scripts.
-.PHONY: check lint test build
+# check runs lint, test and build. lint also runs shellcheck on the container scripts, which
+# shellcheck runs alone for CI.
+.PHONY: check lint shellcheck test build
 
-check lint test build:
+check lint shellcheck test build:
 	@./tests/container/check-stock $@

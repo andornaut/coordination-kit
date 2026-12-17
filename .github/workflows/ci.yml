@@ -55,6 +55,9 @@ jobs:
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Types and lint
         run: npm run check && npm run lint:node && npm run lint:markdown
+      # The pinned ShellCheck image and flags that make lint uses locally.
+      - name: ShellCheck
+        run: make shellcheck
   build:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}

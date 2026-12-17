@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run a Makefile target (check, lint, test or build) in stock containers.
+# Run a Makefile target (check, lint, shellcheck, test or build) in stock containers.
 set -euo pipefail
 checkout=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 # shellcheck source=tests/container/stock
@@ -9,10 +9,14 @@ target=${1:-check}
 stock_begin "${checkout}"
 node_image=
 shellcheck_image=
-if [[ ${target} == check || ${target} == lint ]]; then
+if [[ ${target} == check || ${target} == lint || ${target} == shellcheck ]]; then
     stock_image shellcheck_image "${SHELLCHECK_IMAGE}"
     stock_readonly "${shellcheck_image}" /bin/shellcheck -x -P SCRIPTDIR \
         tests/container/stock tests/container/check-stock tests/container/node-check
+fi
+if [[ ${target} == shellcheck ]]; then
+    stock_finish
+    exit 0
 fi
 stock_image node_image "${NODE_IMAGE}"
 STOCK_NETWORK=bridge stock_run "${node_image}" -- sh tests/container/node-check "${target}"
