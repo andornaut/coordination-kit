@@ -7,7 +7,7 @@ import { pathToFileURL } from "node:url";
 import {
   appsForRoles,
   readRoleList,
-  requireRole,
+  resolveAddresses,
   roleCheckBlock,
   workspaceLayout,
 } from "./coordination-cli.mjs";
@@ -48,9 +48,7 @@ export const usage = helpText("start");
 
 export function selectRoles(roleList, requested) {
   if (!requested.length) return Object.keys(roleList.roles).sort();
-  return [
-    ...new Set(requested.map((role) => requireRole(roleList, role))),
-  ].sort();
+  return resolveAddresses(roleList, requested);
 }
 
 // Preparing another harness than the registered one is held preparation only.

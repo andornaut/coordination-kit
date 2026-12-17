@@ -148,10 +148,24 @@ export function workspaceLayout(roleList) {
   };
 }
 
-export function requireRole(roleList, role) {
-  if (!Object.hasOwn(roleList.roles, role))
-    throw new Error(`no registered role named ${role}`);
-  return role;
+/**
+ * Resolve command-line addresses to sorted, unique role addresses. A role
+ * address resolves to itself, and an app resolves to all of its roles.
+ */
+export function resolveAddresses(roleList, addresses) {
+  const roles = new Set();
+  for (const address of addresses) {
+    if (Object.hasOwn(roleList.roles, address)) {
+      roles.add(address);
+      continue;
+    }
+    const members = Object.values(roleList.roles).filter(
+      (entry) => entry.app === address,
+    );
+    if (!members.length) throw new Error(`Unknown ADDRESS ${address}`);
+    for (const entry of members) roles.add(entry.address);
+  }
+  return [...roles].sort();
 }
 
 /** The apps that selected roles belong to. */

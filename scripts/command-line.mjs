@@ -70,7 +70,7 @@ export const commands = {
 };
 
 const ADDRESS =
-  "A registered role address, as coordination-kit role list prints it.";
+  "A registered app (all its roles) or APP/ROLE address, as coordination-kit role list prints them.";
 
 function synopsis(command) {
   return {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { requireRole } from "./coordination-cli.mjs";
+import { resolveAddresses } from "./coordination-cli.mjs";
 
 export const verification =
   "Native project, pending questions, quota, HOLD and Remote Control connection require supported native verification by the caller.";
@@ -138,11 +138,9 @@ export function plan(roleList, options, panes, processes) {
     throw new Error("Invalid harness");
   const { settings } = options;
   const namespace = sessionNamespace(settings);
-  const roles = [
-    ...new Set(options.roles.map((role) => requireRole(roleList, role))),
-  ];
+  const roles = resolveAddresses(roleList, options.roles);
   const targets = new Set();
-  return roles.sort().map((role) => {
+  return roles.map((role) => {
     const record = roleList.roles[role];
     const effective = record.harness;
     const harness = options.harness ?? effective;

@@ -291,7 +291,7 @@ const dialog = (option = "❯ 1. I am using this for local development") =>
     " Enter to confirm · Esc to cancel",
   ].join("\n");
 
-test("roles default to every registered role and reject unknown names", () => {
+test("addresses select roles, an app selects all of its roles, unknown ones fail", () => {
   assert.deepEqual(selectRoles(roleList, []), [
     "coordinator",
     "reporting/operator",
@@ -302,7 +302,11 @@ test("roles default to every registered role and reject unknown names", () => {
     ["reporting/operator"],
   );
   assert.deepEqual(selectRoles(roleList, ["coordinator"]), ["coordinator"]);
-  assert.throws(() => selectRoles(roleList, ["nope"]), /nope/);
+  assert.deepEqual(selectRoles(roleList, ["reporting", "reporting/operator"]), [
+    "reporting/operator",
+    "reporting/reviewer",
+  ]);
+  assert.throws(() => selectRoles(roleList, ["nope"]), /Unknown ADDRESS nope/);
 });
 
 test("a harness assertion reports only roles bound to a different harness", () => {

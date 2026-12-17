@@ -145,7 +145,7 @@ test("requires an exact registered role while preserving the existing pane bindi
   const settings = { windows: { ops: "workspace" } };
   assert.throws(
     () => plan(roleList, { roles: ["former-operator"] }, [], []),
-    /no registered role named/,
+    /Unknown ADDRESS former-operator/,
   );
 
   const id = roleList.roles.ops.conversations.codex;

@@ -17,6 +17,7 @@ import {
   appsForRoles,
   controlSocket,
   readRoleList,
+  resolveAddresses,
   roleCheck,
   roleCheckBlock,
   workspaceLayout,
@@ -312,7 +313,9 @@ export async function runSessions(ports, request, expectedRevision) {
     ports.readWorkspaceSettings ?? readWorkspaceSettings
   )(root);
   const options = {
-    roles: addresses.length ? addresses : Object.keys(roleList.roles),
+    roles: addresses.length
+      ? resolveAddresses(roleList, addresses)
+      : Object.keys(roleList.roles).sort(),
     // Coordination Kit's role check reports unbound roles; check lists them.
     includeUnbound: command === "check",
     harness: request.harness,
@@ -521,7 +524,7 @@ export async function runSessions(ports, request, expectedRevision) {
   let configuration = null;
   if (command === "check") {
     try {
-      identity = roleCheck(ports, root, addresses);
+      identity = roleCheck(ports, root, options.roles);
       if (!identity.passed)
         issues.push("coordination-kit role check reported failing roles");
     } catch (error) {

@@ -61,7 +61,8 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
    | `--held`                          | `--no-brief`                                      |
    | `brief --dispatch`                | `brief --send`                                    |
 
-   `start --no-brief` starts no runners and leaves wakes paused. Host
+   An `APP` address selects all of the app's roles and `APP/ROLE` selects
+   one role. `start --no-brief` starts no runners and leaves wakes paused. Host
    integrations replace `resumeRole` from the `start` export with
    `launchRole(ports, root, options, revision, role)`, and the `sessions`
    export's `resumeSlot` with `launchSession`.

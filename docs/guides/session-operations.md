@@ -22,8 +22,9 @@ as `unbound`. An unscoped `start` skips it and `stop` leaves it alone. Use Deliv
 runner lock, idle, and drain state, attested package provenance, and known CI
 and deployment outcomes for the last push.
 
-Pass role addresses as positional `ADDRESS` arguments, as
-`coordination-kit role list` prints them. `workspace-kit --help` lists the
+Pass addresses as positional `ADDRESS` arguments, as
+`coordination-kit role list` prints them: `APP` selects all of the app's
+roles and `APP/ROLE` selects one role. `workspace-kit --help` lists the
 commands, and `workspace-kit COMMAND --help` lists each command's options.
 
 | Command              | Without `ADDRESS`                                                                                            |

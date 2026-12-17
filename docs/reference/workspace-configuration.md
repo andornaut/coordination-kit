@@ -3,8 +3,9 @@
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
 Workspace Kit takes roles from `coordination-kit role list` and delivery apps
 from `delivery-kit status`.
-Use the registered role address for command arguments, `sessions.windows`,
-panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
+Command arguments take an `APP` address for all of the app's roles or an
+`APP/ROLE` address for one role. Use the registered role address for
+`sessions.windows`, panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
 shared contracts through `roleTypes`.
 
 ## Workspace Kit settings
