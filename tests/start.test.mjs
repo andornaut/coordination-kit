@@ -21,6 +21,7 @@ import {
 import {
   coordinationKit,
   deliveryKitStatus,
+  failingRoleCheck,
   roleEntry,
 } from "./fixtures/coordination-kit.mjs";
 
@@ -434,6 +435,43 @@ test("held preparation launches another harness without runners or wakes", async
     ports.ck.calls.some(({ args }) => args[1] === "resume"),
     false,
   );
+  assert.equal(
+    ports.ck.calls.some(({ args }) => args.join(" ").startsWith("role check")),
+    false,
+    "held preparation skips the role check",
+  );
+});
+
+test("start launches only roles whose role check passes, one check per role", async (t) => {
+  const ports = workspacePorts(t, ["reporting"], roleState);
+  const ck = failingRoleCheck(ports.ck, ["reporting/operator"]);
+  const launched = [];
+  const output = [];
+  const code = await main(
+    {
+      ...ports,
+      ck,
+      readFile: () => "{}",
+      sessions: ({ output }, request) => {
+        launched.push(request.addresses[0]);
+        output(
+          JSON.stringify({
+            sessions: [{ role: request.addresses[0], state: "live" }],
+          }),
+        );
+      },
+      output: (text) => output.push(text),
+    },
+    ["--root", "/", "coordinator", "reporting/operator"],
+  );
+  assert.equal(code, 1);
+  assert.deepEqual(ck.checks, [["coordinator"], ["reporting/operator"]]);
+  assert.deepEqual(launched, ["coordinator"]);
+  assert.match(output[0], /role coordinator  -  live/);
+  assert.match(
+    output[0],
+    /role reporting\/operator  -  blocked  -  blocked: coordination-kit role check failed  role check: \{"failing":\["reporting\/operator"\],"reason":"socket unavailable"\}/,
+  );
 });
 
 test("an unscoped start skips unbound roles and a selected one is blocked", async (t) => {
@@ -465,7 +503,10 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   assert.equal(launched.includes("unbound"), false);
   assert.match(output[0], /role unbound  codex  unbound  none/);
   assert.equal(await main(ports, ["--root", "/", "unbound"]), 1);
-  assert.match(output[1], /role unbound .*blocked: unbound: no registered/);
+  assert.match(
+    output[1],
+    /role unbound .*blocked: coordination-kit role check failed/,
+  );
 });
 
 test("a selected role does not start its externally managed runner", async (t) => {
@@ -556,7 +597,7 @@ test("unscoped runner selection follows startup mode and role scope follows app 
   assert.deepEqual(managedRunnerApps(apps, startup, []), []);
 });
 
-test("start passes the role list revision on and skips apps of unselected apps", async (t) => {
+test("start passes the role list revision on and skips the runners of unselected apps", async (t) => {
   const ports = workspacePorts(t, ["reporting"], roleState);
   const revisions = [];
   const result = await main(
@@ -585,6 +626,7 @@ test("start passes the role list revision on and skips apps of unselected apps",
     [
       ["/", "role", "list"],
       ["/", "wake", "status"],
+      ["/", "role", "check", "coordinator"],
     ],
   );
 });

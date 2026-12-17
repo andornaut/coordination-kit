@@ -69,10 +69,13 @@ Delivery Kit 15. Apply these changes during step 4 of the planned downtime.
 6. `check` runs `coordination-kit role check` and `delivery-kit check` and
    reports them as `roleCheck` and `delivery.check`. Workspace Kit no longer
    probes the Codex control socket: the report's `socket` object is now the
-   path `codexControlSocket`, the `sessions` export no longer provides
-   `socketAvailable`, and `brief --send` and `start` no longer refuse when
-   the socket does not answer. A role without a conversation has the state
-   `unbound` instead of `blocked`.
+   path `codexControlSocket`, and the `sessions` export no longer provides
+   `socketAvailable`. Socket and binding failures still block `start` and
+   `brief --send`, now through `coordination-kit role check ADDRESS`, run once
+   per selected role before each launch or send. A failing role is reported as
+   blocked with the check's JSON as `roleCheck`. `start --no-brief` skips the
+   check. A role without a conversation has the state `unbound` in `check`
+   instead of `blocked`.
 7. The JSON reports use the shared vocabulary of app, role, session and
    delivery. Update readers of these keys:
 

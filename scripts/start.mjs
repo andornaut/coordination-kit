@@ -8,6 +8,7 @@ import {
   appsForRoles,
   readRoleList,
   requireRole,
+  roleCheckBlock,
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import { helpText, parseCommand } from "./command-line.mjs";
@@ -159,7 +160,12 @@ export async function confirmChannelPrompts(ports, timeoutMs, items) {
 }
 
 // Launch one role's session through the internal launch step of the session commands.
+// Without --no-brief, Coordination Kit's role check must pass before the launch.
 export async function launchRole(ports, root, options, revision, role) {
+  if (!options.noBrief) {
+    const block = roleCheckBlock(ports, root, role);
+    if (block) return { role, state: "blocked", ...block };
+  }
   const captured = [];
   try {
     await ports.sessions(
@@ -243,6 +249,7 @@ export function formatReport(roles, runners) {
       r.action ?? "-",
       ...(r.prompt ? [r.prompt] : []),
       ...(r.reason ? [`blocked: ${r.reason}`] : []),
+      ...(r.roleCheck ? [`role check: ${JSON.stringify(r.roleCheck)}`] : []),
     ].join("  "),
   );
   for (const r of runners)

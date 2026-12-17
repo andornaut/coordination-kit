@@ -31,8 +31,13 @@ scope, for example `workspace-kit start ADDRESS` for one session, and
 `--harness claude|codex` to require the registered harness. Codex uses the
 control socket that `coordination-kit role list` reports.
 
-`--no-brief` prepares held sessions: it sends no brief, starts no runners,
-leaves wakes paused and writes a brief that preserves the handoff hold. With
+Before each launch, `start` runs `coordination-kit role check ADDRESS` and
+reports a role that fails it as blocked without launching it. `brief --send`
+applies the same guard.
+
+`--no-brief` prepares held sessions: it skips the role check, sends no brief,
+starts no runners, leaves wakes paused and writes a brief that preserves the
+handoff hold. With
 `--no-brief`, `--harness` may name the other harness to prepare a handoff
 target. `--new` creates a Claude conversation with its registered ID, and
 `--handoff-marker TEXT` records the original handoff marker on the pane.

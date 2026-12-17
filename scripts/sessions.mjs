@@ -18,6 +18,7 @@ import {
   controlSocket,
   readRoleList,
   roleCheck,
+  roleCheckBlock,
   workspaceLayout,
 } from "./coordination-cli.mjs";
 import {
@@ -404,6 +405,20 @@ export async function runSessions(ports, request, expectedRevision) {
   }
   if (command === "brief" && request.send) {
     for (const [index, session] of sessions.entries()) {
+      const block = roleCheckBlock(ports, root, session.role);
+      if (block) {
+        sessions[index] = {
+          ...session,
+          state: "blocked",
+          ...block,
+          orientation: {
+            id: orientationId(session, session.brief),
+            state: "not-sent",
+            reason: block.reason,
+          },
+        };
+        continue;
+      }
       const fresh = observeSession(session.role);
       const eligible =
         !options.held &&

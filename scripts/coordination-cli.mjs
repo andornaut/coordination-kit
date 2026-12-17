@@ -242,3 +242,22 @@ export function roleCheck(ports, root, addresses) {
     throw new Error("coordination-kit role check printed invalid JSON");
   }
 }
+
+/**
+ * Guard one role before a launch or send: null when `role check ADDRESS` passes,
+ * otherwise {reason, roleCheck} with the printed JSON, or null JSON when the
+ * check itself failed to run.
+ */
+export function roleCheckBlock(ports, root, role) {
+  try {
+    const result = roleCheck(ports, root, [role]);
+    return result.passed
+      ? null
+      : {
+          reason: "coordination-kit role check failed",
+          roleCheck: result.report,
+        };
+  } catch (error) {
+    return { reason: error.message, roleCheck: null };
+  }
+}

@@ -77,14 +77,14 @@ Workspace Kit runs the workspace's installed Coordination Kit CLI with
 Coordination Kit treats it as the reserved `operator` identity. Workspace Kit
 imports no Coordination Kit modules and reads none of its files.
 
-| Command                                    | Workspace Kit uses                                                                                                           |
-| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------- |
-| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths |
-| `role check [ADDRESS...]`                  | The identity part of `check`: each role is bound, its conversation exists on its harness, and the Codex socket answers       |
-| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                 |
-| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                    |
-| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                      |
-| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                        |
+| Command                                    | Workspace Kit uses                                                                                                                                                                         |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `role list`                                | Revision, workspace root, state directory, Codex control socket, and each role's app, role, harness, conversations and paths                                                               |
+| `role check [ADDRESS...]`                  | The identity part of `check`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, and the Codex socket answers |
+| `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                               |
+| `wake status`, `wake pause`, `wake resume` | The workspace wake pause around `stop` and a full `start`                                                                                                                                  |
+| `msg send`                                 | Startup briefs for launched sessions and `brief --send`                                                                                                                                    |
+| `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                      |
 
 `start`, `stop` and the session commands read `role list` again before each
 change and refuse when its revision has changed. Checkpoints and Workspace Kit

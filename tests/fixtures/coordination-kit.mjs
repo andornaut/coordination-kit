@@ -72,6 +72,26 @@ export function coordinationKit(state) {
   return Object.assign(port, { calls, state });
 }
 
+/** Wrap a Coordination Kit port so that `role check` fails for the given addresses. */
+export function failingRoleCheck(ck, addresses) {
+  const checks = [];
+  const port = (root, args, env) => {
+    if (args[0] !== "role" || args[1] !== "check") return ck(root, args, env);
+    checks.push(args.slice(2));
+    const failing = args
+      .slice(2)
+      .filter((address) => addresses.includes(address));
+    return failing.length
+      ? {
+          status: 1,
+          stdout: JSON.stringify({ failing, reason: "socket unavailable" }),
+          stderr: "",
+        }
+      : ck(root, args, env);
+  };
+  return Object.assign(port, { checks });
+}
+
 /**
  * A workspace Delivery Kit port that answers `delivery-kit status` for the given
  * lanes and `delivery-kit check` with checkError on stderr, or success.

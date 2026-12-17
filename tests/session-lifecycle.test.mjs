@@ -24,7 +24,11 @@ import {
   launchSession,
   sortWindows,
 } from "../scripts/sessions.mjs";
-import { coordinationKit, roleEntry } from "./fixtures/coordination-kit.mjs";
+import {
+  coordinationKit,
+  failingRoleCheck,
+  roleEntry,
+} from "./fixtures/coordination-kit.mjs";
 
 // The launch step that start runs for each selected role.
 const launch = (ports, args) =>
@@ -715,11 +719,17 @@ for (const mode of [
   "blocked",
   "missing",
   "local-only",
+  "role-check",
   "changed-registry",
   "changed-catalog",
 ]) {
   test(`explicit brief send preserves unavailable or protected owner: ${mode}`, async (t) => {
-    const { root, state, ck } = startupFixture(t);
+    const fixture = startupFixture(t);
+    const { root, state } = fixture;
+    const ck =
+      mode === "role-check"
+        ? failingRoleCheck(fixture.ck, ["coordinator"])
+        : fixture.ck;
     let snapshots = 0;
     const ports = {
       ck,
@@ -753,12 +763,22 @@ for (const mode of [
       tmux: () => assert.fail("brief send touched tmux"),
       message: () => assert.fail("ineligible owner messaged"),
       output: (text) => {
-        const result = JSON.parse(text).sessions[0].orientation;
+        const [session] = JSON.parse(text).sessions;
+        const result = session.orientation;
         assert.equal(result.state, "not-sent");
         assert.match(result.id, /^[0-9a-f-]{36}$/);
+        if (mode === "role-check") {
+          assert.equal(session.state, "blocked");
+          assert.equal(session.reason, "coordination-kit role check failed");
+          assert.deepEqual(session.roleCheck, {
+            failing: ["coordinator"],
+            reason: "socket unavailable",
+          });
+        }
       },
     };
     await main(ports, ["brief", "--send", "--root", root, "coordinator"]);
+    if (mode === "role-check") assert.deepEqual(ck.checks, [["coordinator"]]);
   });
 }
 
