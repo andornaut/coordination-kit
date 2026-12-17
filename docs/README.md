@@ -24,8 +24,8 @@ stage in containers, and `make lint`, `make test` and `make build` run one
 stage. `lint` runs the type check, Prettier, ESLint, Markdown lint and
 ShellCheck on the container scripts, and `make shellcheck` runs ShellCheck
 alone. `build` builds `dist/cli.js` and runs the package check. The package
-ships `README.md`, `dist/cli.js` and the docs that `package.json` `files`
-lists, but not `docs/work/`. The package check fails when a packaged doc links
+ships `LICENSE`, `README.md`, `dist/cli.js` and the docs that `package.json`
+`files` lists, but not `docs/work/`. The package check fails when a packaged doc links
 by relative path to a file outside the package.
 
 ```sh

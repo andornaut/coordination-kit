@@ -30,3 +30,7 @@ for session operations, delegated runner startup, compatibility, and work tracki
 ### Check the package
 
 [Source and archive checks](docs/README.md#check-the-package).
+
+## Licence
+
+[MIT](LICENSE).

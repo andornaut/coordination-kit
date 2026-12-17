@@ -81,6 +81,7 @@ function inspectPackage(root: string): void {
     const pkg = join(extracted, "package");
     const manifest = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as {
       files: string[];
+      license?: string;
       version: string;
       bin?: Record<string, string>;
       exports?: unknown;
@@ -91,6 +92,9 @@ function inspectPackage(root: string): void {
     }
     if (JSON.stringify(manifest.bin) !== JSON.stringify({ "workspace-kit": "dist/cli.js" })) {
       throw new Error("package bin must be workspace-kit -> dist/cli.js");
+    }
+    if (manifest.license !== "MIT") {
+      throw new Error("package license must be MIT");
     }
     if (manifest.exports !== undefined) {
       throw new Error("package must not export modules");
@@ -104,7 +108,7 @@ function inspectPackage(root: string): void {
       throw new Error("package must not list docs/work");
     }
     const shipped = files(pkg);
-    const expected = [...docs, "dist/cli.js", "package.json"].sort();
+    const expected = [...docs, "LICENSE", "dist/cli.js", "package.json"].sort();
     if (JSON.stringify(shipped) !== JSON.stringify(expected)) {
       throw new Error(`package files differ: ${shipped.join(", ")}`);
     }
