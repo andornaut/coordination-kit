@@ -22,6 +22,8 @@ import { parseFrontMatter } from "./files.ts";
 
 /** A copy of delivery-kit 4.7.0's docs/design and docs/work. */
 const FIXTURE = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "delivery-kit");
+/** No host name: the host-name rule matches nothing. */
+const NO_HOST = "";
 
 function copy(): string {
   const root = mkdtempSync(join(tmpdir(), "work-check-"));
@@ -44,7 +46,7 @@ function index(root: string, area: string, rows: readonly string[]): void {
 }
 
 function codes(root: string): FindingCode[] {
-  return checkWork(root).findings.map((finding) => finding.code);
+  return checkWork(NO_HOST, root).findings.map((finding) => finding.code);
 }
 
 describe("parseFrontMatter", () => {
@@ -75,11 +77,11 @@ describe("checkWork", () => {
     const file = "docs/work/dk-0001.md";
     try {
       edit(root, file, (text) => text.replace("---\n", "---\nai-review: required\n"));
-      expect(checkWork(root).ok).toBe(true);
+      expect(checkWork(NO_HOST, root).ok).toBe(true);
       edit(root, file, (text) => text.replace("ai-review: required", "ai-review: off"));
-      expect(checkWork(root).ok).toBe(true);
+      expect(checkWork(NO_HOST, root).ok).toBe(true);
       edit(root, file, (text) => text.replace("ai-review: off", "ai-review: [off]"));
-      expect(checkWork(root).findings).toContainEqual({
+      expect(checkWork(NO_HOST, root).findings).toContainEqual({
         code: "field-invalid",
         message: "ai-review must be required or off",
         path: file,
@@ -90,7 +92,7 @@ describe("checkWork", () => {
   });
 
   it("accepts delivery-kit's own design indexes and work files", () => {
-    expect(checkWork(FIXTURE)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
+    expect(checkWork(NO_HOST, FIXTURE)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
   });
 
   it("resolves optional area indexes from their own directory without changing either count", () => {
@@ -98,14 +100,14 @@ describe("checkWork", () => {
     edit(root, "docs/design/runner.md", (text) => text.replace(/^\| dk-0016 .*\n/m, ""));
     index(root, "runner", ["| dk-0016 | Moved | [Task](../dk-0016.md#scope) |"]);
 
-    expect(checkWork(root)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
+    expect(checkWork(NO_HOST, root)).toEqual({ designAreas: 7, findings: [], ok: true, workItems: 18 });
   });
 
   it("counts the same direct work file across both layouts and checks its design area", () => {
     const root = copy();
     index(root, "review", ["| dk-0016 | Moved | [Task](../dk-0016.md) |"]);
 
-    const findings = checkWork(root).findings;
+    const findings = checkWork(NO_HOST, root).findings;
     expect(
       findings.filter(({ code }) => code === "index-duplicate").map(({ path }) => path),
     ).toEqual(["docs/design/runner.md", "docs/work/index/review.md"]);
@@ -127,7 +129,7 @@ describe("checkWork", () => {
       "| dk-9991 | Nested | [Task](unknown.md) |",
     ]);
 
-    const result = checkWork(root);
+    const result = checkWork(NO_HOST, root);
     const findings = result.findings.filter(({ path }) => path === "docs/work/index/unknown.md");
     expect(findings).toEqual(
       expect.arrayContaining([
@@ -159,7 +161,7 @@ describe("checkWork", () => {
         .replace(/^\| dk-0005 .*\n/m, "")
         .concat("| dk-0003 | Moved | [dk-0003.md](../work/dk-0003.md) |\n"),
     );
-    const findings = checkWork(root).findings;
+    const findings = checkWork(NO_HOST, root).findings;
     expect(findings).toContainEqual(
       expect.objectContaining({ code: "unindexed", path: "docs/work/dk-0005.md" }),
     );
@@ -176,7 +178,7 @@ describe("checkWork", () => {
         .replace("(../work/dk-0016.md)", "(../work/dk-9999.md)")
         .replace("| dk-0017 |", "| dk-0071 |"),
     );
-    const findings = checkWork(root).findings;
+    const findings = checkWork(NO_HOST, root).findings;
     expect(findings).toContainEqual(
       expect.objectContaining({
         code: "index-link-unresolved",
@@ -212,7 +214,7 @@ describe("checkWork", () => {
         "(https://github.com/example/other-kit/blob/main/docs/work/dk-0005.md)",
       ),
     );
-    const findings = checkWork(root).findings;
+    const findings = checkWork(NO_HOST, root).findings;
     expect(findings.map(({ code, message, path }) => ({ code, message, path }))).toEqual([
       {
         code: "index-link-unresolved",
@@ -286,7 +288,7 @@ describe("checkWork", () => {
         text.replace(/^---\n/, `---\nshipment: ${shipment}\n`),
       );
     }
-    expect(checkWork(root).findings).toEqual(
+    expect(checkWork(NO_HOST, root).findings).toEqual(
       ["dk-0004", "dk-0005"].map((id) => ({
         code: "field-invalid",
         message: "shipment must be one of source, release, deployment",
@@ -311,7 +313,7 @@ describe("checkWork", () => {
       "",
     ].join("\n");
     edit(root, "docs/work/dk-0003.md", (text) => `${text}${decisions}`);
-    expect(checkWork(root)).toMatchObject({ findings: [], ok: true });
+    expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0004.md", (text) =>
       text
         .replace(/^design: (.*)$/m, "design: $1\nowner: Two Roles")
@@ -328,7 +330,7 @@ describe("checkWork", () => {
           ].join("\n"),
         ),
     );
-    const findings = checkWork(root).findings.filter((f) => f.path === "docs/work/dk-0004.md");
+    const findings = checkWork(NO_HOST, root).findings.filter((f) => f.path === "docs/work/dk-0004.md");
     expect(findings.map((finding) => finding.code)).toEqual([
       "field-invalid",
       "decision-invalid",
@@ -350,13 +352,13 @@ describe("checkWork", () => {
           text.replace(/^(?:owner: .*\n)?design: (.*)$/m, `owner: ${owner}\ndesign: $1`),
         ),
       );
-      return checkWork(root, app).findings.filter((finding) => finding.code === "field-invalid");
+      return checkWork(NO_HOST, root, app).findings.filter((finding) => finding.code === "field-invalid");
     };
     expect(owners("dk/tech", "dk/play_test")).toEqual([]);
     edit(root, "docs/work/dk-0003.md", (text) =>
       text.concat("\n## Decisions\n\n- D1 (dk/play_test, 2026-11-18): Keep it.\n"),
     );
-    expect(checkWork(root, app).findings).toEqual([]);
+    expect(checkWork(NO_HOST, root, app).findings).toEqual([]);
     expect(owners("tech", "dk/art", "other/tech", "dk")).toEqual([
       {
         code: "field-invalid",
@@ -391,9 +393,9 @@ describe("checkWork", () => {
     const root = copy();
     edit(root, "docs/work/dk-0002.md", (text) => text.replace(/^approved: .*\n/m, ""));
     edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^status: .*$/m, "status: proposed"));
-    expect(checkWork(root)).toMatchObject({ findings: [], ok: true });
+    expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0003.md", (text) => text.replace(/^approved: .*$/m, "approved: "));
-    expect(checkWork(root).findings).toEqual([
+    expect(checkWork(NO_HOST, root).findings).toEqual([
       {
         code: "field-invalid",
         message: "approved must be a non-empty value",
@@ -407,7 +409,7 @@ describe("checkWork", () => {
     edit(root, "docs/work/dk-0009.md", (text) =>
       text.replace(/^design: (.*)$/m, "design: $1\nsupersedes: [dk-0001, dk-0404]"),
     );
-    expect(checkWork(root).findings).toEqual([
+    expect(checkWork(NO_HOST, root).findings).toEqual([
       {
         code: "supersedes-missing",
         message: "supersedes dk-0404, which is not a work item",
@@ -417,11 +419,11 @@ describe("checkWork", () => {
     edit(root, "docs/work/dk-0009.md", (text) =>
       text.replace("supersedes: [dk-0001, dk-0404]", "supersedes: [dk-0001, dk-0002]"),
     );
-    expect(checkWork(root)).toMatchObject({ findings: [], ok: true });
+    expect(checkWork(NO_HOST, root)).toMatchObject({ findings: [], ok: true });
     edit(root, "docs/work/dk-0009.md", (text) =>
       text.replace("supersedes: [dk-0001, dk-0002]", "supersedes: []"),
     );
-    expect(checkWork(root).findings).toContainEqual({
+    expect(checkWork(NO_HOST, root).findings).toContainEqual({
       code: "field-invalid",
       message: "supersedes must be an ID or a list of IDs",
       path: "docs/work/dk-0009.md",
@@ -434,7 +436,7 @@ describe("checkWork", () => {
     edit(root, "docs/work/dk-0009.md", (text) =>
       text.replace(/^design: (.*)$/m, "design: $1\nsupersedes: dk-0404"),
     );
-    const findings = checkWork(root).findings;
+    const findings = checkWork(NO_HOST, root).findings;
     expect(
       findings.filter((finding) => finding.code === "id-duplicate").map((f) => f.path),
     ).toEqual(["docs/work/dk-0007.md", "docs/work/dk-0008.md"]);
@@ -454,7 +456,7 @@ describe("checkWork", () => {
       "\n0f8fad5b-d9cb-469f-a165-70867728950e\n",
     );
     appendFileSync(join(root, "docs/work/README.md"), `\n${["", "Users", "x"].join("/")}/notes\n`);
-    const findings = checkWork(root).findings.filter((finding) =>
+    const findings = checkWork(NO_HOST, root).findings.filter((finding) =>
       ["home-path", "session-uuid"].includes(finding.code),
     );
     expect(findings.map(({ code, path: at }) => [at, code])).toEqual([
@@ -463,6 +465,17 @@ describe("checkWork", () => {
       ["docs/work/dk-0010.md", "home-path"],
     ]);
     expect(JSON.stringify(findings)).not.toContain("someone");
+  });
+
+  it("finds this machine's host name, as questions refuse it", () => {
+    const root = copy();
+    appendFileSync(join(root, "docs/work/dk-0010.md"), "\nRan on Build-Host-7.\n");
+    const findings = checkWork("build-host-7", root).findings;
+    expect(findings).toContainEqual(
+      expect.objectContaining({ code: "host-name", path: "docs/work/dk-0010.md" }),
+    );
+    expect(JSON.stringify(findings)).not.toContain("uild-");
+    expect(checkWork(NO_HOST, root).findings.map(({ code }) => code)).not.toContain("host-name");
   });
 
   it("reports a repository without docs/work, and every index link it leaves dangling", () => {

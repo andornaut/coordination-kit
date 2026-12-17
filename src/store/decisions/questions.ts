@@ -5,6 +5,7 @@
 // the CLI resolves it from the session binding first, and these functions refuse any other owner's
 // record unless the caller is the operator.
 import { SLUG_PATTERN, splitRoleKey } from "../../core/address.ts";
+import { privateText } from "../../core/privateText.ts";
 import type { Harness } from "../../registry/schema.ts";
 import type { Store } from "../db.ts";
 import { collectedMessage } from "../messages/collection.ts";
@@ -60,8 +61,6 @@ export const RECORD_ID = /^[a-z0-9][a-z0-9-]{0,127}$/;
 const HOLD_REF = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/;
 const DECISION_REF = /^D([1-9][0-9]{0,5})$/;
 const BY = ROLE;
-const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
-const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const MAX_OPTIONS = 8;
 
 export type QuestionState = "pending" | "answered" | "cancelled";
@@ -167,13 +166,7 @@ function storeText(value: string, max: number, code: string): string {
  */
 export function publicText(hostname: string, value: string): string {
   storeText(value, 1000, "invalid-text");
-  const host = hostname.toLowerCase();
-  ensure(
-    !HOME_PATH.test(value) &&
-      !UUID.test(value) &&
-      (host.length < 3 || !value.toLowerCase().includes(host)),
-    "text-not-public",
-  );
+  ensure(privateText(hostname, value).length === 0, "text-not-public");
   return value;
 }
 

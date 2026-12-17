@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../core/address.ts";
+import { type PrivateText, privateText } from "../core/privateText.ts";
 import { parseDecisions } from "./decisions.ts";
 import {
   type AreaFile,
@@ -36,6 +37,7 @@ export type FindingCode =
   | "front-matter-invalid"
   | "front-matter-missing"
   | "home-path"
+  | "host-name"
   | "id-duplicate"
   | "id-invalid"
   | "id-mismatch"
@@ -65,8 +67,11 @@ interface WorkCheck {
 
 /** `<prefix>-` and a zero-padded sequence of at least four digits, for example ck-0001. */
 const ID_PATTERN = new RegExp(`^${WORK_ID}$`);
-const HOME_PATH = /\/(?:home|Users)\/[A-Za-z0-9._-]+|(?<![\w.-])\/root(?=\/)/;
-const SESSION_UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
+const PRIVATE_TEXT_MESSAGES: Readonly<Record<PrivateText, string>> = {
+  "home-path": "contains a home-directory absolute path",
+  "host-name": "contains this machine's host name",
+  "session-uuid": "contains a session UUID pattern",
+};
 const KNOWN_FIELDS: ReadonlySet<string> = new Set([...REQUIRED_FIELDS, ...OPTIONAL_FIELDS]);
 
 /**
@@ -170,27 +175,15 @@ function frontMatterFindings(file: WorkFile, app: OwnerApp | undefined): Finding
   return findings;
 }
 
-function privacyFindings(path: string, text: string): Finding[] {
-  const findings: Finding[] = [];
-  text.split("\n").forEach((line, index) => {
-    if (HOME_PATH.test(line)) {
-      findings.push({
-        code: "home-path",
-        line: index + 1,
-        message: "contains a home-directory absolute path",
-        path,
-      });
-    }
-    if (SESSION_UUID.test(line)) {
-      findings.push({
-        code: "session-uuid",
-        line: index + 1,
-        message: "contains a session UUID pattern",
-        path,
-      });
-    }
-  });
-  return findings;
+function privacyFindings(hostname: string, path: string, text: string): Finding[] {
+  return text.split("\n").flatMap((line, index) =>
+    privateText(hostname, line).map((code) => ({
+      code,
+      line: index + 1,
+      message: PRIVATE_TEXT_MESSAGES[code],
+      path,
+    })),
+  );
 }
 
 function idFindings(files: readonly WorkFile[]): Finding[] {
@@ -238,16 +231,15 @@ function idFindings(files: readonly WorkFile[]): Finding[] {
   return findings;
 }
 
-function displayIndexText(value: string): string {
-  return HOME_PATH.test(value) || SESSION_UUID.test(value) ? "[private text]" : value;
-}
-
 function indexFindings(
+  hostname: string,
   root: string,
   designs: readonly AreaFile[],
   indexes: readonly AreaFile[],
   files: readonly WorkFile[],
 ): Finding[] {
+  const displayed = (value: string) =>
+    privateText(hostname, value).length > 0 ? "[private text]" : value;
   const findings: Finding[] = [];
   const areas = new Set(designs.map((design) => design.area));
   const separateIndexes = new Set(indexes);
@@ -265,7 +257,7 @@ function indexFindings(
   for (const index of [...designs, ...indexes]) {
     for (const row of index.rows) {
       const at = { line: row.line, path: row.path };
-      const target = displayIndexText(row.target);
+      const target = displayed(row.target);
       if (row.resolved === null) {
         findings.push({
           ...at,
@@ -299,7 +291,7 @@ function indexFindings(
         findings.push({
           ...at,
           code: "index-id-mismatch",
-          message: `row ID ${displayIndexText(row.id)} differs from the linked item's id ${displayIndexText(id)}`,
+          message: `row ID ${displayed(row.id)} differs from the linked item's id ${displayed(id)}`,
         });
       }
     }
@@ -364,7 +356,11 @@ function order(left: Finding, right: Finding): number {
  * Check `root`'s area index tables and direct work files against the convention. With `app`, each
  * `owner` must also name one of its roles.
  */
-export function checkWork(root: string, app?: OwnerApp): WorkCheck {
+/**
+ * Check the work files, design files and convention document under `root`. `hostname`, this
+ * machine's host name, is private text like a home-directory path or a UUID.
+ */
+export function checkWork(hostname: string, root: string, app?: OwnerApp): WorkCheck {
   const findings: Finding[] = [];
   if (!existsSync(join(root, WORK_DIR))) {
     findings.push({ code: "work-dir-missing", message: "does not exist", path: WORK_DIR });
@@ -372,16 +368,20 @@ export function checkWork(root: string, app?: OwnerApp): WorkCheck {
   const files = readWorkFiles(root);
   const { designs, indexes } = readAreaIndexes(root);
   for (const file of files) {
-    findings.push(...frontMatterFindings(file, app), ...privacyFindings(file.path, file.text));
+    findings.push(
+      ...frontMatterFindings(file, app),
+      ...privacyFindings(hostname, file.path, file.text),
+    );
   }
   const convention = join(WORK_DIR, CONVENTION_FILE);
   if (existsSync(join(root, convention))) {
-    findings.push(...privacyFindings(convention, readFileSync(join(root, convention), "utf8")));
+    const text = readFileSync(join(root, convention), "utf8");
+    findings.push(...privacyFindings(hostname, convention, text));
   }
   for (const area of [...designs, ...indexes]) {
-    findings.push(...privacyFindings(area.path, area.text));
+    findings.push(...privacyFindings(hostname, area.path, area.text));
   }
-  findings.push(...idFindings(files), ...indexFindings(root, designs, indexes, files));
+  findings.push(...idFindings(files), ...indexFindings(hostname, root, designs, indexes, files));
   findings.sort(order);
   return {
     designAreas: designs.length,

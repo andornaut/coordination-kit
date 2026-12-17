@@ -6,6 +6,7 @@
 // own coordination-kit.json is a finding: an app belongs to exactly one root. Prints one JSON
 // object; exits 0 when no app has a finding, else 1 after printing it.
 import { existsSync, realpathSync } from "node:fs";
+import { hostname } from "node:os";
 import { join, relative, resolve, sep } from "node:path";
 
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
@@ -85,7 +86,7 @@ function checkApp(git: ReturnType<typeof systemGit>, layout: Layout, app: App): 
     ];
     return { ...empty, app: app.id, findings, ok: false, path: app.path };
   }
-  const work = checkWork(app.path, app);
+  const work = checkWork(hostname(), app.path, app);
   const findings: Finding[] = [...conflicts, ...work.findings];
   let audit: DocsAudit | null = null;
   let plan: DocsCompactionPlan | null = null;
