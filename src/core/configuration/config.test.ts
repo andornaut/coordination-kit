@@ -114,6 +114,21 @@ describe("validateConfig", () => {
       { ...GAMES, review: [{ mergeMethod: "fast-forward", type: "pr" }] },
       "/review/0/mergeMethod: must be one of merge, squash, rebase",
     ],
+    [
+      {
+        ...GAMES,
+        review: [
+          {
+            blockOnFail: true,
+            maxRounds: 1,
+            reviewers: [{ model: {}, name: "correctness", skill: "SKILL.md" }],
+            runByDefault: true,
+            type: "ai",
+          },
+        ],
+      },
+      "/review/0/reviewers/0/model: must name a model for codex, claude or both",
+    ],
     [{ ...GAMES, requiredChecks: ["a", "a"] }, "/requiredChecks"],
     [{ ...GAMES, requiredChecks: [" a"] }, "/requiredChecks/0: must not have leading"],
     [{ apps: { "Bad App": { path: "." } }, schema: 2 }, 'app ID "Bad App" contains whitespace'],

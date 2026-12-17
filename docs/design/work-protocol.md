@@ -15,7 +15,8 @@ and the [required checks](../reference/configuration.md#required-checks) beside 
 remote, since they gate every landing.
 
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
-for the next round. The reviewer skill defines the blocking standard. Advisory findings and
+for the next round. Each reviewer runs only on the harnesses its model names, so a review's
+reviewer set and its result belong to one harness. The reviewer skill defines the blocking standard. Advisory findings and
 provider failures have distinct outcomes, and the round limit bounds the review and repair cycle.
 
 ## One kind per item
@@ -76,3 +77,4 @@ work-file item, since a proposal's start is not a work record.
 | ck-0183 | Support external installs for standalone work              | [ck-0183.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0183.md) |
 | ck-0190 | Use one work file format for proposals                     | [ck-0190.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0190.md) |
 | ck-0193 | Group merge settings with what uses them                   | [ck-0193.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0193.md) |
+| ck-0196 | Run each AI reviewer only on the harnesses its model names | [ck-0196.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0196.md) |

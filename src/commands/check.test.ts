@@ -154,6 +154,40 @@ it("notes the deprecated integration object without failing", async () => {
   ]);
 });
 
+it("notes each reviewer's string model without failing", async () => {
+  const reviewer = { name: "correctness", skill: "SKILL.md" };
+  const root = fixture({
+    "coordination-kit.json": `${JSON.stringify({
+      apps: { alpha: { path: "." }, beta: { path: "apps/beta" } },
+      review: [
+        {
+          blockOnFail: true,
+          maxRounds: 1,
+          reviewers: [
+            { ...reviewer, model: { codex: "gpt-6.3-astra" } },
+            { ...reviewer, model: "gpt-6.3-astra", name: "tests" },
+          ],
+          runByDefault: true,
+          type: "ai",
+        },
+      ],
+      schema: 2,
+    })}\n`,
+  });
+  const result = await check(root);
+  expect(result).toMatchObject({ code: EXIT_OK, json: { ok: true } });
+  expect(result.json.notes).toEqual([
+    {
+      code: "config-deprecated",
+      message: expect.stringMatching(
+        /^review\/0\/reviewers\/1\/model runs with Codex from either harness and is removed in Coordination Kit 21/,
+      ) as string,
+      path: "coordination-kit.json",
+      pointer: "/review/0/reviewers/1/model",
+    },
+  ]);
+});
+
 it("reports each declared role without a brief root or its brief file", async () => {
   const config = (briefRoots: { top?: string; beta?: string } = {}) =>
     `${JSON.stringify({

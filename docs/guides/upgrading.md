@@ -17,6 +17,17 @@
 - **init:** with several roles, `init` sets `"briefRoot": "docs/roles"` and writes
   `docs/roles/<role>.md`; a single-role project gets neither. See
   [role briefs](../reference/configuration.md#role-briefs).
+- **AI reviewers per harness:** a reviewer's `model` object may name `codex`, `claude` or both, and
+  the reviewer runs only in reviews from a harness it names. A review whose harness no reviewer
+  names refuses with `ai-review-no-reviewer` (exit 3) in `work ai-review` and `work ready`; an
+  object naming neither is `config-invalid`. Results of reviewers with both models stay valid.
+  The result adds `reviewers`, each reviewer that ran with its `harness` and `model`. See
+  [reviewers per harness](ai-review.md#choose-reviewers-per-harness).
+- **String reviewer models:** `"model": "NAME"` still runs with Codex from either harness and its
+  results stay valid. [`check`](../reference/commands.md#check) lists it in `notes` as
+  `config-deprecated`, and Coordination Kit 21 refuses it. Replace it with `{"codex": "NAME"}`,
+  which runs only in Codex sessions, and add a `claude` model to keep the reviewer in Claude
+  sessions.
 
 ## Upgrade to Coordination Kit 20.3
 

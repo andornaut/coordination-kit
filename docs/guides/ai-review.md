@@ -48,17 +48,45 @@ booleans. Set `maxRounds` from one to five and list one to eight reviewers.
       "reviewers": [
         {
           "name": "correctness",
-          "model": {
-            "codex": "gpt-6.3-astra",
-            "claude": "opus"
-          },
+          "model": { "codex": "gpt-6.3-astra", "claude": "opus" },
           "skill": "global:coordination-work-review"
+        },
+        {
+          "name": "security",
+          "model": { "claude": "opus" },
+          "skill": "skills/security-review/SKILL.md"
+        },
+        {
+          "name": "tests",
+          "model": { "codex": "gpt-6.3-astra" },
+          "skill": "skills/test-review/SKILL.md"
         }
       ]
     }
   ]
 }
 ```
+
+### Choose reviewers per harness
+
+A reviewer's `model` names a model for `codex`, `claude` or both, and the reviewer runs only in
+sessions of a harness it names. The review's harness is the caller's session, else the owner's
+effective harness. In the example, a review from a Claude session runs `correctness` and
+`security` with `opus`, and one from a Codex session runs `correctness` and `tests` with
+`gpt-6.3-astra`. When no reviewer names the review's harness, `work ai-review` and `work ready`
+refuse with `ai-review-no-reviewer` instead of passing with no review. The result's `reviewers`
+lists each reviewer that ran with its harness and model.
+
+The review policy digest covers the reviewers that ran, with their harness, model and skill
+content, so it is the same for every review from one harness. A result recorded under one harness
+does not satisfy a review required under the other, whose reviewer set and models differ: run the
+review from the session that runs `work ready`.
+
+A `model` given as one name, such as `"model": "gpt-6.3-astra"`, is deprecated. Coordination Kit
+20 runs it with Codex from either harness, as before, and [`check`](../reference/commands.md#check)
+lists it in `notes` as `config-deprecated`. Coordination Kit 21 refuses it: replace it with
+`{"codex": "gpt-6.3-astra"}` to run the reviewer only in Codex sessions, or add a `claude` model to
+run it in both.
 
 Review of a proposed item reads the configured remote-tracking branch. Review
 of a work-file item reads the app checkout's local `main`.
@@ -78,7 +106,7 @@ candidate. Fetch the base branch if your project tracks it through a remote.
 Add a reviewer with a distinct name and a different skill for an independent
 adversarial pass.
 
-Coordination Kit runs a fresh local reviewer process using Codex or Claude.
+Coordination Kit runs a fresh local reviewer process using the review's harness.
 Use a rolling alias where the harness supports one. Here `opus` follows
 Claude's default Opus version, and `gpt-6.3-astra` names the configured Codex
 model explicitly. Reviewers run in sequence and receive the committed diff,

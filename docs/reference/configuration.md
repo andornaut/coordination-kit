@@ -201,14 +201,33 @@ The optional `review` array lists work item review stages in execution order. An
 `[]` disables review. Each stage appears at most once, and AI comes before PR.
 
 - `{"type": "ai", "runByDefault", "blockOnFail", "maxRounds", "reviewers"}` runs before an item is
-  ready. `maxRounds` is 1 to 5 and `reviewers` lists one to eight `{name, model, skill}` entries,
-  where `model` is one name or `{"codex", "claude"}`. [work propose](commands.md#work-propose)
-  `--ai-review required|off` overrides it per item. See
+  ready. `maxRounds` is 1 to 5 and `reviewers` lists one to eight `{name, model, skill}` entries.
+  [work propose](commands.md#work-propose) `--ai-review required|off` overrides it per item. See
   [AI review](../guides/ai-review.md#configure-a-review).
 - `{"type": "pr", "mergeMethod"}` lands proposed items through a pull or merge request; see
   [review and merge](../guides/standalone.md#review-and-merge). The optional `mergeMethod` is
   GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A GitLab project
   refuses it.
+
+A reviewer's `model` object names a model for `codex`, `claude` or both, at least one, and the
+reviewer runs only when the review's harness is one it names:
+
+```json
+"reviewers": [
+  {"name": "correctness", "model": {"codex": "gpt-6.3-astra", "claude": "opus"}, "skill": "global:coordination-work-review"},
+  {"name": "security", "model": {"claude": "opus"}, "skill": "skills/security-review/SKILL.md"},
+  {"name": "tests", "model": {"codex": "gpt-6.3-astra"}, "skill": "skills/test-review/SKILL.md"}
+]
+```
+
+A review from a Claude session runs `correctness` and `security` with `opus`; one from a Codex
+session runs `correctness` and `tests` with `gpt-6.3-astra`. A review whose harness no reviewer
+names is refused with `ai-review-no-reviewer`. See
+[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
+
+The string form, `"model": "gpt-6.3-astra"`, is deprecated. Coordination Kit 20 runs it with Codex
+from either harness, and [check](commands.md#check) lists it in its `notes` as
+`config-deprecated`. Coordination Kit 21 refuses it; use `{"codex": "gpt-6.3-astra"}` instead.
 
 ## Required checks
 

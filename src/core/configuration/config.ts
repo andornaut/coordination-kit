@@ -19,6 +19,7 @@ import {
   GITHUB_MERGE_METHODS,
   type PrReviewStage,
   type ReviewStage,
+  stringReviewerModels,
 } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
@@ -42,7 +43,7 @@ export interface WorkspaceConfig {
   readonly apps: Readonly<Record<string, AppEntry>>;
   /** The directory, relative to the root, holding briefs for each app without its own. */
   readonly briefRoot?: string;
-  /** Deprecated keys the file still has, each accepted and ignored; omitted when none. */
+  /** Deprecated keys the file still has, each still accepted; omitted when none. */
   readonly deprecated?: readonly DeprecatedKey[];
   /**
    * Former app IDs and role keys, each with the current name `rename` gave it. History recorded
@@ -95,6 +96,11 @@ const DEPRECATED: Readonly<Record<string, string>> = {
     "is removed in Coordination Kit 21: move requiredChecks to the top level and mergeMethod " +
     'to the {"type": "pr"} review stage',
 };
+
+/** CLEANUP (added 2026-12-17): Coordination Kit 21 refuses a reviewer's string `model`. */
+const STRING_REVIEWER_MODEL =
+  "runs with Codex from either harness and is removed in Coordination Kit 21: replace it with " +
+  '{"codex": MODEL, "claude": MODEL}, or {"codex": MODEL} to run the reviewer only in Codex sessions';
 
 function safeSegment(segment: string, pattern: RegExp): boolean {
   return (
@@ -401,9 +407,15 @@ export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): W
   const config = value as Json;
   const requiredChecks = (config.requiredChecks ??
     (config.integration as Json | undefined)?.requiredChecks) as readonly string[] | undefined;
-  const deprecated = Object.entries(DEPRECATED)
-    .filter(([key]) => Object.hasOwn(config, key))
-    .map(([key, message]) => ({ message, pointer: `/${key}` }));
+  const deprecated = [
+    ...Object.entries(DEPRECATED)
+      .filter(([key]) => Object.hasOwn(config, key))
+      .map(([key, message]) => ({ message, pointer: `/${key}` })),
+    ...stringReviewerModels(config.review as ReviewStage[] | undefined).map((pointer) => ({
+      message: STRING_REVIEWER_MODEL,
+      pointer,
+    })),
+  ];
   return {
     apps,
     ...(config.briefRoot === undefined ? {} : { briefRoot: config.briefRoot as string }),

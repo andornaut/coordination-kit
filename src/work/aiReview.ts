@@ -61,6 +61,13 @@ type Report =
   { name: string; findings: Finding[] } | { name: string; error: string; hint?: string };
 type Status = "passed" | "findings" | "needs-decision" | "advisory" | "provider-failure";
 
+/** A reviewer that ran, with the harness and model it ran on. */
+interface Ran {
+  name: string;
+  harness: Harness;
+  model: string;
+}
+
 interface Result {
   sha: string;
   base: string;
@@ -68,6 +75,8 @@ interface Result {
   scopeDigest: string;
   round: number;
   status: Status;
+  /** Absent from results recorded before Coordination Kit 20.3.2. */
+  reviewers?: Ran[];
   reports: Report[];
 }
 
@@ -159,8 +168,24 @@ function policy(input: ReviewInput, gating: boolean) {
     if (gating && input.override === undefined && !runByDefault) {
       return null;
     }
-    let selected: Harness | undefined;
-    const reviewers = stage.reviewers.map(({ model, name, skill }) => {
+    // A reviewer runs only on the harnesses its model object names; the deprecated string form
+    // runs with Codex from either harness and needs no session harness.
+    const objectModels = stage.reviewers.some(({ model }) => typeof model !== "string");
+    const session = objectModels ? reviewHarness(input) : undefined;
+    const running = stage.reviewers.flatMap(({ model, name, skill }) => {
+      if (typeof model === "string") {
+        return [{ harness: undefined, model, name, skill }];
+      }
+      const named = model[session!];
+      return named === undefined ? [] : [{ harness: session, model: named, name, skill }];
+    });
+    if (running.length === 0) {
+      throw new ReasonedStoreError(
+        "ai-review-no-reviewer",
+        `no reviewer names a ${session ?? "codex"} model; add one to its model object`,
+      );
+    }
+    const reviewers = running.map(({ harness, model, name, skill }) => {
       const useGlobalSkill = skill.startsWith("global:");
       ensure(
         useGlobalSkill ||
@@ -178,11 +203,10 @@ function policy(input: ReviewInput, gating: boolean) {
         content !== undefined && content.trim() !== "" && content.length <= 64_000,
         "ai-review-invalid-policy",
       );
-      if (typeof model === "string") {
-        return { content, model, name, skill };
-      }
-      selected ??= reviewHarness(input);
-      return { content, harness: selected, model: model[selected], name, skill };
+      // A string model's reviewer has no harness in the digest, as before, so its results hold.
+      return harness === undefined
+        ? { content, model, name, skill }
+        : { content, harness, model, name, skill };
     });
     return {
       failureStatus: blockOnFail ? ("needs-decision" as const) : ("advisory" as const),
@@ -400,6 +424,11 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
     () => {
       const results = readResults(directory);
       const { maxRounds, policyDigest } = settings;
+      const reviewers: Ran[] = settings.reviewers.map(({ harness = "codex", model, name }) => ({
+        harness,
+        model,
+        name,
+      }));
       const same = (entry: Result) =>
         entry.sha === sha &&
         entry.base === base &&
@@ -423,6 +452,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
           policyDigest,
           previous: previous.at(-1),
           reports: [],
+          reviewers,
           round: maxRounds,
           scopeDigest,
           sha,
@@ -510,6 +540,7 @@ export function runAiReview(raw: ReviewInput, provider?: ReviewProvider) {
         base,
         policyDigest,
         reports,
+        reviewers,
         round,
         scopeDigest,
         sha,

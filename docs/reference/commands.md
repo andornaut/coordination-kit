@@ -763,7 +763,10 @@ Runs the configured [AI review](../guides/ai-review.md) of the checkout `HEAD` f
 item, or of a proposed item's candidate. Exits 0 when the review passes, is advisory, or is turned
 off by the configuration or the item (`{"status":"off"}`). With `findings` or `needs-decision` it
 prints the result and exits 1 with nothing on stderr; a provider failure is the transient
-`ai-review-provider-failure`.
+`ai-review-provider-failure`. The result's `reviewers` lists each reviewer that ran, with its
+`harness` and `model`. Only reviewers whose `model` names the review's harness run; when none does,
+it refuses with `ai-review-no-reviewer` (exit 3). See
+[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness).
 
 ### work ready
 
@@ -772,7 +775,8 @@ coordination-kit work ready WORK
 coordination-kit work ready WORK --branch BRANCH --head SHA [--base SHA] --summary TEXT --evidence TEXT [--refresh-policy]
 ```
 
-Records a started item ready for integration after its required AI review. A work-file item started
+Records a started item ready for integration after its required AI review, which refuses with
+`ai-review-no-reviewer` when no reviewer names the review's harness. A work-file item started
 with `--parent` notifies the parent item's owner. A proposed item records its candidate branch and
 commits. Its work file at the head must be a valid work file for the item: `check`'s rules for one
 file (`project-work-file-invalid`, with the finding codes as its reason), status `approved` or

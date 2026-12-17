@@ -16,7 +16,11 @@ export interface AiReviewStage {
   readonly blockOnFail: boolean;
   readonly reviewers: readonly {
     readonly name: string;
-    readonly model: string | { readonly codex: string; readonly claude: string };
+    /**
+     * The model for each harness the reviewer runs on, or one name: the deprecated string form,
+     * run with Codex from either harness.
+     */
+    readonly model: string | { readonly codex?: string; readonly claude?: string };
     readonly skill: string;
   }[];
 }
@@ -68,12 +72,36 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     const model = `${path}/model`;
     if (typeof reviewer.model === "string") {
       checkString(issues, model, label, reviewer.model);
-    } else if (checkObject(issues, model, { required: ["codex", "claude"] }, reviewer.model)) {
-      checkString(issues, `${model}/codex`, label, reviewer.model.codex);
-      checkString(issues, `${model}/claude`, label, reviewer.model.claude);
+    } else if (
+      checkObject(issues, model, { optional: ["codex", "claude"], required: [] }, reviewer.model)
+    ) {
+      const harnesses = (["codex", "claude"] as const).filter((harness) =>
+        Object.hasOwn(reviewer.model as object, harness),
+      );
+      if (harnesses.length === 0) {
+        issues.add(model, "must name a model for codex, claude or both");
+      }
+      for (const harness of harnesses) {
+        checkString(issues, `${model}/${harness}`, label, reviewer.model[harness]);
+      }
     }
     checkString(issues, `${path}/skill`, null, reviewer.skill);
   }
+}
+
+/**
+ * The JSON pointer of each AI reviewer whose `model` is the deprecated string form.
+ * CLEANUP (added 2026-12-17): Coordination Kit 21 refuses the string form; remove this once no
+ * configuration has it.
+ */
+export function stringReviewerModels(stages: readonly ReviewStage[] | undefined): string[] {
+  return (stages ?? []).flatMap((stage, index) =>
+    stage.type === "ai"
+      ? stage.reviewers.flatMap(({ model }, reviewer) =>
+          typeof model === "string" ? [`/review/${index}/reviewers/${reviewer}/model`] : [],
+        )
+      : [],
+  );
 }
 
 export function checkReviewStages(issues: Issues, value: unknown): void {

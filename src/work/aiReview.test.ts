@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -313,12 +314,8 @@ describe("review harness", () => {
     expect(() => requireAiReview(operator)).not.toThrow();
   });
 
-  it("requires both valid models and an unambiguous caller or effective harness", () => {
-    for (const invalid of [
-      { codex: "only" },
-      { ...model, claude: "" },
-      { ...model, other: "extra" },
-    ]) {
+  it("requires valid models and an unambiguous caller or effective harness", () => {
+    for (const invalid of [{}, { ...model, claude: "" }, { ...model, other: "extra" }]) {
       const { input } = setup(undefined, ["first"], undefined, invalid);
       expect(() => runAiReview({ ...input, env: { CODEX_THREAD_ID: "child" } })).toThrow(
         "ai-review-invalid-policy",
@@ -329,6 +326,101 @@ describe("review harness", () => {
     expect(() =>
       runAiReview({ ...input, env: { CODEX_THREAD_ID: "child", CLAUDE_CODE_SESSION_ID: "other" } }),
     ).toThrow("caller-ambiguous");
+  });
+
+  it("runs only the reviewers whose model names the review's harness", () => {
+    const { config, input } = setup();
+    const astra = "gpt-6.3-astra";
+    git(input.root, "checkout", "main");
+    writeFileSync(join(input.root, "security.md"), "Security criteria");
+    writeFileSync(join(input.root, "tests.md"), "Test criteria");
+    writeFileSync(
+      config,
+      JSON.stringify({
+        review: [
+          {
+            type: "ai",
+            blockOnFail: true,
+            runByDefault: true,
+            maxRounds: 2,
+            reviewers: [
+              { name: "correctness", model: { codex: astra, claude: "opus" }, skill: "SKILL.md" },
+              { name: "security", model: { claude: "opus" }, skill: "security.md" },
+              { name: "tests", model: { codex: astra }, skill: "tests.md" },
+            ],
+          },
+        ],
+      }),
+    );
+    git(input.root, "add", ".");
+    git(input.root, "commit", "-m", "Harness reviewers");
+    git(input.root, "checkout", "candidate");
+    const claude = { ...input, env: { CLAUDE_CODE_SESSION_ID: "session" } };
+    const codex = { ...input, env: { CODEX_THREAD_ID: "thread" } };
+    const review = vi.fn<(model: string, prompt: string) => unknown>(() => ({ findings: [] }));
+    expect(runAiReview(claude, review)).toMatchObject({
+      reports: [{ name: "correctness" }, { name: "security" }],
+      reviewers: [
+        { harness: "claude", model: "opus", name: "correctness" },
+        { harness: "claude", model: "opus", name: "security" },
+      ],
+      status: "passed",
+    });
+    expect(() => requireAiReview(claude)).not.toThrow();
+    expect(() => requireAiReview(codex)).toThrow("ai-review-required");
+    expect(runAiReview(codex, review)).toMatchObject({
+      reports: [{ name: "correctness" }, { name: "tests" }],
+      reviewers: [
+        { harness: "codex", model: astra, name: "correctness" },
+        { harness: "codex", model: astra, name: "tests" },
+      ],
+      status: "passed",
+    });
+    const criteria = review.mock.calls.map(([model, prompt]) => [
+      model,
+      /Criteria:\n(.*)/u.exec(prompt)?.[1],
+    ]);
+    expect(criteria).toEqual([
+      ["opus", "Trusted criteria"],
+      ["opus", "Security criteria"],
+      [astra, "Trusted criteria"],
+      [astra, "Test criteria"],
+    ]);
+    expect(() => requireAiReview(codex)).not.toThrow();
+  });
+
+  it("refuses a review with no reviewer for the harness instead of passing", () => {
+    const { input } = setup(undefined, ["first"], undefined, { codex: "gpt-6.3-astra" });
+    const claude = { ...input, env: { CLAUDE_CODE_SESSION_ID: "session" } };
+    const review = vi.fn(() => ({ findings: [] }));
+    expect(() => runAiReview(claude, review)).toThrow("ai-review-no-reviewer");
+    expect(() => requireAiReview(claude)).toThrow("ai-review-no-reviewer");
+    expect(review).not.toHaveBeenCalled();
+    const codex = { ...input, env: { CODEX_THREAD_ID: "thread" } };
+    expect(runAiReview(codex, review)).toMatchObject({ status: "passed" });
+    expect(() => requireAiReview(codex)).not.toThrow();
+  });
+
+  it("runs a string model with Codex from either harness and keeps its digest", () => {
+    const { input } = setup(undefined, ["first"]);
+    const claude = { ...input, env: { CLAUDE_CODE_SESSION_ID: "session", PATH: input.root } };
+    expect(runAiReview(claude)).toMatchObject({
+      reports: [{ error: "codex-unavailable", name: "first" }],
+      reviewers: [{ harness: "codex", model: "first", name: "first" }],
+    });
+    const review = vi.fn(() => ({ findings: [] }));
+    const policy = {
+      blockOnFail: true,
+      reviewers: [
+        { content: "Trusted criteria", model: "first", name: "first", skill: "SKILL.md" },
+      ],
+      rounds: 2,
+    };
+    expect(runAiReview(claude, review)).toMatchObject({
+      policyDigest: createHash("sha256").update(JSON.stringify(policy)).digest("hex"),
+      status: "passed",
+    });
+    expect(() => requireAiReview({ ...input, env: { CODEX_THREAD_ID: "thread" } })).not.toThrow();
   });
 
   it("isolates partial retries and READY by harness even for identical model names", () => {
