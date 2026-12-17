@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { test, type TestContext } from "vitest";
 
+import workspacePackage from "../package.json" with { type: "json" };
 import { main as check } from "./check.ts";
 import { coordinationCli, installedCli, installedMessaging, roleTools } from "./role-tools.ts";
 import {
@@ -28,6 +29,25 @@ function workspace(test: TestContext) {
   const varDir = join(root, ".coordination-kit");
   return { root, varDir, stateDir: join(root, ".workspace-kit") };
 }
+
+test("--version prints the package version, and --json adds the CLI digest", () => {
+  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" });
+  const plain = run("--version");
+  assert.equal(plain.status, 0, plain.stderr);
+  assert.equal(plain.stdout, `${workspacePackage.version}\n`);
+  const json = run("--version", "--json");
+  assert.equal(json.status, 0, json.stderr);
+  assert.deepEqual(JSON.parse(json.stdout), {
+    schema: 1,
+    version: workspacePackage.version,
+    distSha256: createHash("sha256").update(readFileSync(cli)).digest("hex"),
+  });
+  const extra = run("--version", "--root", "/nonexistent");
+  assert.equal(extra.status, 2);
+  assert.match(extra.stderr, /Unknown option --root for --version/);
+});
 
 test("the CLI rejects retired commands and runner process inspection", () => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));

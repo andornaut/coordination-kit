@@ -78,6 +78,12 @@ function inspectPackage(root: string): void {
     if (help.status !== 0 || !help.stdout.startsWith("Usage: workspace-kit COMMAND")) {
       throw new Error("packaged CLI help failed");
     }
+    const version = spawnSync(process.execPath, [join(pkg, "dist/cli.js"), "--version"], {
+      encoding: "utf8",
+    });
+    if (version.status !== 0 || version.stdout !== `${manifest.version}\n`) {
+      throw new Error("packaged CLI --version failed");
+    }
     console.log(
       JSON.stringify({ archive: metadata.filename, files: shipped, version: manifest.version }),
     );

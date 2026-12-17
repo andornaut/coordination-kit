@@ -893,6 +893,7 @@ test("help comes from the command table without inspecting the workspace", async
   const ports: Ports = { output: (value) => (output = value) };
   await main(ports, ["--help", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Commands:\n {2}check \[ADDRESS\.\.\.\]/);
+  assert.match(output, /\n {2}--version \[--json\] +Print the version/);
   for (const command of ["status", "brief", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }

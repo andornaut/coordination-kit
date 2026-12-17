@@ -173,6 +173,10 @@ export function helpText(command?: string): string {
       "Commands:",
       ...Object.keys(commands).map((name) => `  ${synopsis(name).padEnd(20)} ${spec(name).title}`),
       "",
+      "Options:",
+      `  ${"-h, --help".padEnd(20)} Show this help.`,
+      `  ${"--version [--json]".padEnd(20)} Print the version, or JSON with the CLI digest.`,
+      "",
       "Run workspace-kit COMMAND --help for its options.",
     ].join("\n");
   }
@@ -188,6 +192,16 @@ export function helpText(command?: string): string {
     "Options:",
     ...[...names, "root", "help"].map(optionLine),
   ].join("\n");
+}
+
+/** Parse the options after `--version`: only `--json`. */
+export function parseVersion(args: string[]): { json: boolean } {
+  const [first, ...rest] = args;
+  const unknown = first === "--json" ? rest[0] : first;
+  if (unknown !== undefined) {
+    throw new UsageError(`Unknown option ${unknown} for --version. Run workspace-kit --help.`);
+  }
+  return { json: first === "--json" };
 }
 
 /** Parse `COMMAND [ADDRESS...] [options]`. Unknown commands and options are usage errors. */
