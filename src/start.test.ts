@@ -180,9 +180,8 @@ test(
           ...workspace,
           readFile: () =>
             JSON.stringify({
-              deliverySshAgent: mode,
-              deliveryStartup: "coordinator",
-              deliveryNotify: ["sample"],
+              schema: 2,
+              delivery: { managed: true, notify: ["sample"], sshAgent: mode },
             }),
           sessions: ({ output }, request) => {
             const [role] = request.addresses;
@@ -384,7 +383,7 @@ test("start refuses a harness mismatch before touching sessions or runners", asy
   const touched: string[] = [];
   const ports = {
     ...workspacePorts(t, roleState),
-    readFile: () => "{}",
+    readFile: () => JSON.stringify({ schema: 2 }),
     sessions: () => touched.push("sessions"),
     dk: () => {
       touched.push("dk");
@@ -404,7 +403,7 @@ test("held preparation launches another harness without runners or wakes", async
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ deliveryStartup: "coordinator" }),
+      readFile: () => JSON.stringify({ schema: 2, delivery: { managed: true } }),
       dk: () => assert.fail("held preparation contacted a runner"),
       sessions: ({ output }, request) => {
         requests.push(request);
@@ -445,7 +444,7 @@ test("start launches only roles whose role check passes, one check per role", as
     {
       ...ports,
       ck,
-      readFile: () => "{}",
+      readFile: () => JSON.stringify({ schema: 2 }),
       sessions: ({ output }, request) => {
         launched.push(request.addresses[0]);
         output!(
@@ -484,7 +483,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   const output: string[] = [];
   const ports = {
     ...workspacePorts(t, state),
-    readFile: () => "{}",
+    readFile: () => JSON.stringify({ schema: 2 }),
     sessions: ({ output }: Ports, request: Request) => {
       launched.push(request.addresses[0]);
       if (request.addresses[0] === "unbound") {
@@ -508,7 +507,7 @@ test("an unscoped start skips unbound roles and a selected one is blocked", asyn
   assert.equal(JSON.parse(output[1]!).sessions[0].state, "blocked");
 });
 
-test("start rejects the old per-app deliveryStartup map before reconciling sessions or runners", async (t) => {
+test("start rejects an old workspace-kit.json before reconciling sessions or runners", async (t) => {
   const workspace = workspacePorts(t, roleState);
   await assert.rejects(
     main(
@@ -520,7 +519,7 @@ test("start rejects the old per-app deliveryStartup map before reconciling sessi
       },
       ["--root", workspace.root],
     ),
-    /deliveryStartup is one value .* not a map of apps/,
+    /schema must be 2/,
   );
 });
 
@@ -536,11 +535,11 @@ test("Delivery Kit runs from the workspace root install and a missing install fa
   assert.deepEqual(JSON.parse(String(result.stdout)), ["status", "--root", dir]);
 });
 
-test("deliveryNotify entries must be role addresses or apps", () => {
+test("delivery.notify entries must be role addresses or apps", () => {
   assertNotifyAddresses(roleList, ["coordinator", "reporting"]);
   assert.throws(
     () => assertNotifyAddresses(roleList, ["nobody"]),
-    /Unknown address in deliveryNotify: nobody/,
+    /Unknown address in delivery.notify: nobody/,
   );
 });
 
@@ -550,7 +549,7 @@ test("start passes the role list revision on and a scoped start leaves the runne
   const result = await main(
     {
       ...ports,
-      readFile: () => JSON.stringify({ deliveryStartup: "coordinator" }),
+      readFile: () => JSON.stringify({ schema: 2, delivery: { managed: true } }),
       dk: () => assert.fail("a scoped start contacted the runner"),
       sessions: ({ ck, output }, request, revision) => {
         assert.equal(ck, ports.ck);

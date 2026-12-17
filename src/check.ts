@@ -1,4 +1,4 @@
-// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json, the role
+// `check [ADDRESS...]`: read-only configuration check. It validates workspace-kit.json with its role
 // catalog, the kits installed at the workspace root, the window map and the notify addresses, then
 // runs `coordination-kit check` and `delivery-kit check --root ROOT`. It inspects no process, pane
 // or conversation.
@@ -10,8 +10,6 @@ import {
   resolveAddresses,
 } from "./coordination-cli.ts";
 import { assertNotifyAddresses, deliveryCheck } from "./delivery-runner.ts";
-import { assertOrdinaryWorkspace } from "./retired-admission.ts";
-import { loadCatalog } from "./role-catalog.ts";
 import { kitProblems, kitVersions } from "./role-tools.ts";
 import type { Ports, RoleList, WorkspaceSettings } from "./types.ts";
 import { ConfigMissing, readWorkspaceSettings } from "./workspace-settings.ts";
@@ -38,7 +36,6 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
     return EXIT_OK;
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  assertOrdinaryWorkspace(root);
   const problems: string[] = [];
   // A missing workspace-kit.json stops the check; any other failure is a problem.
   const attempt = <T>(action: () => T): T | null => {
@@ -57,7 +54,6 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
       ? ports.readWorkspaceSettings(root)
       : readWorkspaceSettings(root, ports.readFile),
   );
-  attempt(() => loadCatalog(root));
   const roleList = attempt(() => readRoleList(ports, root));
   if (roleList) {
     const roles = request.addresses.length
@@ -90,7 +86,7 @@ export function main(ports: Ports = {}, argv: string[] = process.argv.slice(2)):
         revision: roleList?.revision ?? null,
         kits,
         coordination: { check: coordination },
-        delivery: { startup: settings?.deliveryStartup ?? null, check: delivery },
+        delivery: { managed: settings?.deliveryManaged ?? null, check: delivery },
         problems,
       },
       null,

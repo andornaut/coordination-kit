@@ -23,13 +23,16 @@ harnesses. Run the setup from the workspace's primary Git checkout.
 3. Follow [Coordination Kit's app workspace setup](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/guides/getting-started.md#set-up-an-app-workspace)
    for app configuration and registry bindings. Use its
    [work-file guide](https://github.com/andornaut/coordination-kit/blob/v19.0.0/docs/reference/work-files.md)
-   for work records. Set optional window names and the session namespace in
+   for work records. Create `workspace-kit.json` at the workspace root with
+   `"schema": 2`, a window name for each registered role, and optionally the
+   session namespace and the role catalog for startup briefs, as described in
    [Workspace Kit settings](../reference/workspace-configuration.md#workspace-kit-settings).
+   Ignore the kits' state folders in Git with `/.*-kit/`.
 4. For delegated runners, follow
    [Delivery Kit's coordinated setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#one-app-with-coordination-kit).
    Then
    [configure whether Workspace Kit starts the runner](../reference/workspace-configuration.md#delegated-runner-startup).
-   For sessions only, omit delivery settings. For independent delivery, use
+   For sessions only, omit `delivery` or leave `delivery.managed` `false`. For independent delivery, use
    [Delivery Kit's standalone setup](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/single-app.md#delivery-kit-alone).
 
 ## Check, start, and stop

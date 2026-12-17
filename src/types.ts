@@ -53,14 +53,16 @@ export interface SessionSettings {
   remoteControl?: boolean;
   claudeRemoteControlTitlePrefix?: string | undefined;
   claudeModel?: string | undefined;
-  claudeChannel?: string | undefined;
 }
 
 export interface WorkspaceSettings {
   sessions: SessionSettings;
-  deliveryStartup: "coordinator" | "external";
+  /** Whether Workspace Kit starts and stops the workspace's Delivery Kit runner. */
+  deliveryManaged: boolean;
   deliverySshAgent: "inherit" | "checkout" | "desktop";
   deliveryNotify: string[];
+  /** The role catalog, validated with the rest of the file. */
+  roles: unknown;
 }
 
 /** A frontend or other process from /proc. Identity fields are absent for other processes. */

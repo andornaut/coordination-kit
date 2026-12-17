@@ -1,54 +1,80 @@
 # Workspace configuration
 
 Declare `apps` or a standalone `project` in `coordination-kit.json`.
-Workspace Kit takes roles from `coordination-kit role list` and delivery apps
-from the `delivery.startup` keys in `workspace-kit.json`.
-Command arguments take an `APP` address for all of the app's roles or an
-`APP/ROLE` address for one role. Use the registered role address for
-`sessions.windows`, panes, and checkpoints. Optional `roles.json` defines startup briefs and maps role IDs to
-shared contracts through `roleTypes`.
+Workspace Kit takes roles from `coordination-kit role list`. Command arguments
+take an `APP` address for all of the app's roles or an `APP/ROLE` address for
+one role. Use the registered role address for `sessions.windows`, panes, and
+checkpoints.
 
 ## Workspace Kit settings
 
-Set names and startup policy in `workspace-kit.json`. This example lets
-Workspace Kit start and stop the workspace's Delivery Kit runner.
+`workspace-kit.json` at the workspace root holds all Workspace Kit
+configuration. Every command reads it, and a missing file exits 3. This
+example lets Workspace Kit start and stop the workspace's Delivery Kit runner.
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "sessions": {
     "namespace": "example",
     "windows": { "maintainer": "editor" }
   },
   "delivery": {
-    "startup": "coordinator",
-    "sshAgent": "checkout",
-    "notify": ["example/maintainer"]
+    "managed": true,
+    "notify": ["example/maintainer"],
+    "sshAgent": "checkout"
+  },
+  "roles": {
+    "schema": 1,
+    "roles": { "maintainer": { "purpose": "Maintain the example app." } }
   }
 }
 ```
 
-- Claude Remote Control defaults on. Set `sessions.claudeRemoteControlTitlePrefix`
-  to prefix the title on the next launch. Set `claudeModel` and `claudeChannel`
-  under `sessions` as needed.
-- Delivery startup inherits the caller's SSH agent by default. Set
-  `delivery.sshAgent` to `checkout` to clear the inherited socket.
+`schema` must be 2. Every other key is optional. An unknown key at the top
+level, in `sessions` or in `delivery` is refused.
 
-Use schema 1 with nested delivery settings for new configurations. The reader
-accepts flat `deliveryStartup`, `deliverySshAgent` and `deliveryNotify` during
-the adoption window. Keep the flat fields on Workspace Kit 0.9.0. After
-upgrading the reader, move them into `delivery` in one change. Removing the flat reader is a separate
-release step after consumers migrate.
+| Key                                       | Default                   | Meaning                                                                                   |
+| ----------------------------------------- | ------------------------- | ----------------------------------------------------------------------------------------- |
+| `sessions.namespace`                      | The root's directory name | The tmux session suffix: `claude-NAMESPACE` and `codex-NAMESPACE`.                        |
+| `sessions.windows`                        | `{}`                      | Window name per registered role address. `check` requires one per role.                   |
+| `sessions.remoteControl`                  | `true`                    | Launch Claude with Remote Control.                                                        |
+| `sessions.claudeRemoteControlTitlePrefix` | None                      | Prefix of the Remote Control title on the next launch.                                    |
+| `sessions.claudeModel`                    | None                      | The Claude model for launched sessions.                                                   |
+| `delivery.managed`                        | `false`                   | `true` when Workspace Kit starts and stops the workspace's Delivery Kit runner.           |
+| `delivery.notify`                         | `[]`                      | Extra app or role addresses for runner reports, one `--notify` each.                      |
+| `delivery.sshAgent`                       | `inherit`                 | The runner's SSH agent: `inherit` the caller's, `checkout` (none) or the `desktop` agent. |
+| `roles`                                   | `{"schema": 1}`           | The role catalog for startup briefs.                                                      |
+
+Each Claude frontend receives wakes through an MCP server named
+`coordination-kit`, which runs `coordination-kit wake channel --conversation ID`.
+Workspace Kit writes its launch configuration under `.workspace-kit/`.
 
 Workspace Kit is a CLI only: the package exports no modules.
+
+### Role catalog
+
+`roles` defines startup briefs. It has `schema: 1` and these optional keys:
+
+- `roles`: a contract per role address or role type, with optional `name`,
+  `purpose`, `scope`, `owns`, `boundaries`, `handoffs` and `tools`
+  (`required` and `whenNeeded` tool IDs).
+- `roleTypes`: maps a role address to a contract in `roles`.
+- `tools`: a `description` per tool ID.
+- `protocol`: lines every brief repeats.
+- `workflow`: steps with `stage`, `owner` and `evidence`.
+- `references`: `label` and relative workspace `path` entries.
+
+`check` validates the catalog with the rest of the file. `start` and
+`brief --send` refuse to send a brief when the catalog changes while they run.
 
 ## Delegated runner startup
 
 A workspace has one Delivery Kit runner, which schedules every delivery app.
 Delivery Kit decides which apps deliver: the `role list` apps whose checkout
-has a `delivery-kit.json`. Set `delivery.startup` to `coordinator` for a
-runner that Workspace Kit starts and stops, or `external` (the default) for a
-runner managed elsewhere. A per-app map is refused.
+has a `delivery-kit.json`. Set `delivery.managed` to `true` for a runner
+that Workspace Kit starts and stops, or leave it `false` for a runner managed
+elsewhere.
 
 Workspace Kit requires Delivery Kit, and Delivery Kit requires Coordination
 Kit. Install the exact Delivery Kit archive at the workspace root, beside
@@ -66,7 +92,7 @@ issue.
 | `start ADDRESS`, `start --no-brief`, `stop ADDRESS` | None                                                     |
 
 `ROOT` is the workspace root. `start` and `stop` only
-manage the runner when `delivery.startup` is `coordinator`. `start` adds one
+manage the runner when `delivery.managed` is `true`. `start` adds one
 `--notify ADDRESS` for each entry of `delivery.notify` (default `[]`). Each
 entry must be an app or role address in `role list`. Without entries the
 runner messages each app's default role. `start` keeps a verified running
@@ -75,9 +101,9 @@ or `null` when it left the runner alone. `stop` reports `stopped`,
 `already-stopped` or `blocked`, keeps Delivery Kit's default drain timeout
 and waits up to 1080 seconds for the command.
 
-`check` reports `delivery` as `startup` and `check` (Delivery Kit's check
+`check` reports `delivery` as `managed` and `check` (Delivery Kit's check
 output, or `{error}` when the call fails). A failed call or a check that is not
-ok is a problem. `status` reports `delivery` as `startup`, `runner` and each
+ok is a problem. `status` reports `delivery` as `managed`, `runner` and each
 app's last `outcome`.
 
 ## State and configuration

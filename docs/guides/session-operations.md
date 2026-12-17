@@ -17,14 +17,14 @@ stderr.
 
 | Command  | Report                                                                                                                       |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`startup` and `check`) and `problems`                            |
-| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`startup`, `runner` and `apps`), `sessions` and `issues` |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                            |
+| `status` | `revision`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `issues` |
 | `brief`  | `revision`, `codexControlSocket`, `sessions` with each brief, and `issues`                                                   |
 | `start`  | `sessions`, `runner` and `wakes` (`paused`, `resumed` and any `reason`)                                                      |
 | `stop`   | `sessions`, `runner` and `wakes`                                                                                             |
 
 `check` covers configuration only and inspects no process, pane or
-conversation. It validates `workspace-kit.json` and the role catalog, checks
+conversation. It validates `workspace-kit.json` with its role catalog, checks
 that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
 workspace root and inside the peer ranges, that `sessions.windows` names a
 window for each selected role and no unregistered role, and that each

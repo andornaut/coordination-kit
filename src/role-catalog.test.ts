@@ -5,7 +5,8 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { catalogHash, loadCatalog, renderBrief, roleContract } from "./role-catalog.ts";
+import { catalogHash, renderBrief, roleContract } from "./role-catalog.ts";
+import { loadCatalog } from "./workspace-settings.ts";
 
 const roleContext = {
   root: "/workspace",
@@ -19,9 +20,11 @@ const roleContext = {
   held: true,
 };
 
-function workspace(t: TestContext) {
+// A workspace whose workspace-kit.json holds the given role catalog, if any.
+function workspace(t: TestContext, roles?: unknown) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-catalog-"));
   t.onTestFinished(() => rmSync(root, { recursive: true }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 2, roles }));
   return root;
 }
 
@@ -42,7 +45,6 @@ test("an absent catalog supplies a minimal brief for a single registered role", 
 });
 
 test("an instance defines exact roles, mappings, tools and relative references", (t) => {
-  const root = workspace(t);
   const profile = {
     schema: 1,
     roles: {
@@ -57,7 +59,7 @@ test("an instance defines exact roles, mappings, tools and relative references",
     tools: { "local-report": { description: "Check the local report." } },
     references: [{ label: "Publishing guide", path: "team/publishing.md#review" }],
   };
-  writeFileSync(join(root, "roles.json"), JSON.stringify(profile));
+  const root = workspace(t, profile);
   const catalog = loadCatalog(root);
   assert.equal(roleContract(catalog, "reports/publisher").type, "reporting");
   assert.equal(roleContract(catalog, "other/publisher").type, "other/publisher");

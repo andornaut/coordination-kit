@@ -12,13 +12,10 @@
    and [upgrade guide](https://github.com/andornaut/delivery-kit/blob/v14.0.0/docs/guides/upgrading.md).
 3. For selected state, use the matching offline reader and preserve historical
    verification and export access. Clear retired pins only during a qualified
-   migration. Session and startup commands refuse
-   `app-coordinator-admission.json`, `workspace-kit-admission.json`, and
-   `delivery-kit-admission.json` under `.coordination-kit/`.
+   migration.
 4. Apply the exact qualified package set and configuration. Declare `apps` or a
-   standalone `project` in `coordination-kit.json`. Rename `app-coordinator.json`
-   to `workspace-kit.json`, replace uses of `sessions.roleAliases` with registered
-   role keys, and key `sessions.windows` by those keys. If the
+   standalone `project` in `coordination-kit.json`. Key `sessions.windows` in
+   `workspace-kit.json` by registered role addresses. If the
    configuration sets `appStateDir`, complete the kit owners' offline state
    migration before removing it. Verify versions and recorded state before
    restarting.
@@ -35,20 +32,27 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    [Coordination Kit CLI](../reference/workspace-configuration.md#coordination-kit-interface).
    It no longer reads `.coordination-kit/registry.json` or
    `coordination-kit.json`, and imports no Coordination Kit modules.
-2. One Delivery Kit runner per workspace schedules every delivery app.
-   Replace the per-app `delivery.startup` map with one value, `coordinator`
-   or `external`; the map is refused. Workspace Kit runs the Delivery Kit
-   installed at the workspace root as `COMMAND --root ROOT`, and `start` adds
-   one `--notify` per `delivery.notify` entry. Keep Delivery Kit at the
-   workspace root. App checkouts no longer need it. Delete
-   `delivery-workspace.json`. Set `delivery.notify` (or flat
-   `deliveryNotify`) to the extra recipients. Give each app's
+2. Convert `workspace-kit.json` to
+   [schema 2](../reference/workspace-configuration.md#workspace-kit-settings);
+   any other schema is refused. Set `"schema": 2` and move every delivery
+   setting into `delivery`: `managed` is `true` where `deliveryStartup` or
+   `delivery.startup` was `coordinator` (or a per-app map of it) and `false`
+   otherwise, `deliveryNotify` becomes `notify` and `deliverySshAgent`
+   becomes `sshAgent`. Move the contents of `roles.json` unchanged into
+   `roles` and delete `roles.json`. Remove `sessions.claudeChannel`: the wake
+   channel's MCP server is now always named `coordination-kit`, and each
+   Claude session gets it at its next `start`.
+3. One Delivery Kit runner per workspace schedules every delivery app.
+   Workspace Kit runs the Delivery Kit installed at the workspace root as
+   `COMMAND --root ROOT`, and `start` adds one `--notify` per
+   `delivery.notify` entry. Keep Delivery Kit at the workspace root. App
+   checkouts no longer need it. Delete `delivery-workspace.json`. Give each app's
    `delivery-kit.json` the `app` and `name` that Delivery Kit 15 requires,
    and remove its `schedule.timezone` and report recipients. Delivery Kit is
-   now a required peer, and `check` reports a missing install as an issue and
+   now a required peer, and `check` reports a missing install as a problem and
    no longer reports `kits.deliveryKitOptional`. See
    [Delegated runner startup](../reference/workspace-configuration.md#delegated-runner-startup).
-3. Move kit state to sibling folders at the root, following
+4. Move kit state to sibling folders at the root, following
    [State and configuration](../reference/workspace-configuration.md#state-and-configuration).
    With runners stopped, move each `var/apps/APP/bus` to
    `.delivery-kit/apps/APP/bus`. With sessions stopped, delete Workspace Kit's
@@ -57,10 +61,10 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    again under `.workspace-kit/`. Ignore `/.*-kit/` (or `.delivery-kit/` and
    `.workspace-kit/`) in Git. Workspace Kit no longer uses the registry's
    `operations.<app>.busOwner`.
-4. Workspace Kit is a CLI only. The `@andornaut/workspace-kit/sessions` and
+5. Workspace Kit is a CLI only. The `@andornaut/workspace-kit/sessions` and
    `@andornaut/workspace-kit/start` exports are removed; host integrations
    run `workspace-kit` commands and read their JSON reports.
-5. Update scripts for the new command line. Removed forms are usage errors
+6. Update scripts for the new command line. Removed forms are usage errors
    with no aliases:
 
    | Removed                           | Replacement                                       |
@@ -75,17 +79,17 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    one role. `start ADDRESS...` and `start --no-brief` leave the runner alone,
    and `start --no-brief` leaves wakes paused.
 
-6. `check` runs `coordination-kit role check` and `delivery-kit check` and
-   reports them as `roleCheck` and `delivery.check`, with the runner as
-   `delivery.runner`. Workspace Kit no longer
-   probes the Codex control socket: the report's `socket` object is now the
-   path `codexControlSocket`. Socket and binding failures still block `start` and
-   `brief --send`, now through `coordination-kit role check ADDRESS`, run once
-   per selected role before each launch or send. A failing role is reported as
-   blocked with the check's JSON as `roleCheck`. `start --no-brief` skips the
-   check. A role without a conversation has the state `unbound` in `check`
-   instead of `blocked`.
-7. The JSON reports use the shared vocabulary of app, role, session and
+7. `status` runs `coordination-kit role check` and reports it as
+   `roleCheck`, with the runner as `delivery.runner`, and `check` runs
+   `delivery-kit check` and reports it as `delivery.check`. Workspace Kit no
+   longer probes the Codex control socket: the report's `socket` object is
+   now the path `codexControlSocket`. Socket and binding failures still block
+   `start` and `brief --send`, now through `coordination-kit role check
+ADDRESS`, run once per selected role before each launch or send. A failing
+   role is reported as blocked with the check's JSON as `roleCheck`.
+   `start --no-brief` skips the check. A role without a conversation has the
+   state `unbound` in `status` instead of `blocked`.
+8. The JSON reports use the shared vocabulary of app, role, session and
    delivery. Update readers of these keys:
 
    | Before                    | After                     |
@@ -95,22 +99,22 @@ The next release requires Coordination Kit 20 and Delivery Kit 15. Apply these c
    | `delivery.lanes`          | `delivery.apps`           |
    | action `resume-requested` | action `launch-requested` |
 
-8. Claude frontends receive wakes through `coordination-kit wake channel`
+9. Claude frontends receive wakes through `coordination-kit wake channel`
    instead of `claude channel`, and the orientation follow-up names
-   `msg peek ID` instead of `msg status ID`. Step 3 removes the old frontend
+   `msg peek ID` instead of `msg status ID`. Step 4 removes the old frontend
    configurations, so `start` writes them again.
-9. `start` and `stop` print a JSON report (`sessions`, `runner` and
-   `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
-   Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or
-   `COORDINATION_KIT_ROOT`.
-10. `check` covers configuration only and the new `status` covers runtime.
-    Move scripts that read sessions, `roleCheck` or `delivery.runner` from
-    `check` to `status`, which always exits 0. `check` reports `ok` and
-    `problems` instead of `issues`, adds `coordination-kit check`, and
-    requires a `sessions.windows` entry for each registered role. `stop
-ADDRESS` exits only the selected sessions. Every report carries
-    `schema: 1`, the root defaults to `COORDINATION_KIT_ROOT` before the
-    current directory, and a missing `workspace-kit.json` exits 3.
+10. `start` and `stop` print a JSON report (`sessions`, `runner` and
+    `wakes`) instead of text lines, and usage errors exit 2 instead of 1.
+    Delivery Kit no longer receives `DELIVERY_KIT_ROOT` or
+    `COORDINATION_KIT_ROOT`.
+11. `check` covers configuration only and the new `status` covers runtime.
+    Move scripts that read sessions from `check` to `status`, which always
+    exits 0. `check` reports `ok` and `problems` instead of `issues`, adds
+    `coordination-kit check`, and requires a `sessions.windows` entry for
+    each registered role. `stop ADDRESS` exits only the selected sessions.
+    Every report carries `schema: 1`, the root defaults to
+    `COORDINATION_KIT_ROOT` before the current directory, and a missing
+    `workspace-kit.json` exits 3.
 
 ## Upgrade to 0.10.0
 

@@ -9,9 +9,8 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { stopCommandTimeout, stopManagedRunner, workspaceDk } from "./delivery-runner.ts";
-import { assertOrdinaryWorkspace } from "./retired-admission.ts";
 import { observeRegisteredSessions, runTmux } from "./session-observation.ts";
-import { resumeLock } from "./sessions.ts";
+import { CHANNEL_SERVER, resumeLock } from "./sessions.ts";
 import { classifyPane, formatReport } from "./start.ts";
 import type { Ports, Session, SessionSettings, Tmux } from "./types.ts";
 import { withWorkspaceLifecycle, workspaceWakeControl } from "./workspace-lifecycle.ts";
@@ -61,7 +60,7 @@ async function stopFrontend(
   });
   const tmux = ports.tmux ?? runTmux;
   const sleep = ports.sleep ?? delay;
-  if (pending.has(session.role) || hasVisiblePrompt(tmux, session, settings.claudeChannel)) {
+  if (pending.has(session.role) || hasVisiblePrompt(tmux, session, CHANNEL_SERVER)) {
     return blocked("A known pending prompt needs to be handled in its client");
   }
   for (let press = 0; press < 2; press++) {
@@ -119,8 +118,7 @@ export async function main(
     return EXIT_OK;
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  assertOrdinaryWorkspace(root);
-  const { deliveryStartup, sessions: settings } = readWorkspaceSettings(root, ports.readFile);
+  const { deliveryManaged, sessions: settings } = readWorkspaceSettings(root, ports.readFile);
   const wake = workspaceWakeControl(root, ports);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
@@ -134,7 +132,6 @@ export async function main(
     env: ports.env ?? process.env,
   };
   const currentRoleList = () => {
-    assertOrdinaryWorkspace(root);
     const current = readRoleList(ports, root);
     if (current.revision !== roleList.revision) {
       throw new Error("Registry changed; re-plan before retrying stop");
@@ -149,8 +146,7 @@ export async function main(
         await wake.set!(layout, true);
         currentRoleList();
       }
-      const runner =
-        !scoped && deliveryStartup === "coordinator" ? stopManagedRunner(runnerPorts, root) : null;
+      const runner = !scoped && deliveryManaged ? stopManagedRunner(runnerPorts, root) : null;
       const observe = (previousSession?: Session) => {
         const sessions = observeRegisteredSessions(
           currentRoleList(),

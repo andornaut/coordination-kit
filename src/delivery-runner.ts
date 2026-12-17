@@ -20,11 +20,11 @@ export function runnerEnv(base: Env, socket: string | undefined): Env {
 
 const DK_CLI = "node_modules/@andornaut/delivery-kit/dist/cli.js";
 
-/** Fail on a deliveryNotify entry that is neither a role address nor an app. */
+/** Fail on a delivery.notify entry that is neither a role address nor an app. */
 export function assertNotifyAddresses(roleList: RoleList, notify: string[]): void {
   for (const address of notify) {
     if (!Object.hasOwn(roleList.roles, address) && !Object.hasOwn(roleList.apps, address)) {
-      throw new Error(`Unknown address in deliveryNotify: ${address}`);
+      throw new Error(`Unknown address in delivery.notify: ${address}`);
     }
   }
 }

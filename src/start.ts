@@ -24,9 +24,8 @@ import {
   startReceiptPid,
   workspaceDk,
 } from "./delivery-runner.ts";
-import { assertOrdinaryWorkspace } from "./retired-admission.ts";
 import { observeRegisteredSessions } from "./session-observation.ts";
-import { resumeLock, runSessions } from "./sessions.ts";
+import { CHANNEL_SERVER, resumeLock, runSessions } from "./sessions.ts";
 import type {
   DkPort,
   Env,
@@ -382,7 +381,6 @@ export async function main(
     return EXIT_OK;
   }
   const root = workspaceRoot(ports.env, options);
-  assertOrdinaryWorkspace(root);
   const workspaceSettings = readWorkspaceSettings(root, ports.readFile);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
@@ -403,17 +401,16 @@ async function startWorkspace(
 ): Promise<number> {
   const wakesWerePaused = wake.paused?.(layout) === true;
   const {
+    deliveryManaged,
     deliveryNotify,
     deliverySshAgent,
-    deliveryStartup,
     sessions: settings,
   } = workspaceSettings;
   const roles = selectRoles(roleList, options.roles);
   assertHarness(roleList, options.harness, roles, options.noBrief);
   assertNotifyAddresses(roleList, deliveryNotify);
   // Only an unscoped start manages the runner. Held preparation starts sessions only.
-  const manageRunner =
-    deliveryStartup === "coordinator" && !options.roles.length && !options.noBrief;
+  const manageRunner = deliveryManaged && !options.roles.length && !options.noBrief;
   const roleResults: RoleResult[] = [];
   for (const role of roles) {
     const entry = roleEntry(roleList, role);
@@ -426,14 +423,11 @@ async function startWorkspace(
       roleResults.push(await launchRole(ports, root, options, roleList.revision, role));
     }
   }
-  const channel = settings.claudeChannel;
+  const channel = CHANNEL_SERVER;
   const launched = roleResults
     .filter(
       (r): r is RoleResult & { pane: string } =>
-        Boolean(channel) &&
-        r.action === "launch-requested" &&
-        r.harness === "claude" &&
-        Boolean(r.pane),
+        r.action === "launch-requested" && r.harness === "claude" && Boolean(r.pane),
     )
     .map((item) => ({ ...item, channel }));
   const prompts = await confirmChannelPrompts(ports, 60000, launched);
@@ -447,9 +441,6 @@ async function startWorkspace(
           ? ports.env.SSH_AUTH_SOCK
           : undefined,
   };
-  if (manageRunner) {
-    assertOrdinaryWorkspace(root);
-  }
   const runner = manageRunner ? reconcileRunner(runnerPorts, root, deliveryNotify) : null;
   const report = mergePrompts(roleResults, prompts);
   const finish = (wakes: Json, code: number) => {
@@ -460,7 +451,6 @@ async function startWorkspace(
   if (wakesWerePaused && !options.roles.length && !options.noBrief && !blocked) {
     try {
       await resumeLock(resolve(layout.stateDir, "session-resume.lock"), async () => {
-        assertOrdinaryWorkspace(root);
         const current = readRoleList(ports, root);
         if (current.revision !== roleList.revision) {
           throw new Error("Registry changed; retry start");

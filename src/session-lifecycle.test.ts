@@ -76,7 +76,6 @@ const windows: Record<string, string> = {
 const settings: SessionSettings = {
   namespace: "fixture",
   windows,
-  claudeChannel: "fixture-monitor",
   remoteControl: true,
 };
 const session = (): Session => ({
@@ -138,17 +137,12 @@ test("Claude channel refuses a symlink config without changing its target", (t) 
   symlinkSync(original, join(root, `var/session-frontends/${target}.mcp.json`));
   assert.throws(
     () =>
-      roleChannel(
-        { root, stateDir: join(root, "var") },
-        true,
-        {
-          ...session(),
-          role: "reporting/reviewer",
-          harness: "claude",
-          id: target,
-        },
-        settings.claudeChannel,
-      ),
+      roleChannel({ root, stateDir: join(root, "var") }, true, {
+        ...session(),
+        role: "reporting/reviewer",
+        harness: "claude",
+        id: target,
+      }),
     /exact owned match/,
   );
   assert.equal(readFileSync(original, "utf8"), "private fixture");
@@ -312,17 +306,21 @@ test("a missing session joins its existing tmux session", () => {
   assert.equal(created[created.indexOf("-n") + 1], "coordinator");
 });
 
+// workspace-kit.json with the fixture session settings and a role catalog.
+function writeWorkspace(root: string, roles: unknown) {
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 2, sessions: settings, roles }),
+  );
+}
+
 function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "session-startup-"));
   t.onTestFinished(() => rmSync(dir, { recursive: true }));
   const root = join(dir, "repo");
   mkdirSync(join(root, ".coordination-kit"), { recursive: true });
   mkdirSync(join(dir, "reporting/.worktrees/reviewer"), { recursive: true });
-  writeFileSync(
-    join(root, "roles.json"),
-    JSON.stringify({ schema: 1, protocol: ["Preserve fixture work."] }),
-  );
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ sessions: settings }));
+  writeWorkspace(root, { schema: 1, protocol: ["Preserve fixture work."] });
   if (linkDependencies) {
     symlinkSync(
       fileURLToPath(new URL("../node_modules", import.meta.url)),
@@ -461,15 +459,12 @@ test("orientation reuses its ID and reports an ambiguous send without private ou
 
 test("brief CLI writes orientation only and never launches or messages", async (t) => {
   const { ck, root } = startupFixture(t);
-  writeFileSync(
-    join(root, "roles.json"),
-    JSON.stringify({
-      schema: 1,
-      roles: {
-        coordinator: { scope: "workspace", owns: ["Shared release reviews."] },
-      },
-    }),
-  );
+  writeWorkspace(root, {
+    schema: 1,
+    roles: {
+      coordinator: { scope: "workspace", owns: ["Shared release reviews."] },
+    },
+  });
   let output: any;
   await main(
     {
@@ -660,9 +655,9 @@ for (const mode of [
           state.revision++;
         }
         if (snapshots === 2 && mode === "changed-catalog") {
-          const path = join(root, "roles.json");
+          const path = join(root, "workspace-kit.json");
           const value = JSON.parse(readFileSync(path, "utf8"));
-          value.protocol.push("Keep fixture identity unchanged.");
+          value.roles.protocol.push("Keep fixture identity unchanged.");
           writeFileSync(path, JSON.stringify(value));
         }
         return mode === "missing" ? [] : [{ ...frontend, cwd: root }];

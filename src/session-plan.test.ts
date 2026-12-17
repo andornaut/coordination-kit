@@ -118,16 +118,6 @@ test("kits, the workspace role and game roles keep their window names", () => {
   assert.deepEqual(names({ windows }), ["delivery-kit", "games-workspace", "archie-tech"]);
 });
 
-test("workspace settings require registered role keys", () => {
-  assert.throws(
-    () =>
-      readWorkspaceSettings(root, () =>
-        JSON.stringify({ sessions: { roleAliases: { former: "ops" } } }),
-      ),
-    /registered role keys/,
-  );
-});
-
 test("requires an exact registered role while preserving the existing pane binding", () => {
   const settings = { windows: { ops: "workspace" } };
   assert.throws(
@@ -169,53 +159,73 @@ test("requires an exact registered role while preserving the existing pane bindi
   assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
 });
 
-test("reads schema 1 delivery settings with the same defaults and values as flat settings", () => {
+test("reads schema 2 settings with defaults for every key but the schema", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  const startup = "coordinator";
   const notify = ["games-workspace"];
+  const roles = { schema: 1, protocol: ["Preserve fixture work."] };
   assert.deepEqual(
-    settings({
-      schema: 1,
-      delivery: { startup, sshAgent: "checkout", notify },
-    }),
-    settings({
-      deliveryStartup: startup,
+    settings({ schema: 2, delivery: { managed: true, sshAgent: "checkout", notify }, roles }),
+    {
+      sessions: {
+        namespace: "workspace",
+        windows: {},
+        remoteControl: true,
+        claudeRemoteControlTitlePrefix: undefined,
+        claudeModel: undefined,
+      },
+      deliveryManaged: true,
       deliverySshAgent: "checkout",
       deliveryNotify: notify,
-    }),
+      roles,
+    },
   );
-  assert.equal(settings({}).deliveryStartup, "external");
-  assert.deepEqual(settings({ schema: 1, delivery: {} }), settings({}));
-  assert.deepEqual(settings({ schema: 1 }), settings({}));
-  assert.equal(settings({ schema: 1, delivery: { startup } }).deliverySshAgent, "inherit");
+  const defaults = settings({ schema: 2 });
+  assert.equal(defaults.deliveryManaged, false);
+  assert.equal(defaults.deliverySshAgent, "inherit");
+  assert.deepEqual(defaults.deliveryNotify, []);
+  assert.deepEqual(defaults.roles, { schema: 1 });
+  assert.deepEqual(settings({ schema: 2, delivery: {}, sessions: {} }), defaults);
 });
 
-test("rejects invalid and mixed delivery settings before normalizing them", () => {
+test("rejects other schemas, unknown keys and invalid values", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const flat of [{ deliveryStartup: "external" }, { deliverySshAgent: "inherit" }]) {
+  for (const old of [
+    {},
+    { schema: 1, delivery: { startup: "coordinator" } },
+    { deliveryStartup: "coordinator" },
+  ]) {
+    assert.throws(() => settings(old), /schema must be 2/);
+  }
+  assert.throws(
+    () => settings({ schema: 2, deliveryStartup: "coordinator" }),
+    /unknown settings deliveryStartup/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, delivery: { startup: "coordinator" } }),
+    /only managed/,
+  );
+  assert.throws(() => settings({ schema: 2, delivery: null }), /delivery must contain/);
+  assert.throws(
+    () => settings({ schema: 2, delivery: { managed: "coordinator" } }),
+    /delivery\.managed must be true or false/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, delivery: { sshAgent: null } }),
+    /delivery\.sshAgent must be/,
+  );
+  assert.throws(
+    () => settings({ schema: 2, delivery: { notify: ["a", "a"] } }),
+    /delivery\.notify must be a list of distinct addresses/,
+  );
+  for (const key of ["claudeChannel", "roleAliases"]) {
     assert.throws(
-      () => settings({ schema: 1, delivery: {}, ...flat }),
-      /mixed flat and nested delivery settings/,
+      () => settings({ schema: 2, sessions: { [key]: "x" } }),
+      new RegExp(`unknown session settings ${key}`),
     );
   }
-  assert.throws(() => settings({ delivery: {} }), /delivery requires schema 1/);
-  assert.throws(() => settings({ schema: 2, delivery: {} }), /unsupported schema/);
-  assert.throws(() => settings({ schema: 1, delivery: null }), /delivery must contain/);
-  assert.throws(() => settings({ schema: 1, delivery: { startup: [] } }), /delivery\.startup/);
-  assert.throws(
-    () => settings({ deliveryStartup: { example: "coordinator" } }),
-    /deliveryStartup is one value .* not a map of apps/,
-  );
-  assert.throws(
-    () => settings({ schema: 1, delivery: { startup: "other" } }),
-    /delivery\.startup must be "coordinator" or "external"/,
-  );
-  assert.throws(
-    () => settings({ schema: 1, delivery: { sshAgent: null } }),
-    /invalid delivery\.sshAgent/,
-  );
+  assert.throws(() => settings({ schema: 2, roles: { schema: 2 } }), /roles: Invalid role catalog/);
 });
 
 test("rejects duplicate launch targets", () => {
@@ -319,6 +329,7 @@ test("a workspace prefix changes only the explicit Claude Remote Control title",
   const readSettings = (overrides = {}) =>
     readWorkspaceSettings(root, () =>
       JSON.stringify({
+        schema: 2,
         sessions: {
           namespace: "games",
           windows: { maintainer: "ada-tech" },

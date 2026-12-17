@@ -24,8 +24,7 @@ import {
   workspaceLayout,
 } from "./coordination-cli.ts";
 import { deliveryDiagnostics } from "./delivery-runner.ts";
-import { assertOrdinaryWorkspace } from "./retired-admission.ts";
-import { catalogHash, loadCatalog, roleContract } from "./role-catalog.ts";
+import { catalogHash, roleContract } from "./role-catalog.ts";
 import { installedMessaging, probeBinary, roleTools } from "./role-tools.ts";
 import { orientationId, queueOrientation, startupBrief } from "./session-brief.ts";
 import { inspectPanes, missingTmuxServer, processes, runTmux } from "./session-observation.ts";
@@ -44,7 +43,7 @@ import type {
   ToolResult,
   ToolSummary,
 } from "./types.ts";
-import { readWorkspaceSettings } from "./workspace-settings.ts";
+import { loadCatalog, readWorkspaceSettings } from "./workspace-settings.ts";
 
 export async function resumeLock<T>(path: string, action: () => T | Promise<T>): Promise<T> {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -88,15 +87,22 @@ async function observeStartup(
   return observed;
 }
 
+/** The MCP server name of the wake channel in each Claude frontend. */
+export const CHANNEL_SERVER = "coordination-kit";
+
+/**
+ * The launch configuration of a Claude frontend's wake channel, which runs
+ * `coordination-kit wake channel --conversation ID`. Codex sessions have none.
+ */
 export function roleChannel<S extends Pick<Session, "harness" | "id">>(
   { root, stateDir }: Pick<Layout, "root" | "stateDir">,
   write: boolean,
   session: S,
-  server?: string,
 ): S & Pick<Session, "channelConfig" | "channelServer"> {
-  if (session.harness !== "claude" || server === undefined) {
+  if (session.harness !== "claude") {
     return session;
   }
+  const server = CHANNEL_SERVER;
   const messaging = installedMessaging(root);
   if (messaging.cli === undefined) {
     throw new Error(messaging.reason);
@@ -303,7 +309,6 @@ export async function runSessions(
     throw new Error("Select at least one ADDRESS");
   }
   const root = workspaceRoot(ports.env ?? process.env, request);
-  assertOrdinaryWorkspace(root);
   const workspaceSettings = (ports.readWorkspaceSettings ?? readWorkspaceSettings)(root);
   const roleList = readRoleList(ports, root);
   const layout = workspaceLayout(roleList);
@@ -324,7 +329,6 @@ export async function runSessions(
     throw new Error("Registry changed; re-plan");
   }
   const exactRoleList = () => {
-    assertOrdinaryWorkspace(root);
     const current = readRoleList(ports, root);
     return current.revision === roleList.revision ? current : null;
   };
@@ -402,7 +406,7 @@ export async function runSessions(
   }
   for (const session of sessions.filter((s) => s.id && s.state !== "live")) {
     try {
-      roleChannel(layout, false, session, settings.claudeChannel);
+      roleChannel(layout, false, session);
     } catch (error) {
       issues.push(errorMessage(error));
     }
@@ -476,7 +480,7 @@ export async function runSessions(
           settings,
         );
         if (fresh.state !== "live") {
-          fresh = roleChannel(layout, true, fresh, settings.claudeChannel);
+          fresh = roleChannel(layout, true, fresh);
         }
         const result = launchSession(
           request.newConversation ? { ...fresh, create: true } : fresh,
@@ -557,7 +561,7 @@ export async function runSessions(
       roleCheck: identity,
       wakes: { paused },
       delivery: {
-        startup: workspaceSettings.deliveryStartup,
+        managed: workspaceSettings.deliveryManaged,
         ...deliveryDiagnostics(ports, root),
       },
     };

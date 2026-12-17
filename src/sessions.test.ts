@@ -1,15 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +15,7 @@ import { main as sessions, roleChannel } from "./sessions.ts";
 import { main as start } from "./start.ts";
 import { coordinationKit, roleEntry } from "./testing/coordination-kit.ts";
 import type { Harness, Layout, Ports, Request } from "./types.ts";
-import { ConfigMissing, readWorkspaceSettings } from "./workspace-settings.ts";
+import { ConfigMissing } from "./workspace-settings.ts";
 
 function workspace(test: TestContext) {
   const root = mkdtempSync(join(tmpdir(), "workspace-kit-session-"));
@@ -31,32 +23,6 @@ function workspace(test: TestContext) {
   const varDir = join(root, ".coordination-kit");
   return { root, varDir, stateDir: join(root, ".workspace-kit") };
 }
-
-test("the launcher requires migration of old workspace settings", (t) => {
-  const { root } = workspace(t);
-  writeFileSync(join(root, "app-coordinator.json"), "{}");
-  assert.throws(() => readWorkspaceSettings(root), /rename to workspace-kit\.json/);
-});
-
-test("entry points refuse leftover admission pins before loading a workspace", async (t) => {
-  const pins: [string, (path: string) => void][] = [
-    ["app-coordinator-admission.json", (path) => writeFileSync(path, "malformed")],
-    ["workspace-kit-admission.json", (path) => symlinkSync("absent", path)],
-    ["delivery-kit-admission.json", (path) => mkdirSync(path)],
-  ];
-  const ports = { ck: () => assert.fail("workspace was loaded") };
-  for (const [pin, create] of pins) {
-    const { root, varDir } = workspace(t);
-    mkdirSync(varDir);
-    create(join(varDir, pin));
-    const message = `Retired admission pin .coordination-kit/${pin}`;
-    const match = (error: Error) => error.message.includes(message);
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(sessions(ports, ["status", "--root", root]), match);
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(start(ports, ["--root", root]), match);
-  }
-});
 
 test("an obsolete owner argument cannot fall through to ordinary launch", async () => {
   const ports = { ck: () => assert.fail("workspace was loaded") };
@@ -107,16 +73,12 @@ test("the CLI takes --root, then COORDINATION_KIT_ROOT, and exits 3 without work
   }
 });
 
-test("session launch without a configured channel does not consult the MCP launcher", (t) => {
+test("only Claude sessions get a wake channel, which needs the installed CLI", (t) => {
   const layout = workspace(t);
   const session = { harness: "claude" as Harness, id: "registered-conversation" };
-  assert.equal(roleChannel(layout, true, session), session);
   const codex = { ...session, harness: "codex" as Harness };
-  assert.equal(roleChannel(layout, true, codex, "workspace-monitor"), codex);
-  assert.throws(
-    () => roleChannel(layout, true, session, "workspace-monitor"),
-    /Workspace Coordination Kit CLI/,
-  );
+  assert.equal(roleChannel(layout, true, codex), codex);
+  assert.throws(() => roleChannel(layout, true, session), /Workspace Coordination Kit CLI/);
 });
 
 function installMessagingFixture(layout: Pick<Layout, "root">, version = "19.0.0") {
@@ -197,7 +159,11 @@ test("check validates configuration and kit installs without inspecting sessions
   const args = ["--root", root];
   assert.throws(() => check(ports, args), ConfigMissing);
 
-  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "coordinator" });
+  write({
+    schema: 2,
+    sessions: { windows: { operator: "operator" } },
+    delivery: { managed: true },
+  });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     `Workspace Delivery Kit missing (peer range ${report.kits.peerRanges.deliveryKit})`,
@@ -224,7 +190,7 @@ test("check validates configuration and kit installs without inspecting sessions
     kits: report.kits,
     coordination: { check: { apps: [{ app: "fixture", findings: [] }], ok: true, schema: 1 } },
     delivery: {
-      startup: "coordinator",
+      managed: true,
       check: {
         schema: 1,
         ok: true,
@@ -235,20 +201,24 @@ test("check validates configuration and kit installs without inspecting sessions
     problems: [],
   });
 
-  write({ sessions: { windows: { ghost: "ghost" } }, deliveryNotify: ["nobody"] });
+  write({ schema: 2, sessions: { windows: { ghost: "ghost" } }, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     "sessions.windows names an unregistered role: ghost",
     "sessions.windows has no window for operator",
-    "Unknown address in deliveryNotify: nobody",
+    "Unknown address in delivery.notify: nobody",
   ]);
 
-  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "sometimes" });
+  write({ sessions: { windows: { operator: "operator" } }, deliveryStartup: "coordinator" });
   check(ports, args);
-  assert.match(String(report.problems[0]), /deliveryStartup must be "coordinator" or "external"/);
-  assert.equal(report.delivery.startup, null);
+  assert.match(String(report.problems[0]), /schema must be 2/);
+  assert.equal(report.delivery.managed, null);
 
-  write({ sessions: { windows: { operator: "operator" } } });
+  write({ schema: 2, sessions: { windows: { operator: "operator" } }, roles: { schema: 2 } });
+  check(ports, args);
+  assert.match(String(report.problems[0]), /roles: Invalid role catalog schema/);
+
+  write({ schema: 2, sessions: { windows: { operator: "operator" } } });
   state.findings = [{ code: "broken-link" }];
   deliveryProblems = ["delivery-kit.json: schedule must be an object"];
   assert.equal(check(ports, args), 1);
@@ -266,7 +236,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   mkdirSync(varDir);
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ deliveryStartup: "coordinator" }),
+    JSON.stringify({ schema: 2, delivery: { managed: true } }),
   );
   installMessagingFixture(layout, "19.0.0");
   let output: any;
@@ -348,7 +318,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
     deliveryKitVersion: "15.0.0",
   };
   assert.deepEqual(output.delivery, {
-    startup: "coordinator",
+    managed: true,
     runner,
     apps: [
       {
@@ -373,12 +343,12 @@ test("status reports the workspace's delivery runner and each app's last outcome
   assert.deepEqual(output.issues, []);
 });
 
-test("configured channel binds the exact installed CLI and registered conversation", (t) => {
+test("the wake channel binds the exact installed CLI and registered conversation", (t) => {
   const layout = workspace(t);
   const cli = installMessagingFixture(layout);
   const session = { harness: "claude" as Harness, id: "registered-conversation" };
-  const server = "workspace-monitor";
-  const ready = roleChannel(layout, true, session, server);
+  const server = "coordination-kit";
+  const ready = roleChannel(layout, true, session);
   assert.equal(ready.channelServer, server);
   assert.deepEqual(JSON.parse(readFileSync(String(ready.channelConfig), "utf8")), {
     mcpServers: {
@@ -388,11 +358,9 @@ test("configured channel binds the exact installed CLI and registered conversati
       },
     },
   });
-  assert.deepEqual(roleChannel(layout, false, session, server), ready);
-  assert.throws(
-    () => roleChannel(layout, true, session, "another-server"),
-    /not an exact owned match/,
-  );
+  assert.deepEqual(roleChannel(layout, false, session), ready);
+  writeFileSync(String(ready.channelConfig), "{}");
+  assert.throws(() => roleChannel(layout, true, session), /not an exact owned match/);
 });
 
 test("orientation reports sender verification independently of its wake outcome", (t) => {
@@ -450,7 +418,7 @@ test("start passes the registered role key to the nested session command", async
   const exit = await start(
     {
       ck: coordinationKit(roles),
-      readFile: () => "{}",
+      readFile: () => JSON.stringify({ schema: 2 }),
       sessions: ({ output }: Ports, request: Request, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);

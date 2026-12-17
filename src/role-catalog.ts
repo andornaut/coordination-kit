@@ -1,5 +1,4 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 
 import type { Harness, RoleContract, ToolSelection } from "./types.ts";
@@ -61,7 +60,8 @@ function toolSelection(contract: Json, tools: Json, type: string): ToolSelection
   return { required, whenNeeded };
 }
 
-function validate(catalog: unknown): Catalog {
+/** Validate a role catalog, the `roles` value of workspace-kit.json. */
+export function validateCatalog(catalog: unknown): Catalog {
   if (!record(catalog) || catalog.schema !== 1) {
     throw new Error("Invalid role catalog schema");
   }
@@ -127,20 +127,6 @@ function validate(catalog: unknown): Catalog {
   };
 }
 
-export function loadCatalog(root: string): Catalog {
-  const file = resolve(root, "roles.json");
-  let source;
-  try {
-    source = readFileSync(file, "utf8");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return validate({ schema: 1 });
-    }
-    throw error;
-  }
-  return validate(JSON.parse(source));
-}
-
 function requireRole(role: unknown): string {
   if (!text(role)) {
     throw new Error("Role is required");
@@ -151,7 +137,7 @@ function requireRole(role: unknown): string {
 /** Describe one exact registered role supplied by the caller. */
 export function roleContract(catalog: unknown, role: string): RoleContract {
   requireRole(role);
-  return contractFor(validate(catalog), role);
+  return contractFor(validateCatalog(catalog), role);
 }
 
 function contractFor({ roleTypes, roles, tools }: Catalog, role: string): RoleContract {
@@ -188,7 +174,7 @@ function canonical(value: unknown): unknown {
 }
 
 export function catalogHash(catalog: unknown): string {
-  return digestCatalog(validate(catalog));
+  return digestCatalog(validateCatalog(catalog));
 }
 
 function digestCatalog(catalog: Catalog): string {
@@ -260,7 +246,7 @@ function observedTools(catalog: Catalog, tools: unknown): string[] {
 /** Render orientation from the caller's role list readback without probing native state. */
 export function renderBrief(input: unknown, context: unknown): string {
   requireContext(context);
-  const catalog = validate(input);
+  const catalog = validateCatalog(input);
   const contract = contractFor(catalog, requireRole(context.role));
   const contacts: unknown = context.contacts ?? [];
   if (
