@@ -1,6 +1,7 @@
 // Items proposed in the store with `work propose`. The owner performs external actions explicitly,
 // using the item's recorded candidate and review policy as the merge fence. Git operations run in
-// the checkout holding the item's app.
+// the checkout holding the item's app. An open proposal whose work file is on the app's default
+// branch is a work-file item: the file is authoritative and the proposal record is history.
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -40,7 +41,12 @@ import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
 import { type App, appCheckout, appNamed, type ItemRef, resolveItem } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
-import { type FencedItem, requireAnsweredDependencies, requireUnheld } from "./live.ts";
+import {
+  type FencedItem,
+  readMainWorkFile,
+  requireAnsweredDependencies,
+  requireUnheld,
+} from "./live.ts";
 import { projectBase, projectCandidate, projectLanding } from "./projectGit.ts";
 import { checkSharedCandidate } from "./sync.ts";
 
@@ -72,14 +78,37 @@ function taskApp(
   return task.app ?? legacyProposalApp(store, rootApp(context.layout));
 }
 
-/** The store-proposed item `item` names, or null when the store has none for its app. */
-export function findTask(
+/** The store's proposal record for `item`, or null when the store has none for its app. */
+export function storedTask(
   context: Pick<WorkContext, "layout">,
   store: Pick<Store, "eventByKey" | "index">,
   item: ItemRef,
 ): ProjectTask | null {
   const task = readProjectTask(store.index, item.id);
   return task !== null && taskApp(context, store, task) === item.app.id ? task : null;
+}
+
+/**
+ * Whether the work file on the app's default branch has replaced the proposal: the proposal is
+ * open and the file is a valid work file with its ID. A generated proposal file has no front
+ * matter, so it never qualifies. A landed, declined or cancelled proposal stays settled.
+ */
+export function filedTask(context: Pick<WorkContext, "git">, item: ItemRef, task: ProjectTask) {
+  return (
+    task.state !== "landed" &&
+    !isClosedProjectTask(task.state) &&
+    readMainWorkFile(context.git, item.app, item.id) !== null
+  );
+}
+
+/** The store-proposed item `item` names, or null when the store has none or its file replaced it. */
+export function findTask(
+  context: Pick<WorkContext, "git" | "layout">,
+  store: Pick<Store, "eventByKey" | "index">,
+  item: ItemRef,
+): ProjectTask | null {
+  const task = storedTask(context, store, item);
+  return task !== null && !filedTask(context, item, task) ? task : null;
 }
 
 function exactTask(context: WorkContext, store: Store, item: ItemRef): ProjectTask {
@@ -93,15 +122,17 @@ function candidateOf(record: ProjectTask): Candidate {
   return record.candidate;
 }
 
-/** The store-proposed items of every app, or of one. */
+/** The store-proposed items of every app, without those a work file on main replaced. */
 export function listTasks(
   context: WorkContext,
   store: Store,
 ): (ProjectTask & { readonly appId: string | null })[] {
-  return listProjectTasks(store.index).map((task) => ({
-    ...task,
-    appId: taskApp(context, store, task),
-  }));
+  return listProjectTasks(store.index)
+    .map((task) => ({ ...task, appId: taskApp(context, store, task) }))
+    .filter((task) => {
+      const app = context.apps.find(({ id }) => id === task.appId);
+      return app === undefined || !filedTask(context, { app, id: task.id }, task);
+    });
 }
 
 function checkRole(roles: Registry, store: Store, app: App, role: string, holds = true): void {
@@ -435,13 +466,16 @@ function dependencyIds(context: WorkContext, app: App, values: readonly string[]
   });
 }
 
-/** A dependency in another app: a store-proposed item, or a work-file item's store record. */
-function dependencyLookup(context: WorkContext, store: Store): DependencyLookup {
+/**
+ * A dependency, `APP:WORK_ID` or a bare ID in `owner`'s app: a store-proposed item, or a work-file
+ * item's store record, which includes a proposal its work file replaced.
+ */
+function dependencyLookup(context: WorkContext, store: Store, owner: App): DependencyLookup {
   return (ref) => {
     const at = ref.indexOf(":");
     let app: App;
     try {
-      app = appNamed(context.apps, ref.slice(0, at));
+      app = at < 0 ? owner : appNamed(context.apps, ref.slice(0, at));
     } catch {
       throw new StoreError("project-task-dependency-unknown");
     }
@@ -482,7 +516,10 @@ export function taskPropose(
     "any",
     (store, actor) => {
       for (const dependency of dependsOn.filter((id) => id.includes(":"))) {
-        ensure(dependencyLookup(context, store)(dependency) !== null, "project-task-missing");
+        ensure(
+          dependencyLookup(context, store, item.app)(dependency) !== null,
+          "project-task-missing",
+        );
       }
       return proposeProjectTask(store, actor, {
         ...(aiReview === undefined ? {} : { aiReview }),
@@ -511,7 +548,7 @@ export function taskStart(context: WorkContext, item: ItemRef) {
       requireUnheld(context, store, fenced(item, record));
       requireAnsweredDependencies(store, fenced(item, record));
     }
-    return startProjectTask(store, actor, item.id, dependencyLookup(context, store));
+    return startProjectTask(store, actor, item.id, dependencyLookup(context, store, item.app));
   });
 }
 
@@ -541,7 +578,7 @@ export function taskReplaceDependency(
       actor,
       item.id,
       { dependency, replacement },
-      dependencyLookup(context, store),
+      dependencyLookup(context, store, item.app),
     ),
   );
 }
@@ -828,6 +865,7 @@ export function taskVerify(context: WorkContext, item: ItemRef, evidence?: strin
     if (record.state === "landed") {
       return { duplicate: true, task: record };
     }
+    ensure(!isClosedProjectTask(record.state), "project-task-closed");
     requireAnsweredDependencies(store, fenced(item, record));
     const candidate = candidateOf(record);
     originalTarget(context, target, candidate);

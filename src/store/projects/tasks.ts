@@ -97,7 +97,10 @@ interface TaskWrite {
 const TASK_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 /** A dependency in another app: `APP:WORK_ID`. */
 export const QUALIFIED_TASK = new RegExp(`^${SLUG}:${TASK_ID.source.slice(1, -1)}$`);
-/** The state of a dependency in another app, `APP:WORK_ID`, or null when it is unknown. */
+/**
+ * The state of a dependency, `APP:WORK_ID` or a bare ID in the item's app, or null when it is
+ * unknown; a bare ID the lookup does not know falls back to the proposal record.
+ */
 export type DependencyLookup = (ref: string) => { readonly state: ProjectTaskState } | null;
 export const PROJECT_TASK_DISPOSITIONS = {
   closed: "project-task.closed",
@@ -380,9 +383,9 @@ export function startProjectTask(
     ensure(
       task.dependsOn.every(
         (dependency) =>
-          (QUALIFIED_TASK.test(dependency)
-            ? lookup?.(dependency)
-            : requiredTask(store.index, dependency)
+          (
+            lookup?.(dependency) ??
+            (QUALIFIED_TASK.test(dependency) ? null : requiredTask(store.index, dependency))
           )?.state === "landed",
       ),
       "project-task-dependency-unlanded",

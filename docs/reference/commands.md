@@ -629,8 +629,11 @@ Prints the handoff, else the latest one, with per-role ready times and its holds
 ## Work
 
 A work item is either proposed in the store with [work propose](#work-propose), or described by
-its work file on the app's `main` (see [work files](work-files.md)). A verb that applies to one kind
-refuses the other with `work-verb-unsupported`. Writes accept the item's owner or the operator
+its work file on the app's `main` (see [work files](work-files.md)). An open proposal whose work
+file with front matter reaches `main` becomes a work-file item. A verb that applies to one kind
+refuses the other with `work-verb-unsupported`; a proposed-item verb refuses a replaced proposal
+with `work-file-authoritative`, and a work-file verb refuses a declined or cancelled proposal with
+`project-task-closed`. Writes accept the item's owner or the operator
 (`not-owner`). Each write prints one JSON object with `duplicate` and a work-file item's store
 `record` or a proposed item's `task`.
 
@@ -657,7 +660,8 @@ matches `TEXT`: an exact ID first, then a normalized title, then all query token
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, store record and covering holds.
+Prints the item: its owner, state, store record and covering holds. A work-file item that replaced
+a proposal adds the proposal's record as `proposal`.
 
 ### work history
 

@@ -81,12 +81,10 @@ export function replaceProjectDependency(
   assertProjectTaskActor(actor);
   const { dependency, replacement } = input;
   const target = (ref: string) => {
-    if (!QUALIFIED_TASK.test(ref)) {
-      return requireProjectTask(store.index, ref);
-    }
-    const external = lookup?.(ref);
-    ensure(external, "project-task-dependency-unavailable");
-    return external;
+    const found =
+      lookup?.(ref) ?? (QUALIFIED_TASK.test(ref) ? null : requireProjectTask(store.index, ref));
+    ensure(found, "project-task-dependency-unavailable");
+    return found;
   };
   return store.transaction(() => {
     const task = requireProjectTask(store.index, id);

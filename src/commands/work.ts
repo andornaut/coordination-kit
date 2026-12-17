@@ -1,7 +1,10 @@
 // The `work` family. An item is either proposed in the store with `work propose`, or described by
-// its work file on the app's `main`; each verb names the item as `APP:ID`, or as `ID` in the app
-// holding the working directory (or the only app). A verb that applies to one kind refuses the
-// other with `work-verb-unsupported`.
+// its work file on the app's `main`; an open proposal whose work file reaches `main` becomes a
+// work-file item. Each verb names the item as `APP:ID`, or as `ID` in the app holding the working
+// directory (or the only app). A verb that applies to one kind refuses the other with
+// `work-verb-unsupported`, a proposal-only verb on a replaced proposal with
+// `work-file-authoritative`, and a file verb on a declined or cancelled proposal with
+// `project-task-closed`.
 import { parseAddress } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
@@ -15,6 +18,7 @@ import {
   statusWorkOwner,
 } from "../status/collect.ts";
 import { withStore } from "../store/context.ts";
+import { isClosedProjectTask, type ProjectTask } from "../store/projects/tasks.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
@@ -34,10 +38,11 @@ import {
   workVerify as verifyFile,
 } from "../work/live.ts";
 import {
-  findTask,
+  filedTask,
   listTasks,
   readTask,
   requiredChecksState,
+  storedTask,
   taskAiReview,
   taskCancel,
   taskMerge,
@@ -143,11 +148,16 @@ const work = verbFamily(workContext);
 
 type Kind = "proposed" | "file";
 
-async function kindOf(context: WorkContext, item: ItemRef): Promise<Kind> {
-  const task = await withStore(context, (store) => findTask(context, store, item), {
+/** The item's kind and its store proposal, which a work file on `main` may have replaced. */
+async function kindOf(
+  context: WorkContext,
+  item: ItemRef,
+): Promise<{ readonly kind: Kind; readonly proposal: ProjectTask | null }> {
+  const proposal = await withStore(context, (store) => storedTask(context, store, item), {
     createMissing: false,
   });
-  return task === null ? "file" : "proposed";
+  const kind = proposal === null || filedTask(context, item, proposal) ? "file" : "proposed";
+  return { kind, proposal };
 }
 
 type Action = (
@@ -155,7 +165,21 @@ type Action = (
   values: Values,
   item: ItemRef,
   rest: readonly string[],
+  proposal: ProjectTask | null,
 ) => unknown;
+
+function unsupported(kind: Kind, proposal: ProjectTask | null): StoreError {
+  if (proposal !== null && kind === "file") {
+    return new ReasonedStoreError(
+      "work-file-authoritative",
+      "the work file on main replaced the proposal: use the work-file verbs",
+    );
+  }
+  if (proposal !== null && isClosedProjectTask(proposal.state)) {
+    return new StoreError("project-task-closed");
+  }
+  return new StoreError("work-verb-unsupported");
+}
 
 /** A verb over one item; `positionals` counts the item ID and any arguments after it. */
 function verb(
@@ -170,11 +194,12 @@ function verb(
     options,
     async (context, values, [id, ...rest]) => {
       const item = resolveItem(context.git, context.apps, context.cwd, id!);
-      const action = actions[await kindOf(context, item)];
+      const { kind, proposal } = await kindOf(context, item);
+      const action = actions[kind];
       if (action === undefined) {
-        throw new StoreError("work-verb-unsupported");
+        throw unsupported(kind, proposal);
       }
-      return action(context, values, item, rest);
+      return action(context, values, item, rest, proposal);
     },
     positionals,
     outcome,
@@ -184,7 +209,7 @@ function verb(
 /** Work-file items take none of the options a proposed item's verb does. */
 function none(values: Values): void {
   if (Object.values(values).some((value) => value !== undefined)) {
-    throw new Usage("these options apply to items proposed with work propose");
+    throw new Usage("these options apply to proposed items without a work file on main");
   }
 }
 
@@ -393,7 +418,12 @@ export const workReplaceDependency = verb("work replace-dependency", WORK_REPLAC
 });
 
 export const workShow = verb("work show", WORK_ITEM_OPTIONS, {
-  file: (context, _values, item) => ({ kind: "file", ...showFile(context, item) }),
+  // A replaced proposal's record stays visible as `proposal`.
+  file: (context, _values, item, _rest, proposal) => ({
+    kind: "file",
+    ...showFile(context, item),
+    ...(proposal === null ? {} : { proposal }),
+  }),
   proposed: async (context, _values, item) => ({
     app: item.app.id,
     id: item.id,

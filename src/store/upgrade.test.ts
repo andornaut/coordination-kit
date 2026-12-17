@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Layout } from "../core/configuration/layout.ts";
 import { clockAt, TEST_CLOCK } from "../core/testFixtures.ts";
-import { findTask } from "../work/tasks.ts";
+import { storedTask } from "../work/tasks.ts";
 import { MEMORY, Store } from "./db.ts";
 import type { FileProjection } from "./fileProjection.ts";
 import { proposeProjectTask } from "./projects/tasks.ts";
@@ -128,9 +128,9 @@ describe("upgrade marker", () => {
     try {
       // Without a marker, the current root app, even beside other apps.
       expect(legacyProposalApp(before.store, "product")).toBe("product");
-      expect(findTask({ layout: multiple as Layout }, before.store, item("product"))).toMatchObject(
-        { id: "legacy" },
-      );
+      expect(
+        storedTask({ layout: multiple as Layout }, before.store, item("product")),
+      ).toMatchObject({ id: "legacy" });
       before.store.transaction(() =>
         before.store.append({ actor: OWNER, key: "test.write:1", kind: "test.write", payload: {} }),
       );
@@ -147,10 +147,12 @@ describe("upgrade marker", () => {
     const replayed = journal(recorded, { app: "other", renames });
     try {
       expect(legacyProposalApp(replayed.store, "other")).toBe("renamed");
-      expect(findTask({ layout: moved as Layout }, replayed.store, item("renamed"))).toMatchObject({
+      expect(
+        storedTask({ layout: moved as Layout }, replayed.store, item("renamed")),
+      ).toMatchObject({
         id: "legacy",
       });
-      expect(findTask({ layout: moved as Layout }, replayed.store, item("other"))).toBeNull();
+      expect(storedTask({ layout: moved as Layout }, replayed.store, item("other"))).toBeNull();
     } finally {
       replayed.store.close();
     }

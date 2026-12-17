@@ -10,9 +10,11 @@ this repository follows.
 
 An item is either described by its work file on `main`, or proposed in the store with
 [`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
-([standalone walkthrough](../guides/standalone.md#start-and-build)); an item proposed in the
-store keeps that kind after its file is written. Each `work` verb accepts the kinds it applies to
-and refuses the other with `work-verb-unsupported`.
+([standalone walkthrough](../guides/standalone.md#start-and-build)). The generated file has no
+front matter, so the item stays proposed after it merges. An open proposal whose work file on
+`main` has front matter with its `id` becomes a work-file item: the file is authoritative and the
+work-file verbs apply. Each `work` verb accepts the kinds it applies to and refuses the other with
+`work-verb-unsupported` ([work protocol](../design/work-protocol.md#one-kind-per-item)).
 
 ## Work references
 

@@ -578,7 +578,9 @@ record's `state` is `finished`, else `blocked`, else `ready`, else `started`, el
 covering holds. `work history` prints the item's events in order.
 
 Proposed items (`work propose`) use the `project-task.*` events with the same owner and operator
-rule. Starting a proposed item approves it.
+rule. Starting a proposed item approves it. Once an open proposal's work file is on `main`, the
+item records `work.*` events like any work-file item and its `project-task.*` events stay as
+written; a dependent proposal reads the work record.
 
 ## Decision graph
 

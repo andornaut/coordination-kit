@@ -15,6 +15,27 @@ AI review applies to one Git revision. A fix creates a new revision and the impl
 for the next round. The reviewer skill defines the blocking standard. Advisory findings and
 provider failures have distinct outcomes, and the round limit bounds the review and repair cycle.
 
+## One kind per item
+
+An item has one kind at a time, decided on each command from the store and `main`:
+
+- Without a store proposal, it is a work-file item.
+- An open proposal (not landed, declined or cancelled) whose work file on `main` has front matter
+  with the item's `id` is a work-file item. The file is authoritative: the work-file verbs apply,
+  `work show`, `work list` and `status` report the item as a file, and `work show` keeps the
+  proposal's record as `proposal`. The proposal-only verbs (`pr`, `merge` and
+  `replace-dependency`) refuse it with `work-file-authoritative`, and the candidate options of
+  `ready`, `ai-review` and `verify` are usage errors. A proposal that depends on it reads its work
+  record.
+- Any other proposal is a proposed item. The file `work file --write` generates has no front
+  matter, so a proposal keeps its candidate path through merge and landing. A landed, declined or
+  cancelled proposal stays settled; a work-file verb on a declined or cancelled one is
+  `project-task-closed`.
+
+Nothing is rewritten when an item changes kind: its `project-task.*` events replay as before,
+and its progress continues as `work.*` events. `work ready` needs a `work start` of the
+work-file item, since a proposal's start is not a work record.
+
 ## Work items
 
 | ID      | Title                                                      | Link                                                                                       |

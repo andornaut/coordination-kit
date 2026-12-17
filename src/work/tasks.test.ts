@@ -716,6 +716,158 @@ it("fences a proposed item's start like a work-file item and closes it for its o
   }
 });
 
+it("hands an open proposal to its work file once the file is on main", async () => {
+  const scratch = mkdtempSync(join(tmpdir(), "ck-filed-"));
+  try {
+    const repo = join(scratch, "sample");
+    mkdirSync(repo);
+    const git = (...args: string[]) =>
+      execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.test", ...args], {
+        cwd: repo,
+        encoding: "utf8",
+      }).trim();
+    const run = async (...args: string[]) => {
+      let out = "";
+      let err = "";
+      const code = await main(
+        {
+          cwd: repo,
+          env: { PATH: process.env.PATH },
+          err: (text) => {
+            err += text;
+          },
+          out: (text) => {
+            out += text;
+          },
+        },
+        args,
+      );
+      return { code, err, json: out === "" ? null : (JSON.parse(out) as Record<string, unknown>) };
+    };
+    const ok = { code: 0, err: "" };
+    const refused = (error: string) => ({ code: 3, err: `{"error":"${error}"}\n` });
+    const fileOnMain = (id: string) => {
+      const path = join(repo, "docs", "work", `${id}.md`);
+      mkdirSync(join(repo, "docs", "work"), { recursive: true });
+      writeFileSync(
+        path,
+        [
+          "---",
+          `id: ${id}`,
+          "title: Review",
+          "status: approved",
+          "approved: user, 2026-11-01",
+          "design: coordination",
+          "owner: sample/reviewer",
+          "---",
+          "",
+          "## Scope",
+          "",
+          "Check.",
+          "",
+        ].join("\n"),
+      );
+      git("add", "-A");
+      git("commit", "-qm", `Add ${id}`);
+      return git("rev-parse", "HEAD");
+    };
+    git("init", "-q", "-b", "main");
+    expect(
+      await run("init", "--project", "sample", "--role", "maintainer", "--role", "reviewer"),
+    ).toMatchObject(ok);
+    git("add", "coordination-kit.json", ".gitignore");
+    git("commit", "-qm", "init");
+    for (const [id, ...extra] of [
+      ["sample-0001"],
+      ["sample-0002", "--depends-on", "sample-0001"],
+      ["sample-0003"],
+    ] as [string, ...string[]][]) {
+      // eslint-disable-next-line no-await-in-loop
+      const proposed = await run(
+        ...["work", "propose", id, "--owner", "sample/reviewer"],
+        ...["--title", "Review", "--description", "Check.", ...extra],
+      );
+      expect(proposed).toMatchObject(ok);
+    }
+    for (const id of ["sample-0001", "sample-0003"]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect(await run("work", "start", id)).toMatchObject(ok);
+    }
+    const sha = git("rev-parse", "HEAD");
+
+    // Without a work file on main the proposal keeps its verbs.
+    expect(await run("work", "commit", "sample-0001", sha)).toMatchObject(
+      refused("work-verb-unsupported"),
+    );
+    expect(await run("work", "show", "sample-0001")).toMatchObject({
+      json: { kind: "proposed", task: { state: "in-progress" } },
+    });
+
+    // A hand-written work file merged on main is authoritative from then on.
+    const merged = fileOnMain("sample-0001");
+    expect(await run("work", "show", "sample-0001")).toMatchObject({
+      json: {
+        kind: "file",
+        owner: "sample/reviewer",
+        proposal: { state: "in-progress" },
+        record: null,
+        workFile: { path: "docs/work/sample-0001.md", status: "approved" },
+      },
+    });
+    const listed = await run("work", "list");
+    expect(
+      (listed.json?.items as { id: string; kind: string }[]).filter(
+        ({ id }) => id === "sample-0001",
+      ),
+    ).toEqual([expect.objectContaining({ kind: "file" })]);
+    for (const args of [["merge"], ["pr"], ["file", "--write"]]) {
+      // eslint-disable-next-line no-await-in-loop
+      const result = await run("work", args[0]!, "sample-0001", ...args.slice(1));
+      expect(result.code).toBe(3);
+      expect(result.err).toMatch(
+        args[0] === "file" ? /"work-file-exists"/ : /"work-file-authoritative"/,
+      );
+    }
+    expect(await run("work", "start", "sample-0002")).toMatchObject(
+      refused("project-task-dependency-unlanded"),
+    );
+    expect(await run("work", "commit", "sample-0001", merged, "--stage", "merged")).toMatchObject(
+      ok,
+    );
+    expect(await run("work", "verify", "sample-0001")).toMatchObject({
+      ...ok,
+      json: { record: { finishedStatus: "done" } },
+    });
+    // The finished work file satisfies a proposal that depends on it.
+    expect(await run("work", "start", "sample-0002")).toMatchObject(ok);
+
+    // A cancelled proposal stays closed when a work file reaches main.
+    expect(await run("work", "cancel", "sample-0003", "--reason", "Dropped")).toMatchObject(ok);
+    const later = fileOnMain("sample-0003");
+    expect(await run("work", "show", "sample-0003")).toMatchObject({
+      json: { kind: "proposed", task: { state: "cancelled" } },
+    });
+    expect(await run("work", "commit", "sample-0003", later)).toMatchObject(
+      refused("project-task-closed"),
+    );
+    expect(await run("work", "verify", "sample-0003")).toMatchObject(
+      refused("project-task-closed"),
+    );
+
+    // The proposal records replay unchanged.
+    const before = (await run("work", "show", "sample-0001")).json;
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(repo));
+    try {
+      store.rebuild();
+    } finally {
+      store.close();
+    }
+    expect((await run("work", "show", "sample-0001")).json).toEqual(before);
+  } finally {
+    rmSync(scratch, { force: true, recursive: true });
+  }
+});
+
 it("merges a historical chat candidate under the current review policy after a policy refresh", async () => {
   vi.resetAllMocks();
   const scratch = mkdtempSync(join(tmpdir(), "ck-chat-"));
