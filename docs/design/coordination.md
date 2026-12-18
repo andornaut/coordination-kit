@@ -139,3 +139,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0192 | Resolve role brief files                                                | [ck-0192.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0192.md) |
 | ck-0194 | Match the host name as a whole word                                     | [ck-0194.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0194.md) |
 | ck-0195 | Resolve briefs from an app or top-level brief root                      | [ck-0195.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0195.md) |
+| ck-0198 | Prune the store in one locked pass without a preview                    | [ck-0198.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0198.md) |
