@@ -1,8 +1,7 @@
 // `role check [ADDRESS...]`: read-only conversation facts per role, for operators and Workspace
 // Kit. It needs no session and sends nothing. Facts that need a process or a terminal pane belong
-// to Workspace Kit; this command reports only what the conversation ID and the role's derived
-// worktree answer.
-import { existsSync, realpathSync, statSync } from "node:fs";
+// to Workspace Kit; this command reports only what the conversation ID answers.
+import { statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 
 import { claudeProjectsDir, transcriptPath } from "../adapters/claude/lineage.ts";
@@ -12,11 +11,9 @@ import { resolveTargetList } from "../core/address.ts";
 import { EXIT_INVALID, EXIT_OK, type Handler } from "../core/cli/io.ts";
 import { type Layout, loadLayout } from "../core/configuration/layout.ts";
 import { isRecord } from "../core/encoding/pyjson.ts";
-import { systemGit } from "../core/git.ts";
 import { resolveConversation, resolveHarness } from "../registry/resolve.ts";
 import type { Harness, Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { roleDirectories } from "../registry/worktree.ts";
 import { usage } from "./args.ts";
 import { roleAddresses, roleFailure } from "./roleList.ts";
 
@@ -30,8 +27,7 @@ type RoleProblem =
   | "unbound"
   | "conversation-missing"
   | "conversation-unknown"
-  | "socket-unavailable"
-  | "worktree-missing";
+  | "socket-unavailable";
 
 export interface RoleCheckEntry {
   readonly address: string;
@@ -113,20 +109,10 @@ async function codexFacts(client: RpcClient | null, conversation: string) {
   }
 }
 
-/** A passing role's facts, failed with `worktree-missing` when the role's `cwd` does not exist. */
-function withWorktree(
-  cwd: () => string,
-  facts: { exists: boolean | null; socket: boolean | null; problem: RoleProblem | null },
-) {
-  return facts.problem === null && !existsSync(cwd())
-    ? { ...facts, problem: "worktree-missing" as const }
-    : facts;
-}
-
 /**
- * Check each selected role: is it bound, does its harness have that conversation, for Codex, does
- * the control socket answer, and does its derived worktree exist. The Codex socket is contacted
- * only when a selected bound role is on Codex.
+ * Check each selected role: is it bound, does its harness have that conversation and, for Codex,
+ * does the control socket answer. The Codex socket is contacted only when a selected bound role is
+ * on Codex.
  */
 export async function roleCheck(
   env: NodeJS.ProcessEnv,
@@ -147,8 +133,6 @@ export async function roleCheck(
     ? await codexClient(env)
     : null;
   const entries: RoleCheckEntry[] = [];
-  const cwd = (address: string) => () =>
-    roleDirectories(systemGit(env), realpathSync(layout.root), layout.config, address).cwd;
   try {
     for (const { registered, ...role } of roles) {
       const { conversation } = role;
@@ -159,9 +143,9 @@ export async function roleCheck(
         // One serial call per role over the shared connection.
         // eslint-disable-next-line no-await-in-loop
         const facts = await codexFacts(codex, conversation);
-        entries.push(entry(role, withWorktree(cwd(role.address), facts)));
+        entries.push(entry(role, facts));
       } else {
-        entries.push(entry(role, withWorktree(cwd(role.address), claudeFacts(env, conversation))));
+        entries.push(entry(role, claudeFacts(env, conversation)));
       }
     }
   } finally {

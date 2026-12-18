@@ -143,10 +143,9 @@ between an agent's commands.
 `init` never creates or edits `.gitignore`. Git must already ignore the
 [state folder](configuration.md#kit-state) `.coordination-kit/`, which the store requires;
 otherwise `init` refuses with `state-not-ignored` before writing anything. The `/.*-kit/` pattern
-ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps every
-[role worktree](configuration.md#role-worktrees) and the task worktrees [work file](#work-file)
-creates untracked. Rerunning `init` with the same settings is a no-op. See
-[standalone projects](../guides/standalone.md).
+ignores every kit's state folder at the root. Ignoring `.worktrees/` too keeps the worker
+worktrees [work file](#work-file) creates untracked. Rerunning `init` with the same settings is a
+no-op. See [standalone projects](../guides/standalone.md).
 
 ### install
 
@@ -175,9 +174,9 @@ without an address is a usage error.
 
 - A role with no conversation on its effective harness is bound to the session, and the session's
   harness becomes the role's harness. The first bind creates the registry.
-- The registry stores no worktree for the role: its
-  [worktree](configuration.md#role-worktrees) is derived from the configuration, whatever
-  directory the session joins from.
+- The registry stores no directory for the role: it works in its app's directory in the primary
+  checkout ([role directories](configuration.md#role-directories)), whatever directory the session
+  joins from, including a linked worktree.
 - A role bound to another conversation on the session's harness is `role-bound`, unless a Claude
   transcript proves the session was cleared from that binding with `/clear` (the output adds
   `rotation: {"from": OLD_ID, "revision": N}`), or `--replace` takes it over (the output adds
@@ -195,8 +194,8 @@ without an address is a usage error.
 - On a new binding, and whenever the installed CLI version differs from the last sync, `join`
   installs or updates every managed skill (`agent-cleanup`, `coordination-lifecycle`,
   `coordination-session`, `coordination-status` and `coordination-work-review`) for the session's
-  harness and reports them in `skillSync`. They go into the role's working directory in its
-  worktree, or into the app's directory while that does not exist. A local copy with other bytes is
+  harness and reports them in `skillSync`. They go into the app's directory in its primary
+  checkout. A local copy with other bytes is
   a conflict that leaves every skill untouched.
 
 ### check
@@ -315,15 +314,13 @@ folder; other kits derive theirs from `root`. See [role list](registry.md#role-l
 ```text
 {revision, root, stateDir, codexControlSocket, remote,
  apps:  [{app, path, branch, short, name, brief}],
- roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, worktree, cwd,
-          brief}]}
+ roles: [{address, app, short, role, default, harness, conversations: {claude, codex}, cwd, brief}]}
 ```
 
 `short` and `name` are the app's configured [short and display names](configuration.md#apps-and-roles),
-each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `worktree` is the role's derived
-[worktree](configuration.md#role-worktrees), `<app dir>/.worktrees/<role>` (`default` for a
-single-role app), and `cwd` the app's directory inside it, which differs only for an app below its
-checkout's root. Both are reported whether or not they exist. An app's `brief` is its app
+each defaulting to its ID; a role reports its app's `short`. `role` is null for a single-role app. `cwd` is where the
+role works, its app's directory in the app's primary checkout
+([role directories](configuration.md#role-directories)), reported whether or not it exists. An app's `brief` is its app
 [brief](configuration.md#role-briefs), which applies to every role of the app; a role's `brief` is
 the declared role's own brief, null for the one role of an app without `roles`. Each is null when
 the file is missing. A session's brief is the app brief followed by the role's own. `codexControlSocket` is the control
@@ -338,13 +335,11 @@ coordination-kit role check [ADDRESS...]
 ```
 
 Checks each registered role, or each addressed role: is it bound, does its harness have that
-conversation (a Claude transcript, or a Codex thread read through the control socket), does the
-Codex control socket answer, and does its [worktree](configuration.md#role-worktrees) exist. Sends
-nothing and needs no session. Prints
+conversation (a Claude transcript, or a Codex thread read through the control socket), and does
+the Codex control socket answer. Sends nothing and needs no session. Prints
 `{ok, revision, roles: [{address, harness, conversation, bound, exists, socket, ok, problem}]}`,
 where `problem` is `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`,
-`socket-unavailable`, `worktree-missing` or null. A role reports `worktree-missing` when it passes
-every other check but its working directory (the `cwd` of [role list](#role-list)) does not exist. Exits 0 when every role passes, else 1 after the report. An unknown
+`socket-unavailable` or null. Exits 0 when every role passes, else 1 after the report. An unknown
 app or role is `unknown-address`. Process and
 terminal facts belong to Workspace Kit.
 

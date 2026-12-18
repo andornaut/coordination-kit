@@ -18,9 +18,8 @@ const UNAVAILABLE = {
   ok: false,
   roles: [{ exists: null, problem: "socket-unavailable", socket: false }],
 };
-// The checked role's worktree exists, so a passing probe passes the role.
 const BASE = mkdtempSync(join(tmpdir(), "coordination-kit-"));
-mkdirSync(join(BASE, "archies-dog-walks/.worktrees/tech"), { recursive: true });
+mkdirSync(join(BASE, "archies-dog-walks"));
 mkdirSync(join(BASE, "game-coordinator"));
 const LAYOUT = {
   config: validateConfig(coordinatorConfig()),

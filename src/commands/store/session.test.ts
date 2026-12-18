@@ -99,9 +99,9 @@ describe("join", () => {
     ]);
     await kit("question", "open", "--title", "Ship it?");
     await coordinator("msg", "send", "--to", KIT, "--body", "Hello.");
-    // A single-role app's one role works in its app's `.worktrees/default`.
-    const worktree = join(base, "art-kit/.worktrees/default");
-    mkdirSync(worktree, { recursive: true });
+    // Every role works in its app's directory, which is where its skills land.
+    const app = join(base, "art-kit");
+    mkdirSync(app, { recursive: true });
     const first = await kit("join");
     expect(first.code, first.err).toBe(EXIT_OK);
     expect(first.json).toMatchObject({
@@ -117,7 +117,7 @@ describe("join", () => {
       session: { cwd: base, version: expect.any(String) },
       skillSync: { harness: "claude", status: "synced" },
     });
-    expect(existsSync(join(worktree, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
+    expect(existsSync(join(app, ".claude/skills/coordination-lifecycle/SKILL.md"))).toBe(true);
     expect(existsSync(join(root, ".claude/skills"))).toBe(false);
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
@@ -206,7 +206,7 @@ describe("join", () => {
       role: "chibis-way-home/tech",
       skillSync: { status: "synced" },
     });
-    // Before its worktree exists, a role's skills land in its app's directory.
+    // A role's skills land in its app's directory.
     const app = join(layout.root, "..", "chibis-way-home");
     expect(existsSync(join(app, ".claude/skills/.coordination-kit.json"))).toBe(true);
     const art = await codex(FRESH_CODEX)("join", "chibis-way-home/art");
@@ -806,33 +806,35 @@ function checkout(repo: string, app: string, ...worktrees: string[]): void {
   }
 }
 
-describe("join worktree", () => {
+describe("join from a linked worktree", () => {
   const APP = "chibis-way-home";
   const ROLE = `${APP}/tech`;
   const env = (id: string) => ({ CLAUDE_CODE_SESSION_ID: id, PATH: process.env.PATH });
   const synced = (directory: string) =>
     existsSync(join(directory, ".claude/skills/.coordination-kit.json"));
 
-  it("syncs skills into the role's derived worktree from any directory, storing no worktree", async () => {
+  it("syncs skills into the app's primary checkout from any directory, storing no worktree", async () => {
     const { base, layout, root } = setup();
     const repo = join(base, APP);
-    checkout(repo, ".", "tech", "other");
-    const joined = await cli(root, join(repo, ".worktrees/other"), env(STRANGER))("join", ROLE);
+    checkout(repo, ".", "chibis-0001");
+    const joined = await cli(
+      root,
+      join(repo, ".worktrees/chibis-0001"),
+      env(STRANGER),
+    )("join", ROLE);
     expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
-    expect(synced(join(repo, ".worktrees/tech"))).toBe(true);
-    expect(synced(join(repo, ".worktrees/other"))).toBe(false);
-    expect(synced(repo)).toBe(false);
+    expect(synced(repo)).toBe(true);
+    expect(synced(join(repo, ".worktrees/chibis-0001"))).toBe(false);
     expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
   });
 
-  it("syncs a monorepo app's skills into its subdirectory of the role's worktree", async () => {
+  it("syncs a monorepo app's skills into its subdirectory of the primary checkout", async () => {
     const { base, layout, root } = setup();
-    // base holds the app at chibis-way-home/ and the role's linked worktree below it.
+    // base holds the app at chibis-way-home/ in its own repository.
     checkout(base, APP);
-    git(base, "worktree", "add", "-q", "-b", "tech", join(APP, ".worktrees/tech"));
     const joined = await cli(root, base, env(STRANGER))("join", ROLE);
     expect(joined.json).toMatchObject({ bound: true, skillSync: { status: "synced" } });
-    expect(synced(join(base, APP, ".worktrees/tech", APP))).toBe(true);
+    expect(synced(join(base, APP))).toBe(true);
     expect(readRegistry(layout).roles[ROLE]).not.toHaveProperty("worktree");
   });
 });

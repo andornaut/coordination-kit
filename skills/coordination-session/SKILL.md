@@ -6,7 +6,7 @@ description: Recover a Coordination Kit role in its exact registered session or 
 # Coordination session
 
 Use the pinned Coordination Kit CLI with the primary checkout as `--root`. Resolve the
-authorized roles, effective harnesses, bound conversations, worktrees and phases with
+authorized roles, effective harnesses, bound conversations, working directories and phases with
 `role list` and `role check`. Follow the project's native session procedures. Preserve WIP,
 pending questions and independent holds throughout.
 
@@ -15,8 +15,8 @@ pending questions and independent holds throughout.
 A session with no binding runs `join ROLE` once, naming the role as `APP/ROLE`, `APP` for a
 single-role app, or `APP --default-role` for the app's default role. It binds a role that has no
 conversation on its effective harness, records the session start and syncs the managed skills. A
-role's worktree is derived, `<app dir>/.worktrees/<role>` (`default` for a single-role app), and
-`role list` reports it; start the session there. A role bound to
+role works in its app's primary checkout on the default branch, the `cwd` that `role list`
+reports; start the session there. A role bound to
 another conversation is refused: recover the bound session, replace it (below) or move it with a
 handoff. Claude subagents and Codex child threads act as their parent's role and never join.
 
@@ -24,7 +24,7 @@ handoff. Claude subagents and Codex child threads act as their parent's role and
 
 With separate approval to replace a role's conversation, first verify that the bound session has
 ended and cannot be resumed, and read its last checkpoint. Start a new session on the role's
-effective harness in the role's worktree and run `join ROLE --replace` there. The output names the
+effective harness in the role's `cwd` and run `join ROLE --replace` there. The output names the
 replaced conversation in `replaced`, and the old conversation is refused from then on. A role on
 the other harness needs the transfer below. Reconcile the checkpoint, inbox, questions and holds
 as in recovery step 3.

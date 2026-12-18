@@ -16,7 +16,7 @@ import { systemGit } from "../core/git.ts";
 import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { roleDirectories } from "../registry/worktree.ts";
+import { roleWorkingDirectory } from "../registry/worktree.ts";
 import { listApps, remoteName } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
@@ -32,7 +32,7 @@ export interface RoleListEntry {
   readonly default: boolean;
   readonly harness: string;
   readonly conversations: { readonly claude: string | null; readonly codex: string | null };
-  readonly worktree: string;
+  /** Where the role works: its app's directory in the app's primary checkout. */
   readonly cwd: string;
   /**
    * The declared role's own brief file, or null when it is missing or the role is an app's
@@ -90,7 +90,6 @@ export function roleList(
     const record = registry.roles[key]!;
     const { app, role } = splitRoleKey(key);
     const entry = Object.hasOwn(apps, app) ? apps[app] : undefined;
-    const { cwd, worktree } = roleDirectories(git, root, layout.config, key);
     return {
       address: key,
       app,
@@ -99,12 +98,11 @@ export function roleList(
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
       },
-      cwd,
+      cwd: roleWorkingDirectory(git, root, layout.config, key),
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       role,
       short: entry?.short ?? app,
-      worktree,
     };
   });
   const codex = Object.keys(registry.roles).some(

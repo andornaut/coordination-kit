@@ -59,6 +59,14 @@ describe("validateConfig", () => {
     },
   );
 
+  it("accepts default as an ordinary role name", () => {
+    const config = validateConfig({
+      apps: { a: { defaultRole: "default", path: ".", roles: ["default", "x"] } },
+      schema: 2,
+    });
+    expect(config.apps.a).toMatchObject({ defaultRole: "a/default", roles: ["a/default", "a/x"] });
+  });
+
   it("reads required checks at the top level and the merge method on the PR stage", () => {
     const config = validateConfig({
       ...GAMES,
@@ -137,10 +145,6 @@ describe("validateConfig", () => {
       'role "x/y" contains a slash',
     ],
     [{ apps: { a: { path: ".", roles: ["solo"] } }, schema: 2 }, "at least two roles"],
-    [
-      { apps: { a: { defaultRole: "x", path: ".", roles: ["default", "x"] } }, schema: 2 },
-      "/apps/a/roles/0: is reserved for a single-role app's one role",
-    ],
     [
       { apps: { a: { path: ".", roles: ["x", "y"] } }, schema: 2 },
       "/apps/a/defaultRole: is required with roles",

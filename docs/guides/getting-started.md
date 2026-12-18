@@ -89,8 +89,7 @@ Installation starts no sessions.
 
 No kit writes `.gitignore`. In the primary checkout of an existing Git repository, ignore every
 kit's state folder, including `.coordination-kit/`, which the store requires; `init` refuses with
-`state-not-ignored` otherwise. To keep role and item worktrees untracked, also ignore
-`.worktrees/`. Then use the helper with the verified archive and run
+`state-not-ignored` otherwise. To keep worker worktrees untracked, also ignore `.worktrees/`. Then use the helper with the verified archive and run
 [`init`](../reference/commands.md#init).
 
 ```sh
@@ -119,10 +118,9 @@ Review starts disabled. For a checkout named `ops`:
 ```
 
 Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
-it and `.gitignore`. Back up the ignored `.coordination-kit/` directory separately. Create each
-role's worktree as [install and initialize](standalone.md#install-and-initialize) shows, start
-your agent session there, [join](#start-or-resume-a-registered-session) and follow the
-[standalone walkthrough](standalone.md#start-and-build).
+it and `.gitignore`. Back up the ignored `.coordination-kit/` directory separately. Start your
+agent session in the primary checkout, [join](#start-or-resume-a-registered-session) and follow
+the [standalone walkthrough](standalone.md#start-and-build).
 
 ## Set up an app workspace
 
@@ -179,10 +177,9 @@ ck join ops
 ```
 
 The first bind registers the session for the role, records the session start and installs the
-managed skills for the session's harness into the role's
-[worktree](../reference/configuration.md#role-worktrees), `<app dir>/.worktrees/<role>` (`default`
-for a single-role app), or into the app's directory while that does not exist. Later, run `join`
-alone to resume the binding. It prints the role, its counts of open messages,
+managed skills for the session's harness into the app's directory in its primary checkout, where
+every role works ([role directories](../reference/configuration.md#role-directories)). Later, run
+`join` alone to resume the binding. It prints the role, its counts of open messages,
 questions and holds, and its checkpoint path, and syncs the managed skills again after a
 Coordination Kit upgrade. After Claude `/clear`, `join` rebinds the new conversation when its
 transcript proves the `/clear`.

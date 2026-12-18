@@ -65,9 +65,6 @@ export interface DeprecatedKey {
   readonly message: string;
 }
 
-/** The name of a single-role app's one role: it names the role's worktree, never its address. */
-export const SINGLE_ROLE_NAME = "default";
-
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
 const GIT_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const CHECK_NAME = /^[^\p{C}]{1,128}$/u;
@@ -231,9 +228,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
       issues.add(`${at}/roles`, "must list at least two roles; omit it for a single-role app");
     }
     value.roles.forEach((role, index) => {
-      if (checkSlug(issues, `${at}/roles/${index}`, "role", role) && role === SINGLE_ROLE_NAME) {
-        issues.add(`${at}/roles/${index}`, `is reserved for a single-role app's one role`);
-      }
+      checkSlug(issues, `${at}/roles/${index}`, "role", role);
     });
     roles = value.roles.map((role) => `${id}/${String(role)}`);
     if (value.defaultRole === undefined) {

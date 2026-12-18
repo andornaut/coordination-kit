@@ -13,11 +13,10 @@ proves the lineage from exactly one role's binding (see
 harnesses: the target sessions join while the roles are held, and `handoff complete` switches the
 effective harness. `role list` and `role check` read the registry and send nothing.
 
-A role's worktree is derived, not recorded: a stored path could only be set once, by the first
-`join`, and drifted from the layout the setup tools create; a derived one needs no command to
-change it. The app directory in the path keeps the worktrees of apps sharing one repository apart,
-so the name needs only the role. `default` is reserved so a named role never collides with a
-single-role app's one role. See [role worktrees](../reference/configuration.md#role-worktrees).
+Every role works in its app's primary checkout on the default branch, and changes are made in a
+worker worktree per work item, so a role has no directory of its own to record. Its working
+directory is derived from the app's `path`, which needs no command to change and cannot drift from
+the layout. See [role directories](../reference/configuration.md#role-directories).
 
 Reference: [registry](../reference/registry.md).
 
@@ -26,3 +25,4 @@ Reference: [registry](../reference/registry.md).
 | ID      | Title                                              | Link                                                                                       |
 | ------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | ck-0043 | Rebind a Claude role after /clear in session start | [ck-0043.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0043.md) |
+| ck-0207 | Run every role in its app's primary checkout       | [ck-0207.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0207.md) |

@@ -123,8 +123,9 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
 }
 
 /**
- * A role's worktree, which registries before Coordination Kit 20.2 stored. It is derived now (see
- * `roleDirectories`): a registry that still has it reads, and the field is dropped on read.
+ * A role's worktree, which registries before Coordination Kit 20.2 stored. A role has none now: it
+ * works in its app's directory (see `roleWorkingDirectory`). A registry that still has the field
+ * reads, and the field is dropped on read.
  * CLEANUP (added 2026-12-17): refuse the field in Coordination Kit 21, once every registry has been
  * rewritten by 20.2 or later.
  */

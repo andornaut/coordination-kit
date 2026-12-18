@@ -273,8 +273,8 @@ refusal is logged as `guarded` and leaves nothing outstanding.
 
 In a standalone project, whose one app is at `.`, a Codex wake first reads the bound thread. When
 that thread is archived, the wake looks for exactly one live root thread in the role's working
-directory (its [worktree](configuration.md#role-worktrees), or the app's directory while that does
-not exist) with the archived thread's name that takes direct input, rebinds the role's Codex conversation to
+directory, its app's directory ([role directories](configuration.md#role-directories)), with the
+archived thread's name that takes direct input, rebinds the role's Codex conversation to
 it under a revision-checked registry write and wakes it. Any doubt leaves the binding unchanged and
 guards the wake with a `codex-*` reason, such as `codex-replacement-missing` or
 `codex-replacement-ambiguous`: `codex-inventory-unverified` when the control connection or a thread
@@ -454,8 +454,8 @@ outcome and its decision. An absent store reads as empty.
 
 - A role with no conversation on its effective harness is bound to the session, which makes the
   session's harness the role's harness. Without a registry, this writes the first one. The record
-  stores no worktree: the role's [worktree](configuration.md#role-worktrees) is derived from the
-  configuration.
+  stores no directory: the role works in its app's directory
+  ([role directories](configuration.md#role-directories)).
 - A session already bound to the role resumes. A session bound to another role is
   `caller-bound`; a role bound to another conversation is `role-bound`.
 - A Claude role cleared with `/clear` is rebound (below).
@@ -475,8 +475,8 @@ version, plus `replaced`, the previous conversation, after a `/clear` rebind or 
 prints the binding, the registry revision, phase and ownership, the checkpoint path
 `handoffs/<role key>/current.md` in the state directory, counts of pending questions, active holds
 and open messages, and the role's open handoffs. `bound` is true when the join wrote the binding.
-`join` also syncs the managed skills into the role's working directory in its worktree, or into
-the app's directory while that does not exist, whenever it writes the binding and whenever the last
+`join` also syncs the managed skills into the app's directory in its primary checkout whenever it
+writes the binding and whenever the last
 sync recorded another CLI version, and reports it as `skillSync`. A failed sync
 is reported and the session still starts.
 

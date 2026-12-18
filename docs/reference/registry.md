@@ -13,8 +13,8 @@
 | `operations.<app>`                | `busOwner` (a registered role key), optional `activation.marker` and `lastAdoption` (`at`, `version`, `cliSha256`, optional `integrity` and `evidenceRef`). |
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                |
 
-- A role's worktree is derived from the configuration, never stored; see
-  [role worktrees](configuration.md#role-worktrees). A `worktree` in a role entry is read and
+- A role's working directory is derived from the configuration, never stored; see
+  [role directories](configuration.md#role-directories). A `worktree` in a role entry is read and
   ignored, and the next write drops it.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
   slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
@@ -106,8 +106,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "default": true,
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000001", "codex": null },
-      "worktree": "/srv/dashboard/.worktrees/tech",
-      "cwd": "/srv/dashboard/.worktrees/tech",
+      "cwd": "/srv/dashboard",
       "brief": "/srv/workspace/docs/roles/tech.md"
     },
     {
@@ -118,8 +117,7 @@ facts as one JSON object. It needs no session and runs while roles are held.
       "default": true,
       "harness": "claude",
       "conversations": { "claude": "00000000-0000-4000-8000-000000000002", "codex": null },
-      "worktree": "/srv/workspace/.worktrees/default",
-      "cwd": "/srv/workspace/.worktrees/default",
+      "cwd": "/srv/workspace",
       "brief": null
     }
   ]
@@ -138,11 +136,9 @@ facts as one JSON object. It needs no session and runs while roles are held.
 - Each role has its `address` (the role key: `APP/ROLE`, or `APP` for a single-role app), `app`,
   its app's `short`, `role` (null for a single-role app), `default` (true for the app's default role, and for the
   role of a single-role app), effective `harness`, both `conversations`
-  (including a handoff target), and the absolute `worktree` and `cwd` derived as
-  [role worktrees](configuration.md#role-worktrees) describes: `worktree` is
-  `<app dir>/.worktrees/<role>`, `default` for a single-role app, and `cwd` is the app's directory
-  inside it, which differs only for an app below its checkout's root. Both are reported whether or
-  not they exist. `brief` is the absolute path of the declared role's own
+  (including a handoff target), and `cwd`, the absolute path of its app's directory in the app's
+  primary checkout, where the role works ([role directories](configuration.md#role-directories)).
+  It is reported whether or not it exists. `brief` is the absolute path of the declared role's own
   [brief](configuration.md#role-briefs), or null when the file is missing, no brief root applies
   or the role is the one role of an app without `roles`. A session's brief is its app's `brief`
   followed by this one.
@@ -177,12 +173,12 @@ role, without sending anything or needing a session:
 }
 ```
 
-| Field     | Meaning                                                                                                                                                                     |
-| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bound`   | The role has a conversation on its effective harness.                                                                                                                       |
-| `exists`  | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown.                                                                |
-| `socket`  | Codex only: the control socket answered. Null for Claude.                                                                                                                   |
-| `problem` | `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`, `socket-unavailable`, `worktree-missing` (the derived working directory does not exist) or null. |
+| Field     | Meaning                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------ |
+| `bound`   | The role has a conversation on its effective harness.                                                        |
+| `exists`  | The harness has that conversation: one Claude transcript, or a Codex `thread/read` match. Null when unknown. |
+| `socket`  | Codex only: the control socket answered. Null for Claude.                                                    |
+| `problem` | `unregistered`, `unbound`, `conversation-missing`, `conversation-unknown`, `socket-unavailable` or null.     |
 
 Claude roles are checked against the transcripts under `$CLAUDE_CONFIG_DIR/projects`, else
 `$HOME/.claude/projects`. Codex roles share one control connection, opened only when a selected

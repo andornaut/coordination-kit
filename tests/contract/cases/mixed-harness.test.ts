@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -111,17 +111,6 @@ suite("mixed harness CLI", () => {
       registry.roles[`${ARCHIE}/${role}`]!.harness = "claude";
     }
     ws.writeRegistry(registry);
-    // Every role's derived worktree exists: `<app dir>/.worktrees/<role>`. The single-role apps
-    // `configure` registers sit at the root, so they share `.worktrees/default` there.
-    const worktree = (key: string) => {
-      const [app, role] = key.split("/");
-      return role === undefined
-        ? join(ws.coordinator, ".worktrees", "default")
-        : join(ws.root, app!, ".worktrees", role);
-    };
-    for (const key of Object.keys(registry.roles)) {
-      mkdirSync(worktree(key), { recursive: true });
-    }
     // Only Archie's Art has a Claude transcript; Chibi's Tech is the only unknown Codex thread.
     const [art] = gameRoles(1, true);
     const projects = join(ws.home, ".claude", "projects", "fixture");
@@ -174,10 +163,6 @@ suite("mixed harness CLI", () => {
     } finally {
       await socket.close();
     }
-    rmSync(worktree(`${ARCHIE}/art`), { recursive: true });
-    expect((await run(ws, ["role", "check", `${ARCHIE}/art`])).stdout).toContain(
-      '"problem":"worktree-missing"',
-    );
     delete ws.env.CODEX_CONTROL_SOCKET;
     expect((await run(ws, ["role", "check", `${ADA}/art`])).stdout).toContain(
       '"problem":"socket-unavailable"',
@@ -209,42 +194,47 @@ suite("mixed harness CLI", () => {
     expect(refused.stderr).toContain(".delivery-kit/");
     expect(existsSync(join(root, "var"))).toBe(false);
   });
-  contract("role list derives each role's worktree, and join stores none", async () => {
-    const ws = workspace({ game: ARCHIE });
-    configure(ws);
-    const git = (...args: string[]) =>
-      execFileSync("git", args, {
-        cwd: ws.repo,
-        env: {
-          GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-          GIT_AUTHOR_NAME: "Fixture",
-          GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-          GIT_COMMITTER_NAME: "Fixture",
-          HOME: ws.home,
-          PATH: process.env.PATH,
-        },
+  contract(
+    "role list reports each role's app checkout as its cwd, and join stores no worktree",
+    async () => {
+      const ws = workspace({ game: ARCHIE });
+      configure(ws);
+      const git = (...args: string[]) =>
+        execFileSync("git", args, {
+          cwd: ws.repo,
+          env: {
+            GIT_AUTHOR_EMAIL: "fixture@example.invalid",
+            GIT_AUTHOR_NAME: "Fixture",
+            GIT_COMMITTER_EMAIL: "fixture@example.invalid",
+            GIT_COMMITTER_NAME: "Fixture",
+            HOME: ws.home,
+            PATH: process.env.PATH,
+          },
+        });
+      git("init", "--quiet", "--initial-branch=main");
+      git("commit", "--quiet", "--allow-empty", "-m", "Start");
+      const config = ws.coordinatorConfig() as { apps: Record<string, { roles: string[] }> };
+      config.apps[ARCHIE]!.roles.push("sound");
+      ws.updateCoordinatorConfig({ apps: config.apps });
+      const command = impl.bare(ws, ["--root", ws.coordinator, "join", `${ARCHIE}/sound`]);
+      const joined = await execute({
+        ...command,
+        cwd: ws.coordinator,
+        env: { ...command.env, CLAUDE_CODE_SESSION_ID: uuid(80) },
       });
-    git("init", "--quiet", "--initial-branch=main");
-    git("commit", "--quiet", "--allow-empty", "-m", "Start");
-    git("worktree", "add", "--quiet", "-b", "sound", join(".worktrees", "sound"));
-    const config = ws.coordinatorConfig() as { apps: Record<string, { roles: string[] }> };
-    config.apps[ARCHIE]!.roles.push("sound");
-    ws.updateCoordinatorConfig({ apps: config.apps });
-    const command = impl.bare(ws, ["--root", ws.coordinator, "join", `${ARCHIE}/sound`]);
-    const joined = await execute({
-      ...command,
-      cwd: ws.coordinator,
-      env: { ...command.env, CLAUDE_CODE_SESSION_ID: uuid(80) },
-    });
-    expect(joined.code, joined.stderr).toBe(0);
-    const linked = realpathSync(join(ws.repo, ".worktrees", "sound"));
-    expect(existsSync(join(linked, ".claude", "skills", ".coordination-kit.json"))).toBe(true);
-    const listed = await run(ws, ["role", "list", `${ARCHIE}/sound`, "game-coordinator"]);
-    const root = join(realpathSync(ws.coordinator), ".worktrees", "default");
-    expect(JSON.parse(listed.stdout).roles).toMatchObject([
-      { address: `${ARCHIE}/sound`, cwd: linked, worktree: linked },
-      { address: "game-coordinator", cwd: root, worktree: root },
-    ]);
-    expect(ws.registry().roles[`${ARCHIE}/sound`]).not.toHaveProperty("worktree");
-  });
+      expect(joined.code, joined.stderr).toBe(0);
+      const checkout = realpathSync(ws.repo);
+      expect(existsSync(join(checkout, ".claude", "skills", ".coordination-kit.json"))).toBe(true);
+      const listed = await run(ws, ["role", "list", `${ARCHIE}/sound`, "game-coordinator"]);
+      const roles = JSON.parse(listed.stdout).roles as Record<string, unknown>[];
+      expect(roles).toMatchObject([
+        { address: `${ARCHIE}/sound`, cwd: checkout },
+        { address: "game-coordinator", cwd: realpathSync(ws.coordinator) },
+      ]);
+      for (const role of roles) {
+        expect(role).not.toHaveProperty("worktree");
+      }
+      expect(ws.registry().roles[`${ARCHIE}/sound`]).not.toHaveProperty("worktree");
+    },
+  );
 });

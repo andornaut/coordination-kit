@@ -509,17 +509,17 @@ describe("standalone join", () => {
     },
   );
 
-  it("syncs skills into the role's worktree once it exists", async () => {
+  it("syncs skills into the primary checkout even when joined from a linked worktree", async () => {
     const root = fixture();
     const identity = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid"];
     git(root, [...identity, "commit", "--allow-empty", "-qm", "Initial"]);
     await run(init, root, "--project", "sample");
-    const worktree = join(root, ".worktrees", "default");
+    const worktree = join(root, ".worktrees", "sample-0001");
     git(root, ["worktree", "add", "-q", "--detach", worktree, "HEAD"]);
     const joined = await joiner(root, { CODEX_THREAD_ID: MAINTAINER }, worktree)("sample");
     expect(joined).toMatchObject({ code: EXIT_OK, json: { skillSync: { status: "synced" } } });
-    expect(existsSync(join(worktree, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
-    expect(existsSync(join(root, ".agents", "skills"))).toBe(false);
+    expect(existsSync(join(root, ".agents", "skills", ".coordination-kit.json"))).toBe(true);
+    expect(existsSync(join(worktree, ".agents", "skills"))).toBe(false);
   });
 
   it("binds and reports an untouched unmanaged skill conflict", async () => {
