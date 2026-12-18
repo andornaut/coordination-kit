@@ -612,7 +612,8 @@ could not be read.
 
 Historical `request.imported` and `request.closed` events record requests imported from a retired
 ledger. `status` lists an open imported request as a `requested` item of its owner's app until a
-work file names it, and as one of the `requests` of each work item it names.
+work file names it, and as one of the `requests` of each work item it names. `work list --closed`
+lists a closed request that no work file names.
 
 ## Temporary artifacts
 

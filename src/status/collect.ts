@@ -1,6 +1,6 @@
-// `coordination-kit status`: every configured app's work items joined with their store records,
-// imported requests and delivery evidence, one derived status per item. Read-only: one history
-// pass per checkout, one work-file pass per app and one read of the store.
+// Every configured app's work items joined with their store records, imported requests and
+// delivery evidence, one derived status per item: the inventory `status` and `work list` read.
+// Read-only: one history pass per checkout, one work-file pass per app and one read of the store.
 import { basename } from "node:path";
 
 import { isMalformedAddress, resolveTargets, splitRoleKey } from "../core/address.ts";
@@ -17,7 +17,7 @@ import type { Store } from "../store/db.ts";
 import type { HoldView, QuestionView } from "../store/decisions/questions.ts";
 import type { UnreadMessage } from "../store/types.ts";
 import type { RequestRecord } from "../store/work-records/requests.ts";
-import type { WorkRecord } from "../store/work-records/work.ts";
+import type { WorkEvidence, WorkRecord, WorkState } from "../store/work-records/work.ts";
 import { type App, appNamed, appOfRoleKey, listApps, workDirectory } from "../work/apps.ts";
 import {
   CONVENTION_FILE,
@@ -84,14 +84,12 @@ interface RequestEntry {
   readonly userSource: boolean;
 }
 
-interface UnmatchedRequest extends RequestEntry {
+export interface UnmatchedRequest extends RequestEntry {
   readonly app: string | null;
   readonly summary: string;
   readonly work: readonly string[];
   readonly closedAt: string | null;
 }
-
-type WorkTime = { readonly app: string; readonly id: string; readonly at: string };
 
 export interface StatusItem {
   readonly [statusWorkOwner]?: string | null;
@@ -142,20 +140,35 @@ export interface StatusItem {
   };
 }
 
-export interface StatusReport {
-  readonly schema: typeof STATUS_SCHEMA;
+/** Every selected item, open and closed, with its full store record, and the store views. */
+export interface WorkInventory {
   readonly root: string;
   readonly store: StoreWorkSnapshot["state"];
-  readonly filters: StatusOptions;
   readonly apps: readonly AppStatus[];
   readonly items: readonly StatusItem[];
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
   readonly activeHolds: readonly HoldView[];
+  /** Imported requests no work file names, open and closed. */
   readonly unmatchedRequests: readonly UnmatchedRequest[];
-  readonly recentActivity: readonly WorkTime[];
-  readonly recentCompletions: readonly WorkTime[];
   readonly [statusStoreFailure]?: unknown;
+}
+
+/** A `status` item's store record: its state and latest stage evidence. */
+interface StoreSummary {
+  readonly state: WorkState;
+  readonly latestEvidence: Pick<WorkEvidence, "at" | "ref" | "sha" | "stage"> | null;
+}
+
+/** A `status` item: `work show` prints the full store record. */
+export type StatusReportItem = Omit<StatusItem, "store"> & {
+  readonly store: StoreSummary | null;
+};
+
+export interface StatusReport extends Omit<WorkInventory, "items"> {
+  readonly schema: typeof STATUS_SCHEMA;
+  readonly filters: StatusOptions;
+  readonly items: readonly StatusReportItem[];
 }
 
 interface StatusContext {
@@ -658,15 +671,15 @@ function storeViews(
   };
 }
 
-/** Collect, derive and filter the status of every selected app's items. */
-export function collectStatus(
+/** Collect and derive every selected app's items, open and closed, with the store views. */
+export function collectInventory(
   context: StatusContext,
   root: string,
-  options: StatusOptions,
-): StatusReport {
+  address: string | null,
+): WorkInventory {
   const layout = loadLayout(root);
   const apps = listApps(context.git, layout);
-  const scope = scopeOf(layout, apps, options.address);
+  const scope = scopeOf(layout, apps, address);
   const { appInScope, appOfRole, inScope, named, selected } = scope;
   const storeWork = readStoreWork(context.io.env, layout);
   const histories: Histories = new Map();
@@ -674,17 +687,8 @@ export function collectStatus(
     .filter((app) => selected.apps.has(app))
     .map((app) => readApp(context.git, app, histories, storeWork, selected.role));
   const linked = new Set(reports.flatMap((report) => [...report.linked]));
-  const since = options.since === null ? null : Date.parse(options.since);
-  const recent = (at: string | null): at is string =>
-    at !== null && (since === null || Date.parse(at) >= since);
   const unmatched = [...storeWork.requests.values()]
-    .filter(
-      (request) =>
-        !linked.has(request.id) &&
-        inScope(request.owner) &&
-        (request.closed === null || recent(request.closed.at)) &&
-        (!options.audit || userSource(request)),
-    )
+    .filter((request) => !linked.has(request.id) && inScope(request.owner))
     .sort((left, right) => left.id.localeCompare(right.id));
   const unmatchedRequests = unmatched.map((request): UnmatchedRequest => ({
     ...requestEntry(request),
@@ -699,7 +703,7 @@ export function collectStatus(
   const recordsWithoutFiles = [...storeWork.records.values()].flatMap((record) => {
     const app = named(record.repository);
     return !attached.has(record) &&
-      (options.address === null || (app !== undefined && selected.apps.has(app))) &&
+      (address === null || (app !== undefined && selected.apps.has(app))) &&
       (selected.role === null || record.owner === selected.role)
       ? [recordOnlyItem(record, app?.id ?? record.repository)]
       : [];
@@ -724,31 +728,23 @@ export function collectStatus(
       questionsByItem.set(key, belonging);
     }
   }
-  let items = [...workItems, ...recordsWithoutFiles, ...requestedItems(unmatched, appInScope)].map(
-    (item) => {
-      const belonging = questionsByItem.get(`${item.app}\n${item.id}`);
-      return belonging === undefined
-        ? item
-        : {
-            ...item,
-            latestEvidenceAt: latest([
-              item.latestEvidenceAt,
-              ...belonging.map(({ closedAt, openedAt }) => closedAt ?? openedAt),
-            ]),
-            waitingOnUser: item.waitingOnUser || belonging.some(({ state }) => state === "pending"),
-          };
-    },
-  );
-  if (options.states.length > 0) {
-    items = items.filter(
-      (item) =>
-        options.states.includes(item.status) ||
-        (options.states.includes("unverified") && item.deliveryVerified === false),
-    );
-  }
-  if (options.audit) {
-    items = items.filter((item) => item.userOriginated);
-  }
+  const items = [
+    ...workItems,
+    ...recordsWithoutFiles,
+    ...requestedItems(unmatched, appInScope),
+  ].map((item) => {
+    const belonging = questionsByItem.get(`${item.app}\n${item.id}`);
+    return belonging === undefined
+      ? item
+      : {
+          ...item,
+          latestEvidenceAt: latest([
+            item.latestEvidenceAt,
+            ...belonging.map(({ closedAt, openedAt }) => closedAt ?? openedAt),
+          ]),
+          waitingOnUser: item.waitingOnUser || belonging.some(({ state }) => state === "pending"),
+        };
+  });
   const order = new Map(apps.map((app, index) => [app.id, index]));
   items.sort(
     (left, right) =>
@@ -756,27 +752,67 @@ export function collectStatus(
       left.app.localeCompare(right.app) ||
       (left.id < right.id ? -1 : left.id > right.id ? 1 : 0),
   );
-  const timed = (field: "latestEvidenceAt" | "completedAt") =>
-    items
-      .flatMap((item) => {
-        const at = item[field];
-        return recent(at) ? [{ app: item.app, at, id: item.id }] : [];
-      })
-      .sort((left, right) => right.at.localeCompare(left.at));
   return {
     activeHolds,
     apps: reports.map((report) => report.status),
-    filters: options,
-    items: items.filter((item) => !CLOSED.has(item.status) || recent(item.latestEvidenceAt)),
+    items,
     pendingQuestions,
-    recentActivity: timed("latestEvidenceAt"),
-    recentCompletions: timed("completedAt"),
     root: layout.root,
-    schema: STATUS_SCHEMA,
     store: storeWork.state,
     unmatchedRequests,
     unread,
     ...(storeWork.failure === undefined ? {} : { [statusStoreFailure]: storeWork.failure }),
+  };
+}
+
+function storeSummary(record: WorkRecord | null): StoreSummary | null {
+  if (record === null) {
+    return null;
+  }
+  const latest = record.evidence.at(-1);
+  return {
+    latestEvidence:
+      latest === undefined
+        ? null
+        : { at: latest.at, ref: latest.ref, sha: latest.sha, stage: latest.stage },
+    state: record.state,
+  };
+}
+
+/**
+ * The `status` report: open items, or with `--state` the items of those statuses, each with a
+ * summary of its store record. `--since` limits the closed items `--state` selects, and `--audit`
+ * keeps user-originated items and requests.
+ */
+export function collectStatus(
+  context: StatusContext,
+  root: string,
+  options: StatusOptions,
+): StatusReport {
+  const { items, unmatchedRequests, ...inventory } = collectInventory(
+    context,
+    root,
+    options.address,
+  );
+  const since = options.since === null ? null : Date.parse(options.since);
+  const recent = (at: string | null) => at !== null && (since === null || Date.parse(at) >= since);
+  const selected = items.filter((item) =>
+    options.states.length === 0
+      ? !CLOSED.has(item.status)
+      : (options.states.includes(item.status) ||
+          (options.states.includes("unverified") && item.deliveryVerified === false)) &&
+        (!CLOSED.has(item.status) || recent(item.latestEvidenceAt)),
+  );
+  return {
+    ...inventory,
+    filters: options,
+    items: selected
+      .filter((item) => !options.audit || item.userOriginated)
+      .map((item) => ({ ...item, store: storeSummary(item.store) })),
+    schema: STATUS_SCHEMA,
+    unmatchedRequests: unmatchedRequests.filter(
+      (request) => request.closedAt === null && (!options.audit || request.userSource),
+    ),
   };
 }
 
@@ -824,9 +860,12 @@ export function collectStoreStatus(
 }
 
 /** True when the store or any selected app could not be read; the command then exits 1. */
-export function incomplete(report: StatusReport | StoreStatusReport): boolean {
+export function incomplete(report: {
+  readonly store: WorkInventory["store"];
+  readonly apps?: readonly AppStatus[];
+}): boolean {
   return (
     report.store.status === "unavailable" ||
-    ("apps" in report && report.apps.some((app) => app.status === "unavailable"))
+    (report.apps?.some((app) => app.status === "unavailable") ?? false)
   );
 }

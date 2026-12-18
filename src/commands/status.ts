@@ -1,5 +1,6 @@
-// `coordination-kit status [ADDRESS]`: the read-only status of every configured app's work items,
-// as JSON or, for people, a Markdown digest. `--store-only` reads the store alone, with no Git.
+// `coordination-kit status [ADDRESS]`: the read-only status of every configured app's open work
+// items, as JSON or, for people, a Markdown digest. `--store-only` reads the store alone, with no
+// Git. Closed history is `work list --closed --since T`.
 import { EXIT_OK, type Handler, type Io } from "../core/cli/io.ts";
 import type { CommandSpec } from "../core/cli/usage.ts";
 import { localGit } from "../core/git.ts";
@@ -13,6 +14,8 @@ import { STATE_FILTERS, type StateFilter } from "../status/derive.ts";
 import { renderMarkdown } from "../status/markdown.ts";
 import { fail, incompleteFailure, isoInstant, optionalPositional, Usage, usage } from "./args.ts";
 
+// CLEANUP (added 2026-12-17): `--since` and `--audit` are deprecated in favour of
+// `work list --closed --since T [--audit]`; Coordination Kit 21 removes them from `status`.
 const STATUS_OPTIONS = {
   audit: { type: "boolean" },
   format: { type: "string" },
@@ -29,7 +32,7 @@ export const STATUS_SPEC = {
   group: "status",
   options: STATUS_OPTIONS,
   summary:
-    "read-only status of every app's work items, or of one app (APP) or role (APP/ROLE), as JSON by default",
+    "read-only status of every app's open work items, or of one app (APP) or role (APP/ROLE), as JSON by default",
   values: {
     format: "json|markdown",
     since: "ISO_TIMESTAMP",

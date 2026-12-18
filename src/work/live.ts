@@ -669,20 +669,60 @@ interface ShowOutput {
   readonly schema: 1;
   readonly app: string;
   readonly id: string;
-  readonly owner: string;
+  /** Null for a store record without a work file that records no owner. */
+  readonly owner: string | null;
+  /** Null for a store record whose work file is no longer on the default branch. */
   readonly workFile: {
     readonly path: string;
     readonly status: string | null;
     readonly title: string | null;
-  };
+  } | null;
   /** Null when the store has no record of the item. */
   readonly record: WorkRecord | null;
   readonly holds: readonly CoveringHold[];
   readonly pendingQuestions?: readonly string[];
 }
 
+/** A store record whose work file is missing, as `status` lists it; else `work-file-missing`. */
+function showRecord(context: WorkContext, item: ItemRef, missing: StoreError): ShowOutput {
+  const ref = checkRef({ id: item.id, repository: item.app.id });
+  return withStore(
+    context,
+    (store) => {
+      const record = readWorkRecord(store, ref);
+      if (record === null) {
+        throw missing;
+      }
+      const pendingQuestions = pendingWorkQuestions(store, { ref });
+      const holds =
+        record.owner === null
+          ? []
+          : workHolds(context, store, { app: item.app, owner: record.owner, ref });
+      return {
+        app: item.app.id,
+        holds,
+        id: ref.id,
+        owner: record.owner,
+        ...(pendingQuestions.length === 0 ? {} : { pendingQuestions }),
+        record,
+        schema: 1 as const,
+        workFile: null,
+      };
+    },
+    false,
+  );
+}
+
 export function workShow(context: WorkContext, item: ItemRef): ShowOutput {
-  const at = target(context, item);
+  let at: Target;
+  try {
+    at = target(context, item);
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "work-file-missing") {
+      return showRecord(context, item, error);
+    }
+    throw error;
+  }
   return withStore(
     context,
     (store) => {

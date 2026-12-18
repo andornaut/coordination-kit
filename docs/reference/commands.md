@@ -268,7 +268,7 @@ coordination-kit status [ADDRESS] [--since ISO_TIMESTAMP] [--state STATE ...] [-
 coordination-kit status [ADDRESS] --store-only [--format json|markdown]
 ```
 
-Read-only status of every configured app's work items, or of one app (`APP`) or role
+Read-only status of every configured app's open work items, or of one app (`APP`) or role
 (`APP/ROLE`). It writes nothing and uses no network: each checkout is read through its local
 default branch and, when present, that branch on the remote, with no fetch, and the store is read
 once. Each app's [default branch](configuration.md#default-branch) is derived from its checkout,
@@ -277,23 +277,22 @@ section writes `main` and the remote default branch.
 
 - **Apps:** every configured app with its checkout, roles, availability and the `main` and
   the remote default branch commits. Several apps may share a checkout.
-- **Items:** each `<app path>/docs/work/<id>.md` on the default branch, joined with its
+- **Items:** each open item: a `<app path>/docs/work/<id>.md` on the default branch that is not
+  `done`, `declined`, `cancelled` or `superseded`, joined with a summary of its
   [store work record](store.md) and any imported requests that name it. A store record without a
-  work file keeps its item with `workFile: null`.
-- **Store:** pending questions, unread originals with their wake evidence, active holds and
+  work file keeps its item with `workFile: null`. [work show](#work-show) prints an item's full
+  record, and [work list --closed](#work-list) lists closed items.
+- **Store:** pending questions, unread originals with their wake evidence, active holds and open
   imported requests. An absent store reports `absent`.
-- **Filters:** `--state` keeps items with any named status, and `unverified` keeps done items
-  whose declared shipment lacks evidence. `--since` limits recent activity, completions and closed
-  items. It never filters open items, pending questions, active holds or unread messages, which
-  always show. It takes a date, read as midnight UTC, or a timestamp with a timezone, such as
-  `2026-12-17` or `2026-12-17T09:00-05:00`; a time without a timezone is a usage error.
-  `msg history` takes the same values. `--audit` keeps
-  user-originated items: an `approved` reference that starts with `user`, or a linked request from
-  the user.
+- **Filters:** `--state` selects items by status in place of the open items, closed statuses
+  included, and `unverified` selects done items whose declared shipment lacks evidence.
+- **Deprecated:** `--since` limits the closed items `--state` selects to those with evidence at or
+  after its time, and `--audit` keeps user-originated items and requests. Use
+  `work list --closed --since T [--audit]` instead.
 - **Store only:** `--store-only` reads the store and the configuration and runs no Git command for
   the apps. It prints `{schema, root, store, filters, storeOnly: true, pendingQuestions, unread,
-activeHolds}`: `apps`, `items`, `unmatchedRequests`, `recentActivity` and `recentCompletions` need
-  the apps' work files and are omitted. It takes no `--since`, `--state` or `--audit`.
+activeHolds}`: `apps`, `items` and `unmatchedRequests` need the apps' work files and are omitted.
+  It takes no `--since`, `--state` or `--audit`.
 
 #### Delivery evidence
 
@@ -338,17 +337,18 @@ apps              [{app, name, path, checkout, roles, status, reason, main, orig
 pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
 unread            [{id, from, to, wake}]
 activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
-unmatchedRequests [{id, app, owner, state, summary, work, closedAt, ...}]
-recentActivity    [{app, id, at}]
-recentCompletions [{app, id, at}]
+unmatchedRequests [{id, app, owner, state, summary, work, closedAt, ...}]; open requests no work
+                  file names
 items             [{app, id, title, status, replacement, blocked, blocker, owner, waitingOnUser,
                     userOriginated, deliveryVerified, deliveryEvidence, latestEvidenceAt,
                     completedAt, workFile, requests, store, deliverySource, delivery}]
+store (an item's) {state, latestEvidence: {stage, sha, ref, at} | null}, or null without a record
 ```
 
-Items are ordered by app, then ID. `--format markdown` prints, per app, Done, In progress, New,
-Outstanding and Waiting on the user, each item once, with pending questions, active holds and
-requests without a work file (`unmatchedRequests`).
+Items are ordered by app, then ID. `--format markdown` prints, per app, Done (deployed items
+awaiting closure, and closed items `--state` selects), In progress, New, Outstanding and Waiting on
+the user, each item once, with pending questions, active holds and requests without a work file
+(`unmatchedRequests`).
 
 When the store or a selected app is unavailable the command prints its output and exits 1 with
 `status-incomplete`, unless the store refused with a code a retry cannot clear, such as
@@ -520,7 +520,7 @@ coordination-kit msg history [ADDRESS] [--since ISO_TIMESTAMP] [--limit N]
 Prints message event metadata in order, without bodies, optionally only events touching the
 addressed roles. The address of an app the configuration does not declare selects the declared
 `--from` sender it names. `--since` takes a date or a timestamp with a timezone, as
-[status](#status) does. `--limit` defaults to 1000.
+[work list](#work-list) does. `--limit` defaults to 1000.
 
 ## Questions and holds
 
@@ -698,14 +698,27 @@ proposal with `work-file-authoritative`. Writes accept the item's owner or the o
 
 ```text
 coordination-kit work list [TEXT]
+coordination-kit work list --closed --since ISO_TIMESTAMP [--audit]
 ```
 
-Lists every item with its app, kind, owner, milestone and block, or the items whose ID or title
-matches `TEXT`: an exact ID first, then a normalized title, then all query tokens. Prints
-`{schema, status, match, query, items, apps, store, complete}`, where `status` is `listed`, `match`,
-`ambiguous`, `no-match` or `unavailable`. Reads local records only and exits 1 with
-`status-incomplete` when a source is unavailable, or, after the output, refuses with the store's own
-code when a retry cannot clear it, as [status](#status) does.
+Lists every item, open and closed, with its app, kind, owner, milestone, block and `closedAt`, or
+the items whose ID or title matches `TEXT`: an exact ID first, then a normalized title, then all
+query tokens. Prints `{schema, status, match, query, items, apps, store, complete}`, where `status`
+is `listed`, `match`, `ambiguous`, `no-match` or `unavailable`. Reads local records only and exits
+1 with `status-incomplete` when a source is unavailable, or, after the output, refuses with the
+store's own code when a retry cannot clear it, as [status](#status) does.
+
+`--closed --since` lists the closed history: the items that closed at or after the time, and the
+imported requests without a work file that closed then. A work-file item closes as `done`,
+`declined`, `cancelled` or `superseded`, at the commit that set that status or its finish in the
+store, whichever is later; a proposed item closes as `declined` or `cancelled`. `--since` takes a
+date, read as midnight UTC, or a timestamp with a timezone, such as `2026-12-17` or
+`2026-12-17T09:00-05:00`; a time without a timezone is a usage error. `--audit` keeps
+user-originated work-file items (an `approved` reference that starts with `user`, or a linked
+request from the user) and requests from the user. Prints `{schema, status, since, audit, items, requests, apps, store, complete}`,
+with `since` normalized to UTC, each list newest first, and `requests` in the form of
+[status](#output) `unmatchedRequests`. `--closed` takes no `TEXT`, and `--since` and `--audit`
+need `--closed`.
 
 ### work show
 
@@ -713,8 +726,10 @@ code when a retry cannot clear it, as [status](#status) does.
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, store record and covering holds. A work-file item that replaced
-a proposal adds the proposal's record as `proposal`.
+Prints the item: its owner, state, full store record and covering holds. A work-file item that
+replaced a proposal adds the proposal's record as `proposal`. A store record whose work file is no
+longer on the default branch prints with `workFile: null`; without a record, that item is
+`work-file-missing`.
 
 ### work history
 

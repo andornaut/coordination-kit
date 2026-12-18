@@ -42,6 +42,7 @@ import {
   WORK_COMMIT_OPTIONS,
   WORK_FILE_OPTIONS,
   WORK_ITEM_OPTIONS,
+  WORK_LIST_OPTIONS,
   WORK_PR_OPTIONS,
   WORK_PROPOSE_OPTIONS,
   WORK_READY_OPTIONS,
@@ -356,10 +357,12 @@ export const SPECS = {
       "the registry and how history reads",
   },
   "work list": {
-    forms: [["[TEXT]"]],
+    forms: [["[TEXT]"], ["closed", "since", "audit?"]],
     group: "work",
-    options: WORK_ITEM_OPTIONS,
-    summary: "list work items with their milestones, or those whose ID or title matches TEXT",
+    options: WORK_LIST_OPTIONS,
+    summary:
+      "list work items with their milestones, those whose ID or title matches TEXT, or those " +
+      "closed since a date or timestamp",
   },
   "work show": {
     forms: [["WORK"]],

@@ -59,8 +59,8 @@ in the primary checkout. Replace all four values with those of your verified rel
   "schema": 1,
   "packages": {
     "@andornaut/coordination-kit": {
-      "version": "20.3.3",
-      "archive": "coordination-kit-20.3.3.tgz",
+      "version": "20.4.0",
+      "archive": "coordination-kit-20.4.0.tgz",
       "sha256": "SHA256_OF_THE_ARCHIVE",
       "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
     }

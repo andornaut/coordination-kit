@@ -1,7 +1,7 @@
 // The `status --format markdown` digest: per app, items under Done, In progress, New,
 // Outstanding and Waiting on the user. Each item appears under exactly one heading. A store-only
 // report has only the store sections.
-import type { StatusItem, StatusReport, StoreStatusReport } from "./collect.ts";
+import type { StatusReport, StatusReportItem, StoreStatusReport } from "./collect.ts";
 import type { DerivedStatus } from "./derive.ts";
 
 const DIGEST_HEADINGS = [
@@ -27,7 +27,7 @@ const BY_STATUS: Readonly<Record<DerivedStatus, DigestHeading>> = {
 };
 
 /** Waiting on the user first (proposed, or a pending question), then by derived status. */
-function digestHeading(item: StatusItem): DigestHeading {
+function digestHeading(item: StatusReportItem): DigestHeading {
   return item.waitingOnUser ? "Waiting on the user" : BY_STATUS[item.status];
 }
 
@@ -39,7 +39,7 @@ function inline(text: string): string {
   return text.replace(/\s+/g, " ").trim();
 }
 
-function line(item: StatusItem): string {
+function line(item: StatusReportItem): string {
   const details: string[] = [item.status];
   if (item.replacement !== null) {
     details.push(`replaced by ${item.replacement}`);
@@ -89,10 +89,7 @@ function section(out: string[], heading: string, lines: readonly string[]): void
 }
 
 /** The digest of `report`, grouped per app under the five headings. */
-export function renderMarkdown(
-  report: StatusReport | StoreStatusReport,
-  summarizeClosedGaps = true,
-): string {
+export function renderMarkdown(report: StatusReport | StoreStatusReport): string {
   const out: string[] = ["# Status", ""];
   const { filters } = report;
   const applied = [
@@ -162,31 +159,14 @@ export function renderMarkdown(
       ),
     ),
   );
-  if (filters.since !== null) {
-    const timed = ({ app, at, id }: StatusReport["recentActivity"][number]) =>
-      `- ${app}:${id} ${at}`;
-    section(out, "Recent activity", report.recentActivity.map(timed));
-    section(out, "Recent completions", report.recentCompletions.map(timed));
-  }
   for (const app of report.apps) {
     out.push(`## ${app.app}`, "");
     if (app.status === "unavailable") {
       out.push(`Unavailable: ${app.reason ?? "unknown"}.`, "");
     }
     const items = report.items.filter((item) => item.app === app.app);
-    const gap = (item: StatusItem) =>
-      item.status === "done" &&
-      item.deliveryVerified === false &&
-      !item.waitingOnUser &&
-      !item.blocked;
-    const summarizeGaps = summarizeClosedGaps && filters.states.length === 0 && !filters.audit;
-    const visible = summarizeGaps ? items.filter((item) => !gap(item)) : items;
-    const gapCount = items.length - visible.length;
-    if (gapCount > 0) {
-      out.push(`Closed evidence gaps (${gapCount}). Use \`--state unverified\` to list them.`, "");
-    }
     for (const heading of DIGEST_HEADINGS) {
-      const under = visible.filter((item) => digestHeading(item) === heading);
+      const under = items.filter((item) => digestHeading(item) === heading);
       out.push(`### ${heading}`, "", ...(under.length === 0 ? ["None."] : under.map(line)), "");
     }
   }

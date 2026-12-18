@@ -20,9 +20,11 @@ result unknown.
 - Use `work show WORK` for the item's owner, recorded stage, store record and covering holds.
   A proposed item also shows its candidate and dependencies: follow `dependsOn` and any
   `dependencyReplacements` to find prerequisites that still need to land.
-- Run `status [ADDRESS]`, with an app (`APP`) or role (`APP/ROLE`) when requested, for the full
-  inventory. Read `items`, `pendingQuestions`, `activeHolds`, `unread` and `unmatchedRequests`
+- Run `status [ADDRESS]`, with an app (`APP`) or role (`APP/ROLE`) when requested, for the open
+  work. Read `items`, `pendingQuestions`, `activeHolds`, `unread` and `unmatchedRequests`
   together. Check app and store availability even when the item list is empty.
+- Run `work list --closed --since T` for the items and requests closed at or after `T`, a date
+  or a timestamp with a timezone.
 - Read `question list --state pending` and `hold list --state active` for current decisions
   and holds, and `graph why DECISION` for a decision's history.
 
@@ -43,7 +45,6 @@ evidence as unknown.
 
 For a general backlog, include every outstanding in-scope record regardless of age, including
 records with missing files. Group by app and count each open unmatched request once. Join
-linked requests to their work item and recent activity to items by app and ID. Summarize recent
-completions separately. `--since` filters recent and closed activity while open work,
-questions, and holds stay in view. For a user-originated audit, add `--audit` and cite exact
-evidence or replacement IDs when available.
+linked requests to their work item by app and ID. Summarize recent completions separately from
+`work list --closed --since T`. For a user-originated audit, add `--audit` to that command and
+cite exact evidence from `work show WORK` or replacement IDs when available.

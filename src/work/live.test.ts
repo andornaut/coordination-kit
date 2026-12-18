@@ -29,7 +29,12 @@ import {
 } from "../store/decisions/questions.ts";
 import { readInbox } from "../store/messages/messages.ts";
 import { OPERATOR_ACTOR } from "../store/sessions/identity.ts";
-import { fakeCodex } from "../store/testStore.ts";
+import {
+  appendClosedRequest,
+  appendImportedRequest,
+  fakeCodex,
+  type ImportedRequest,
+} from "../store/testStore.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { listApps } from "./apps.ts";
 import {
@@ -1032,6 +1037,113 @@ describe("work commands", () => {
   });
 });
 
+describe("closed work history", () => {
+  function imported(id: string, origin: string): ImportedRequest {
+    return {
+      id,
+      kind: "request",
+      owner: KIT,
+      question: null,
+      reason: null,
+      requiredOwner: null,
+      source: { origin, reference: null },
+      state: "open",
+      summary: `Fixture ${id}`,
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      work: [],
+    };
+  }
+
+  it("lists the items and requests closed since a time, newest first, and audits them", async () => {
+    const fixture = kitFixture();
+    commit(fixture.kit, "Close an item the coordinator approved", {
+      "docs/work/sk-0004.md": workFile("sk-0004", "Coordinator item", "done", {
+        approved: "game-coordinator, 2026-11-01",
+      }),
+    });
+    const store = Store.forLayout(TEST_CONTEXT, loadLayout(fixture.root));
+    try {
+      const importer = { nativeId: null, role: ROLES.coordinator };
+      appendImportedRequest(store, importer, imported("request-open", "native-user"));
+      for (const [id, origin] of [
+        ["request-role", "owner-attested"],
+        ["request-user", "native-user"],
+      ] as const) {
+        appendImportedRequest(store, importer, imported(id, origin));
+        appendClosedRequest(store, { nativeId: null, role: KIT }, { id, reason: "Handled" });
+      }
+    } finally {
+      store.close();
+    }
+    const run = async (...argv: string[]) => {
+      const io = liveIo(fixture, fixture.root);
+      const exit = await main(io, ["work", "list", ...argv]);
+      return { exit, ...io.output() };
+    };
+    const ids = (entries: readonly { id: string }[]) => entries.map(({ id }) => id);
+
+    const closed = await run("--closed", "--since", "2026-11-01");
+    expect(closed.exit, closed.err).toBe(EXIT_OK);
+    const listed = JSON.parse(closed.out);
+    expect(listed).toMatchObject({
+      audit: false,
+      complete: true,
+      since: "2026-11-01T00:00:00.000Z",
+      status: "listed",
+    });
+    expect(ids(listed.items)).toEqual(["sk-0004", "sk-0003"]);
+    expect(listed.items[0]).toEqual({
+      app: KIT,
+      blocked: false,
+      closedAt: expect.any(String),
+      id: "sk-0004",
+      kind: "file",
+      milestone: "done",
+      owner: KIT,
+      title: "Coordinator item",
+    });
+    expect(ids(listed.requests)).toEqual(["request-role", "request-user"]);
+    expect(listed.requests[0]).toMatchObject({ app: KIT, closedAt: TEST_CLOCK().toISOString() });
+
+    const audit = JSON.parse((await run("--closed", "--since", "2026-11-01", "--audit")).out);
+    expect([ids(audit.items), ids(audit.requests)]).toEqual([["sk-0003"], ["request-user"]]);
+    const later = JSON.parse((await run("--closed", "--since", listed.items[0].closedAt)).out);
+    expect(ids(later.items)).toEqual(["sk-0004"]);
+    const future = JSON.parse((await run("--closed", "--since", "2100-01-01")).out);
+    expect([future.items, future.requests]).toEqual([[], []]);
+    // Without --closed, the list still names every item with its closing time.
+    const everything = JSON.parse((await run()).out);
+    expect(everything.items.find(({ id }: { id: string }) => id === "sk-0001")).toMatchObject({
+      closedAt: null,
+    });
+    for (const argv of [
+      ["--closed"],
+      ["--since", "2026-11-01"],
+      ["--audit"],
+      ["Done item", "--closed", "--since", "2026-11-01"],
+      ["--closed", "--since", "2026-11-01T09:00"],
+    ]) {
+      // eslint-disable-next-line no-await-in-loop
+      expect((await run(...argv)).exit, argv.join(" ")).toBe(EXIT_USAGE);
+    }
+  });
+
+  it("shows a store record whose work file left the default branch", () => {
+    const fixture = kitFixture();
+    const kit = live(fixture, IDS.kit);
+    workStart(kit, itemOf(kit, KIT, "sk-0001"));
+    commit(fixture.kit, "Remove the started item", { "docs/work/sk-0001.md": null });
+    expect(workShow(kit, itemOf(kit, KIT, "sk-0001"))).toMatchObject({
+      holds: [],
+      owner: KIT,
+      record: { id: "sk-0001", state: "started" },
+      workFile: null,
+    });
+    commit(fixture.kit, "Remove the proposed item", { "docs/work/sk-0002.md": null });
+    expect(code(() => workShow(kit, itemOf(kit, KIT, "sk-0002")))).toBe("work-file-missing");
+  });
+});
+
 describe("apps sharing one checkout", () => {
   function monorepo() {
     const fixture = liveFixture();
@@ -1083,7 +1195,10 @@ describe("apps sharing one checkout", () => {
     const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), PASSED);
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
     const status = liveIo(fixture, fixture.root);
-    expect(await main(status, ["status"]), status.output().err).toBe(EXIT_OK);
+    expect(
+      await main(status, ["status", "--state", "done", "--state", "in-progress"]),
+      status.output().err,
+    ).toBe(EXIT_OK);
     const report = JSON.parse(status.output().out) as {
       items: { app: string; id: string; status: string }[];
     };

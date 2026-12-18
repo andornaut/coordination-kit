@@ -35,7 +35,13 @@ import { appendImportedRequest, type ImportedRequest } from "../store/testStore.
 import { StoreError } from "../store/types.ts";
 import { recordEvidence } from "../store/work-records/work.ts";
 import type { ShipmentPath } from "../workfiles/files.ts";
-import { collectStatus, type StatusItem, type StatusReport, StatusUsageError } from "./collect.ts";
+import {
+  collectInventory,
+  collectStatus,
+  type StatusReport,
+  StatusUsageError,
+  type WorkInventory,
+} from "./collect.ts";
 import { storeUnavailableReason } from "./sources.ts";
 
 type StatusOptions = Parameters<typeof collectStatus>[2];
@@ -381,7 +387,15 @@ function run(fixture: Fixture, options: Partial<StatusOptions> = {}): StatusRepo
   });
 }
 
-function item(report: StatusReport, id: string): StatusItem {
+/** Every item, open and closed, with its full store record. */
+function all(fixture: Pick<Fixture, "root">, address: string | null = null): WorkInventory {
+  return collectInventory({ git: systemGit({}), io: { env: {} } }, fixture.root, address);
+}
+
+function item<T extends { readonly id: string }>(
+  report: { readonly items: readonly T[] },
+  id: string,
+): T {
   const found = report.items.find((entry) => entry.id === id);
   if (found === undefined) {
     throw new Error(`no item ${id}`);
@@ -401,11 +415,11 @@ async function cli(fixture: Fixture, ...args: string[]) {
 
 describe("status", () => {
   let fixture: Fixture;
-  let report: StatusReport;
+  let report: WorkInventory;
 
   beforeAll(async () => {
     fixture = await buildFixture();
-    report = run(fixture);
+    report = all(fixture);
   });
 
   it("reports each configured app once with its roles and main revisions", () => {
@@ -452,7 +466,7 @@ describe("status", () => {
     expect(result.code, result.err).toBe(EXIT_OK);
     expect(JSON.parse(result.out)).toMatchObject({
       apps: [{ app: KIT, roles: [KIT], status: "available" }],
-      items: [{ id: "sk-0001" }, { id: "sk-0002" }, { id: "sk-0003" }],
+      items: [{ id: "sk-0002" }, { id: "sk-0003" }],
     });
   });
 
@@ -521,7 +535,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const result = run(shipped, { address: KIT });
+    const result = all(shipped, KIT);
     expect(item(result, "sk-0010")).toMatchObject({
       delivery: {
         deployed: { sha: release, tag: "v2.0.0" },
@@ -590,7 +604,7 @@ describe("status", () => {
     } finally {
       store.close();
     }
-    const status = run(shipped, { address: GAME });
+    const status = all(shipped, GAME);
     expect(item(status, "sg-0020")).toMatchObject({
       deliveryEvidence: "deployed",
       deliverySource: { deployment: "store" },
@@ -733,10 +747,42 @@ describe("status", () => {
     );
   });
 
-  it("lists only user-originated items under --audit, each with its evidence", () => {
+  it("lists only open items, each with a summary of its store record", async () => {
+    const open = run(fixture);
+    expect(open.items.map((entry) => entry.id)).toEqual(
+      report.items
+        .filter(({ status }) => !["cancelled", "declined", "done", "superseded"].includes(status))
+        .map(({ id }) => id),
+    );
+    expect(open.items.map((entry) => entry.id)).not.toContain("sg-0008");
+    const record = item(report, "sg-0016").store!;
+    expect(record.evidence.length).toBeGreaterThan(1);
+    const last = record.evidence.at(-1)!;
+    expect(item(open, "sg-0016").store).toEqual({
+      latestEvidence: { at: last.at, ref: last.ref, sha: fixture.sha.sg15, stage: "deployed" },
+      state: record.state,
+    });
+    expect(item(open, "sg-0001").store).toBeNull();
+    const json = JSON.parse((await cli(fixture)).out) as StatusReport;
+    expect(Object.keys(json).sort()).toEqual([
+      "activeHolds",
+      "apps",
+      "filters",
+      "items",
+      "pendingQuestions",
+      "root",
+      "schema",
+      "store",
+      "unmatchedRequests",
+      "unread",
+    ]);
+    expect(json.unmatchedRequests.every(({ closedAt }) => closedAt === null)).toBe(true);
+  });
+
+  it("lists only open user-originated items under the deprecated --audit", () => {
     const audit = run(fixture, { audit: true });
-    expect(audit.items.map((entry) => entry.id)).toEqual(["request-new", "sg-0002", "sg-0008"]);
-    expect(item(audit, "sg-0008")).toMatchObject({
+    expect(audit.items.map((entry) => entry.id)).toEqual(["request-new", "sg-0002"]);
+    expect(item(report, "sg-0008")).toMatchObject({
       delivery: {
         deployed: null,
         landing: { sha: fixture.sha.sg8 },
@@ -752,7 +798,6 @@ describe("status", () => {
 
   it("filters by address, repeated state and since", () => {
     expect(run(fixture, { address: KIT }).items.map((entry) => entry.id)).toEqual([
-      "sk-0001",
       "sk-0002",
       "sk-0003",
     ]);
@@ -763,20 +808,20 @@ describe("status", () => {
     expect(run(fixture, { states: ["landed", "deployed"] }).items.map((entry) => entry.id)).toEqual(
       ["sg-0016"],
     );
+    // The deprecated --since limits only the closed items --state selects.
     const since = item(report, "sg-0014").delivery.landing!.at;
     const recent = run(fixture, { address: GAME, since });
     expect(recent.items.map((entry) => entry.id)).toContain("sg-0015");
     expect(recent.items.map((entry) => entry.id)).not.toContain("sg-0013");
-    expect(recent.recentCompletions.map((entry) => entry.id)).toEqual(["sg-0014"]);
-    expect(recent.recentActivity.map((entry) => entry.id)).not.toContain("sg-0015");
+    expect(
+      run(fixture, { address: GAME, since, states: ["done"] }).items.map(({ id }) => id),
+    ).toEqual(["sg-0014"]);
     const future = run(fixture, { address: TECH_ROLE, since: "2100-01-01" });
     expect(future.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
     expect(future.unread).toMatchObject([
       { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
     ]);
     expect(future.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
-    expect(future.recentActivity).toEqual([]);
-    expect(future.recentCompletions).toEqual([]);
     const kit = run(fixture, { address: KIT });
     expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
     expect(() => run(fixture, { address: "nowhere" })).toThrow("unknown app: nowhere");
@@ -898,15 +943,8 @@ describe("status", () => {
         .split(`### ${heading}\n`)[1]!
         .split("\n### ")[0]!
         .match(/^- (\S+?)[:\s]/gm);
-    expect(under("Done")).toEqual([
-      "- sg-0003:",
-      "- sg-0004:",
-      "- sg-0005:",
-      "- sg-0008:",
-      "- sg-0013:",
-      "- sg-0014:",
-      "- sg-0016:",
-    ]);
+    // Closed items are left out; Done holds deployed items awaiting closure.
+    expect(under("Done")).toEqual(["- sg-0016:"]);
     expect(under("In progress")).toEqual(["- sg-0012:"]);
     expect(under("New")).toEqual(["- request-new:"]);
     expect(under("Outstanding")).toEqual([
@@ -926,7 +964,6 @@ describe("status", () => {
     const compact = await cli(compactFixture, GAME, "--format", "markdown");
     expect(compact.code, compact.err).toBe(EXIT_OK);
     expect(compact.out).not.toContain("sg-0014:");
-    expect(compact.out).toContain("Closed evidence gaps (1). Use `--state unverified`");
     expect(compact.out).toContain("sg-0012:");
     const gaps = await cli(compactFixture, GAME, "--format", "markdown", "--state", "unverified");
     expect(gaps.out.match(/^- .*\(unverified\).*$/gm)).toEqual([
@@ -944,6 +981,15 @@ describe("status", () => {
     expect((await cli(fixture, "--since", "yesterday")).code).toBe(EXIT_USAGE);
     expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
     expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
+  });
+
+  it("still accepts the deprecated --since and --audit", async () => {
+    const since = await cli(fixture, "--since", "2026-01-01", "--format", "markdown");
+    expect(since.code, since.err).toBe(EXIT_OK);
+    expect(since.out).toContain("Filters: scope all; since 2026-01-01.");
+    const audit = await cli(fixture, "--audit");
+    expect(audit.code, audit.err).toBe(EXIT_OK);
+    expect(JSON.parse(audit.out).filters).toMatchObject({ audit: true });
   });
 
   it("writes nothing: trees, refs and coordinator state are unchanged", async () => {

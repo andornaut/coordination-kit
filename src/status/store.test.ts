@@ -26,18 +26,13 @@ import {
   liveFixture,
   workFile,
 } from "../work/testLive.ts";
-import { collectStatus, type StatusItem } from "./collect.ts";
+import { collectInventory, type StatusItem } from "./collect.ts";
 
 const PASSED = () => Promise.resolve("passed" as const);
 
 function status(root: string, address = KIT) {
   const env = { PATH: process.env.PATH };
-  return collectStatus({ git: systemGit(env), io: { env } }, root, {
-    address,
-    audit: false,
-    since: null,
-    states: [],
-  });
+  return collectInventory({ git: systemGit(env), io: { env } }, root, address);
 }
 
 function item(root: string, id: string): StatusItem {

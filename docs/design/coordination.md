@@ -34,7 +34,8 @@ standalone installation.
 `check` applies the work-file and documentation conventions to every configured app. `status`
 reads every app's checkout through local Git refs only and derives one status per item from
 front matter, store records, the landing commit on `main` and recorded or tagged delivery
-evidence.
+evidence. It reports the open items with a summary of each store record; `work show` prints the
+full record and `work list --closed --since` the closed history.
 
 Reference: [libraries](../reference/libraries.md), [work files](../reference/work-files.md),
 [status](../reference/commands.md#status).
@@ -142,3 +143,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0198 | Prune the store in one locked pass without a preview                    | [ck-0198.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0198.md) |
 | ck-0200 | Report the cause of status, wake and configuration errors               | [ck-0200.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0200.md) |
 | ck-0201 | Verify store history once per open                                      | [ck-0201.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0201.md) |
+| ck-0203 | Report only open work in status                                         | [ck-0203.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0203.md) |

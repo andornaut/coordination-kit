@@ -11,15 +11,17 @@ import { loadLayout } from "../core/configuration/layout.ts";
 import { findNamedWork } from "../core/discovery.ts";
 import { type GitRunner, localGit } from "../core/git.ts";
 import {
-  collectStatus,
+  collectInventory,
   incomplete,
-  type StatusReport,
   statusStoreFailure,
   statusWorkOwner,
+  type UnmatchedRequest,
+  type WorkInventory,
 } from "../status/collect.ts";
+import { CLOSED } from "../status/derive.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
 import { withStore } from "../store/context.ts";
-import type { ProjectTask } from "../store/projects/tasks.ts";
+import { isClosedProjectTask, type ProjectTask } from "../store/projects/tasks.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
@@ -58,6 +60,7 @@ import {
 import { ownerAddress } from "../workfiles/owner.ts";
 import {
   incompleteFailure,
+  isoInstant,
   type Outcome,
   required,
   systemClock,
@@ -110,6 +113,11 @@ export const WORK_REPLACE_OPTIONS = {
   replacement: { type: "string" },
 } as const;
 export const WORK_ITEM_OPTIONS = {} as const;
+export const WORK_LIST_OPTIONS = {
+  audit: { type: "boolean" },
+  closed: { type: "boolean" },
+  since: { type: "string" },
+} as const;
 
 /** A linked worktree as the root would select a separate store: the root is the primary checkout. */
 function primaryRoot(git: GitRunner, root: string): void {
@@ -271,7 +279,11 @@ export const workFile = verb("work file", WORK_FILE_OPTIONS, {
     if (values.design !== undefined) {
       throw new Usage("--design applies to a proposed item");
     }
-    return `${showFile(context, item).workFile.path}\n`;
+    const { workFile } = showFile(context, item);
+    if (workFile === null) {
+      throw new StoreError("work-file-missing");
+    }
+    return `${workFile.path}\n`;
   },
   proposed: async (context, values, item) => {
     const design = text(values, "design");
@@ -461,34 +473,34 @@ interface Listed {
   /** The work file's derived status, or a proposed item's lifecycle state. */
   readonly milestone: string;
   readonly blocked: boolean;
+  /** When a closed item closed; null for open items and unknown times. */
+  readonly closedAt: string | null;
+  readonly userOriginated: boolean;
 }
 
 async function listed(context: WorkContext): Promise<{
   readonly items: Listed[];
-  readonly report: StatusReport;
+  readonly inventory: WorkInventory;
   readonly complete: boolean;
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
 }> {
-  const report = collectStatus({ git: context.git, io: context }, context.layout.root, {
-    address: null,
-    audit: false,
-    since: null,
-    states: [],
-  });
+  const inventory = collectInventory({ git: context.git, io: context }, context.layout.root, null);
   const items = new Map<string, Listed>();
-  for (const item of report.items) {
+  for (const item of inventory.items) {
     items.set(`${item.app}:${item.id}`, {
       app: item.app,
       blocked: item.blocked,
+      closedAt: CLOSED.has(item.status) ? item.completedAt : null,
       id: item.id,
       kind: "file",
       milestone: item.status,
       owner: item[statusWorkOwner] ?? null,
       title: item.title,
+      userOriginated: item.userOriginated,
     });
   }
-  let failure: unknown = report[statusStoreFailure];
+  let failure: unknown = inventory[statusStoreFailure];
   try {
     await withStore(
       context,
@@ -498,11 +510,14 @@ async function listed(context: WorkContext): Promise<{
             items.set(`${task.appId}:${task.id}`, {
               app: task.appId,
               blocked: false,
+              closedAt: isClosedProjectTask(task.state) ? (task.closure?.at ?? null) : null,
               id: task.id,
               kind: "proposed",
               milestone: task.state,
               owner: task.owner,
               title: task.title,
+              // Only work files and imported requests record who asked for the work.
+              userOriginated: false,
             });
           }
         }
@@ -513,39 +528,90 @@ async function listed(context: WorkContext): Promise<{
     failure ??= error;
   }
   return {
-    complete: !incomplete(report) && failure === undefined,
+    complete: !incomplete(inventory) && failure === undefined,
     failure,
+    inventory,
     items: [...items.values()].sort(
       (a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1),
     ),
-    report,
   };
 }
 
-/** `work list [TEXT]`: every item, or those whose ID or title matches TEXT, with its milestone. */
+/** The `--closed` selection: items and unmatched requests closed at or after `since`. */
+function closedSince(
+  items: readonly Listed[],
+  requests: readonly UnmatchedRequest[],
+  since: string,
+  audit: boolean,
+): { readonly items: readonly Listed[]; readonly requests: readonly UnmatchedRequest[] } {
+  const from = Date.parse(since);
+  const after = (at: string | null): at is string => at !== null && Date.parse(at) >= from;
+  const newest = (left: string, right: string) => (left < right ? 1 : left > right ? -1 : 0);
+  return {
+    items: items
+      .filter((item) => after(item.closedAt) && (!audit || item.userOriginated))
+      .sort((left, right) => newest(left.closedAt!, right.closedAt!)),
+    requests: requests
+      .filter((request) => after(request.closedAt) && (!audit || request.userSource))
+      .sort((left, right) => newest(left.closedAt!, right.closedAt!)),
+  };
+}
+
+/** The listed fields of an item: `userOriginated` serves `--audit` only. */
+function shown(item: Listed): Omit<Listed, "userOriginated"> {
+  const { app, blocked, closedAt, id, kind, milestone, owner, title } = item;
+  return { app, blocked, closedAt, id, kind, milestone, owner, title };
+}
+
+/**
+ * `work list [TEXT]`: every item, or those whose ID or title matches TEXT, with its milestone.
+ * `work list --closed --since T [--audit]`: the items and unmatched requests closed at or after T,
+ * newest first; `--audit` keeps the user-originated ones.
+ */
 export const workList = work(
   "work list",
-  WORK_ITEM_OPTIONS,
-  async (context, _values, positionals) => {
+  WORK_LIST_OPTIONS,
+  async (context, values, positionals) => {
     const query = positionals[0] ?? null;
-    const { complete, failure, items, report } = await listed(context);
+    const since = text(values, "since");
+    const audit = values.audit === true;
+    const closed = values.closed === true;
+    if (closed ? since === undefined || query !== null : since !== undefined || audit) {
+      throw new Usage("--closed takes --since and no TEXT; --since and --audit need --closed");
+    }
+    const from = since === undefined ? null : isoInstant(since);
+    const { complete, failure, inventory, items } = await listed(context);
+    const common = {
+      apps: inventory.apps,
+      complete,
+      schema: 1,
+      store:
+        failure === undefined || inventory.store.status === "unavailable"
+          ? inventory.store
+          : { reason: storeUnavailableReason(failure), status: "unavailable" },
+      ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
+    };
+    if (from !== null) {
+      const selected = closedSince(items, inventory.unmatchedRequests, from, audit);
+      return {
+        ...common,
+        audit,
+        items: selected.items.map(shown),
+        requests: selected.requests,
+        since: from,
+        status: complete ? "listed" : "unavailable",
+      };
+    }
     const found =
       query === null
         ? { match: null, matches: items, status: complete ? "listed" : "unavailable" }
         : findNamedWork(query, items, complete);
     return {
-      apps: report.apps,
-      complete,
-      items: found.matches,
+      ...common,
+      items: found.matches.map(shown),
       match: found.match,
       query,
-      schema: 1,
       status: found.status,
-      store:
-        failure === undefined || report.store.status === "unavailable"
-          ? report.store
-          : { reason: storeUnavailableReason(failure), status: "unavailable" },
-      ...(failure === undefined ? {} : { [statusStoreFailure]: failure }),
     };
   },
   "optional",
