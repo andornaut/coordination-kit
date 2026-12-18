@@ -423,7 +423,7 @@ describe("message lifecycle", () => {
     });
   });
 
-  it("lets only the recipient deliver or close its messages", () => {
+  it("lets only the recipient close its messages", () => {
     const store = open();
     send(store);
     expect(() => closeMessage(store, COORDINATOR, ID)).toThrow("not-recipient");
@@ -490,6 +490,7 @@ describe("message lifecycle", () => {
     send(store, OTHER);
     const retention = { nextBoundary: "Review", owner: TECH.role, reason: "Check colour" };
     recordHistoricalRetention(store, local, ID, retention);
+    store.index.remove("messages", [ID]);
     store.rebuild();
     expect(messageStatus(store, ID).state).toBe("delivered");
     expect(closeMessage(store, local, ID).message.state).toBe("handled");
@@ -613,6 +614,7 @@ describe("message lifecycle", () => {
       reason: "Reopened",
     });
     expect(messageStatus(store, OTHER)).toMatchObject({ closedAt: null, state: "delivered" });
+    store.index.remove("messages", [OTHER]);
     store.rebuild();
     expect(messageStatus(store, OTHER)).toMatchObject({ closedAt: null, state: "delivered" });
     store.close();
@@ -654,7 +656,7 @@ describe("inbox and peek bodies", () => {
   });
 });
 
-describe("history and export", () => {
+describe("history", () => {
   it("lists message events in order without bodies, by role and time", () => {
     const store = open();
     send(store);

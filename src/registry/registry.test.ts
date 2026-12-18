@@ -25,6 +25,7 @@ import {
   resolveConversation,
   resolveRole,
   RevisionConflict,
+  UnknownRole,
   updateRegistry,
   validateRegistry,
 } from "./index.ts";
@@ -64,7 +65,7 @@ describe("createRegistry and readRegistry", () => {
     const registry = readRegistry(setup());
     const key = "game-coordinator";
     expect(resolveRole(registry, key)).toBe(key);
-    expect(() => resolveRole(registry, "games-workspace")).toThrow();
+    expect(() => resolveRole(registry, "games-workspace")).toThrow(UnknownRole);
     expect(() =>
       validateRegistry(undefined, {
         ...registry,
@@ -260,7 +261,7 @@ registry.updateRegistry(clock, layout, 1, (draft) => { draft.harness = "codex"; 
     try {
       const input = registryInput() as unknown as Omit<Registry, "revision" | "updatedAt">;
       // A second descriptor waits on the caller's own lock.
-      expect(() => createRegistry(TEST_CLOCK, layout, input, { timeoutSeconds: 1 })).toThrow(
+      expect(() => createRegistry(TEST_CLOCK, layout, input, { timeoutSeconds: 0.1 })).toThrow(
         LockBusy,
       );
       createRegistry(TEST_CLOCK, layout, input, { held, timeoutSeconds: 1 });

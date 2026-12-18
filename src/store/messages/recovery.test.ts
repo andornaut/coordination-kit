@@ -148,6 +148,7 @@ describe("wake recovery", () => {
     expect(reports().map(({ id }) => id)).toEqual([first, wakeFailureReportId(TECH_ROLE, epoch)]);
 
     const projected = store.index.get("wake_failures", [TECH_ROLE]);
+    store.index.remove("wake_failures", [TECH_ROLE]);
     store.rebuild();
     expect(store.index.get("wake_failures", [TECH_ROLE])).toEqual(projected);
   });

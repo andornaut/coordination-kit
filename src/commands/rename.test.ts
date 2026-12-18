@@ -124,7 +124,7 @@ describe("rename", () => {
     });
     // The former name addresses nothing and cannot be reused.
     const sent = await operator("msg", "send", "--to", OLD, "--body", "Hello.");
-    expect(sent.code).not.toBe(EXIT_OK);
+    expect([sent.code, sent.err]).toEqual([EXIT_REFUSED, '{"error":"recipient-unregistered"}\n']);
     const reused = await operator("rename", "art-kit", OLD);
     expect(reused).toMatchObject({
       code: EXIT_REFUSED,

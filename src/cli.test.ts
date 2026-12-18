@@ -71,7 +71,7 @@ describe("dispatcher", () => {
     });
   });
 
-  it("lists verbs by noun even across different root defaults", async () => {
+  it("prints one noun help for --help, -h, help NOUN and a bare noun", async () => {
     const work = await dispatch("work", "--help");
     expect(work).toMatchObject({ code: EXIT_OK, err: "" });
     expect(work.out).toContain("work list [TEXT]");
@@ -106,7 +106,6 @@ describe("dispatcher", () => {
     ["work", "evidence", "ck-0001"],
     ["work", "finish", "ck-0001"],
     ["work", "review", "ck-0001"],
-    ["graph"],
   ])("rejects the removed command %s %s", async (...argv) => {
     expect(await dispatch(...argv)).toMatchObject({ code: EXIT_USAGE, out: "" });
   });

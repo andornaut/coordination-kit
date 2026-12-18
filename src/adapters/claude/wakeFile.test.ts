@@ -10,7 +10,7 @@ const WAKE = { count: 2, role: "game-coordinator" };
 const ROLE = WAKE.role;
 
 describe("wake files", () => {
-  it("is keyed by role under .coordination-kit/ without an active protocol and advances seq atomically", () => {
+  it("is keyed by role under .coordination-kit/ without an active protocol and advances seq", () => {
     const { layout } = claudeFixture();
     const path = wakeFilePath(layout, ROLE);
     expect(path).toBe(join(layout.varDir, "wake", "roles", "game-coordinator.json"));

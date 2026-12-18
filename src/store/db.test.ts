@@ -124,7 +124,7 @@ describe("Store", () => {
     reopened.close();
   });
 
-  it("rebuilds every projection from the events to the same rows", () => {
+  it("rebuilds altered message and wake rows from the events", () => {
     const store = Store.open(TEST_CLOCK, scratch());
     populate(store);
     const before = messages(store);

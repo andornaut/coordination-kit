@@ -479,7 +479,8 @@ describe("store message commands", () => {
       other,
     ];
     const missing = "00000000-0000-4000-8000-0000000000f3";
-    expect((await operator(...close, "--also", missing)).code).not.toBe(EXIT_OK);
+    const unknown = await operator(...close, "--also", missing);
+    expect([unknown.code, unknown.err]).toEqual([EXIT_REFUSED, '{"error":"missing"}\n']);
     for (const id of [first, other]) {
       // eslint-disable-next-line no-await-in-loop
       expect((await operator("msg", "peek", id)).json).toMatchObject({

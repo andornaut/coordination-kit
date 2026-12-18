@@ -41,7 +41,7 @@ function item(root: string, id: string): StatusItem {
   return status(root).items.find((entry) => entry.id === id)!;
 }
 
-describe("status with store work records", () => {
+describe("work inventory with store records", () => {
   it("reads store records as live state and prefers store evidence", () => {
     const fixture = liveFixture({
       kit: {

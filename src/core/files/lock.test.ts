@@ -130,8 +130,8 @@ describe("lock helpers", () => {
     const path = lockPath();
     await startHolder("bash", path);
     const started = Date.now();
-    expect(() => holdLock(path, { timeoutSeconds: 1 })).toThrow(LockBusy);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(900);
+    expect(() => holdLock(path, { timeoutSeconds: 0.2 })).toThrow(LockBusy);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(150);
   });
 
   it("waits asynchronously until the holder exits", async () => {

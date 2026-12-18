@@ -69,6 +69,7 @@ describe("Codex question lifecycle", () => {
     expect(dependentQuestions(store, ref)).toEqual(["q-palette"]);
     expect(dependentQuestions(store, { ...ref, repository: "other" })).toEqual([]);
     const before = listQuestions(store);
+    store.index.remove("questions", ["q-palette"]);
     store.rebuild();
     expect(listQuestions(store)).toEqual(before);
     store.close();

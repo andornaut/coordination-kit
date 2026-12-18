@@ -94,7 +94,7 @@ describe("guarded native queue transport", () => {
     expect(f.calls).toEqual([]);
   });
 
-  it("defaults to local pending without connecting or probing, and honours fresh HOLD clearance", async () => {
+  it("blocks locally without connecting or probing by default, and honours fresh HOLD clearance", async () => {
     const f = fixture();
     let connections = 0;
     const transport = codexQueueTransport({

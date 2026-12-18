@@ -66,17 +66,21 @@ describe("dist/cli.js", () => {
   });
 
   it("exports from each API bundle exactly the names its source entry exports", async () => {
-    const apis = await Promise.all(
-      LIBRARIES.map(
-        async (name) => (await import(join(root, `dist/${name}.js`))) as Record<string, unknown>,
-      ),
-    );
-    apis.forEach((api, index) =>
-      expect(
-        Object.keys(api).filter((key) => key.length < 3),
-        LIBRARIES[index],
-      ).toEqual([]),
-    );
+    const sources = {
+      registry: "src/registry/index.ts",
+      shared: "src/shared.ts",
+      store: "src/store.ts",
+    };
+    for (const name of LIBRARIES) {
+      // eslint-disable-next-line no-await-in-loop
+      const [api, source] = await Promise.all([
+        import(join(root, `dist/${name}.js`)) as Promise<Record<string, unknown>>,
+        import(join(root, sources[name as keyof typeof sources])) as Promise<
+          Record<string, unknown>
+        >,
+      ]);
+      expect(Object.keys(api).sort(), name).toEqual(Object.keys(source).sort());
+    }
   });
 
   it("gives every API subpath one shared instance of each common module", async () => {

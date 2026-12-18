@@ -50,9 +50,10 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       const code = await main(
         {
           cwd: repo,
+          // Only PATH and HOME from the host, so its Coordination Kit root and session never apply.
           env: {
-            ...process.env,
             CODEX_THREAD_ID: caller,
+            HOME: scratch,
             PATH: `${reviewerBin}:${process.env.PATH ?? ""}`,
           },
           err: (text) => {

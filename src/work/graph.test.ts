@@ -106,7 +106,12 @@ describe("graph", () => {
     );
     expect(result.json.schema).toBe(2);
     expect(result.json).not.toHaveProperty("index");
-    expect(edges.some((edge) => edge.includes("Prose"))).toBe(false);
+    // A decision line without an ID, such as prose under Decisions, is not a decision.
+    expect(edges.filter((edge) => edge.startsWith(`decides decision:${KIT}:sk-0001/`))).toEqual([
+      `decides decision:${KIT}:sk-0001/D1 work:${KIT}:sk-0001`,
+      `decides decision:${KIT}:sk-0001/D2 work:${KIT}:sk-0001`,
+      `decides decision:${KIT}:sk-0001/D3 work:${KIT}:sk-0001`,
+    ]);
   });
 
   it("answers why with the supersedes chain and each item's approval", async () => {

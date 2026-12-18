@@ -55,7 +55,7 @@ describe("wake channel options", () => {
     }
   });
 
-  it("rejects the retired --conversation, --app, --game and --state-dir", async () => {
+  it("rejects retired and unknown options and a zero poll interval", async () => {
     const fixture = claudeFixture();
     const streams = { input: new PassThrough(), write: () => undefined };
     for (const args of [

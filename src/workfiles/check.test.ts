@@ -447,7 +447,7 @@ describe("checkWork", () => {
     ]);
   });
 
-  it("accepts supersedes as one ID or a list and checks every target", () => {
+  it("checks every supersedes target and refuses an empty list", () => {
     const root = copy();
     edit(root, "docs/work/dk-0009.md", (text) =>
       text.replace(/^design: (.*)$/m, "design: $1\nsupersedes: [dk-0001, dk-0404]"),

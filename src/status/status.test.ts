@@ -430,7 +430,7 @@ function workList(fixture: Fixture, ...args: string[]) {
   return command(fixture, ["work", "list", ...args]);
 }
 
-describe("status", () => {
+describe("a three-app workspace", () => {
   let fixture: Fixture;
   let report: WorkInventory;
 
@@ -439,533 +439,544 @@ describe("status", () => {
     report = all(fixture);
   });
 
-  it("reports each configured app once with its roles and main revisions", () => {
-    expect(report.apps.map(({ app, roles, status }) => ({ app, roles, status }))).toEqual([
-      { app: "game-coordinator", roles: ["game-coordinator"], status: "available" },
-      {
-        app: GAME,
-        roles: [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`],
-        status: "available",
-      },
-      { app: KIT, roles: [KIT], status: "available" },
-    ]);
-    expect(report.apps.find(({ app }) => app === GAME)).toMatchObject({
-      main: fixture.sha.sg14,
-      originMain: fixture.sha.sg7,
-      path: fixture.game,
+  describe("work inventory", () => {
+    it("reports each configured app once with its roles and main revisions", () => {
+      expect(report.apps.map(({ app, roles, status }) => ({ app, roles, status }))).toEqual([
+        { app: "game-coordinator", roles: ["game-coordinator"], status: "available" },
+        {
+          app: GAME,
+          roles: [`${GAME}/art`, `${GAME}/gameplay`, `${GAME}/tech`],
+          status: "available",
+        },
+        { app: KIT, roles: [KIT], status: "available" },
+      ]);
+      expect(report.apps.find(({ app }) => app === GAME)).toMatchObject({
+        main: fixture.sha.sg14,
+        originMain: fixture.sha.sg7,
+        path: fixture.game,
+      });
+      expect(report).toMatchObject({ root: fixture.root, store: { status: "available" } });
     });
-    expect(report).toMatchObject({ root: fixture.root, store: { status: "available" } });
-  });
 
-  it("reports an unavailable checkout under its configured ID", async () => {
-    const missing = await buildFixture("different-checkout-name");
-    renameSync(missing.game, join(missing.base, "moved-checkout"));
+    it("reports an unavailable checkout under its configured ID", async () => {
+      const missing = await buildFixture("different-checkout-name");
+      renameSync(missing.game, join(missing.base, "moved-checkout"));
 
-    const result = await workList(missing);
+      const result = await workList(missing);
 
-    expect(result).toMatchObject({
-      code: EXIT_INVALID,
-      err: "coordination-kit: status-incomplete\n",
-    });
-    expect(JSON.parse(result.out).apps).toContainEqual(
-      expect.objectContaining({ app: GAME, path: missing.game, status: "unavailable" }),
-    );
-    // Status reads no app checkout, so the missing one leaves it complete.
-    expect((await cli(missing)).code).toBe(EXIT_OK);
-  });
-
-  it("reads configured apps whether or not their roles are registered", async () => {
-    const unregistered = await buildFixture();
-    updateRegistry(TEST_CLOCK, loadLayout(unregistered.root), 1, (draft) => {
-      delete draft.roles[`${GAME}/art`];
-      delete draft.roles[TECH_ROLE];
-      delete draft.roles[KIT];
-    });
-    const result = await workList(unregistered);
-    expect(result.code, result.err).toBe(EXIT_OK);
-    const listed = JSON.parse(result.out);
-    expect(listed.apps).toContainEqual(
-      expect.objectContaining({ app: KIT, roles: [KIT], status: "available" }),
-    );
-    expect(
-      listed.items
-        .filter(({ app }: { app: string }) => app === KIT)
-        .map(({ id }: { id: string }) => id),
-    ).toEqual(["sk-0002", "sk-0003"]);
-  });
-
-  it("attributes each shipment path to the exact merged revision, even when closure comes later", async () => {
-    const shipped = await buildFixture();
-    const kit = join(shipped.base, KIT);
-    const layout = loadLayout(shipped.root);
-    const definitions = [
-      { id: "sk-0010", shipment: "release", title: "Release after merge" },
-      { id: "sk-0011", shipment: "source", title: "Publish source" },
-      { id: "sk-0012", shipment: "source", title: "Verify the wrong source revision" },
-      { id: "sk-0013", shipment: "deployment", title: "Require actual deployment" },
-      { id: "sk-0014", shipment: "source", title: "Keep verified work local" },
-      { id: "sk-0015", shipment: null, title: "Keep an unresolved merge unverified" },
-      {
-        id: "sk-0016",
-        shipment: "release",
-        title: "Require exact integration for release evidence",
-      },
-    ] as const;
-    const files = (status: string) =>
-      Object.fromEntries(
-        definitions.map(({ id, shipment, title }) => [
-          `docs/work/${id}.md`,
-          work(id, title, status, shipment === null ? {} : { shipment }),
-        ]),
+      expect(result).toMatchObject({
+        code: EXIT_INVALID,
+        err: "coordination-kit: status-incomplete\n",
+      });
+      expect(JSON.parse(result.out).apps).toContainEqual(
+        expect.objectContaining({ app: GAME, path: missing.game, status: "unavailable" }),
       );
-    commit(kit, "Approve shipment paths", files("approved"));
-    const merged = commit(kit, "Merge the exact implementation", { "src/feature.ts": "feature\n" });
-    const release = commit(kit, "Prepare release", { VERSION: "2.0.0\n" });
-    git(kit, "tag", "v2.0.0");
-    const local = commit(kit, "Keep one revision local", { "src/local.ts": "local\n" });
-    const closed = commit(kit, "Close completed work in a later commit", files("done"));
-    git(kit, "tag", "v2.0.1");
-    git(kit, "update-ref", "refs/remotes/origin/main", release);
-    const store = Store.forLayout(TEST_CONTEXT, layout);
-    const actor = { nativeId: CLAUDE_TECH, role: KIT };
-    try {
-      for (const { id } of definitions.filter(({ id }) => id !== "sk-0016")) {
-        const sha =
-          id === "sk-0015" ? "f".repeat(40) : id === "sk-0014" ? local : merged.slice(0, 12);
-        recordEvidence(store, actor, { ref: { id, repository: KIT }, sha, stage: "merged" });
-      }
-      for (const id of ["sk-0013", "sk-0015", "sk-0016"]) {
+      // Status reads no app checkout, so the missing one leaves it complete.
+      expect((await cli(missing)).code).toBe(EXIT_OK);
+    });
+
+    it("reads configured apps whether or not their roles are registered", async () => {
+      const unregistered = await buildFixture();
+      updateRegistry(TEST_CLOCK, loadLayout(unregistered.root), 1, (draft) => {
+        delete draft.roles[`${GAME}/art`];
+        delete draft.roles[TECH_ROLE];
+        delete draft.roles[KIT];
+      });
+      const result = await workList(unregistered);
+      expect(result.code, result.err).toBe(EXIT_OK);
+      const listed = JSON.parse(result.out);
+      expect(listed.apps).toContainEqual(
+        expect.objectContaining({ app: KIT, roles: [KIT], status: "available" }),
+      );
+      expect(
+        listed.items
+          .filter(({ app }: { app: string }) => app === KIT)
+          .map(({ id }: { id: string }) => id),
+      ).toEqual(["sk-0002", "sk-0003"]);
+    });
+
+    it("attributes each shipment path to the exact merged revision, even when closure comes later", async () => {
+      const shipped = await buildFixture();
+      const kit = join(shipped.base, KIT);
+      const layout = loadLayout(shipped.root);
+      const definitions = [
+        { id: "sk-0010", shipment: "release", title: "Release after merge" },
+        { id: "sk-0011", shipment: "source", title: "Publish source" },
+        { id: "sk-0012", shipment: "source", title: "Verify the wrong source revision" },
+        { id: "sk-0013", shipment: "deployment", title: "Require actual deployment" },
+        { id: "sk-0014", shipment: "source", title: "Keep verified work local" },
+        { id: "sk-0015", shipment: null, title: "Keep an unresolved merge unverified" },
+        {
+          id: "sk-0016",
+          shipment: "release",
+          title: "Require exact integration for release evidence",
+        },
+      ] as const;
+      const files = (status: string) =>
+        Object.fromEntries(
+          definitions.map(({ id, shipment, title }) => [
+            `docs/work/${id}.md`,
+            work(id, title, status, shipment === null ? {} : { shipment }),
+          ]),
+        );
+      commit(kit, "Approve shipment paths", files("approved"));
+      const merged = commit(kit, "Merge the exact implementation", {
+        "src/feature.ts": "feature\n",
+      });
+      const release = commit(kit, "Prepare release", { VERSION: "2.0.0\n" });
+      git(kit, "tag", "v2.0.0");
+      const local = commit(kit, "Keep one revision local", { "src/local.ts": "local\n" });
+      const closed = commit(kit, "Close completed work in a later commit", files("done"));
+      git(kit, "tag", "v2.0.1");
+      git(kit, "update-ref", "refs/remotes/origin/main", release);
+      const store = Store.forLayout(TEST_CONTEXT, layout);
+      const actor = { nativeId: CLAUDE_TECH, role: KIT };
+      try {
+        for (const { id } of definitions.filter(({ id }) => id !== "sk-0016")) {
+          const sha =
+            id === "sk-0015" ? "f".repeat(40) : id === "sk-0014" ? local : merged.slice(0, 12);
+          recordEvidence(store, actor, { ref: { id, repository: KIT }, sha, stage: "merged" });
+        }
+        for (const id of ["sk-0013", "sk-0015", "sk-0016"]) {
+          recordEvidence(store, actor, {
+            ref: { id, repository: KIT },
+            sha: release,
+            stage: "published",
+          });
+        }
         recordEvidence(store, actor, {
-          ref: { id, repository: KIT },
-          sha: release,
-          stage: "published",
+          ref: { id: "sk-0011", repository: KIT },
+          sha: merged,
+          stage: "verified",
+        });
+        recordEvidence(store, actor, {
+          ref: { id: "sk-0012", repository: KIT },
+          sha: closed,
+          stage: "verified",
+        });
+        recordEvidence(store, actor, {
+          ref: { id: "sk-0014", repository: KIT },
+          sha: local,
+          stage: "verified",
+        });
+      } finally {
+        store.close();
+      }
+      const result = all(shipped, KIT, true);
+      expect(item(result, "sk-0010")).toMatchObject({
+        delivery: {
+          deployed: { sha: release, tag: "v2.0.0" },
+          landing: { rule: "recorded-merge", sha: merged },
+          onOrigin: true,
+        },
+        deliveryVerified: true,
+        workFile: { commit: closed, shipment: "release" },
+      });
+      expect(item(result, "sk-0011")).toMatchObject({
+        delivery: { deployed: null, landing: { sha: merged }, onOrigin: true },
+        deliveryEvidence: "source",
+        deliveryVerified: true,
+        status: "done",
+        workFile: { shipment: "source" },
+      });
+      expect(
+        result.items.filter(({ id }) => ["sk-0012", "sk-0013", "sk-0014"].includes(id)),
+      ).toMatchObject([
+        { deliveryVerified: false, id: "sk-0012" },
+        { deliveryVerified: false, id: "sk-0013" },
+        { deliveryVerified: false, id: "sk-0014" },
+      ]);
+      // Only a declared shipment makes a done item unverified without its evidence.
+      for (const [id, verified] of [
+        ["sk-0015", null],
+        ["sk-0016", false],
+      ] as const) {
+        expect(item(result, id)).toMatchObject({
+          delivery: { deployed: null, landing: null },
+          deliveryVerified: verified,
         });
       }
-      recordEvidence(store, actor, {
-        ref: { id: "sk-0011", repository: KIT },
-        sha: merged,
-        stage: "verified",
+    });
+
+    it("verifies recorded deployment ancestry retained outside the current branch", async () => {
+      const shipped = await buildFixture();
+      const { game, root } = shipped;
+      git(game, "switch", "-c", "previous-main");
+      const merged = commit(game, "Implement prior work", {
+        "feature.js": "export const ok = true;\n",
       });
-      recordEvidence(store, actor, {
-        ref: { id: "sk-0012", repository: KIT },
-        sha: closed,
-        stage: "verified",
-      });
-      recordEvidence(store, actor, {
-        ref: { id: "sk-0014", repository: KIT },
-        sha: local,
-        stage: "verified",
-      });
-    } finally {
-      store.close();
-    }
-    const result = all(shipped, KIT, true);
-    expect(item(result, "sk-0010")).toMatchObject({
-      delivery: {
-        deployed: { sha: release, tag: "v2.0.0" },
-        landing: { rule: "recorded-merge", sha: merged },
-        onOrigin: true,
-      },
-      deliveryVerified: true,
-      workFile: { commit: closed, shipment: "release" },
-    });
-    expect(item(result, "sk-0011")).toMatchObject({
-      delivery: { deployed: null, landing: { sha: merged }, onOrigin: true },
-      deliveryEvidence: "source",
-      deliveryVerified: true,
-      status: "done",
-      workFile: { shipment: "source" },
-    });
-    expect(
-      result.items.filter(({ id }) => ["sk-0012", "sk-0013", "sk-0014"].includes(id)),
-    ).toMatchObject([
-      { deliveryVerified: false, id: "sk-0012" },
-      { deliveryVerified: false, id: "sk-0013" },
-      { deliveryVerified: false, id: "sk-0014" },
-    ]);
-    // Only a declared shipment makes a done item unverified without its evidence.
-    for (const [id, verified] of [
-      ["sk-0015", null],
-      ["sk-0016", false],
-    ] as const) {
-      expect(item(result, id)).toMatchObject({
-        delivery: { deployed: null, landing: null },
-        deliveryVerified: verified,
-      });
-    }
-  });
-
-  it("verifies recorded deployment ancestry retained outside the current branch", async () => {
-    const shipped = await buildFixture();
-    const { game, root } = shipped;
-    git(game, "switch", "-c", "previous-main");
-    const merged = commit(game, "Implement prior work", {
-      "feature.js": "export const ok = true;\n",
-    });
-    const deployed = commit(game, "Deliver prior work", { "release.txt": "previous\n" });
-    git(game, "switch", "main");
-    const divergent = commit(game, "Develop current work", { "current.txt": "current\n" });
-    const ids = ["sg-0020", "sg-0021", "sg-0022"];
-    commit(
-      game,
-      "Record outcomes",
-      Object.fromEntries(
-        ids.map((id) => [`docs/work/${id}.md`, work(id, id, "done", { shipment: "deployment" })]),
-      ),
-    );
-    const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
-    try {
-      const actor = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
-      for (const [id, merge, delivery] of [
-        ["sg-0020", merged, deployed],
-        ["sg-0021", divergent, deployed],
-        ["sg-0022", merged, "a".repeat(40)],
-      ] as const) {
-        const ref = { id, repository: GAME };
-        recordEvidence(store, actor, { ref, sha: merge, stage: "merged" });
-        recordEvidence(store, actor, { ref, sha: delivery, stage: "deployed" });
-      }
-    } finally {
-      store.close();
-    }
-    const status = all(shipped, GAME, true);
-    expect(item(status, "sg-0020")).toMatchObject({
-      deliveryEvidence: "deployed",
-      deliverySource: { deployment: "store" },
-      deliveryVerified: true,
-    });
-    expect(item(status, "sg-0021").deliveryVerified).toBe(false);
-    expect(item(status, "sg-0022").deliveryVerified).toBe(false);
-  });
-
-  it("derives each status by precedence", () => {
-    const statuses = Object.fromEntries(report.items.map((entry) => [entry.id, entry.status]));
-    expect(statuses).toEqual({
-      "request-new": "requested",
-      "legacy-unmatched": "requested",
-      "sg-0001": "approved",
-      "sg-0002": "proposed",
-      "sg-0003": "declined",
-      "sg-0004": "cancelled",
-      "sg-0005": "superseded",
-      "sg-0006": "approved",
-      "sg-0007": "approved",
-      "sg-0008": "done",
-      "sg-0009": "approved",
-      "sg-0010": "approved",
-      "sg-0011": "approved",
-      "sg-0012": "in-progress",
-      "sg-0013": "done",
-      "sg-0014": "done",
-      "sg-0015": "approved",
-      "sg-0016": "deployed",
-      "sk-0001": "done",
-      "sk-0002": "approved",
-      "sk-0003": "approved",
-    });
-    expect(item(report, "sg-0005").replacement).toBe("sg-0006");
-    expect(item(report, "request-new")).toMatchObject({
-      app: GAME,
-      title: "Fixture request-new",
-      workFile: null,
-    });
-  });
-
-  it("keeps ID and title citations as heuristic lineage", () => {
-    expect(item(report, "sg-0001").delivery.landing).toBeNull();
-    expect(item(report, "sg-0007").delivery).toEqual({
-      deployed: null,
-      heuristicDeployment: null,
-      landing: { at: expect.any(String), rule: "id", sha: fixture.sha.sg7 },
-      onOrigin: true,
-    });
-    expect(item(report, "sg-0008").delivery.landing).toMatchObject({
-      rule: "done-flip",
-      sha: fixture.sha.sg8,
-    });
-    // A docs-only commit setting done still lands the item; the ID citation there does not.
-    expect(item(report, "sg-0013").delivery.landing).toMatchObject({
-      rule: "done-flip",
-      sha: fixture.sha.sg13,
-    });
-    expect(item(report, "sk-0001").delivery.landing).toMatchObject({
-      rule: "done-flip",
-      sha: fixture.sha.sk1,
-    });
-    expect(item(report, "sg-0010").delivery).toMatchObject({
-      landing: { rule: "title", sha: fixture.sha.sg10 },
-      onOrigin: false,
-    });
-    expect(item(report, "sg-0011").delivery.landing).toBeNull();
-    expect(item(report, "sg-0001").workFile?.addedIn).toBe(fixture.sha.approve);
-    expect(item(report, "sg-0011").workFile?.addedIn).toBe(fixture.sha.number);
-  });
-
-  it("takes deployment only from recorded evidence and release tags", () => {
-    for (const id of ["sg-0009", "sg-0015"]) {
-      expect(item(report, id)).toMatchObject({
-        delivery: { deployed: null, heuristicDeployment: null, landing: { rule: "id" } },
-        deliverySource: { deployment: null, landing: null },
-        deliveryVerified: null,
-        status: "approved",
-      });
-    }
-    expect(item(report, "sg-0016")).toMatchObject({
-      delivery: { deployed: null, landing: { rule: "recorded-merge", sha: fixture.sha.sg9 } },
-      deliveryEvidence: "deployed",
-      deliverySource: { deployment: "store", landing: "store" },
-      deliveryVerified: true,
-      status: "deployed",
-    });
-    // A release tag counts only for `shipment: release` work.
-    expect(item(report, "sk-0001").delivery).toMatchObject({
-      deployed: null,
-      heuristicDeployment: null,
-    });
-  });
-
-  it("verifies done items only against a declared shipment", () => {
-    for (const id of ["sg-0008", "sg-0013", "sg-0014"]) {
-      expect(item(report, id)).toMatchObject({
-        deliveryEvidence: null,
-        deliveryVerified: null,
-        status: "done",
-      });
-    }
-    expect(report.items.filter((entry) => entry.deliveryVerified === false)).toEqual([]);
-  });
-
-  it("joins imported requests and blockers", () => {
-    const sg6 = item(report, "sg-0006");
-    expect(sg6).not.toHaveProperty("protocol");
-    expect(sg6.requests).toMatchObject([{ id: "request-sg6", question: "pending", state: "open" }]);
-    expect(sg6).toMatchObject({ blocked: false });
-    expect(item(report, "sg-0012")).toMatchObject({
-      blocked: true,
-      blocker: "Waiting on the sidecar art",
-      owner: `${GAME}/art`,
-      status: "in-progress",
-    });
-    expect(item(report, "sg-0001")).toMatchObject({
-      blocked: false,
-      blocker: null,
-      owner: null,
-      requests: [{ id: "request-closed", owner: TECH_ROLE, state: "closed" }],
-    });
-    expect(report.items.map((entry) => entry.id)).not.toContain("request-closed");
-    expect(item(report, "request-new")).toMatchObject({
-      owner: null,
-      requests: [{ id: "request-new", owner: TECH_ROLE, state: "open", userSource: true }],
-      status: "requested",
-    });
-    expect(report.unmatchedRequests).toContainEqual(
-      expect.objectContaining({
-        id: "legacy-unmatched",
-        // An owner of no app reads as the root app's.
-        app: "game-coordinator",
-        work: ["missing-0001"],
-      }),
-    );
-  });
-
-  it("reports only the store sections, and work list the open items and requests", async () => {
-    const json = await cli(fixture);
-    expect(json.code, json.err).toBe(EXIT_OK);
-    const status = JSON.parse(json.out) as StatusReport;
-    expect(Object.keys(status).sort()).toEqual([
-      "activeHolds",
-      "filters",
-      "pendingQuestions",
-      "root",
-      "schema",
-      "staleChannels",
-      "store",
-      "unread",
-    ]);
-    expect(status).toMatchObject({
-      filters: { address: null },
-      schema: 3,
-      staleChannels: [],
-      store: { status: "available" },
-    });
-    const listed = JSON.parse((await workList(fixture)).out);
-    expect(ids(listed.items)).toEqual(
-      ids(
-        report.items.filter(
-          ({ status }) => !["cancelled", "declined", "done", "superseded"].includes(status),
+      const deployed = commit(game, "Deliver prior work", { "release.txt": "previous\n" });
+      git(game, "switch", "main");
+      const divergent = commit(game, "Develop current work", { "current.txt": "current\n" });
+      const ids = ["sg-0020", "sg-0021", "sg-0022"];
+      commit(
+        game,
+        "Record outcomes",
+        Object.fromEntries(
+          ids.map((id) => [`docs/work/${id}.md`, work(id, id, "done", { shipment: "deployment" })]),
         ),
-      ),
-    );
-    expect(ids(listed.requests)).toEqual(
-      ids(report.unmatchedRequests.filter(({ closedAt }) => closedAt === null)),
-    );
-    expect(ids(listed.requests)).toContain("legacy-unmatched");
-    // A search still reaches closed items.
-    expect(ids(JSON.parse((await workList(fixture, "sg-0008")).out).items)).toEqual(["sg-0008"]);
-  });
+      );
+      const store = Store.forLayout(TEST_CONTEXT, loadLayout(root));
+      try {
+        const actor = { nativeId: CLAUDE_TECH, role: TECH_ROLE };
+        for (const [id, merge, delivery] of [
+          ["sg-0020", merged, deployed],
+          ["sg-0021", divergent, deployed],
+          ["sg-0022", merged, "a".repeat(40)],
+        ] as const) {
+          const ref = { id, repository: GAME };
+          recordEvidence(store, actor, { ref, sha: merge, stage: "merged" });
+          recordEvidence(store, actor, { ref, sha: delivery, stage: "deployed" });
+        }
+      } finally {
+        store.close();
+      }
+      const status = all(shipped, GAME, true);
+      expect(item(status, "sg-0020")).toMatchObject({
+        deliveryEvidence: "deployed",
+        deliverySource: { deployment: "store" },
+        deliveryVerified: true,
+      });
+      expect(item(status, "sg-0021").deliveryVerified).toBe(false);
+      expect(item(status, "sg-0022").deliveryVerified).toBe(false);
+    });
 
-  it("keeps the approval evidence of user-originated items", () => {
-    expect(ids(report.items.filter((entry) => entry.userOriginated))).toEqual([
-      "request-new",
-      "sg-0002",
-      "sg-0008",
-    ]);
-    expect(item(report, "sg-0008")).toMatchObject({
-      delivery: {
+    it("derives each status by precedence", () => {
+      const statuses = Object.fromEntries(report.items.map((entry) => [entry.id, entry.status]));
+      expect(statuses).toEqual({
+        "request-new": "requested",
+        "legacy-unmatched": "requested",
+        "sg-0001": "approved",
+        "sg-0002": "proposed",
+        "sg-0003": "declined",
+        "sg-0004": "cancelled",
+        "sg-0005": "superseded",
+        "sg-0006": "approved",
+        "sg-0007": "approved",
+        "sg-0008": "done",
+        "sg-0009": "approved",
+        "sg-0010": "approved",
+        "sg-0011": "approved",
+        "sg-0012": "in-progress",
+        "sg-0013": "done",
+        "sg-0014": "done",
+        "sg-0015": "approved",
+        "sg-0016": "deployed",
+        "sk-0001": "done",
+        "sk-0002": "approved",
+        "sk-0003": "approved",
+      });
+      expect(item(report, "sg-0005").replacement).toBe("sg-0006");
+      expect(item(report, "request-new")).toMatchObject({
+        app: GAME,
+        title: "Fixture request-new",
+        workFile: null,
+      });
+    });
+
+    it("keeps ID and title citations as heuristic lineage", () => {
+      expect(item(report, "sg-0001").delivery.landing).toBeNull();
+      expect(item(report, "sg-0007").delivery).toEqual({
         deployed: null,
-        landing: { sha: fixture.sha.sg8 },
+        heuristicDeployment: null,
+        landing: { at: expect.any(String), rule: "id", sha: fixture.sha.sg7 },
         onOrigin: true,
-      },
-      workFile: {
-        addedIn: fixture.sha.approve,
-        commit: fixture.sha.sg8,
-        path: "docs/work/sg-0008.md",
-      },
+      });
+      expect(item(report, "sg-0008").delivery.landing).toMatchObject({
+        rule: "done-flip",
+        sha: fixture.sha.sg8,
+      });
+      // A docs-only commit setting done still lands the item; the ID citation there does not.
+      expect(item(report, "sg-0013").delivery.landing).toMatchObject({
+        rule: "done-flip",
+        sha: fixture.sha.sg13,
+      });
+      expect(item(report, "sk-0001").delivery.landing).toMatchObject({
+        rule: "done-flip",
+        sha: fixture.sha.sk1,
+      });
+      expect(item(report, "sg-0010").delivery).toMatchObject({
+        landing: { rule: "title", sha: fixture.sha.sg10 },
+        onOrigin: false,
+      });
+      expect(item(report, "sg-0011").delivery.landing).toBeNull();
+      expect(item(report, "sg-0001").workFile?.addedIn).toBe(fixture.sha.approve);
+      expect(item(report, "sg-0011").workFile?.addedIn).toBe(fixture.sha.number);
+    });
+
+    it("takes deployment only from recorded evidence and release tags", () => {
+      for (const id of ["sg-0009", "sg-0015"]) {
+        expect(item(report, id)).toMatchObject({
+          delivery: { deployed: null, heuristicDeployment: null, landing: { rule: "id" } },
+          deliverySource: { deployment: null, landing: null },
+          deliveryVerified: null,
+          status: "approved",
+        });
+      }
+      expect(item(report, "sg-0016")).toMatchObject({
+        delivery: { deployed: null, landing: { rule: "recorded-merge", sha: fixture.sha.sg9 } },
+        deliveryEvidence: "deployed",
+        deliverySource: { deployment: "store", landing: "store" },
+        deliveryVerified: true,
+        status: "deployed",
+      });
+      // A release tag counts only for `shipment: release` work.
+      expect(item(report, "sk-0001").delivery).toMatchObject({
+        deployed: null,
+        heuristicDeployment: null,
+      });
+    });
+
+    it("verifies done items only against a declared shipment", () => {
+      for (const id of ["sg-0008", "sg-0013", "sg-0014"]) {
+        expect(item(report, id)).toMatchObject({
+          deliveryEvidence: null,
+          deliveryVerified: null,
+          status: "done",
+        });
+      }
+      expect(report.items.filter((entry) => entry.deliveryVerified === false)).toEqual([]);
+    });
+
+    it("joins imported requests and blockers", () => {
+      const sg6 = item(report, "sg-0006");
+      expect(sg6).not.toHaveProperty("protocol");
+      expect(sg6.requests).toMatchObject([
+        { id: "request-sg6", question: "pending", state: "open" },
+      ]);
+      expect(sg6).toMatchObject({ blocked: false });
+      expect(item(report, "sg-0012")).toMatchObject({
+        blocked: true,
+        blocker: "Waiting on the sidecar art",
+        owner: `${GAME}/art`,
+        status: "in-progress",
+      });
+      expect(item(report, "sg-0001")).toMatchObject({
+        blocked: false,
+        blocker: null,
+        owner: null,
+        requests: [{ id: "request-closed", owner: TECH_ROLE, state: "closed" }],
+      });
+      expect(report.items.map((entry) => entry.id)).not.toContain("request-closed");
+      expect(item(report, "request-new")).toMatchObject({
+        owner: null,
+        requests: [{ id: "request-new", owner: TECH_ROLE, state: "open", userSource: true }],
+        status: "requested",
+      });
+      expect(report.unmatchedRequests).toContainEqual(
+        expect.objectContaining({
+          id: "legacy-unmatched",
+          // An owner of no app reads as the root app's.
+          app: "game-coordinator",
+          work: ["missing-0001"],
+        }),
+      );
+    });
+
+    it("lists the open items and open requests, and finds a closed item by search", async () => {
+      const listed = JSON.parse((await workList(fixture)).out);
+      expect(ids(listed.items)).toEqual(
+        ids(
+          report.items.filter(
+            ({ status }) => !["cancelled", "declined", "done", "superseded"].includes(status),
+          ),
+        ),
+      );
+      expect(ids(listed.requests)).toEqual(
+        ids(report.unmatchedRequests.filter(({ closedAt }) => closedAt === null)),
+      );
+      expect(ids(listed.requests)).toContain("legacy-unmatched");
+      // A search still reaches closed items.
+      expect(ids(JSON.parse((await workList(fixture, "sg-0008")).out).items)).toEqual(["sg-0008"]);
+    });
+
+    it("keeps the approval evidence of user-originated items", () => {
+      expect(ids(report.items.filter((entry) => entry.userOriginated))).toEqual([
+        "request-new",
+        "sg-0002",
+        "sg-0008",
+      ]);
+      expect(item(report, "sg-0008")).toMatchObject({
+        delivery: {
+          deployed: null,
+          landing: { sha: fixture.sha.sg8 },
+          onOrigin: true,
+        },
+        workFile: {
+          addedIn: fixture.sha.approve,
+          commit: fixture.sha.sg8,
+          path: "docs/work/sg-0008.md",
+        },
+      });
+    });
+
+    it("assigns approved work to its owner, then to its design area", async () => {
+      const scoped = await buildFixture();
+      const art = `${GAME}/art`;
+      commit(scoped.game, "Assign approved work", {
+        "docs/work/sg-0017.md": work("sg-0017", "Assigned to Art", "approved", { owner: art }),
+        "docs/work/sg-0018.md": work("sg-0018", "Owned by its design area", "approved"),
+        "docs/work/sg-0019.md": work("sg-0019", "Assigned to Gameplay", "approved", {
+          owner: `${GAME}/gameplay`,
+        }),
+      });
+      const listed = JSON.parse((await workList(scoped)).out) as {
+        items: { id: string; owner: string | null }[];
+      };
+      const owners = Object.fromEntries(listed.items.map(({ id, owner }) => [id, owner]));
+      expect([owners["sg-0017"], owners["sg-0018"], owners["sg-0019"]]).toEqual([
+        art,
+        TECH_ROLE,
+        `${GAME}/gameplay`,
+      ]);
+    });
+
+    it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
+      const before = fingerprint(fixture.base);
+      await cli(fixture, "--format", "markdown");
+      await workList(fixture);
+      await workList(fixture, "--closed", "--since", "2026-01-01", "--audit");
+      expect(fingerprint(fixture.base)).toEqual(before);
+    });
+
+    it("reads each repository in a fixed number of git calls", () => {
+      const measure = () => {
+        const calls: { cwd: string; command: string }[] = [];
+        collectInventory({ git: countingGit(calls), io: { env: {} } }, fixture.root);
+        return { calls };
+      };
+      const first = measure();
+      const logs = first.calls.filter((call) => call.command === "log");
+      expect(logs).toHaveLength(6);
+      // Two per app, to resolve its checkout.
+      expect(first.calls.filter((call) => call.command === "rev-parse")).toHaveLength(6);
+
+      const files: Record<string, string> = {};
+      for (let index = 100; index < 130; index += 1) {
+        files[`docs/work/sg-0${index}.md`] = work(`sg-0${index}`, `Bulk item ${index}`, "approved");
+      }
+      commit(fixture.game, "Approve the bulk items", files);
+      for (let index = 100; index < 130; index += 10) {
+        commit(fixture.game, `Land sg-0${index}`, { [`src/bulk-${index}.ts`]: `${index}\n` });
+      }
+      const second = measure();
+      expect(second.calls.map((call) => call.command)).toEqual(
+        first.calls.map((call) => call.command),
+      );
+      const bulk = all(fixture, GAME).items.filter(
+        (entry) => entry.id.startsWith("sg-01") && entry.delivery.landing?.rule === "id",
+      );
+      expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
     });
   });
 
-  it("scopes the store sections by address", () => {
-    const tech = run(fixture, TECH_ROLE);
-    expect(tech.filters).toEqual({ address: TECH_ROLE });
-    expect(tech.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
-    expect(tech.unread).toMatchObject([
-      { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
-    ]);
-    expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
-    const kit = run(fixture, KIT);
-    expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
-    expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");
-    expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
-  });
-
-  it("accepts and ignores the deprecated --store-only, --state, --since and --audit", async () => {
-    const plain = await cli(fixture, TECH_ROLE);
-    for (const extra of [
-      ["--store-only"],
-      ["--since", "2026-01-01"],
-      ["--since", "yesterday"],
-      ["--state", "done", "--state", "shipped"],
-      ["--audit"],
-    ]) {
-      // eslint-disable-next-line no-await-in-loop
-      expect(await cli(fixture, TECH_ROLE, ...extra), extra.join(" ")).toEqual(plain);
-    }
-  });
-
-  it("refuses with a store refusal a retry cannot clear, after the partial report", async () => {
-    const pointed = await buildFixture();
-    writeFileSync(join(pointed.root, ".coordination-kit", "work-protocol.json"), "{}\n");
-    const result = await cli(pointed);
-    expect(result).toMatchObject({ code: EXIT_REFUSED });
-    expect(JSON.parse(result.err)).toMatchObject({ error: "external-state-root" });
-    expect(JSON.parse(result.out).store).toEqual({
-      reason: "external-state-root",
-      status: "unavailable",
+  describe("status", () => {
+    it("reports only the store sections", async () => {
+      const json = await cli(fixture);
+      expect(json.code, json.err).toBe(EXIT_OK);
+      const status = JSON.parse(json.out) as StatusReport;
+      expect(Object.keys(status).sort()).toEqual([
+        "activeHolds",
+        "filters",
+        "pendingQuestions",
+        "root",
+        "schema",
+        "staleChannels",
+        "store",
+        "unread",
+      ]);
+      expect(status).toMatchObject({
+        filters: { address: null },
+        schema: 3,
+        staleChannels: [],
+        store: { status: "available" },
+      });
     });
-    // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
-    expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");
-    expect(storeUnavailableReason(new Error("EIO: i/o error"))).toBe("store-unreadable");
-  });
 
-  it("takes one optional address and none of the removed scope options", async () => {
-    expect(() => run(fixture, `${GAME}/*`)).toThrow(StatusUsageError);
-    const removed = [
-      ["--app", GAME],
-      ["--kit", KIT],
-      ["--role", TECH_ROLE],
-      ["--workspace", "other"],
-      ["--scope", "all"],
-      ["--verify-since", AT],
-      ["--json"],
-      ["--format", "yaml"],
-      ["Missing"],
-      [GAME, KIT],
-    ];
-    const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
-    expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
-    const unknown = await cli(fixture, "missing");
-    expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
-    expect(unknown.err).toBe('{"error":"unknown-address"}\n');
-  });
-
-  it("assigns approved work to its owner, then to its design area", async () => {
-    const scoped = await buildFixture();
-    const art = `${GAME}/art`;
-    commit(scoped.game, "Assign approved work", {
-      "docs/work/sg-0017.md": work("sg-0017", "Assigned to Art", "approved", { owner: art }),
-      "docs/work/sg-0018.md": work("sg-0018", "Owned by its design area", "approved"),
-      "docs/work/sg-0019.md": work("sg-0019", "Assigned to Gameplay", "approved", {
-        owner: `${GAME}/gameplay`,
-      }),
+    it("scopes the store sections by address", () => {
+      const tech = run(fixture, TECH_ROLE);
+      expect(tech.filters).toEqual({ address: TECH_ROLE });
+      expect(tech.pendingQuestions).toMatchObject([{ id: "exact-question", work: "sg-0001" }]);
+      expect(tech.unread).toMatchObject([
+        { id: UNREAD, to: TECH_ROLE, wake: { outcome: "unknown" } },
+      ]);
+      expect(tech.activeHolds).toMatchObject([{ id: "exact-hold", scope: "role" }]);
+      const kit = run(fixture, KIT);
+      expect([kit.pendingQuestions, kit.unread, kit.activeHolds]).toEqual([[], [], []]);
+      expect(() => run(fixture, "nowhere")).toThrow("unknown app: nowhere");
+      expect(() => run(fixture, "No/where")).toThrow(StatusUsageError);
     });
-    const listed = JSON.parse((await workList(scoped)).out) as {
-      items: { id: string; owner: string | null }[];
-    };
-    const owners = Object.fromEntries(listed.items.map(({ id, owner }) => [id, owner]));
-    expect([owners["sg-0017"], owners["sg-0018"], owners["sg-0019"]]).toEqual([
-      art,
-      TECH_ROLE,
-      `${GAME}/gameplay`,
-    ]);
-  });
 
-  it("prints the store sections as a digest with --format markdown", async () => {
-    const digest = await cli(fixture, "--format", "markdown");
-    expect(digest.code).toBe(EXIT_OK);
-    expect(digest.out).toContain("Scope: all.");
-    expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
-    expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
-    expect(digest.out).toContain("## Unread originals (1)");
-    expect(digest.out).toContain(`- ${UNREAD} (${TECH_ROLE}) unknown`);
-    expect(digest.out.match(/^## .*$/gm)).toEqual([
-      "## Recorded pending questions",
-      "## Unread originals (1)",
-      "## Active holds",
-    ]);
-    expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
-    expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
-  });
+    it("accepts and ignores the deprecated --store-only, --state, --since and --audit", async () => {
+      const plain = await cli(fixture, TECH_ROLE);
+      for (const extra of [
+        ["--store-only"],
+        ["--since", "2026-01-01"],
+        ["--since", "yesterday"],
+        ["--state", "done", "--state", "shipped"],
+        ["--audit"],
+      ]) {
+        // eslint-disable-next-line no-await-in-loop
+        expect(await cli(fixture, TECH_ROLE, ...extra), extra.join(" ")).toEqual(plain);
+      }
+    });
 
-  it("writes nothing: trees, refs and coordinator state are unchanged", async () => {
-    const before = fingerprint(fixture.base);
-    await cli(fixture, "--format", "markdown");
-    await workList(fixture);
-    await workList(fixture, "--closed", "--since", "2026-01-01", "--audit");
-    expect(fingerprint(fixture.base)).toEqual(before);
-  });
+    it("refuses with a store refusal a retry cannot clear, after the partial report", async () => {
+      const pointed = await buildFixture();
+      writeFileSync(join(pointed.root, ".coordination-kit", "work-protocol.json"), "{}\n");
+      const result = await cli(pointed);
+      expect(result).toMatchObject({ code: EXIT_REFUSED });
+      expect(JSON.parse(result.err)).toMatchObject({ error: "external-state-root" });
+      expect(JSON.parse(result.out).store).toEqual({
+        reason: "external-state-root",
+        status: "unavailable",
+      });
+      // The reason keeps a store refusal's own code; only an unexpected failure is store-unreadable.
+      expect(storeUnavailableReason(new StoreError("journal-corrupt"))).toBe("journal-corrupt");
+      expect(storeUnavailableReason(new Error("EIO: i/o error"))).toBe("store-unreadable");
+    });
 
-  it("reads each repository in a fixed number of git calls", () => {
-    const measure = () => {
-      const calls: { cwd: string; command: string }[] = [];
-      collectInventory({ git: countingGit(calls), io: { env: {} } }, fixture.root);
-      return { calls };
-    };
-    const first = measure();
-    const logs = first.calls.filter((call) => call.command === "log");
-    expect(logs).toHaveLength(6);
-    // Two per app, to resolve its checkout.
-    expect(first.calls.filter((call) => call.command === "rev-parse")).toHaveLength(6);
+    it("takes one optional address and none of the removed scope options", async () => {
+      expect(() => run(fixture, `${GAME}/*`)).toThrow(StatusUsageError);
+      const removed = [
+        ["--app", GAME],
+        ["--kit", KIT],
+        ["--role", TECH_ROLE],
+        ["--workspace", "other"],
+        ["--scope", "all"],
+        ["--verify-since", AT],
+        ["--json"],
+        ["--format", "yaml"],
+        ["Missing"],
+        [GAME, KIT],
+      ];
+      const invalid = await Promise.all(removed.map((args) => cli(fixture, ...args)));
+      expect(invalid.map(({ code }) => code)).toEqual(removed.map(() => EXIT_USAGE));
+      const unknown = await cli(fixture, "missing");
+      expect(unknown).toMatchObject({ code: EXIT_REFUSED, out: "" });
+      expect(unknown.err).toBe('{"error":"unknown-address"}\n');
+    });
 
-    const files: Record<string, string> = {};
-    for (let index = 100; index < 130; index += 1) {
-      files[`docs/work/sg-0${index}.md`] = work(`sg-0${index}`, `Bulk item ${index}`, "approved");
-    }
-    commit(fixture.game, "Approve the bulk items", files);
-    for (let index = 100; index < 130; index += 10) {
-      commit(fixture.game, `Land sg-0${index}`, { [`src/bulk-${index}.ts`]: `${index}\n` });
-    }
-    const second = measure();
-    expect(second.calls.map((call) => call.command)).toEqual(
-      first.calls.map((call) => call.command),
-    );
-    const bulk = all(fixture, GAME).items.filter(
-      (entry) => entry.id.startsWith("sg-01") && entry.delivery.landing?.rule === "id",
-    );
-    expect(bulk.map(({ id }) => id).sort()).toEqual(["sg-0100", "sg-0110", "sg-0120"]);
+    it("prints the store sections as a digest with --format markdown", async () => {
+      const digest = await cli(fixture, "--format", "markdown");
+      expect(digest.code).toBe(EXIT_OK);
+      expect(digest.out).toContain("Scope: all.");
+      expect(digest.out).toContain(`Codex thread ${CODEX_TECH}`);
+      expect(digest.out).toContain("Option 1. First (First candidate.)\n  - Option 2. Second");
+      expect(digest.out).toContain("## Unread originals (1)");
+      expect(digest.out).toContain(`- ${UNREAD} (${TECH_ROLE}) unknown`);
+      expect(digest.out.match(/^## .*$/gm)).toEqual([
+        "## Recorded pending questions",
+        "## Unread originals (1)",
+        "## Active holds",
+      ]);
+      expect((await cli(fixture, "nowhere")).code).toBe(EXIT_REFUSED);
+      expect((await cli(fixture, "No/where")).code).toBe(EXIT_USAGE);
+    });
   });
 });
 
-describe("status with a configured default branch and remote", () => {
+describe("work inventory with a configured default branch and remote", () => {
   it("reads the configured branch and its remote-tracking ref, not main", () => {
     const base = mkdtempSync(join(tmpdir(), "status-branch-"));
     const root = join(base, "project");
