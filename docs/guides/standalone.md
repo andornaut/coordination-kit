@@ -224,8 +224,8 @@ workspace, pass the app: `ck work sync dashboard`.
 With `workSync` set, every work command that records a change (`work new`, `start`, `block`,
 `unblock`, `ready`, `verify` and `cancel`) runs the sync after recording it and reports the result
 as `sync` in its output. Work stays offline first: a failed sync never undoes the recorded change.
-A remote the sync cannot reach, or a journal branch that keeps moving while it pushes, leaves
-`sync.status` `pending` and the command exits as usual; the next transition or `ck work sync`
+A remote the sync cannot reach, a journal branch that keeps moving while it pushes, or another
+sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the next transition or `ck work sync`
 retries. Conflicts, invalid work files and every other failure, including refused credentials,
 need handling: `sync.status` is `problems` or `refused` and the command exits 1. See
 [sync after a transition](../reference/commands.md#sync-after-a-transition).
@@ -262,7 +262,8 @@ ck work sync --resolve sk-0001=published
 `published` imports the published entries this clone lacks, such as the cancel, as new local
 entries; a start or close this clone already recorded stays. `local` publishes this clone's form
 in place of the published one, and the other clone then reports the item as a conflict to
-resolve. Neither removes a local entry.
+resolve. Neither removes a local entry. Only an item sync reported as a conflict can be resolved
+(`work-resolve-unneeded` otherwise), and it stays a conflict until the resolution is published.
 
 An item whose work file on main differs from the journal in owner or status stays in `conflicts`
 until the default branches agree: pull the default branch and sync again. A work file that breaks

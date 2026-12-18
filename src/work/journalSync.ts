@@ -183,7 +183,8 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
   if (tip) {
     git.pin(tip);
   }
-  saveCursor(run, { conflicts: diverged, tip }, tip === null);
+  // A resolved item stays held until its resolution is published.
+  saveCursor(run, { conflicts: [...diverged, ...resolved].sort(), tip }, tip === null);
   const published = git.publish(merged, tip, previousTip);
   git.pin(published);
   saveCursor(run, { conflicts: diverged, tip: published }, false);
@@ -234,6 +235,15 @@ export async function syncApp(
     return withLock(
       join(layout.varDir, "work-sync.lock"),
       () => {
+        const held = readCursor(path, app.id).conflicts ?? [];
+        for (const id of resolve.keys()) {
+          if (!held.includes(id)) {
+            throw new ReasonedStoreError(
+              "work-resolve-unneeded",
+              `${id} is not a conflict this clone holds; only a conflict sync reported resolves`,
+            );
+          }
+        }
         for (let attempt = 1; ; attempt++) {
           try {
             return syncJournal(
@@ -260,12 +270,16 @@ export function syncProblems(result: SyncResult): boolean {
 
 /**
  * Sync failures a later retry can clear, which leave a transition's sync pending: a fetch or push
- * that could not reach the remote, and a push rejected because the remote branch kept moving.
- * Every other failure, including refused credentials, needs handling.
+ * that could not reach the remote, a push rejected because the remote branch kept moving, the
+ * store or the sync lock held by another process, and local work recorded during the sync. Every
+ * other failure, including refused credentials, needs handling.
  */
 export const SYNC_TRANSIENT_CODES: ReadonlySet<string> = new Set([
+  "journal-busy",
+  "work-local-changed",
   "work-push-unconfirmed",
   "work-remote-unreachable",
+  "work-sync-busy",
 ]);
 
 /**
@@ -303,7 +317,7 @@ export async function syncAfter(context: WorkContext, app: App): Promise<SyncNot
       return {
         code: "work-sync-busy",
         reason: "another work sync holds the lock",
-        status: "refused",
+        status: "pending",
       };
     }
     if (error instanceof StoreError) {

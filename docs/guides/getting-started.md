@@ -191,8 +191,9 @@ printing it, until you close it. See the [messages reference](../reference/messa
 [Git work sync](standalone.md#share-work-through-git) shares work metadata across checkouts, in
 standalone projects and shared workspaces, through a journal branch on the app's remote that
 anyone who can read the repository can read. It is opt-in per app: set `"workSync": true` on the
-app in `coordination-kit.json`, else `work sync` refuses with `work-sync-disabled`. To inspect sync output before publishing real work,
-run sync in a disposable copy with a local bare Git remote and inspect the resulting branch there.
+app in `coordination-kit.json`, else `work sync` refuses with `work-sync-disabled`. To inspect
+sync output before publishing real work, run sync in a disposable copy with a local bare Git
+remote and inspect the resulting branch there.
 
 ## Next step
 

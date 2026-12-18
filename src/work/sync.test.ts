@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { ReasonedStoreError } from "../store/types.ts";
 import { type Entry, type Item, type Journal, validate } from "./journal.ts";
-import { combine, reconcile } from "./sync.ts";
+import { combine, gitFailure, reconcile } from "./sync.ts";
 
 const APP = "sample-kit";
 const OWNER = APP;
@@ -100,6 +100,21 @@ describe("journal reconcile", () => {
     expect(taken.merged.get("sk-0001")).toEqual(item("sk-0001", started, ready, blocked));
   });
 
+  it("applies a resolution only to a held item", () => {
+    const local = journal(item("sk-0001", started));
+    const remote = journal(item("sk-0001", started, ready));
+    const resolve = new Map([["sk-0001", "local" as const]]);
+    const free = reconcile(new Map(), local, remote, undefined, { resolve });
+    expect(free).toMatchObject({ resolved: [] });
+    expect(free.merged.get("sk-0001")).toEqual(remote.get("sk-0001"));
+    const held = reconcile(remote, local, remote, undefined, {
+      held: new Set(["sk-0001"]),
+      resolve,
+    });
+    expect(held).toMatchObject({ resolved: ["sk-0001"] });
+    expect(held.merged.get("sk-0001")).toEqual(local.get("sk-0001"));
+  });
+
   it("refuses a remote that lost an item the clone saw, and an item `admit` refuses", () => {
     const base = journal(item("sk-0001", started, ready));
     expect(() => reconcile(base, base, journal())).toThrow("work-journal-history-lost");
@@ -130,6 +145,96 @@ describe("journal validation", () => {
     );
     expect(check({ ...started, role: "other-role" })).toBe(
       "work-journal-invalid: sk-0001: work.started: not by its owner",
+    );
+  });
+});
+
+describe("Git failures", () => {
+  const unreachable = "work-remote-unreachable";
+  const denied = "work-remote-denied";
+  const moved = "work-push-unconfirmed";
+  const failed = "work-git-failed";
+  const lost = "fatal: Could not read from remote repository.";
+  const url = "fatal: unable to access 'https://remote.invalid/x.git/'";
+  it.each([
+    ["fetch", `${url}: Could not resolve host: remote.invalid`, unreachable],
+    [
+      "fetch",
+      `ssh: Could not resolve hostname remote.invalid: Name or service not known\n${lost}`,
+      unreachable,
+    ],
+    [
+      "fetch",
+      "ssh: Could not resolve hostname remote.invalid: Temporary failure in name resolution",
+      unreachable,
+    ],
+    [
+      "fetch",
+      `ssh: connect to host remote.invalid port 22: Connection refused\n${lost}`,
+      unreachable,
+    ],
+    ["fetch", "ssh: connect to host remote.invalid port 22: Connection timed out", unreachable],
+    ["ls-remote", "ssh: connect to host remote.invalid port 22: Operation timed out", unreachable],
+    ["fetch", `${url}: Recv failure: Connection reset by peer`, unreachable],
+    ["fetch", "ssh: connect to host remote.invalid port 22: Network is unreachable", unreachable],
+    ["fetch", "ssh: connect to host remote.invalid port 22: No route to host", unreachable],
+    ["fetch", `${url}: Failed to connect to remote.invalid port 443 after 3 ms`, unreachable],
+    ["fetch", `${url}: Couldn't connect to server`, unreachable],
+    [
+      "fetch",
+      "error: RPC failed; HTTP 502 curl 22 The requested URL returned error: 502",
+      unreachable,
+    ],
+    ["fetch", "error: RPC failed; curl 18 transfer closed with outstanding read data", unreachable],
+    ["fetch", "fatal: early EOF", unreachable],
+    ["push", `Connection closed by 192.0.2.1 port 22\n${lost}`, unreachable],
+    ["push", "kex_exchange_identification: read: Connection reset by peer", unreachable],
+    ["fetch", `git@remote.invalid: Permission denied (publickey).\n${lost}`, denied],
+    ["push", `ERROR: Permission to owner/repo.git denied to someone.\n${lost}`, denied],
+    ["push", "remote: HTTP Basic: Access denied", denied],
+    ["fetch", "fatal: Authentication failed for 'https://remote.invalid/x.git/'", denied],
+    [
+      "fetch",
+      "fatal: could not read Username for 'https://remote.invalid': terminal prompts disabled",
+      denied,
+    ],
+    ["fetch", `${url}: The requested URL returned error: 403`, denied],
+    ["fetch", `${url}: The requested URL returned error: 401`, denied],
+    ["fetch", `Host key verification failed.\n${lost}`, denied],
+    ["push", " ! [rejected]        abc -> coordination-kit-work (fetch first)", moved],
+    ["push", " ! [rejected]        abc -> coordination-kit-work (non-fast-forward)", moved],
+    ["push", " ! [rejected]        abc -> coordination-kit-work (stale info)", moved],
+    [
+      "push",
+      "remote: error: cannot lock ref 'refs/heads/coordination-kit-work': is at 2d57 but expected 5ade",
+      moved,
+    ],
+    [
+      "push",
+      " ! [remote rejected] abc -> coordination-kit-work (pre-receive hook declined)",
+      failed,
+    ],
+    ["fetch", "error: cannot lock ref 'refs/remotes/origin/x': Permission denied", failed],
+    ["fetch", `fatal: '/x' does not appear to be a git repository\n${lost}`, failed],
+    ["update-ref", "fatal: unable to connect: Connection refused", failed],
+  ])("%s: %s is %s", (command, stderr, code) => {
+    const remote = ["fetch", "ls-remote", "push"].includes(command);
+    expect(gitFailure(command, stderr, false, remote).code).toBe(code);
+  });
+
+  it("names Git's own message and drops URL credentials from the reason", () => {
+    const failure = gitFailure(
+      "fetch",
+      "remote: denied\nfatal: Authentication failed for 'https://user:secret@remote.invalid/x.git/'",
+      false,
+      true,
+    );
+    expect(failure.reason).toBe(
+      "git fetch: fatal: Authentication failed for 'https://remote.invalid/x.git/'",
+    );
+    expect(gitFailure("fetch", "", true, true).code).toBe(unreachable);
+    expect(gitFailure("fetch", "error: one\nerror: two", false, true).reason).toBe(
+      "git fetch: error: one",
     );
   });
 });

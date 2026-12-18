@@ -671,14 +671,20 @@ its change, and `sync` reports the result. A failed sync never undoes the record
 | `pending`     | `{code, reason}`: a transient failure. The next transition or `work sync` retries.            | The command's own |
 | `refused`     | `{code, reason}`: any other failure, which a retry repeats.                                   | 1                 |
 
-Transient failures are `work-remote-unreachable`, a fetch or push that could not reach the remote
-(an unresolvable host, a refused, reset or timed-out connection, or an unreachable network), and
-`work-push-unconfirmed`, a push the remote rejected because its branch kept moving after the sync
-fetched and reconciled again. Every other failure needs handling, including
-`work-remote-denied` (refused credentials or access), `work-git-failed`, `work-journal-diverged`,
-`work-journal-history-lost`, `work-journal-tree-invalid`, `work-journal-item-invalid`,
-`work-journal-tip-invalid`, `work-journal-invalid`, `work-cursor-invalid`, and
-`work-sync-busy`, another sync holding the app's sync lock.
+Transient failures are those a retry clears:
+
+- `work-remote-unreachable`: a fetch or push that could not reach the remote, such as an
+  unresolvable host, a refused, reset, closed or timed-out connection, an unreachable network, an
+  HTTP 5xx response or a transfer cut short.
+- `work-push-unconfirmed`: a push the remote rejected because its branch kept moving after the sync
+  fetched and reconciled again.
+- `work-sync-busy` and `journal-busy`: another process holds the app's sync lock or the store.
+- `work-local-changed`: another command recorded work while the sync ran.
+
+Every other failure needs handling, including `work-remote-denied` (refused credentials or
+access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`,
+`work-journal-tree-invalid`, `work-journal-item-invalid`, `work-journal-tip-invalid`,
+`work-journal-invalid` and `work-cursor-invalid`.
 
 A proposal that `work propose` recorded in the store before Coordination Kit 21 is read-only
 history: [work list](#work-list) lists it with `kind: "proposed"` and [work show](#work-show)
@@ -933,7 +939,11 @@ every sync until `--resolve ID=local|published`, repeatable, settles it:
   a start or close the store already holds stays. The local entries the published item lacks
   stay and are published with it.
 
-A resolution applies only to a conflicting item whose work file on main matches.
+`--resolve` names only items the cursor holds as conflicts; any other ID refuses with
+`work-resolve-unneeded`, whose `reason` names it, before any Git work. A resolved item stays held
+until the sync that applies it publishes: a sync that fails after applying it reports the item as
+a conflict again, and the next `--resolve` applies it again. A resolution whose item's work file on
+main does not match is not applied.
 
 The clone's cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and, as
 `conflicts`, the items that stay conflicts until resolved. A cursor written before 22.0.0 may hold
@@ -944,12 +954,12 @@ trailer. After a restart the old journal still says which published entries this
 branch that no longer contains the cursor's tip refuses with `work-journal-diverged` unless its
 root commit records that tip, or a later tip that contains it, and an item that breaks the
 journal's rules refuses with `work-journal-invalid`, whose `reason` names the item and the rule.
-Git failures are
-`work-remote-unreachable` (transient, exit 1) when a fetch or push could not reach the remote,
-`work-remote-denied` when the remote refused the credentials or access, `work-push-unconfirmed`
-(transient, exit 1) when the branch kept moving through three attempts to fetch, reconcile and
-push, and `work-git-failed` otherwise. The [transitions](#sync-after-a-transition) classify
-the same failures. See
+Git failures are `work-remote-unreachable` (transient, exit 1) when a fetch or push could not reach
+the remote, `work-remote-denied` when the remote refused the credentials or access,
+`work-push-unconfirmed` (transient, exit 1) when the branch kept moving through three attempts to
+fetch, reconcile and push, and `work-git-failed` otherwise. Their `reason` names the Git command
+and Git's first `fatal:` or `error:` line, without credentials in a URL. The
+[transitions](#sync-after-a-transition) classify the same failures. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 
 ## Store

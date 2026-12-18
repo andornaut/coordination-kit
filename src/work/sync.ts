@@ -81,8 +81,9 @@ export type Resolution = "local" | "published";
  * keeps its remote form and imports nothing; the local form is never published or replaced.
  * `restarted` marks a remote that restarted the journal `base` came from.
  * `held` items diverged in an earlier sync and stay diverged until the sides are the same or
- * `resolve` settles them: `local` publishes the local form, `published` imports the published
- * entries the local side lacks and publishes the local entries the published side lacks.
+ * `resolve` settles them; it applies only to held items. `local` publishes the local form;
+ * `published` imports the published entries the local side lacks and publishes the local entries
+ * the published side lacks.
  */
 export function reconcile(
   base: Journal,
@@ -117,8 +118,8 @@ export function reconcile(
     if (same(item, current)) {
       continue;
     }
+    const choice = held.has(id) ? resolve.get(id) : undefined;
     let next = held.has(id) ? undefined : combine(base.get(id), item, current);
-    const choice = next === undefined ? resolve.get(id) : undefined;
     if (choice !== undefined) {
       resolved.add(id);
       next = choice === "local" ? item : union(current, item);
@@ -193,11 +194,17 @@ export function reconcile(
   };
 }
 /**
- * Git's messages for a remote it could not reach: name resolution, a refused, reset or timed-out
- * connection, or an unreachable network. A later retry can clear these.
+ * Git's messages for a remote it could not reach: name resolution, a refused, reset, closed or
+ * timed-out connection, an unreachable network, a server error or a transfer cut short. A later
+ * retry can clear these.
  */
 const UNREACHABLE = [
   /could not resolve host/i,
+  /returned error: 5\d\d/i,
+  /rpc failed/i,
+  /early eof/i,
+  /connection closed by /i,
+  /kex_exchange_identification/i,
   /could not resolve hostname/i,
   /temporary failure in name resolution/i,
   /name or service not known/i,
@@ -213,7 +220,8 @@ const UNREACHABLE = [
 
 /** Git's messages for credentials or access the remote refused. A retry repeats these. */
 const DENIED = [
-  /permission denied/i,
+  /permission denied \(/i,
+  /permission to \S+ denied/i,
   /authentication failed/i,
   /access denied/i,
   /could not read (username|password)/i,
@@ -223,7 +231,14 @@ const DENIED = [
 ];
 
 /** Git's messages for a push the remote rejected because its branch moved. */
-const MOVED = [/\[rejected\]/, /non-fast-forward/i, /fetch first/i, /stale info/i];
+const MOVED = [
+  /\[rejected\]/,
+  /non-fast-forward/i,
+  /fetch first/i,
+  /stale info/i,
+  // The branch moved between the remote's advertisement and its update.
+  /cannot lock ref .*: is at [0-9a-f]+ but expected [0-9a-f]+/i,
+];
 
 /**
  * The refusal for a failed Git step: a fetch or push that could not reach the remote is the
@@ -231,24 +246,40 @@ const MOVED = [/\[rejected\]/, /non-fast-forward/i, /fetch first/i, /stale info/
  * a push rejected because the remote moved is `work-push-unconfirmed`; anything else is
  * `work-git-failed`.
  */
-function gitFailure(command: string, stderr: string, timedOut: boolean, remote: boolean) {
-  const line =
-    stderr
-      .split("\n")
-      .map((text) => text.trim())
-      .find((text) => [...UNREACHABLE, ...DENIED].some((pattern) => pattern.test(text))) ?? "";
-  const reason = (detail: string) =>
-    `git ${command}${detail === "" ? "" : `: ${detail.replace(/[^\x20-\x7e]/g, "").slice(0, 200)}`}`;
-  if (remote && (timedOut || UNREACHABLE.some((pattern) => pattern.test(stderr)))) {
-    return new ReasonedStoreError("work-remote-unreachable", reason(line));
+export function gitFailure(
+  command: string,
+  stderr: string,
+  timedOut: boolean,
+  remote: boolean,
+): ReasonedStoreError {
+  const lines = stderr.split("\n").map((text) => text.trim());
+  const matched = (patterns: readonly RegExp[]) =>
+    lines.find((text) => patterns.some((pattern) => pattern.test(text)));
+  // Git's own summary: its first fatal line, else its first error line.
+  const summary =
+    lines.find((text) => text.startsWith("fatal:")) ??
+    lines.find((text) => text.startsWith("error:"));
+  const reason = (detail: string | undefined) => {
+    const parts = [...new Set([detail, summary].filter((part) => part !== undefined))];
+    const text = parts
+      .join("; ")
+      // Credentials in a remote URL stay out of the reason.
+      .replace(/\/\/[^/@\s]+@/g, "//")
+      .replace(/[^\x20-\x7e]/g, "");
+    return `git ${command}${text === "" ? "" : `: ${text}`}`.slice(0, 240);
+  };
+  const unreachable = matched(UNREACHABLE);
+  if (remote && (timedOut || unreachable !== undefined)) {
+    return new ReasonedStoreError("work-remote-unreachable", reason(unreachable));
   }
-  if (remote && DENIED.some((pattern) => pattern.test(stderr))) {
-    return new ReasonedStoreError("work-remote-denied", reason(line));
+  const denied = matched(DENIED);
+  if (remote && denied !== undefined) {
+    return new ReasonedStoreError("work-remote-denied", reason(denied));
   }
-  if (command === "push" && MOVED.some((pattern) => pattern.test(stderr))) {
+  if (command === "push" && matched(MOVED) !== undefined) {
     return new ReasonedStoreError("work-push-unconfirmed", "the remote journal branch moved");
   }
-  return new ReasonedStoreError("work-git-failed", reason(""));
+  return new ReasonedStoreError("work-git-failed", reason(undefined));
 }
 
 /** The Git commands that reach the remote. */
@@ -283,7 +314,7 @@ export function transport(
       throw gitFailure(
         command,
         result.stderr ?? "",
-        result.error !== undefined,
+        (result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT",
         REMOTE_COMMANDS.has(command),
       );
     }

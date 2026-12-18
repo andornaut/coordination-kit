@@ -120,7 +120,7 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     // A remote path that is no repository is a Git failure a retry repeats.
     const missing = await a.invoke("work", "sync");
     expect(missing.code).toBe(3);
-    expect(missing.err).toContain('"error":"work-git-failed","reason":"git ls-remote"');
+    expect(missing.err).toContain('"error":"work-git-failed","reason":"git ls-remote: fatal:');
     a.git("remote", "set-url", "origin", url);
     await a.ok("work", "sync");
     await b.ok("work", "sync");
@@ -399,6 +399,12 @@ describe("work sync against the work file on main", () => {
       expect(io.output().err).toBe("");
       return { code, json: JSON.parse(io.output().out) };
     }
+    /** A work command expected to refuse: its exit and stderr. */
+    async function refused(f: typeof a, ...args: string[]) {
+      const io = liveIo(f, f[app], session);
+      const code = await main(io, ["work", ...args]);
+      return { code, err: io.output().err };
+    }
     /**
      * Run `action` with the remote behind an SSH command that fails as an unreachable host or as
      * refused credentials do.
@@ -426,11 +432,13 @@ describe("work sync against the work file on main", () => {
     return {
       a,
       b,
+      bare,
       cleanup() {
         rmSync(a.base, { force: true, recursive: true });
         rmSync(b.base, { force: true, recursive: true });
       },
       failing,
+      refused,
       work,
     };
   }
@@ -515,7 +523,7 @@ describe("work sync against the work file on main", () => {
 
   it("keeps a start whose sync conflicts and exits 1, then resolves it either way", async () => {
     const id = "sk-0001";
-    const { a, b, cleanup, work } = pair("kit", {
+    const { a, b, bare, cleanup, refused, work } = pair("kit", {
       [id]: workFile(id, "Kit item", "approved", { owner: KIT }),
     });
     try {
@@ -525,6 +533,17 @@ describe("work sync against the work file on main", () => {
         json: { sync: { conflicts: [id], status: "problems" } },
       });
       expect((await work(a, "show", id)).json.record.state).toBe("started");
+      const unneeded = await refused(a, "sync", "--resolve", "sk-0002=local");
+      expect(unneeded.code).toBe(3);
+      expect(unneeded.err).toContain('"error":"work-resolve-unneeded","reason":"sk-0002 is not');
+      // A resolution whose publish fails stays held until a later sync publishes it.
+      const hook = join(bare, "hooks", "pre-receive");
+      writeFileSync(hook, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      const declined = await refused(a, "sync", "--resolve", `${id}=local`);
+      expect(declined.code).toBe(3);
+      expect(declined.err).toContain('"error":"work-git-failed","reason":"git push: error:');
+      expect(await work(a, "sync")).toMatchObject({ code: 1, json: { conflicts: [id] } });
+      rmSync(hook);
       // The local form replaces the published one; the other clone now conflicts.
       const local = await work(a, "sync", "--resolve", `${id}=local`);
       expect(local).toMatchObject({ code: 0, json: { conflicts: [], resolved: [id] } });
@@ -533,6 +552,64 @@ describe("work sync against the work file on main", () => {
       expect(published).toMatchObject({ code: 0, json: { resolved: [id], tip: local.json.tip } });
       expect(await work(b, "sync")).toMatchObject({ code: 0, json: { conflicts: [] } });
       expect(await work(a, "sync")).toMatchObject({ code: 0, json: { tip: local.json.tip } });
+    } finally {
+      cleanup();
+    }
+  });
+
+  it("fetches and reconciles again when the journal branch moves during a push", async () => {
+    const [first, second] = ["sk-0001", "sk-0002"];
+    const { a, bare, cleanup, work } = pair("kit", {
+      [first]: workFile(first, "First", "approved", { owner: KIT }),
+      [second]: workFile(second, "Second", "approved", { owner: KIT }),
+    });
+    const hook = join(a.kit, ".git", "hooks", "pre-push");
+    const count = join(a.base, "moves");
+    /** Move the remote journal branch before each of the next `limit` pushes. */
+    function moves(limit: number) {
+      rmSync(count, { force: true });
+      const remote = `git -c user.name=Test -c user.email=test@example.test --git-dir='${bare}'`;
+      writeFileSync(
+        hook,
+        [
+          "#!/bin/sh",
+          `n=$(cat '${count}' 2>/dev/null || echo 0)`,
+          `[ "$n" -ge ${limit} ] && exit 0`,
+          `echo $((n + 1)) > '${count}'`,
+          `tip=$(${remote} rev-parse refs/heads/coordination-kit-work) || exit 0`,
+          `moved=$(${remote} commit-tree "$tip^{tree}" -p "$tip" -m Moved)`,
+          `${remote} update-ref refs/heads/coordination-kit-work "$moved"`,
+          "",
+        ].join("\n"),
+        { mode: 0o755 },
+      );
+    }
+    const cursor = () =>
+      readdirSync(join(a.root, ".coordination-kit"))
+        .filter((name) => name.startsWith("work-sync-"))
+        .map((name) => JSON.parse(readFileSync(join(a.root, ".coordination-kit", name), "utf8")))
+        .find((saved) => saved.repository === KIT);
+    const head = () => git(bare, "rev-parse", "coordination-kit-work");
+    try {
+      expect((await work(a, "start", first)).json.sync).toMatchObject({ status: "synced" });
+      moves(1);
+      const raced = await work(a, "start", second);
+      expect(raced).toMatchObject({ code: 0, json: { sync: { status: "synced" } } });
+      expect(head()).toBe(raced.json.sync.tip);
+      expect(git(bare, "rev-list", "--count", "coordination-kit-work")).toBe("3");
+      expect(cursor()).toEqual({ repository: KIT, schema: 1, tip: raced.json.sync.tip });
+      // A branch that moves before every attempt leaves the sync pending.
+      moves(3);
+      expect(await work(a, "block", second, "--reason", "Waiting")).toMatchObject({
+        code: 0,
+        json: { sync: { code: "work-push-unconfirmed", status: "pending" } },
+      });
+      expect(cursor().tip).not.toBe(head());
+      rmSync(hook);
+      const synced = await work(a, "sync");
+      expect(synced).toMatchObject({ code: 0, json: { conflicts: [] } });
+      expect(head()).toBe(synced.json.tip);
+      expect(cursor()).toEqual({ repository: KIT, schema: 1, tip: synced.json.tip });
     } finally {
       cleanup();
     }
