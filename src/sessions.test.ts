@@ -146,7 +146,7 @@ test("the CLI refuses an unknown ADDRESS with exit 3", (t) => {
     roles: [roleEntry("operator", { app: "example", cwd: root })],
   };
   writeFileSync(entry, `console.log(${JSON.stringify(JSON.stringify(roleList))});\n`);
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 4 }));
+  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 5 }));
   for (const command of ["check", "status", "instructions", "start", "stop"]) {
     const result = spawnSync(process.execPath, [cli, command, "nobody", "--root", root], {
       encoding: "utf8",
@@ -302,7 +302,7 @@ test("check validates configuration and kit installs without inspecting sessions
   const args = ["--root", root];
   assert.throws(() => check(ports, args), ConfigMissing);
 
-  write({ schema: 4, delivery: { managed: true } });
+  write({ schema: 5, delivery: { managed: true } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     {
@@ -351,7 +351,7 @@ test("check validates configuration and kit installs without inspecting sessions
     warnings: [],
   });
 
-  write({ schema: 4, delivery: { notify: ["nobody"] } });
+  write({ schema: 5, delivery: { notify: ["nobody"] } });
   assert.equal(check(ports, args), 1);
   assert.deepEqual(report.problems, [
     {
@@ -362,7 +362,7 @@ test("check validates configuration and kit installs without inspecting sessions
   ]);
 
   // ops's short name is example/tech's session name; example/tech has no working directory.
-  write({ schema: 4 });
+  write({ schema: 5 });
   const missing = join(root, "tech");
   state.roles.push(
     roleEntry("example/tech", { app: "example", role: "tech", cwd: missing }),
@@ -389,10 +389,10 @@ test("check validates configuration and kit installs without inspecting sessions
   check(ports, args);
   const [invalid] = report.problems as { code: string; message: string }[];
   assert.equal(invalid?.code, "settings-invalid");
-  assert.match(String(invalid?.message), /schema must be 4/);
+  assert.match(String(invalid?.message), /schema must be 5/);
   assert.equal(report.delivery.managed, null);
 
-  write({ schema: 4, delivery: { managed: true } });
+  write({ schema: 5, delivery: { managed: true } });
   // Coordination Kit's problems and warnings keep their own codes, path and line.
   const brokenLink = {
     code: "broken-link",
@@ -432,7 +432,7 @@ test("check validates configuration and kit installs without inspecting sessions
 
   // An unmanaged runner, such as in a sessions-only workspace with no delivery app, skips
   // Delivery Kit's check.
-  write({ schema: 4 });
+  write({ schema: 5 });
   dkCalls.length = 0;
   assert.equal(check(ports, args), 1);
   assert.deepEqual(dkCalls, []);
@@ -464,7 +464,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
   mkdirSync(coordinationDir);
   writeFileSync(
     join(root, "workspace-kit.json"),
-    JSON.stringify({ schema: 4, delivery: { managed: true } }),
+    JSON.stringify({ schema: 5, delivery: { managed: true } }),
   );
   installMessagingFixture(layout, "21.0.0");
   let output: any;
@@ -679,7 +679,7 @@ test("start passes the registered role key to the nested session command", async
   const exit = await start(
     {
       ck: coordinationKit(roles),
-      readFile: () => JSON.stringify({ schema: 4 }),
+      readFile: () => JSON.stringify({ schema: 5 }),
       launchSessions: async (_ports: Ports, request: ResolvedRequest, revision?: number) => {
         assert.equal(revision, roles.revision);
         calls.push([request.command, ...request.addresses, request.root]);

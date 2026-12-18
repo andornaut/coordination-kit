@@ -67,13 +67,13 @@ export interface Layout {
  */
 export type LaunchMode = "bypass" | "auto";
 
-/** `claude` in workspace-kit.json, resolved. */
+/** `harnesses.claude` in workspace-kit.json, resolved. */
 export interface ClaudeSettings {
   mode: LaunchMode;
   remoteControl: boolean;
 }
 
-/** `codex` in workspace-kit.json, resolved. */
+/** `harnesses.codex` in workspace-kit.json, resolved. */
 export interface CodexSettings {
   mode: LaunchMode;
 }

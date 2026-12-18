@@ -26,7 +26,7 @@ function workspace(t: TestContext) {
   writeFileSync(
     join(root, "workspace-kit.json"),
     JSON.stringify({
-      schema: 4,
+      schema: 5,
       namespace: "fixture",
       delivery: { managed: true },
     }),

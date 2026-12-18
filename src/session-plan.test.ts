@@ -193,25 +193,28 @@ test("requires an exact registered role while preserving the existing pane bindi
   assert.deepEqual(calls[0], ["set-option", "-p", "-t", "%8", "@session-role", "ops"]);
 });
 
-test("reads schema 4 settings with defaults for every key but the schema", () => {
+test("reads schema 5 settings with defaults for every key but the schema", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
   const notify = ["games-workspace"];
-  assert.deepEqual(settings({ schema: 4, delivery: { managed: true, notify } }), {
+  assert.deepEqual(settings({ schema: 5, delivery: { managed: true, notify } }), {
     ...workspaceDefaults,
     deliveryManaged: true,
     deliveryNotify: notify,
   });
-  const defaults = settings({ schema: 4 });
+  const defaults = settings({ schema: 5 });
   assert.equal(defaults.deliveryManaged, false);
   assert.deepEqual(defaults.deliveryNotify, []);
-  assert.deepEqual(settings({ schema: 4, claude: {}, codex: {}, delivery: {} }), defaults);
+  assert.deepEqual(settings({ schema: 5, harnesses: {}, delivery: {} }), defaults);
+  assert.deepEqual(
+    settings({ schema: 5, harnesses: { claude: {}, codex: {} }, delivery: {} }),
+    defaults,
+  );
   assert.deepEqual(
     settings({
-      schema: 4,
+      schema: 5,
       namespace: "games",
-      claude: { mode: "bypass", remoteControl: false },
-      codex: { mode: "bypass" },
+      harnesses: { claude: { mode: "bypass", remoteControl: false }, codex: { mode: "bypass" } },
     }),
     {
       namespace: "games",
@@ -226,47 +229,51 @@ test("reads schema 4 settings with defaults for every key but the schema", () =>
 test("rejects other schemas, unknown keys and invalid values", () => {
   const settings = (metadata: unknown) =>
     readWorkspaceSettings("/workspace", () => JSON.stringify(metadata));
-  for (const other of [{}, { schema: 3, tmux: { namespace: "games" } }, { schema: 5 }]) {
-    assert.throws(() => settings(other), /schema must be 4/);
+  for (const other of [{}, { schema: 4 }, { schema: 6 }]) {
+    assert.throws(() => settings(other), /schema must be 5/);
   }
   assert.throws(
     () => readWorkspaceSettings("/workspace", () => "{"),
     /\/workspace\/workspace-kit\.json: invalid JSON: /,
   );
-  for (const key of ["tmux", "roles"]) {
-    assert.throws(() => settings({ schema: 4, [key]: {} }), new RegExp(`unknown settings ${key}`));
+  for (const key of ["tmux", "claude", "codex"]) {
+    assert.throws(() => settings({ schema: 5, [key]: {} }), new RegExp(`unknown settings ${key}`));
   }
   assert.throws(
-    () => settings({ schema: 4, delivery: { startup: "coordinator" } }),
+    () => settings({ schema: 5, delivery: { startup: "coordinator" } }),
     /only managed/,
   );
-  assert.throws(() => settings({ schema: 4, delivery: null }), /delivery must contain/);
+  assert.throws(() => settings({ schema: 5, delivery: null }), /delivery must contain/);
   assert.throws(
-    () => settings({ schema: 4, delivery: { managed: "coordinator" } }),
+    () => settings({ schema: 5, delivery: { managed: "coordinator" } }),
     /delivery\.managed must be true or false/,
   );
   assert.throws(
-    () => settings({ schema: 4, delivery: { notify: ["a", "a"] } }),
+    () => settings({ schema: 5, delivery: { notify: ["a", "a"] } }),
     /delivery\.notify must be a list of distinct addresses/,
   );
-  for (const claude of [null, { model: "opus" }, { remoteControlTitlePrefix: "games" }]) {
+  const harnesses = (value: unknown) => settings({ schema: 5, harnesses: value });
+  for (const value of [null, { gemini: {} }]) {
+    assert.throws(() => harnesses(value), /harnesses must contain only claude and codex$/);
+  }
+  for (const claude of [null, { model: "opus" }]) {
     assert.throws(
-      () => settings({ schema: 4, claude }),
-      /claude must contain only mode and remoteControl$/,
+      () => harnesses({ claude }),
+      /harnesses\.claude must contain only mode and remoteControl$/,
     );
   }
   assert.throws(
-    () => settings({ schema: 4, claude: { remoteControl: "yes" } }),
-    /claude\.remoteControl must be true or false/,
+    () => harnesses({ claude: { remoteControl: "yes" } }),
+    /harnesses\.claude\.remoteControl must be true or false/,
   );
   for (const codex of [null, { remoteControl: true }]) {
-    assert.throws(() => settings({ schema: 4, codex }), /codex must contain only mode$/);
+    assert.throws(() => harnesses({ codex }), /harnesses\.codex must contain only mode$/);
   }
   for (const harness of ["claude", "codex"]) {
     for (const mode of ["full-auto", null]) {
       assert.throws(
-        () => settings({ schema: 4, [harness]: { mode } }),
-        new RegExp(`${harness}\\.mode must be bypass or auto`),
+        () => harnesses({ [harness]: { mode } }),
+        new RegExp(`harnesses\\.${harness}\\.mode must be bypass or auto`),
       );
     }
   }
@@ -274,7 +281,7 @@ test("rejects other schemas, unknown keys and invalid values", () => {
 
 test("settings apply the tmux name rule to the namespace", () => {
   const settings = (root: string, namespace?: unknown) =>
-    readWorkspaceSettings(root, () => JSON.stringify({ schema: 4, namespace })).namespace;
+    readWorkspaceSettings(root, () => JSON.stringify({ schema: 5, namespace })).namespace;
   for (const namespace of ["my.app", "games: ada", 4]) {
     assert.throws(
       () => settings("/workspace", namespace),
@@ -417,7 +424,9 @@ test("the title names Claude, its Remote Control and the Codex thread; windows k
   bindings.roles.maintainer!.conversations.claude = id;
   // The namespace equals the ops role's session name, so its title is that name alone.
   const readSettings = (claude = {}) =>
-    readWorkspaceSettings(root, () => JSON.stringify({ schema: 4, namespace: "ops", claude }));
+    readWorkspaceSettings(root, () =>
+      JSON.stringify({ schema: 5, namespace: "ops", harnesses: { claude } }),
+    );
   const select = (settings: SessionSettings, panes: Pane[] = [], processes: ProcessInfo[] = []) =>
     plan(bindings, { roles: ["maintainer", "ops"], settings }, panes, processes);
   const settings = readSettings();

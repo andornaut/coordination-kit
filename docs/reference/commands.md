@@ -125,7 +125,7 @@ includes the role's working directory, `cwd`, its tmux window, `name`, its
 [session title](../design/architecture.md#session-names), `title`: the Claude
 `--name` or the Codex thread name, and its harness's
 [launch mode](configuration.md#launch-modes), `mode`. While
-[`claude.remoteControl`](configuration.md#claude) is on, each Claude session
+[`harnesses.claude.remoteControl`](configuration.md#harnesses) is on, each Claude session
 carries `remoteControl: true` and its Remote Control title,
 `remoteControlTitle`, which is its title. Codex sessions carry neither.
 

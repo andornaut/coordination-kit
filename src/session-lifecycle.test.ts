@@ -556,7 +556,11 @@ test("a missing session joins its existing tmux session", () => {
 
 // workspace-kit.json with the fixture session settings.
 function writeWorkspace(root: string) {
-  writeFileSync(join(root, "workspace-kit.json"), JSON.stringify({ schema: 4, ...settings }));
+  const { claude, codex, namespace } = settings;
+  writeFileSync(
+    join(root, "workspace-kit.json"),
+    JSON.stringify({ schema: 5, namespace, harnesses: { claude, codex } }),
+  );
 }
 
 function startupFixture(t: TestContext, { linkDependencies = true } = {}) {
@@ -1035,7 +1039,7 @@ test("Claude instructions send reaches a verified live Claude session", async (t
   assert.equal(output.sessions[0].orientation.state, "unavailable");
 });
 
-test("Claude instructions send needs Remote Control only when claude.remoteControl is on", async (t) => {
+test("Claude instructions send needs Remote Control only when harnesses.claude.remoteControl is on", async (t) => {
   const { ck, root, state } = startupFixture(t);
   state.roles[0]!.harness = "claude";
   const claude = { ...frontend, harness: "claude", id: target, cwd: root, remoteRequested: false };
