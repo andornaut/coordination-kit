@@ -30,7 +30,7 @@ caller's own native verification.
 `check` covers configuration only and inspects no process, pane or
 conversation. It validates `workspace-kit.json` with its
 [tmux names](../reference/workspace-configuration.md#workspace-kit-settings),
-checks that Coordination Kit, Delivery Kit and Workspace Kit are installed at the
+checks that Coordination Kit, Delivery Kit and Workspace Kit are installed and readable at the
 workspace root and inside the peer ranges, that no two selected roles share a
 [session name](../reference/workspace-configuration.md#session-names) in one
 tmux session, that each selected role's worktree exists, and that each

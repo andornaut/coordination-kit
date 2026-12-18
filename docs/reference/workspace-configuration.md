@@ -322,4 +322,11 @@ of the package installed at the workspace root. It runs Coordination Kit only
 inside the peer range, so commands and briefs fail with a missing or
 out-of-range install. `check` reports a kit that is missing at the workspace
 root or outside its peer range.
+
+An install whose `package.json` exists but cannot be read, parsed or matched
+to its package is unreadable, not missing. `check` reports its version in
+`kits.installed` as `null`, lists it in `kits.unreadable` as
+`PATH: REASON` and adds a problem such as
+`Workspace Delivery Kit install unreadable: PATH: REASON`. Commands that run the kit,
+`status` included, fail or report it with that reason.
 Qualify the exact package set before upgrading.

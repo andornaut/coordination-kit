@@ -14,10 +14,35 @@ interface InstalledPackage {
   bin?: Record<string, unknown>;
 }
 
-function installedPackage(root: string, name: string): InstalledPackage {
-  const pkg: unknown = JSON.parse(
-    readFileSync(resolve(root, "node_modules", name, "package.json"), "utf8"),
-  );
+/**
+ * A package installed at the workspace root: its metadata, `missing` when its package.json does
+ * not exist, or `unreadable` with `PATH: REASON` when the file exists but cannot be read or parsed,
+ * or does not describe the package.
+ */
+type InstalledRead =
+  | { status: "available"; pkg: InstalledPackage }
+  | { status: "missing" }
+  | { status: "unreadable"; reason: string };
+
+function readInstalledPackage(root: string, name: string): InstalledRead {
+  const path = resolve(root, "node_modules", name, "package.json");
+  const unreadable = (reason: string): InstalledRead => ({
+    status: "unreadable",
+    reason: `${path}: ${reason}`,
+  });
+  let text: string;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch (error) {
+    const { code, message } = error as NodeJS.ErrnoException;
+    return code === "ENOENT" ? { status: "missing" } : unreadable(code ?? message);
+  }
+  let pkg: unknown;
+  try {
+    pkg = JSON.parse(text);
+  } catch (error) {
+    return unreadable(`invalid JSON: ${(error as Error).message}`);
+  }
   if (
     pkg === null ||
     typeof pkg !== "object" ||
@@ -27,37 +52,45 @@ function installedPackage(root: string, name: string): InstalledPackage {
     typeof pkg.version !== "string" ||
     !pkg.version
   ) {
-    throw new Error("Invalid installed package metadata");
+    return unreadable(`not ${name} package metadata with a version`);
   }
-  return pkg as InstalledPackage;
+  return { status: "available", pkg: pkg as InstalledPackage };
 }
 
-export function installedVersion(root: string, name: string): string | null {
-  try {
-    return installedPackage(root, name).version;
-  } catch {
-    return null;
-  }
-}
+type KitKey = "coordinationKit" | "deliveryKit" | "workspaceKit";
 
 export interface KitVersions {
   launcherVersion: string;
-  installed: {
-    coordinationKit: string | null;
-    deliveryKit: string | null;
-    workspaceKit: string | null;
-  };
+  /** Each kit's installed version, `null` when it is missing or unreadable. */
+  installed: Record<KitKey, string | null>;
+  /** `PATH: REASON` for each kit whose package.json exists but cannot be read. */
+  unreadable: Partial<Record<KitKey, string>>;
   peerRanges: { coordinationKit: string; deliveryKit: string };
 }
 
 export function kitVersions(root: string): KitVersions {
+  const installed: KitVersions["installed"] = {
+    coordinationKit: null,
+    deliveryKit: null,
+    workspaceKit: null,
+  };
+  const unreadable: KitVersions["unreadable"] = {};
+  for (const [kit, name] of [
+    ["coordinationKit", coordinationKit],
+    ["deliveryKit", deliveryKit],
+    ["workspaceKit", workspacePackage.name],
+  ] as const) {
+    const read = readInstalledPackage(root, name);
+    if (read.status === "available") {
+      installed[kit] = read.pkg.version;
+    } else if (read.status === "unreadable") {
+      unreadable[kit] = read.reason;
+    }
+  }
   return {
     launcherVersion: workspacePackage.version,
-    installed: {
-      coordinationKit: installedVersion(root, coordinationKit),
-      deliveryKit: installedVersion(root, deliveryKit),
-      workspaceKit: installedVersion(root, workspacePackage.name),
-    },
+    installed,
+    unreadable,
     peerRanges: {
       coordinationKit: coordinationPeer,
       deliveryKit: workspacePackage.peerDependencies[deliveryKit],
@@ -96,7 +129,9 @@ export function inPeerRange(range: string, version: string): boolean {
 /** Problems with the kits installed at the workspace root. */
 export function kitProblems(kits: KitVersions): string[] {
   const problems = [];
-  if (kits.installed.workspaceKit === null) {
+  if (kits.unreadable.workspaceKit !== undefined) {
+    problems.push(`Workspace Kit install unreadable: ${kits.unreadable.workspaceKit}`);
+  } else if (kits.installed.workspaceKit === null) {
     problems.push("Workspace Kit is not installed at the workspace root");
   }
   for (const [kit, label] of [
@@ -105,7 +140,10 @@ export function kitProblems(kits: KitVersions): string[] {
   ] as const) {
     const version = kits.installed[kit];
     const range = kits.peerRanges[kit];
-    if (version === null) {
+    const unreadable = kits.unreadable[kit];
+    if (unreadable !== undefined) {
+      problems.push(`Workspace ${label} install unreadable: ${unreadable}`);
+    } else if (version === null) {
       problems.push(`Workspace ${label} missing (peer range ${range})`);
     } else if (!inPeerRange(range, version)) {
       problems.push(`Workspace ${label} ${version} is outside the peer range ${range}`);
@@ -114,9 +152,12 @@ export function kitProblems(kits: KitVersions): string[] {
   return problems;
 }
 
-/** A kit CLI found at the workspace root, or why none was. */
+/**
+ * A kit CLI found at the workspace root, or why none was: `missing` for an absent, incompatible or
+ * invalid install, `unreadable` when its package.json exists but cannot be read.
+ */
 export interface InstalledCli {
-  status: "available" | "missing";
+  status: "available" | "missing" | "unreadable";
   cli?: string;
   version?: string;
   reason?: string;
@@ -148,8 +189,18 @@ export const deliveryCli: KitCli = {
 /** The CLI a kit installed at the workspace root declares in its package `bin`. */
 export function installedCli(root: string, kit: KitCli): InstalledCli {
   const directory = resolve(root, "node_modules", kit.name);
+  const read = readInstalledPackage(root, kit.name);
+  if (read.status === "unreadable") {
+    return {
+      status: "unreadable",
+      reason: `Workspace ${kit.label} install unreadable: ${read.reason}`,
+    };
+  }
   try {
-    const pkg = installedPackage(root, kit.name);
+    if (read.status === "missing") {
+      throw new Error("Not installed");
+    }
+    const { pkg } = read;
     const bin = pkg.bin?.[kit.bin];
     if (
       (kit.range !== undefined && !inPeerRange(kit.range, pkg.version)) ||

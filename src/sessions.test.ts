@@ -10,7 +10,14 @@ import { test, type TestContext } from "vitest";
 
 import workspacePackage from "../package.json" with { type: "json" };
 import { main as check } from "./check.ts";
-import { coordinationCli, installedCli, installedMessaging } from "./installed-kits.ts";
+import {
+  coordinationCli,
+  deliveryCli,
+  installedCli,
+  installedMessaging,
+  kitProblems,
+  kitVersions,
+} from "./installed-kits.ts";
 import {
   operatorMessageId,
   orientationId,
@@ -168,6 +175,44 @@ test("messaging discovers stable Coordination Kit CLIs in the declared peer rang
     installMessagingFixture(layout, version);
     assert.equal(installedCli(layout.root, floor).status, status, version);
   }
+});
+
+test("an install whose package.json exists but cannot be read is unreadable, not missing", (t) => {
+  const { root } = workspace(t);
+  const missing = kitVersions(root);
+  assert.deepEqual(missing.unreadable, {});
+  assert.equal(installedMessaging(root).status, "missing");
+
+  installMessagingFixture({ root });
+  const metadata = join(root, "node_modules/@andornaut/coordination-kit/package.json");
+  writeFileSync(metadata, "{");
+  // A directory in place of package.json cannot be read as a file.
+  mkdirSync(join(root, "node_modules/@andornaut/delivery-kit/package.json"), { recursive: true });
+  const kits = kitVersions(root);
+  assert.equal(kits.installed.coordinationKit, null);
+  assert.equal(kits.installed.deliveryKit, null);
+  assert.match(String(kits.unreadable.coordinationKit), /package\.json: invalid JSON: /);
+  assert.equal(
+    kits.unreadable.deliveryKit,
+    `${join(root, "node_modules/@andornaut/delivery-kit/package.json")}: EISDIR`,
+  );
+  assert.equal(kits.unreadable.workspaceKit, undefined);
+  assert.deepEqual(kitProblems(kits), [
+    "Workspace Kit is not installed at the workspace root",
+    `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
+    `Workspace Delivery Kit install unreadable: ${kits.unreadable.deliveryKit}`,
+  ]);
+  assert.deepEqual(installedMessaging(root), {
+    status: "unreadable",
+    reason: `Workspace Coordination Kit install unreadable: ${kits.unreadable.coordinationKit}`,
+  });
+  assert.equal(installedCli(root, deliveryCli).status, "unreadable");
+
+  writeFileSync(metadata, JSON.stringify({ name: "other", version: "20.3.2" }));
+  assert.equal(
+    kitVersions(root).unreadable.coordinationKit,
+    `${metadata}: not @andornaut/coordination-kit package metadata with a version`,
+  );
 });
 
 function installPackage(root: string, name: string, version: string) {
