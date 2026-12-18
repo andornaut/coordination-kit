@@ -148,3 +148,4 @@ Reference: [libraries](../reference/libraries.md), [work files](../reference/wor
 | ck-0204 | Check store companion files with one hash each                          | [ck-0204.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0204.md) |
 | ck-0205 | Move harness lineage parsing to the adapters                            | [ck-0205.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0205.md) |
 | ck-0208 | Audit the test suite                                                    | [ck-0208.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0208.md) |
+| ck-0209 | Apply the test audit follow-ups                                         | [ck-0209.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0209.md) |
