@@ -83,9 +83,9 @@ under one harness does not satisfy a review required under the other: run the re
 session that runs `work ready`. Only a stage whose reviewers all use the string form has one
 digest for both harnesses.
 
-A `model` given as one name, such as `"model": "gpt-6.3-astra"`, is deprecated. Coordination Kit
-20 runs it with Codex from either harness, and [`check`](../reference/commands.md#check)
-lists it in `notes` as `config-deprecated`. Coordination Kit 21 will refuse it: replace it with
+A `model` given as one name, such as `"model": "gpt-6.3-astra"`, is deprecated. It runs with
+Codex from either harness, and [`check`](../reference/commands.md#check) lists it in `notes` as
+`config-deprecated`. Replace it with
 `{"codex": "gpt-6.3-astra"}` to run the reviewer only in Codex sessions, or add a `claude` model to
 run it in both.
 

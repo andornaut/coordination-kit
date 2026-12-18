@@ -273,11 +273,11 @@ Read-only status of every configured app's work items, or of one app (`APP`) or 
 default branch and, when present, that branch on the remote, with no fetch, and the store is read
 once. Each app's [default branch](configuration.md#default-branch) is derived from its checkout,
 and the [configuration](configuration.md) names the remote (`remote`, `origin` unless set); this
-section writes `main` and `origin/main`.
+section writes `main` and the remote default branch.
 
 - **Apps:** every configured app with its checkout, roles, availability and the `main` and
-  `origin/main` commits. Several apps may share a checkout.
-- **Items:** each `<app path>/docs/work/<id>.md` on `main`, joined with its
+  the remote default branch commits. Several apps may share a checkout.
+- **Items:** each `<app path>/docs/work/<id>.md` on the default branch, joined with its
   [store work record](store.md) and any imported requests that name it. A store record without a
   work file keeps its item with `workFile: null`.
 - **Store:** pending questions, unread originals with their wake evidence, active holds and
@@ -297,9 +297,9 @@ activeHolds}`: `apps`, `items`, `unmatchedRequests`, `recentActivity` and `recen
 
 #### Delivery evidence
 
-- **Landing:** the latest `merged` stage evidence when it resolves in the history of `main` or
-  `origin/main`, else the first commit on `main` that sets the work file to `done`, else the oldest
-  non-bookkeeping commit whose message names the ID or whose subject is the title. Bookkeeping
+- **Landing:** the latest `merged` stage evidence when it resolves in the history of the default
+  branch or its remote branch, else the first commit on the default branch that sets the work file
+  to `done`, else the oldest non-bookkeeping commit whose message names the ID or whose subject is the title. Bookkeeping
   commits change only the app's `docs/work/` and `docs/design/` or add the item.
 - **Deployment:** `deployed` or `published` stage evidence recorded with
   [work commit](#work-commit), or, for `shipment: release`, the first release tag
@@ -314,7 +314,7 @@ activeHolds}`: `apps`, `items`, `unmatchedRequests`, `recentActivity` and `recen
 
 A work-file item takes the first status that applies:
 
-1. `superseded`: front matter `superseded`, or an active work file on `main` names it in
+1. `superseded`: front matter `superseded`, or an active work file on the default branch names it in
    `supersedes`.
 2. `cancelled`, `declined` or `done`: the front-matter status.
 3. `deployed`, then `landed`: deployment or landing evidence.
@@ -504,7 +504,7 @@ coordination-kit msg transfer ID --to work:[APP:]WORK_ID|question:ID|message:ID 
 ```
 
 Closes a collected message and records where it continues, in one write: a started work item that
-is open on `main`, whose owner becomes the new owner, a pending question or an open successor
+is open on the default branch, whose owner becomes the new owner, a pending question or an open successor
 message that links this one. A target that is not live is `message-transfer-target-not-live`. When
 the new owner is not the recipient, `--acceptance` names the owner's later message to the recipient
 accepting the transfer (`message-transfer-acceptance-required` otherwise).
@@ -733,7 +733,7 @@ Proposes `WORK`, as `[APP:]PREFIX-NNNN`, in the store. `--owner` takes one role 
 Without `--owner` the item's owner is the app's default role: its configured `defaultRole`, or the
 only role of a single-role app.
 `--ai-review` overrides the configured [AI review](configuration.md#review) for this item. An ID
-whose work file is already on `main` is `work-file-exists`.
+whose work file is already on the default branch is `work-file-exists`.
 
 ### work start
 

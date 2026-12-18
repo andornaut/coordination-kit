@@ -8,11 +8,11 @@ commits and finish) is recorded in the coordination store with the `work` verbs
 [work-file convention](https://github.com/andornaut/coordination-kit/blob/main/docs/work/README.md)
 this repository follows.
 
-An item is either described by its work file on `main`, or proposed in the store with
+An item is either described by its work file on the default branch, or proposed in the store with
 [`work propose`](commands.md#work-propose) and given a work file later with `work file --write`
 ([standalone walkthrough](../guides/standalone.md#start-and-build)). Both kinds use the same
 [structure](#work-item-structure). A proposal keeps its kind while it has a recorded candidate,
-so it stays proposed after its candidate merges. Any other proposal whose work file on `main` has
+so it stays proposed after its candidate merges. Any other proposal whose work file on the default branch has
 front matter with its `id` becomes a work-file item: the file is authoritative and the work-file
 verbs apply. Each `work` verb accepts the kinds it applies to and refuses the other with
 `work-verb-unsupported` ([work protocol](../design/work-protocol.md#one-kind-per-item)).
@@ -156,13 +156,13 @@ finish supplies the done status in `status`.
 2. With `requiredChecks` configured, the forge must report them passed for that commit.
    Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
-   that declares `shipment` also needs that shipment: `source` needs the merge on the remote's default branch (`origin/main` unless configured),
+   that declares `shipment` also needs that shipment: `source` needs the merge on the remote's default branch (the remote default branch unless configured),
    `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and `deployment`
    `deployed` evidence, each covering the merge. Record an exact published or deployed revision
    with `work commit APP:WORK_ID SHA --stage published` or `--stage deployed`. Missing shipment
    evidence refuses with `work-shipment-unverified`; add it and retry.
 
-A `superseded` item needs a successor on `main` that names it in `supersedes`
+A `superseded` item needs a successor on the default branch that names it in `supersedes`
 (`successor-missing`). Close an item whose work file says `cancelled` with `work cancel`.
 Separate adoption and acceptance work can continue after the item closes.
 
