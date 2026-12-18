@@ -263,10 +263,10 @@ Ignore the state folders in Git. Configuration stays tracked:
 
 Every Boolean that can be omitted defaults to false, so omitting it means
 false: configuration keys, CLI options, environment settings, and in code
-optional parameters, option-object keys and optional fields. Where true is the
-wanted default, name the other state with a positive word (`manual` instead of
-`auto: true`) or use an enum; avoid `no`, `disable`, `skip` and `without`
-prefixes and double negatives. Required Booleans, computed values, state with
+optional parameters, option-object keys and optional fields. Where true is
+wanted, keep the name and pass or set `true` explicitly, name the other state
+with a positive word (`manual` instead of `auto: true`) or use an enum; avoid
+`no`, `disable`, `skip` and `without` prefixes and double negatives. Required Booleans, computed values, state with
 no omission case and external schemas are out of scope. Stored data keeps its
 names or ships with a migration.
 
