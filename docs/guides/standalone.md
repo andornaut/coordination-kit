@@ -225,8 +225,8 @@ With `workSync` set, every work command that records a change (`work new`, `star
 `unblock`, `ready`, `verify` and `cancel`) runs the sync after recording it and reports the result
 as `sync` in its output. Work stays offline first: a failed sync never undoes the recorded change.
 A remote the sync cannot reach, a journal branch that keeps moving while it pushes, or another
-sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the next transition or `ck work sync`
-retries. Conflicts, invalid work files and every other failure, including refused credentials,
+sync running at the same time leaves `sync.status` `pending` and the command exits as usual; the
+next transition or `ck work sync` retries. Conflicts, invalid work files and every other failure, including refused credentials,
 need handling: `sync.status` is `problems` or `refused` and the command exits 1. See
 [sync after a transition](../reference/commands.md#sync-after-a-transition).
 
@@ -239,7 +239,9 @@ syncing; a mismatch is a conflict until the branches agree.
 `work sync` fetches and fast-forwards the app's journal branch on the checkout's only remote:
 `coordination-kit-work` for an app at its checkout root, or
 `coordination-kit-work-APP` for an app in a subdirectory, so apps sharing a checkout keep separate
-journals. The first sync creates an independent branch. Every reader of the repository can read
+journals. The first sync creates an independent branch, with no history shared with the default
+branch. Each fetch and push updates the remote-tracking ref, so `git log
+origin/coordination-kit-work` shows the journal as of the last sync. Every reader of the repository can read
 the shared items, so trust its writers with work decisions and restrict branch writes
 accordingly. Session bindings, messages, dispatch paths, holds, block reasons, ready summaries
 and evidence references stay local. The CLI never copies the private journal to Git.
