@@ -246,8 +246,11 @@ until the default branches agree: pull the default branch and sync again. A work
 The base of each sync is the tip that the clone's cursor, `.coordination-kit/work-sync-<hash>.json`,
 records; the local `refs/coordination-kit/work-base` ref, or `refs/coordination-kit/work-base-APP`
 for an app in a subdirectory, keeps it reachable. When the journal branch was deleted or renamed
-after that, sync starts a fresh branch from this clone's items and reports the old tip as
-`newJournal.previousTip`. Another clone that saw the old branch then refuses the fresh one with
+after that, sync starts a fresh branch from this clone's items, records the old tip in the root
+commit's `Coordination-Kit-Previous-Tip` trailer and reports it as `newJournal.previousTip`.
+Another clone whose cursor records that tip, or an earlier tip it contains, follows the fresh
+branch: it reports the same `newJournal`, publishes its own items on the fresh branch and syncs
+as usual from then on. A clone that saw a different tip refuses the fresh branch with
 `work-journal-diverged`, as it refuses a branch rewritten so it no longer contains its tip:
 restore the accepted history, or move that clone's cursor aside, before retrying. Do not replace
 journal files or force push. An item that breaks the journal's rules refuses with

@@ -208,9 +208,11 @@ function syncJournal(run: Run) {
   const { env, layout } = context;
   const repository = app.id;
   const git = transport(app.checkout ?? layout.root, env, appRemote(app), journalBranch(app));
-  const tip = git.fetch(cursor.tip);
-  // A branch deleted or renamed after this clone last saw it starts a fresh journal.
-  const newJournal = cursor.tip !== null && tip === null ? { previousTip: cursor.tip } : null;
+  const { restart, tip } = git.fetch(cursor.tip);
+  // A branch deleted or renamed after this clone last saw it starts a fresh journal, and a journal
+  // another clone restarted from that tip replaces it: both reconcile from an empty base.
+  const previousTip = restart ?? (cursor.tip !== null && tip === null ? cursor.tip : null);
+  const newJournal = previousTip === null ? null : { previousTip };
   const baseTip = newJournal === null ? cursor.tip : null;
   const adopted = { ...cursor.adopted };
   const items = readLocal(run, adopted);
@@ -241,7 +243,7 @@ function syncJournal(run: Run) {
     git.pin(tip);
   }
   saveCursor(run, { adopted, tip }, tip === null);
-  const published = git.publish(merged, tip);
+  const published = git.publish(merged, tip, previousTip);
   git.pin(published);
   saveCursor(run, { adopted, tip: published }, false);
   return {

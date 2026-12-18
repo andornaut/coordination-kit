@@ -136,6 +136,7 @@ it("keeps offline work, syncs two clones and adopts the published side of a conf
     // The local record keeps its own proposal.
     expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
     expect(b.git("status", "--porcelain")).toBe("");
+    expect((await a.ok("work", "sync")).tip).toBe(synced.tip);
     // A rewritten branch that no longer contains the last tip a clone saw is refused.
     const bare = join(a.cwd, "..", "bare");
     const rewritten = a.git(
@@ -157,10 +158,38 @@ it("keeps offline work, syncs two clones and adopts the published side of a conf
     a.git("--git-dir", bare, "update-ref", "-d", "refs/heads/coordination-kit-work");
     // A deleted branch starts a fresh journal from the local items.
     const fresh = await a.ok("work", "sync");
-    expect(fresh.newJournal).toEqual({ previousTip: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect(fresh.newJournal).toEqual({ previousTip: synced.tip });
     expect(a.git("--git-dir", bare, "rev-parse", "coordination-kit-work")).toBe(fresh.tip);
     expect(a.git("--git-dir", bare, "rev-list", "--count", "coordination-kit-work")).toBe("1");
+    expect(a.git("--git-dir", bare, "log", "-1", "--format=%B", "coordination-kit-work")).toBe(
+      `Restart work journal\n\nCoordination-Kit-Previous-Tip: ${synced.tip}`,
+    );
     expect((await a.ok("work", "sync")).newJournal).toBeNull();
+    // Another clone at the recorded previous tip follows the restart and publishes its items.
+    b.propose("sample-0005");
+    const followed = await b.ok("work", "sync");
+    expect(followed).toMatchObject({ adopted: [], conflicts: [], newJournal: fresh.newJournal });
+    expect(b.git("rev-list", "--count", followed.tip)).toBe("2");
+    expect((await b.ok("work", "sync")).newJournal).toBeNull();
+    expect((await a.ok("work", "sync")).tip).toBe(followed.tip);
+    expect((await a.ok("work", "show", "sample-0005")).proposal.state).toBe("proposed");
+    // A restart that records another previous tip is refused.
+    const restarted = a.git(
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.test",
+      "--git-dir",
+      bare,
+      "commit-tree",
+      "coordination-kit-work^{tree}",
+      "-m",
+      `Restart work journal\n\nCoordination-Kit-Previous-Tip: ${tip}`,
+    );
+    a.git("--git-dir", bare, "update-ref", "refs/heads/coordination-kit-work", restarted);
+    const refused = await b.invoke("work", "sync");
+    expect(refused.code).toBe(3);
+    expect(refused.err).toContain("work-journal-diverged");
   } finally {
     cleanup();
   }

@@ -881,7 +881,9 @@ Exchanges an app's work journal through its checkout's only
 invalid}`:
 
 - `newJournal` is `{previousTip}` when the branch was deleted or renamed after this clone last
-  saw it: the sync starts a fresh branch from the local items. Otherwise it is null.
+  saw it, and when another clone restarted it from the tip this clone last saw. The sync starts
+  a fresh branch from the local items, or follows the restarted one and publishes the local items
+  on it. Otherwise it is null.
 - `adopted` lists the items where the published journal and this clone diverged. The published
   side wins: the clone imports the published entries it lacks, keeps a start or close it already
   recorded, and reads the item as published from then on.
@@ -893,8 +895,10 @@ invalid}`:
 
 Each list exits 1 when it is nonempty, with nothing on stderr; the other items synced. The clone's
 cursor, `.coordination-kit/work-sync-<hash>.json`, records the tip it last saw and the items it
-adopted. A branch rewritten so it no longer contains that tip refuses with
-`work-journal-diverged`, and an item that breaks the journal's rules refuses with
+adopted. A fresh branch's root commit records the previous tip in a
+`Coordination-Kit-Previous-Tip: <sha>` trailer. A branch that no longer contains the cursor's tip
+refuses with `work-journal-diverged` unless its root commit records that tip, or a later tip that
+contains it, and an item that breaks the journal's rules refuses with
 `work-journal-invalid`, whose `reason` names the item and the rule. See
 [share work through Git](../guides/standalone.md#share-work-through-git).
 

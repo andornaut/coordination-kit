@@ -17,6 +17,8 @@ export function journalBranch(app: { readonly id: string; readonly within: strin
     ? "refs/heads/coordination-kit-work"
     : `refs/heads/coordination-kit-work-${app.id}`;
 }
+/** The trailer of a restarted journal's root commit that names the previous journal's tip. */
+export const PREVIOUS_TIP = "Coordination-Kit-Previous-Tip";
 const same = (left: unknown, right: unknown) => canonicalJson(left) === canonicalJson(right);
 
 /** Whether `left` is `right` or the start of it: a journal only grows. */
@@ -196,11 +198,28 @@ export function transport(
     cache.set(commit, items);
     return items;
   }
+  function succeeds(args: string[]): boolean {
+    try {
+      git(args);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /** The previous tip the root commit of `tip` records as a restarted journal, or null. */
+  function restartOf(tip: string): string | null {
+    const root = git(["rev-list", "--max-parents=0", tip]).split("\n")[0]!;
+    const message = git(["cat-file", "commit", root]);
+    const match = new RegExp(`^${PREVIOUS_TIP}: ([0-9a-f]+)$`, "m").exec(message);
+    return match && GIT_OBJECT_ID.test(match[1]!) ? match[1]! : null;
+  }
   /**
    * Fetch the branch tip, or null when the branch is absent. An existing branch must still
-   * contain `base`, the tip the cursor recorded.
+   * contain `base`, the tip the cursor recorded, or restart the journal from it: its root commit
+   * records `base`, or a later tip that contains it, as the previous tip. `restart` is that
+   * recorded tip.
    */
-  function fetch(base: string | null) {
+  function fetch(base: string | null): { tip: string | null; restart: string | null } {
     const tip = git(["ls-remote", "--refs", remote, branch]).split("\t")[0] || null;
     if (tip) {
       ensure(GIT_OBJECT_ID.test(tip), "work-journal-tip-invalid");
@@ -212,20 +231,27 @@ export function transport(
         remote,
         branch,
       ]);
-      if (base) {
-        try {
-          git(["merge-base", "--is-ancestor", base, tip]);
-        } catch {
-          throw new ReasonedStoreError(
-            "work-journal-diverged",
-            `${branch} no longer contains ${base}; it was rewritten`,
-          );
+      if (base && !succeeds(["merge-base", "--is-ancestor", base, tip])) {
+        const previous = restartOf(tip);
+        if (
+          previous !== null &&
+          (previous === base || succeeds(["merge-base", "--is-ancestor", base, previous]))
+        ) {
+          return { restart: previous, tip };
         }
+        throw new ReasonedStoreError(
+          "work-journal-diverged",
+          `${branch} no longer contains ${base}; it was rewritten`,
+        );
       }
     }
-    return tip;
+    return { restart: null, tip };
   }
-  function publish(items: Journal, tip: string | null) {
+  /**
+   * Publish `items` on top of `tip`. A fresh journal, without a tip, started after `previous`
+   * records it in its root commit.
+   */
+  function publish(items: Journal, tip: string | null, previous: string | null = null) {
     const prior = tip ? cache.get(tip) : undefined;
     if (
       tip &&
@@ -253,7 +279,9 @@ export function transport(
       tree,
       ...(tip ? ["-p", tip] : []),
       "-m",
-      "Synchronize work journal",
+      !tip && previous
+        ? `Restart work journal\n\n${PREVIOUS_TIP}: ${previous}`
+        : "Synchronize work journal",
     ]);
     try {
       git(["push", "--no-follow-tags", "--recurse-submodules=no", remote, `${commit}:${branch}`]);
