@@ -25,17 +25,11 @@ rules.
 
 ## Configure a review
 
-Edit the top-level [`review`](../reference/configuration.md#review) array in
-`coordination-kit.json`. Omit it or use `[]` to disable review. Each stage can
-appear once. AI runs before ready. A [PR stage](standalone.md#review-and-merge)
-can follow AI, or stand alone, for items proposed with `work propose`; its optional
-`mergeMethod` sets GitHub's merge method for the pull request.
-
-This example shows the review field to add to the existing configuration.
-Set `runByDefault` to `true` to review work by default or `false` to opt in per
-item. Set `blockOnFail` to `true` to block READY if findings remain after the
-last round or `false` to record the findings and allow READY. Both are required
-booleans. Set `maxRounds` from one to five and list one to eight reviewers.
+Add an AI stage to the top-level `review` array in `coordination-kit.json`.
+[Review](../reference/configuration.md#review) defines each key. A
+[PR stage](standalone.md#review-and-merge) can follow AI, or stand alone, for items proposed with
+`work propose`. This example reviews every item, blocks ready while findings remain after two
+rounds and names three reviewers:
 
 ```json
 {
@@ -69,25 +63,17 @@ booleans. Set `maxRounds` from one to five and list one to eight reviewers.
 
 ### Choose reviewers per harness
 
-A reviewer's `model` names a model for `codex`, `claude` or both, and the reviewer runs only in
-sessions of a harness it names. The review's harness is the caller's session, else the owner's
-effective harness. In the example, a review from a Claude session runs `correctness` and
-`security` with `opus`, and one from a Codex session runs `correctness` and `tests` with
-`gpt-6.3-astra`. When no reviewer names the review's harness, `work ai-review` and `work ready`
-refuse with `ai-review-no-reviewer` instead of passing with no review. The result's `reviewers`
-lists each reviewer that ran with its harness and model.
+A reviewer runs only in sessions of a harness its `model` names. The review's harness is the
+caller's session, else the owner's effective harness. In the example, a review from a Claude
+session runs `correctness` and `security` with `opus`, and one from a Codex session runs
+`correctness` and `tests` with `gpt-6.3-astra`. The result's `reviewers` lists each reviewer that
+ran with its harness and model.
 
 The review policy digest covers the reviewers that ran, with their model, skill content and, for
 a `model` object, harness, so it is the same for every review from one harness. A result recorded
 under one harness does not satisfy a review required under the other: run the review from the
 session that runs `work ready`. Only a stage whose reviewers all use the string form has one
 digest for both harnesses.
-
-A `model` given as one name, such as `"model": "gpt-6.3-astra"`, is deprecated. It runs with
-Codex from either harness, and [`check`](../reference/commands.md#check) lists it in `notes` as
-`config-deprecated`. Replace it with
-`{"codex": "gpt-6.3-astra"}` to run the reviewer only in Codex sessions, or add a `claude` model to
-run it in both.
 
 Review of a proposed item reads the configured remote-tracking branch. Review
 of a work-file item reads the configuration, its skills and the item's work file

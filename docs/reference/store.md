@@ -4,16 +4,8 @@ The append-only journal behind `join` and the `msg`, `question`, `hold`, `handof
 `graph` commands: where it lives, who writes to it, its events and projections, wakes, and the
 library API.
 
-## Everyday operations
-
-- [Send, read and close messages](#message-lifecycle).
-- [Check wake outcomes](#wakes).
-- [Record questions, holds and decisions](#questions-holds-and-decisions).
-- [Track work and record evidence](#work-records).
-- [Move roles between harnesses](#sessions-and-handoffs).
-
-[Pruning](#prune-closed-message-history-without-a-copy) shrinks an established journal. Setup and
-everyday coordination do not need it.
+The [operations guide](../guides/operations.md) covers day-to-day tasks such as wake recovery,
+backups and pruning.
 
 ## Location
 
@@ -300,7 +292,7 @@ wake is deferred and originals are still unread, the result reports their count 
 
 `msg peek ID` reports a message's wake evidence: reason codes and safe references, never native
 payloads. Historical reason codes stay readable.
-[`store prune`](#prune-closed-message-history-without-a-copy) removes leftover Codex receipts and
+[`store prune`](commands.md#store-prune) removes leftover Codex receipts and
 locks once their completions are stored.
 
 ### Wake failure reports
@@ -546,21 +538,17 @@ operator writes (`not-owner` otherwise). The work file is read from the checkout
 branch (`work-file-missing` when absent, `work-file-invalid` when it is not a regular file, lacks
 valid front matter or names another ID, or Git cannot read it, with the cause as its `reason`).
 
-| Verb                                                      | Event            | Rule                                                                                                                    |
-| --------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| `work start WORK [--parent [APP:]WORK_ID] [--dispatch X]` | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
-| `work commit WORK SHA [--stage STAGE] [--ref REF]`        | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
-| `work block WORK --reason TEXT [--owner ADDRESS]`         | `work.blocked`   | Not finished. `--owner` addresses the registered role that can clear it (`owner-unregistered`).                         |
-| `work unblock WORK`                                       | `work.unblocked` | Clears the open block.                                                                                                  |
-| `work ready WORK`                                         | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
-| `work verify WORK`                                        | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
-| `work cancel WORK`                                        | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
+| Verb                                       | Event            | Rule                                                                                                                    |
+| ------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| [`work start`](commands.md#work-start)     | `work.started`   | Status `proposed` or `approved` (`work-not-open`), no covering hold (`work-held`). Another parent is `parent-conflict`. |
+| [`work commit`](commands.md#work-commit)   | `work.evidence`  | Status `proposed`, `approved` or `done`. The same stage, commit and reference record once, also after the item closes.  |
+| [`work block`](commands.md#work-block)     | `work.blocked`   | Not finished. A named owner must be a registered role (`owner-unregistered`).                                           |
+| [`work unblock`](commands.md#work-unblock) | `work.unblocked` | Clears the open block.                                                                                                  |
+| [`work ready`](commands.md#work-ready)     | `work.ready`     | Started (`work-not-started`), not blocked (`work-blocked`), not finished, and its AI review passed when required.       |
+| [`work verify`](commands.md#work-verify)   | `work.finished`  | See [verify and close](#verify-and-close).                                                                              |
+| [`work cancel`](commands.md#work-cancel)   | `work.finished`  | The work file says `cancelled` (`work-not-cancelled`).                                                                  |
 
-Stages are `implemented` (the default), `merged`, `verified`, `published` and `deployed`. A SHA is
-7 to 64 hex digits, folded to lower case. Reasons and references are single lines and refused when
-secret-shaped (`secret-shaped-text`). `--parent` links a child to an item of a configured app whose
-work file is on its `main` (`parent-missing`). `--dispatch` notes a worker's session or checkout; a
-different note on a repeat is `dispatch-conflict`.
+Reasons and references are single lines and refused when secret-shaped (`secret-shaped-text`).
 
 A new block naming a role sends that role a notice, and a child becoming ready sends its parent's
 owner a notice. The transition and its notice commit together, then one guarded wake follows. A
@@ -620,62 +608,6 @@ Historical `request.imported` and `request.closed` events record requests import
 ledger. `work list` lists an open imported request that no work file names under `requests` and
 as a `requested` item of its owner's app, and `work list --closed` lists a closed one. A request a
 work file names is one of that item's linked requests.
-
-## Temporary artifacts
-
-Record a verified reference in the existing work item or message when consumers can resolve it for
-as long as needed, such as a commit and path, a published asset and checksum, or an evidence
-record. Verify the match and consumer access before releasing a copy.
-
-Keep a disposable payload only for a current need that a reference cannot serve. Each payload has
-one owner, linked to its work or operation, with its consumer, purpose and release boundary visible
-there. When the last consumer releases it, verify that no live work, hold, job or handoff still
-needs it, keep the small durable evidence that verifies the result, then let the owner remove the
-exact payload. The owner stays responsible until that release.
-
-### After shipment
-
-Record the work ID, app, shipped Git revision, compact outcome and relevant check and delivery IDs
-in the [work record](work-files.md#verification). Retire generated proof files, logs, screenshots,
-input snapshots and build outputs once their current use ends. Keep published distribution
-assets, required recovery copies and payloads with a current consumer, open decision or hold, each
-with its owner, reason and release boundary.
-
-## Prune closed message history without a copy
-
-`store prune` is the only command that shrinks the store. Without `--apply` it reads the journal,
-replays the reduced checkpoint in memory and reports the head, active-state verification, eligible
-counts, the proposed retirement digest and the peak storage estimate. It creates no files.
-
-- The storage check counts allocated blocks across the state directory, a legacy `var/` directory
-  at the root and the journal. Add `--account-path ABSOLUTE_PATH` for each other bookkeeping
-  location. Staging must fit below the 10 GB ceiling and on the journal's filesystem
-  (`history-prune-storage-limit`).
-- `--target-bytes BYTES` reports progress toward a one-time target for the same roots (for 1 GB,
-  `1000000000`). It is informational.
-- `--retire-projections` adds recognized role and coordinator projection files that match the
-  verified replacement checkpoint. Files named by journal evidence and unknown or altered files
-  stay in place.
-- `wakeReceipts` counts the Codex wake receipts and locks under `wake/codex/` that a stored
-  completion makes redundant (`receipts`, `locks`) and the wakes whose files stay (`kept`: no
-  stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
-  apply removes them in the same pass, outside the plan digest, since each removal rests on its
-  own stored completion.
-- The deprecated `--retire-wake-receipt UUID` excludes the options
-  above. It previews and, with `--apply --plan-sha256 SHA256` and the same UUID, retires one
-  inactive, checkpointed Codex receipt and its lock; a receipt already gone is a successful no-op.
-
-At a quiet boundary, run the preview, review its scope and storage figures, then run
-`store prune --apply --plan-sha256 SHA256` with the same options. A write that lands while the
-preview reads the journal refuses it with `checkpoint-source-head-changed`; run it again. The plan
-digest, a custody digest, the registry lock, the storage budget and intent and receipt files guard
-the apply. A digest that no longer matches the current plan, or a recorded intent for another
-plan, is `history-prune-plan-changed`; a batch written after the preview makes it stale. Apply
-fences the old writer, writes the selected checkpoint and a compact receipt, and removes verified
-eligible history files. If interrupted, rerun the same apply; until it finishes, the preview
-reports the interrupted plan. Once selection is committed, retirement can resume after new
-writes. Pending questions and holds, current deduplication keys, open originals
-and the bodies that live work references stay in the selected journal.
 
 ## Library API
 

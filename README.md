@@ -4,9 +4,17 @@
 [![Latest release](https://img.shields.io/github/v/release/andornaut/coordination-kit)](https://github.com/andornaut/coordination-kit/releases/latest)
 [![MIT licence](https://img.shields.io/github/license/andornaut/coordination-kit)](LICENSE)
 
-Coordination Kit tracks and reviews agent work and records messages, decisions and session
-bindings for the roles of one or more apps. Use it in one Git repository or across the apps of a
-shared workspace.
+Coordination Kit is a CLI that records the messages, decisions, session bindings and work of agent
+roles across one Git repository or the apps of a shared workspace.
+
+## Stack
+
+| Layer | Project                                                               | Builds on                                     | Provides                                                   |
+| ----- | --------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------------------- |
+| 4     | [Games Workspace](https://github.com/andornaut/games-workspace)       | Workspace Kit, Delivery Kit, Coordination Kit | The games workspace: roles, shared policies and operations |
+| 3     | [Workspace Kit](https://github.com/andornaut/workspace-kit)           | Delivery Kit, Coordination Kit                | Agent sessions in tmux, briefs and the runner lifecycle    |
+| 2     | [Delivery Kit](https://github.com/andornaut/delivery-kit)             | Coordination Kit                              | Scheduled, gated delivery of each app                      |
+| **1** | **[Coordination Kit](https://github.com/andornaut/coordination-kit)** | **None**                                      | **Roles, registry, messages, wakes and work records**      |
 
 ## Get started
 
@@ -15,20 +23,23 @@ shared workspace.
 <a id="find-work-by-description"></a>
 <a id="clean-up-agent-owned-resources"></a>
 
-Choose a path in the [quickstart](docs/guides/getting-started.md).
+1. Install Node, Git and `flock`.
+2. Download and verify a [release](https://github.com/andornaut/coordination-kit/releases).
+3. Run `init` in a new standalone project, or `join` your role in an existing workspace.
 
-- [Set up one repository](docs/guides/getting-started.md#set-up-a-standalone-project).
-- [Set up a shared workspace](docs/guides/getting-started.md#set-up-an-app-workspace).
-- [Join an existing workspace](docs/guides/getting-started.md#join-an-existing-workspace).
+[Getting started](docs/guides/getting-started.md) walks through each step.
 
 <a id="usage"></a>
 
 ## Documentation
 
-- [Guides](docs/guides/README.md) cover everyday workflows, workspace setup and development.
-- [CLI reference](docs/reference/commands.md) covers every command, the root, addresses and output.
-- [Coordination store](docs/reference/store.md) covers messages, questions and holds.
-- [Documentation index](docs/README.md) maps the guides, reference and design.
+| Section                               | Covers                                                                               |
+| ------------------------------------- | ------------------------------------------------------------------------------------ |
+| [Guides](docs/guides/README.md)       | Getting started, the work-item workflow, operations, AI review and development       |
+| [Reference](docs/reference/README.md) | Commands, configuration, the store, messages, the registry, work files and libraries |
+| [Design](docs/design/README.md)       | The architecture and the rules and rationale of each area                            |
+
+The [documentation map](docs/README.md) lists every page.
 
 <a id="developing"></a>
 <a id="source-layout"></a>
@@ -36,8 +47,8 @@ Choose a path in the [quickstart](docs/guides/getting-started.md).
 
 ## Contribute
 
-Start with the [development guide](docs/guides/development.md#developing) for local checks.
-See the [source layout](docs/guides/development.md#source-layout) to find the code that owns a change.
+The [development guide](docs/guides/development.md) covers local checks, the source layout and
+releases.
 
 ## Licence
 

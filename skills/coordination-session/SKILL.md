@@ -60,7 +60,7 @@ unknowns. Verify other services separately.
 
 Use only with explicit transfer authority for the exact scope. Preparation permits no
 activation. Link disposable artifacts to the handoff operation and follow the temporary
-artifact rules in the pinned package's `docs/reference/store.md`.
+artifact rules in the pinned package's `docs/guides/operations.md`.
 
 1. Resolve the authorized roles and exact source bindings with `role list` and `role check`.
    Open with `handoff open HARNESS ADDRESS...`, naming the target harness (`claude` or `codex`)

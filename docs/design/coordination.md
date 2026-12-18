@@ -1,10 +1,8 @@
 # Coordination
 
 Coordination Kit owns apps and roles, session identity, messaging, work records and candidate
-review. An app is the unit of identity: a product, a kit or a workspace, each at a directory inside
-some Git checkout, so one checkout can hold several apps and a standalone project is one app at
-`.`. A role is addressed as `APP` or `APP/ROLE`, and every command takes that one address shape.
-The default role of the app at `.` receives the store's
+review. The [architecture](architecture.md#model) defines apps, roles and addresses. The default
+role of the app at `.` receives the store's
 [reports](../reference/configuration.md#wake-failure-reports).
 
 Identity comes only from the calling session's registry binding. A plain shell is the operator,
@@ -19,17 +17,6 @@ own brief named after the role, and an optional app brief named after the app ap
 role of the app. Coordination Kit reports the paths and checks that declared roles have their
 briefs but never reads them, so the brief's form stays with the tools that use it. See
 [role briefs](../reference/configuration.md#role-briefs).
-
-Ownership between the kits follows what a fact needs. Anything that needs a conversation ID
-belongs to Coordination Kit: `join`, `role list`, `role check` and handoffs. Anything that needs a
-process or a terminal pane belongs to Workspace Kit, which reads role facts through `role list`
-and `question list` instead of the registry file.
-
-Delivery Kit owns delivery configuration, checks, deployment, runner state and its schedule. Its
-runner sends notices with `msg send --from delivery-kit --key KEY` and records deployment with
-`work commit WORK SHA --stage deployed|published`. Coordination Kit reads no Delivery Kit
-configuration or runner state. Project maintainers own configuration and pins. Each kit supports
-standalone installation.
 
 `check` applies the work-file and documentation conventions to every configured app. `work list`
 reads every app's checkout through local Git refs only and derives one milestone per item from

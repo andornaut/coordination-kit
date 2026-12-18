@@ -1,5 +1,17 @@
 # Getting started
 
+## Prerequisites
+
+Coordination Kit is layer 1 of the [stack](../../README.md#stack) and needs no other kit.
+
+- Node 24.21.0 or later.
+- Git.
+- `flock` (from util-linux).
+- `curl`, `sha256sum` and `tar` to download and verify a release.
+- Optionally `gh` or `glab`, authenticated, for the forge steps of `work pr` and `work merge`.
+
+## Choose a path
+
 - [Set up a standalone project](#set-up-a-standalone-project) to track and review work in one Git repository.
 - [Set up an app workspace](#set-up-an-app-workspace) to coordinate roles across apps.
 - [Join an existing workspace](#join-an-existing-workspace) from a configured role.
@@ -7,8 +19,7 @@
 
 ## Get the CLI
 
-You need Node 24.21.0 or later, Git and `flock`. For a new setup, download the archive and
-verification files from the same [public release][release]. If you are joining a workspace,
+For a new setup, download the archive and verification files from the same [public release][release]. If you are joining a workspace,
 skip to [Define the CLI helper](#define-the-cli-helper) and use the installed pin.
 
 ```sh
@@ -51,25 +62,9 @@ shell that runs the commands, including in a linked worktree. Every command take
 
 ### Install pinned archives in a checkout
 
-To install the CLI in a repository without an npm manifest, commit a `tool-pins.json` like this
-in the primary checkout. Replace all four values with those of your verified release.
-
-```json
-{
-  "schema": 1,
-  "packages": {
-    "@andornaut/coordination-kit": {
-      "version": "20.4.1",
-      "archive": "coordination-kit-20.4.1.tgz",
-      "sha256": "SHA256_OF_THE_ARCHIVE",
-      "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
-    }
-  }
-}
-```
-
-Use stable versions and the exact release filenames. Add an optional `@andornaut/delivery-kit`
-entry with the same fields to install both in one checkout. Ignore `/node_modules/`, place the
+To install the CLI in a repository without an npm manifest, commit a
+[`tool-pins.json`](../reference/configuration.md#tool-pins) in the primary checkout with the values
+of your verified release, optionally with a Delivery Kit pin. Ignore `/node_modules/`, place the
 pinned archives in a local directory and run [`install`](../reference/commands.md#install).
 
 ```sh
@@ -118,7 +113,8 @@ Review starts disabled. For a checkout named `ops`:
 ```
 
 Configure [review stages](standalone.md#review-and-merge) in `coordination-kit.json`, then commit
-it and `.gitignore`. Back up the ignored `.coordination-kit/` directory separately. Start your
+it and `.gitignore`. [Back up](operations.md#back-up-and-verify-the-store) the ignored
+`.coordination-kit/` directory separately. Start your
 agent session in the primary checkout, [join](#start-or-resume-a-registered-session) and follow
 the [standalone walkthrough](standalone.md#start-and-build).
 
@@ -131,26 +127,6 @@ primary checkout as the root. The demo uses Coordination Kit alone. Add
 [Workspace Kit](https://github.com/andornaut/workspace-kit#install-in-a-workspace) to plan,
 start and stop sessions, and [Delivery Kit](https://github.com/andornaut/delivery-kit) for
 gates and coordinated delivery.
-
-### Rename an app or a role
-
-[`rename`](../reference/commands.md#rename) renames an app, `ck rename OLD NEW`, or one role of an
-app, `ck rename APP/OLD APP/NEW`. Run it as the operator or from a session of that app, with no
-open handoff for the renamed roles. Commit `coordination-kit.json` afterwards, then update the
-scripts, briefs and other kits' configuration that name the former ID: it no longer addresses
-anything. Bound sessions keep their bindings under the new name, and their history reads under it.
-
-To rename the workspace coordinator, the app at `.`, rename its app. It keeps receiving
-[wake failure reports](../reference/configuration.md#wake-failure-reports):
-
-1. Finish or cancel any open handoff of the coordinator.
-2. From the coordinator's session, or a plain shell, run `ck rename game-coordinator games-workspace`.
-   It renames the app in `coordination-kit.json`, records
-   `"renamed": {"game-coordinator": "games-workspace"}`, renames the registry key with its
-   bindings and moves `.coordination-kit/handoffs/game-coordinator/`.
-3. Commit `coordination-kit.json`.
-4. Run `ck join` in the coordinator's session: it prints the new role. Messages, questions,
-   holds and work recorded as `game-coordinator` read as `games-workspace`.
 
 ### Add Delivery Kit to an existing standalone project
 
@@ -204,13 +180,16 @@ printing it, until you close or transfer it. See the [messages reference](../ref
 
 ## Share work through Git
 
-[Git work sync](standalone.md#share-work-through-git) works in standalone projects and shared
-workspaces. `work sync` creates the local journal cursor on first use and publishes work
-metadata to a journal branch on the app's remote: `coordination-kit-work` for an app at its
-checkout root, or `coordination-kit-work-APP` for an app in a subdirectory. Anyone who can read
-the repository can read that branch.
+[Git work sync](standalone.md#share-work-through-git) shares work metadata across checkouts, in
+standalone projects and shared workspaces, through a journal branch on the app's remote that
+anyone who can read the repository can read. To inspect sync output before publishing real work,
+run sync in a disposable copy with a local bare Git remote and inspect the resulting branch there.
 
-To inspect sync output before publishing real work, run sync in a disposable copy with a local
-bare Git remote and inspect the resulting branch there.
+## Next step
+
+Follow the [work-item workflow](standalone.md#start-and-build) and run the project day to day with
+the [operations guide](operations.md). To deliver each app on a schedule behind gates, continue
+with [Delivery Kit's getting started](https://github.com/andornaut/delivery-kit/blob/main/docs/guides/getting-started.md),
+layer 2 of the stack.
 
 [release]: https://github.com/andornaut/coordination-kit/releases

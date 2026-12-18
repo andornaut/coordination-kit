@@ -59,7 +59,7 @@ describe("actual release package", () => {
     execFileSync("tar", ["-xzf", archive, "-C", extracted]);
     const pkg = join(extracted, "package");
     const readme = readFileSync(join(pkg, "README.md"), "utf8");
-    expect(readme).toMatch(/\]\((?:\.\/)?docs\/reference\/store\.md(?:#[^)]*)?\)/u);
+    expect(readme).toMatch(/\]\((?:\.\/)?docs\/guides\/getting-started\.md(?:#[^)]*)?\)/u);
     for (const doc of packagedDocs(root)) {
       expect(readFileSync(join(pkg, doc))).toEqual(readFileSync(join(root, doc)));
     }

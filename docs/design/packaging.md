@@ -61,3 +61,4 @@ Reference: [libraries](../reference/libraries.md),
 | ck-0161 | Install pinned tool archives and refresh managed skills          | [ck-0161.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0161.md) |
 | ck-0187 | Remove the build API subpaths no kit imports                     | [ck-0187.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0187.md) |
 | ck-0202 | Remove the upgrade guide and kit-written ignore rules            | [ck-0202.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0202.md) |
+| ck-0210 | Align the docs with the stack's shared layout                    | [ck-0210.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0210.md) |

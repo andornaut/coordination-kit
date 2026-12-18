@@ -748,8 +748,10 @@ coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR
 
 Starts an open item of either kind. A covering work, role or app hold refuses it (`work-held`), as
 does a pending question that names it in `--depends-on` (`work-question-pending`). Starting a
-proposed item approves it. For a work-file item, `--parent` links the parent item and `--dispatch`
-records where the work runs.
+proposed item approves it. For a work-file item, `--parent` links the parent, an item of a
+configured app whose work file is on its default branch (`parent-missing`), and another parent is
+`parent-conflict`. `--dispatch` notes the worker's session or checkout; a different note on a
+repeat is `dispatch-conflict`.
 
 ### work file
 
@@ -771,7 +773,8 @@ adds its row to the area's work index there and prints `{schema, app, id, path, 
 coordination-kit work commit WORK SHA [--stage implemented|merged|verified|published|deployed] [--ref REF]
 ```
 
-Records a stage commit of a work-file item; the stage defaults to `implemented`. Delivery tools
+Records a stage commit of a work-file item; the stage defaults to `implemented`. A SHA is 7 to 64
+hex digits, folded to lower case. Delivery tools
 record deployment with `--stage deployed` or `--stage published`, which [work list](#work-list) reads.
 
 ### work block
@@ -945,13 +948,27 @@ coordination-kit store prune --apply --plan-sha256 SHA256 [--account-path ABSOLU
 ```
 
 The one command that shrinks the store. Without `--apply` it previews an exact forward-only prune
-of closed history, without a copy, and its peak storage use. `--retire-projections` adds verified
-obsolete projections, `--target-bytes` reports cleanup progress and `--account-path` adds a
-location to the storage check. `--apply --plan-sha256` applies the reviewed preview with the same
-options; the plan digest, custody digest, registry lock, storage budget and intent and receipt files
-guard it. A write during the preview's read refuses it with `checkpoint-source-head-changed`; run
-it again. A plan that changed since the preview is `history-prune-plan-changed`. The preview counts,
-and the apply removes, the Codex wake receipts and locks that stored completions make redundant,
-reported as `wakeReceipts: {receipts, locks, kept}`. `--retire-wake-receipt` handles one
-checkpointed Codex receipt as a separate plan, and is a successful no-op when the receipt is
-already gone; it is deprecated. See [the store](store.md).
+of closed history, without a copy, and its peak storage use, and creates no files.
+`--apply --plan-sha256` applies the reviewed preview with the same options. See
+[prune closed message history](../guides/operations.md#prune-closed-message-history) for the
+procedure.
+
+- The storage check counts allocated blocks across the state directory, a legacy `var/` directory
+  at the root and the journal. `--account-path` adds another bookkeeping location. Staging must
+  fit below the 10 GB ceiling and on the journal's filesystem (`history-prune-storage-limit`).
+- `--target-bytes` reports progress toward a one-time target for the same roots (for 1 GB,
+  `1000000000`). It is informational.
+- `--retire-projections` adds recognized role and coordinator projection files that match the
+  verified replacement checkpoint. Files named by journal evidence and unknown or altered files
+  stay in place.
+- `wakeReceipts: {receipts, locks, kept}` counts the Codex wake receipts and locks under
+  `wake/codex/` that a stored completion makes redundant, and the wakes whose files stay (no
+  stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
+  apply removes them in the same pass, outside the plan digest.
+- `--retire-wake-receipt` is deprecated and excludes the other options. It previews and, with
+  `--apply --plan-sha256` and the same UUID, retires one inactive, checkpointed Codex receipt and
+  its lock; a receipt already gone is a successful no-op.
+
+A write during the preview's read refuses it with `checkpoint-source-head-changed`. A plan that
+changed since the preview, or a recorded intent for another plan, is
+`history-prune-plan-changed`.

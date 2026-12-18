@@ -55,8 +55,8 @@ when planning verification and recording evidence. Run `check` before committing
 documentation changes.
 
 When creating or consuming a temporary artifact, link it to the existing work item. Follow
-[Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
-in the pinned package's `docs/reference/store.md`.
+[Clean up temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/operations.md#clean-up-temporary-artifacts)
+in the pinned package's `docs/guides/operations.md`.
 
 Read the optional `review` array in `coordination-kit.json`. Missing or empty
 means review is off. Each stage appears at most once, AI before PR. The AI

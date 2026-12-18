@@ -23,8 +23,7 @@ start an item and write its work file. The candidate and landing workflow needs 
 Every role's session runs in the primary checkout on the default branch
 ([role directories](../reference/configuration.md#role-directories)). A role edits there only to
 integrate, fast-forward only, and for bookkeeping; each change is made in the worker worktree that
-`work file --write` creates for its item. Coordination Kit does not write `.gitignore`; add
-`.worktrees/` there if you want worker worktrees untracked.
+`work file --write` creates for its item.
 
 Bind each agent session with `ck join APP` ([sessions](getting-started.md#start-or-resume-a-registered-session)).
 A command run from a plain shell acts as the operator, `coordination-kit/operator`, and is

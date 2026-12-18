@@ -2,8 +2,8 @@
 
 Use these pages to look up Coordination Kit interfaces and rules.
 
-- [Commands](commands.md) covers CLI forms, options and results.
-- [Configuration](configuration.md) defines `coordination-kit.json`, apps, roles and state locations.
+- [Commands](commands.md) gives every command's syntax, options and results.
+- [Configuration](configuration.md) defines `coordination-kit.json`, apps, roles, review, tool pins and state locations.
 - [Libraries](libraries.md) lists public Node API subpaths.
 - [Messages](messages.md) and [registry](registry.md) describe communication, wakes, the wake
   channel and bindings.

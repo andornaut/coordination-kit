@@ -13,24 +13,16 @@ coordination-kit msg close 00000000-0000-4000-8000-000000000001 --work dashboard
 
 ## Send a message
 
-[`msg send`](commands.md#msg-send) stores one message for the one registered role `--to` names:
-`APP/ROLE`, `APP` of a single-role app, or with `--default-role` the app's default role.
-`--to APP` of an app with several roles is `role-ambiguous`.
+[`msg send`](commands.md#msg-send) gives the recipient, sender, body and link options. Each
+message reports `senderVerification`:
 
-- **Sender:** without `--from`, the sender is the calling session's binding, or the operator
-  `coordination-kit/operator` at a plain shell. `--from ADDRESS` names the sender, for a tool
-  without a session, such as a delivery runner. It need not be registered: an address of a
-  configured app must name one of its configured roles (`APP/ROLE`, or `APP` of a single-role
-  app), and any other well-formed address is a sender label stored as given, so a runner can send
-  to a root that does not configure it. The reserved `coordination-kit` identities are never a
-  sender.
-- **Verification:** each message reports `senderVerification`. It is `verified` when the sending
-  session is bound to the sender role, and for the watchdog's own reports. It is `declared` for a
-  `--from` sender without that session and for the operator. See
-  [declared senders](../design/messages.md) for how a recipient weighs it.
-- **Body:** exactly one of `--body TEXT` or `--body-file FILE`, valid UTF-8, nonempty, at most
-  1 MiB, and matching no [secret shape](store.md#message-lifecycle).
-- **Links:** repeated `--link KIND=REF`, such as `work=dashboard:dash-0017`.
+- `verified` when the sending session is bound to the sender role, and for the watchdog's own
+  reports.
+- `declared` for a `--from` sender without that session, such as a delivery runner, and for the
+  operator. See [declared senders](../design/messages.md) for how a recipient weighs it.
+
+A body is valid UTF-8, nonempty, at most 1 MiB and matches no
+[secret shape](store.md#message-lifecycle).
 
 ### Message keys
 

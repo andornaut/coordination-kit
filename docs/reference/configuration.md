@@ -39,10 +39,10 @@ schema 2.
 | `requiredChecks` | No       | CI checks a landing needs; see [required checks](#required-checks).             |
 | `renamed`        | No       | Former app IDs and role keys with their current names; see [renamed](#renamed). |
 
-Unknown keys are refused. Each problem is reported with its JSON pointer. The removed keys
+Unknown keys are refused. Each problem is reported with its JSON pointer. The keys
 `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`, and
-the `provider`, `repository` and `hostname` of `integration`, are refused with the change that
-replaces them. The deprecated `coordinator` is accepted with any value and ignored, and
+the `provider`, `repository` and `hostname` of `integration`, are refused with a message that
+says what to do instead. The deprecated `coordinator` is accepted with any value and ignored, and
 [check](commands.md#check) notes it. See [wake failure reports](#wake-failure-reports). The
 deprecated `integration` is mapped to the keys that replace it and noted the same way; see
 [required checks](#required-checks). The deprecated
@@ -206,24 +206,29 @@ leaves its history under the former name.
 
 The optional `review` array lists work item review stages in execution order. An absent field or
 `[]` disables review. Each stage appears at most once, and AI comes before PR.
+[AI review](../guides/ai-review.md#configure-a-review) has an example.
 
-- `{"type": "ai", "runByDefault", "blockOnFail", "maxRounds", "reviewers"}` runs before an item is
-  ready. `maxRounds` is 1 to 5 and `reviewers` lists one to eight `{name, model, skill}` entries.
-  [work propose](commands.md#work-propose) `--ai-review required|off` overrides it per item. See
-  [AI review](../guides/ai-review.md#configure-a-review).
-- `{"type": "pr", "mergeMethod"}` lands proposed items through a pull or merge request; see
-  [review and merge](../guides/standalone.md#review-and-merge). The optional `mergeMethod` is
-  GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A GitLab project
-  refuses it.
+The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is required.
 
-A reviewer's `model` object names a model for `codex`, `claude` or both, at least one. The
-reviewer runs only when the review's harness is one it names, and a review whose harness no
-reviewer names is refused with `ai-review-no-reviewer`. See
-[reviewers per harness](../guides/ai-review.md#choose-reviewers-per-harness) for an example.
+| Key            | Value                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `runByDefault` | `true` reviews every item; `false` reviews only items that opt in. An item's `ai-review: required` or `off` overrides it. |
+| `blockOnFail`  | `true` refuses ready while findings remain after the last round; `false` records them and allows ready.                   |
+| `maxRounds`    | 1 to 5 review and repair rounds.                                                                                          |
+| `reviewers`    | One to eight `{name, model, skill}` entries with unique names.                                                            |
 
-The string form, `"model": "NAME"`, is deprecated. It runs with Codex from either harness, and
-[check](commands.md#check) lists it in its `notes` as `config-deprecated`. The guide describes its
-[replacement](../guides/ai-review.md#choose-reviewers-per-harness).
+- `model` is an object naming a model for `codex`, `claude` or both, at least one. The reviewer
+  runs only when the review's harness is one it names, and a review whose harness no reviewer
+  names is refused with `ai-review-no-reviewer`.
+- `model` as one name, `"model": "NAME"`, is deprecated. It runs with Codex from either harness,
+  and [check](commands.md#check) lists it in its `notes` as `config-deprecated`.
+- `skill` is `global:NAME`, the skill at `~/.claude/skills/NAME/SKILL.md`, or a tracked path such as
+  `skills/work-review/SKILL.md`.
+
+The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a pull or merge
+request; see [review and merge](../guides/standalone.md#review-and-merge). The optional
+`mergeMethod` is GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A
+GitLab project refuses it.
 
 ## Required checks
 
@@ -240,7 +245,37 @@ The `integration` object is deprecated and still accepted: `integration.required
 `requiredChecks`, and `integration.mergeMethod` becomes the `mergeMethod` of the
 `{"type": "pr"}` [review](#review) stage, or nothing without one. A value set in both places is
 `config-invalid`. [check](commands.md#check) lists `integration` in its `notes` as
-`config-deprecated`. Move its values to the new keys and remove it.
+`config-deprecated`.
+
+## Tool pins
+
+`tool-pins.json`, committed in the primary checkout, pins the release archives that
+[install](commands.md#install) selects in a checkout without an npm manifest.
+
+```json
+{
+  "schema": 1,
+  "packages": {
+    "@andornaut/coordination-kit": {
+      "version": "20.4.1",
+      "archive": "coordination-kit-20.4.1.tgz",
+      "sha256": "SHA256_OF_THE_ARCHIVE",
+      "sourceCommit": "SOURCE_COMMIT_OF_THE_RELEASE"
+    }
+  }
+}
+```
+
+| Key                      | Value                                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `schema`                 | `1`.                                                                                                 |
+| `packages`               | `@andornaut/coordination-kit`, required, and optionally `@andornaut/delivery-kit`. No other package. |
+| `<package>.version`      | A stable version, `MAJOR.MINOR.PATCH`.                                                               |
+| `<package>.archive`      | The exact release filename, `<name>-<version>.tgz`.                                                  |
+| `<package>.sha256`       | The archive's SHA-256 digest, in lowercase hex.                                                      |
+| `<package>.sourceCommit` | The release's 40-character `SOURCE_COMMIT`.                                                          |
+
+Any other key or value is refused with `tool-pins-invalid`.
 
 ## State
 
@@ -268,11 +303,8 @@ A `var/` directory holding a journal, registry or state pointer is refused as an
 layout migration.
 
 Every record stays in the state directory. While `.coordination-kit/work-protocol.json` names an
-external state root, every command that reads the state refuses with `external-state-root`. With
-every writer stopped, move that root's Coordination Kit entries (`wake/`, `channel/`, `artifacts/`,
-`review-deliver/`, `checkout-rebind-ID.json`, `coordination.db` and its sidecars) into
-`.coordination-kit/` under the same names, stopping if one already exists there. Then delete
-`work-protocol.json` and run [store rebuild](commands.md#store-rebuild).
+external state root, every command that reads the state refuses with `external-state-root`; see
+[clear an external state root](../guides/operations.md#clear-an-external-state-root).
 
 ```text
 workspace/

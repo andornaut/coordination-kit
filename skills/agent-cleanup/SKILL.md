@@ -16,8 +16,8 @@ Inventory exact paths, refs and commit SHAs, container or job IDs, and session i
 Resolve provenance and current consumers before any stop or removal.
 
 When checking ownership and recording release for Coordination Kit scratch, follow
-[Temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/reference/store.md#temporary-artifacts)
-in the pinned package's `docs/reference/store.md`.
+[Clean up temporary artifacts](https://github.com/andornaut/coordination-kit/blob/main/docs/guides/operations.md#clean-up-temporary-artifacts)
+in the pinned package's `docs/guides/operations.md`.
 
 - **Attributable work.** Confirm the owner and work ID, integration at the exact commit, and that
   the published ref contains that commit when publication applies. Verify durable evidence,
