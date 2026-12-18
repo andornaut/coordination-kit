@@ -5,7 +5,7 @@ import { join, relative } from "node:path";
 import { expect, it, vi } from "vitest";
 
 import { main } from "../../cli.ts";
-import { EXIT_OK, EXIT_REFUSED } from "../../core/cli/io.ts";
+import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE } from "../../core/cli/io.ts";
 import { clockAt, TEST_CONTEXT } from "../../core/testFixtures.ts";
 import { Store, storePath } from "../../store/db.ts";
 import {
@@ -38,9 +38,12 @@ const RETIRED_BODY = "Body eligible for retirement";
 const RETIRED_LATER_BODY = "Open through the first prune, then retired";
 const AT = "2026-11-18T15:00:00.000Z";
 
-interface Plan {
-  readonly plan: { readonly baseHead: unknown; readonly retirementFiles: number };
-  readonly planSha256: string;
+interface Pruned {
+  readonly result: {
+    readonly alreadyAbsent: number;
+    readonly plan: { readonly baseHead: unknown; readonly retirementFiles: number };
+    readonly removed: number;
+  };
 }
 
 /** The open state a prune must keep: holds, questions and the open originals with their bodies. */
@@ -122,10 +125,9 @@ function fixture() {
     expect(result.code, result.err).toBe(EXIT_OK);
     return JSON.parse(result.out) as T;
   };
-  const apply = (digest: string) => ["--apply", "--plan-sha256", digest];
   const session = (store: Store, key: string) =>
     recordSession(store, OWNER, { harness: "claude", key, version: "20.0.0" });
-  return { apply, base, context, json, run, session, target, use };
+  return { base, context, json, run, session, target, use };
 }
 
 /** The journal batch files, in name order. */
@@ -136,11 +138,10 @@ function batches(target: string): string[] {
     .map((file) => join(directory, file));
 }
 
-it("previews read-only, applies and resumes the same plan after partial retirement", async () => {
+it("prunes in one pass and resumes the same run after partial retirement", async () => {
   const test = fixture();
   const oldBatches = batches(test.target);
   expect(oldBatches.length).toBeGreaterThan(2);
-  const before = fileInventory(test.base);
   const activeBefore = test.use(activeState);
   expect(activeBefore).toMatchObject({
     holds: [{ id: "capture-hold", state: "active" }],
@@ -149,21 +150,6 @@ it("previews read-only, applies and resumes the same plan after partial retireme
     retained: { body: RETAINED_BODY, state: "delivered" },
   });
   const head = test.use((store) => store.head());
-
-  const plan = await test.json<Plan>();
-  expect(plan).toMatchObject({
-    budget: { admitted: true },
-    kind: "file-history-prune",
-    plan: { baseHead: head, proof: { stateEquivalent: true } },
-    planSha256: expect.stringMatching(/^[0-9a-f]{64}$/),
-    schema: 1,
-  });
-  expect(plan.plan.retirementFiles).toBeGreaterThan(0);
-  expect(JSON.stringify(plan)).not.toContain(RETIRED_BODY);
-  expect(JSON.stringify(plan)).not.toContain("journal/batches/");
-  // A repeated preview names the same plan; the budget reflects current free space.
-  expect(await test.json<Plan>()).toMatchObject({ plan: plan.plan, planSha256: plan.planSha256 });
-  expect(fileInventory(test.base)).toEqual(before);
 
   // Interrupt physical retirement after the first old batch is removed.
   const unlink = fs.unlinkSync;
@@ -179,7 +165,7 @@ it("previews read-only, applies and resumes the same plan after partial retireme
   });
   syncBuiltinESMExports();
   try {
-    expect(await test.run(...test.apply(plan.planSha256))).toMatchObject({
+    expect(await test.run()).toMatchObject({
       code: EXIT_REFUSED,
       err: expect.stringContaining("rehearsal-interruption"),
       out: "",
@@ -196,27 +182,20 @@ it("previews read-only, applies and resumes the same plan after partial retireme
     expect(activeState(store)).toEqual(activeBefore);
     expect(test.session(store, "after-interruption").seq).toBe(head.seq + 1);
   });
-  // The pending intent binds its own plan: another digest changes nothing.
-  expect(await test.run(...test.apply("0".repeat(64)))).toMatchObject({
-    code: EXIT_REFUSED,
-    err: expect.stringContaining("history-prune-plan-changed"),
-    out: "",
-  });
-  expect(oldBatches.filter((path) => !existsSync(path))).toHaveLength(1);
 
-  const result = await test.json<{ result: Record<string, unknown> }>(
-    ...test.apply(plan.planSha256),
-  );
-  expect(result).toMatchObject({
+  const pruned = await test.json<Pruned & Record<string, unknown>>();
+  // A resumed run checks no budget: it stages nothing more.
+  expect(pruned).not.toHaveProperty("budget");
+  expect(pruned).toMatchObject({
     kind: "file-history-prune",
-    planSha256: plan.planSha256,
-    result: { alreadyAbsent: 1, removed: plan.plan.retirementFiles - 1 },
+    result: { alreadyAbsent: 1, plan: { baseHead: head, proof: { stateEquivalent: true } } },
+    schema: 1,
   });
-  expect(JSON.stringify(result)).not.toContain("journal/batches/");
+  expect(pruned.result.removed).toBe(pruned.result.plan.retirementFiles - 1);
+  expect(JSON.stringify(pruned)).not.toContain(RETIRED_BODY);
+  expect(JSON.stringify(pruned)).not.toContain("journal/batches/");
   expect(oldBatches.filter((path) => existsSync(path))).toEqual([]);
   const after = fileInventory(test.base);
-  expect(await test.json(...test.apply(plan.planSha256))).toEqual(result);
-  expect(fileInventory(test.base)).toEqual(after);
   expect([...after.keys()].filter((path) => path.endsWith("history-prune-intent.json"))).toEqual(
     [],
   );
@@ -233,9 +212,7 @@ it("previews read-only, applies and resumes the same plan after partial retireme
 
   // A later prune retires the body closed since the first one.
   test.use((store) => closeMessage(store, OWNER, RETIRED_LATER));
-  const later = await test.json<Plan>();
-  expect(later.planSha256).not.toBe(plan.planSha256);
-  await test.json(...test.apply(later.planSha256));
+  expect(await test.json()).toMatchObject({ budget: { admitted: true }, schema: 1 });
   test.use((store) => {
     expect(listHolds(store)).toEqual(activeBefore.holds);
     expect(listQuestions(store)).toEqual(activeBefore.questions);
@@ -252,15 +229,14 @@ it("previews read-only, applies and resumes the same plan after partial retireme
   ).toEqual([]);
 });
 
-it("refuses a prune before staging when storage is full or its plan is stale", async () => {
+it("refuses before staging when storage is full and rejects the removed preview options", async () => {
   const test = fixture();
-  const plan = await test.json<Plan>();
   const before = fileInventory(test.base);
   const available = fs.statfsSync(test.target, { bigint: true });
   const full = vi.spyOn(fs, "statfsSync").mockReturnValueOnce({ ...available, bavail: 0n });
   syncBuiltinESMExports();
   try {
-    expect(await test.run(...test.apply(plan.planSha256))).toMatchObject({
+    expect(await test.run()).toMatchObject({
       code: EXIT_REFUSED,
       err: expect.stringContaining("history-prune-storage-limit"),
       out: "",
@@ -270,14 +246,16 @@ it("refuses a prune before staging when storage is full or its plan is stale", a
     syncBuiltinESMExports();
   }
   expect(fileInventory(test.base)).toEqual(before);
-
-  test.use((store) => test.session(store, "append-after-preview"));
-  const appended = fileInventory(test.base);
-  expect(await test.run(...test.apply(plan.planSha256))).toMatchObject({
-    code: EXIT_REFUSED,
-    err: expect.stringContaining("history-prune-plan-changed"),
-    out: "",
-  });
-  expect(fileInventory(test.base)).toEqual(appended);
+  const removed = [
+    ["--apply"],
+    ["--plan-sha256", "0".repeat(64)],
+    ["--apply", "--plan-sha256", "0".repeat(64)],
+    ["--retire-wake-receipt", "00000000-0000-4000-8000-000000000005"],
+  ];
+  for (const result of await Promise.all(removed.map((args) => test.run(...args)))) {
+    expect(result).toMatchObject({ code: EXIT_USAGE, out: "" });
+  }
+  expect(fileInventory(test.base)).toEqual(before);
+  test.use((store) => test.session(store, "after-refusal"));
   expect(test.use(activeState).retained).toMatchObject({ body: RETAINED_BODY });
 });

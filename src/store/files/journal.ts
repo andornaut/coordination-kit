@@ -24,7 +24,6 @@ import {
   GENESIS,
   type JournalHead,
   type Json,
-  ReasonedStoreError,
   type StoredEvent,
   StoreError,
 } from "../types.ts";
@@ -672,78 +671,27 @@ function snapshot(paths: Paths, files: readonly string[]): ReturnType<FileJourna
   };
 }
 
-type Acquisition = "acquired" | "held" | "head-changed" | "reserved";
-
-/** Record the exact reservation under the writer lock while the head still matches it. */
-function acquire(
-  journal: Paths,
-  baseline: JournalBaseline,
-  reservation: FileJournalReservation,
-): Acquisition {
-  ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
-  const current = readFileJournalReservation(journal.root);
-  if (current === undefined) {
-    recover(journal);
-  } else if (reservationBytes(current) !== reservationBytes(reservation)) {
-    return "reserved";
-  }
-  const head = readEvents(journal, batchFiles(journal), 0).at(-1) ?? baseline.head;
-  if (head.seq !== reservation.head.seq || head.hash !== reservation.head.hash) {
-    return "head-changed";
-  }
-  if (current !== undefined) {
-    return "held";
-  }
-  writeDurable(join(journal.root, RESERVATION), reservationBytes(reservation));
-  return "acquired";
-}
-
-export function reserveFileJournal(
-  root: string,
-  request: FileJournalReservationRequest,
-  baseline: JournalBaseline = EMPTY_BASELINE,
-): FileJournalReservation {
-  ensure(validReservationRequest(request), "compaction-reservation-invalid");
-  // A selected tail can be empty. Acquire its usual writer lock before checking the head.
-  return withExistingWriter(
-    root,
-    baseline,
-    (journal) => {
-      const current = readFileJournalReservation(journal.root);
-      const reservation = { ...request, nonce: current?.nonce ?? randomUUID() };
-      const acquired = acquire(journal, baseline, reservation);
-      ensure(acquired !== "reserved", "compaction-reservation-mismatch");
-      ensure(acquired !== "head-changed", "checkpoint-source-head-changed");
-      return reservation;
-    },
-    true,
-  );
-}
-
 /**
- * Reserve the live head for one activation, or adopt the reservation an interrupted activation
- * with the same ID left. Another acquisition refuses without writing.
+ * Reserve the live head for one prune. Writers refuse with `compaction-reserved` until the prune
+ * fences this tail or cancels the reservation. A tail that already holds one refuses the same way.
  */
 export function reserveFileJournalHead(
   root: string,
   request: Omit<FileJournalReservationRequest, "head">,
   baseline: JournalBaseline = EMPTY_BASELINE,
 ): FileJournalReservation {
+  // A selected tail can be empty. Acquire its usual writer lock before reading the head.
   return withExistingWriter(
     root,
     baseline,
     (journal) => {
       ensure(readFileJournalFence(journal.root) === undefined, "compaction-source-already-fenced");
-      const current = readFileJournalReservation(journal.root);
-      if (current !== undefined) {
-        if (current.id !== request.id || current.registryRevision !== request.registryRevision) {
-          throw new ReasonedStoreError("compaction-custody-changed", "writer");
-        }
-        ensure(acquire(journal, baseline, current) === "held", "checkpoint-source-head-changed");
-        return current;
-      }
+      ensure(readFileJournalReservation(journal.root) === undefined, "compaction-reserved");
       recover(journal);
-      const { hash, seq } = readEvents(journal, batchFiles(journal), 0).at(-1) ?? baseline.head;
+      // The prune verifies the whole chain to this head before it fences.
+      const last = batchFiles(journal).at(-1);
+      const { hash, seq } =
+        (last === undefined ? undefined : readBatch(journal, last).events.at(-1)) ?? baseline.head;
       const reservation = { ...request, head: { hash, seq }, nonce: randomUUID() };
       ensure(validReservationRequest(reservation), "compaction-reservation-invalid");
       writeDurable(join(journal.root, RESERVATION), reservationBytes(reservation));

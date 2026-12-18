@@ -319,6 +319,7 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "ai-review-provider-failure",
   "app-git-failed",
   "codex-receipt-lock-busy",
+  "compaction-reserved",
   "config-conflict",
   "forge-cli-unavailable",
   "forge-create-unconfirmed",

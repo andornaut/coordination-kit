@@ -88,6 +88,7 @@ These codes are transient and exit 1 rather than 3:
 | Code                                                       | Cause                                                                |
 | ---------------------------------------------------------- | -------------------------------------------------------------------- |
 | `journal-busy`                                             | The store is locked by another writer.                               |
+| `compaction-reserved`                                      | A `store prune` holds the store until it selects its checkpoint.     |
 | `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.          |
 | `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.    |
 | `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).            |
@@ -477,7 +478,8 @@ coordination-kit question open [SAFE_ID] --title TEXT [--work [APP:]WORK_ID] --o
 Records the session role's prompt before the prompt is shown. Choices are optional; when given
 there are 1 to 8 (`invalid-options` otherwise), and `--option` and `--option-json` do not combine.
 `--message` links a collected original for a later `msg close --question`. `--depends-on` fences
-those work items until the question closes. `--work` names the item the answer's decision line goes to, which
+those work items until the question closes and is recorded as the question's `dependsOn`, from
+either harness; a Codex session's question also has `codex` with its thread. `--work` names the item the answer's decision line goes to, which
 must belong to the session role's app (`work-app-mismatch`). Needs a session.
 
 ### question answer
@@ -946,17 +948,16 @@ Verifies the event hash chain and recreates every projection from the events.
 
 ```text
 coordination-kit store prune [--account-path ABSOLUTE_PATH ...] [--retire-projections] [--target-bytes BYTES]
-coordination-kit store prune --retire-wake-receipt UUID
-coordination-kit store prune --apply --plan-sha256 SHA256 --retire-wake-receipt UUID
-coordination-kit store prune --apply --plan-sha256 SHA256 [--account-path ABSOLUTE_PATH ...] [--retire-projections] [--target-bytes BYTES]
 ```
 
-The one command that shrinks the store. Without `--apply` it previews an exact forward-only prune
-of closed history, without a copy, and its peak storage use, and creates no files.
-`--apply --plan-sha256` applies the reviewed preview with the same options. See
-[prune closed message history](../guides/operations.md#prune-closed-message-history) for the
-procedure.
+The one command that shrinks the store. It plans and applies a forward-only prune of closed
+history in one pass, without a copy, and removes the Codex wake receipts a stored completion makes
+redundant. See [prune closed message history](../guides/operations.md#prune-closed-message-history)
+for the procedure.
 
+- The prune reserves the live head before it plans, so no write lands between the plan and the
+  fence. Until the fence, writers refuse with the transient `compaction-reserved` and a retry
+  succeeds once the prune has selected its checkpoint.
 - The storage check counts allocated blocks across the state directory, a legacy `var/` directory
   at the root and the journal. `--account-path` adds another bookkeeping location. Staging must
   fit below the 10 GB ceiling and on the journal's filesystem (`history-prune-storage-limit`).
@@ -965,14 +966,14 @@ procedure.
 - `--retire-projections` adds recognized role and coordinator projection files that match the
   verified replacement checkpoint. Files named by journal evidence and unknown or altered files
   stay in place.
+- The output is `{schema: 1, kind, result, budget, target, wakeReceipts}`. `result` has the plan
+  (`baseHead`, the selection, counts and the active-state proof), `removed` and `alreadyAbsent`.
+  `budget` is the peak storage check, and is absent when the run finished an interrupted prune that
+  had already staged. `target` appears with `--target-bytes`.
 - `wakeReceipts: {receipts, locks, kept}` counts the Codex wake receipts and locks under
-  `wake/codex/` that a stored completion makes redundant, and the wakes whose files stay (no
-  stored completion, an `ambiguous` outcome or bytes that do not match the journal proof). The
-  apply removes them in the same pass, outside the plan digest.
-- `--retire-wake-receipt` is deprecated and excludes the other options. It previews and, with
-  `--apply --plan-sha256` and the same UUID, retires one inactive, checkpointed Codex receipt and
-  its lock; a receipt already gone is a successful no-op.
+  `wake/codex/` that the prune removed, and the wakes whose files stay (no stored completion, an
+  `ambiguous` outcome or bytes that do not match the journal proof).
 
-A write during the preview's read refuses it with `checkpoint-source-head-changed`. A plan that
-changed since the preview, or a recorded intent for another plan, is
-`history-prune-plan-changed`.
+An interrupted prune leaves an intent that the next `store prune` finishes. Once the old journal is
+fenced, the next run must use the same options (`history-prune-custody-changed` otherwise). An
+intent that never fenced is dropped, with its reservation, and the run plans again.

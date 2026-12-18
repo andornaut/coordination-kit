@@ -1,4 +1,4 @@
-import {
+import fs, {
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -7,29 +7,34 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 import { TEST_CLOCK } from "../../../core/testFixtures.ts";
 import { Store } from "../../db.ts";
 import { canonicalJson, sha256 } from "../../eventCodec.ts";
+import type { StoreError } from "../../types.ts";
 import {
   fenceFileJournal,
   openFileJournal,
   readFileJournalFence,
   readFileJournalReservation,
-  reserveFileJournal,
+  reserveFileJournalHead,
 } from "../journal.ts";
 import { prepareGenerationResetCheckpoint } from "./generationResetCheckpoint.ts";
 import {
+  activeSelection,
   type FileCheckpointQualifier,
+  generation,
+  journalFor,
   readFileCheckpointSource,
   selectedFileCheckpoint,
   sourceHead,
 } from "./generationSource.ts";
-import { applyFileHistoryPrune, planFileHistoryPrune } from "./historyPrune.ts";
+import { applyFileHistoryPrune } from "./historyPrune.ts";
 
 const ACTOR = { nativeId: "00000000-0000-4000-8000-000000000001", role: "tester" };
 const CLOSED_PATH = "roles/tester/messages/originals/closed.json";
@@ -104,89 +109,137 @@ function fixture() {
 }
 
 const CUSTODY = "1".repeat(64);
+const OPTIONS = { checkBudget: () => {}, custody: CUSTODY, registryRevision: 1 };
+const INTENT = "history-prune-intent.json";
+const RESERVATION = "compaction-reservation.json";
 
-it("plans read-only, checks the peak budget and keeps only a compact no-copy receipt", () => {
+/** The live tail's path and baseline. */
+function tailOf(root: string) {
+  return journalFor(root, generation(root, activeSelection(root)));
+}
+
+/** Qualify closed history at whatever head the prune reserved. */
+const liveQualifier: FileCheckpointQualifier = (source) =>
+  prepareGenerationResetCheckpoint(
+    source.tail.events,
+    {
+      head: sourceHead(source),
+      messageIds: source.previous === undefined ? new Set(["closed"]) : new Set(),
+      registryRevision: 1,
+      wakeEventSequences: new Set(),
+    },
+    source.events[0],
+    source.previous,
+  );
+
+/** Refuse inside the fence, as an interruption would, and keep the intent and reservation. */
+function interruptBeforeFence(root: string, qualify: FileCheckpointQualifier) {
+  const unlink = fs.unlinkSync;
+  const fault = vi.spyOn(fs, "unlinkSync").mockImplementation((path) => {
+    if (String(path).endsWith(INTENT) || String(path).endsWith(RESERVATION)) {
+      throw new Error("process killed");
+    }
+    return unlink(path);
+  });
+  syncBuiltinESMExports();
+  let checks = 0;
+  try {
+    expect(() =>
+      applyFileHistoryPrune(root, qualify, {
+        ...OPTIONS,
+        checkBudget: () => {
+          checks += 1;
+          if (checks === 2) {
+            throw new Error("interrupted before stage");
+          }
+        },
+      }),
+    ).toThrow("interrupted before stage");
+  } finally {
+    fault.mockRestore();
+    syncBuiltinESMExports();
+  }
+  const intent = JSON.parse(readFileSync(join(root, "journal", INTENT), "utf8")) as {
+    plan: { baseHead: { hash: string; seq: number }; retirementFiles: number; selectionId: string };
+  };
+  expect(readFileJournalReservation(root)?.id).toBe(intent.plan.selectionId);
+  expect(readFileJournalFence(root)).toBeUndefined();
+  return intent.plan;
+}
+
+it("prunes in one pass, checks the peak budget and keeps only a compact no-copy receipt", () => {
   const { head, journal, qualify, root } = fixture();
   const directory = join(root, "journal");
   const before = readdirSync(directory).sort();
-  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
-  expect(planFileHistoryPrune(root, qualify, CUSTODY)).toEqual(plan);
-  expect(plan.baseHead).toEqual(head);
-  expect(plan.stagingBytes).toBeGreaterThan(plan.checkpointBytes);
-  expect(planFileHistoryPrune(root, qualify, "2".repeat(64)).digest).not.toBe(plan.digest);
-  const options = {
-    checkBudget: () => {},
-    custody: CUSTODY,
-    planDigest: plan.digest,
-  };
+  const budgets: number[] = [];
   expect(() =>
     applyFileHistoryPrune(root, qualify, {
-      ...options,
+      ...OPTIONS,
       checkBudget: (bytes) => {
-        expect(bytes).toBe(plan.stagingBytes);
+        budgets.push(bytes);
         throw new Error("budget refused");
       },
     }),
   ).toThrow("budget refused");
   expect(readdirSync(directory).sort()).toEqual(before);
   expect(readFileJournalFence(root)).toBeUndefined();
+  expect(readFileJournalReservation(root)).toBeUndefined();
 
-  const receipt = applyFileHistoryPrune(root, qualify, options);
-  expect(receipt).toMatchObject({
-    alreadyAbsent: 0,
-    plan,
-    removed: plan.retirementFiles,
-  });
+  const receipt = applyFileHistoryPrune(root, qualify, OPTIONS);
+  const { plan } = receipt;
+  expect(budgets).toEqual([expect.any(Number)]);
+  expect(plan.stagingBytes).toBeGreaterThan(plan.checkpointBytes);
+  expect(plan.baseHead).toEqual(head);
+  expect(receipt).toMatchObject({ alreadyAbsent: 0, removed: plan.retirementFiles });
   expect(receipt.selection.id).toBe(plan.selectionId);
   expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
   expect(existsSync(join(root, OPEN_PATH))).toBe(true);
   const receiptPath = join(directory, `history-prune-receipt-${plan.digest}.json`);
   expect(JSON.parse(readFileSync(receiptPath, "utf8"))).toEqual(receipt);
-  expect(readdirSync(directory)).not.toContain("history-prune-intent.json");
+  expect(readdirSync(directory)).not.toContain(INTENT);
   expect(readdirSync(directory)).not.toContain(`history-retirement-${plan.selectionId}.json`);
   expect(() => journal.events()).toThrow("journal-corrupt");
-  expect(applyFileHistoryPrune(root, qualify, options)).toEqual(receipt);
 });
 
-it("classifies an append during preview as a changed active head", () => {
-  const { journal, qualify, root } = fixture();
+it("holds writers off while it plans and lets them write to the selected tail after", () => {
+  const { journal, root } = fixture();
   const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
+  const refused: string[] = [];
   const racingQualifier: FileCheckpointQualifier = (source) => {
-    const candidate = qualify(source);
-    writer.append({
+    try {
+      writer.append({ actor: ACTOR, key: "during-plan", kind: "fixture.append", payload: {} });
+    } catch (error) {
+      refused.push((error as StoreError).code);
+    }
+    return liveQualifier(source);
+  };
+  let result: ReturnType<typeof applyFileHistoryPrune> | undefined;
+  try {
+    result = applyFileHistoryPrune(root, racingQualifier, OPTIONS);
+  } finally {
+    writer.close();
+  }
+  expect(refused).toEqual(["compaction-reserved"]);
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
+  const next = Store.openFileProjection(TEST_CLOCK, root, {
+    ...selectedFileCheckpoint(root)!,
+    records: () => [],
+  });
+  try {
+    const { event } = next.append({
       actor: ACTOR,
-      key: "append-after-snapshot",
+      key: "after-prune",
       kind: "fixture.append",
       payload: {},
     });
-    return candidate;
-  };
-  try {
-    expect(() => planFileHistoryPrune(root, racingQualifier, CUSTODY)).toThrow(
-      "checkpoint-source-head-changed: new batch after snapshot",
-    );
-    expect(readFileJournalFence(root)).toBeUndefined();
-    expect(journal.events().at(-1)?.key).toBe("append-after-snapshot");
+    expect(event.seq).toBe(result!.selection.head.seq + 1);
   } finally {
-    writer.close();
+    next.close();
   }
 });
 
 it("retires an exact fenced projection and preserves direct evidence and altered copies", () => {
   const { journal, root } = fixture();
-  const anchor = journal.events()[0]!;
-  const qualify: FileCheckpointQualifier = (source) =>
-    prepareGenerationResetCheckpoint(
-      source.tail.events,
-      {
-        head: sourceHead(source),
-        messageIds: source.previous === undefined ? new Set(["closed"]) : new Set(),
-        registryRevision: 1,
-        wakeEventSequences: new Set(),
-      },
-      anchor,
-      source.previous,
-    );
   const original = journal.events().find(({ key }) => key === "msg.sent:open")!;
   const unreferenced = "roles/tester/work/sample/open.json";
   const referenced = "roles/tester/work/sample/referenced.json";
@@ -208,12 +261,7 @@ it("retires an exact fenced projection and preserves direct evidence and altered
     append.close();
   }
   // Simulate exact old sidecars left behind by a completed legacy history prune.
-  const old = planFileHistoryPrune(root, qualify, CUSTODY);
-  applyFileHistoryPrune(root, qualify, {
-    checkBudget: () => {},
-    custody: CUSTODY,
-    planDigest: old.digest,
-  });
+  applyFileHistoryPrune(root, liveQualifier, OPTIONS);
   writeFileSync(join(root, unreferenced), canonicalJson(original));
   writeFileSync(join(root, enriched), canonicalJson({ ...original, annotation: "unique" }));
   mkdirSync(join(root, "roles/tester/messages/dispositions/open"), { recursive: true });
@@ -224,17 +272,13 @@ it("retires an exact fenced projection and preserves direct evidence and altered
       payload: { from: "tester", id: "open", state: "sent", to: "tester" },
     }),
   );
-  const options = { measureStorage: true, retireProjections: true };
-  const plan = planFileHistoryPrune(root, qualify, CUSTODY, options);
-  expect(plan.storage?.reclaimableBytes).toBeGreaterThan(0);
-  expect(
-    applyFileHistoryPrune(root, qualify, {
-      ...options,
-      checkBudget: () => {},
-      custody: CUSTODY,
-      planDigest: plan.digest,
-    }).removed,
-  ).toBe(plan.retirementFiles);
+  const result = applyFileHistoryPrune(root, liveQualifier, {
+    ...OPTIONS,
+    measureStorage: true,
+    retireProjections: true,
+  });
+  expect(result.plan.storage?.reclaimableBytes).toBeGreaterThan(0);
+  expect(result.removed).toBe(result.plan.retirementFiles);
   expect(existsSync(join(root, unreferenced))).toBe(false);
   expect(existsSync(join(root, disposition))).toBe(false);
   expect(existsSync(join(root, referenced))).toBe(true);
@@ -245,83 +289,97 @@ it("retires an exact fenced projection and preserves direct evidence and altered
   );
 });
 
-it("drops an unfenced stale intent and leaves accepted later writes and files intact", () => {
-  const { journal, qualify, root } = fixture();
-  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
-  const options = {
-    checkBudget: () => {},
-    custody: CUSTODY,
-    planDigest: plan.digest,
-  };
+it("releases its reservation, intent and stage after a refusal before the fence", () => {
+  const { journal, root } = fixture();
+  const directory = join(root, "journal");
+  const before = readdirSync(directory).sort();
+  let checks = 0;
   expect(() =>
-    applyFileHistoryPrune(root, qualify, {
-      ...options,
-      checkBudget: (bytes) => {
-        if (bytes < plan.stagingBytes) {
-          throw new Error("interrupted before stage");
+    applyFileHistoryPrune(root, liveQualifier, {
+      ...OPTIONS,
+      checkBudget: () => {
+        checks += 1;
+        if (checks === 2) {
+          throw new Error("refused inside the fence");
         }
       },
     }),
-  ).toThrow("interrupted before stage");
-  expect(planFileHistoryPrune(root, qualify, CUSTODY)).toEqual(plan);
+  ).toThrow("refused inside the fence");
+  expect(readdirSync(directory).sort()).toEqual(before);
+  expect(readFileJournalReservation(root)).toBeUndefined();
+  expect(readFileJournalFence(root)).toBeUndefined();
   const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
   const { event } = writer.append({
     actor: ACTOR,
-    key: "accepted-after-intent",
+    key: "accepted-after-refusal",
     kind: "fixture.append",
     payload: {},
   });
   writer.close();
-  expect(() => applyFileHistoryPrune(root, qualify, options)).toThrow(
-    "checkpoint-source-head-changed",
-  );
-  expect(existsSync(join(root, "journal", "history-prune-intent.json"))).toBe(false);
-  expect(journal.events().at(-1)).toEqual(event);
   expect(existsSync(join(root, CLOSED_PATH))).toBe(true);
-  expect(readFileJournalFence(root)).toBeUndefined();
+  expect(applyFileHistoryPrune(root, liveQualifier, OPTIONS).selection.head).toEqual({
+    hash: event.hash,
+    seq: event.seq,
+  });
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
 });
 
-it("releases an exact stale owned stage and reservation before a fence", () => {
-  const { qualify, root } = fixture();
-  const directory = join(root, "journal");
-  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
-  const options = {
-    checkBudget: (bytes: number) => {
-      if (bytes < plan.stagingBytes) {
-        throw new Error("interrupted before stage");
-      }
+it("resumes an interrupted run from its intent and drops a reservation that has none", () => {
+  const { journal, root } = fixture();
+  const plan = interruptBeforeFence(root, liveQualifier);
+  const writer = Store.openFileProjection(TEST_CLOCK, root, { journal, records: () => [] });
+  try {
+    expect(() =>
+      writer.append({ actor: ACTOR, key: "while-held", kind: "fixture.append", payload: {} }),
+    ).toThrow("compaction-reserved");
+  } finally {
+    writer.close();
+  }
+  const resumed = applyFileHistoryPrune(root, liveQualifier, OPTIONS);
+  expect(resumed.selection).toMatchObject({ head: plan.baseHead, id: plan.selectionId });
+  expect(resumed.removed).toBe(plan.retirementFiles);
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
+
+  // A reservation without an intent, such as one an earlier release left, is released first.
+  const tail = tailOf(root);
+  const stale = reserveFileJournalHead(
+    tail.path,
+    {
+      id: "00000000-0000-4000-8000-000000000217",
+      registryRevision: 1,
     },
-    custody: CUSTODY,
-    planDigest: plan.digest,
-  };
-  expect(() => applyFileHistoryPrune(root, qualify, options)).toThrow("interrupted before stage");
-  const { checkpoint } = qualify(readFileCheckpointSource(root));
-  reserveFileJournal(root, { head: plan.baseHead, id: plan.selectionId, registryRevision: 1 });
+    tail.baseline,
+  );
+  const next = applyFileHistoryPrune(root, liveQualifier, OPTIONS);
+  expect(next.selection.id).not.toBe(stale.id);
+  expect(readFileJournalReservation(tail.path)).toBeUndefined();
+});
+
+it("drops an interrupted unfenced intent whose custody changed and plans again", () => {
+  const { root } = fixture();
+  const directory = join(root, "journal");
+  const plan = interruptBeforeFence(root, liveQualifier);
+  const { checkpoint } = liveQualifier(readFileCheckpointSource(root));
   const basename = `checkpoint-${plan.selectionId}.json`;
   const staged = join(directory, basename);
   const orphan = join(directory, `.${basename}.42.0123456789ab.tmp`);
   writeFileSync(staged, `${canonicalJson(checkpoint)}\n`);
   writeFileSync(orphan, "partial durable write");
-  expect(() =>
-    applyFileHistoryPrune(root, qualify, { ...options, custody: "2".repeat(64) }),
-  ).toThrow("history-prune-custody-changed");
-  for (const path of [staged, orphan, join(directory, "history-prune-intent.json")]) {
+  const result = applyFileHistoryPrune(root, liveQualifier, {
+    ...OPTIONS,
+    custody: "2".repeat(64),
+  });
+  expect(result.selection.id).not.toBe(plan.selectionId);
+  expect(result.plan.custody).toBe("2".repeat(64));
+  for (const path of [staged, orphan, join(directory, INTENT)]) {
     expect(existsSync(path)).toBe(false);
   }
-  expect(readFileJournalReservation(root)).toBeUndefined();
-  expect(readFileJournalFence(root)).toBeUndefined();
-  expect(existsSync(join(root, CLOSED_PATH))).toBe(true);
+  expect(existsSync(join(root, CLOSED_PATH))).toBe(false);
 });
 
 it("retires an authenticated companion from a previously pruned tail after late closure", () => {
   const { qualify, root } = fixture();
-  const first = planFileHistoryPrune(root, qualify, CUSTODY);
-  const options = {
-    checkBudget: () => {},
-    custody: CUSTODY,
-    planDigest: first.digest,
-  };
-  const { selection: prior } = applyFileHistoryPrune(root, qualify, options);
+  const { selection: prior } = applyFileHistoryPrune(root, qualify, OPTIONS);
   expect(existsSync(join(root, OPEN_PATH))).toBe(true);
   const writer = Store.openFileProjection(TEST_CLOCK, root, {
     ...selectedFileCheckpoint(root)!,
@@ -346,12 +404,8 @@ it("retires an authenticated companion from a previously pruned tail after late 
       source.events[0],
       source.previous,
     );
-  const plan = planFileHistoryPrune(root, secondQualifier, CUSTODY);
-  const second = applyFileHistoryPrune(root, secondQualifier, {
-    ...options,
-    planDigest: plan.digest,
-  });
-  expect(second.removed).toBe(plan.retirementFiles);
+  const second = applyFileHistoryPrune(root, secondQualifier, OPTIONS);
+  expect(second.removed).toBe(second.plan.retirementFiles);
   expect(existsSync(join(root, OPEN_PATH))).toBe(false);
   expect(readFileJournalFence(root)).toBeDefined();
   expect(readFileJournalFence(join(root, "journal", `tail-${prior.id}`))).toBeDefined();
@@ -362,22 +416,7 @@ it("retires an authenticated companion from a previously pruned tail after late 
 it("resumes the exact selected intent after a fresh write and partial retirement", () => {
   const { qualify, root } = fixture();
   const directory = join(root, "journal");
-  const plan = planFileHistoryPrune(root, qualify, CUSTODY);
-  const options = {
-    checkBudget: () => {},
-    custody: CUSTODY,
-    planDigest: plan.digest,
-  };
-  expect(() =>
-    applyFileHistoryPrune(root, qualify, {
-      ...options,
-      checkBudget: (bytes) => {
-        if (bytes < plan.stagingBytes) {
-          throw new Error("interrupted before stage");
-        }
-      },
-    }),
-  ).toThrow("interrupted before stage");
+  const plan = interruptBeforeFence(root, qualify);
   const { checkpoint, receipt } = qualify(readFileCheckpointSource(root));
   const selection = { ...receipt, id: plan.selectionId };
   fenceFileJournal(
@@ -393,6 +432,7 @@ it("resumes the exact selected intent after a fresh write and partial retirement
         join(directory, "active-checkpoint.json"),
         `${canonicalJson({ ...selection, schema: 2 })}\n`,
       ),
+    readFileJournalReservation(root),
   );
   const writer = Store.openFileProjection(TEST_CLOCK, root, {
     ...selectedFileCheckpoint(root)!,
@@ -405,13 +445,16 @@ it("resumes the exact selected intent after a fresh write and partial retirement
     payload: {},
   });
   writer.close();
+  const intent = JSON.parse(readFileSync(join(directory, INTENT), "utf8")) as {
+    plan: { retirementDigest: string };
+  };
   writeFileSync(
     join(directory, `history-retirement-${selection.id}.json`),
-    `${canonicalJson({ manifestDigest: plan.retirementDigest, schema: 1, selection })}\n`,
+    `${canonicalJson({ manifestDigest: intent.plan.retirementDigest, schema: 1, selection })}\n`,
   );
   unlinkSync(join(root, CLOSED_PATH));
   const finished = applyFileHistoryPrune(root, qualify, {
-    ...options,
+    ...OPTIONS,
     assertCustody: () => {
       throw new Error("must not recheck moved external cursor after selection");
     },

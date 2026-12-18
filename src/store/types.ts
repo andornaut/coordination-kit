@@ -178,9 +178,9 @@ export interface NativeQuestionIdentity {
   readonly index: number;
 }
 
+/** The Codex thread of a Codex session's question. Its work dependencies are the question's own. */
 export interface CodexQuestionInput {
   readonly thread: string;
-  readonly dependsOn: readonly WorkRef[];
 }
 
 /** Safe links to an exact blocker, or the wake event carrying unresolved evidence. */

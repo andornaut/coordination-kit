@@ -77,7 +77,7 @@ describe("createRegistry and readRegistry", () => {
     ).toThrow(ValidationError);
   });
 
-  it("reads a registry that still stores role worktrees and drops them on the next write", () => {
+  it("refuses a registry that still stores role worktrees, naming the field", () => {
     const layout = setup();
     const stored = JSON.parse(readFileSync(layout.registryFile, "utf8")) as Registry;
     const legacy = {
@@ -87,12 +87,8 @@ describe("createRegistry and readRegistry", () => {
       ),
     };
     writeFileSync(layout.registryFile, `${JSON.stringify(legacy)}\n`);
-    expect(readRegistry(layout)).toEqual(stored);
-    updateRegistry(TEST_CLOCK, layout, stored.revision, () => {});
-    const rewritten = JSON.parse(readFileSync(layout.registryFile, "utf8")) as Registry;
-    for (const record of Object.values(rewritten.roles)) {
-      expect(record).not.toHaveProperty("worktree");
-    }
+    expect(() => readRegistry(layout)).toThrow(ValidationError);
+    expect(() => readRegistry(layout)).toThrow(/worktree: role worktrees were removed/);
   });
 
   it("creates revision 1 once and reads a validated snapshot", () => {

@@ -259,10 +259,7 @@ function questionView(store: Reader, row: Row): QuestionView {
   const message = messageLink(row);
   const answer = recordedAnswer(row);
   const codex = readCodexQuestion(store, row.id as string);
-  const dependencies =
-    typeof row.dependencies === "string"
-      ? readQuestionDependencies(store, row.id as string)
-      : undefined;
+  const dependencies = readQuestionDependencies(store, row.id as string);
   return {
     ...(message === undefined ? {} : { message }),
     ...(dependencies === undefined ? {} : { dependsOn: dependencies }),
@@ -346,10 +343,6 @@ export function openQuestion(
   ensure(input.id === undefined || RECORD_ID.test(input.id), "invalid-id");
   ensure(input.id === undefined || input.id !== reservedId, "question-id-reserved");
   ensure(input.work === undefined || WORK_ID.test(input.work), "invalid-work");
-  ensure(
-    input.codex === undefined || input.dependsOn === undefined,
-    "invalid-question-dependencies",
-  );
   const codex = input.codex === undefined ? undefined : normalizeCodexQuestion(actor, input.codex);
   const dependsOn =
     input.dependsOn === undefined ? undefined : normalizeQuestionDependencies(input.dependsOn);
@@ -374,7 +367,7 @@ export function openQuestion(
       ensure(
         existing.role === role &&
           messageLink(existing)?.id === input.message &&
-          JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? codex?.dependsOn ?? []) &&
+          JSON.stringify(prior ?? []) === JSON.stringify(dependsOn ?? []) &&
           existing.title === title &&
           ((existing.work as string | null) ?? null) === (input.work ?? null) &&
           optionsKey(parseOptions(existing.options)) === optionsKey(options),

@@ -122,43 +122,26 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
   }
 }
 
-/**
- * A role's worktree, which registries before Coordination Kit 20.2 stored. A role has none now: it
- * works in its app's directory (see `roleWorkingDirectory`). A registry that still has the field
- * reads, and the field is dropped on read.
- * CLEANUP (added 2026-12-17): refuse the field in Coordination Kit 21, once every registry has been
- * rewritten by 20.2 or later.
- */
-const LEGACY_WORKTREE = "worktree";
-
-/** `registry` without the legacy `worktree` of each role, or `registry` itself when none has one. */
-function withoutWorktrees(registry: Registry): Registry {
-  const entries = Object.entries(registry.roles);
-  if (!entries.some(([, record]) => Object.hasOwn(record, LEGACY_WORKTREE))) {
-    return registry;
-  }
-  const roles = Object.fromEntries(
-    entries.map(([key, record]) => {
-      const rest: Record<string, unknown> = { ...record };
-      delete rest[LEGACY_WORKTREE];
-      return [key, rest as unknown as RoleRecord];
-    }),
-  );
-  return { ...registry, roles };
-}
-
-/** The edit a pre-3.0 registry needs, reported instead of a bare unknown key. */
-const DUTIES_REMOVED = "duties were removed in 3.0.0; remove this field and name roles explicitly";
+/** The edits removed role fields need, reported instead of a bare unknown key. */
+const REMOVED_ROLE_FIELDS: Readonly<Record<string, string>> = {
+  duties: "duties were removed in 3.0.0; remove this field and name roles explicitly",
+  worktree:
+    "role worktrees were removed in Coordination Kit 21; remove this field, a role works in its app's directory",
+};
 
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
-    optional: ["branch", "phase", "activation", "harness", LEGACY_WORKTREE],
+    optional: ["branch", "phase", "activation", "harness"],
     required: ["ownership", "conversations"],
   };
-  if (typeof value === "object" && value !== null && Object.hasOwn(value, "duties")) {
-    issues.add(`${at}/duties`, DUTIES_REMOVED);
-    const rest: Record<string, unknown> = { ...value };
-    delete rest.duties;
+  const removed =
+    typeof value === "object" && value !== null
+      ? Object.keys(REMOVED_ROLE_FIELDS).find((field) => Object.hasOwn(value, field))
+      : undefined;
+  if (removed !== undefined) {
+    issues.add(`${at}/${removed}`, REMOVED_ROLE_FIELDS[removed]!);
+    const rest: Record<string, unknown> = { ...(value as Record<string, unknown>) };
+    delete rest[removed];
     checkRole(issues, at, rest);
     return;
   }
@@ -323,17 +306,14 @@ function checkAgainstConfig(issues: Issues, config: WorkspaceConfig, registry: R
   );
 }
 
-/**
- * Validate a version 1 registry and check its keys against `config` when supplied. The result has
- * no role `worktree`, which an older registry may still carry.
- */
+/** Validate a version 1 registry and check its keys against `config` when supplied. */
 export function validateRegistry(config: WorkspaceConfig | undefined, value: unknown): Registry {
   const issues = new Issues();
   if (checkStructure(issues, value) && config !== undefined) {
     checkAgainstConfig(issues, config, value);
   }
   issues.throwIfAny("registry.json");
-  return withoutWorktrees(value as Registry);
+  return value as Registry;
 }
 
 export const RegistrySchema = { validate: validateRegistry, version: 1 } as const;

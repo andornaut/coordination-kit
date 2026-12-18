@@ -140,9 +140,8 @@ export async function storeQuestionOpen(
     ...question,
     ...(work === undefined ? {} : { work: ownedWork(actor.role, work) }),
     harness,
-    ...(harness === "codex" || dependsOn !== undefined
-      ? { codex: { dependsOn: dependsOn ?? [], thread: actor.nativeId } }
-      : {}),
+    ...(dependsOn === undefined ? {} : { dependsOn }),
+    ...(harness === "codex" ? { codex: { thread: actor.nativeId } } : {}),
   };
   return withStore(context, (store) => ({
     ...openQuestion(store, actor, input, context.reservedQuestionId),

@@ -385,7 +385,8 @@ describe("work verbs on work-file items", () => {
     const actor = { nativeId: IDS.art, role: ROLES.art };
     const blocked = itemOf(tech, GAME, "sg-0001");
     openQuestion(host, actor, {
-      codex: { dependsOn: [{ id: blocked.id, repository: GAME }], thread: IDS.art },
+      codex: { thread: IDS.art },
+      dependsOn: [{ id: blocked.id, repository: GAME }],
       id: "q-required",
       title: "Which technical option?",
     });

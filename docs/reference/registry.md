@@ -14,8 +14,8 @@
 | `transfers[]`                     | `marker`, `from`, `to`, `phase` (`source-held`, `accepted` or `active-confirmed`), `roles` and `checkpoint`.                                                |
 
 - A role's working directory is derived from the configuration, never stored; see
-  [role directories](configuration.md#role-directories). A `worktree` in a role entry is read and
-  ignored, and the next write drops it.
+  [role directories](configuration.md#role-directories). A role entry with `worktree` is refused as
+  `registry-invalid`.
 - A role key has the address shape: `APP` for a single-role app and `APP/ROLE` otherwise, with
   slug parts. Every key must be a [configured role](configuration.md#apps-and-roles), and every
   `operations` key a configured app. The reserved `coordination-kit/operator` and

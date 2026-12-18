@@ -26,7 +26,8 @@ const options = [{ description: "High saturation", label: "Warm" }, { label: "Co
 function fixture() {
   const store = Store.open(TEST_CLOCK, ":memory:");
   const opened = openQuestion(store, actor, {
-    codex: { dependsOn: [ref], thread: ART },
+    codex: { thread: ART },
+    dependsOn: [ref],
     id: "q-palette",
     options,
     title: wording,
@@ -61,7 +62,8 @@ describe("Codex question lifecycle", () => {
   it("preserves the exact question, options and dependencies through replay", () => {
     const { question, store } = fixture();
     expect(question).toMatchObject({
-      codex: { attempt: 1, dependsOn: [ref], native: null, thread: ART },
+      codex: { attempt: 1, native: null, thread: ART },
+      dependsOn: [ref],
       options,
       state: "pending",
       title: wording,
@@ -75,6 +77,44 @@ describe("Codex question lifecycle", () => {
     store.close();
   });
 
+  it("keeps a Claude question's dependencies as its own and replays earlier ones under codex", () => {
+    const store = Store.open(TEST_CLOCK, ":memory:");
+    const claude = { nativeId: COORDINATOR, role: "game-coordinator" };
+    openQuestion(store, claude, {
+      dependsOn: [ref],
+      harness: "claude",
+      id: "q-claude",
+      title: "Claude?",
+    });
+    expect(store.eventByKey("question.opened:q-claude")?.payload).not.toHaveProperty("codex");
+    // The shape releases before Coordination Kit 21 recorded for a Codex question.
+    store.append({
+      actor,
+      key: "question.opened:q-earlier",
+      kind: "question.opened",
+      payload: {
+        codex: { dependsOn: [{ ...ref }], thread: ART },
+        harness: "codex",
+        id: "q-earlier",
+        options: null,
+        role: actor.role,
+        title: "Earlier?",
+        work: null,
+      },
+    });
+    for (const replay of [false, true]) {
+      if (replay) {
+        store.rebuild();
+      }
+      expect(dependentQuestions(store, ref)).toEqual(["q-claude", "q-earlier"]);
+      expect(listQuestions(store)).toMatchObject([
+        { dependsOn: [ref], id: "q-claude" },
+        { codex: { thread: ART }, dependsOn: [ref], id: "q-earlier" },
+      ]);
+    }
+    store.close();
+  });
+
   it.each([
     { binding: ART, linked: false, name: "the opening thread, unlinked" },
     { binding: ROTATED, linked: true, name: "a rotated binding, linked" },
@@ -82,7 +122,7 @@ describe("Codex question lifecycle", () => {
     const owner = { nativeId: binding, role: actor.role };
     const { store } = fixture();
     openQuestion(store, actor, {
-      codex: { dependsOn: [], thread: ART },
+      codex: { thread: ART },
       id: "q-other",
       title: "Other?",
     });

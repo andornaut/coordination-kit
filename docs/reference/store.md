@@ -344,7 +344,8 @@ pause stays in the native queue.
 - `question cancel Q --reason R` cancels a pending question. Repeating the recorded close is a
   no-op; anything else on a closed question is `already-closed`.
 - `--depends-on [APP:]WORK_ID` on `question open` fences that work item at start, ready and verify
-  (`work-question-pending`) until the question closes.
+  (`work-question-pending`) until the question closes. `question.opened` records them as
+  `dependsOn`; an older record that carries them under `codex.dependsOn` replays the same.
 
 The owning role, from any binding on either harness, or the operator answers, links or cancels a
 question (`not-owner` otherwise).

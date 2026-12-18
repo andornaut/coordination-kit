@@ -143,11 +143,13 @@ describe("question commands", () => {
     expect(opened.code, opened.err).toBe(EXIT_OK);
     expect(opened.json).toMatchObject({
       question: {
-        codex: { dependsOn: [{ id: "ag-0001", repository: GAME }], thread: ART },
+        codex: { thread: ART },
+        dependsOn: [{ id: "ag-0001", repository: GAME }],
         role: ART_ROLE,
         state: "pending",
       },
     });
+    expect(opened.json).not.toHaveProperty("question.codex.dependsOn");
     const pending = Store.readLayout(TEST_CONTEXT, layout)!;
     try {
       expect(dependentQuestions(pending, { id: "ag-0001", repository: GAME })).toEqual([id]);
@@ -259,7 +261,8 @@ describe("question commands", () => {
     );
     expect(opened.json).toMatchObject({
       question: {
-        codex: { dependsOn: [{ id: "ag-0001", repository: GAME }], native: null, thread: ART },
+        codex: { native: null, thread: ART },
+        dependsOn: [{ id: "ag-0001", repository: GAME }],
         options: [
           { description: "High saturation", label: "Warm" },
           { description: "Low saturation", label: "Cool" },

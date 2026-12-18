@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { lstatSync, readdirSync, unlinkSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -6,7 +7,6 @@ import { fsyncDirectory, tempPrefix, writeDurable } from "../../../core/files/du
 import { holdLock } from "../../../core/files/lock.ts";
 import { SHA256_HEX } from "../../../core/ids.ts";
 import { canonicalJson } from "../../eventCodec.ts";
-import { derivedId } from "../../messages/notices.ts";
 import { ensure, ReasonedStoreError, StoreError } from "../../types.ts";
 import {
   assertFileJournalFence,
@@ -15,16 +15,14 @@ import {
   type FileJournalReservation,
   fileJournalSourceSnapshot,
   type JournalBaseline,
-  openFileJournal,
   readFileJournalFence,
   readFileJournalReservation,
-  reserveFileJournal,
+  reserveFileJournalHead,
 } from "../journal.ts";
 import {
   type CheckpointHead,
   type CheckpointSelection,
   digest,
-  INITIAL_HEAD,
   isGenerationResetCheckpoint,
   sameHead,
   verifyCompactionCheckpoint,
@@ -236,11 +234,16 @@ interface FileHistoryPrunePolicy {
   readonly measureStorage?: boolean;
 }
 
+/**
+ * Plan a prune of the tail the caller reserved, or rebuild an interrupted run's `expected` plan.
+ * The reservation fixes the head, so nothing can change between this plan and its fence.
+ */
 function pruneCandidate(
   root: string,
   qualify: FileHistoryPruneQualifier,
   custody: string,
   policy: FileHistoryPrunePolicy,
+  selectionId: string,
   expected?: FileHistoryPrunePlan,
 ) {
   ensure(SHA256_HEX.test(custody), "history-prune-custody-invalid");
@@ -305,7 +308,7 @@ function pruneCandidate(
     registryRevision: checkpoint.registryRevision,
     retirementDigest: retirement.digest,
     retirementFiles: retirement.files.length,
-    selectionId: derivedId("history-prune", receipt.digest, retirement.digest, custody),
+    selectionId,
     sourceSelection: selected ?? null,
     ...(policy.measureStorage === true
       ? {
@@ -319,33 +322,7 @@ function pruneCandidate(
       checkpointBytes + Buffer.byteLength(canonicalJson(retirement)) + PRUNE_METADATA_BYTES,
   };
   const plan = { ...summary, digest: digest(summary) };
-  ensure(sameSelection(activeSelection(root), selected), "checkpoint-source-head-changed");
-  if (!fenced) {
-    assertCurrentJournal(journal.path);
-    const cursor = Math.max(baseHead.seq - 1, 0);
-    const head =
-      openFileJournal(journal.path, journal.baseline).events(cursor).at(-1) ??
-      previous?.checkpoint.head ??
-      INITIAL_HEAD;
-    ensure(sameHead(head, baseHead), "checkpoint-source-head-changed");
-    assertCurrentJournal(journal.path);
-  }
   return { checkpoint, journal, plan, retirement, tailDigest: digest(tail) };
-}
-
-/** Read the exact filesystem plan, or the existing durable intent for an interrupted run. */
-export function planFileHistoryPrune(
-  root: string,
-  qualify: FileHistoryPruneQualifier,
-  custody: string,
-  policy: FileHistoryPrunePolicy = {},
-): FileHistoryPrunePlan {
-  const directory = metadata(root);
-  const intent = parsePruneIntent(readRegular(join(directory, PRUNE_INTENT)));
-  if (intent !== undefined && readPruneReceipt(directory, intent.plan.digest) === undefined) {
-    return intent.plan;
-  }
-  return pruneCandidate(root, qualify, custody, policy).plan;
 }
 
 function discardPruneIntent(directory: string): void {
@@ -371,23 +348,16 @@ function removePruneTemps(directory: string, filename: string): void {
   }
 }
 
-function abandonUnfencedPrune(root: string, directory: string, intent: PruneIntent): void {
+/**
+ * Drop an interrupted run's intent that never fenced its tail: its staged checkpoint, and its
+ * reservation when it still holds one. Returns false when the tail is fenced, so the run must finish.
+ */
+function abandonUnfencedPrune(root: string, directory: string, intent: PruneIntent): boolean {
   const { plan } = intent;
   const sourceSelection = plan.sourceSelection ?? undefined;
   const path = tailPath(root, sourceSelection);
   if (readFileJournalFence(path) !== undefined || activeSelection(root)?.id === plan.selectionId) {
-    return;
-  }
-  const reservation = readFileJournalReservation(path);
-  if (reservation !== undefined && reservation.id !== plan.selectionId) {
-    return;
-  }
-  if (reservation !== undefined) {
-    ensure(
-      reservation.registryRevision === plan.registryRevision &&
-        sameHead(reservation.head, plan.baseHead),
-      "history-prune-reservation-pending",
-    );
+    return false;
   }
   const name = `checkpoint-${plan.selectionId}.json`;
   const checkpointPath = join(directory, name);
@@ -398,18 +368,21 @@ function abandonUnfencedPrune(root: string, directory: string, intent: PruneInte
     fsyncDirectory(directory);
   }
   removePruneTemps(directory, name);
-  if (reservation !== undefined) {
+  const reservation = readFileJournalReservation(path);
+  if (reservation?.id === plan.selectionId) {
     const { baseline } = journalFor(root, generation(root, sourceSelection));
     cancelFileJournalReservation(path, reservation, baseline);
   }
   discardPruneIntent(directory);
+  return true;
 }
 
 interface FileHistoryPruneOptions extends FileHistoryPrunePolicy {
   readonly assertCustody?: () => void;
   readonly checkBudget: (additionalBytes: number) => void;
   readonly custody: string;
-  readonly planDigest: string;
+  /** The registry revision the qualifier binds, recorded on the reservation. */
+  readonly registryRevision: number;
 }
 
 function selectPruneCandidate(
@@ -425,18 +398,12 @@ function selectPruneCandidate(
   const checkpointName = `checkpoint-${selection.id}.json`;
   const checkpointPath = join(directory, checkpointName);
   assertHistoryRetirementManifest(retirement, candidate.retirement);
-  ensure(candidate.plan.digest === plan.digest, "history-prune-plan-changed");
+  ensure(candidate.plan.digest === plan.digest, "history-reset-candidate-mismatch");
   options.assertCustody?.();
   removePruneTemps(directory, checkpointName);
   const fenced = readFileJournalFence(path) !== undefined;
-  const reservation = fenced
-    ? readFileJournalReservation(path)
-    : reserveFileJournal(
-        path,
-        { head: plan.baseHead, id: selection.id, registryRevision: plan.registryRevision },
-        baseline,
-      );
-  if (reservation !== undefined && reservation.id !== selection.id) {
+  const reservation = readFileJournalReservation(path);
+  if (reservation === undefined ? !fenced : reservation.id !== selection.id) {
     throw new ReasonedStoreError("compaction-custody-changed", "writer");
   }
   try {
@@ -522,63 +489,127 @@ function finishPrune(root: string, directory: string, intent: PruneIntent): File
   }
 }
 
-/** Apply one exact plan in place, keeping only a compact receipt after physical retirement. */
+/** Finish an interrupted run, or return undefined after dropping one that never fenced. */
+function resumePrune(
+  root: string,
+  directory: string,
+  intent: PruneIntent,
+  qualify: FileHistoryPruneQualifier,
+  options: FileHistoryPruneOptions,
+): FileHistoryPruneResult | undefined {
+  const selection = pruneSelection(intent.plan);
+  if (!sameSelection(activeSelection(root), selection)) {
+    try {
+      ensure(options.custody === intent.plan.custody, "history-prune-custody-changed");
+      options.assertCustody?.();
+      const candidate = pruneCandidate(
+        root,
+        qualify,
+        options.custody,
+        options,
+        selection.id,
+        intent.plan,
+      );
+      selectPruneCandidate(root, directory, intent, candidate, options);
+    } catch (error) {
+      if (
+        error instanceof StoreError &&
+        [
+          "checkpoint-source-head-changed",
+          "compaction-custody-changed",
+          "history-prune-custody-changed",
+          "history-reset-candidate-mismatch",
+        ].includes(error.code) &&
+        abandonUnfencedPrune(root, directory, intent)
+      ) {
+        return undefined;
+      }
+      throw error;
+    }
+  }
+  return finishPrune(root, directory, intent);
+}
+
+/** A reservation on the live tail without an intent was left by a run interrupted before it. */
+function releaseStaleReservation(root: string): void {
+  const selected = activeSelection(root);
+  const path = tailPath(root, selected);
+  const reservation = readFileJournalReservation(path);
+  if (reservation !== undefined && readFileJournalFence(path) === undefined) {
+    cancelFileJournalReservation(
+      path,
+      reservation,
+      journalFor(root, generation(root, selected)).baseline,
+    );
+  }
+}
+
+/**
+ * Plan and apply a forward-only prune in one pass under a reservation of the live head, keeping
+ * only a compact receipt after physical retirement. Writers refuse with `compaction-reserved` until
+ * the fence. An interrupted run finishes from its durable intent, or is dropped and planned again
+ * when it never fenced.
+ */
 export function applyFileHistoryPrune(
   root: string,
   qualify: FileHistoryPruneQualifier,
   options: FileHistoryPruneOptions,
 ): FileHistoryPruneResult {
-  ensure(SHA256_HEX.test(options.planDigest), "history-prune-plan-invalid");
   const directory = metadata(root);
   // Separate from all per-generation writer locks, and does not create a filesystem entry.
   const lease = holdLock(directory, { readOnly: true, timeoutSeconds: 5 });
   try {
     removePruneTemps(directory, PRUNE_INTENT);
-    removePruneTemps(directory, `history-prune-receipt-${options.planDigest}.json`);
     const intentPath = join(directory, PRUNE_INTENT);
-    let intent = parsePruneIntent(readRegular(intentPath));
-    if (intent !== undefined && readPruneReceipt(directory, intent.plan.digest) !== undefined) {
-      clearHistoryRetirementMarker(root, pruneSelection(intent.plan), intent.retirement);
-      discardPruneIntent(directory);
-      intent = undefined;
-    }
-    const completed = readPruneReceipt(directory, options.planDigest);
-    if (completed !== undefined) {
-      return completed;
-    }
-    if (intent === undefined) {
-      options.assertCustody?.();
-      const candidate = pruneCandidate(root, qualify, options.custody, options);
-      ensure(candidate.plan.digest === options.planDigest, "history-prune-plan-changed");
-      options.checkBudget(candidate.plan.stagingBytes);
-      intent = { plan: candidate.plan, retirement: candidate.retirement };
-      writeDurable(intentPath, `${canonicalJson(intent)}\n`);
-      selectPruneCandidate(root, directory, intent, candidate, options);
-    } else {
-      ensure(intent.plan.digest === options.planDigest, "history-prune-plan-changed");
-      const selection = pruneSelection(intent.plan);
-      if (!sameSelection(activeSelection(root), selection)) {
-        try {
-          ensure(options.custody === intent.plan.custody, "history-prune-custody-changed");
-          options.assertCustody?.();
-          const candidate = pruneCandidate(root, qualify, options.custody, options, intent.plan);
-          selectPruneCandidate(root, directory, intent, candidate, options);
-        } catch (error) {
-          if (
-            error instanceof StoreError &&
-            [
-              "checkpoint-source-head-changed",
-              "history-prune-custody-changed",
-              "history-prune-plan-changed",
-            ].includes(error.code)
-          ) {
-            abandonUnfencedPrune(root, directory, intent);
-          }
-          throw error;
+    const intent = parsePruneIntent(readRegular(intentPath));
+    if (intent !== undefined) {
+      removePruneTemps(directory, `history-prune-receipt-${intent.plan.digest}.json`);
+      if (readPruneReceipt(directory, intent.plan.digest) === undefined) {
+        const resumed = resumePrune(root, directory, intent, qualify, options);
+        if (resumed !== undefined) {
+          return resumed;
         }
+      } else {
+        clearHistoryRetirementMarker(root, pruneSelection(intent.plan), intent.retirement);
+        discardPruneIntent(directory);
       }
     }
-    return finishPrune(root, directory, intent);
+    options.assertCustody?.();
+    releaseStaleReservation(root);
+    const selected = activeSelection(root);
+    const { baseline, path } = journalFor(root, generation(root, selected));
+    const reservation = reserveFileJournalHead(
+      path,
+      { id: randomUUID(), registryRevision: options.registryRevision },
+      baseline,
+    );
+    let written: PruneIntent | undefined;
+    try {
+      const candidate = pruneCandidate(root, qualify, options.custody, options, reservation.id);
+      const { plan } = candidate;
+      ensure(
+        sameHead(plan.baseHead, reservation.head) &&
+          plan.registryRevision === reservation.registryRevision,
+        "history-reset-candidate-mismatch",
+      );
+      options.checkBudget(plan.stagingBytes);
+      written = { plan, retirement: candidate.retirement };
+      writeDurable(intentPath, `${canonicalJson(written)}\n`);
+      selectPruneCandidate(root, directory, written, candidate, options);
+    } catch (error) {
+      try {
+        if (written === undefined) {
+          cancelFileJournalReservation(path, reservation, baseline);
+        } else {
+          abandonUnfencedPrune(root, directory, written);
+        }
+      } catch {
+        // The original refusal is reported. A leftover intent or reservation is dropped by the
+        // next run before it plans.
+      }
+      throw error;
+    }
+    return finishPrune(root, directory, written);
   } finally {
     lease.release();
   }

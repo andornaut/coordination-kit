@@ -179,22 +179,14 @@ export const SPECS = {
     summary: "verify the event hash chain and recreate every projection from the events",
   },
   "store prune": {
-    forms: [
-      ["account-path?", "retire-projections?", "target-bytes?"],
-      ["retire-wake-receipt"],
-      ["apply", "plan-sha256", "retire-wake-receipt"],
-      ["apply", "plan-sha256", "account-path?", "retire-projections?", "target-bytes?"],
-    ],
+    forms: [["account-path?", "retire-projections?", "target-bytes?"]],
     group: "store",
     options: HISTORY_PRUNE_OPTIONS,
     summary:
-      "preview or apply an exact forward-only history prune without making a copy, and remove " +
-      "redundant Codex wake receipts; --retire-wake-receipt is deprecated and removed in " +
-      "Coordination Kit 21",
+      "prune closed history forward-only in one pass, without making a copy, and remove " +
+      "redundant Codex wake receipts",
     values: {
       "account-path": "ABSOLUTE_PATH",
-      "plan-sha256": "SHA256",
-      "retire-wake-receipt": "UUID",
       "target-bytes": "BYTES",
     },
   },

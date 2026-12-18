@@ -84,22 +84,19 @@ events.
 [`store prune`](../reference/commands.md#store-prune) is the only command that shrinks the store.
 Setup and everyday coordination do not need it.
 
-1. At a quiet boundary, run `ck store prune` with the options you need. The preview reads the
-   journal, replays the reduced checkpoint in memory and reports the head, active-state
-   verification, eligible counts, the plan digest and the peak storage estimate. It creates no
-   files. A write that lands during its read refuses it with `checkpoint-source-head-changed`;
-   run it again.
-2. Review the scope and storage figures.
-3. Run `ck store prune --apply --plan-sha256 SHA256` with the same options. A plan that changed
-   since the preview, such as after a later write, is `history-prune-plan-changed`: preview again.
-4. If the apply is interrupted, rerun the same command. Until it finishes, the preview reports
-   the interrupted plan. Once selection is committed, retirement can resume after new writes.
+1. Run `ck store prune` with the options you need. It reserves the live head, plans the prune,
+   checks the peak storage, fences the old writer, selects the replacement checkpoint and removes
+   the verified eligible history files. Writers refuse with the transient `compaction-reserved`
+   until the checkpoint is selected; retry them.
+2. Read the output: the plan's head, the active-state proof, the retired counts and the peak storage
+   check.
+3. If the prune is interrupted, run `ck store prune` again with the same options. It finishes the
+   recorded intent, or drops an intent that never fenced and plans again. Retirement resumes after
+   new writes once the checkpoint is selected.
 
-The plan digest, a custody digest, the registry lock, the storage budget and intent and receipt
-files guard the apply. It fences the old writer, writes the selected checkpoint and a compact
-receipt, and removes verified eligible history files. Pending questions and holds, current
-deduplication keys, open originals and the bodies that live work references stay in the selected
-journal.
+A custody digest, the registry lock, the storage budget and the intent and receipt files guard the
+prune. It keeps a compact receipt. Pending questions and holds, current deduplication keys, open
+originals and the bodies that live work references stay in the selected journal.
 
 ## Clear an external state root
 

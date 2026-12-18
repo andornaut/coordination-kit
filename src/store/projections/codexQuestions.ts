@@ -1,5 +1,6 @@
-// The Codex thread, dependencies and native identity of each Codex-scoped question. Historical
-// native links and reasks still rebuild the same native identity and attempt.
+// The Codex thread and native identity of each Codex-scoped question, and the work dependencies
+// that releases before Coordination Kit 21 recorded under `codex`. Historical native links and
+// reasks still rebuild the same native identity and attempt.
 import { type ProjectionIndex, updateRow } from "../projectionIndex.ts";
 import {
   type CodexQuestionInput,
@@ -7,6 +8,7 @@ import {
   type NativeQuestionIdentity,
   type Projection,
   type StoredEvent,
+  type WorkRef,
 } from "../types.ts";
 
 function resolution(index: ProjectionIndex, event: StoredEvent): void {
@@ -46,10 +48,12 @@ export const QUESTION_CODEX_PROJECTION: Projection = {
     "question.opened": (index, event) => {
       const { codex, id } = event.payload;
       if (codex !== undefined) {
-        const { dependsOn, thread } = codex as unknown as CodexQuestionInput;
+        const { dependsOn, thread } = codex as unknown as CodexQuestionInput & {
+          readonly dependsOn?: readonly WorkRef[];
+        };
         index.put("question_codex", [id as string], {
           attempt: 1,
-          dependencies: JSON.stringify(dependsOn),
+          ...(dependsOn === undefined ? {} : { dependencies: JSON.stringify(dependsOn) }),
           id: id as string,
           native: "null",
           resolution: "null",

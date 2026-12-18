@@ -27,7 +27,7 @@ export function normalizeCodexQuestion(
   if (!isCanonicalUuid(input.thread) || input.thread !== actor.nativeId) {
     throw new StoreError("question-thread-mismatch");
   }
-  return { dependsOn: normalizeQuestionDependencies(input.dependsOn), thread: input.thread };
+  return { thread: input.thread };
 }
 
 export function normalizeQuestionDependencies(refs: readonly WorkRef[]): WorkRef[] {
@@ -46,7 +46,6 @@ export function readCodexQuestion(store: Reader, id: string): CodexQuestion | un
   }
   return {
     attempt: Number(row.attempt),
-    dependsOn: JSON.parse(row.dependencies as string) as WorkRef[],
     native: JSON.parse(row.native as string) as NativeQuestionIdentity | null,
     resolution: JSON.parse(row.resolution as string) as CodexQuestion["resolution"],
     thread: row.thread as string,
@@ -57,10 +56,11 @@ export function readQuestionDependencies(
   store: Reader,
   id: string,
 ): readonly WorkRef[] | undefined {
-  const raw = store.index.get("questions", [id])?.dependencies;
-  return typeof raw === "string"
-    ? (JSON.parse(raw) as WorkRef[])
-    : readCodexQuestion(store, id)?.dependsOn;
+  // Questions recorded before Coordination Kit 21 keep their dependencies under `codex`.
+  const raw =
+    store.index.get("questions", [id])?.dependencies ??
+    store.index.get("question_codex", [id])?.dependencies;
+  return typeof raw === "string" ? (JSON.parse(raw) as WorkRef[]) : undefined;
 }
 
 /** Work fencing uses only explicitly named repository and work pairs, regardless of work owner. */

@@ -93,7 +93,8 @@ function buildFixture(): string {
     store,
     { nativeId: CODEX_TECH, role: TECH_ROLE },
     {
-      codex: { dependsOn: [{ id: "sg-0001", repository: GAME }], thread: CODEX_TECH },
+      codex: { thread: CODEX_TECH },
+      dependsOn: [{ id: "sg-0001", repository: GAME }],
       id: "exact-question",
       options: [{ label: "First", description: "First candidate." }, { label: "Second" }],
       title: "Choose a revision",

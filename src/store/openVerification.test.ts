@@ -13,7 +13,7 @@ import {
   type FileCheckpointQualifier,
   selectedFileCheckpoint,
 } from "./files/compaction/generationSource.ts";
-import { applyFileHistoryPrune, planFileHistoryPrune } from "./files/compaction/historyPrune.ts";
+import { applyFileHistoryPrune } from "./files/compaction/historyPrune.ts";
 import { openFileJournal } from "./files/journal.ts";
 import type { StoredEvent } from "./types.ts";
 
@@ -94,9 +94,11 @@ function prune(root: string, anchor: StoredEvent): void {
       anchor,
       previous,
     );
-  const custody = "1".repeat(64);
-  const { digest } = planFileHistoryPrune(root, qualify, custody);
-  applyFileHistoryPrune(root, qualify, { checkBudget: () => {}, custody, planDigest: digest });
+  applyFileHistoryPrune(root, qualify, {
+    checkBudget: () => {},
+    custody: "1".repeat(64),
+    registryRevision: 1,
+  });
 }
 
 describe("store open verification", () => {

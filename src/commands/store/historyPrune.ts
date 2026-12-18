@@ -15,30 +15,26 @@ import type { Handler } from "../../core/cli/io.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
 import { withLock } from "../../core/files/lock.ts";
 import { systemGit } from "../../core/git.ts";
-import { SHA256_HEX } from "../../core/ids.ts";
 import { registry, type StoreServiceContext } from "../../store/context.ts";
 import { Store, storeRoot } from "../../store/db.ts";
 import { canonicalJson, sha256 } from "../../store/eventCodec.ts";
 import { fileAuthority } from "../../store/files/authority.ts";
-import { retireCodexWakeReceipt } from "../../store/files/compaction/codexReceiptRetirement.ts";
 import { qualifyGenerationReset } from "../../store/files/compaction/generationResetProof.ts";
 import type { FileCheckpointSource } from "../../store/files/compaction/generationSource.ts";
-import {
-  applyFileHistoryPrune,
-  planFileHistoryPrune,
-} from "../../store/files/compaction/historyPrune.ts";
+import { applyFileHistoryPrune } from "../../store/files/compaction/historyPrune.ts";
 import { codexReceiptDirectory, sweepCodexReceipts } from "../../store/messages/codexReceipts.ts";
 import { ensure, StoreError } from "../../store/types.ts";
-import { required, text, Usage, type Values } from "../args.ts";
+import { text } from "../args.ts";
 import { storeVerb } from "./context.ts";
-import { historyPruneBudget, historyPruneStorageTarget } from "./historyPruneBudget.ts";
+import {
+  type HistoryPruneBudget,
+  historyPruneBudget,
+  historyPruneStorageTarget,
+} from "./historyPruneBudget.ts";
 
 export const HISTORY_PRUNE_OPTIONS = {
   "account-path": { multiple: true, type: "string" },
-  apply: { type: "boolean" },
-  "plan-sha256": { type: "string" },
   "retire-projections": { type: "boolean" },
-  "retire-wake-receipt": { type: "string" },
   "target-bytes": { type: "string" },
 } as const;
 
@@ -57,14 +53,6 @@ function fileJournalAuthority(context: StoreServiceContext) {
     throw new StoreError("compaction-file-authority-required");
   }
   return source;
-}
-
-function expectedHash(values: Values, key: string): string {
-  const value = required(values, key);
-  if (!SHA256_HEX.test(value)) {
-    throw new Usage();
-  }
-  return value;
 }
 
 function hash(value: unknown): string {
@@ -147,20 +135,8 @@ export const historyPrune: Handler = storeVerb(
   "store prune",
   HISTORY_PRUNE_OPTIONS,
   (context, values) => {
-    const apply = values.apply === true;
-    if (!apply && text(values, "plan-sha256") !== undefined) {
-      throw new Usage();
-    }
-    const planDigest = apply ? expectedHash(values, "plan-sha256") : undefined;
     const accounts = values["account-path"];
     const targetText = text(values, "target-bytes");
-    const wake = text(values, "retire-wake-receipt");
-    if (
-      wake !== undefined &&
-      (accounts !== undefined || targetText !== undefined || values["retire-projections"] === true)
-    ) {
-      throw new Usage();
-    }
     const targetBytes = targetText === undefined ? undefined : Number(targetText);
     ensure(
       targetBytes === undefined ||
@@ -181,27 +157,14 @@ export const historyPrune: Handler = storeVerb(
       const { layout } = context;
       const authority = fileJournalAuthority(context);
       const { path, receipt } = authority;
-      if (wake !== undefined) {
-        return retireCodexWakeReceipt(
-          context,
-          layout,
-          path,
-          wake,
-          planDigest === undefined ? undefined : { planDigest },
-        );
-      }
-      // Each removal stands on its own stored completion, so the plan digest does not bind them.
-      const wakeReceipts = (remove: boolean) => {
+      // Each removal stands on its own stored completion, so the plan does not bind them.
+      const wakeReceipts = () => {
         const store = Store.readLayout(context, layout);
         if (store === null) {
           return { kept: 0, locks: 0, receipts: 0 };
         }
         try {
-          return sweepCodexReceipts(
-            (key) => store.event(key),
-            codexReceiptDirectory(layout),
-            remove,
-          );
+          return sweepCodexReceipts((key) => store.event(key), codexReceiptDirectory(layout), true);
         } finally {
           store.close();
         }
@@ -219,36 +182,34 @@ export const historyPrune: Handler = storeVerb(
         ensure(capture(fileJournalAuthority(context)) === custody, "history-prune-custody-changed");
       const qualify = (source: FileCheckpointSource) =>
         qualifyGenerationReset(receipt.head, revision, source);
-      const budget = (bytes: number) => historyPruneBudget(layout, path, bytes, paths);
-      const kind = "file-history-prune";
-      const schema = 1;
-      if (planDigest === undefined) {
-        const plan = planFileHistoryPrune(path, qualify, custody, policy);
-        assertCustody();
-        const peak = budget(plan.stagingBytes);
-        return {
-          budget: peak,
-          kind,
-          plan,
-          planSha256: plan.digest,
-          schema,
-          wakeReceipts: wakeReceipts(false),
-          ...(targetBytes === undefined || plan.storage === undefined
-            ? {}
-            : {
-                target: historyPruneStorageTarget(peak.allocatedBytes, targetBytes, plan.storage),
-              }),
-        };
-      }
-      const removed = wakeReceipts(true);
+      // The largest addition checked is the peak the prune needs beside the current store.
+      let peak: HistoryPruneBudget | undefined;
+      const checkBudget = (bytes: number) => {
+        const budget = historyPruneBudget(layout, path, bytes, paths);
+        ensure(budget.admitted, "history-prune-storage-limit");
+        if (peak === undefined || budget.additionalBytes > peak.additionalBytes) {
+          peak = budget;
+        }
+      };
+      const removed = wakeReceipts();
       const result = applyFileHistoryPrune(path, qualify, {
         ...policy,
         assertCustody,
-        checkBudget: (bytes) => ensure(budget(bytes).admitted, "history-prune-storage-limit"),
+        checkBudget,
         custody,
-        planDigest,
+        registryRevision: revision,
       });
-      return { kind, planSha256: planDigest, result, schema, wakeReceipts: removed };
+      const storage = result.plan.storage;
+      return {
+        ...(peak === undefined ? {} : { budget: peak }),
+        kind: "file-history-prune",
+        result,
+        schema: 1,
+        ...(targetBytes === undefined || storage === undefined || peak === undefined
+          ? {}
+          : { target: historyPruneStorageTarget(peak.allocatedBytes, targetBytes, storage) }),
+        wakeReceipts: removed,
+      };
     };
     return withLock(context.layout.registryLock, run, { readOnly: true, timeoutSeconds: 5 });
   },

@@ -39,11 +39,12 @@ describe("the verb wrapper", () => {
 
   it("refuses a repeated boolean flag before the verb runs", async () => {
     const { root } = makeFixture();
-    expect(await run({}, root, "store", "prune", "--apply", "--apply")).toEqual({
+    const flag = "--retire-projections";
+    expect(await run({}, root, "store", "prune", flag, flag)).toEqual({
       code: EXIT_USAGE,
       err:
-        "coordination-kit: --apply must be given once (store prune)\n" +
-        "Hint: Give --apply only once. Run coordination-kit store prune --help for accepted syntax.\n",
+        `coordination-kit: ${flag} must be given once (store prune)\n` +
+        `Hint: Give ${flag} only once. Run coordination-kit store prune --help for accepted syntax.\n`,
       out: "",
     });
   });

@@ -22,7 +22,6 @@ import {
   fileJournalSourceSnapshot,
   openFileJournal,
   readFileJournalReservation,
-  reserveFileJournal,
   reserveFileJournalHead,
 } from "./journal.ts";
 
@@ -112,15 +111,12 @@ it("anchors a journal tail to its verified checkpoint and preserves retired keys
   const baseline = { head: prefix, keys: new Set([prefix.key]) };
   const journal = openFileJournal(root, baseline);
   expect(journal.events()).toEqual([]);
-  const reservation = reserveFileJournal(
+  const reservation = reserveFileJournalHead(
     root,
-    {
-      head: { hash: prefix.hash, seq: prefix.seq },
-      id: "00000000-0000-4000-8000-000000000210",
-      registryRevision: 1,
-    },
+    { id: "00000000-0000-4000-8000-000000000210", registryRevision: 1 },
     baseline,
   );
+  expect(reservation.head).toEqual({ hash: prefix.hash, seq: prefix.seq });
   expect(journal.events()).toEqual([]);
   expect(() => journal.withWriter(() => {})).toThrow("compaction-reserved");
   cancelFileJournalReservation(root, reservation, baseline);
@@ -307,7 +303,7 @@ it("serializes independent append processes without losing either event", async 
   expect(events[1]?.prevHash).toBe(events[0]?.hash);
 });
 
-it("drains an in-flight append, refuses a stale head, and fences a preopened writer", async () => {
+it("drains an in-flight append, reserves its head and fences a preopened writer", async () => {
   const root = scratch();
   const journal = openFileJournal(root);
   const first = event("first");
@@ -316,25 +312,19 @@ it("drains an in-flight append, refuses a stale head, and fences a preopened wri
     stdio: ["ignore", "pipe", "pipe"],
   });
   const closed = once(child, "close");
-  const request = {
-    head: { hash: first.hash, seq: first.seq },
-    id: "00000000-0000-4000-8000-000000000214",
-    registryRevision: 1,
-  };
+  const request = { id: "00000000-0000-4000-8000-000000000214", registryRevision: 1 };
+  let active: ReturnType<typeof reserveFileJournalHead> | undefined;
   try {
     const [data] = await once(child.stdout, "data");
     expect(String(data)).toBe("locked\n");
-    expect(() => reserveFileJournal(root, request)).toThrow("checkpoint-source-head-changed");
+    // The reservation waits for the writer lock, so the in-flight append lands first.
+    active = reserveFileJournalHead(root, request);
   } finally {
     await closed;
   }
   const current = journal.events().at(-1)!;
   expect(current.key).toBe("in-flight");
-  const active = reserveFileJournal(root, {
-    ...request,
-    head: { hash: current.hash, seq: current.seq },
-  });
-  expect(journal.events().at(-1)).toEqual(current);
+  expect(active?.head).toEqual({ hash: current.hash, seq: current.seq });
   let writes = 0;
   expect(() =>
     journal.withWriter((writer) => {
@@ -344,13 +334,13 @@ it("drains an in-flight append, refuses a stale head, and fences a preopened wri
   ).toThrow("compaction-reserved");
   expect(writes).toBe(0);
   expect(journal.events().at(-1)).toEqual(current);
-  cancelFileJournalReservation(root, active);
+  cancelFileJournalReservation(root, active!);
   const next = event("after-cancel", current);
   journal.withWriter((writer) => writer.commit([next]));
   expect(journal.events().at(-1)).toEqual(next);
 });
 
-it("reserves the live head for one activation and adopts only its own reservation", () => {
+it("reserves the live head for one prune and refuses a second reservation", () => {
   const root = scratch();
   const journal = openFileJournal(root);
   const first = event("first");
@@ -361,10 +351,10 @@ it("reserves the live head for one activation and adopts only its own reservatio
   const reservation = reserveFileJournalHead(root, request);
   expect(reservation).toMatchObject({ ...request, head: { hash: second.hash, seq: second.seq } });
   expect(readFileJournalReservation(root)).toEqual(reservation);
-  expect(reserveFileJournalHead(root, request)).toEqual(reservation);
-  expect(() =>
-    reserveFileJournalHead(root, { ...request, id: "00000000-0000-4000-8000-000000000216" }),
-  ).toThrow("compaction-custody-changed: writer");
+  for (const id of [request.id, "00000000-0000-4000-8000-000000000216"]) {
+    expect(() => reserveFileJournalHead(root, { ...request, id })).toThrow("compaction-reserved");
+  }
+  expect(readFileJournalReservation(root)).toEqual(reservation);
   expect(() => journal.withWriter(() => {})).toThrow("compaction-reserved");
   expect(cancelFileJournalReservation(root, reservation)).toBe(true);
   expect(fileJournalSourceSnapshot(root, undefined, first.seq).events).toEqual([first]);
