@@ -25,7 +25,9 @@ and `--version` print text. Usage errors and failures print
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
-caller's own native verification.
+caller's own native verification. In both reports, a `sessions` entry
+includes the role's working directory, `cwd`, only when it differs from its
+`worktree`.
 
 `check` covers configuration only and inspects no process, pane or
 conversation. It validates `workspace-kit.json` with its

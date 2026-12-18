@@ -616,6 +616,9 @@ test("brief CLI writes orientation only and never launches or messages", async (
     output.sessions.map(({ state }: Session) => state),
     ["missing", "missing"],
   );
+  // The report prints cwd only where it differs from the worktree.
+  assert.equal(Object.hasOwn(output.sessions[0], "cwd"), false);
+  assert.equal(output.sessions[1].cwd, join(dirname(root), "reporting"));
   const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
   assert.match(coordinator, /^Role coordinator on codex\./m);

@@ -306,6 +306,15 @@ export async function launchSessions(
 
 type SessionMode = "status" | "brief" | "launch";
 
+/** A session as a report prints it: `cwd` only when it differs from `worktree`. */
+function reportedSession(session: Session): Partial<Session> {
+  const reported: Partial<Session> = { ...session };
+  if (reported.cwd === reported.worktree) {
+    delete reported.cwd;
+  }
+  return reported;
+}
+
 async function sessionReport(
   ports: Ports,
   request: Request,
@@ -547,7 +556,7 @@ async function sessionReport(
     verification,
     codexControlSocket: socketPath,
     ...status,
-    sessions,
+    sessions: sessions.map(reportedSession),
     problems,
   };
   return { report, sessions };
