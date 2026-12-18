@@ -839,11 +839,13 @@ describe("status", () => {
       "pendingQuestions",
       "root",
       "schema",
+      "staleChannels",
       "store",
       "storeOnly",
       "unread",
     ]);
     expect(json).toMatchObject({
+      staleChannels: [],
       activeHolds: JSON.parse(JSON.stringify(full.activeHolds)),
       pendingQuestions: JSON.parse(JSON.stringify(full.pendingQuestions)),
       store: { status: "available" },

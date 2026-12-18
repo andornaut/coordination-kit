@@ -125,6 +125,31 @@ export function firstMessageWake(
   return { blocker, outcome, reason, wake };
 }
 
+/** A role whose latest wake was guarded because its channel server runs code no longer installed. */
+export interface StaleChannel {
+  readonly role: string;
+  readonly wake: string;
+  readonly at: string;
+}
+
+export function staleChannels(store: Reader): StaleChannel[] {
+  const latest = new Map<string, ProjectionRow>();
+  for (const row of store.index.rows("wakes")) {
+    const role = row.role as string;
+    if (Number(row.seq) > Number(latest.get(role)?.seq ?? 0)) {
+      latest.set(role, row);
+    }
+  }
+  return [...latest.values()]
+    .filter(({ detail, outcome }) => outcome === "guarded" && detail === "channel-server-stale")
+    .map((row) => ({
+      at: String(row.completed_at ?? row.at),
+      role: row.role as string,
+      wake: row.id as string,
+    }))
+    .sort((left, right) => left.role.localeCompare(right.role));
+}
+
 export function unreadMessages(store: Reader, role: string | null): UnreadMessage[] {
   const unread = messageRows(store, role, ["sent"]);
   const ids = new Set(unread.map(({ id }) => id));

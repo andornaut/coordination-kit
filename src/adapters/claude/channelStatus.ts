@@ -4,8 +4,9 @@
 // the binding the server serves, the CLI version and dist digest it loaded and its launch
 // command, so both can report what a session is running and whether its channel follows the
 // current binding without contacting it.
-import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 
 import { ROLE_KEY_PATTERN } from "../../core/address.ts";
 import type { Layout } from "../../core/configuration/layout.ts";
@@ -110,4 +111,52 @@ export function channelResolution(
   return read.status.conversation === binding
     ? { state: "current", status: read.status }
     : { state: "stale", status: read.status };
+}
+
+/** The digest a CLI run from source records: it runs no dist/cli.js. */
+const SOURCE_DIGEST = "0".repeat(64);
+
+function installedVersion(entry: string): string | null {
+  if (basename(entry) !== "cli.js" || basename(dirname(entry)) !== "dist") {
+    return null;
+  }
+  try {
+    const manifest: unknown = JSON.parse(
+      readFileSync(join(dirname(dirname(entry)), "package.json"), "utf8"),
+    );
+    return isRecord(manifest) && typeof manifest.version === "string" ? manifest.version : null;
+  } catch {
+    return null;
+  }
+}
+
+function installedDigest(entry: string): string | null {
+  try {
+    return createHash("sha256").update(readFileSync(entry)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Whether the role's channel server runs code other than the package now installed where it
+ * started: the version in the package.json beside its `dist/cli.js`, or that file's digest,
+ * differs from the version and digest the server recorded. A server whose installed package
+ * cannot be read is not called stale.
+ */
+export function channelServerStale(layout: Layout, role: string): boolean {
+  const status = readChannelStatus(layout, role);
+  const entry = status?.argv[1];
+  if (status === null || entry === undefined) {
+    return false;
+  }
+  const version = installedVersion(entry);
+  if (version !== null && version !== status.version) {
+    return true;
+  }
+  if (status.distSha256 === SOURCE_DIGEST) {
+    return false;
+  }
+  const digest = installedDigest(entry);
+  return digest !== null && digest !== status.distSha256;
 }

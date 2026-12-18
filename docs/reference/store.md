@@ -237,14 +237,20 @@ role's current binding:
 
 - Claude: the role's [wake file](messages.md#wake-files) advances by one, and the
   [wake channel](messages.md#wake-channel) serving the role announces it, whichever conversation
-  the role is bound to.
+  the role is bound to. When the role's [channel status file](messages.md#channel-status-file)
+  names a server that runs code other than the package installed at its `dist/cli.js` (the
+  version in the `package.json` beside it, or the file's digest, differs), the wake is `guarded`
+  with `channel-server-stale` and the wake file is not advanced.
 - Codex: one control-socket `thread/queue/add`, with a receipt at `wake/codex/<wake-id>.json`
   in the state directory. Definitive outcomes also keep a compact proof in the journal. Once the
   completion is stored, the wake removes its receipt and the receipt's `.lock`: nothing sends that
   wake again, and a later read of it uses the journal proof. An `ambiguous` wake keeps both.
 
 A wake is attempted only when the recipient is wake-pending, has `sent` messages and has no
-outstanding wake for its current binding. A generated work notice whose block or ready transition
+outstanding wake for its current binding that covers them. An outstanding wake covers a later
+original whose sender already sent one of the originals that wake was claimed or coalesced for.
+An original from any other sender, or any original while a Claude role's channel server is
+stale, gets a new wake, which becomes the outstanding one. A generated work notice whose block or ready transition
 is no longer current does not count as a `sent` message here. The store then checks, in order:
 
 1. The registry: an unregistered (`recipient-unregistered`), held (`recipient-held`: `ownership`
@@ -283,8 +289,8 @@ before anything reaches the harness is `failed`, with its cause as the reason: t
 `wake-error-CODE` for a system error such as `wake-error-enoent`, else `wake-error`. Only a Codex
 error after the queue request may have gone out is `ambiguous`. A claim with no completion after
 10 minutes belongs to a process that stopped: the next wake attempt for the role records it as
-`failed` with `wake-claim-abandoned` and wakes again. An original arriving behind
-an outstanding wake records `wake.coalesced`. A rebind leaves the earlier binding's outstanding
+`failed` with `wake-claim-abandoned` and wakes again. An original covered by an outstanding wake
+records `wake.coalesced`. A rebind leaves the earlier binding's outstanding
 wake unmatched, so the next send wakes the new binding once.
 
 Answering or cancelling a question, releasing a hold, and completing or cancelling a handoff each

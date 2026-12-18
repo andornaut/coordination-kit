@@ -291,8 +291,8 @@ section writes `main` and the remote default branch.
   `work list --closed --since T [--audit]` instead.
 - **Store only:** `--store-only` reads the store and the configuration and runs no Git command for
   the apps. It prints `{schema, root, store, filters, storeOnly: true, pendingQuestions, unread,
-activeHolds}`: `apps`, `items` and `unmatchedRequests` need the apps' work files and are omitted.
-  It takes no `--since`, `--state` or `--audit`.
+activeHolds, staleChannels}`: `apps`, `items` and `unmatchedRequests` need the apps' work files
+  and are omitted. It takes no `--since`, `--state` or `--audit`.
 
 #### Delivery evidence
 
@@ -337,6 +337,8 @@ apps              [{app, name, path, checkout, roles, status, reason, main, orig
 pendingQuestions  [{id, role, title, work, options, state, openedAt, decision, ...}]
 unread            [{id, from, to, wake}]
 activeHolds       [{id, role, scope, source, reason, state, setAt, releasedAt}]
+staleChannels     [{role, wake, at}]: roles whose latest wake was guarded with
+                  channel-server-stale; reconnect the channel (/mcp) or restart the session
 unmatchedRequests [{id, app, owner, state, summary, work, closedAt, ...}]; open requests no work
                   file names
 items             [{app, id, title, status, replacement, blocked, blocker, owner, waitingOnUser,
@@ -441,6 +443,8 @@ The stdio MCP server a Claude session starts from its MCP configuration. It serv
 to the session's `CLAUDE_CODE_SESSION_ID`, or the role its `/clear` lineage reaches, and emits one
 notification per wake of that role. A process without a Claude session is refused with
 `session-required`. `--poll-seconds` defaults to 5. See [wake channel](messages.md#wake-channel).
+Wakes for a server whose code is no longer installed are guarded with `channel-server-stale`; see
+[stale channel server](messages.md#stale-channel-server).
 
 ## Messages
 

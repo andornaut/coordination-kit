@@ -1,9 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
+import { writeChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { wakeFilePath } from "../../adapters/claude/wakeFile.ts";
 import { codexQueueTransport, queueTextSha256 } from "../../adapters/codex/queue.ts";
 import { NativeTimeout, RpcError } from "../../adapters/codex/rpc.ts";
@@ -13,6 +14,7 @@ import {
 } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK, TEST_CONTEXT, TEST_NOW } from "../../core/testFixtures.ts";
 import { updateRegistry } from "../../registry/store.ts";
+import { collectStoreStatus } from "../../status/collect.ts";
 import { Store, storeRoot } from "../db.ts";
 import { openQuestion, setHold } from "../decisions/questions.ts";
 import { ART, COORDINATOR, fakeCodex, storeFixture, TECH } from "../testStore.ts";
@@ -26,7 +28,7 @@ import {
   wakeRecipient,
   wakeState,
 } from "./wake.ts";
-import { messageWake } from "./wakeEvidence.ts";
+import { messageWake, staleChannels } from "./wakeEvidence.ts";
 
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
 const TECH_ROLE = "archies-dog-walks/tech";
@@ -80,6 +82,108 @@ function setup(ports: WakePorts = {}) {
       }));
   return { ...fixture, send, store, wakes };
 }
+
+describe("wakes behind an accepted wake", () => {
+  const OTHER = { nativeId: ART, role: ART_ROLE };
+
+  it("coalesces a covered sender and wakes again for a new one", async () => {
+    const { layout, send, store, wakes } = setup();
+    const context = { env: {}, layout, store };
+    const path = wakeFilePath(layout, TECH_ROLE);
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
+    const first = wakeState(store, TECH_ROLE).outstanding!;
+    expect(await send(TECH_ROLE)).toEqual({ status: "coalesced", wake: first });
+    // Another sender's original gets its own wake while the first is still outstanding.
+    sendMessage(store, OTHER, { body: SECRET_BODY, id: uuid(90), to: TECH_ROLE });
+    const second = await wakeRecipient(context, TECH_ROLE);
+    expect(second).toMatchObject({ status: "accepted" });
+    expect(wakeState(store, TECH_ROLE).outstanding).toBe(second.wake);
+    expect(onDisk(path)).toMatchObject({ count: 3, seq: 2 });
+    expect(messageWake(store, uuid(90), TECH_ROLE, "sent")).toMatchObject({
+      outcome: "accepted",
+      reason: null,
+      wake: second.wake,
+    });
+    // Both senders are now covered, so either coalesces.
+    sendMessage(store, OTHER, { body: SECRET_BODY, id: uuid(91), to: TECH_ROLE });
+    expect(await wakeRecipient(context, TECH_ROLE)).toEqual({
+      status: "coalesced",
+      wake: second.wake,
+    });
+    expect(messageWake(store, uuid(91), TECH_ROLE, "sent")).toMatchObject({
+      outcome: "coalesced",
+      reason: "prior-wake-outstanding",
+    });
+    expect(await send(TECH_ROLE)).toEqual({ status: "coalesced", wake: second.wake });
+    readInbox(store, { nativeId: TECH, role: TECH_ROLE });
+    expect(wakeState(store, TECH_ROLE)).toEqual({ outstanding: null, pending: false });
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
+    expect(wakes().map(({ outcome }) => outcome)).toEqual(["accepted", "accepted", "accepted"]);
+  });
+
+  it("guards wakes for a channel server older than the installed package", async () => {
+    const { layout, send, store, wakes } = setup();
+    const installed = join(layout.root, "installed");
+    const entry = join(installed, "dist", "cli.js");
+    mkdirSync(join(installed, "dist"), { recursive: true });
+    writeFileSync(entry, "// cli\n");
+    const install = (version: string) =>
+      writeFileSync(join(installed, "package.json"), JSON.stringify({ version }));
+    const serve = (version: string) =>
+      writeChannelStatus(layout, {
+        argv: [process.execPath, entry, "wake", "channel"],
+        conversation: TECH,
+        distSha256: "0".repeat(64),
+        pid: 1,
+        role: TECH_ROLE,
+        schema: 2,
+        startedAt: TEST_NOW,
+        version,
+      });
+    install("20.3.3");
+    serve("20.3.3");
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
+    expect(staleChannels(store)).toEqual([]);
+    // The package changes under the running server: its accepted wake no longer holds later ones.
+    install("20.3.4");
+    const stale = await send(TECH_ROLE);
+    expect(stale).toMatchObject({ status: "guarded" });
+    expect(wakes().at(-1)).toMatchObject({ detail: "channel-server-stale", outcome: "guarded" });
+    expect(wakeState(store, TECH_ROLE).outstanding).toBeNull();
+    expect(staleChannels(store)).toEqual([
+      { at: expect.any(String) as string, role: TECH_ROLE, wake: stale.wake },
+    ]);
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "guarded" });
+    // status reports the role, with or without the apps' Git.
+    const reported = collectStoreStatus({ io: { env: {} } }, layout.root, null).staleChannels;
+    expect(reported.map(({ role }) => role)).toEqual([TECH_ROLE]);
+    // A restarted server records the installed version, and the next send wakes it.
+    serve("20.3.4");
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "accepted" });
+    expect(staleChannels(store)).toEqual([]);
+  });
+
+  it("guards a server whose dist file changed under the same version", async () => {
+    const { layout, send, wakes } = setup();
+    const installed = join(layout.root, "installed");
+    const entry = join(installed, "dist", "cli.js");
+    mkdirSync(join(installed, "dist"), { recursive: true });
+    writeFileSync(join(installed, "package.json"), JSON.stringify({ version: "20.3.3" }));
+    writeFileSync(entry, "// first build\n");
+    writeChannelStatus(layout, {
+      argv: [process.execPath, entry],
+      conversation: TECH,
+      distSha256: "f".repeat(64),
+      pid: 1,
+      role: TECH_ROLE,
+      schema: 2,
+      startedAt: TEST_NOW,
+      version: "20.3.3",
+    });
+    expect(await send(TECH_ROLE)).toMatchObject({ status: "guarded" });
+    expect(wakes()).toMatchObject([{ detail: "channel-server-stale", outcome: "guarded" }]);
+  });
+});
 
 describe("Claude wakes", () => {
   it("writes the wake file once per outstanding wake with no payload, and again after a pull", async () => {

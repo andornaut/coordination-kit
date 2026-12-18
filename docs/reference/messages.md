@@ -146,7 +146,9 @@ Coordination Kit notice. Collect your durable inbox with `coordination-kit msg i
 ```
 
 The send reports its attempt as `wake.status`: `accepted`, `guarded`, `failed` or `ambiguous`;
-`coalesced` when an outstanding wake already covers the recipient; or `none` when no wake is due.
+`coalesced` when an outstanding wake already covers the original's sender; or `none` when no wake
+is due. A sender the outstanding wake does not cover gets a new wake, so an accepted wake that
+never reached the conversation holds back only further originals from the senders it covers.
 A guarded wake leaves the messages in the inbox. [Wakes](store.md#wakes) gives the conditions,
 guards and outcomes, and repeated failed or guarded wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg peek ID` shows the first wake and the
@@ -238,3 +240,15 @@ connected.
   "argv": ["/usr/bin/node", "/root/node_modules/@andornaut/coordination-kit/dist/cli.js", "..."]
 }
 ```
+
+### Stale channel server
+
+Claude keeps a channel server's process for the life of the session, so after the package under
+it changes the server runs code that is no longer installed. Before each Claude wake, the sender
+compares the status file's `version` and `distSha256` with the package installed at its
+`argv[1]`: the `version` in the `package.json` beside `dist/cli.js`, and that file's digest. When
+either differs, the wake is `guarded` with `channel-server-stale`: the wake file does not advance
+and nothing stays outstanding, so the next send checks again. A server run from source, or one
+whose installed package cannot be read, is never stale. [`status`](commands.md#status) lists each
+role whose latest wake was refused this way under `staleChannels`. Reconnect the channel with
+`/mcp`, or restart the session, so it records the installed version.

@@ -146,6 +146,15 @@ export function renderMarkdown(report: StatusReport | StoreStatusReport): string
       ),
     ),
   );
+  if (report.staleChannels.length > 0) {
+    section(
+      out,
+      "Stale channel servers",
+      report.staleChannels.map(
+        ({ at, role }) => `- ${role} ${at}: reconnect its channel (/mcp) or restart the session.`,
+      ),
+    );
+  }
   if ("storeOnly" in report) {
     return `${out.join("\n").trimEnd()}\n`;
   }

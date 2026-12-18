@@ -6,6 +6,7 @@ import { realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
+import { channelServerStale } from "../../adapters/claude/channelStatus.ts";
 import {
   WAKE_TEXT_FORMAT,
   WAKE_TEXT_FORMATS,
@@ -301,6 +302,9 @@ function outstandingWake(store: Store, role: string, target: Target | null) {
   return { id, seq: Number(current.seq) };
 }
 
+/** The guard reason of a Claude wake whose channel server runs code no longer installed. */
+export const CHANNEL_SERVER_STALE = "channel-server-stale";
+
 const claudeWake: WakeAdapter = (context, role, target, wake) => {
   const guard = checkStoreGuard(context, role, target.harness);
   if (guard.status !== "clear") {
@@ -309,6 +313,11 @@ const claudeWake: WakeAdapter = (context, role, target, wake) => {
       detail: safeWakeReason(guard.reason, "store-guard"),
       outcome: "guarded",
     });
+  }
+  if (channelServerStale(context.layout, role)) {
+    // Its server would run code the installed package no longer has, so the wake waits for a
+    // reconnected or restarted session rather than standing as an accepted wake it may drop.
+    return Promise.resolve({ blocker: null, detail: CHANNEL_SERVER_STALE, outcome: "guarded" });
   }
   writeWakeFile(context.layout, { count: wake.count, role });
   return Promise.resolve({ blocker: null, detail: null, outcome: "accepted" });
@@ -699,8 +708,8 @@ export function retryWakeNeeded(context: WakeContext, role: string, id: string):
 
 /**
  * Attempt at most one wake for `role`, after the caller's send has committed. Nothing is sent
- * when no messages need a wake, when a prior wake for the same binding remains outstanding, or
- * when a guard refuses the operation.
+ * when no messages need a wake, when a prior wake for the same binding remains outstanding and
+ * covers every sender of the later originals, or when a guard refuses the operation.
  */
 export async function wakeRecipient(context: WakeContext, role: string): Promise<WakeResult> {
   const { store } = context;
@@ -737,6 +746,16 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
           wake: outstanding.id,
         },
       });
+      outstanding = null;
+    }
+    if (
+      outstanding !== null &&
+      (newSender(store, role, outstanding) ||
+        (target.harness === "claude" && channelServerStale(context.layout, role)))
+    ) {
+      // An accepted wake may never have reached the conversation: a sender it does not cover, or
+      // a channel server left running older code, wakes the recipient again rather than waiting
+      // behind it.
       outstanding = null;
     }
     if (outstanding !== null) {
@@ -856,6 +875,26 @@ export async function wakeRecipient(context: WakeContext, role: string): Promise
       ? { reason: delivery.detail }
       : {}),
   };
+}
+
+/**
+ * Whether an original stored after the outstanding wake comes from a sender none of the
+ * originals that wake covers, by claim or by coalescing, came from. A wake recorded without its
+ * originals covers every sender.
+ */
+function newSender(store: Store, role: string, outstanding: { id: string; seq: number }): boolean {
+  const covered = new Set(
+    store.index
+      .rows("message_wakes")
+      .filter(({ wake_id }) => wake_id === outstanding.id)
+      .map(({ message_id }) => store.index.get("messages", [message_id as string])?.from_role),
+  );
+  return (
+    covered.size > 0 &&
+    coalescedMessages(store, role, outstanding.id, outstanding.seq).some(
+      (id) => !covered.has(store.index.get("messages", [id])?.from_role),
+    )
+  );
 }
 
 /** Whether the outstanding wake `id` is a claim whose completion never came. */

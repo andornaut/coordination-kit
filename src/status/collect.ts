@@ -148,6 +148,7 @@ export interface WorkInventory {
   readonly items: readonly StatusItem[];
   readonly pendingQuestions: readonly QuestionView[];
   readonly unread: readonly UnreadMessage[];
+  readonly staleChannels: StoreWorkSnapshot["staleChannels"];
   readonly activeHolds: readonly HoldView[];
   /** Imported requests no work file names, open and closed. */
   readonly unmatchedRequests: readonly UnmatchedRequest[];
@@ -634,7 +635,7 @@ function scopeOf<T extends ScopeApp>(
 function storeViews(
   scope: Scope<ScopeApp>,
   storeWork: StoreWorkSnapshot,
-): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "unread"> {
+): Pick<StatusReport, "activeHolds" | "pendingQuestions" | "staleChannels" | "unread"> {
   const { all, inScope, nameInScope } = scope;
   const activeHolds = storeWork.holds.filter((hold) => {
     if (all) {
@@ -667,6 +668,7 @@ function storeViews(
     pendingQuestions: storeWork.questions.filter(
       ({ role, state }) => state === "pending" && inScope(role),
     ),
+    staleChannels: storeWork.staleChannels.filter(({ role }) => inScope(role)),
     unread: storeWork.unread.filter(({ to }) => inScope(to)),
   };
 }
@@ -697,7 +699,7 @@ export function collectInventory(
     summary: request.summary,
     work: requestWork(request),
   }));
-  const { activeHolds, pendingQuestions, unread } = storeViews(scope, storeWork);
+  const { activeHolds, pendingQuestions, staleChannels, unread } = storeViews(scope, storeWork);
   const workItems = reports.flatMap((report) => report.items);
   const attached = new Set(workItems.map((item) => item.store));
   const recordsWithoutFiles = [...storeWork.records.values()].flatMap((record) => {
@@ -758,6 +760,7 @@ export function collectInventory(
     items,
     pendingQuestions,
     root: layout.root,
+    staleChannels,
     store: storeWork.state,
     unmatchedRequests,
     unread,
@@ -825,6 +828,7 @@ export type StoreStatusReport = Pick<
   | "root"
   | "schema"
   | "store"
+  | "staleChannels"
   | "unread"
   | typeof statusStoreFailure
 > & { readonly storeOnly: true };

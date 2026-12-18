@@ -36,31 +36,32 @@ Reference: [messages](../reference/messages.md), [store](../reference/store.md#m
 
 ## Work items
 
-| ID      | Title                                                                  | Link                                                                                       |
-| ------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| ck-0004 | Scale the message store                                                | [ck-0004.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0004.md) |
-| ck-0005 | Retry a busy transport                                                 | [ck-0005.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0005.md) |
-| ck-0006 | Track Claude worker lineage                                            | [ck-0006.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0006.md) |
-| ck-0009 | Fix the recipient status binding conflict                              | [ck-0009.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0009.md) |
-| ck-0021 | Correct scheduled review decision and worker coverage                  | [ck-0021.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0021.md) |
-| ck-0024 | Read exact messages and clarify retention                              | [ck-0024.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0024.md) |
-| ck-0025 | Reserve review capacity for worker evidence                            | [ck-0025.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0025.md) |
-| ck-0026 | Consolidate routine departure notices                                  | [ck-0026.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0026.md) |
-| ck-0045 | One wake path that follows the role on both harnesses                  | [ck-0045.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0045.md) |
-| ck-0051 | Resolve channels across project directories and report unresolved ones | [ck-0051.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0051.md) |
-| ck-0057 | Allow messages from unbound senders                                    | [ck-0057.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0057.md) |
-| ck-0061 | Restore bounded native worker visibility in reviews                    | [ck-0061.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0061.md) |
-| ck-0062 | Make guarded wake and owner disposition evidence actionable            | [ck-0062.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0062.md) |
-| ck-0069 | Preserve a user decision for each unverified original                  | [ck-0069.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0069.md) |
-| ck-0097 | Continue bounded native worker coverage across slots                   | [ck-0097.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0097.md) |
-| ck-0098 | Report exact question evidence during reviews                          | [ck-0098.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0098.md) |
-| ck-0133 | Qualify native review queue and question evidence                      | [ck-0133.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0133.md) |
-| ck-0134 | Route coordination notices from actionable transitions                 | [ck-0134.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0134.md) |
-| ck-0147 | Sweep guarded unread work at eligible boundaries                       | [ck-0147.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0147.md) |
-| ck-0151 | Migrate review receipts into Coordination Kit state                    | [ck-0151.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0151.md) |
-| ck-0153 | Document the one-shot review scheduler contract                        | [ck-0153.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0153.md) |
-| ck-0159 | Trust journaled messages and select routine role addresses             | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |
-| ck-0160 | Act on authorized handoffs and reconcile exact message batches         | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
-| ck-0164 | Prioritize actionable scheduled review items                           | [ck-0164.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0164.md) |
-| ck-0189 | Store a question's work dependencies under their own key               | [ck-0189.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0189.md) |
-| ck-0191 | Derive the wake failure report recipient                               | [ck-0191.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0191.md) |
+| ID      | Title                                                                                   | Link                                                                                       |
+| ------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| ck-0004 | Scale the message store                                                                 | [ck-0004.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0004.md) |
+| ck-0005 | Retry a busy transport                                                                  | [ck-0005.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0005.md) |
+| ck-0006 | Track Claude worker lineage                                                             | [ck-0006.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0006.md) |
+| ck-0009 | Fix the recipient status binding conflict                                               | [ck-0009.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0009.md) |
+| ck-0021 | Correct scheduled review decision and worker coverage                                   | [ck-0021.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0021.md) |
+| ck-0024 | Read exact messages and clarify retention                                               | [ck-0024.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0024.md) |
+| ck-0025 | Reserve review capacity for worker evidence                                             | [ck-0025.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0025.md) |
+| ck-0026 | Consolidate routine departure notices                                                   | [ck-0026.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0026.md) |
+| ck-0045 | One wake path that follows the role on both harnesses                                   | [ck-0045.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0045.md) |
+| ck-0051 | Resolve channels across project directories and report unresolved ones                  | [ck-0051.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0051.md) |
+| ck-0057 | Allow messages from unbound senders                                                     | [ck-0057.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0057.md) |
+| ck-0061 | Restore bounded native worker visibility in reviews                                     | [ck-0061.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0061.md) |
+| ck-0062 | Make guarded wake and owner disposition evidence actionable                             | [ck-0062.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0062.md) |
+| ck-0069 | Preserve a user decision for each unverified original                                   | [ck-0069.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0069.md) |
+| ck-0097 | Continue bounded native worker coverage across slots                                    | [ck-0097.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0097.md) |
+| ck-0098 | Report exact question evidence during reviews                                           | [ck-0098.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0098.md) |
+| ck-0133 | Qualify native review queue and question evidence                                       | [ck-0133.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0133.md) |
+| ck-0134 | Route coordination notices from actionable transitions                                  | [ck-0134.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0134.md) |
+| ck-0147 | Sweep guarded unread work at eligible boundaries                                        | [ck-0147.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0147.md) |
+| ck-0151 | Migrate review receipts into Coordination Kit state                                     | [ck-0151.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0151.md) |
+| ck-0153 | Document the one-shot review scheduler contract                                         | [ck-0153.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0153.md) |
+| ck-0159 | Trust journaled messages and select routine role addresses                              | [ck-0159.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0159.md) |
+| ck-0160 | Act on authorized handoffs and reconcile exact message batches                          | [ck-0160.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0160.md) |
+| ck-0164 | Prioritize actionable scheduled review items                                            | [ck-0164.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0164.md) |
+| ck-0189 | Store a question's work dependencies under their own key                                | [ck-0189.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0189.md) |
+| ck-0191 | Derive the wake failure report recipient                                                | [ck-0191.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0191.md) |
+| ck-0206 | Recover wakes behind a stuck accepted wake and refuse wakes from a stale channel server | [ck-0206.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0206.md) |
