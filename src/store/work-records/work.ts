@@ -21,15 +21,6 @@ const REPOSITORY_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 export const SHA = /^[0-9a-f]{7,64}$/;
 const MAX_TEXT = 2000;
 
-interface WorkRetained {
-  readonly owner: string | null;
-  readonly reason: string;
-  readonly nextBoundary: string;
-  readonly source: string | null;
-  readonly entry: string | null;
-  readonly at: string;
-}
-
 interface WorkBlock {
   readonly reason: string;
   readonly owner: string | null;
@@ -51,12 +42,8 @@ export interface WorkRecord extends WorkRef {
   /** The successor IDs a superseded finish cites, in ID order; empty otherwise. */
   readonly successors: readonly string[];
   readonly block: WorkBlock | null;
-  /**
-   * The released commit a done finish records; for an item closed before Coordination Kit 21, its
-   * last recorded `verified` or `merged` commit. Null otherwise.
-   */
+  /** The released commit a done finish records; null otherwise. */
   readonly commit: string | null;
-  readonly retained: readonly WorkRetained[];
   readonly updatedAt: string;
 }
 
@@ -114,11 +101,6 @@ function workKey(repository: string, id: string): string {
 }
 
 function relatedWork(index: ProjectionIndex) {
-  const byWork = (rows: readonly Row[]) =>
-    Map.groupBy(rows, (row) => workKey(row.repository as string, row.id as string));
-  const retained = byWork(
-    [...index.rows("work_retained")].sort((a, b) => Number(a.seq) - Number(b.seq)),
-  );
   const order = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
   const children = Map.groupBy(
     index
@@ -131,7 +113,7 @@ function relatedWork(index: ProjectionIndex) {
       ),
     (row) => workKey(row.parent_repository as string, row.parent_id as string),
   );
-  return { children, retained };
+  return { children };
 }
 
 /** The record of one work item from a verified store index. */
@@ -174,14 +156,6 @@ function workView(
         : { id: parentId, repository: parentRepository },
     readyAt: nullable(row, "ready_at"),
     repository: ref.repository,
-    retained: (related.retained.get(key) ?? []).map((item) => ({
-      at: item.at as string,
-      entry: nullable(item, "entry"),
-      nextBoundary: item.next_boundary as string,
-      owner: nullable(item, "owner"),
-      reason: item.reason as string,
-      source: nullable(item, "source"),
-    })),
     startedAt: nullable(row, "started_at"),
     state: row.state as WorkState,
     updatedAt: row.updated_at as string,

@@ -718,7 +718,9 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, full store record and covering holds, with `kind: "file"`. A
+Prints the item: its owner, state, full store record and covering holds, with `kind: "file"`. The
+record is `{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt,
+finishedStatus, successors, block, commit, dispatch?, updatedAt}`, with no `retained` list. A
 work-file item that replaced a proposal adds the proposal's record as `proposal`. A proposal that
 no work file replaced prints `{schema, app, id, kind: "proposed", proposal}`. A store record whose work file is no
 longer on the default branch prints with `workFile: null`; without a record, that item is

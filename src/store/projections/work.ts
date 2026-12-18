@@ -1,4 +1,4 @@
-// Work records and their retained items.
+// Work records.
 import { payloadText as text } from "../eventCodec.ts";
 import type { ProjectionIndex, ProjectionRow } from "../projectionIndex.ts";
 import type { JsonObject, Projection, StoredEvent } from "../types.ts";
@@ -9,7 +9,6 @@ export const WORK_KINDS = [
   "work.unblocked",
   "work.ready",
   "work.finished",
-  "work.retained",
 ] as const;
 
 function touch(index: ProjectionIndex, event: StoredEvent, changes: ProjectionRow = {}): void {
@@ -79,31 +78,14 @@ const finished = (index: ProjectionIndex, event: StoredEvent): void => {
   touch(index, event, { block: null, finished_at: event.at, ...(owner === null ? {} : { owner }) });
 };
 
-const retainedItem = (index: ProjectionIndex, event: StoredEvent): void => {
-  const p = event.payload;
-  index.put("work_retained", [event.seq], {
-    at: event.at,
-    entry: text(p, "entry"),
-    id: text(p, "id"),
-    next_boundary: text(p, "nextBoundary"),
-    owner: text(p, "owner"),
-    reason: text(p, "reason"),
-    repository: text(p, "repository"),
-    seq: event.seq,
-    source: text(p, "source"),
-  });
-  touch(index, event);
-};
-
-/** Work records and their retained items. */
+/** Work records. */
 export const WORK_PROJECTION: Projection = {
   apply: {
     "work.blocked": blocked,
     "work.finished": finished,
     "work.ready": (index, event) => touch(index, event, { ready_at: event.at }),
-    "work.retained": retainedItem,
     "work.started": started,
     "work.unblocked": (index, event) => touch(index, event, { block: null }),
   },
-  tables: ["work", "work_retained"],
+  tables: ["work"],
 };

@@ -120,7 +120,7 @@ Projections, rebuilt from the events:
   pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
   the wake log; the wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
-- `work` and `work_retained`: [work records](#work-records). `project_tasks`:
+- `work`: [work records](#work-records). `project_tasks`:
   proposed items.
 - `sessions`, `handoffs` and `handoff_roles`: the latest session start per role and the handoff
   records.
