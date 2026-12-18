@@ -50,6 +50,13 @@ function selectApp(context: WorkContext, name: string | undefined): App {
   if (app === undefined) {
     throw new StoreError("work-app-required");
   }
+  if (context.layout.config.apps[app.id]?.workSync !== true) {
+    throw new ReasonedStoreError(
+      "work-sync-disabled",
+      `app ${app.id} does not enable work sync; set apps.${app.id}.workSync to true in ` +
+        "coordination-kit.json",
+    );
+  }
   appCheckout(app);
   return app;
 }

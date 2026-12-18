@@ -200,8 +200,19 @@ the forge.
 
 ## Share work through Git
 
-Run `ck init` in each clone to create its private registry. The committed
-`coordination-kit.json` keeps the same app ID everywhere. From the primary checkout run:
+Work sync is off unless the app enables it. Set `workSync` on the app in the committed
+`coordination-kit.json` and commit it:
+
+```json
+{
+  "schema": 2,
+  "apps": { "dashboard": { "path": ".", "workSync": true } }
+}
+```
+
+Without it, `work sync` refuses with `work-sync-disabled`. Run `ck init` in each clone to create
+its private registry. The committed `coordination-kit.json` keeps the same app ID everywhere. From
+the primary checkout run:
 
 ```sh
 ck work sync

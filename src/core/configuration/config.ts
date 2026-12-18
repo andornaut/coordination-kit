@@ -4,6 +4,7 @@
 import { type AppRoles, RESERVED_ROLES, slugProblem } from "../address.ts";
 import {
   checkArray,
+  checkBoolean,
   checkMap,
   checkName,
   checkObject,
@@ -31,6 +32,8 @@ export interface AppEntry extends AppRoles {
    * one.
    */
   readonly instructionsRoot?: string;
+  /** Whether `work sync` may share the app's work on its journal branch; default false. */
+  readonly workSync: boolean;
 }
 
 export interface WorkspaceConfig {
@@ -88,7 +91,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
   const before = issues.list.length;
   checkSlug(issues, at, "app ID", id);
   const shape = {
-    optional: ["instructionsRoot", "name", "short", "roles", "defaultRole"],
+    optional: ["instructionsRoot", "name", "short", "roles", "defaultRole", "workSync"],
     required: ["path"],
   };
   if (!checkObject(issues, at, shape, value)) {
@@ -101,6 +104,9 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     checkSlug(issues, `${at}/short`, "short name", value.short);
   }
   checkRelativePath(issues, `${at}/path`, value.path);
+  if (value.workSync !== undefined) {
+    checkBoolean(issues, `${at}/workSync`, value.workSync);
+  }
   if (value.instructionsRoot !== undefined) {
     checkRelativePath(issues, `${at}/instructionsRoot`, value.instructionsRoot);
   }
@@ -148,6 +154,7 @@ function checkApp(issues: Issues, id: string, value: unknown): AppEntry | undefi
     path: value.path as string,
     roles,
     short: (value.short as string | undefined) ?? id,
+    workSync: value.workSync === true,
   };
 }
 

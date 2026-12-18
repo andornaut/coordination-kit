@@ -126,9 +126,10 @@ use any other branch.
 
 ## Journal branch
 
-[`work sync`](../guides/standalone.md#share-work-through-git) shares an app's work metadata on a
-journal branch of its checkout's remote: `coordination-kit-work` for an app at the checkout root,
-or `coordination-kit-work-<app>` for an app in a subdirectory. Apps that share a checkout keep
+[`work sync`](../guides/standalone.md#share-work-through-git) shares the work metadata of an app
+that sets [`workSync`](configuration.md#apps-and-roles) on a journal branch of its checkout's
+remote: `coordination-kit-work` for an app at the checkout root, or `coordination-kit-work-<app>`
+for an app in a subdirectory. Apps that share a checkout keep
 separate journals. The remote is the checkout's only Git remote; see
 [remote and default branch](configuration.md#remote-and-default-branch).
 

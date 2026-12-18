@@ -79,6 +79,9 @@ Its key in `apps` is the app ID.
   [work new](commands.md#work-new) names without `--owner`. A single-role app takes no `defaultRole`: its one role is the default.
 - `instructionsRoot`: the directory holding this app's [instructions](#instructions), relative to
   the root. It overrides the top-level `instructionsRoot` for this app.
+- `workSync`: `true` lets [work sync](commands.md#work-sync) share the app's work on its
+  [journal branch](work-files.md#journal-branch); default `false`, which refuses `work sync` with
+  `work-sync-disabled`. A value other than a boolean is refused.
 
 A single-role app has one role whose key is the app ID, such as `workspace`. An app with roles has
 one role key per role, `APP/ROLE`, such as `dashboard/builder`. These keys are the keys of the

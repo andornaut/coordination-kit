@@ -877,7 +877,9 @@ Exchanges an app's work journal through its checkout's only
 [remote](configuration.md#remote-and-default-branch) on the journal branch:
 `coordination-kit-work` for an app at the checkout root, else `coordination-kit-work-<app>`.
 `APP` defaults to the app holding the working directory, else the only app
-(`work-app-required`). Prints `{schema, repository, items, tip, newJournal, adopted, conflicts,
+(`work-app-required`). The app must set [`workSync`](configuration.md#apps-and-roles) to `true`;
+otherwise sync refuses with `work-sync-disabled`, whose `reason` names the app and the option,
+before any Git work. Prints `{schema, repository, items, tip, newJournal, adopted, conflicts,
 invalid}`:
 
 - `newJournal` is `{previousTip}` when the branch was deleted or renamed after this clone last

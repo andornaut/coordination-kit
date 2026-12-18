@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -18,7 +18,8 @@ import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../w
 
 const OPERATOR_ACTOR = { nativeId: null, role: OPERATOR };
 
-async function fixture() {
+/** Two clones of a single-app project sharing one bare origin; `workSync` enables work sync. */
+async function fixture(workSync = true) {
   const scratch = mkdtempSync(join(tmpdir(), "ck-journal-"));
   const git = (cwd: string, ...args: string[]) =>
     execFileSync("git", args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -77,6 +78,12 @@ async function fixture() {
   const a = clone("first");
   writeFileSync(join(a.cwd, ".gitignore"), "/.*-kit/\n.worktrees/\n");
   await a.ok("init", "--app", "sample");
+  if (workSync) {
+    const path = join(a.cwd, "coordination-kit.json");
+    const config = JSON.parse(readFileSync(path, "utf8"));
+    config.apps.sample.workSync = true;
+    writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
+  }
   a.git("add", "coordination-kit.json", ".gitignore");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");
@@ -84,6 +91,26 @@ async function fixture() {
   await b.ok("init");
   return { a, b, cleanup: () => rmSync(scratch, { force: true, recursive: true }), scratch };
 }
+it("refuses an app that does not enable work sync before any Git work", async () => {
+  const { a, cleanup, scratch } = await fixture(false);
+  try {
+    a.propose("sample-0001");
+    const refused = await a.invoke("work", "sync");
+    expect(refused).toMatchObject({ code: 3, out: "" });
+    expect(refused.err).toContain("work-sync-disabled");
+    expect(refused.err).toContain("set apps.sample.workSync to true in coordination-kit.json");
+    expect(a.git("--git-dir", join(scratch, "bare"), "for-each-ref")).not.toContain(
+      "coordination-kit-work",
+    );
+    expect(a.git("for-each-ref", "refs/coordination-kit/")).toBe("");
+    const state = join(a.cwd, ".coordination-kit");
+    expect(
+      existsSync(state) ? readdirSync(state).filter((f) => f.startsWith("work-sync")) : [],
+    ).toEqual([]);
+  } finally {
+    cleanup();
+  }
+});
 it("keeps offline work, syncs two clones and adopts the published side of a conflict", async () => {
   const { a, b, cleanup } = await fixture();
   try {
@@ -286,16 +313,17 @@ it("keeps a journal branch per app for apps sharing a checkout", async () => {
       "apps/beta/docs/work/be-0001.md": workFile("be-0001", "Beta item", "approved"),
       "coordination-kit.json": `${JSON.stringify({
         apps: {
-          alpha: { path: "apps/alpha" },
-          beta: { path: "apps/beta" },
+          alpha: { path: "apps/alpha", workSync: true },
+          beta: { path: "apps/beta", workSync: true },
           "game-coordinator": { path: "." },
           [GAME]: {
             defaultRole: "tech",
             name: "Sample",
             path: `../${GAME}`,
             roles: ["art", "tech"],
+            workSync: true,
           },
-          [KIT]: { path: `../${KIT}` },
+          [KIT]: { path: `../${KIT}`, workSync: true },
         },
         schema: 2,
       })}\n`,

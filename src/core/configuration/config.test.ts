@@ -26,6 +26,7 @@ describe("validateConfig", () => {
       path: "../dogs",
       roles: ["dogs/art", "dogs/gameplay", "dogs/tech"],
       short: "dg",
+      workSync: false,
     });
     expect(config.apps["delivery-kit"]).toEqual({
       defaultRole: "delivery-kit",
@@ -33,6 +34,7 @@ describe("validateConfig", () => {
       path: "../delivery-kit",
       roles: ["delivery-kit"],
       short: "delivery-kit",
+      workSync: false,
     });
     expect(config).not.toHaveProperty("deprecated");
     expect(config).not.toHaveProperty("instructionsRoot");
@@ -45,6 +47,10 @@ describe("validateConfig", () => {
     ).toMatchObject({
       instructionsRoot: "../dogs/docs/roles",
     });
+    const synced = { ...GAMES.apps.dogs, workSync: true };
+    expect(
+      validateConfig({ ...GAMES, apps: { ...GAMES.apps, dogs: synced } }).apps.dogs?.workSync,
+    ).toBe(true);
   });
 
   it("accepts default as an ordinary role name", () => {
@@ -151,6 +157,10 @@ describe("validateConfig", () => {
     [
       { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, instructionsRoot: "" } } },
       "/apps/dogs/instructionsRoot: must be a non-empty string",
+    ],
+    [
+      { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, workSync: "yes" } } },
+      "/apps/dogs/workSync: must be a boolean",
     ],
     [
       { ...GAMES, renamed: { cats: "dogs" } },

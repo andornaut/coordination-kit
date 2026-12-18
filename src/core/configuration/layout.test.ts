@@ -95,7 +95,7 @@ describe("layout", () => {
           apps: Object.fromEntries(
             Object.entries(paths).map(([id, path]) => [
               id,
-              { defaultRole: id, name: id, path, roles: [id], short: id },
+              { defaultRole: id, name: id, path, roles: [id], short: id, workSync: false },
             ]),
           ),
           schema: 2,
@@ -110,7 +110,14 @@ describe("layout", () => {
       projectApp({
         config: {
           apps: {
-            only: { defaultRole: "only", name: "only", path: "./", roles: ["only"], short: "only" },
+            only: {
+              defaultRole: "only",
+              name: "only",
+              path: "./",
+              roles: ["only"],
+              short: "only",
+              workSync: false,
+            },
           },
           schema: 2,
         },
