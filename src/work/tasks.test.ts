@@ -174,7 +174,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
     if (mode === "ai") {
       // The item's worktree is created at the checkout root on its own branch.
       const result = await ok(OWNER, "work", "file", TASK, "--write");
-      const linked = join(repo, ".worktrees", `product-${TASK}`);
+      const linked = join(repo, ".worktrees", TASK);
       const written = join(linked, "docs", "work", `${TASK}.md`);
       expect(JSON.parse(result)).toMatchObject({
         app: "product",
@@ -185,7 +185,7 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       expect(readFileSync(written, "utf8")).toBe(rendered);
       expect(
         execFileSync("git", ["branch", "--show-current"], { cwd: linked, encoding: "utf8" }),
-      ).toBe(`product-${TASK}\n`);
+      ).toBe(`${TASK}\n`);
       writeFileSync(written, `${rendered}Keep this note.\n`);
       expect(await invoke(OWNER, "work", "file", TASK, "--write")).toMatchObject({
         code: 3,
@@ -1001,7 +1001,7 @@ it("carries a proposal's standard work file from file --write through landing", 
       err: '{"error":"invalid-design-area"}\n',
     });
     const written = JSON.parse(await ok("work", "file", TASK, "--write"));
-    const linked = join(repo, ".worktrees", `product-${TASK}`);
+    const linked = join(repo, ".worktrees", TASK);
     expect(written).toMatchObject({
       index: join(linked, "docs", "design", "product.md"),
       path: join(linked, "docs", "work", `${TASK}.md`),
@@ -1026,7 +1026,7 @@ it("carries a proposal's standard work file from file --write through landing", 
     git(linked, "add", "-A");
     git(linked, "commit", "-qm", "Fix input");
     const head = git(linked, "rev-parse", "HEAD");
-    const branch = ["--branch", `product-${TASK}`];
+    const branch = ["--branch", TASK];
     const text = ["--summary", "Input validated", "--evidence", "checks:focused"];
     expect(
       JSON.parse(await ok("work", "ready", TASK, ...branch, "--head", head, ...text)),

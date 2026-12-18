@@ -60,7 +60,7 @@ ck work file ops-0001 --write
 ```
 
 Starting a proposed item is its approval. `work file --write` creates the worktree
-`.worktrees/ops-ops-0001` at the checkout root, on a new branch `ops-ops-0001` from the default
+`.worktrees/ops-0001` at the checkout root, on a new branch `ops-0001` from the default
 branch, and writes the standard [work file](../reference/work-files.md#proposed-items)
 `docs/work/ops-0001.md` there, with its row in the design area's work index (`docs/design/ops.md`
 in a new project). It returns both paths as JSON and refuses an existing file. Without `--write`,
@@ -77,7 +77,7 @@ From the worktree, capture the candidate's exact head and branch. Set `candidate
 durable check report or CI run for that SHA, preserved where reviewers can read it.
 
 ```sh
-cd "$root/.worktrees/ops-ops-0001"
+cd "$root/.worktrees/ops-0001"
 git fetch origin
 branch=$(git branch --show-current)
 head=$(git rev-parse HEAD)

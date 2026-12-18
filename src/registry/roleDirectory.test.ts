@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { validateConfig } from "../core/configuration/config.ts";
-import { TEST_GIT } from "../core/testFixtures.ts";
-import { roleWorkingDirectory } from "./worktree.ts";
+import { roleWorkingDirectory } from "./roleDirectory.ts";
 
 describe("role working directory", () => {
   it("is the app's directory for every role, including a monorepo app's subdirectory", () => {
@@ -21,7 +20,7 @@ describe("role working directory", () => {
       },
       schema: 2,
     });
-    const directory = (role: string) => roleWorkingDirectory(TEST_GIT, root, config, role);
+    const directory = (role: string) => roleWorkingDirectory(root, config, role);
     expect(directory("game/art")).toBe(join(base, "game"));
     expect(directory("game/tech")).toBe(join(base, "game"));
     expect(directory("kit")).toBe(join(base, "kit"));

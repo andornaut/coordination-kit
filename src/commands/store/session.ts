@@ -6,9 +6,8 @@ import { realpathSync } from "node:fs";
 import { parseAddress } from "../../core/address.ts";
 import type { Handler, Io } from "../../core/cli/io.ts";
 import { VERSION } from "../../core/cli/version.ts";
-import { systemGit } from "../../core/git.ts";
+import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import { type Harness, HARNESSES } from "../../registry/schema.ts";
-import { roleWorkingDirectory } from "../../registry/worktree.ts";
 import type { HandoffMove } from "../../store/sessions/handoffs.ts";
 import {
   type JoinOutput,
@@ -67,12 +66,7 @@ export const join: Handler = joinVerb(
     }
     const skillSync = syncJoinedSkills(
       context.io,
-      roleWorkingDirectory(
-        systemGit(context.env),
-        realpathSync(context.layout.root),
-        context.layout.config,
-        joined.role,
-      ),
+      roleWorkingDirectory(realpathSync(context.layout.root), context.layout.config, joined.role),
       joined.harness,
       joined.bound,
     );

@@ -44,9 +44,9 @@ import { withWorkspaceWake, workspaceWakePaused } from "../../core/configuration
 import { isRecord } from "../../core/encoding/pyjson.ts";
 import { JsonFileError } from "../../core/files/durable.ts";
 import { LockBusy } from "../../core/files/lock.ts";
-import { GitError, systemGit } from "../../core/git.ts";
 import { isCanonicalUuid } from "../../core/ids.ts";
 import { resolveConversation, resolveHarness } from "../../registry/resolve.ts";
+import { roleWorkingDirectory } from "../../registry/roleDirectory.ts";
 import type { Harness } from "../../registry/schema.ts";
 import {
   readRegistry,
@@ -56,7 +56,6 @@ import {
   RevisionConflict,
   updateRegistry,
 } from "../../registry/store.ts";
-import { roleWorkingDirectory } from "../../registry/worktree.ts";
 import type { Store } from "../db.ts";
 import { questionHoldGuard } from "../decisions/questions.ts";
 import {
@@ -574,12 +573,12 @@ async function checkStandaloneBinding(
     let cwd: string;
     try {
       const root = realpathSync(layout.root);
-      cwd = roleWorkingDirectory(systemGit(context.env), root, layout.config, role);
+      cwd = roleWorkingDirectory(root, layout.config, role);
       if (resolve(root, registry.host.root) !== root || realpathSync(cwd) !== cwd) {
         return { reason: "codex-project-unverified" };
       }
     } catch (error) {
-      if (error instanceof GitError || systemError(error)) {
+      if (systemError(error)) {
         return { reason: "codex-project-unverified" };
       }
       throw error;

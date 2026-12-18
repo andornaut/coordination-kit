@@ -14,9 +14,9 @@ import {
 } from "../core/configuration/workspaceWake.ts";
 import { systemGit } from "../core/git.ts";
 import { resolveHarness, UnknownRole } from "../registry/resolve.ts";
+import { roleWorkingDirectory } from "../registry/roleDirectory.ts";
 import type { Registry } from "../registry/schema.ts";
 import { readRegistry } from "../registry/store.ts";
-import { roleWorkingDirectory } from "../registry/worktree.ts";
 import { listApps, remoteName } from "../work/apps.ts";
 import { fail, parseOptions, usage } from "./args.ts";
 
@@ -98,7 +98,7 @@ export function roleList(
         claude: record.conversations.claude ?? null,
         codex: record.conversations.codex ?? null,
       },
-      cwd: roleWorkingDirectory(git, root, layout.config, key),
+      cwd: roleWorkingDirectory(root, layout.config, key),
       default: entry?.defaultRole === key,
       harness: resolveHarness(registry, key),
       role,

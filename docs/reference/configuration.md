@@ -107,7 +107,7 @@ ID `coordination-kit` keeps its default role, addressed as `coordination-kit`.
 Every role works in its app's directory, the app's `path` resolved against the root, in the app's
 primary checkout on its [default branch](#default-branch). Roles of one app share it. A role edits
 there only to integrate, fast-forward only, and for bookkeeping. Every other change is made in a
-worker worktree at `<app checkout>/.worktrees/<app>-<id>`, on a branch from the default branch,
+worker worktree at `<app checkout>/.worktrees/<work-id>`, on a branch from the default branch,
 such as the one [work file --write](commands.md#work-file) creates for a proposed item. A role has
 no worktree or branch of its own.
 
@@ -251,7 +251,7 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 - `.coordination-kit/` at the root, beside any other kit's `.<kit>/` folder. Git must ignore it:
   the store refuses an unignored state directory with `state-not-ignored`. The `/.*-kit/` pattern
   in `.gitignore` ignores every kit's folder. No kit writes `.gitignore`; add the pattern yourself.
-- `.worktrees/<app>-<id>/` at each app's checkout root, the worker worktree
+- `.worktrees/<work-id>/` at each app's checkout root, the worker worktree
   [work file --write](commands.md#work-file) creates for a proposed item. A `.worktrees/` pattern
   in `.gitignore` ignores them.
 

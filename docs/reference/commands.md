@@ -756,7 +756,7 @@ coordination-kit work file WORK [--design AREA] [--write]
 Prints a proposed item's [work file](work-files.md#proposed-items) in the standard form, or a
 work-file item's path. `--design` names its design area, by default the one named like the
 owner's role (`invalid-design-area` for a name `check` would refuse). With `--write`, creates the
-file in the item's worktree `.worktrees/<app>-<id>` at the checkout root, on branch `<app>-<id>`,
+file in the item's worktree `.worktrees/<work-id>` at the checkout root, on branch `<work-id>`,
 adds its row to the area's work index there and prints `{schema, app, id, path, index}`, where
 `index` is the file holding the row. An existing work file, including any work-file item's, is
 `work-file-exists`.

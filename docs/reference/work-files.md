@@ -120,9 +120,9 @@ Evidence is recorded at `ci:run-42/input-checks`.
 
 ## Worktrees and branches
 
-`work file --write` creates an item's worktree at `.worktrees/<app>-<id>` in its checkout's root,
-on a new branch `<app>-<id>` from the default branch, and writes the work file at the app's path
-inside it. For example, `ops:ops-0001` gets `.worktrees/ops-ops-0001` on branch `ops-ops-0001`.
+`work file --write` creates an item's worker worktree at `.worktrees/<work-id>` in its checkout's
+root, on a new branch `<work-id>` from the default branch, and writes the work file at the app's
+path inside it. For example, `ops:ops-0001` gets `.worktrees/ops-0001` on branch `ops-0001`.
 To keep these worker worktrees untracked, add `.worktrees/` to the checkout's `.gitignore`; see
 [role directories](configuration.md#role-directories). Work-file items use any branch the project
 chooses.

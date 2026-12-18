@@ -395,7 +395,7 @@ export const SPECS = {
     group: "work",
     options: WORK_FILE_OPTIONS,
     summary:
-      "print the work file; --write creates a proposed item's file and index row in .worktrees/APP-WORK",
+      "print the work file; --write creates a proposed item's file and index row in .worktrees/WORK",
     values: { design: "AREA" },
   },
   "work commit": {

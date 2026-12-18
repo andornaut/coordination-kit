@@ -339,10 +339,12 @@ export async function readTask(context: WorkContext, item: ItemRef): Promise<Pro
   return withStore(context, (store) => exactTask(context, store, item), { createMissing: false });
 }
 
-/** The worktree a task's work file is written in: `.worktrees/<app>-<id>` at the checkout root. */
+/**
+ * The worker worktree a task's work file is written in: `.worktrees/<work-id>` at the checkout root,
+ * on branch `<work-id>`. Work IDs carry their app's prefix, so the name needs nothing else.
+ */
 function taskWorktree(context: WorkContext, target: Target, id: string): string {
-  const name = `${target.app.id}-${id}`;
-  const path = join(target.checkout, ".worktrees", name);
+  const path = join(target.checkout, ".worktrees", id);
   if (!existsSync(path)) {
     let base = target.ref;
     try {
@@ -353,7 +355,7 @@ function taskWorktree(context: WorkContext, target: Target, id: string): string 
     git(
       context,
       target,
-      ["worktree", "add", "--quiet", "-b", name, "--", path, base],
+      ["worktree", "add", "--quiet", "-b", id, "--", path, base],
       "project-worktree-unavailable",
     );
   }
