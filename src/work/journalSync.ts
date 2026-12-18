@@ -3,7 +3,6 @@
 // app enables `workSync`.
 import { join } from "node:path";
 
-import { rootApp } from "../core/configuration/layout.ts";
 import { readJsonIfExists, writeJsonDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
 import { withStore } from "../store/context.ts";
@@ -57,14 +56,14 @@ function readCursor(path: string, repository: string): Cursor {
 
 /** The store's items of the app, as recorded. */
 function storeItems(run: Run): Journal {
-  const { app, context, store } = run;
-  return localItems(store, app.id, { rootApp: rootApp(context.layout) });
+  const { app, store } = run;
+  return localItems(store, app.id);
 }
 
 /** The local journal: the store's items of the app, validated. */
 function readLocal(run: Run): Journal {
   const items = storeItems(run);
-  validate(items, run.app.id, run.app.roles);
+  validate(items, run.app.id);
   return items;
 }
 
@@ -90,14 +89,10 @@ interface Invalid {
 }
 
 /**
- * Whether a journal item may merge: a proposed item's journal is its own record, and a work-file
- * item must match its file on main in owner and status. A file that breaks `check`'s field rules
- * is recorded in `invalid`.
+ * Whether a journal item may merge: it must match its work file on main in owner and status. A
+ * file that breaks `check`'s field rules is recorded in `invalid`.
  */
 function matchesWorkFile(context: WorkContext, app: App, item: Item, invalid: Invalid[]): boolean {
-  if (item.entries.some((entry) => entry.kind.startsWith("project-task."))) {
-    return true;
-  }
   let file;
   try {
     file = readMainWorkFile(context.git, app, item.id);
@@ -157,8 +152,8 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
   // After a restart the old journal still says which published entries this clone saw.
   const base = current(git.read(cursor.tip));
   const remote = current(git.read(tip));
-  validate(base, repository, app.roles);
-  validate(remote, repository, app.roles);
+  validate(base, repository);
+  validate(remote, repository);
   const invalid: Invalid[] = [];
   const { conflicts, diverged, incoming, merged, resolved } = reconcile(
     base,
@@ -167,7 +162,7 @@ function syncJournal(run: Run, resolve: ReadonlyMap<string, Resolution>) {
     (item) => matchesWorkFile(context, app, item, invalid),
     { held: new Set(cursor.conflicts ?? []), resolve, restarted: newJournal !== null },
   );
-  validate(merged, repository, app.roles);
+  validate(merged, repository);
   store.transaction(() => {
     ensure(canonicalJson([...items]) === canonicalJson([...readLocal(run)]), "work-local-changed");
     // Imports only append: a start or close the store already holds stays.

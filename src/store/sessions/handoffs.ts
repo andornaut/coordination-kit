@@ -132,11 +132,11 @@ export function handoffHolds(store: Store, handoff: HandoffView): HoldView[] {
   return listHolds(store).filter((hold) => ids.has(hold.id));
 }
 
-/** The next `ho-<n>`, numbered past every stored `ho-<n>` and earlier `h-<n>` handoff. */
+/** The next `ho-<n>`, numbered past every stored `ho-<n>` handoff. */
 function nextId(store: Store): string {
   const rows = store.index.rows("handoffs");
   const highest = rows
-    .map((row) => /^ho?-([1-9][0-9]{0,8})$/.exec(row.id as string)?.[1])
+    .map((row) => /^ho-([1-9][0-9]{0,8})$/.exec(row.id as string)?.[1])
     .reduce((top, n) => Math.max(top, n === undefined ? 0 : Number(n)), 0);
   return `ho-${highest + 1}`;
 }

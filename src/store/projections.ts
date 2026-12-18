@@ -8,7 +8,6 @@ import { MESSAGES_PROJECTION } from "./projections/messages.ts";
 import { MESSAGE_WAKE_PROJECTION } from "./projections/messageWake.ts";
 import { QUESTION_ANSWERS_PROJECTION, QUESTIONS_PROJECTION } from "./projections/questions.ts";
 import { WORK_PROJECTION } from "./projections/work.ts";
-import { PROJECT_TASKS_PROJECTION } from "./projects/tasks.ts";
 import type { Projection } from "./types.ts";
 
 /** Every projection, in apply order. A later phase appends its own here. */
@@ -20,5 +19,4 @@ export const PROJECTIONS: readonly Projection[] = [
   QUESTION_CODEX_PROJECTION,
   WORK_PROJECTION,
   HANDOFFS_PROJECTION,
-  PROJECT_TASKS_PROJECTION,
 ];

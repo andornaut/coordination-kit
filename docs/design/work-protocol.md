@@ -4,8 +4,7 @@ Work uses [tracked work files](../reference/work-files.md) and
 [store records](../reference/store.md) for scope, ownership and evidence. A work item belongs to
 an app and is named `APP:WORK_ID`. An item is described by its work file on the app's `main`,
 which `work new` writes and the owner commits; the file's status records its approval, and
-starting it approves it. Proposals that Coordination Kit 20 recorded in the store are read-only
-history.
+starting it approves it.
 
 An item is done when it is released: the commit that set its work file to `done` is on the
 remote's default branch and every [CI](../reference/configuration.md#ci) run the forge reports on
@@ -25,24 +24,9 @@ the round limit bounds the review and repair cycle.
 
 ## One kind per item
 
-An item has one kind at a time, decided on each command from the store and `main`:
-
-- Without a store proposal, it is a work-file item.
-- A proposal with a recorded candidate (`ready`, `merged` or `landed`) stays a proposal.
-- Any other proposal whose work file on `main` has front matter with the item's `id` is a
-  work-file item, whatever its state, declined and cancelled included. The file is
-  authoritative and its own status decides what the item may do, and `work show` keeps the
-  proposal's record as `proposal`.
-- Any other proposal stays a proposal.
-
-New work has one kind. A store-only item had no file to review, link or carry history, and its
-lifecycle needed its own verbs, so `work new` writes the work file and nothing creates proposals.
-A proposal is read-only history: `work list` lists it with `kind: "proposed"`, `work show` prints
-its record as `proposal`, and every other verb refuses it with `work-proposal-retired`. Its owner
-cancels it with Coordination Kit 20.5.0 or rewrites it as a work file with `work new`, which
-accepts the ID of a proposal without a recorded candidate. Nothing is rewritten when an item
-changes kind: its `project-task.*` events replay as before, and its progress continues as `work.*`
-events.
+Every item is a work-file item. A store-only item had no file to review, link or carry history,
+and its lifecycle needed its own verbs, so `work new` writes the work file and the store records
+only progress, as `work.*` events.
 
 Items land through the forge or a fast-forward push of the default branch, by the project's own
 procedure; Coordination Kit records the candidate with `work ready` and observes the landing with

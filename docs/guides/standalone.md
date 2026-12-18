@@ -234,8 +234,7 @@ Work files travel on the default branch like any source file. The journal carrie
 records about each work-file item: its start and parent, blocks, ready and finish, with the
 released commit of a done item. Sync accepts an item from another clone only when it matches the
 work file on this clone's default branch in owner and status, so pull the default branch before
-syncing; a mismatch is a conflict until the branches agree. Proposals recorded before Coordination
-Kit 21 sync as read-only history.
+syncing; a mismatch is a conflict until the branches agree.
 
 `work sync` fetches and fast-forwards the app's journal branch on the checkout's only remote:
 `coordination-kit-work` for an app at its checkout root, or

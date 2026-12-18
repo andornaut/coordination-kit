@@ -106,7 +106,7 @@ Coordination Kit writes these kinds:
 | Questions | `question.opened`, `question.answer-recorded`, `question.answer-work`, `question.answered`, `question.projection`, `question.cancelled` |
 | Holds     | `hold.set`, `hold.released`                                                                                                             |
 | Sessions  | `session.started`, `handoff.opened`, `handoff.ready`, `handoff.state`                                                                   |
-| Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`, and the `project-task.*` kinds of proposed items       |
+| Work      | `work.started`, `work.blocked`, `work.unblocked`, `work.ready`, `work.finished`                                                         |
 
 A kind without a projection is still stored and chained, so a later projection can read it on its
 next rebuild.
@@ -120,19 +120,11 @@ Projections, rebuilt from the events:
   pending and which is outstanding, and the guarded and failed wakes since the last inbox read;
   the wake log; the wake evidence of each message.
 - `questions`, `question_answers`, `decisions` and `holds`, with the Codex question records.
-- `work`: [work records](#work-records). `project_tasks`:
-  proposed items.
+- `work`: [work records](#work-records).
 - `sessions`, `handoffs` and `handoff_roles`: the latest session start per role and the handoff
   records.
 
 `store rebuild` verifies the whole hash chain and replays the events into fresh projections. It prints `{schema, verified, events, head}`.
-
-## Upgrade marker
-
-A store may hold one `store.upgraded` event, key `store.upgraded:20`, which nothing writes now. Its
-payload `{app}` names the app at `"."`, or null when no single app was there. A proposal recorded
-without an `app` belongs to the marker's `app`, under its current name; without the marker, to the
-current app at `"."`.
 
 ## Message lifecycle
 
@@ -463,8 +455,7 @@ completes or cancels it; each role records its own readiness, or another caller 
 
 - `handoff open` takes addresses, `APP` for every role of an app, or none for every registered
   role not on the target. Every role must be registered (`role-unregistered`) and not already on
-  the target (`already-on-target`). New IDs are `ho-<n>`, numbered past every stored ID;
-  handoffs stored as `h-<n>` keep their IDs.
+  the target (`already-on-target`). New IDs are `ho-<n>`, numbered past every stored `ho-<n>`.
 - `handoff ready` marks the role's one open handoff (`not-in-handoff` without one): the calling
   session's own role, or the addressed role. With an address, any bound session or the operator
   recovers a role whose source session has ended, and the `handoff.ready` and `hold.set` events
@@ -522,9 +513,3 @@ the app ID and `sha` the released commit; it adds `status` for `cancelled`, and 
 `successors` for `superseded`. A record's `commit` is that `sha`. A record's `state` is `finished`, else `blocked`, else `ready`, else `started`, else `recorded`.
 `work show` prints the owner, the work file's status and title, the record or null, and the
 covering holds. `work history` prints the item's events in order.
-
-Proposals recorded before Coordination Kit 21 replay from their `project-task.*` events as read-only
-history; nothing records new ones. Once the work file of a proposal without a recorded candidate
-is on the default branch, the item records `work.*` events like any work-file item and its
-`project-task.*` events stay as written
-([one kind per item](../design/work-protocol.md#one-kind-per-item)).

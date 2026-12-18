@@ -356,10 +356,10 @@ describe("work verbs on work-file items", () => {
     const coordinator = { nativeId: IDS.coordinator, role: ROLES.coordinator };
     const kitActor = { nativeId: IDS.kit, role: KIT };
     const holdIds = () => workShow(kit, sk).holds.map((hold) => hold.id);
-    setHold(store, coordinator, { id: "h-work", reason: "Waiting", scope: "work:sk-0001" });
+    setHold(store, coordinator, { id: "h-work", reason: "Waiting", scope: `work:${KIT}:sk-0001` });
     setHold(store, kitActor, { id: "h-role", reason: "Paused", scope: "role" });
     setHold(store, coordinator, { id: "h-app", reason: "Cutover", scope: `app:${GAME}` });
-    setHold(store, coordinator, { id: "h-other", reason: "Other", scope: "work:sk-0002" });
+    setHold(store, coordinator, { id: "h-other", reason: "Other", scope: `work:${KIT}:sk-0002` });
     expect(holdIds()).toEqual(["h-work", "h-role"]);
     expect(code(() => workStart(kit, sk))).toBe("work-held");
     expect(code(() => workStart(tech, sg))).toBe("work-held");
@@ -869,7 +869,6 @@ describe("work commands", () => {
     const show = await run(undefined, "work", "show", `${KIT}:sk-0001`);
     expect(JSON.parse(show.out)).toMatchObject({
       holds: [],
-      kind: "file",
       owner: KIT,
       record: { commit: null, state: "ready" },
       workFile: { status: "approved", title: "Approved item" },
@@ -895,7 +894,6 @@ describe("work commands", () => {
       closedAt: null,
       commit: null,
       id: "sk-0001",
-      kind: "file",
       milestone: "ready",
       owner: KIT,
       title: "Approved item",

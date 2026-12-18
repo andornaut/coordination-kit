@@ -150,8 +150,7 @@ export function reconcile(
   for (const item of [...local.values(), ...remote.values()]) {
     for (const { data } of item.entries) {
       const parent = data.parent as { repository: string; id: string } | undefined;
-      const deps =
-        parent?.repository === item.repository ? [parent.id] : ((data.dependsOn ?? []) as string[]);
+      const deps = parent?.repository === item.repository ? [parent.id] : [];
       for (const dep of deps) {
         if (!children.has(dep)) {
           children.set(dep, new Set());

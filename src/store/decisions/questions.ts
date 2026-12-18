@@ -40,7 +40,7 @@ export interface HoldView {
   readonly role: string | null;
   /**
    * `role` (the owner itself), `role:<ROLE>` (another role), `app:<APP>` (every role of the app),
-   * `work:<APP>:<WORK_ID>`, or the historical `work:<id>`.
+   * or `work:<APP>:<WORK_ID>`.
    */
   readonly scope: string;
   readonly reason: string;
@@ -537,17 +537,15 @@ export function recordQuestionAnswer(
   return store.transaction(() => {
     const row = ownQuestion(store, actor, id);
     const existing = recordedAnswer(row);
-    const legacy = linkedDecision(store, row);
-    const previous = existing ?? (legacy === undefined ? undefined : decisionRow(legacy));
     if (input === undefined) {
-      ensure(previous !== undefined, "question-unanswered");
+      ensure(existing !== undefined, "question-unanswered");
     }
-    const work = input?.work ?? (row.work as string | null) ?? previous?.work ?? null;
-    const answer = input === undefined ? previous! : validatedAnswer(hostname, { ...input, work });
+    const work = input?.work ?? (row.work as string | null) ?? existing?.work ?? null;
+    const answer = input === undefined ? existing! : validatedAnswer(hostname, { ...input, work });
     ensure(row.work == null || row.work === answer.work, "work-mismatch");
     const duplicate = row.state !== "pending";
-    ensure(!duplicate || previous?.work == null || previous.work === answer.work, "work-mismatch");
-    ensure(!duplicate || matchesAnswer(previous, answer), "already-closed");
+    ensure(!duplicate || existing?.work == null || existing.work === answer.work, "work-mismatch");
+    ensure(!duplicate || matchesAnswer(existing, answer), "already-closed");
     if (existing !== undefined) {
       if (existing.work === null && answer.work !== null) {
         appendAnswerWork(store, actor, id, answer.work);
@@ -559,7 +557,6 @@ export function recordQuestionAnswer(
         key: `question.answer-recorded:${id}`,
         kind: "question.answer-recorded",
         payload: {
-          ...(previous === undefined ? {} : { answeredAt: previous.at }),
           by: answer.by,
           id,
           supersedes: answer.supersedes,
@@ -796,8 +793,8 @@ export function listQuestions(
 }
 
 /**
- * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `app:<APP>`,
- * `work:<APP>:<WORK_ID>`, or the historical `work:<WORK_ID>` that `hold set` no longer writes.
+ * Validate a hold scope: `role` (the owner itself), `role:<ROLE>`, `app:<APP>` or
+ * `work:<APP>:<WORK_ID>`.
  */
 export function holdScope(scope: string): string {
   const [kind, ref, id, ...rest] = scope.split(":");
@@ -806,7 +803,9 @@ export function holdScope(scope: string): string {
       ((kind === "role" && id === undefined && (ref === undefined || ROLE.test(ref))) ||
         (kind === "work" &&
           ref !== undefined &&
-          (id === undefined ? WORK_ID.test(ref) : SLUG_PATTERN.test(ref) && WORK_ID.test(id))) ||
+          id !== undefined &&
+          SLUG_PATTERN.test(ref) &&
+          WORK_ID.test(id)) ||
         (kind === "app" && ref !== undefined && id === undefined && SLUG_PATTERN.test(ref))),
     "invalid-scope",
   );

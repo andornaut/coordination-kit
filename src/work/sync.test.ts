@@ -129,7 +129,7 @@ describe("journal reconcile", () => {
 describe("journal validation", () => {
   it("names the item and the rule it breaks", () => {
     const check = (...entries: Entry[]) =>
-      reason(() => validate(journal(item("sk-0001", ...entries)), APP, [OWNER]));
+      reason(() => validate(journal(item("sk-0001", ...entries)), APP));
     expect(check(started, ready, finished)).toBeNull();
     expect(check(started, unblocked)).toBe(
       "work-journal-invalid: sk-0001: work.unblocked: without a block",

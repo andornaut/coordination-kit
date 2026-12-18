@@ -10,8 +10,6 @@ this repository follows.
 
 An item is described by its work file on the default branch, which
 [`work new`](commands.md#work-new) writes ([standalone walkthrough](../guides/standalone.md#start-and-build)).
-Proposals that Coordination Kit 20 recorded in the store with `work propose` are read-only
-history ([proposals](#proposals)).
 
 ## New items
 
@@ -32,16 +30,6 @@ appends a `Work items` table to the design page, creating the page when it is mi
 and its row pass [`check`](#check) as written. Commit both to the default branch; until then the
 item does not exist for the other `work` verbs. Approve a `proposed` item by setting
 `status: approved` and `approved` on the default branch, or start it, which approves it.
-
-## Proposals
-
-`work list` and `work show` read a proposal recorded before Coordination Kit 21, and every other
-`work` verb refuses it with `work-proposal-retired`. Before adopting Coordination Kit 21, finish
-or cancel each open proposal with Coordination Kit 20.5.0, or rewrite it as a work file:
-`work new` accepts the ID of a proposal without a recorded candidate, and once its work file is on
-the default branch the file is authoritative and the work-file verbs apply
-([work protocol](../design/work-protocol.md#one-kind-per-item)). A proposal with a recorded
-candidate stays a proposal.
 
 ## Work references
 

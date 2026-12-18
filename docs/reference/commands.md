@@ -682,13 +682,6 @@ access), `work-git-failed`, `work-journal-diverged`, `work-journal-history-lost`
 `work-journal-tree-invalid`, `work-journal-item-invalid`, `work-journal-tip-invalid`,
 `work-journal-invalid` and `work-cursor-invalid`.
 
-A proposal that `work propose` recorded in the store before Coordination Kit 21 is read-only
-history: [work list](#work-list) lists it with `kind: "proposed"` and [work show](#work-show)
-prints its record as `proposal`. Every other verb refuses it with `work-proposal-retired`, whose
-`reason` says to cancel it with Coordination Kit 20.5.0 or rewrite it as a work file. Once the
-work file of a proposal without a recorded candidate is on the default branch, the item is a
-work-file item and keeps the proposal's record as `proposal`.
-
 ### work list
 
 ```text
@@ -697,11 +690,10 @@ coordination-kit work list [--state open]
 coordination-kit work list --state closed [--since ISO_TIMESTAMP] [--audit]
 ```
 
-Lists the open work of every configured app: each item with its app, kind, title, owner,
-milestone, `blocked`, `closedAt` and `commit`. An open item is a proposal that is not `declined` or
-`cancelled`, listed with `kind: "proposed"` and its state as milestone, or a work file on the
-default branch, joined with its [store work record](store.md), whose milestone is not `done`,
-`declined`, `cancelled` or `superseded`. A store record without a work file keeps its item. Prints
+Lists the open work of every configured app: each item with its app, title, owner, milestone,
+`blocked`, `closedAt` and `commit`. An open item is a work file on the default branch, joined with
+its [store work record](store.md), whose milestone is not `done`, `declined`, `cancelled` or
+`superseded`. A store record without a work file keeps its item. Prints
 `{schema, status, match: null, query: null, items, apps, store, complete}`.
 
 With `TEXT`, lists the items, open or closed, whose ID or title matches it: an exact ID first, then
@@ -745,13 +737,11 @@ An open item is `blocked` when its store record has an open block.
 coordination-kit work show WORK
 ```
 
-Prints the item: its owner, state, full store record and covering holds, with `kind: "file"`. The
-record is `{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt,
-finishedStatus, successors, block, commit, dispatch?, updatedAt}`, with no `retained` list. A
-work-file item that replaced a proposal adds the proposal's record as `proposal`. A proposal that
-no work file replaced prints `{schema, app, id, kind: "proposed", proposal}`. A store record whose work file is no
-longer on the default branch prints with `workFile: null`; without a record, that item is
-`work-file-missing`.
+Prints the item: its owner, state, full store record and covering holds. The record is
+`{repository, id, owner, state, parent, children, startedAt, readyAt, finishedAt, finishedStatus,
+successors, block, commit, dispatch?, updatedAt}`, with no `retained` list. A store record whose
+work file is no longer on the default branch prints with `workFile: null`; without a record, that
+item is `work-file-missing`.
 
 ### work history
 
@@ -779,10 +769,8 @@ is the app's default role: its configured `defaultRole`, or the only role of a s
 `--design` names the design area, by default the one named like the owner's role
 (`invalid-design-area` for a name `check` would refuse). `--ai-review` overrides the configured
 [AI review](configuration.md#review) for this item. An ID with a work file on the default branch
-or in the worktree is `work-file-exists`, and one the store records as work, or as a proposal with
-a recorded candidate, is `work-exists`. An ID the store records as a proposal without a candidate
-is rewritten as a work file, which replaces the proposal once it is on the default branch. Prints `{schema, app, id, path, index, status}`, where `index` is the file holding
-the row.
+or in the worktree is `work-file-exists`, and one the store records as work is `work-exists`.
+Prints `{schema, app, id, path, index, status}`, where `index` is the file holding the row.
 
 ### work start
 
@@ -790,11 +778,10 @@ the row.
 coordination-kit work start WORK [--parent [APP:]WORK_ID] [--dispatch SESSION_OR_CHECKOUT]
 ```
 
-Starts an open item of either kind. A covering work, role or app hold refuses it (`work-held`), as
-does a pending question that names it in `--depends-on` (`work-question-pending`). Starting a
-proposal approves it. For a work-file item, `--parent` links the parent, an item of a
-configured app whose work file is on its default branch (`parent-missing`), and another parent is
-`parent-conflict`. `--dispatch` notes the worker's session or checkout; a different note on a
+Starts an open item and approves it. A covering work, role or app hold refuses it (`work-held`), as
+does a pending question that names it in `--depends-on` (`work-question-pending`). `--parent`
+links the parent, an item of a configured app whose work file is on its default branch
+(`parent-missing`), and another parent is `parent-conflict`. `--dispatch` notes the worker's session or checkout; a different note on a
 repeat is `dispatch-conflict`.
 
 ### work file

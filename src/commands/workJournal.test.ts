@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,9 +18,8 @@ import { OPERATOR } from "../core/address.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { TEST_CONTEXT } from "../core/testFixtures.ts";
 import { MEMORY, Store } from "../store/db.ts";
-import { propose, recordProposal } from "../store/projects/testProposals.ts";
 import { RENAME_KIND, renameEventKey } from "../store/renames.ts";
-import { startWork } from "../store/work-records/work.ts";
+import { blockWork, readyWork, startWork, unblockWork } from "../store/work-records/work.ts";
 import { localItems, validate } from "../work/journal.ts";
 import { commit, GAME, git, IDS, KIT, liveFixture, liveIo, workFile } from "../work/testLive.ts";
 
@@ -55,7 +62,7 @@ async function fixture(workSync: boolean) {
       expect(result.code).toBe(0);
       return JSON.parse(result.out);
     }
-    /** Record proposal events in this clone's store, as Coordination Kit 20 did. */
+    /** Record work events in this clone's store, without the sync a work command runs. */
     const record = (write: (store: Store) => void) => {
       const store = Store.forLayout(TEST_CONTEXT, loadLayout(cwd));
       try {
@@ -64,15 +71,27 @@ async function fixture(workSync: boolean) {
         store.close();
       }
     };
-    const proposeItem = (id: string, title = id, dependsOn: readonly string[] = []) =>
-      record((store) => propose(store, OPERATOR_ACTOR, { dependsOn, id, owner: "sample", title }));
+    const ref = (id: string) => ({ id, repository: "sample" });
     return {
+      block: (id: string) =>
+        record((store) =>
+          blockWork(store, OPERATOR_ACTOR, { owner: null, reason: "Paused", ref: ref(id) }),
+        ),
       cwd,
       git: (...args: string[]) => git(cwd, ...args),
       invoke,
       ok,
-      propose: proposeItem,
-      record,
+      ready: (id: string) => record((store) => readyWork(store, OPERATOR_ACTOR, { ref: ref(id) })),
+      start: (id: string, parent: string | null = null) =>
+        record((store) =>
+          startWork(store, OPERATOR_ACTOR, {
+            owner: "sample",
+            parent: parent === null ? null : ref(parent),
+            ref: ref(id),
+          }),
+        ),
+      unblock: (id: string) =>
+        record((store) => unblockWork(store, OPERATOR_ACTOR, { ref: ref(id) })),
     };
   };
   const a = clone("first");
@@ -84,7 +103,15 @@ async function fixture(workSync: boolean) {
     config.apps.sample.workSync = true;
     writeFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
   }
-  a.git("add", "coordination-kit.json", ".gitignore");
+  mkdirSync(join(a.cwd, "docs", "work"), { recursive: true });
+  for (let n = 1; n <= 5; n += 1) {
+    const id = `sample-000${n}`;
+    writeFileSync(
+      join(a.cwd, "docs", "work", `${id}.md`),
+      workFile(id, `Item ${n}`, "approved", { owner: "sample" }),
+    );
+  }
+  a.git("add", "coordination-kit.json", ".gitignore", "docs");
   a.git("commit", "-m", "Set up");
   a.git("push", "origin", "main");
   const b = clone("second");
@@ -94,7 +121,7 @@ async function fixture(workSync: boolean) {
 it("refuses an app that does not enable work sync before any Git work", async () => {
   const { a, cleanup, scratch } = await fixture(false);
   try {
-    a.propose("sample-0001");
+    a.start("sample-0001");
     const refused = await a.invoke("work", "sync");
     expect(refused).toMatchObject({ code: 3, out: "" });
     expect(refused.err).toContain("work-sync-disabled");
@@ -113,10 +140,12 @@ it("refuses an app that does not enable work sync before any Git work", async ()
 });
 it("keeps offline work, syncs two clones and holds a conflict until it is resolved", async () => {
   const { a, b, cleanup } = await fixture(true);
+  const state = async (clone: typeof a, id: string) =>
+    (await clone.ok("work", "show", id)).record.state as string;
   try {
     const url = a.git("remote", "get-url", "origin");
     a.git("remote", "set-url", "origin", `${url}-unavailable`);
-    a.propose("sample-0001");
+    a.start("sample-0001");
     // A remote path that is no repository is a Git failure a retry repeats.
     const missing = await a.invoke("work", "sync");
     expect(missing.code).toBe(3);
@@ -124,26 +153,22 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     a.git("remote", "set-url", "origin", url);
     await a.ok("work", "sync");
     await b.ok("work", "sync");
-    expect((await b.ok("work", "show", "sample-0001")).proposal.state).toBe("proposed");
-    const item = { id: "sample-0001", owner: "sample" };
-    a.record((store) => {
-      recordProposal(store, OPERATOR_ACTOR, "started", item);
-      recordProposal(store, OPERATOR_ACTOR, "closed", item, {
-        reason: "No longer needed",
-        state: "cancelled",
-      });
-    });
+    expect(await state(b, "sample-0001")).toBe("started");
+    a.block("sample-0001");
     const { tip } = await a.ok("work", "sync");
     expect(a.git("show", `${tip}:sample-0001.json`)).not.toContain("nativeId");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    expect((await b.ok("work", "show", "sample-0001")).proposal.state).toBe("cancelled");
+    expect(await state(b, "sample-0001")).toBe("blocked");
     expect((await b.ok("work", "sync")).tip).toBe(tip);
-    a.propose("sample-0002", "Left");
-    b.propose("sample-0002", "Right");
+    a.start("sample-0002");
+    a.ready("sample-0002");
+    b.start("sample-0002");
+    b.block("sample-0002");
+    b.unblock("sample-0002");
     await a.ok("work", "sync");
-    b.propose("sample-0003");
-    b.propose("sample-0004", "Child", ["sample-0002"]);
-    // Both clones proposed sample-0002: the conflict keeps the local form unpublished, holds its
+    b.start("sample-0003");
+    b.start("sample-0004", "sample-0002");
+    // Both clones started sample-0002: the conflict keeps the local form unpublished, holds its
     // dependent and stays reported until it is resolved.
     const result = await b.invoke("work", "sync");
     expect(result).toMatchObject({ code: 1, err: "" });
@@ -157,18 +182,21 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     expect(again).toMatchObject({ code: 1, err: "" });
     expect(JSON.parse(again.out).conflicts).toEqual(["sample-0002", "sample-0004"]);
     await a.ok("work", "sync");
-    expect((await a.ok("work", "show", "sample-0003")).proposal.title).toBe("sample-0003");
-    expect((await a.ok("work", "show", "sample-0002")).proposal.title).toBe("Left");
+    expect(await state(a, "sample-0003")).toBe("started");
+    expect(await state(a, "sample-0002")).toBe("ready");
     expect(b.git("rev-parse", "refs/coordination-kit/work-base")).toBe(JSON.parse(result.out).tip);
     b.git("update-ref", "-d", "refs/remotes/origin/coordination-kit-work");
     b.git("gc", "--prune=now");
     const synced = await b.ok("work", "sync", "--resolve", "sample-0002=published");
     expect(synced).toMatchObject({ conflicts: [], resolved: ["sample-0002"] });
     const published = JSON.parse(b.git("show", `${synced.tip}:sample-0002.json`));
-    expect(published.entries[0].data.title).toBe("Left");
-    expect(b.git("show", `${synced.tip}:sample-0004.json`)).toContain("Child");
-    // The local record keeps its own proposal.
-    expect((await b.ok("work", "show", "sample-0002")).proposal.title).toBe("Right");
+    expect(published.entries.map(({ kind }: { kind: string }) => kind)).toEqual([
+      "work.started",
+      "work.ready",
+      "work.blocked",
+      "work.unblocked",
+    ]);
+    expect(b.git("show", `${synced.tip}:sample-0004.json`)).toContain("sample-0002");
     expect(b.git("status", "--porcelain")).toBe("");
     expect(await b.ok("work", "sync")).toMatchObject({ conflicts: [], tip: synced.tip });
     expect((await a.ok("work", "sync")).tip).toBe(synced.tip);
@@ -201,13 +229,13 @@ it("keeps offline work, syncs two clones and holds a conflict until it is resolv
     );
     expect((await a.ok("work", "sync")).newJournal).toBeNull();
     // Another clone at the recorded previous tip follows the restart and publishes its items.
-    b.propose("sample-0005");
+    b.start("sample-0005");
     const followed = await b.ok("work", "sync");
     expect(followed).toMatchObject({ conflicts: [], newJournal: fresh.newJournal });
     expect(b.git("rev-list", "--count", followed.tip)).toBe("2");
     expect((await b.ok("work", "sync")).newJournal).toBeNull();
     expect((await a.ok("work", "sync")).tip).toBe(followed.tip);
-    expect((await a.ok("work", "show", "sample-0005")).proposal.state).toBe("proposed");
+    expect(await state(a, "sample-0005")).toBe("started");
     // A restart that records another previous tip is refused.
     const restarted = a.git(
       "-c",
@@ -312,8 +340,8 @@ it("exports one lifecycle for work recorded under a former and the current app I
     const renamed = Store.fromEvents(() => new Date(), store.events());
     const step = { from: "old-kit", kind: "app", to: KIT } as const;
     renamed.append({ actor, key: renameEventKey(step), kind: RENAME_KIND, payload: { ...step } });
-    const items = localItems(renamed, KIT, { rootApp: null });
-    validate(items, KIT, [KIT]);
+    const items = localItems(renamed, KIT);
+    validate(items, KIT);
     expect(items.get(current.id)?.entries.map(({ kind }) => kind)).toEqual([
       "work.started",
       "work.finished",

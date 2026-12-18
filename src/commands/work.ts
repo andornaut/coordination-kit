@@ -1,8 +1,6 @@
 // The `work` family. An item is described by its work file on the app's default branch, which
-// `work new` writes. A proposal recorded in the store before Coordination Kit 21 is history: `work
-// show` and `work list` read it and every other verb refuses it with `work-proposal-retired`. Each
-// verb names the item as `APP:ID`, or as `ID` in the app holding the working directory (or the only
-// app).
+// `work new` writes. Each verb names the item as `APP:ID`, or as `ID` in the app holding the
+// working directory (or the only app).
 import { parseAddress } from "../core/address.ts";
 import type { Io } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
@@ -17,8 +15,7 @@ import {
   type WorkInventory,
 } from "../status/collect.ts";
 import { storeUnavailableReason } from "../status/sources.ts";
-import { journalRenames, withStore } from "../store/context.ts";
-import { isClosedProjectTask } from "../store/projects/tasks.ts";
+import { journalRenames } from "../store/context.ts";
 import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
@@ -38,13 +35,6 @@ import {
   workVerify as verifyFile,
 } from "../work/live.ts";
 import { workNew as createWork } from "../work/new.ts";
-import {
-  activeProposal,
-  listProposals,
-  replacedProposal,
-  retiredProposal,
-  storedProposal,
-} from "../work/proposals.ts";
 import { ownerAddress } from "../workfiles/owner.ts";
 import {
   duration,
@@ -128,12 +118,7 @@ export function workContext(io: Io, root: string): WorkContext {
 
 const work = verbFamily(workContext);
 
-type Kind = "proposed" | "file";
-
-/**
- * A verb over a work-file item; `positionals` counts the item ID and any arguments after it. A
- * proposal that its work file did not replace refuses it with `work-proposal-retired`.
- */
+/** A verb over a work-file item; `positionals` counts the item ID and any arguments after it. */
 function verb(
   command: string,
   options: Options,
@@ -146,9 +131,6 @@ function verb(
     options,
     async (context, values, [id, ...rest]) => {
       const item = resolveItem(context.git, context.apps, context.cwd, id!);
-      if ((await activeProposal(context, item)) !== null) {
-        throw retiredProposal();
-      }
       return action(context, values, item, rest);
     },
     positionals,
@@ -331,21 +313,8 @@ export const workCancel = transition("work cancel", WORK_ITEM_OPTIONS, (context,
   cancelFile(context, item),
 );
 
-/** `work show`: the item, or a proposal's record as history; a replaced one's stays as `proposal`. */
-export const workShow = work(
-  "work show",
-  WORK_ITEM_OPTIONS,
-  async (context, _values, [id]) => {
-    const item = resolveItem(context.git, context.apps, context.cwd, id!);
-    const proposal = await withStore(context, (store) => storedProposal(context, store, item), {
-      existingOnly: true,
-    });
-    if (proposal !== null && !replacedProposal(context, item, proposal)) {
-      return { app: item.app.id, id: item.id, kind: "proposed", proposal, schema: 1 };
-    }
-    return { kind: "file", ...showFile(context, item), ...(proposal === null ? {} : { proposal }) };
-  },
-  1,
+export const workShow = verb("work show", WORK_ITEM_OPTIONS, (context, _values, item) =>
+  showFile(context, item),
 );
 
 export const workHistory = verb("work history", WORK_ITEM_OPTIONS, (context, _values, item) =>
@@ -355,10 +324,9 @@ export const workHistory = verb("work history", WORK_ITEM_OPTIONS, (context, _va
 interface Listed {
   readonly app: string;
   readonly id: string;
-  readonly kind: Kind;
   readonly title: string | null;
   readonly owner: string | null;
-  /** The work file's status advanced by the store record, or a proposal's recorded state. */
+  /** The work file's status advanced by the store record. */
   readonly milestone: string;
   readonly blocked: boolean;
   /** When a closed item closed; null for open items and unknown times. */
@@ -369,58 +337,22 @@ interface Listed {
   readonly userOriginated: boolean;
 }
 
-async function listed(context: WorkContext): Promise<{
+function listed(context: WorkContext): {
   readonly items: Listed[];
   readonly inventory: WorkInventory;
   readonly complete: boolean;
   /** The error that made the store unavailable, if one did. */
   readonly failure: unknown;
-}> {
+} {
   const inventory = collectInventory({ git: context.git, io: context }, context.layout.root);
-  const items = new Map<string, Listed>();
-  for (const item of inventory.items) {
-    items.set(`${item.app}:${item.id}`, {
-      ...item,
-      closed: CLOSED.has(item.milestone),
-      kind: "file",
-    });
-  }
-  let failure: unknown = inventory[statusStoreFailure];
-  try {
-    await withStore(
-      context,
-      (store) => {
-        for (const task of listProposals(context, store)) {
-          if (task.appId !== null) {
-            items.set(`${task.appId}:${task.id}`, {
-              app: task.appId,
-              blocked: false,
-              closed: isClosedProjectTask(task.state),
-              closedAt: isClosedProjectTask(task.state) ? (task.closure?.at ?? null) : null,
-              commit: null,
-              id: task.id,
-              kind: "proposed",
-              milestone: task.state,
-              owner: task.owner,
-              title: task.title,
-              // Only work files record who asked for the work.
-              userOriginated: false,
-            });
-          }
-        }
-      },
-      { existingOnly: true },
-    );
-  } catch (error) {
-    failure ??= error;
-  }
+  const failure: unknown = inventory[statusStoreFailure];
   return {
     complete: !incomplete(inventory) && failure === undefined,
     failure,
     inventory,
-    items: [...items.values()].sort(
-      (a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1),
-    ),
+    items: inventory.items
+      .map((item) => ({ ...item, closed: CLOSED.has(item.milestone) }))
+      .sort((a, b) => (a.app < b.app ? -1 : a.app > b.app ? 1 : 0) || (a.id < b.id ? -1 : 1)),
   };
 }
 
@@ -443,8 +375,8 @@ function closedSince(items: readonly Listed[], since: string | null, audit: bool
 
 /** The listed fields of an item: `closed` and `userOriginated` serve the selection only. */
 function shown(item: Listed): Omit<Listed, "closed" | "userOriginated"> {
-  const { app, blocked, closedAt, commit, id, kind, milestone, owner, title } = item;
-  return { app, blocked, closedAt, commit, id, kind, milestone, owner, title };
+  const { app, blocked, closedAt, commit, id, milestone, owner, title } = item;
+  return { app, blocked, closedAt, commit, id, milestone, owner, title };
 }
 
 /**
@@ -472,7 +404,7 @@ export const workList = work(
       throw new Usage("TEXT matches items in every state: omit --state");
     }
     const from = since === undefined ? null : isoInstant(since);
-    const { complete, failure, inventory, items } = await listed(context);
+    const { complete, failure, inventory, items } = listed(context);
     const common = {
       apps: inventory.apps,
       complete,

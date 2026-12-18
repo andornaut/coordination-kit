@@ -279,33 +279,33 @@ describe("role join", () => {
     expect(joined.json).toMatchObject({ role: `${KIT}/coordinator` });
   });
 
-  it("numbers a new handoff past stored `h-<n>` IDs", async () => {
+  it("numbers a new handoff past stored `ho-<n>` IDs", async () => {
     const { layout, operator } = setup();
     const actor = { nativeId: null, role: "coordination-kit/operator" };
     const store = Store.forLayout(TEST_CONTEXT, layout);
     try {
       store.append({
         actor,
-        key: "handoff.opened:h-9",
+        key: "handoff.opened:ho-9",
         kind: "handoff.opened",
         payload: {
           from: "claude",
-          id: "h-9",
+          id: "ho-9",
           roles: [{ from: "claude", role: TECH_ROLE }],
           to: "codex",
         },
       });
       store.append({
         actor,
-        key: "handoff.state:h-9:cancelled",
+        key: "handoff.state:ho-9:cancelled",
         kind: "handoff.state",
-        payload: { from: "preparing", id: "h-9", state: "cancelled" },
+        payload: { from: "preparing", id: "ho-9", state: "cancelled" },
       });
     } finally {
       store.close();
     }
-    expect((await operator("handoff", "show", "h-9")).json).toMatchObject({
-      handoff: { id: "h-9", state: "cancelled" },
+    expect((await operator("handoff", "show", "ho-9")).json).toMatchObject({
+      handoff: { id: "ho-9", state: "cancelled" },
     });
     expect((await operator("handoff", "open", "--harness", "codex", TECH_ROLE)).json).toMatchObject(
       { handoff: { id: "ho-10" } },

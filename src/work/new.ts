@@ -14,7 +14,6 @@ import { aiReviewOverride } from "./aiReview.ts";
 import { appCheckout, type ItemRef } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
 import { readMainWorkFile } from "./live.ts";
-import { hasCandidate, storedProposal } from "./proposals.ts";
 import { addIndexRow, designArea, ensureDirectory, workFile } from "./workFile.ts";
 
 export interface NewWork {
@@ -47,8 +46,7 @@ function worktreeFor(context: WorkContext, checkout: string): string {
 /**
  * `work new`: write `docs/work/<id>.md` under the app's path and add its row to the design area's
  * work index, without committing either. An ID with a work file on the default branch or in the
- * worktree is `work-file-exists`; one the store records as work, or as a proposal with a recorded
- * candidate, is `work-exists`.
+ * worktree is `work-file-exists`; one the store records as work is `work-exists`.
  */
 export async function workNew(context: WorkContext, item: ItemRef, input: NewWork) {
   ensure(WORK_ID.test(item.id), "invalid-work-id");
@@ -68,14 +66,6 @@ export async function workNew(context: WorkContext, item: ItemRef, input: NewWor
   await withStore(
     context,
     (store) => {
-      // A proposal without a candidate is rewritten as a work file: once on main, the file replaces it.
-      const proposal = storedProposal(context, store, item);
-      if (proposal !== null && hasCandidate(proposal)) {
-        throw new ReasonedStoreError(
-          "work-exists",
-          "the store records a proposal with a candidate: finish it with Coordination Kit 20.5.0",
-        );
-      }
       if (readWorkRecord(store, { id: item.id, repository: item.app.id }) !== null) {
         throw new ReasonedStoreError("work-exists", "the store records work with this ID");
       }

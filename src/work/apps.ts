@@ -11,7 +11,7 @@ import type { Renames } from "../store/renames.ts";
 import { ReasonedStoreError, StoreError } from "../store/types.ts";
 import { errorText, failureReason } from "./failure.ts";
 
-/** The IDs an item may carry, including tasks proposed before Coordination Kit 20. */
+/** The IDs a work file may carry; a store record needs a work ID. */
 export const ITEM_ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 export interface App {
@@ -32,7 +32,7 @@ export interface App {
   /** The app directory relative to its checkout: `""` at the checkout root, `/` separated. */
   readonly within: string;
   readonly roles: readonly string[];
-  /** The role key `--default-role` resolves `APP` to, and a proposal's owner without `--owner`. */
+  /** The role key `--default-role` resolves `APP` to. */
   readonly defaultRole: string;
   /** The renames the store's journal records, read only when a name does not resolve. */
   readonly renames?: () => Renames | undefined;

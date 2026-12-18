@@ -61,8 +61,8 @@ Its key in `apps` is the app ID.
 
 - `path` (required): the app's directory relative to the root, inside some Git checkout. Several
   apps may share a checkout. A project is one app at `"."`. A path that normalizes to the root,
-  such as `./`, is the app at `.` everywhere: for owners outside every app in `status`, for
-  [wake failure reports](#wake-failure-reports) and for the store's upgrade marker.
+  such as `./`, is the app at `.` everywhere: for owners outside every app in `status` and for
+  [wake failure reports](#wake-failure-reports).
 - `name`: display name, default the app ID; `role list` reports it.
 - `short`: a short name other tools use in labels, such as Workspace Kit's window names; default
   the app ID. It is a slug like an app ID. Two apps may not share one, and an app's `short` may not

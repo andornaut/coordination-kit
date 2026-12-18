@@ -178,11 +178,13 @@ describe("questions", () => {
   });
 });
 
+const AG_WORK = "work:art-kit:ag-0001";
+
 describe("holds", () => {
   it("sets holds owned by the caller and lets only the owner release them", () => {
     const store = memory();
     expect(
-      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: "work:ag-0001" }),
+      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }),
     ).toMatchObject({ duplicate: false, hold: { role: TECH_ROLE, state: "active" } });
     setHold(store, TECH_ACTOR, { id: "h-2", reason: "Paused", scope: "role" });
     setHold(store, COORDINATOR_ACTOR, {
@@ -191,12 +193,13 @@ describe("holds", () => {
       scope: "app:archies-dog-walks",
     });
     expect(
-      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: "work:ag-0001" })
-        .duplicate,
+      setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }).duplicate,
     ).toBe(true);
-    expect(
-      codeOf(() => setHold(store, TECH_ACTOR, { id: "h-4", reason: "x", scope: "team" })),
-    ).toBe("invalid-scope");
+    for (const scope of ["team", "work:ag-0001"]) {
+      expect(codeOf(() => setHold(store, TECH_ACTOR, { id: "h-4", reason: "x", scope }))).toBe(
+        "invalid-scope",
+      );
+    }
     expect(codeOf(() => releaseHold(store, COORDINATOR_ACTOR, "h-1"))).toBe("not-owner");
     expect(releaseHold(store, TECH_ACTOR, "h-1")).toMatchObject({
       duplicate: false,
@@ -205,7 +208,7 @@ describe("holds", () => {
     expect(releaseHold(store, TECH_ACTOR, "h-1").duplicate).toBe(true);
     expect(
       codeOf(() =>
-        setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: "work:ag-0001" }),
+        setHold(store, TECH_ACTOR, { id: "h-1", reason: "Waiting on art", scope: AG_WORK }),
       ),
     ).toBe("id-conflict");
     expect(listHolds(store, { states: ["active"] }).map((hold) => hold.id)).toEqual(["h-2", "h-3"]);
@@ -228,7 +231,7 @@ describe("wake guard", () => {
       status: "blocked",
     });
     cancelQuestion(store, TECH_ACTOR, "q-a", "Answered in the plan");
-    setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: "work:ag-0001" });
+    setHold(store, TECH_ACTOR, { id: "h-work", reason: "Scoped", scope: AG_WORK });
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
     setHold(store, TECH_ACTOR, { id: "h-role", reason: "Paused", scope: "role" });
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({

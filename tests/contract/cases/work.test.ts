@@ -100,6 +100,6 @@ describe("work", () => {
     expect((await run(beta, "--root", repo, "work", "start", "be-0001")).code).toBe(0);
     expect((await run(beta, "--root", repo, "work", "start", "alpha:al-0001")).code).toBe(0);
     const shown = await run(repo, "work", "show", "beta:be-0001");
-    expect(shown.json).toMatchObject({ app: "beta", id: "be-0001", kind: "file" });
+    expect(shown.json).toMatchObject({ app: "beta", id: "be-0001" });
   });
 });

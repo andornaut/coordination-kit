@@ -112,8 +112,8 @@ it("writes a new item's work file for its owner and refuses a linked root", asyn
       code: 0,
       json: {
         items: [
-          { id: "sample-0001", kind: "file", milestone: "proposed", owner: "sample/reviewer" },
-          { id: "sample-0002", kind: "file", milestone: "approved", owner: "sample/maintainer" },
+          { id: "sample-0001", milestone: "proposed", owner: "sample/reviewer" },
+          { id: "sample-0002", milestone: "approved", owner: "sample/maintainer" },
         ],
       },
     });

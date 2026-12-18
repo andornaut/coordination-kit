@@ -328,9 +328,7 @@ export const SPECS = {
     forms: [["WORK"]],
     group: "work",
     options: WORK_ITEM_OPTIONS,
-    summary:
-      "print a work item: its owner, state, store record and covering holds, or a proposal " +
-      "recorded before Coordination Kit 21",
+    summary: "print a work item: its owner, state, store record and covering holds",
   },
   "work history": {
     forms: [["WORK"]],
