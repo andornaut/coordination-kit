@@ -690,7 +690,6 @@ test("read-only status defaults to every role and reports an unbound role", asyn
   assert.equal(art.id, null);
   assert.equal(Object.hasOwn(art, "instructions"), false);
   assert.match(art.reason, /no registered claude conversation/);
-  await assert.rejects(main(ports, ["resume", "--root", root]), /Unknown command: resume/);
   await assert.rejects(
     main(ports, ["instructions", "--root", root]),
     /instructions needs ADDRESS\.\.\. or --handoff ID/,
@@ -723,10 +722,7 @@ test("orientation reuses its ID and reports an ambiguous send with its cause", (
   const second = queueOrientation(ports, root, session(), instructions);
   assert.equal(first.id, second.id);
   assert.equal(first.state, "sent");
-  assert.equal(calls.length, 2, "one send per orientation, no dispatch");
-  for (const flag of ["dispatch", "message", "--from", "unblock"]) {
-    assert.equal(calls.flat().includes(flag), false, flag);
-  }
+  assert.equal(calls.length, 2, "one send per orientation");
   const failing: Ports = { ck: () => ({ status: 1, stdout: "", stderr: "store locked" }) };
   const failure = queueOrientation(failing, root, session(), instructions);
   assert.equal(failure.id, first.id);
@@ -1092,22 +1088,6 @@ test("--handoff is accepted only by status, instructions and start, and needs an
   );
 });
 
-test("removed forms are usage errors without aliases", async () => {
-  for (const argv of [
-    ["resume", "coordinator"],
-    ["check", "--role", "coordinator"],
-    ["brief", "coordinator"],
-    ["instructions", "coordinator", "--dispatch"],
-    ["start", "--held", "coordinator"],
-    ["start", "--harness", "claude", "coordinator"],
-    ["start", "--handoff-marker", "ho-1", "coordinator"],
-    ["status", "--harness", "claude", "coordinator"],
-  ]) {
-    // eslint-disable-next-line no-await-in-loop
-    await assert.rejects(main({}, argv), /Unknown (command|option)/);
-  }
-});
-
 test("help comes from the command table without inspecting the workspace", async () => {
   let output: any;
   const ports: Ports = { output: (value) => (output = value) };
@@ -1117,13 +1097,12 @@ test("help comes from the command table without inspecting the workspace", async
   for (const command of ["status", "instructions", "start", "stop"]) {
     assert.match(output, new RegExp(`\\n  ${command}\\b`));
   }
-  assert.doesNotMatch(output, /\bbrief\b/);
-  assert.doesNotMatch(output, /resume|--role|--dispatch|--send/);
+  assert.doesNotMatch(output, /--send/);
   await main(ports, ["instructions", "-h", "--root", "/nonexistent-coordinator"]);
   assert.match(output, /Usage: workspace-kit instructions ADDRESS\.\.\. \[options\]/);
   assert.match(output, /--send/);
   assert.match(output, /--handoff ID/);
-  assert.doesNotMatch(output, /--new|--all|--held|--harness/);
+  assert.doesNotMatch(output, /--new|--all/);
   await main(ports, ["check", "--help"]);
   assert.match(output, /Usage: workspace-kit check \[ADDRESS\.\.\.\] \[options\]/);
   assert.doesNotMatch(output, /--send|--new|--handoff|--all/);

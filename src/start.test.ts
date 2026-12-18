@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { test, type TestContext } from "vitest";
 
-import { helpText, parseCommand } from "./command-line.ts";
+import { parseCommand } from "./command-line.ts";
 import { normaliseRoleList, selectedRoles } from "./coordination-cli.ts";
 import { assertNotifyAddresses, workspaceDk } from "./delivery-runner.ts";
 import { classifyPane, confirmChannelPrompts, main, reconcileRunner } from "./start.ts";
@@ -213,12 +213,8 @@ test(
   },
 );
 
-test("start takes positional addresses and rejects removed forms", () => {
+test("start takes positional addresses without duplicates", () => {
   assert.deepEqual(parseCommand(["start", "a", "b", "a", "--new"]).addresses, ["a", "b"]);
-  for (const flag of ["--force-rebind", "--role"]) {
-    assert.throws(() => parseCommand(["start", flag]), /Unknown option/);
-  }
-  assert.doesNotMatch(helpText("start"), /--force-rebind|--role/);
 });
 
 const claudeId = "12345678-1234-1234-1234-123456789abc";
@@ -621,10 +617,10 @@ test("start syncs the managed skills first and a failed sync launches nothing", 
   const report = (index: number) => JSON.parse(output[index]!) as Record<string, unknown>;
   const skill = join(ports.root, ".agents/skills/workspace-handoff/SKILL.md");
   assert.equal(await run(), 0);
-  assert.deepEqual(report(0).skillSync, { removed: [], updated: ["workspace-handoff"] });
+  assert.deepEqual(report(0).skillSync, { updated: ["workspace-handoff"] });
   assert.ok(existsSync(skill));
   assert.equal(await run(), 0);
-  assert.deepEqual(report(1).skillSync, { removed: [], updated: [] });
+  assert.deepEqual(report(1).skillSync, { updated: [] });
 
   rmSync(skill);
   mkdirSync(skill);

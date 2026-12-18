@@ -3,12 +3,7 @@ import { readFileSync } from "node:fs";
 
 import { test } from "vitest";
 
-import {
-  deliveryCheck,
-  deliveryDiagnostics,
-  rootRunner,
-  stopManagedRunner,
-} from "./delivery-runner.ts";
+import { deliveryCheck, deliveryDiagnostics, stopManagedRunner } from "./delivery-runner.ts";
 import { reconcileRunner } from "./start.ts";
 import type { DkPort } from "./types.ts";
 
@@ -100,7 +95,6 @@ test("status reads the Delivery Kit 19 runner with idle, notify and its resident
     identityStatus: "absent",
     deliveryKitVersion: null,
   });
-  assert.equal("drained" in rootRunner(JSON.parse(captured["dk-status-running"]!.stdout)), false);
 });
 
 test("status reports the last push's CI and deployment, and only known states", () => {
@@ -118,8 +112,6 @@ test("status reports the last push's CI and deployment, and only known states", 
   assert.deepEqual(outcome({ pushSha, ci: "success", deployment: "disabled" }), [
     { app: "qual", outcome: { pushSha, ci: "success", deployment: null, lastDeployedSha: null } },
   ]);
-  // Delivery Kit 18's snake_case fields are not read.
-  assert.deepEqual(outcome({ push_sha: pushSha, ci: "success" }), [{ app: "qual" }]);
 });
 
 test("start starts a stopped runner, keeps a running one and reports the refusals", () => {

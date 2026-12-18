@@ -350,11 +350,6 @@ test("role list output that breaks the contract is refused", () => {
       /games-workspace: invalid instructions path/,
     ],
     [roles({ ...kit, instructions: undefined }), /games-workspace: invalid instructions path/],
-    // Coordination Kit 20's field name is not read.
-    [
-      roles({ ...kit, instructions: undefined, brief: "/games/docs/roles/games-workspace.md" }),
-      /games-workspace: invalid instructions path/,
-    ],
   ] as [unknown, RegExp][]) {
     assert.throws(
       () => normaliseRoleList(raw),

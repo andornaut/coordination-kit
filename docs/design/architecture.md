@@ -220,9 +220,8 @@ workspace root, creating `.agents/skills` when it is missing. Coordination
 Kit's `role join` at the root creates the `.claude/skills` link to that
 folder, through which Claude Code reads it, and checks the layout, so
 Workspace Kit only copies its skill folders. The managed skills are
-kit-owned: each sync overwrites them from the installed package and removes
-the folders of retired skills. Edit a managed skill only in the Workspace Kit
-repository.
+kit-owned: each sync overwrites them from the installed package. Edit a
+managed skill only in the Workspace Kit repository.
 See [start](../reference/commands.md#managed-skills) for the report.
 
 ## Coordination Kit interface

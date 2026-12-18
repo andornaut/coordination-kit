@@ -50,16 +50,13 @@ function bundle(scratch: string, files: Record<string, Record<string, string>>):
 
 test("a fresh sync creates .agents/skills and copies each managed skill", (t) => {
   const { root } = fixture(t);
-  assert.deepEqual(syncManagedSkills(BUNDLED_SKILLS, root), {
-    removed: [],
-    updated: [...MANAGED_SKILLS],
-  });
+  assert.deepEqual(syncManagedSkills(BUNDLED_SKILLS, root), { updated: [...MANAGED_SKILLS] });
   assert.deepEqual(
     readFileSync(join(root, HANDOFF, "SKILL.md")),
     readFileSync(join(BUNDLED_SKILLS, "workspace-handoff/SKILL.md")),
   );
   assert.equal(existsSync(join(root, ".claude")), false);
-  assert.deepEqual(syncManagedSkills(BUNDLED_SKILLS, root), { removed: [], updated: [] });
+  assert.deepEqual(syncManagedSkills(BUNDLED_SKILLS, root), { updated: [] });
 });
 
 test("a sync into an existing .agents/skills keeps the other skills", (t) => {
@@ -84,10 +81,7 @@ test("an update overwrites local edits and drops files the package no longer bun
   writeFileSync(join(folder, "SKILL.md"), "local edit\n");
   writeFileSync(join(folder, "notes.md"), "stray\n");
   const upgraded = bundle(scratch, { "workspace-handoff": { "SKILL.md": "v2\n" } });
-  assert.deepEqual(syncManagedSkills(upgraded, root), {
-    removed: [],
-    updated: ["workspace-handoff"],
-  });
+  assert.deepEqual(syncManagedSkills(upgraded, root), { updated: ["workspace-handoff"] });
   assert.equal(readFileSync(join(folder, "SKILL.md"), "utf8"), "v2\n");
   assert.deepEqual(readdirSync(folder), ["SKILL.md"]);
 });

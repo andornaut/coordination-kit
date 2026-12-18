@@ -1,7 +1,7 @@
 // `start` copies Workspace Kit's managed skills into the workspace root's `.agents/skills/`.
 // Coordination Kit's `role join` at the root creates the `.claude/skills` link to that folder and
 // checks the layout. The managed skills are kit-owned: each sync overwrites them from the
-// installed package and removes retired ones.
+// installed package.
 import {
   lstatSync,
   mkdirSync,
@@ -25,12 +25,8 @@ export const BUNDLED_SKILLS = join(dirname(fileURLToPath(import.meta.url)), ".."
 /** The bundled skills `start` keeps in sync. */
 export const MANAGED_SKILLS = ["workspace-handoff"] as const;
 
-/** Skills earlier releases installed; a sync removes their folders. */
-export const RETIRED_SKILLS: readonly string[] = [];
-
 /** The skill names a sync changed. */
 export interface SkillSync {
-  readonly removed: readonly string[];
   readonly updated: readonly string[];
 }
 
@@ -72,8 +68,8 @@ function syncSkill(source: string, target: string): boolean {
 }
 
 /**
- * Overwrite every managed skill in `root` from `bundled` and remove retired skills, creating
- * `.agents/skills` when it is missing.
+ * Overwrite every managed skill in `root` from `bundled`, creating `.agents/skills` when it is
+ * missing.
  */
 export function syncManagedSkills(bundled: string, root: string): SkillSync {
   if (lstatSync(root, { throwIfNoEntry: false })?.isDirectory() !== true) {
@@ -82,15 +78,7 @@ export function syncManagedSkills(bundled: string, root: string): SkillSync {
   const updated = MANAGED_SKILLS.filter((name) =>
     syncSkill(join(bundled, name), join(root, SKILLS, name)),
   );
-  const removed = RETIRED_SKILLS.filter((name) => {
-    const folder = join(root, SKILLS, name);
-    if (lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() !== true) {
-      return false;
-    }
-    rmSync(folder, { recursive: true });
-    return true;
-  });
-  return { removed, updated };
+  return { updated };
 }
 
 /** The sync `start` runs: what it changed, or the `skills-install-failed` problem. */

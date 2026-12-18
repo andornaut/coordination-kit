@@ -95,7 +95,7 @@ Every command prints one JSON report on stdout, with `schema: 3` for
 and a hint, and never the full usage:
 
 ```text
-workspace-kit: Unknown option --role for start
+workspace-kit: Unknown option --bogus for start
 Hint: run workspace-kit start --help
 ```
 
@@ -388,10 +388,9 @@ Before launching anything, every `start` syncs Workspace Kit's
 [managed skills](../design/architecture.md#managed-skills) into the workspace
 root and reports the result as `skillSync`:
 
-| Field     | Meaning                                        |
-| --------- | ---------------------------------------------- |
-| `updated` | The managed skills whose files changed.        |
-| `removed` | The retired skills whose folders were removed. |
+| Field     | Meaning                                 |
+| --------- | --------------------------------------- |
+| `updated` | The managed skills whose files changed. |
 
 The sync only copies skill folders into `.agents/skills`, creating it when it
 is missing; Coordination Kit's `role join` at the root creates the

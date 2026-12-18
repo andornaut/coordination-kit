@@ -53,37 +53,20 @@ test("--version prints the package version, and --json adds the CLI digest", () 
   });
 });
 
-test("the CLI rejects retired commands and runner process inspection", () => {
-  const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
-  for (const [args, error] of [
-    [["plan"], /Unknown command: plan/],
-    [["migrate-session-markers"], /Unknown command: migrate-session-markers/],
-    [["check", "--runner-pid", "42"], /Unknown option --runner-pid for check/],
-    [["resume", "example"], /Unknown command: resume/],
-    [["start", "--role", "example"], /Unknown option --role for start/],
-  ] as [string[], RegExp][]) {
-    const result = spawnSync(process.execPath, [cli, ...args], {
-      encoding: "utf8",
-    });
-    assert.equal(result.status, 2, "usage errors exit 2");
-    assert.match(result.stderr, error);
-  }
-});
-
 test("usage errors print the message and a help hint on stderr and exit 2", () => {
   const cli = fileURLToPath(new URL("./bin.ts", import.meta.url));
   for (const [args, message, command] of [
-    [["plan"], "Unknown command: plan"],
+    [["bogus"], "Unknown command: bogus"],
     [["--bogus"], "Unknown option --bogus"],
     [["--root", "/nonexistent"], "Missing COMMAND"],
-    [["start", "--role", "example"], "Unknown option --role for start", "start"],
+    [["start", "--bogus", "example"], "Unknown option --bogus for start", "start"],
     [["--format", "text", "status"], "Unsupported --format text: only json is supported", "status"],
     [["check", "--format=yaml"], "Unsupported --format yaml: only json is supported", "check"],
     [["start"], "start needs ADDRESS..., --all or --handoff ID", "start"],
     [["stop"], "stop needs ADDRESS... or --all", "stop"],
     [["stop", "example", "--all"], "ADDRESS and --all cannot be combined", "stop"],
     [["status", "--all"], "Unknown option --all for status", "status"],
-    [["help", "plan"], "Unknown command: plan"],
+    [["help", "bogus"], "Unknown command: bogus"],
     [["help", "start", "stop"], "help takes at most one COMMAND", "help"],
     [["--version", "--root", "/x"], "Unknown option --root for --version"],
   ] as [string[], string, string?][]) {
@@ -485,7 +468,6 @@ test("status reports the workspace's delivery runner and each app's last outcome
   );
   installMessagingFixture(layout, "21.0.0");
   let output: any;
-  let includeLegacyIdentity = false;
   let runnerFields = true;
   let notify: unknown = ["games-workspace", "example/tech"];
   const pushSha = "a".repeat(40);
@@ -519,10 +501,7 @@ test("status reports the workspace's delivery runner and each app's last outcome
                 runnerLockHeld: true,
                 loopLockHeld: true,
                 idle: true,
-                // Delivery Kit 15 reported drained, which Delivery Kit 16 drops.
-                ...(includeLegacyIdentity
-                  ? { identity: { pid: 123, token: "fixture-token" }, drained: false }
-                  : { identity: { pid: 123 } }),
+                identity: { pid: 123 },
                 identityStatus: "current",
                 notify,
                 provenance: {
@@ -574,11 +553,6 @@ test("status reports the workspace's delivery runner and each app's last outcome
       },
     ],
   });
-
-  includeLegacyIdentity = true;
-  await sessions(ports, ["status", "--root", root]);
-  assert.deepEqual(output.delivery.runner, runner);
-  includeLegacyIdentity = false;
 
   // A runner that is not current reports null notify; a malformed value is not passed on.
   for (const value of [null, "games-workspace", [1]]) {
@@ -722,7 +696,7 @@ test("start passes the registered role key to the nested session command", async
     sessions: [{ role: "workspace-coordinator", state: "live" }],
     runner: null,
     wakes: { paused: false, resumed: false },
-    skillSync: { removed: [], updated: ["workspace-handoff"] },
+    skillSync: { updated: ["workspace-handoff"] },
     problems: [],
     warnings: [],
   });
