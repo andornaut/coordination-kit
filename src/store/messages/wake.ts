@@ -7,13 +7,7 @@ import { join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 
 import { channelServerStale } from "../../adapters/claude/channelStatus.ts";
-import {
-  WAKE_TEXT_FORMAT,
-  WAKE_TEXT_FORMATS,
-  wakeText,
-  type WakeTextFormat,
-  writeWakeFile,
-} from "../../adapters/claude/wakeFile.ts";
+import { WAKE_TEXT, WAKE_TEXT_FORMAT, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import {
   queueEntries,
   type QueueEntry,
@@ -334,32 +328,24 @@ export function claimedCodexWakeText(event: StoredEvent | undefined): string {
     event.key !== `wake.claimed:${wake}` ||
     typeof role !== "string" ||
     !ROLE.test(role) ||
-    !(WAKE_TEXT_FORMATS as readonly unknown[]).includes(textFormat)
+    textFormat !== WAKE_TEXT_FORMAT
   ) {
     throw new StoreError("wake-claim-unavailable");
   }
-  return wakeText(role, textFormat as WakeTextFormat);
+  return WAKE_TEXT;
 }
 
-function queuedWake(entry: QueueEntry, role: string): boolean {
+function queuedWake(entry: QueueEntry): boolean {
   return entry.input.some(
-    (item) =>
-      isRecord(item) &&
-      item.type === "text" &&
-      typeof item.text === "string" &&
-      WAKE_TEXT_FORMATS.some((format) => item.text === wakeText(role, format)),
+    (item) => isRecord(item) && item.type === "text" && item.text === WAKE_TEXT,
   );
 }
 
 /** A matching notice and proof unavailable both withhold a new wake for different reasons. */
-async function noticeQueueGuard(
-  client: RpcClient,
-  recipient: string,
-  role: string,
-): Promise<WakeGuard> {
+async function noticeQueueGuard(client: RpcClient, recipient: string): Promise<WakeGuard> {
   try {
     const entries = await queueEntries(client, recipient, 10);
-    const queued = entries.some((entry) => queuedWake(entry, role));
+    const queued = entries.some(queuedWake);
     return queued
       ? { reason: "native-notice-already-queued", status: "blocked" }
       : { status: "clear" };
@@ -405,7 +391,7 @@ const codexWake: WakeAdapter = async (context, role, target, wake, attempt) => {
         if (diagnostic !== null) {
           return { diagnostic, status: "blocked" };
         }
-        const queue = await noticeQueueGuard(client, recipient, role);
+        const queue = await noticeQueueGuard(client, recipient);
         if (queue.status === "blocked") {
           refused = queue;
           return { status: "blocked" };
@@ -534,7 +520,7 @@ async function checkStandaloneBinding(
       ) {
         return { reason: "codex-replacement-already-bound" };
       }
-      const queue = await noticeQueueGuard(client, conversation, role);
+      const queue = await noticeQueueGuard(client, conversation);
       if (queue.status === "blocked") {
         return { reason: queue.reason ?? "native-notice-queue-unverified" };
       }

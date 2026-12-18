@@ -18,12 +18,7 @@ import {
 } from "../core/cli/io.ts";
 import type { Options } from "../core/cli/usage.ts";
 import type { Clock } from "../core/clock.ts";
-import {
-  ConfigInvalid,
-  ConfigMissing,
-  UnknownApp,
-  WorkspaceStateConflict,
-} from "../core/configuration/layout.ts";
+import { ConfigInvalid, ConfigMissing, UnknownApp } from "../core/configuration/layout.ts";
 import { UnknownRole } from "../registry/resolve.ts";
 import {
   RegistryExists,
@@ -346,9 +341,6 @@ function refusalOf(
   }
   if (error instanceof RegistryInvalid) {
     return { code: "registry-invalid", reason: reasonLine(error.issues.join("; ")) };
-  }
-  if (error instanceof WorkspaceStateConflict) {
-    return { code: "workspace-state-conflict" };
   }
   if (error instanceof UnknownApp) {
     return { code: "app-unknown" };

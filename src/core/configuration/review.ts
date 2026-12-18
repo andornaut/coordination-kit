@@ -53,13 +53,7 @@ function checkSkill(issues: Issues, at: string, value: unknown): void {
   if (!checkString(issues, at, null, value)) {
     return;
   }
-  if (value.startsWith("global:")) {
-    issues.add(
-      at,
-      "the global: prefix is not accepted: name a global skill by its slug; run migrate with " +
-        "Coordination Kit 20.5.0 first",
-    );
-  } else if (reviewerSkill(value) === null) {
+  if (reviewerSkill(value) === null) {
     issues.add(at, "must be a global skill slug or a relative path inside the app's checkout");
   }
 }
@@ -144,12 +138,6 @@ export function checkReviewStages(issues: Issues, value: unknown): void {
         issues.add(at, "AI review can appear once");
       }
       ai = true;
-    } else if (isObject(stage) && stage.type === "pr") {
-      issues.add(
-        at,
-        "is not accepted: remove it; work verify closes an item once its commit is on the " +
-          "default branch and every CI run passed",
-      );
     } else {
       issues.add(at, "must be an AI review stage");
     }

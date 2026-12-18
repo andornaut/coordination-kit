@@ -116,28 +116,11 @@ function checkConversations(issues: Issues, at: string, value: unknown): void {
   }
 }
 
-/** Role fields that are not accepted, each with the change that replaces it. */
-const REMOVED_ROLE_FIELDS: Readonly<Record<string, string>> = {
-  duties: "is not accepted: remove it; name roles explicitly",
-  worktree: "is not accepted: remove it; a role works in its app's directory",
-};
-
 function checkRole(issues: Issues, at: string, value: unknown): void {
   const shape = {
     optional: ["branch", "phase", "activation", "harness"],
     required: ["ownership", "conversations"],
   };
-  const removed =
-    typeof value === "object" && value !== null
-      ? Object.keys(REMOVED_ROLE_FIELDS).find((field) => Object.hasOwn(value, field))
-      : undefined;
-  if (removed !== undefined) {
-    issues.add(`${at}/${removed}`, REMOVED_ROLE_FIELDS[removed]!);
-    const rest: Record<string, unknown> = { ...(value as Record<string, unknown>) };
-    delete rest[removed];
-    checkRole(issues, at, rest);
-    return;
-  }
   if (!checkObject(issues, at, shape, value)) {
     return;
   }

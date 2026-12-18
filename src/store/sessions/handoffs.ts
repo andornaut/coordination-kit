@@ -58,8 +58,6 @@ export function recordSession(
     readonly version: string;
     /** The conversation this session's binding replaced, after /clear or `role join --replace`. */
     readonly replaced?: string;
-    /** @deprecated Accepted for older callers and ignored. */
-    readonly cwd?: string;
   },
 ): StoredEvent {
   return store.append({

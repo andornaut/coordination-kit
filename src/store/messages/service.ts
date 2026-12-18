@@ -3,7 +3,7 @@
 // registered; recipients act through their binding.
 import { randomUUID } from "node:crypto";
 
-import { NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
+import { isCanonicalUuid, NAMESPACE_URL, uuid5 } from "../../core/ids.ts";
 import type { Registry } from "../../registry/schema.ts";
 import { registeredRecipient, senderAddress } from "../addresses.ts";
 import { registry, type StoreServiceContext, withStore } from "../context.ts";
@@ -20,7 +20,6 @@ import {
   type CloseInput,
   closeMessage,
   type HistoryEntry,
-  MESSAGE_ID,
   messageHistory,
   messageStatus,
   messageWithBody,
@@ -189,7 +188,7 @@ export async function storePeekMessage(
   readonly firstWake: Omit<MessageWakeView, "nextAction"> | null;
   readonly wake: MessageWakeView;
 }> {
-  if (!MESSAGE_ID.test(id)) {
+  if (!isCanonicalUuid(id)) {
     throw new StoreError("invalid-id");
   }
   return withStore(

@@ -8,7 +8,6 @@ import { INVALID_JSON, ValidationError } from "../validate.ts";
 import {
   type AppEntry,
   CONFIG_FILE_NAME,
-  LEGACY_STATE_DIR,
   STATE_DIR_NAME,
   validateConfig,
   type WorkspaceConfig,
@@ -19,7 +18,6 @@ export {
   appOfRole,
   appRoleKeys,
   CONFIG_FILE_NAME,
-  LEGACY_STATE_DIR,
   roleKeys,
   STATE_DIR_NAME,
   validateConfig,
@@ -44,37 +42,8 @@ export interface AppLayout {
   readonly repo: string;
 }
 
-const WORKSPACE_STATE_FILES = [
-  "coordination",
-  "coordination-authority.json",
-  "registry.json",
-  "work-protocol.json",
-] as const;
-
-/** Coordination state left in `var/` by an unfinished layout migration. */
-export class WorkspaceStateConflict extends Error {
-  constructor(path: string) {
-    super(`${path}: conflicting workspace state; finish the layout migration`);
-    this.name = "WorkspaceStateConflict";
-  }
-}
-
-/** Refuse coordination state left in `var/` by an unfinished layout migration. */
-export function assertNoAlternateWorkspaceState(path: string): void {
-  const stat = lstatSync(path, { throwIfNoEntry: false });
-  if (stat === undefined || (!stat.isDirectory() && !stat.isSymbolicLink())) {
-    return;
-  }
-  if (
-    WORKSPACE_STATE_FILES.some((file) => lstatSync(resolve(path, file), { throwIfNoEntry: false }))
-  ) {
-    throw new WorkspaceStateConflict(path);
-  }
-}
-
 export function loadLayout(workspaceRoot: string): Layout {
   const root = resolve(workspaceRoot);
-  assertNoAlternateWorkspaceState(resolve(root, LEGACY_STATE_DIR));
   return readLayout(root, resolve(root, CONFIG_FILE_NAME), resolve(root, STATE_DIR_NAME));
 }
 

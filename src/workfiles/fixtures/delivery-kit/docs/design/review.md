@@ -1,6 +1,6 @@
 # Review
 
-`var/route.json` names the scheduled review's host game and its target roles. The host game's
+`.delivery-kit/route.json` names the scheduled review's host game and its target roles. The host game's
 runner sends each scheduled review to that game's `reports.recipient` at the `config.json`
 `wakeMinutes`. Each game sends its events to its own `reports.recipient`. A held route, or no
 route, delivers no scheduled review.

@@ -2,7 +2,7 @@
 // the MCP handshake and, after `notifications/initialized`, emits one notification per increase of
 // the conversation's wake file seq. A wake carries no payload: the recipient pulls its messages.
 import { initializeResult, wakeNotification } from "./protocol.ts";
-import { wakeText, type WakeWatcher } from "./wakeFile.ts";
+import { WAKE_TEXT, type WakeWatcher } from "./wakeFile.ts";
 
 /** Writes one complete line synchronously; throws when the channel output is unusable. */
 export type LineWriter = (line: string) => void;
@@ -84,8 +84,7 @@ export function serve(
           return;
         }
         options.wake?.poll((wake) => {
-          const publish = () =>
-            write(`${JSON.stringify(wakeNotification(wakeText(wake.role), wake.seq))}\n`);
+          const publish = () => write(`${JSON.stringify(wakeNotification(WAKE_TEXT, wake.seq))}\n`);
           if (options.publishWake !== undefined) {
             return options.publishWake(publish);
           }

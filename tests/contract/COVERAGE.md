@@ -20,6 +20,5 @@ Decisions the cases assert:
 - Work: two apps in one checkout list, start and show their own work files, and a bare ID resolves to the app at the working directory. Journal branches and `check` per app are unit-tested in `src/commands/workJournal.test.ts` and `src/workfiles/check.test.ts`.
 
 Durable writes (sync before rename, no leftover temporary file) are unit-tested in
-`src/core/files/durable.test.ts`, not here. So are `role list` (`src/commands/roleList.test.ts`,
-and `src/commands/roleListState.test.ts` for a removed `appStateRoot`) and the skill sync and
-`cwd` of a joined role (`src/commands/store/session.test.ts`).
+`src/core/files/durable.test.ts`, not here. So are `role list` (`src/commands/roleList.test.ts`)
+and the skill sync and `cwd` of a joined role (`src/commands/store/session.test.ts`).

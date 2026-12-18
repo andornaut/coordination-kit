@@ -81,8 +81,7 @@ interface Result {
   scopeDigest: string;
   round: number;
   status: Status;
-  /** Absent from results recorded before Coordination Kit 20.3.2. */
-  reviewers?: Ran[];
+  reviewers: Ran[];
   reports: Report[];
 }
 

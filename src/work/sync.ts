@@ -339,25 +339,13 @@ export function transport(
           "work-journal-tree-invalid",
         );
         const raw = git(["cat-file", "blob", match[1]!]);
-        const item = JSON.parse(raw) as Item & { receipt?: unknown };
+        const item = JSON.parse(raw) as Item;
         ensure(
           raw === canonicalJson(item) &&
-            Object.keys(item).every((k) =>
-              ["entries", "id", "receipt", "repository", "schema"].includes(k),
-            ),
+            Object.keys(item).every((k) => ["entries", "id", "repository", "schema"].includes(k)),
           "work-journal-item-invalid",
         );
-        // Journals published before Coordination Kit 21 may hold stage evidence and receipts;
-        // neither is shared any longer.
-        const { entries, id, repository, schema } = item;
-        items.set(match[2]!, {
-          entries: Array.isArray(entries)
-            ? entries.filter((entry) => entry?.kind !== "work.evidence")
-            : entries,
-          id,
-          repository,
-          schema,
-        });
+        items.set(match[2]!, item);
       }
     }
     cache.set(commit, items);

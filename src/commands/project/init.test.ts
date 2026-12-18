@@ -272,7 +272,7 @@ describe("standalone init", () => {
   it("scaffolds scoped Git files, leaves unrelated config and state intact and repeats unchanged", async () => {
     const root = fixture();
     const unrelated = join(root, "config.json");
-    const varDir = join(root, "var");
+    const varDir = join(root, "state");
     const ignore = join(root, ".gitignore");
     writeFileSync(unrelated, '{"unrelated":true}\n');
     mkdirSync(varDir);
@@ -382,16 +382,6 @@ describe("standalone init", () => {
     expect(await run(init, root, "--app", "sample")).toMatchObject({ code: EXIT_REFUSED });
     expect(existsSync(join(target, "registry.json"))).toBe(false);
     expect(existsSync(join(root, "coordination-kit.json"))).toBe(false);
-
-    const managed = fixture();
-    writeFileSync(join(managed, "config.json"), "{}");
-    mkdirSync(join(managed, "var"));
-    writeFileSync(join(managed, "var", "registry.json"), "{}");
-    expect(await run(init, managed, "--app", "sample")).toMatchObject({
-      code: EXIT_REFUSED,
-      err: '{"error":"workspace-state-conflict"}\n',
-    });
-    expect(existsSync(join(managed, ".coordination-kit"))).toBe(false);
   });
 
   it("preserves a pending initial configuration and refuses independently tracked runtime paths", async () => {

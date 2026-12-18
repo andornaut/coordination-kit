@@ -4,9 +4,7 @@ import { basename, dirname, join } from "node:path";
 import { EXIT_OK, type Handler, jsonLine } from "../../core/cli/io.ts";
 import { declaredRole, roleInstructionsPath } from "../../core/configuration/instructions.ts";
 import {
-  assertNoAlternateWorkspaceState,
   CONFIG_FILE_NAME,
-  LEGACY_STATE_DIR,
   loadLayout,
   type ProjectSettings,
   projectSettings,
@@ -388,7 +386,6 @@ export const init: Handler = (io, root, args) => {
     if (git(repo, ["ls-files", "--", STATE_DIR_NAME]) !== "") {
       throw new StoreError("state-dir-tracked");
     }
-    assertNoAlternateWorkspaceState(join(repo, LEGACY_STATE_DIR));
     assertStateIgnored(git, repo);
     const varDir = join(repo, STATE_DIR_NAME);
     const requested = proposedConfig(values, configured?.project.id ?? basename(repo));

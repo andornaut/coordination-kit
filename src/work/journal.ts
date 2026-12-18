@@ -24,10 +24,7 @@ export interface Item {
   entries: Entry[];
 }
 export type Journal = Map<string, Item>;
-/**
- * The shared fields of each shared kind. `work.evidence`, which Coordination Kit 21 no longer
- * records, is neither exported nor imported: `isShared` drops it from journals read from Git.
- */
+/** The shared fields of each shared kind. */
 const fields: Record<string, string[]> = {
   "project-task.approved": ["owner", "approval"],
   "project-task.closed": ["owner", "state", "approval", "reason"],

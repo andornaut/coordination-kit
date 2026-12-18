@@ -110,9 +110,8 @@ the link when `.claude/skills` is missing. Commit it with the installed and the 
 skills. Projects keep no `.codex/skills`.
 
 `role join` refuses with `skills-layout-invalid` and writes nothing while `.claude/skills` is a
-folder, a file or a link to anywhere else. The Coordination Kit 21 migration converts earlier
-layouts. To convert one by hand, move the project's own skills into `.agents/skills`, then replace
-the folder with the link:
+folder, a file or a link to anywhere else. To fix it, move the project's own skills into
+`.agents/skills`, then replace the folder with the link:
 
 ```sh
 mkdir -p .agents/skills

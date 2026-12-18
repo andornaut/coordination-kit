@@ -9,7 +9,6 @@ import {
   checkName,
   checkObject,
   checkRelativePath,
-  isObject,
   Issues,
   type Json,
 } from "../validate.ts";
@@ -17,7 +16,6 @@ import { checkReviewStages, type ReviewStage, reviewStages } from "./review.ts";
 
 export const CONFIG_FILE_NAME = "coordination-kit.json";
 export const STATE_DIR_NAME = ".coordination-kit";
-export const LEGACY_STATE_DIR = "var";
 
 /** A configured app with its roles as stored role keys. */
 export interface AppEntry extends AppRoles {
@@ -54,25 +52,6 @@ export interface DeprecatedKey {
 }
 
 const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$/;
-
-/** Top-level keys that are not accepted, each with the change that replaces it. */
-const REPLACED: Readonly<Record<string, string>> = {
-  appStateRoot: "remove it; Delivery Kit keeps its own state in .delivery-kit/",
-  compaction: "remove it; store prune shrinks the store",
-  coordinator: "remove it; the default role of the app at . receives wake failure reports",
-  defaultBranch:
-    "remove it; the default branch is the one refs/remotes/REMOTE/HEAD names " +
-    "(git remote set-head REMOTE --auto)",
-  integration: "remove it; work verify waits for every CI run on the merge",
-  kits: "remove it; list each kit as an app with its path",
-  project: "remove it; list the project as an app with path . (and its roles, if several)",
-  remote: "remove it; each app checkout uses its only Git remote",
-  renamed: "remove it; run migrate with Coordination Kit 20.5.0 first",
-  requiredChecks: "remove it; work verify waits for every CI run on the merge",
-  sharedRoles: "remove it; list each shared role as a single-role app",
-  timezone: "remove it; schedules use the system time zone",
-  wakeMinutes: "remove it; roles wake on messages, not on a schedule",
-};
 
 /** Keys Coordination Kit still accepts, with the change that replaces each. */
 const DEPRECATED: Readonly<Record<string, string>> = {};
@@ -181,15 +160,8 @@ function checkShorts(issues: Issues, apps: Readonly<Record<string, AppEntry>>): 
  */
 export function validateConfig(value: unknown, configFile = CONFIG_FILE_NAME): WorkspaceConfig {
   const issues = new Issues();
-  if (isObject(value)) {
-    for (const [key, change] of Object.entries(REPLACED)) {
-      if (Object.hasOwn(value, key)) {
-        issues.add(`/${key}`, `is not accepted: ${change}`);
-      }
-    }
-  }
   const shape = {
-    optional: ["instructionsRoot", "review", ...Object.keys(REPLACED), ...Object.keys(DEPRECATED)],
+    optional: ["instructionsRoot", "review", ...Object.keys(DEPRECATED)],
     required: ["schema", "apps"],
   };
   const apps: Record<string, AppEntry> = {};

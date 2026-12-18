@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -76,22 +76,6 @@ describe("createRegistry and readRegistry", () => {
         },
       }),
     ).toThrow(ValidationError);
-  });
-
-  it("refuses a registry that still stores role worktrees, naming the field", () => {
-    const layout = setup();
-    const stored = JSON.parse(readFileSync(layout.registryFile, "utf8")) as Registry;
-    const legacy = {
-      ...stored,
-      roles: Object.fromEntries(
-        Object.entries(stored.roles).map(([key, record]) => [key, { ...record, worktree: "/any" }]),
-      ),
-    };
-    writeFileSync(layout.registryFile, `${JSON.stringify(legacy)}\n`);
-    expect(() => readRegistry(layout)).toThrow(ValidationError);
-    expect(() => readRegistry(layout)).toThrow(
-      /worktree: is not accepted: remove it; a role works in its app/,
-    );
   });
 
   it("creates revision 1 once and reads a validated snapshot", () => {

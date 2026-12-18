@@ -672,9 +672,15 @@ describe("store message commands", () => {
         json: { message: { body: original, deliveredAt: null, id, state: "sent" }, schema: 1 },
       });
     }
-    expect(await art("msg", "show", id.slice(0, -1))).toMatchObject({
+    const unknown = `${id.slice(0, -1)}${id.endsWith("0") ? "1" : "0"}`;
+    expect(await art("msg", "show", unknown)).toMatchObject({
       code: EXIT_REFUSED,
       err: '{"error":"missing"}\n',
+      json: null,
+    });
+    expect(await art("msg", "show", id.slice(0, -1))).toMatchObject({
+      code: EXIT_REFUSED,
+      err: '{"error":"invalid-id"}\n',
       json: null,
     });
     expect((await reader("msg", "history")).json?.events).toEqual([

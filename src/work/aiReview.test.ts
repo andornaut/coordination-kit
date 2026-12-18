@@ -327,7 +327,7 @@ describe("review policy and scope", () => {
     });
     expect(runAiReview(input, review)).toMatchObject({ status: "passed" });
     for (const [skill, problem] of [
-      ["global:work-review", "the global: prefix is not accepted: name a global skill by its slug"],
+      ["global:work-review", "must be a global skill slug or a relative path"],
       ["../outside.md", "must be a global skill slug or a relative path"],
     ] as const) {
       git(input.root, "checkout", "main");

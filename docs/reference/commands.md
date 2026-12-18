@@ -126,8 +126,7 @@ Every other refusal code exits 3. Besides each command's own codes, any command 
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
 `config-invalid` (it does not parse or validate), `registry-missing`, `registry-invalid`, `registry-role-unconfigured`, `app-unavailable`
 (an app's directory is missing or outside its checkout), `address-unknown`, `app-unknown`,
-`role-unregistered`, `app-primary-root-required`, `workspace-state-conflict` (an unfinished
-layout migration left state in `var/`) or `store-migration-required` (the store needs its
+`role-unregistered`, `app-primary-root-required` or `store-migration-required` (the store needs its
 [one-time rewrite](../guides/operations.md#rewrite-the-store-for-coordination-kit-21)). The `reason` of `config-invalid`
 and `registry-invalid` lists each problem, such as `/apps/sample/path: is required`, separated by
 semicolons.
@@ -278,9 +277,7 @@ without an address is a usage error.
 - Each `role join` overwrites the managed skills `coordination-lifecycle` and
   `coordination-session` from the installed kit in the app's directory in its primary checkout,
   for every harness: each skill once at `.agents/skills/<name>/`, removing files the kit no longer
-  bundles. The project commits them like its other skills. It removes the real folders of the
-  retired `agent-cleanup`, `coordination-handoff`, `coordination-recovery`, `coordination-status`
-  and `coordination-work-review` skills; the
+  bundles. The project commits them like its other skills; the
   [reviewer skill](../guides/ai-review.md#name-the-reviewer-skill) is a global skill.
 - Claude Code reads the same skills through the project's link `.claude/skills` to
   `../.agents/skills`, which the project commits. When `.claude/skills` is missing, `role join`
@@ -288,12 +285,11 @@ without an address is a usage error.
 - `role join` checks the layout once the role is known and installs the skills before it writes
   the registry or the store. It refuses with `skills-layout-invalid` when `.claude/skills` is a
   folder, a file or a link to anywhere else, or when `.agents`, `.agents/skills`, a managed skill
-  folder or `.claude` is not a folder; `reason` names the path and says to run the Coordination
-  Kit 21 migration, which converts earlier layouts, or to fix it by hand. Nothing is written. Any
+  folder or `.claude` is not a folder; `reason` names the path and the fix. Nothing is written. Any
   other install failure, such as a missing app directory, refuses with `skills-install-failed`;
   skill files already written stay, and the registry and store are unchanged.
-- `skillSync`, `{updated, removed, linked}`, lists the skills the join wrote and removed and
-  whether it created `.claude/skills`, and is absent when nothing changed. Managed skills are
+- `skillSync`, `{updated, linked}`, lists the skills the join wrote and whether it created
+  `.claude/skills`, and is absent when nothing changed. Managed skills are
   kit-owned: edit them in the Coordination Kit repository, never in place.
 
 ### role list

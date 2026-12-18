@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -64,15 +64,6 @@ describe("layout", () => {
     const { root } = makeFixture();
     renameSync(join(root, "coordination-kit.json"), join(root, "config.json"));
     expect(() => loadLayout(root)).toThrow(/coordination-kit\.json.*ENOENT/);
-  });
-
-  it("refuses a legacy registry in the alternate state directory", () => {
-    const { root } = makeFixture();
-    const oldRuntime = join(root, "var");
-    mkdirSync(oldRuntime);
-    writeFileSync(join(oldRuntime, "registry.json"), "{}");
-    writeFixtureJson(join(root, "coordination-kit.json"), appConfig);
-    expect(() => loadLayout(root)).toThrow(`${oldRuntime}: conflicting workspace state`);
   });
 
   it("treats one app at the root as a single project", () => {

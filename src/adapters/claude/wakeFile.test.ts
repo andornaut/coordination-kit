@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { claudeFixture } from "./testFixture.ts";
-import { wakeFilePath, wakeText, WakeWatcher, writeWakeFile } from "./wakeFile.ts";
+import { WAKE_TEXT, wakeFilePath, WakeWatcher, writeWakeFile } from "./wakeFile.ts";
 
 const WAKE = { count: 2, role: "game-coordinator" };
 const ROLE = WAKE.role;
@@ -32,21 +32,9 @@ describe("wake files", () => {
       seq: 2,
     });
     // The current notice names no role: the inbox reads the session's binding.
-    expect(wakeText(ROLE)).toBe(
+    expect(WAKE_TEXT).toBe(
       "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
         "authority and ask the user only for their decisions.",
-    );
-    expect(wakeText(ROLE, "action-v3")).toBe(
-      "Coordination Kit notice. Collect your durable inbox with " +
-        "`coordination-kit msg inbox`. " +
-        "Act now on requests already within your authority. " +
-        "Prompt the user only if an action requires their decision.",
-    );
-    expect(wakeText(ROLE, "action-v2")).toBe(
-      "Coordination Kit notice. Collect your durable inbox with " +
-        "`coordination-kit msg inbox --role game-coordinator`. " +
-        "Act now on requests already within your authority. " +
-        "Prompt the user only if an action requires their decision.",
     );
   });
 

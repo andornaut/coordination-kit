@@ -26,8 +26,6 @@ import { checkRef } from "../work-records/work.ts";
 import { collectionEvent } from "./collection.ts";
 import { isClosedMessageState, isOpenMessageState, OPEN_MESSAGE_STATES } from "./states.ts";
 
-/** Legacy message IDs keep their exact form; new sends use canonical UUIDs. */
-export const MESSAGE_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/;
 export const MAX_BODY_BYTES = 1024 * 1024;
 
 type Row = ProjectionRow;
@@ -113,7 +111,7 @@ export interface SendResult {
  */
 export function sendMessage(store: Store, actor: Actor, input: SendInput): SendResult {
   ensure(actor.role !== null && ROLE.test(actor.role), "invalid-actor");
-  ensure(MESSAGE_ID.test(input.id), "invalid-id");
+  ensure(isCanonicalUuid(input.id), "invalid-id");
   ensure(ROLE.test(input.to), "invalid-role");
   return store.transaction(() => {
     const existing = messageRow(store, input.id);
@@ -218,7 +216,7 @@ export function peekInbox(
 
 /** The message addressed to the caller; the operator may act on any recipient's message. */
 function recipientRow(store: Store, actor: Actor, id: string): Row {
-  ensure(MESSAGE_ID.test(id), "invalid-id");
+  ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
   ensure(isOperator(actor) || row.to_role === actor.role, "not-recipient");
@@ -349,7 +347,7 @@ function transferOwner(
       "message-transfer-target-not-live",
     );
   } else {
-    ensure(MESSAGE_ID.test(target.ref) && target.ref !== id, "invalid-transfer-target");
+    ensure(isCanonicalUuid(target.ref) && target.ref !== id, "invalid-transfer-target");
     const row = messageRow(store, target.ref);
     ensure(
       row !== undefined &&
@@ -378,7 +376,7 @@ export function transferMessage(
 ): WriteResult {
   const evidence = evidenceRefs(input.evidence);
   ensure(evidence.length > 0, "message-transfer-evidence-required");
-  ensure(input.acceptance === undefined || MESSAGE_ID.test(input.acceptance), "invalid-id");
+  ensure(input.acceptance === undefined || isCanonicalUuid(input.acceptance), "invalid-id");
   const target = { acceptance: input.acceptance ?? null, kind: input.kind, ref: input.ref };
   return store.transaction(() => {
     const row = recipientRow(store, actor, id);
@@ -498,7 +496,7 @@ function verifyTransferAcceptance(
 
 /** One message's metadata, without its body. */
 export function messageStatus(store: Reader, id: string): MessageView {
-  ensure(MESSAGE_ID.test(id), "invalid-id");
+  ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
   return rowView(store, row, false);
@@ -506,21 +504,13 @@ export function messageStatus(store: Reader, id: string): MessageView {
 
 /** Read one exact original with its body, for any caller, without recording delivery. */
 export function messageWithBody(store: Reader, id: string): MessageView {
-  ensure(MESSAGE_ID.test(id), "invalid-id");
+  ensure(isCanonicalUuid(id), "invalid-id");
   const row = messageRow(store, id);
   ensure(row !== undefined, "missing");
   return rowView(store, row, true);
 }
 
-export const MESSAGE_KINDS = [
-  "msg.sent",
-  "msg.imported",
-  "inbox.read",
-  "msg.closed",
-  "msg.collected",
-  "msg.decision",
-  "msg.retained",
-];
+export const MESSAGE_KINDS = ["msg.sent", "inbox.read", "msg.closed", "msg.collected"];
 
 export interface HistoryEntry {
   readonly seq: number;
@@ -533,19 +523,10 @@ export interface HistoryEntry {
 /** History is metadata only; `msg show ID` reads a body. */
 function historyDetail(event: Pick<StoredEvent, "kind" | "payload">): JsonObject {
   const { payload } = event;
-  if (event.kind === "msg.sent" || event.kind === "msg.imported") {
+  if (event.kind === "msg.sent") {
     const rest: Record<string, Json> = { ...payload };
     delete rest.body;
     return rest;
-  }
-  if (event.kind === "msg.decision") {
-    const { bodySha256, id, promptId, status } = payload;
-    return {
-      bodySha256: bodySha256 ?? null,
-      id: id ?? null,
-      promptId: promptId ?? null,
-      status: status ?? null,
-    };
   }
   return payload;
 }

@@ -147,9 +147,6 @@ guards and outcomes, and repeated failed or guarded wakes send one
 [wake failure report](store.md#wake-failure-reports). `msg show ID` shows the first wake and the
 latest outcome, reason, blocker and next safe action.
 
-Historical Codex queue items keep their text format (`action-v1` or `action-v2`, which named
-`--role`, or `action-v3`, the longer wording of the current notice) and still replay.
-
 ## Wake files
 
 A wake file tells a Claude session that messages wait, without carrying them. Each role has one,

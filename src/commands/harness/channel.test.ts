@@ -7,7 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { readChannelStatus } from "../../adapters/claude/channelStatus.ts";
 import { claudeFixture, RECIPIENT } from "../../adapters/claude/testFixture.ts";
-import { wakeFilePath, wakeText, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
+import { WAKE_TEXT, wakeFilePath, writeWakeFile } from "../../adapters/claude/wakeFile.ts";
 import { EXIT_OK, EXIT_REFUSED, EXIT_USAGE, type Io } from "../../core/cli/io.ts";
 import { setWorkspaceWakePaused } from "../../core/configuration/workspaceWake.ts";
 import { TEST_CLOCK } from "../../core/testFixtures.ts";
@@ -117,7 +117,7 @@ describe("wake serve options", () => {
       expect(await restarted.done).toBe(EXIT_OK);
     }
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
-      { content: wakeText(role), meta: { kind: "wake", seq: String(seq) } },
+      { content: WAKE_TEXT, meta: { kind: "wake", seq: String(seq) } },
     ]);
   });
 
@@ -146,7 +146,7 @@ describe("wake serve options", () => {
       input.end();
       expect(await done).toBe(EXIT_OK);
     }
-    const content = wakeText("game-coordinator");
+    const content = WAKE_TEXT;
     expect(lines.map((line) => JSON.parse(line).params)).toEqual([
       {
         content,

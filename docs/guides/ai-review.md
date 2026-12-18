@@ -86,9 +86,7 @@ only the skill's `SKILL.md` to the reviewer, so keep the standard in that one fi
 invalidates prior results under the old standard.
 
 Any other `skill` is a path tracked in the app's checkout, relative to its root, such as
-`skills/work-review/SKILL.md`; write a root file without an extension as `./NAME`. A
-`global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit 20.5.0 first to
-convert it to the slug.
+`skills/work-review/SKILL.md`; write a root file without an extension as `./NAME`.
 Commit the configuration and any tracked skill to the base branch before submitting a
 candidate. Fetch the base branch if your project tracks it through a remote.
 Add a reviewer with a distinct name and a different skill for an independent

@@ -130,10 +130,6 @@ export const QUESTION_ANSWERS_PROJECTION: Projection = {
     },
     "question.projection": (index, event) => {
       const p = event.payload;
-      // A legacy writer may report a later file failure. The disposition is terminal.
-      if (index.get("question_answers", [text(p, "id")])?.status === "store-only") {
-        return;
-      }
       updateRow(index, "question_answers", [text(p, "id")], {
         reason: text(p, "reason"),
         status: text(p, "status"),

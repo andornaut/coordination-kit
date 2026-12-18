@@ -34,20 +34,6 @@ import { messageWake, staleChannels } from "./wakeEvidence.ts";
 const SENDER = { nativeId: "00000000-0000-4000-8000-0000000000c1", role: "game-coordinator" };
 const TECH_ROLE = "archies-dog-walks/tech";
 const ART_ROLE = "archies-dog-walks/art";
-const ACTION_V1_ART_NOTICE =
-  "Coordination Kit notice. Collect your durable inbox with " +
-  "`coordination-kit msg inbox --role archies-dog-walks/art --include-body`. " +
-  "Act now on requests already within your authority. " +
-  "Prompt the user only if an action requires their decision.";
-const ACTION_ART_NOTICE =
-  "Coordination Kit notice. Collect your durable inbox with " +
-  "`coordination-kit msg inbox --role archies-dog-walks/art`. " +
-  "Act now on requests already within your authority. " +
-  "Prompt the user only if an action requires their decision.";
-const ACTION_V3_NOTICE =
-  "Coordination Kit notice. Collect your durable inbox with `coordination-kit msg inbox`. " +
-  "Act now on requests already within your authority. " +
-  "Prompt the user only if an action requires their decision.";
 const CURRENT_NOTICE =
   "Coordination Kit notice: run `coordination-kit msg inbox`, act on requests within your " +
   "authority and ask the user only for their decisions.";
@@ -366,12 +352,9 @@ describe("Codex wakes", () => {
     expect(wakeState(store, ART_ROLE).outstanding).not.toBeNull();
   });
 
-  it.each([
-    ["action-v1", ACTION_V1_ART_NOTICE],
-    ["action-v2", ACTION_ART_NOTICE],
-    ["action-v3", ACTION_V3_NOTICE],
-    ["action-v4", CURRENT_NOTICE],
-  ] as const)("replays the exact durable Codex proof for format %s", async (format, expected) => {
+  it("replays the exact durable Codex proof", async () => {
+    const format = "action-v4";
+    const expected = CURRENT_NOTICE;
     const { layout, store } = setup();
     const id = uuid(50);
     const actor = { nativeId: null, role: null };
@@ -395,7 +378,7 @@ describe("Codex wakes", () => {
       kind: "wake.completed",
       payload: {
         codexReceipt: {
-          queueId: "legacy-queue",
+          queueId: "stored-queue",
           receiptSha256,
           recipient: ART,
           status: "accepted",
@@ -416,11 +399,7 @@ describe("Codex wakes", () => {
         "wake-claim-unavailable",
       );
       const recounted = { ...claim, payload: { ...claim.payload, count: 17 } };
-      expect(claimedCodexWakeText(recounted)).toBe(
-        format === undefined
-          ? "17 new messages for archies-dog-walks/art: run coordination-kit inbox"
-          : expected,
-      );
+      expect(claimedCodexWakeText(recounted)).toBe(expected);
       expect(() =>
         claimedCodexWakeText({ ...claim, payload: { ...claim.payload, textFormat: "unknown" } }),
       ).toThrow("wake-claim-unavailable");
@@ -433,14 +412,14 @@ describe("Codex wakes", () => {
       const path = join(storeRoot(layout), "wake", "codex", `${id}.json`);
       const request = { recipient: ART, requestId: id };
       expect(await transport.send(path, { ...request, text })).toMatchObject({
-        queueId: "legacy-queue",
+        queueId: "stored-queue",
         receiptSha256,
         status: "accepted",
       });
       expect(
         await transport.send(path, {
           ...request,
-          text: format === "action-v1" ? ACTION_ART_NOTICE : ACTION_V1_ART_NOTICE,
+          text: `${expected} extra`,
         }),
       ).toMatchObject({
         status: "ambiguous",
@@ -512,44 +491,39 @@ describe("Codex wakes", () => {
     expect(store.index.rows("messages").map(({ state }) => state)).toEqual(["sent"]);
   });
 
-  it.each([ACTION_V1_ART_NOTICE, ACTION_ART_NOTICE, CURRENT_NOTICE])(
-    "recognizes a queued wake that arrives after the first clear queue read: %s",
-    async (text) => {
-      const codex = fakeCodex(ART);
-      const entry = {
-        clientUserMessageId: "earlier",
-        id: "queue-earlier",
-        input: [
-          {
-            text,
-            type: "text",
-          },
-        ],
-      };
-      const call = codex.client.call.bind(codex.client);
-      let reads = 0;
-      codex.client.call = (method, params) =>
-        method === "thread/queue/list"
-          ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
-          : call(method, params);
-      const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
-      expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });
-      expect(messageWake(store, uuid(1), ART_ROLE, "sent")).toMatchObject({
-        nextAction: "collect-at-safe-boundary",
-        outcome: "guarded",
-        reason: "native-notice-already-queued",
-      });
-      expect(codex.adds()).toHaveLength(0);
-    },
-  );
+  it("recognizes a queued wake that arrives after the first clear queue read", async () => {
+    const text = CURRENT_NOTICE;
+    const codex = fakeCodex(ART);
+    const entry = {
+      clientUserMessageId: "earlier",
+      id: "queue-earlier",
+      input: [
+        {
+          text,
+          type: "text",
+        },
+      ],
+    };
+    const call = codex.client.call.bind(codex.client);
+    let reads = 0;
+    codex.client.call = (method, params) =>
+      method === "thread/queue/list"
+        ? Promise.resolve({ data: reads++ === 0 ? [] : [entry] })
+        : call(method, params);
+    const { send, store } = setup({ connect: () => Promise.resolve(codex.client) });
+    expect(await send(ART_ROLE)).toMatchObject({ status: "guarded" });
+    expect(messageWake(store, uuid(1), ART_ROLE, "sent")).toMatchObject({
+      nextAction: "collect-at-safe-boundary",
+      outcome: "guarded",
+      reason: "native-notice-already-queued",
+    });
+    expect(codex.adds()).toHaveLength(0);
+  });
 
-  it("does not coalesce other roles or edited notices", async () => {
+  it("does not coalesce edited notices", async () => {
     const codex = fakeCodex(ART);
     const call = codex.client.call.bind(codex.client);
-    const texts = [ACTION_V1_ART_NOTICE, ACTION_ART_NOTICE].flatMap((text) => [
-      text.replace(ART_ROLE, TECH_ROLE),
-      `${text} extra`,
-    ]);
+    const texts = [`${CURRENT_NOTICE} extra`, CURRENT_NOTICE.replace("inbox", "inbox --peek")];
     codex.client.call = async (method, params) =>
       method === "thread/queue/list"
         ? {

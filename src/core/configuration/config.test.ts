@@ -71,20 +71,8 @@ describe("validateConfig", () => {
 
   it.each([
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
-    [
-      { ...GAMES, requiredChecks: ["tests"] },
-      "/requiredChecks: is not accepted: remove it; work verify waits for every CI run on the merge",
-    ],
-    [
-      { ...GAMES, integration: { mergeMethod: "merge" } },
-      "/integration: is not accepted: remove it; work verify waits for every CI run on the merge",
-    ],
-    [
-      { ...GAMES, review: [{ mergeMethod: "squash", type: "pr" }] },
-      "/review/0: is not accepted: remove it; work verify closes an item once its commit is on " +
-        "the default branch and every CI run passed",
-    ],
     [{ ...GAMES, review: "chat" }, "/review: must be an array"],
+    [{ ...GAMES, review: [{ type: "pr" }] }, "/review/0: must be an AI review stage"],
     [
       {
         ...GAMES,
@@ -99,9 +87,6 @@ describe("validateConfig", () => {
       },
       "/review/0/blockOnFail: must be a boolean",
     ],
-    [{ ...GAMES, defaultBranch: "trunk" }, "/defaultBranch: is not accepted: remove it"],
-    [{ ...GAMES, remote: "upstream" }, "/remote: is not accepted: remove it"],
-    [{ ...GAMES, coordinator: "games-workspace" }, "/coordinator: is not accepted: remove it"],
     [{ ...GAMES, briefRoot: "docs/roles" }, "/briefRoot: unknown key"],
     [
       { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, briefRoot: "docs" } } },
@@ -144,14 +129,6 @@ describe("validateConfig", () => {
       },
       "coordination-kit/operator is reserved",
     ],
-    [{ ...GAMES, sharedRoles: [] }, "/sharedRoles: is not accepted"],
-    [
-      { ...GAMES, timezone: "America/Toronto" },
-      "/timezone: is not accepted: remove it; schedules use the system time zone",
-    ],
-    [{ ...GAMES, appStateRoot: "var" }, "/appStateRoot: is not accepted"],
-    [{ ...GAMES, appStateRoot: "var" }, "Delivery Kit keeps its own state in .delivery-kit/"],
-    [{ project: { id: "x", roles: ["m"] }, schema: 1 }, "/project: is not accepted"],
     [{ apps: {}, schema: 2 }, "must configure at least one app"],
     [{ ...GAMES, instructionsRoot: "/srv/briefs" }, "/instructionsRoot: must be a relative path"],
     [{ ...GAMES, instructionsRoot: 7 }, "/instructionsRoot: must be a non-empty string"],
@@ -169,10 +146,6 @@ describe("validateConfig", () => {
     [
       { ...GAMES, apps: { ...GAMES.apps, dogs: { ...GAMES.apps.dogs, workSync: "yes" } } },
       "/apps/dogs/workSync: must be a boolean",
-    ],
-    [
-      { ...GAMES, renamed: { cats: "dogs" } },
-      "/renamed: is not accepted: remove it; run migrate with Coordination Kit 20.5.0 first",
     ],
     [
       { ...GAMES, apps: { ...GAMES.apps, cats: { path: "../cats", short: "Cats" } } },

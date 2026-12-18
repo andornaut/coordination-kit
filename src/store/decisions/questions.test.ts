@@ -240,7 +240,7 @@ describe("wake guard", () => {
     expect(questionHoldGuard(store, TECH_ROLE)).toEqual({ status: "clear" });
   });
 
-  it("preserves the receipt and numbering key even after a legacy projection failure", () => {
+  it("preserves the receipt and reserves the numbering key for a store-only answer", () => {
     const store = memory();
     const id = "q-paper";
     const input = { text: "Use linen.", work: "demo-0001" };
@@ -256,12 +256,6 @@ describe("wake guard", () => {
     ).toEqual({
       duplicate: true,
       event: reserved,
-    });
-    store.append({
-      actor: TECH_ACTOR,
-      key: `question.projection:${id}:4`,
-      kind: "question.projection",
-      payload: { id, reason: "work-file-missing", status: "failed" },
     });
     store.rebuild();
     const head = store.head();

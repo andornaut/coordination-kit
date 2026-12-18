@@ -490,7 +490,7 @@ function linkedDecision(store: Store, question: Row): Row | undefined {
   return question.decision == null ? undefined : store.index.get("decisions", [question.decision]);
 }
 
-/** Explicit answers to native prompts come from the user. Leave older unscoped records readable. */
+/** Explicit answers to native prompts come from the user; other questions accept any `by`. */
 function validatePromptRespondent(store: Store, row: Row, by: string): void {
   if (row.state !== "pending" || by === "user") {
     return;
@@ -704,8 +704,7 @@ export function keepAnswerInStore(
     ensure(work === undefined || work === receipt.work, "work-mismatch");
     const duplicate = receipt.projection.status === "store-only";
     if (!duplicate) {
-      // Reserve the mutually exclusive numbering key. Older allocators ignore status,
-      // but cannot append question.answered under an occupied key.
+      // Reserve the mutually exclusive numbering key.
       store.append({
         actor,
         key: `question.answered:${id}`,

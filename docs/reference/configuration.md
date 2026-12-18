@@ -34,12 +34,7 @@ schema 2.
 | `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
 | `review`           | No       | The AI review stage for work items; see [review](#review).                                                |
 
-Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer. The
-keys `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`,
-`coordinator`, `defaultBranch`, `remote`, `requiredChecks` and `integration` are refused with a
-message that says what to do instead; see [CI](#ci) for the last two. `renamed` is not accepted:
-[role rename](commands.md#role-rename) records renames in the store, and Coordination Kit 20.5.0's `migrate`
-converts an existing entry.
+Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer.
 
 ### Remote and default branch
 
@@ -195,10 +190,10 @@ does not bind that role, no report is sent.
 ## Review
 
 The optional `review` array holds at most one stage, the AI review. An absent field or `[]`
-disables review. [AI review](../guides/ai-review.md#configure-a-review) has an example. A PR stage,
-`{"type": "pr"}` with or without `mergeMethod`, is refused with a message to remove it: the
-project merges by its own procedure, and [work verify](commands.md#work-verify) closes an item once
-its commit is on the default branch and every CI run passed.
+disables review. [AI review](../guides/ai-review.md#configure-a-review) has an example. Any other
+stage is `config-invalid`: the project merges by its own procedure, and
+[work verify](commands.md#work-verify) closes an item once its commit is on the default branch and
+every CI run passed.
 
 The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxRounds` and
 `reviewers` are required; the Boolean keys are optional and default to `false`.
@@ -217,16 +212,14 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. `type`, `maxR
   digits, `-` and `_` without `/` or `.`, names `~/.claude/skills/NAME/SKILL.md` for every
   harness and never a file in the checkout. Any other value is a path relative to the checkout
   root, such as `skills/work-review/SKILL.md`; write a root file without an extension as
-  `./NAME`. A `global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit
-  20.5.0 first to convert it.
+  `./NAME`.
 
 ## CI
 
 [work verify](commands.md#work-verify) waits for every CI run the forge reports on the released
 commit and
 requires each to pass. A commit without runs passes once 120 seconds of the wait have passed, so
-the forge can register its runs. There is nothing to configure: `requiredChecks` and
-`integration` are `config-invalid`.
+the forge can register its runs. There is nothing to configure.
 
 The forge is GitHub: each checkout's remote URL names an `OWNER/REPO` repository on `github.com`.
 A checkout without a remote, or whose remote names no GitHub repository, has no CI to wait for,
@@ -253,9 +246,6 @@ Besides tracked files, Coordination Kit leaves these in a checkout:
 | `coordination/`                                              | Ignored | The [journal](store.md) and its writer lock.                              |
 | `wake/`, `channel/`, `artifacts/`                            | Ignored | [Wake files](messages.md#wake-files), channel status files and artifacts. |
 | `workspace-wakes-paused.json`, `work-sync-*.json`            | Ignored | The [wake pause](commands.md#wake-pause) marker and work sync cursors.    |
-
-A `var/` directory holding a journal, registry or state pointer is refused as an unfinished
-layout migration.
 
 Every record stays in the state directory. A state directory that holds
 `coordination-authority.json` needs the

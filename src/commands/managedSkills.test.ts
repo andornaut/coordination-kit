@@ -20,8 +20,7 @@ import { MANAGED_SKILLS, syncJoinedSkills } from "./managedSkills.ts";
 const SKILLS = ".agents/skills";
 const CLAUDE_SKILLS = ".claude/skills";
 const LIFECYCLE = `${SKILLS}/coordination-lifecycle/SKILL.md`;
-const MIGRATE = "run the Coordination Kit 21 migration or";
-const RELINK = `${MIGRATE} replace .claude/skills with a link to ../.agents/skills`;
+const RELINK = "replace .claude/skills with a link to ../.agents/skills";
 
 function put(path: string, bytes: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -58,14 +57,11 @@ function refusal(sync: () => unknown): { code: string; reason: string } {
 }
 
 describe("managed skill sync", () => {
-  it("installs each skill once, links .claude/skills when missing and removes retired folders", () => {
+  it("installs each skill once, links .claude/skills when missing and keeps other skills", () => {
     const { io, root } = fixture();
-    put(join(root, SKILLS, "agent-cleanup", "SKILL.md"), "retired\n");
-    put(join(root, SKILLS, "coordination-recovery", "SKILL.md"), "retired\n");
     put(join(root, SKILLS, "own-skill", "SKILL.md"), "kept\n");
     expect(syncJoinedSkills(io, root)).toEqual({
       linked: true,
-      removed: ["agent-cleanup", "coordination-recovery"],
       updated: [...MANAGED_SKILLS],
     });
     expect(readdirSync(join(root, SKILLS)).sort()).toEqual([...MANAGED_SKILLS, "own-skill"]);
@@ -81,22 +77,16 @@ describe("managed skill sync", () => {
     expect(readlinkSync(join(root, CLAUDE_SKILLS))).toBe(join(root, SKILLS));
   });
 
-  it("installs through a committed .claude/skills link, ignoring a stale sync manifest", () => {
+  it("installs through a committed .claude/skills link", () => {
     const { io, root } = fixture();
     put(join(root, SKILLS, "coordination-session", "SKILL.md"), "committed\n");
-    put(join(root, SKILLS, "coordination-status", "SKILL.md"), "retired\n");
-    put(join(root, SKILLS, ".coordination-kit.json"), "{}\n");
     mkdirSync(join(root, ".claude"));
     symlinkSync("../.agents/skills", join(root, CLAUDE_SKILLS));
     expect(syncJoinedSkills(io, root)).toEqual({
       linked: false,
-      removed: ["coordination-status"],
       updated: [...MANAGED_SKILLS],
     });
-    expect(readdirSync(join(root, SKILLS)).sort()).toEqual([
-      ".coordination-kit.json",
-      ...MANAGED_SKILLS,
-    ]);
+    expect(readdirSync(join(root, SKILLS)).sort()).toEqual([...MANAGED_SKILLS]);
     expect(syncJoinedSkills(io, root)).toBeNull();
   });
 
@@ -137,7 +127,7 @@ describe("managed skill sync", () => {
       code: "skills-layout-invalid",
       reason:
         `.agents/skills/coordination-session links to ${join(scratch, "elsewhere")}: ` +
-        `${MIGRATE} make .agents/skills/coordination-session a folder`,
+        "make .agents/skills/coordination-session a folder",
     });
     expect(readdirSync(join(root, SKILLS))).toEqual(["coordination-session"]);
     expect(refusal(() => syncJoinedSkills(io, join(scratch, "missing")))).toMatchObject({
@@ -160,7 +150,6 @@ describe("managed skill sync", () => {
     const upgraded = kit(scratch, io, { "coordination-lifecycle": { "SKILL.md": "v2\n" } });
     expect(syncJoinedSkills(upgraded, root)).toEqual({
       linked: false,
-      removed: [],
       updated: ["coordination-lifecycle"],
     });
     expect(readFileSync(join(root, LIFECYCLE), "utf8")).toBe("v2\n");

@@ -187,9 +187,7 @@ describe("role join", () => {
     expect(refused.code).toBe(EXIT_REFUSED);
     expect(JSON.parse(refused.err)).toEqual({
       error: "skills-layout-invalid",
-      reason:
-        ".claude/skills is a folder: run the Coordination Kit 21 migration or replace " +
-        ".claude/skills with a link to ../.agents/skills",
+      reason: ".claude/skills is a folder: replace .claude/skills with a link to ../.agents/skills",
     });
     expect(readRegistry(layout)).toEqual(registry);
     expect(events()).toBe(recorded);
