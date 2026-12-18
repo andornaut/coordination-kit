@@ -6,18 +6,20 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  rmSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 const scripts = dirname(fileURLToPath(import.meta.url));
 
 function setup() {
   const root = mkdtempSync(join(tmpdir(), "pack-context-"));
+  onTestFinished(() => rmSync(root, { force: true, recursive: true }));
   mkdirSync(join(root, "scripts"));
   for (const name of ["pack.ts", "guards.ts"]) {
     copyFileSync(join(scripts, name), join(root, "scripts", name));

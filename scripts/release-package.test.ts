@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { packagedDocs } from "./docs-check.ts";
 
@@ -23,6 +23,7 @@ const fixtureCommit = `${"1".repeat(40)}\n`;
 
 function fixture(missingGuide?: string) {
   const base = mkdtempSync(join(tmpdir(), "release-package-"));
+  onTestFinished(() => rmSync(base, { force: true, recursive: true }));
   const source = join(base, "source");
   const output = join(base, "output");
   const staging = join(base, "staging");

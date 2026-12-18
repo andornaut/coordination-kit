@@ -1,9 +1,9 @@
 // The packaged-docs check against fixture trees.
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { docsFindings } from "./docs-check.ts";
 
@@ -12,6 +12,7 @@ const WORK_URL = "https://github.com/example/fixture-kit/blob/main/docs/work/ck-
 /** A tree with the given package.json files list and docs, each path mapped to its text. */
 function tree(files: string[], docs: Record<string, string>): string {
   const directory = mkdtempSync(join(tmpdir(), "docs-check-"));
+  onTestFinished(() => rmSync(directory, { force: true, recursive: true }));
   mkdirSync(join(directory, "docs", "design"), { recursive: true });
   mkdirSync(join(directory, "docs", "guides"));
   mkdirSync(join(directory, "docs", "reference"));

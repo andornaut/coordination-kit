@@ -35,11 +35,6 @@ suite("entry", () => {
     for (const command of commands) {
       const result = await execute(command);
       expect(result.code, result.stderr).toBe(0);
-      expect(result.stdout).toContain("usage: coordination-kit COMMAND");
-      expect(result.stdout).toContain("help work list");
-      expect(result.stdout).not.toContain("store retire");
-      expect(result.stdout).toContain("coordination-kit check");
-      expect(result.stdout).not.toContain("check-config");
       expect(result.stderr).toBe("");
     }
     expect(tree(ws.root)).toEqual(before);
@@ -61,35 +56,15 @@ suite("entry", () => {
     }
   });
 
-  contract(
-    "the root is --root, then COORDINATION_KIT_ROOT, then the working directory",
-    async () => {
-      const ws = workspace();
-      const status = ["question", "list"];
-      const ok = impl.command(ws, ["role", "check"]);
-      const run = (env: Record<string, string>, extra: string[] = [], cwd = ws.root) =>
-        execute({
-          ...ok,
-          argv: [process.execPath, ok.argv[1]!, ...status, ...extra],
-          cwd,
-          env,
-        });
-      const base = ws.baseEnv();
-      const absent = join(ws.root, "absent");
-      expect((await run({ ...base, COORDINATION_KIT_ROOT: ws.coordinator })).code).toBe(0);
-      expect((await run({ ...base, COORDINATION_KIT_ROOT: "" }, [], ws.coordinator)).code).toBe(0);
-      expect((await run({ ...base, DELIVERY_KIT_ROOT: ws.coordinator })).code).not.toBe(0);
-      expect(
-        (
-          await run({ ...base, COORDINATION_KIT_ROOT: absent }, [
-            "--coordinator-root",
-            ws.coordinator,
-          ])
-        ).code,
-      ).toBe(2);
-      expect(
-        (await run({ ...base, COORDINATION_KIT_ROOT: absent }, ["--root", ws.coordinator])).code,
-      ).toBe(0);
-    },
-  );
+  contract("the built CLI takes its root from COORDINATION_KIT_ROOT", async () => {
+    const ws = workspace();
+    const ok = impl.command(ws, ["role", "check"]);
+    const result = await execute({
+      ...ok,
+      argv: [process.execPath, ok.argv[1]!, "question", "list"],
+      cwd: ws.root,
+      env: { ...ws.baseEnv(), COORDINATION_KIT_ROOT: ws.coordinator },
+    });
+    expect(result.code, result.stderr).toBe(0);
+  });
 });

@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
 
 import { checkContext, inspectionContext } from "./package-check.ts";
 import { workerArguments } from "./run.ts";
@@ -29,6 +29,7 @@ describe("test workers", () => {
 describe("native argv", () => {
   it("passes whitespace and shell-shaped filenames literally without a shell command", () => {
     const scratch = mkdtempSync(join(tmpdir(), "native-argv-"));
+    onTestFinished(() => rmSync(scratch, { force: true, recursive: true }));
     const output = join(scratch, "argv.json"),
       marker = join(scratch, "must-not-execute");
     const args = ["space in filename", `literal $(touch ${marker})`];

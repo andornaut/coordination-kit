@@ -1,8 +1,10 @@
 // Scratch game-coordinator trees for tests. Every fixture lives under a fresh temporary directory.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { afterAll, onTestFinished } from "vitest";
 
 import type { Clock } from "./clock.ts";
 import { type GitRunner, systemGit } from "./git.ts";
@@ -85,9 +87,35 @@ function writeJson(path: string, value: unknown): void {
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
+// Directories made outside a test (in a hook or at collection), removed after the file's tests.
+const unfinished: string[] = [];
+afterAll(() => {
+  for (const directory of unfinished.splice(0)) {
+    remove(directory);
+  }
+});
+
+function remove(directory: string): void {
+  rmSync(directory, { force: true, maxRetries: 3, recursive: true });
+}
+
+/**
+ * A fresh temporary directory, removed when the current test finishes or, when made outside a
+ * test, after the file's tests.
+ */
+export function scratchDirectory(prefix: string): string {
+  const directory = mkdtempSync(join(tmpdir(), prefix));
+  try {
+    onTestFinished(() => remove(directory));
+  } catch {
+    unfinished.push(directory);
+  }
+  return directory;
+}
+
 /** A scratch tree: base/game-coordinator with coordination-kit.json and base/<game> per game. */
 export function makeFixture(): Fixture {
-  const base = mkdtempSync(join(tmpdir(), "coordination-kit-"));
+  const base = scratchDirectory("coordination-kit-");
   const root = join(base, "game-coordinator");
   mkdirSync(root);
   execFileSync("git", ["init", "-q", "--initial-branch=main"], { cwd: root });

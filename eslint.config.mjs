@@ -12,6 +12,8 @@ import { plugins, sourceRules, toolingRules } from "./eslint.config.base.mjs";
 
 const KIT_FILES = ["src/**/*.ts"];
 const TEST_FILES = ["src/**/*.test.ts", "scripts/**/*.test.ts"];
+// The shared fixtures register their cleanup with the test runner and never reach a bundle.
+const TEST_HELPERS = ["src/core/testFixtures.ts"];
 const CYCLE_FILES = ["src/**/*.ts", "scripts/**/*.ts", "tests/**/*.ts"];
 
 const IMPORT_X = {
@@ -93,7 +95,7 @@ function boundaryConfigs() {
   return LAYERS.flatMap((layer, index) => layer.map((folder) => layerBoundary(folder, index))).map(
     ({ files, forbid }) => ({
       files,
-      ignores: TEST_FILES,
+      ignores: [...TEST_FILES, ...TEST_HELPERS],
       rules: {
         "no-restricted-imports": [
           "error",

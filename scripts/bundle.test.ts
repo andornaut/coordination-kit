@@ -1,11 +1,11 @@
 // Static checks on the bundles built before the unit suite, and the packed file list.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { packagedDocs } from "./docs-check.ts";
 
@@ -103,7 +103,9 @@ describe("dist/registry.js", () => {
     ]) {
       expect(registry[name], name).toBeDefined();
     }
-    const consumer = join(mkdtempSync(join(tmpdir(), "registry-consumer-")), "consumer.mts");
+    const scratch = mkdtempSync(join(tmpdir(), "registry-consumer-"));
+    onTestFinished(() => rmSync(scratch, { force: true, recursive: true }));
+    const consumer = join(scratch, "consumer.mts");
     const target = JSON.stringify(join(root, "dist/registry.js"));
     writeFileSync(
       consumer,

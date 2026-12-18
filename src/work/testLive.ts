@@ -1,14 +1,14 @@
 // Scratch coordinator, kit and game checkouts with a registry for the work verb, graph and
 // status tests. Synthetic IDs only.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { Io } from "../core/cli/io.ts";
 import { loadLayout } from "../core/configuration/layout.ts";
 import { systemGit } from "../core/git.ts";
-import { TEST_CLOCK } from "../core/testFixtures.ts";
+import { scratchDirectory, TEST_CLOCK } from "../core/testFixtures.ts";
 import { createRegistry, type Registry } from "../registry/index.ts";
 import { appNamed, type ItemRef, listApps } from "./apps.ts";
 import type { WorkContext } from "./context.ts";
@@ -132,7 +132,7 @@ export function liveFixture(
   } = {},
   change?: (roles: Record<string, Record<string, unknown>>) => void,
 ): LiveFixture {
-  const base = mkdtempSync(join(tmpdir(), "work-live-"));
+  const base = scratchDirectory("work-live-");
   const root = join(base, "game-coordinator");
   const kit = join(base, KIT);
   const game = join(base, GAME);

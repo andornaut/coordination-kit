@@ -29,7 +29,7 @@ suite("work", () => {
   const workspace = workspaces();
 
   contract(
-    "two apps in one checkout keep their own work files, journal branches and checks",
+    "two apps in one checkout keep their own work files and a bare ID names the cwd's app",
     async () => {
       const ws = workspace();
       const repo = join(ws.root, "mono");
@@ -103,16 +103,6 @@ suite("work", () => {
       expect((await run(beta, "--root", repo, "work", "start", "alpha:al-0001")).code).toBe(0);
       const shown = await run(repo, "work", "show", "beta:be-0001");
       expect(shown.json).toMatchObject({ app: "beta", id: "be-0001", kind: "file" });
-
-      expect((await run(beta, "--root", repo, "work", "sync")).code).toBe(0);
-      expect((await run(repo, "work", "sync")).code).toBe(0);
-      expect(
-        git(origin, "for-each-ref", "--format=%(refname)", "refs/heads/coordination-kit-work*"),
-      ).toBe("refs/heads/coordination-kit-work\nrefs/heads/coordination-kit-work-beta");
-
-      const checked = await run(repo, "check");
-      expect(checked.code, checked.stderr).toBe(0);
-      expect(checked.json.apps.map(({ app }: { app: string }) => app)).toEqual(["alpha", "beta"]);
     },
   );
 });

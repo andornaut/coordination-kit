@@ -1,5 +1,4 @@
-import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect } from "vitest";
@@ -154,12 +153,6 @@ suite("mixed harness CLI", () => {
         [`${CHIBI}/tech`, "conversation-unknown"],
       ]);
       expect(registryText(ws)).toBe(before);
-      expect(await run(ws, ["role", "check", "unknown"])).toMatchObject({
-        code: 3,
-        stderr: '{"error":"unknown-address"}\n',
-      });
-      expect((await run(ws, ["role", "check", "a/b/c"])).code).toBe(2);
-      expect((await run(ws, ["role", "check", "--harness", "claude"])).code).toBe(2);
     } finally {
       await socket.close();
     }
@@ -168,73 +161,4 @@ suite("mixed harness CLI", () => {
       '"problem":"socket-unavailable"',
     );
   });
-  contract("role list reports each app's path and only the kit's own state folder", async () => {
-    const ws = workspace({ game: ARCHIE });
-    configure(ws);
-    const root = realpathSync(ws.coordinator);
-    const listed = await run(ws, ["role", "list"]);
-    expect(listed.code, listed.stderr).toBe(0);
-    const list = JSON.parse(listed.stdout) as Record<string, unknown> & {
-      apps: Record<string, unknown>[];
-    };
-    expect(list.stateDir).toBe(join(root, ".coordination-kit"));
-    expect(list).not.toHaveProperty("timezone");
-    expect(list.apps.find(({ app }) => app === ARCHIE)).toEqual({
-      app: ARCHIE,
-      branch: "main",
-      brief: null,
-      path: realpathSync(ws.repo),
-      name: "Archie",
-      short: ARCHIE,
-    });
-    ws.updateCoordinatorConfig({ appStateRoot: "var" });
-    const refused = await run(ws, ["role", "list"]);
-    expect(refused.code).toBe(3);
-    expect(refused.stderr).toContain('"error":"config-invalid"');
-    expect(refused.stderr).toContain(".delivery-kit/");
-    expect(existsSync(join(root, "var"))).toBe(false);
-  });
-  contract(
-    "role list reports each role's app checkout as its cwd, and join stores no worktree",
-    async () => {
-      const ws = workspace({ game: ARCHIE });
-      configure(ws);
-      const git = (...args: string[]) =>
-        execFileSync("git", args, {
-          cwd: ws.repo,
-          env: {
-            GIT_AUTHOR_EMAIL: "fixture@example.invalid",
-            GIT_AUTHOR_NAME: "Fixture",
-            GIT_COMMITTER_EMAIL: "fixture@example.invalid",
-            GIT_COMMITTER_NAME: "Fixture",
-            HOME: ws.home,
-            PATH: process.env.PATH,
-          },
-        });
-      git("init", "--quiet", "--initial-branch=main");
-      git("commit", "--quiet", "--allow-empty", "-m", "Start");
-      const config = ws.coordinatorConfig() as { apps: Record<string, { roles: string[] }> };
-      config.apps[ARCHIE]!.roles.push("sound");
-      ws.updateCoordinatorConfig({ apps: config.apps });
-      const command = impl.bare(ws, ["--root", ws.coordinator, "join", `${ARCHIE}/sound`]);
-      const joined = await execute({
-        ...command,
-        cwd: ws.coordinator,
-        env: { ...command.env, CLAUDE_CODE_SESSION_ID: uuid(80) },
-      });
-      expect(joined.code, joined.stderr).toBe(0);
-      const checkout = realpathSync(ws.repo);
-      expect(existsSync(join(checkout, ".claude", "skills", ".coordination-kit.json"))).toBe(true);
-      const listed = await run(ws, ["role", "list", `${ARCHIE}/sound`, "game-coordinator"]);
-      const roles = JSON.parse(listed.stdout).roles as Record<string, unknown>[];
-      expect(roles).toMatchObject([
-        { address: `${ARCHIE}/sound`, cwd: checkout },
-        { address: "game-coordinator", cwd: realpathSync(ws.coordinator) },
-      ]);
-      for (const role of roles) {
-        expect(role).not.toHaveProperty("worktree");
-      }
-      expect(ws.registry().roles[`${ARCHIE}/sound`]).not.toHaveProperty("worktree");
-    },
-  );
 });

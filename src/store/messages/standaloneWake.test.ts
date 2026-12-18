@@ -1,14 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { describe, expect, it, onTestFinished } from "vitest";
+import { beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { NativeConnectionError, type RpcClient, RpcError } from "../../adapters/codex/rpc.ts";
 import { ControlSocketPathError } from "../../adapters/shared/endpoints.ts";
 import { init } from "../../commands/project/init.ts";
 import { loadLayout } from "../../core/configuration/layout.ts";
-import { TEST_CLOCK, TEST_CONTEXT, TEST_GIT } from "../../core/testFixtures.ts";
+import { scratchDirectory, TEST_CLOCK, TEST_CONTEXT, TEST_GIT } from "../../core/testFixtures.ts";
 import { readRegistry, updateRegistry } from "../../registry/store.ts";
 import { Store } from "../db.ts";
 import { setHold } from "../decisions/questions.ts";
@@ -19,21 +18,30 @@ import { wakeRecipient, wakeState } from "./wake.ts";
 const role = "sample/builder";
 const sender = { nativeId: COORDINATOR, role: "sample/reviewer" };
 
-async function setup(unloaded?: "null" | "missing") {
-  const root = mkdtempSync(join(tmpdir(), "standalone-wake-"));
-  TEST_GIT(root, ["init", "-q", "-b", "main"]);
-  // The role's conversation runs in its app's directory in the primary checkout.
-  const cwd = root;
-  writeFileSync(join(root, ".gitignore"), "/.*-kit/\n.worktrees/\n");
-  const io = { cwd: root, env: {}, err: () => {}, out: () => {} };
+// One initialized project with both roles bound; each case works on its own copy.
+let template: string;
+
+beforeAll(async () => {
+  template = scratchDirectory("standalone-wake-");
+  TEST_GIT(template, ["init", "-q", "-b", "main"]);
+  writeFileSync(join(template, ".gitignore"), "/.*-kit/\n.worktrees/\n");
+  const io = { cwd: template, env: {}, err: () => {}, out: () => {} };
   expect(
-    await init(io, root, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),
+    await init(io, template, ["--project", "sample", "--role", "builder", "--role", "reviewer"]),
   ).toBe(0);
-  const layout = loadLayout(root);
-  const before = updateRegistry(TEST_CLOCK, layout, 1, (draft) => {
+  updateRegistry(TEST_CLOCK, loadLayout(template), 1, (draft) => {
     draft.roles[role]!.conversations.codex = TECH;
     draft.roles[sender.role]!.conversations.codex = COORDINATOR;
   });
+});
+
+function setup(unloaded?: "null" | "missing") {
+  const root = scratchDirectory("standalone-wake-");
+  cpSync(template, root, { recursive: true });
+  // The role's conversation runs in its app's directory in the primary checkout.
+  const cwd = root;
+  const layout = loadLayout(root);
+  const before = readRegistry(layout);
   const store = Store.forLayout(TEST_CONTEXT, layout);
   onTestFinished(() => store.close());
   setHold(store, sender, { id: "independent", scope: "role", reason: "review" });
@@ -124,7 +132,7 @@ async function setup(unloaded?: "null" | "missing") {
 
 describe("standalone Codex wake recovery", () => {
   it("skips inventory until the outstanding recipient is unavailable, then rebinds", async () => {
-    const { adds, before, layout, send, state, store, wake } = await setup();
+    const { adds, before, layout, send, state, store, wake } = setup();
     const dir = join(layout.varDir, "handoffs", role);
     mkdirSync(dir, { recursive: true });
     const checkpoint = join(dir, "current.md");
@@ -153,7 +161,7 @@ describe("standalone Codex wake recovery", () => {
   it.each(["null", "missing"] as const)(
     "recovers an unloaded VS Code root with %s direct input among five archived namesakes",
     async (unloaded) => {
-      const { adds, layout, state, thread, wake } = await setup(unloaded);
+      const { adds, layout, state, thread, wake } = setup(unloaded);
       state.archived.push(
         thread("00000000-0000-4000-8000-000000000011"),
         thread("00000000-0000-4000-8000-000000000012"),
@@ -179,7 +187,7 @@ describe("standalone Codex wake recovery", () => {
     ["bound", "codex-replacement-already-bound"],
     ["held", "recipient-hold-active"],
   ] as const)("preserves binding and pending queue when %s", async (scenario, reason) => {
-    const { adds, before, layout, send, state, store, thread, wake } = await setup("null");
+    const { adds, before, layout, send, state, store, thread, wake } = setup("null");
     switch (scenario) {
       case "renamed":
         state.archived[0]!.name = "Changed";
@@ -233,7 +241,7 @@ describe("standalone Codex wake recovery", () => {
     expect(adds()).toEqual([]);
   });
   it("can verify an archived ID after a refused read and find the replacement on the last page", async () => {
-    const { adds, state, thread, wake } = await setup();
+    const { adds, state, thread, wake } = setup();
     state.refused = true;
     state.next = state.live;
     state.live = [{ ...thread("00000000-0000-4000-8000-000000000055"), name: "Other" }];
@@ -241,7 +249,7 @@ describe("standalone Codex wake recovery", () => {
     expect(adds().map((p) => p.threadId)).toEqual([TECH_CODEX]);
   });
   it("refuses a competing revision while listing", async () => {
-    const { adds, before, layout, state, store, wake } = await setup();
+    const { adds, before, layout, state, store, wake } = setup();
     state.onList = () => {
       state.onList = () => {};
       updateRegistry(TEST_CLOCK, layout, before.revision, (draft) => {
@@ -254,7 +262,7 @@ describe("standalone Codex wake recovery", () => {
     expect(adds()).toEqual([]);
   });
   it("names the failed native exchange and propagates an unexpected error", async () => {
-    const { adds, layout, store } = await setup();
+    const { adds, layout, store } = setup();
     const wakeWith = (connect: () => Promise<RpcClient>) =>
       wakeRecipient({ layout, store, env: {}, ports: { connect } }, role);
     const failing = (error: Error) => () => Promise.reject(error);
