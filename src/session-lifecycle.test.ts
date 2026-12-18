@@ -109,6 +109,10 @@ test("status reports Coordination Kit's role check and wakes beside the session 
   assert.equal(report.schema, 1);
   assert.equal(report.codexControlSocket, "/run/codex/control.sock");
   assert.deepEqual(report.wakes, { paused: false });
+  assert.deepEqual(report.coordination, {
+    status: "available",
+    roles: { coordinator: { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+  });
   assert.equal(report.delivery.runner.status, "unavailable");
   assert.match(report.delivery.runner.reason, /Delivery Kit status did not describe the runner/);
   assert.deepEqual(report.roleCheck, {
@@ -134,10 +138,11 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
   ]);
   assert.deepEqual(
-    ck.calls.slice(-2).map(({ args }) => args),
+    ck.calls.slice(-3).map(({ args }) => args.slice(0, 4)),
     [
       ["role", "check", "coordinator"],
       ["wake", "status"],
+      ["status", "--format", "json", "--since"],
     ],
   );
   state.roles[0]!.conversations = { claude: target, codex: null };
@@ -148,6 +153,19 @@ test("status reports Coordination Kit's role check and wakes beside the session 
     "coordination-kit role check reported failing roles: coordinator (unbound)",
     "delivery-kit status unavailable: Delivery Kit status did not describe the runner",
   ]);
+  // An unreadable store leaves every count unknown rather than zero.
+  state.coordination = { store: { status: "unavailable", reason: "store-unreadable" } };
+  assert.equal(await main(ports, ["status", "--root", root, "coordinator"]), 0);
+  assert.deepEqual(report.coordination, {
+    status: "unavailable",
+    reason: "store unavailable: store-unreadable",
+    roles: { coordinator: { pendingQuestions: null, activeHolds: null, unread: null } },
+  });
+  assert.ok(
+    report.problems.includes(
+      "coordination-kit status unavailable: store unavailable: store-unreadable",
+    ),
+  );
 });
 
 test("Claude channel refuses a symlink config without changing its target", (t) => {

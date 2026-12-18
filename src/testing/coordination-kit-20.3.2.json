@@ -89,5 +89,107 @@
     ],
     "root": "/workspace",
     "stateDir": "/workspace/.coordination-kit"
+  },
+  "status": {
+    "activeHolds": [
+      {
+        "id": "h-ada-tech-1",
+        "reason": "Wait for the palette decision",
+        "releasedAt": null,
+        "role": "ada/tech",
+        "scope": "role:ada/art",
+        "setAt": "2026-12-18T01:20:26.313Z",
+        "source": null,
+        "state": "active"
+      },
+      {
+        "id": "h-coordination-kit-operator-1",
+        "reason": "Release freeze",
+        "releasedAt": null,
+        "role": "coordination-kit/operator",
+        "scope": "app:kit",
+        "setAt": "2026-12-18T01:20:26.351Z",
+        "source": null,
+        "state": "active"
+      }
+    ],
+    "apps": [
+      {
+        "app": "ada",
+        "checkout": "/workspace/ada",
+        "main": "2a716b374f2310040e2aabef831c8c11988f297f",
+        "name": "ada",
+        "originMain": null,
+        "path": "/workspace/ada",
+        "reason": null,
+        "roles": ["ada/art", "ada/tech"],
+        "status": "available"
+      },
+      {
+        "app": "kit",
+        "checkout": "/workspace/kit",
+        "main": "701c77450d45a393f36cd22c9fa792607658407c",
+        "name": "kit",
+        "originMain": null,
+        "path": "/workspace/kit",
+        "reason": null,
+        "roles": ["kit"],
+        "status": "available"
+      }
+    ],
+    "filters": {
+      "address": null,
+      "audit": false,
+      "since": "2026-12-18T01:20:26.000Z",
+      "states": []
+    },
+    "items": [],
+    "pendingQuestions": [
+      {
+        "closedAt": null,
+        "decision": null,
+        "id": "q-ada-tech-1",
+        "openedAt": "2026-12-18T01:20:26.270Z",
+        "options": [
+          {
+            "label": "Warm"
+          },
+          {
+            "label": "Cool"
+          }
+        ],
+        "reason": null,
+        "role": "ada/tech",
+        "state": "pending",
+        "title": "Which palette?",
+        "work": null
+      }
+    ],
+    "recentActivity": [],
+    "recentCompletions": [],
+    "root": "/workspace",
+    "schema": 3,
+    "store": {
+      "status": "available"
+    },
+    "unmatchedRequests": [],
+    "unread": [
+      {
+        "from": "coordination-kit/operator",
+        "id": "6fe2bacc-cc79-4b3f-8c24-14a051e38a98",
+        "to": "ada/tech",
+        "wake": {
+          "blocker": {
+            "id": "q-ada-tech-1",
+            "kind": "question",
+            "owner": "ada/tech"
+          },
+          "nextAction": "collect-at-safe-boundary",
+          "outcome": "guarded",
+          "reason": "recipient-question-pending",
+          "wake": "a86becbc-e8de-487e-b85d-0e5cc1e11078"
+        }
+      }
+    ]
   }
 }

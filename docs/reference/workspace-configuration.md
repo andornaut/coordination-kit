@@ -304,6 +304,7 @@ imports no Coordination Kit modules and reads none of its files.
 | `role check [ADDRESS...]`                  | The identity part of `status`, and the guard before each launch by `start` and each `brief --send`: the role is bound, its conversation exists on its harness, the Codex socket answers and the worktree exists |
 | `question list --state pending`            | Roles whose frontends `stop` must leave open                                                                                                                                                                    |
 | `wake status`, `wake pause`, `wake resume` | The wake pause in `status`, and around `stop` and a full `start`                                                                                                                                                |
+| `status --format json --since NOW`         | Each selected role's pending questions, active holds and unread messages in `status`                                                                                                                            |
 | `msg send --key KEY`                       | Startup briefs for launched sessions and `brief --send`, keyed so a retry returns the stored original                                                                                                           |
 | `wake channel`                             | The MCP channel server in each Claude frontend's launch configuration                                                                                                                                           |
 
@@ -313,6 +314,43 @@ reported state directory, and Workspace Kit locks and briefs under
 `<root>/.workspace-kit/`. Session names and role worktrees come from
 `role list`; see [Session names](#session-names) and
 [Role worktrees](#role-worktrees).
+
+### Coordination counts
+
+`status` runs `coordination-kit status --format json --since NOW` once for the
+workspace. `--since` drops closed work items and history, which Workspace Kit
+does not read; it does not limit the store sections below. The report's
+`coordination` field has `status`, Coordination Kit's store status, and
+`roles`, three counts for each selected role:
+
+| Count              | Coordination Kit entries                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pendingQuestions` | `pendingQuestions` whose `role`, the role that opened the question, is the role                                                                                 |
+| `activeHolds`      | `activeHolds` that hold the role, as Coordination Kit's wake guard decides: scope `role` owned by the role, `role:ADDRESS` of the role, or `app:APP` of its app |
+| `unread`           | `unread` originals whose `to` is the role                                                                                                                       |
+
+A hold that the role set on another role counts for the held role, not for
+its owner. A work hold holds no role and is not counted.
+
+```json
+{
+  "coordination": {
+    "status": "available",
+    "roles": {
+      "ada/art": { "pendingQuestions": 0, "activeHolds": 1, "unread": 0 },
+      "ada/tech": { "pendingQuestions": 1, "activeHolds": 0, "unread": 1 }
+    }
+  }
+}
+```
+
+`status` is `absent`, with every count `0`, when the workspace has no store
+yet. When the call fails, its output is unexpected or the store is
+unavailable, `status` is `unavailable` with a `reason`, every count is `null`, and the
+report adds the problem `coordination-kit status unavailable: REASON`. A
+partial report, which Coordination Kit prints with exit 1 when an app is
+unavailable, still counts the store. The counts come from Coordination Kit's
+records; Workspace Kit does not read prompts from panes.
 
 ## Compatibility
 

@@ -443,3 +443,180 @@ export function roleCheckBlock(ports: Ports, root: string, role: string): RoleCh
     return { reason: errorMessage(error), roleCheck: null };
   }
 }
+
+/** The store sections of `status` that Workspace Kit counts per role. */
+export interface CoordinationStore {
+  /** Coordination Kit's store status: `absent` means nothing is recorded. */
+  status: "available" | "absent" | "unavailable";
+  reason?: string;
+  pendingQuestions: { id: string; role: string }[];
+  activeHolds: { id: string; role: string | null; scope: string }[];
+  unread: { id: string; to: string }[];
+}
+
+const STORE_STATES: readonly unknown[] = ["available", "absent", "unavailable"];
+
+/**
+ * Normalise `status --format json` output (Coordination Kit 20.3.2, schema 3). Workspace Kit reads
+ * only the store sections:
+ *
+ *   {"schema": 3, "store": {"status": "available"|"absent"|"unavailable", "reason"?},
+ *    "pendingQuestions": [{"id", "role", "state": "pending", ...}],
+ *    "activeHolds": [{"id", "role": ADDRESS|null, "scope", ...}],
+ *    "unread": [{"id", "from", "to", "wake"}], ...}
+ *
+ * A question's `role` is the role that opened it. A hold's `role` is its owner, and its `scope` is
+ * `role` (the owner itself), `role:ADDRESS`, `app:APP` or a work scope. An unread original's `to`
+ * is its recipient.
+ */
+export function normaliseCoordinationStatus(raw: unknown): CoordinationStore {
+  const invalid = (detail: string) =>
+    new Error(`Unexpected coordination-kit status output: ${detail}`);
+  if (!isObject(raw) || raw.schema !== 3) {
+    throw invalid("schema");
+  }
+  const { store } = raw;
+  if (
+    !isObject(store) ||
+    !STORE_STATES.includes(store.status) ||
+    !(store.reason === undefined || text(store.reason))
+  ) {
+    throw invalid("store");
+  }
+  const list = (field: string, valid: (entry: Record<string, unknown>) => boolean) => {
+    const entries = raw[field];
+    if (!Array.isArray(entries) || !(entries as unknown[]).every((e) => isObject(e) && valid(e))) {
+      throw invalid(field);
+    }
+    return entries as Record<string, unknown>[];
+  };
+  const pendingQuestions = list(
+    "pendingQuestions",
+    (question) => text(question.id) && text(question.role) && question.state === "pending",
+  ).map(({ id, role }) => ({ id: id as string, role: role as string }));
+  const activeHolds = list(
+    "activeHolds",
+    (hold) => text(hold.id) && (hold.role === null || text(hold.role)) && text(hold.scope),
+  ).map(({ id, role, scope }) => ({
+    id: id as string,
+    role: role as string | null,
+    scope: scope as string,
+  }));
+  const unread = list("unread", (message) => text(message.id) && text(message.to)).map(
+    ({ id, to }) => ({ id: id as string, to: to as string }),
+  );
+  return {
+    status: store.status as CoordinationStore["status"],
+    ...(store.reason === undefined ? {} : { reason: store.reason }),
+    pendingQuestions,
+    activeHolds,
+    unread,
+  };
+}
+
+/**
+ * Whether an active hold holds a role, as Coordination Kit's wake guard decides: a role hold on it
+ * (scope `role` owned by it, or `role:ADDRESS`) or an app hold on its app.
+ */
+export function holdsRole(
+  hold: CoordinationStore["activeHolds"][number],
+  entry: Pick<RoleEntry, "address" | "app">,
+): boolean {
+  return (
+    (hold.scope === "role" && hold.role === entry.address) ||
+    hold.scope === `role:${entry.address}` ||
+    hold.scope === `app:${entry.app}`
+  );
+}
+
+/** One role's Coordination Kit counts; each is null when unknown. */
+export interface RoleCoordination {
+  pendingQuestions: number | null;
+  activeHolds: number | null;
+  unread: number | null;
+}
+
+/** The coordination part of `status`: the store status and each selected role's counts. */
+export interface CoordinationReport {
+  status: CoordinationStore["status"];
+  reason?: string;
+  roles: Record<string, RoleCoordination>;
+}
+
+/** Count each role's pending questions, the active holds on it and its unread originals. */
+export function countCoordination(
+  roleList: RoleList,
+  roles: string[],
+  store: CoordinationStore,
+): CoordinationReport {
+  const known = store.status !== "unavailable";
+  const count = (matches: number) => (known ? matches : null);
+  return {
+    status: store.status,
+    ...(store.reason === undefined ? {} : { reason: store.reason }),
+    roles: Object.fromEntries(
+      roles.map((address) => {
+        const entry = roleEntry(roleList, address);
+        return [
+          address,
+          {
+            pendingQuestions: count(
+              store.pendingQuestions.filter((question) => question.role === address).length,
+            ),
+            activeHolds: count(store.activeHolds.filter((hold) => holdsRole(hold, entry)).length),
+            unread: count(store.unread.filter((message) => message.to === address).length),
+          },
+        ];
+      }),
+    ),
+  };
+}
+
+/**
+ * Read the selected roles' coordination counts with one `status --format json` for the workspace.
+ * `--since NOW` drops closed items and history, which Workspace Kit does not read; pending
+ * questions, active holds and unread originals are not limited by it. Coordination Kit exits 1
+ * with a partial report when the store or an app is unavailable, so a report on exit 0 or 1 is
+ * read. A failed call, unexpected output or an unavailable store reports `unavailable` with its
+ * reason and every count as null, never as zero.
+ */
+export function coordinationStatus(
+  ports: Ports,
+  root: string,
+  roleList: RoleList,
+  roles: string[],
+): CoordinationReport {
+  const unknown = (reason: string): CoordinationReport =>
+    countCoordination(roleList, roles, {
+      status: "unavailable",
+      reason,
+      pendingQuestions: [],
+      activeHolds: [],
+      unread: [],
+    });
+  const since = new Date((ports.now ?? Date.now)()).toISOString();
+  let result: ProcessResult;
+  try {
+    result = runCk(ports, root, ["status", "--format", "json", "--since", since]);
+  } catch (error) {
+    return unknown(errorMessage(error));
+  }
+  if (result.error || (result.status !== 0 && result.status !== 1)) {
+    return unknown(processFailure(result));
+  }
+  let output: unknown;
+  try {
+    output = JSON.parse(result.stdout ?? "");
+  } catch {
+    return unknown(result.status === 0 ? "printed invalid JSON" : processFailure(result));
+  }
+  let store: CoordinationStore;
+  try {
+    store = normaliseCoordinationStatus(output);
+  } catch (error) {
+    return unknown(errorMessage(error));
+  }
+  return store.status === "unavailable"
+    ? unknown(`store unavailable: ${store.reason ?? "no reason given"}`)
+    : countCoordination(roleList, roles, store);
+}

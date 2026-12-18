@@ -14,6 +14,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import { EXIT_OK, EXIT_PROBLEMS, helpText, parseCommand, workspaceRoot } from "./command-line.ts";
 import {
+  coordinationStatus,
   errorMessage,
   failingRoles,
   readRoleList,
@@ -504,8 +505,8 @@ async function sessionReport(
       }
     });
   }
-  // Status adds Coordination Kit's identity checks, the wake pause and the
-  // Delivery Kit runner to the process and pane facts above.
+  // Status adds Coordination Kit's identity checks, the wake pause, each role's questions, holds
+  // and unread messages, and the Delivery Kit runner to the process and pane facts above.
   let status = {};
   if (command === "status") {
     let identity: RoleCheckResult | null = null;
@@ -525,6 +526,10 @@ async function sessionReport(
     } catch (error) {
       problems.push(errorMessage(error));
     }
+    const coordination = coordinationStatus(ports, root, roleList, options.roles);
+    if (coordination.status === "unavailable") {
+      problems.push(`coordination-kit status unavailable: ${String(coordination.reason)}`);
+    }
     const delivery = deliveryDiagnostics(ports, root);
     if (delivery.runner.status === "unavailable") {
       problems.push(`delivery-kit status unavailable: ${String(delivery.runner.reason)}`);
@@ -532,6 +537,7 @@ async function sessionReport(
     status = {
       roleCheck: identity,
       wakes: { paused },
+      coordination,
       delivery: { managed: settings.deliveryManaged, ...delivery },
     };
   }

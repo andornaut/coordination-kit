@@ -15,13 +15,13 @@ and `--version` print text. Usage errors and failures print
 | 2    | Usage error.                                                                                                                                                                                                                       |
 | 3    | Refusal: `workspace-kit.json` is missing (`{"error": "config-missing", "path": PATH}` on stderr) or an `ADDRESS` is unknown (`{"error": "unknown-address", "address": ADDRESS}`), the shape Coordination Kit and Delivery Kit use. |
 
-| Command  | Report                                                                                                                                         |
-| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                              |
-| `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
-| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                   |
-| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                            |
-| `stop`   | `sessions`, `runner` and `wakes`                                                                                                               |
+| Command  | Report                                                                                                                                                         |
+| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `check`  | `ok`, `revision`, `kits`, `coordination.check`, `delivery` (`managed` and `check`) and `problems`                                                              |
+| `status` | `revision`, `verification`, `codexControlSocket`, `roleCheck`, `wakes`, `coordination`, `delivery` (`managed`, `runner` and `apps`), `sessions` and `problems` |
+| `brief`  | `revision`, `verification`, `codexControlSocket`, `sessions` with each brief, and `problems`                                                                   |
+| `start`  | `sessions`, `runner`, `wakes` (`paused`, `resumed` and any `reason`) and `problems`                                                                            |
+| `stop`   | `sessions`, `runner` and `wakes`                                                                                                                               |
 
 `verification` in the `status` and `brief` reports is a fixed note: the native
 project, pending questions, quota, HOLD and Remote Control connection need the
@@ -39,9 +39,11 @@ tmux session, that each selected role's worktree exists, and that each
 
 `status` covers runtime only and changes nothing. It reports each selected
 session's tmux pane, frontend and conversation,
-`coordination-kit role check`, the workspace wake pause, and
-`delivery-kit status --root ROOT` for the runner with each delivery app's last
-outcome. When the Delivery Kit status call fails, `delivery.runner` is
+`coordination-kit role check`, the workspace wake pause, each role's pending
+questions, active holds and unread messages from `coordination-kit status`
+([Coordination counts](../reference/workspace-configuration.md#coordination-counts)),
+and `delivery-kit status --root ROOT` for the runner with each delivery app's
+last outcome. When the Delivery Kit status call fails, `delivery.runner` is
 `{"status": "unavailable", "reason": REASON}` and `problems` adds
 `delivery-kit status unavailable: REASON`. A live frontend without its
 [remote configuration](../reference/workspace-configuration.md#remote-configuration)

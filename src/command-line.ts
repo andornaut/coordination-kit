@@ -91,10 +91,11 @@ export const commands: Record<string, CommandSpec> = {
     title: "Report sessions, role checks, wakes and the delivery runner.",
     description:
       "Read-only and runtime only. Report each selected session's tmux pane and " +
-      "conversation, coordination-kit role check, the workspace wake pause and " +
-      "delivery-kit status for the runner. Print one JSON report and exit 0. Without " +
-      "ADDRESS, report every role. --harness needs ADDRESS and reports the sessions as they " +
-      "would launch on that harness, as handoff preparation inspects them.",
+      "conversation, coordination-kit role check, the workspace wake pause, each role's " +
+      "pending questions, active holds and unread messages, and delivery-kit status for " +
+      "the runner. Print one JSON report and exit 0. Without ADDRESS, report every role. " +
+      "--harness needs ADDRESS and reports the sessions as they would launch on that " +
+      "harness, as handoff preparation inspects them.",
   },
   brief: {
     addresses: "required",

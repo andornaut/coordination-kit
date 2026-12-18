@@ -53,6 +53,13 @@ export interface FixtureState {
   paused?: boolean;
   /** Findings `check` reports; it exits 1 when there are any. */
   findings?: unknown[];
+  /** The store sections `status` prints; defaults to an available store with nothing recorded. */
+  coordination?: {
+    store?: unknown;
+    pendingQuestions?: unknown[];
+    activeHolds?: unknown[];
+    unread?: unknown[];
+  };
   [field: string]: unknown;
 }
 
@@ -63,7 +70,7 @@ export type FixturePort = CkPort & {
 
 /**
  * state: {revision, roles: [entries], codexControlSocket?, stateDir?, root?, appBriefs?,
- * questions?: [], paused?: boolean, findings?: []}. Like Coordination Kit, the port reports the
+ * questions?: [], paused?: boolean, findings?: [], coordination?}. Like Coordination Kit, the port reports the
  * --root it was given, a state directory beneath it, and every app of the listed roles with its
  * ID as its name, its short name and its brief from appBriefs, else null. An app's path is the
  * directory above its first role's `.worktrees/`, else that role's cwd for a named role and the
@@ -116,6 +123,22 @@ export function coordinationKit(state: FixtureState): FixturePort {
           schema: 1,
         }),
         stderr: "",
+      };
+    } else if (args[0] === "status") {
+      reply = {
+        schema: 3,
+        root: state.root ?? root,
+        store: { status: "available" },
+        filters: { address: null, audit: false, since: null, states: [] },
+        apps: [],
+        items: [],
+        pendingQuestions: [],
+        activeHolds: [],
+        unread: [],
+        unmatchedRequests: [],
+        recentActivity: [],
+        recentCompletions: [],
+        ...state.coordination,
       };
     } else if (command === "question list") {
       reply = { schema: 1, questions: state.questions ?? [] };

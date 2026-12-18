@@ -6,7 +6,10 @@ import { test } from "vitest";
 import {
   ckJson,
   coordinationCheck,
+  coordinationStatus,
+  countCoordination,
   failingRoles,
+  normaliseCoordinationStatus,
   normaliseQuestionList,
   normaliseRoleList,
   pendingQuestionRoles,
@@ -113,6 +116,118 @@ test("real Coordination Kit 20.3.2 role list output is accepted with app and rol
       ["workspace", null],
     ],
   );
+});
+
+test("real Coordination Kit 20.3.2 status output is counted per role", () => {
+  // Captured with --since from the same kind of throwaway root: ada/tech opened a pending question
+  // and set a hold on ada/art, the operator set an app hold on kit and sent ada/tech a message.
+  const captured = JSON.parse(
+    readFileSync(new URL("testing/coordination-kit-20.3.2.json", import.meta.url), "utf8"),
+  ) as { "role-list": unknown; status: unknown };
+  const list = normaliseRoleList(captured["role-list"]);
+  const store = normaliseCoordinationStatus(captured.status);
+  assert.deepEqual(store, {
+    status: "available",
+    pendingQuestions: [{ id: "q-ada-tech-1", role: "ada/tech" }],
+    activeHolds: [
+      { id: "h-ada-tech-1", role: "ada/tech", scope: "role:ada/art" },
+      { id: "h-coordination-kit-operator-1", role: "coordination-kit/operator", scope: "app:kit" },
+    ],
+    unread: [{ id: "6fe2bacc-cc79-4b3f-8c24-14a051e38a98", to: "ada/tech" }],
+  });
+  assert.deepEqual(countCoordination(list, Object.keys(list.roles), store), {
+    status: "available",
+    roles: {
+      "ada/art": { pendingQuestions: 0, activeHolds: 1, unread: 0 },
+      "ada/tech": { pendingQuestions: 1, activeHolds: 0, unread: 1 },
+      kit: { pendingQuestions: 0, activeHolds: 1, unread: 0 },
+      workspace: { pendingQuestions: 0, activeHolds: 0, unread: 0 },
+    },
+  });
+  // A hold with scope "role" holds its owner.
+  const own = { ...store, activeHolds: [{ id: "h", role: "kit", scope: "role" }] };
+  assert.equal(countCoordination(list, ["kit"], own).roles.kit?.activeHolds, 1);
+});
+
+test("an unavailable or unexpected Coordination Kit status leaves the counts unknown", () => {
+  const roleList = normaliseRoleList(output());
+  const roles = ["ada/tech"];
+  const unknown = { "ada/tech": { pendingQuestions: null, activeHolds: null, unread: null } };
+  const status = (store: unknown, fields: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      schema: 3,
+      store,
+      pendingQuestions: [],
+      activeHolds: [],
+      unread: [],
+      ...fields,
+    });
+  const calls: string[][] = [];
+  const read = (reply: { status: number; stdout?: string; stderr?: string }) =>
+    coordinationStatus(
+      {
+        ck: (_root, args) => {
+          calls.push(args);
+          return reply;
+        },
+        env: {},
+        now: () => Date.parse("2026-12-18T01:00:00.000Z"),
+      },
+      "/games",
+      roleList,
+      roles,
+    );
+  assert.deepEqual(read({ status: 0, stdout: status({ status: "absent" }) }), {
+    status: "absent",
+    roles: { "ada/tech": { pendingQuestions: 0, activeHolds: 0, unread: 0 } },
+  });
+  assert.deepEqual(calls[0], ["status", "--format", "json", "--since", "2026-12-18T01:00:00.000Z"]);
+  // Exit 1 with a report: an app is unavailable, but the store was read.
+  const partial = status({ status: "available" }, { unread: [{ id: "m", to: "ada/tech" }] });
+  assert.equal(read({ status: 1, stdout: partial }).roles["ada/tech"]?.unread, 1);
+  for (const [reply, reason] of [
+    [
+      { status: 1, stdout: status({ status: "unavailable", reason: "store-unreadable" }) },
+      "store unavailable: store-unreadable",
+    ],
+    [
+      { status: 1, stdout: "", stderr: "coordination-kit: journal-busy\n" },
+      "coordination-kit: journal-busy",
+    ],
+    [{ status: 2, stdout: "", stderr: "" }, "exit 2"],
+    [{ status: 0, stdout: "{" }, "printed invalid JSON"],
+    [
+      { status: 0, stdout: status({ status: "available" }, { schema: 2 }) },
+      "Unexpected coordination-kit status output: schema",
+    ],
+    [
+      { status: 0, stdout: status({ status: "fine" }) },
+      "Unexpected coordination-kit status output: store",
+    ],
+    [
+      { status: 0, stdout: status({ status: "available" }, { unread: [{ id: "m" }] }) },
+      "Unexpected coordination-kit status output: unread",
+    ],
+    [
+      {
+        status: 0,
+        stdout: status(
+          { status: "available" },
+          { pendingQuestions: [{ id: "q", role: "ada/tech", state: "answered" }] },
+        ),
+      },
+      "Unexpected coordination-kit status output: pendingQuestions",
+    ],
+    [
+      {
+        status: 0,
+        stdout: status({ status: "available" }, { activeHolds: [{ id: "h", role: null }] }),
+      },
+      "Unexpected coordination-kit status output: activeHolds",
+    ],
+  ] as const) {
+    assert.deepEqual(read(reply), { status: "unavailable", reason, roles: unknown }, reason);
+  }
 });
 
 test("role list output that breaks the contract is refused", () => {
