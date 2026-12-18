@@ -377,9 +377,12 @@ test("--held --new launches a fresh Claude handoff target that joins first", asy
   assert.doesNotMatch(launches[0]!, /'--resume'/);
   const brief = readFileSync(session.brief.path, "utf8");
   const ckCommand = `node '${join(root, "node_modules/@andornaut/coordination-kit/dist/cli.js")}' --root '${root}'`;
-  assert.ok(brief.includes(`First run ${ckCommand} join coordinator,`));
-  assert.ok(brief.includes(`\nUse ${ckCommand}\n`));
-  assert.match(brief, /keep the handoff hold/);
+  assert.ok(
+    brief.includes(
+      `\nNot registered yet: first run ${ckCommand} join coordinator and keep the handoff hold.\n`,
+    ),
+  );
+  assert.ok(brief.includes(`\nCLI: ${ckCommand}\n`));
   assert.equal(session.orientation.state, "not-sent");
 
   // A Codex target cannot be created, and --new needs --held.
@@ -695,17 +698,16 @@ test("brief CLI writes orientation only and never launches or messages", async (
   assert.equal(Object.hasOwn(output.sessions[1], "worktree"), false);
   const read = (session: Session) => readFileSync(session.brief!.path, "utf8");
   const [coordinator, reviewer] = output.sessions.map(read);
-  assert.match(coordinator, /^Role coordinator on codex\./m);
+  assert.match(coordinator, /^Role coordinator on codex,/m);
   const command = cliCommand(installedMessaging(root).cli!, root);
   const dir = dirname(root);
   const expected = [
-    "Orientation only. Preserve native questions, WIP and independent holds.",
-    `Role reporting/reviewer on claude. Conversation ${target}. Registry revision 14.`,
-    `Use ${command}`,
-    "Checkpoint .coordination-kit/handoffs/reporting/reviewer/current.md.",
-    `Working directory ${dir}/reporting.`,
-    "Preserve the handoff hold.",
-    "Follow the registered scope and preserve active holds and pending decisions.",
+    "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
+    `Role reporting/reviewer on claude, conversation ${target}, registry revision 14.`,
+    `CLI: ${command}`,
+    "Checkpoint: .coordination-kit/handoffs/reporting/reviewer/current.md",
+    `Working directory: ${dir}/reporting`,
+    "Keep the handoff hold.",
     "",
     "## App brief: docs/roles/reporting.md",
     "",

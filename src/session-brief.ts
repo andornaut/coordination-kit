@@ -52,21 +52,17 @@ export function startupBrief(
   const { app, roleBrief } = roleEntry(roleList, session.role);
   const appBrief = roleList.apps[app]?.brief ?? null;
   const facts = [
-    "Orientation only. Preserve native questions, WIP and independent holds.",
+    "Startup orientation. Follow the registered scope; keep pending questions, WIP and holds.",
     // A fresh handoff target joins its role before anything else.
     ...(session.registered === false
-      ? [
-          "This conversation is not registered yet. " +
-            `First run ${command} join ${session.role}, and keep the handoff hold.`,
-        ]
+      ? [`Not registered yet: first run ${command} join ${session.role} and keep the handoff hold.`]
       : []),
-    `Role ${session.role} on ${session.harness}. Conversation ${session.id}. ` +
-      `Registry revision ${roleList.revision}.`,
-    `Use ${command}`,
-    `Checkpoint ${fromRoot(root, checkpointFor(layout, session.role))}.`,
-    `Working directory ${session.cwd}.`,
-    held ? "Preserve the handoff hold." : "No handoff hold asserted by startup.",
-    "Follow the registered scope and preserve active holds and pending decisions.",
+    `Role ${session.role} on ${session.harness}, conversation ${session.id}, ` +
+      `registry revision ${roleList.revision}.`,
+    `CLI: ${command}`,
+    `Checkpoint: ${fromRoot(root, checkpointFor(layout, session.role))}`,
+    `Working directory: ${session.cwd}`,
+    ...(held ? ["Keep the handoff hold."] : []),
     "",
   ].join("\n");
   const text = facts + briefSection(root, "App", appBrief) + briefSection(root, "Role", roleBrief);
