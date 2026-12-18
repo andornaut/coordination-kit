@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -42,7 +41,7 @@ function setup(
           maxRounds: 2,
           reviewers: reviewers.map((name) => ({
             name,
-            model: model ?? name,
+            model: model ?? { codex: name },
             skill,
           })),
         },
@@ -60,7 +59,8 @@ function setup(
   advance("first");
   return {
     input: {
-      env: process.env,
+      // A Codex session reviews unless a test names another caller.
+      env: { CODEX_THREAD_ID: "fixture-thread", PATH: process.env.PATH } as NodeJS.ProcessEnv,
       git: localGit(process.env),
       id: "ck-0001",
       root,
@@ -115,7 +115,9 @@ describe("AI work review", () => {
                 type: "ai",
                 blockOnFail: true,
                 runByDefault,
-                reviewers: [{ model: "fixture", name: "correctness", skill: "SKILL.md" }],
+                reviewers: [
+                  { model: { codex: "fixture" }, name: "correctness", skill: "SKILL.md" },
+                ],
                 maxRounds: 1,
               },
             ],
@@ -215,10 +217,10 @@ describe("AI work review", () => {
   });
 
   it("binds the result to the contents of the canonical global Claude skill", () => {
-    const { input } = setup(undefined, ["first"], "global:coordination-work-review");
+    const { input } = setup(undefined, ["first"], "coordination-work-review");
     const home = join(input.root, "home");
     const directory = join(home, ".claude/skills/coordination-work-review");
-    const candidate = { ...input, env: { HOME: home } };
+    const candidate = { ...input, env: { ...input.env, HOME: home } };
     mkdirSync(directory, { recursive: true });
     expect(() => runAiReview(candidate)).toThrow("ai-review-invalid-policy");
     const skill = join(directory, "SKILL.md");
@@ -231,30 +233,6 @@ describe("AI work review", () => {
     expect(() => requireAiReview(candidate)).not.toThrow();
     writeFileSync(skill, "Updated shared review standard");
     expect(() => requireAiReview(candidate)).toThrow("ai-review-required");
-  });
-
-  it("reads a slug skill as the global skill", () => {
-    const { input } = setup(undefined, ["first"], "global:work-review");
-    const home = join(input.root, "home");
-    mkdirSync(join(home, ".claude/skills/work-review"), { recursive: true });
-    writeFileSync(join(home, ".claude/skills/work-review/SKILL.md"), "Shared review standard");
-    const candidate = { ...input, env: { HOME: home } };
-    expect(runAiReview(candidate, () => ({ findings: [] }))).toMatchObject({ status: "passed" });
-    git(input.root, "checkout", "main");
-    const config = join(input.root, "coordination-kit.json");
-    writeFileSync(
-      config,
-      readFileSync(config, "utf8").replace("global:work-review", "work-review"),
-    );
-    git(input.root, "commit", "-am", "Use the slug form");
-    git(input.root, "checkout", "candidate");
-    git(input.root, "rebase", "-q", "main");
-    const review = vi.fn((_model: string, prompt: string) => {
-      expect(prompt).toContain("Shared review standard");
-      return { findings: [] };
-    });
-    expect(runAiReview(candidate, review)).toMatchObject({ status: "passed" });
-    expect(review).toHaveBeenCalledOnce();
   });
 
   it("turns off only for absent primary policy and rejects duplicate names", () => {
@@ -322,10 +300,56 @@ describe("review policy and scope", () => {
     expect(() => runAiReview(input)).toThrow(
       "ai-review-invalid-policy: coordination-kit.json on refs/heads/main is not a JSON object",
     );
-    const global = setup(undefined, ["first"], "global:absent-review");
-    expect(() => runAiReview({ ...global.input, env: { HOME: global.input.root } })).toThrow(
+    // A slug names a global skill only, even when the checkout tracks a file of that name.
+    const global = setup(undefined, ["first"], "absent-review");
+    git(global.input.root, "checkout", "main");
+    writeFileSync(join(global.input.root, "absent-review"), "Project criteria");
+    git(global.input.root, "add", ".");
+    git(global.input.root, "commit", "-m", "Project file named like the skill");
+    git(global.input.root, "checkout", "candidate");
+    const absent = { ...global.input, env: { ...global.input.env, HOME: global.input.root } };
+    expect(() => runAiReview(absent)).toThrow(
       "ai-review-invalid-policy: global skill absent-review is not installed at " +
         "~/.claude/skills/absent-review/SKILL.md",
+    );
+  });
+
+  it("reads a root file without an extension as ./NAME and refuses the global: prefix", () => {
+    const { config, input } = setup(undefined, ["first"], "./criteria");
+    git(input.root, "checkout", "main");
+    writeFileSync(join(input.root, "criteria"), "Root criteria");
+    git(input.root, "add", ".");
+    git(input.root, "commit", "-m", "Root criteria");
+    git(input.root, "checkout", "candidate");
+    const review = vi.fn((_model: string, prompt: string) => {
+      expect(prompt).toContain("Criteria:\nRoot criteria");
+      return { findings: [] };
+    });
+    expect(runAiReview(input, review)).toMatchObject({ status: "passed" });
+    for (const [skill, problem] of [
+      [
+        "global:coordination-work-review",
+        "the global: prefix is not accepted: name a global skill by its slug",
+      ],
+      ["../outside.md", "must be a global skill slug or a relative path"],
+    ] as const) {
+      git(input.root, "checkout", "main");
+      const policy = JSON.parse(readFileSync(config, "utf8"));
+      policy.review[0].reviewers[0].skill = skill;
+      writeFileSync(config, JSON.stringify(policy));
+      git(input.root, "commit", "-qam", "Change the skill");
+      git(input.root, "checkout", "candidate");
+      expect(() => runAiReview(input, review)).toThrow(
+        `ai-review-invalid-policy: coordination-kit.json on refs/heads/main: /review/0/reviewers/0/skill: ${problem}`,
+      );
+    }
+  });
+
+  it("refuses a reviewer's string model", () => {
+    const { input } = setup(undefined, ["first"], undefined, "gpt-6.3-astra");
+    expect(() => runAiReview(input)).toThrow(
+      "ai-review-invalid-policy: coordination-kit.json on refs/heads/main: " +
+        "/review/0/reviewers/0/model: must be an object",
     );
   });
 
@@ -340,7 +364,7 @@ describe("review policy and scope", () => {
       ].join("\n"),
       { mode: 0o700 },
     );
-    const result = runAiReview({ ...input, env: { PATH: input.root } });
+    const result = runAiReview({ ...input, env: { ...input.env, PATH: input.root } });
     expect(result).toMatchObject({
       reports: [
         {
@@ -522,28 +546,6 @@ describe("review harness", () => {
     const codex = { ...input, env: { CODEX_THREAD_ID: "thread" } };
     expect(runAiReview(codex, review)).toMatchObject({ status: "passed" });
     expect(() => requireAiReview(codex)).not.toThrow();
-  });
-
-  it("runs a string model with Codex from either harness and keeps its digest", () => {
-    const { input } = setup(undefined, ["first"]);
-    const claude = { ...input, env: { CLAUDE_CODE_SESSION_ID: "session", PATH: input.root } };
-    expect(runAiReview(claude)).toMatchObject({
-      reports: [{ error: "codex-unavailable", name: "first" }],
-      reviewers: [{ harness: "codex", model: "first", name: "first" }],
-    });
-    const review = vi.fn(() => ({ findings: [] }));
-    const policy = {
-      blockOnFail: true,
-      reviewers: [
-        { content: "Trusted criteria", model: "first", name: "first", skill: "SKILL.md" },
-      ],
-      rounds: 2,
-    };
-    expect(runAiReview(claude, review)).toMatchObject({
-      policyDigest: createHash("sha256").update(JSON.stringify(policy)).digest("hex"),
-      status: "passed",
-    });
-    expect(() => requireAiReview({ ...input, env: { CODEX_THREAD_ID: "thread" } })).not.toThrow();
   });
 
   it("isolates partial retries and READY by harness even for identical model names", () => {

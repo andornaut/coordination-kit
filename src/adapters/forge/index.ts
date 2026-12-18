@@ -4,6 +4,7 @@ import { gitlab } from "./gitlab.ts";
 import {
   type CheckObservation,
   type ForgeAdapter,
+  type ForgeCi,
   type ForgeCiState,
   ForgeError,
   type ForgeHead,
@@ -22,6 +23,7 @@ export type {
   ForgeMerge,
   ForgeProvider,
   ForgeReview,
+  ForgeRun,
   ForgeRunner,
   ForgeTarget,
   GitHubMergeMethod,
@@ -29,7 +31,7 @@ export type {
 export { ForgeError } from "./types.ts";
 
 function hostname(target: ForgeTarget): string {
-  const { mergeMethod, provider, repository, requiredChecks } = target;
+  const { mergeMethod, provider, repository } = target;
   if (provider !== "github" && provider !== "gitlab") {
     throw new ForgeError("forge-target-invalid");
   }
@@ -43,9 +45,7 @@ function hostname(target: ForgeTarget): string {
     !/^[a-z0-9.-]+(?::[0-9]+)?$/i.test(host) ||
     parsed === null ||
     (mergeMethod !== undefined &&
-      (provider !== "github" || !["merge", "squash", "rebase"].includes(mergeMethod))) ||
-    requiredChecks.some((name) => name.trim() === "" || name !== name.trim()) ||
-    new Set(requiredChecks).size !== requiredChecks.length
+      (provider !== "github" || !["merge", "squash", "rebase"].includes(mergeMethod)))
   ) {
     throw new ForgeError("forge-target-invalid");
   }
@@ -64,27 +64,26 @@ function branchValid(branch: string): boolean {
   return branch.length > 0 && branch.trim() === branch && !branch.includes("\0");
 }
 
-function conclusion(states: readonly ForgeCiState[]): ForgeCiState {
-  if (states.includes("failed")) {
-    return "failed";
-  }
-  if (states.includes("unknown")) {
-    return "unknown";
-  }
-  if (states.includes("pending") || states.length === 0) {
-    return "pending";
-  }
-  return "passed";
-}
-
-function requiredState(name: string, observations: readonly CheckObservation[]): ForgeCiState {
-  const latest = new Map<CheckObservation["family"], CheckObservation>();
+/** The latest run of each key, by name, and their combined state. */
+export function ciOf(sha: string, observations: readonly CheckObservation[]): ForgeCi {
+  const latest = new Map<string, CheckObservation>();
   for (const observation of observations) {
-    if (observation.name === name && observation.id > (latest.get(observation.family)?.id ?? 0)) {
-      latest.set(observation.family, observation);
+    if (observation.id > (latest.get(observation.key)?.id ?? 0)) {
+      latest.set(observation.key, observation);
     }
   }
-  return conclusion([...latest.values()].map((observation) => observation.state));
+  const runs = [...latest.values()]
+    .sort((left, right) =>
+      left.name < right.name ? -1 : left.name > right.name ? 1 : left.id - right.id,
+    )
+    .map(({ name, state }) => ({ name, state }));
+  const states: readonly ForgeCiState[] = runs.map(({ state }) => state);
+  const state = states.includes("failed")
+    ? "failed"
+    : states.includes("pending")
+      ? "pending"
+      : "passed";
+  return { runs, sha, state };
 }
 
 export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): ForgeAdapter {
@@ -192,25 +191,11 @@ export function createForge(target: ForgeTarget, run: ForgeRunner = runForge): F
       throw new ForgeError("forge-merge-unconfirmed");
     },
     read,
-    verifyCi(commit, base) {
+    readCi(commit, base) {
       if (!isSha(commit) || (base !== undefined && !branchValid(base))) {
         throw new ForgeError("forge-input-invalid");
       }
-      const names = target.requiredChecks;
-      if (names.length === 0) {
-        return { checks: [], sha: commit, state: "unknown" };
-      }
-      try {
-        const observations = service.checks(commit, base);
-        const checks = names.map((name) => ({ name, state: requiredState(name, observations) }));
-        return { checks, sha: commit, state: conclusion(checks.map((check) => check.state)) };
-      } catch {
-        return {
-          checks: names.map((name) => ({ name, state: "unknown" })),
-          sha: commit,
-          state: "unknown",
-        };
-      }
+      return ciOf(commit, service.runs(commit, base));
     },
   };
 }

@@ -82,9 +82,9 @@ changing the commit.
    or `work pr WORK --number N` for an existing PR or MR. The forge comes from
    the remote URL and controls approvals and merge. Follow the forge merge or
    use `work merge WORK` when authorized. Without a PR stage, an authorized
-   `work merge WORK` pushes the exact candidate by fast-forward.
-4. Run `work verify WORK` after merge. It observes the merge on the default branch and the
-   required checks, then records the item `landed`. Follow applicable delivery.
+   `work merge WORK` pushes the exact candidate by fast-forward once its CI passes.
+4. Run `work verify WORK` after merge. It observes the merge on the default branch and waits for
+   every CI run on it, then records the item `landed`. Follow applicable delivery.
 
 ## Work-file items
 
@@ -96,7 +96,7 @@ before `work ready WORK` when required.
 
 After integration, mark the work file done, superseded or cancelled on the default branch. Close
 a done or superseded item with `work verify WORK`, which observes its merge on the default branch
-and required checks, and a cancelled one with `work cancel WORK`. Record delivery with
+and its CI, and a cancelled one with `work cancel WORK`. Record delivery with
 `work commit WORK SHA --stage deployed` (or `published` for a release). Use the project's
 review and delivery paths with their assigned owners. Track the exact integrated commit through
 its required CI and applicable delivery, and follow up with the responsible owner when a gate

@@ -560,8 +560,8 @@ repeated transition writes nothing.
 
 - `done` or open: it finds the merge commit, the last recorded `merged` evidence or else the commit
   that set `status: done` (`work-merge-unobserved` without either), which must be on the default
-  branch (`work-merge-not-on-main`). Configured `requiredChecks` must pass for that commit;
-  until they do, it reports their state under `ci` and exits 1. It records `merged` and `verified`
+  branch (`work-merge-not-on-main`). Every CI run on that commit must pass; until they do, it
+  reports the runs under `ci` and exits 1. It records `merged` and `verified`
   evidence for the commit. An item with a `shipment` field also needs its shipment evidence
   (`work-shipment-unverified`).
 - `superseded`: a work file on the default branch must name it in `supersedes`

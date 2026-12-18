@@ -7,25 +7,15 @@ import {
   type ForgeService,
 } from "./types.ts";
 
-function statusState(status: unknown): ForgeCiState {
-  if (status === "success") {
+/**
+ * A pipeline passes with `success` or `skipped`. A `manual` pipeline waits for an action no run
+ * will take, so it fails like `failed` and `canceled`; every other status is still running.
+ */
+function pipelineState(status: unknown): ForgeCiState {
+  if (status === "success" || status === "skipped") {
     return "passed";
   }
-  if (status === "failed" || status === "canceled" || status === "skipped") {
-    return "failed";
-  }
-  if (
-    status === "pending" ||
-    status === "running" ||
-    status === "created" ||
-    status === "waiting_for_resource" ||
-    status === "preparing" ||
-    status === "manual" ||
-    status === "scheduled"
-  ) {
-    return "pending";
-  }
-  return "unknown";
+  return status === "failed" || status === "canceled" || status === "manual" ? "failed" : "pending";
 }
 
 export function gitlab(api: Api, repository: string, hostname: string): ForgeService {
@@ -61,23 +51,6 @@ export function gitlab(api: Api, repository: string, hostname: string): ForgeSer
       }
       return sha(object(row.commit).id);
     },
-    checks(commit, base) {
-      return pages(
-        api,
-        `${project}/repository/commits/${commit}/statuses`,
-        base === undefined ? {} : { ref: base },
-      ).map((row): CheckObservation => {
-        if (row.sha !== commit || (base !== undefined && row.ref !== base)) {
-          throw new ForgeError("forge-response-invalid");
-        }
-        return {
-          family: "status",
-          id: number(row.id),
-          name: text(row.name),
-          state: statusState(row.status),
-        };
-      });
-    },
     create({ base, body, head, title }) {
       return parse(
         api(requests, "POST", {
@@ -105,6 +78,24 @@ export function gitlab(api: Api, repository: string, hostname: string): ForgeSer
     },
     read(review) {
       return parse(api(`${requests}/${review}`));
+    },
+    runs(commit, base) {
+      return pages(api, `${project}/pipelines`, {
+        sha: commit,
+        ...(base === undefined ? {} : { ref: base }),
+      }).map((row): CheckObservation => {
+        if (row.sha !== commit || (base !== undefined && row.ref !== base)) {
+          throw new ForgeError("forge-response-invalid");
+        }
+        const ref = text(row.ref);
+        const source = typeof row.source === "string" ? row.source : "pipeline";
+        return {
+          id: number(row.id),
+          key: `${source}:${ref}`,
+          name: `${source} pipeline on ${ref}`,
+          state: pipelineState(row.status),
+        };
+      });
     },
   };
 }

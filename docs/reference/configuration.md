@@ -33,20 +33,18 @@ schema 2.
 | `apps`             | Yes      | At least one app; see [apps and roles](#apps-and-roles).                                                  |
 | `instructionsRoot` | No       | The directory holding app and role instructions, default `docs/roles`; see [instructions](#instructions). |
 | `review`           | No       | Review stages for work items and the PR merge method; see [review](#review).                              |
-| `requiredChecks`   | No       | CI checks a landing needs; see [required checks](#required-checks).                                       |
 
 Unknown keys, such as `briefRoot`, are refused. Each problem is reported with its JSON pointer. The
 keys `project`, `kits`, `sharedRoles`, `compaction`, `timezone`, `wakeMinutes`, `appStateRoot`,
-`coordinator`, `defaultBranch` and `remote`, and the `provider`, `repository` and `hostname` of
-`integration`, are refused with a message that says what to do instead. `renamed` is not accepted:
+`coordinator`, `defaultBranch`, `remote`, `requiredChecks` and `integration` are refused with a
+message that says what to do instead; see [CI](#ci) for the last two. `renamed` is not accepted:
 [rename](commands.md#rename) records renames in the store, and Coordination Kit 20.5.0's `migrate`
-converts an existing entry. The deprecated `integration` is mapped to the keys that replace it, and
-[check](commands.md#check) notes it; see [required checks](#required-checks).
+converts an existing entry.
 
 ### Remote and default branch
 
 Each app's checkout has exactly one Git remote. It publishes the default branch, names the
-[forge](#required-checks) project and carries the [work journal](work-files.md#journal-branch).
+[forge](#ci) project and carries the [work journal](work-files.md#journal-branch).
 The default branch, the branch work items land on, is the one `refs/remotes/<remote>/HEAD` names.
 
 | Checkout                      | Default branch | [check](commands.md#check) finding                             |
@@ -208,34 +206,31 @@ The AI stage, `{"type": "ai", ...}`, runs before an item is ready. Every key is 
 
 - `model` is an object naming a model for `codex`, `claude` or both, at least one. The reviewer
   runs only when the review's harness is one it names, and a review whose harness no reviewer
-  names is refused with `ai-review-no-reviewer`.
-- `model` as one name, `"model": "NAME"`, is deprecated. It runs with Codex from either harness,
-  and [check](commands.md#check) lists it in its `notes` as `config-deprecated`.
-- `skill` is a skill name with no `/` or `.`, the skill at `~/.claude/skills/NAME/SKILL.md`, or a
-  tracked path such as `skills/work-review/SKILL.md`. `global:NAME` names the same skill as `NAME`.
-  A review result recorded under one form holds under the other.
+  names is refused with `ai-review-no-reviewer`. A string `model` is `config-invalid`.
+- `skill` is a global skill's slug or a path tracked in the app's checkout. A slug, letters,
+  digits, `-` and `_` without `/` or `.`, names `~/.claude/skills/NAME/SKILL.md` for every
+  harness and never a file in the checkout. Any other value is a path relative to the checkout
+  root, such as `skills/work-review/SKILL.md`; write a root file without an extension as
+  `./NAME`. A `global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit
+  20.5.0 first to convert it.
 
 The PR stage, `{"type": "pr", "mergeMethod"}`, lands proposed items through a pull or merge
 request; see [review and merge](../guides/standalone.md#review-and-merge). The optional
 `mergeMethod` is GitHub's merge method for the pull request: `merge`, `squash` or `rebase`. A
 GitLab project refuses it.
 
-## Required checks
+## CI
 
-The optional `requiredChecks` lists unique CI check names for every app's checkout.
-[work merge](commands.md#work-merge) without PR review requires them to have passed on the
-candidate head, and [work verify](commands.md#work-verify) requires them to pass on the merge
-commit.
+[work merge](commands.md#work-merge) without PR review and [work verify](commands.md#work-verify)
+wait for every CI run the forge reports on the commit and require each to pass. A commit without
+runs passes once 120 seconds of the wait have passed, so the forge can register its runs. There
+is nothing to configure: `requiredChecks` and `integration` are `config-invalid`, and the PR review stage
+names the merge method.
 
 The forge and project come from each checkout's remote URL: GitHub for `github.com`, else GitLab,
-including self-managed hosts and subgroups. A remote that names no forge project refuses forge steps
-with `project-forge-unconfigured`. `gh` or `glab` must be authenticated by the operator.
-
-The `integration` object is deprecated and still accepted: `integration.requiredChecks` becomes
-`requiredChecks`, and `integration.mergeMethod` becomes the `mergeMethod` of the
-`{"type": "pr"}` [review](#review) stage, or nothing without one. A value set in both places is
-`config-invalid`. [check](commands.md#check) lists `integration` in its `notes` as
-`config-deprecated`.
+including self-managed hosts and subgroups. A remote that names no forge project has no CI to wait
+for, and PR steps refuse it with `project-forge-unconfigured`. `gh` or `glab` must be
+authenticated by the operator.
 
 ## Tool pins
 

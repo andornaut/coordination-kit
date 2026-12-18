@@ -69,27 +69,30 @@ session runs `correctness` and `security` with `opus`, and one from a Codex sess
 `correctness` and `tests` with `gpt-6.3-astra`. The result's `reviewers` lists each reviewer that
 ran with its harness and model.
 
-The review policy digest covers the reviewers that ran, with their model, skill content and, for
-a `model` object, harness, so it is the same for every review from one harness. A result recorded
-under one harness does not satisfy a review required under the other: run the review from the
-session that runs `work ready`. Only a stage whose reviewers all use the string form has one
-digest for both harnesses.
+The review policy digest covers the reviewers that ran, with their harness, model and skill
+content, so it is the same for every review from one harness. A result recorded under one harness
+does not satisfy a review required under the other: run the review from the session that runs
+`work ready`. `model` is always an object; a string is `config-invalid`.
 
 Review of a proposed item reads the configured remote-tracking branch. Review
 of a work-file item reads the configuration, its skills and the item's work file
 (`<app path>/docs/work/<id>.md`) on the app checkout's local default branch.
 
-Use the same `coordination-work-review` skill name throughout related
-projects that share a review standard. Install the packaged reviewer skill at
-`~/.claude/skills/coordination-work-review/SKILL.md` on each review machine.
-If Codex also needs to discover the skill interactively, symlink
-`~/.codex/skills/coordination-work-review` to that Claude skill directory.
-Coordination Kit reads the Claude file directly. Updating it invalidates
-prior results under the old standard.
+### Name the reviewer skill
 
-Projects that need their own standard can use a tracked skill path
-such as `skills/work-review/SKILL.md` instead of a skill name. Commit the
-configuration and any tracked skill to the base branch before submitting a
+A `skill` without `/` or `.`, such as `coordination-work-review`, is a global skill's slug. Every
+harness reads it from `~/.claude/skills/NAME/SKILL.md`, and a slug never names a file in the
+checkout. Use the same slug throughout related projects that share a review standard, and install
+the packaged reviewer skill at `~/.claude/skills/coordination-work-review/SKILL.md` on each review
+machine. If Codex also needs to discover the skill interactively, symlink
+`~/.codex/skills/coordination-work-review` to that Claude skill directory. Updating the file
+invalidates prior results under the old standard.
+
+Any other `skill` is a path tracked in the app's checkout, relative to its root, such as
+`skills/work-review/SKILL.md`; write a root file without an extension as `./NAME`. A
+`global:NAME` value is `config-invalid`; run `migrate` with Coordination Kit 20.5.0 first to
+convert it to the slug.
+Commit the configuration and any tracked skill to the base branch before submitting a
 candidate. Fetch the base branch if your project tracks it through a remote.
 Add a reviewer with a distinct name and a different skill for an independent
 adversarial pass.

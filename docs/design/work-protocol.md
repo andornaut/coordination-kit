@@ -5,20 +5,19 @@ Work uses [tracked work files](../reference/work-files.md) and
 an app and is named `APP:WORK_ID`. An item is either proposed in the store and later written to a
 work file, or described by its work file on the app's `main`; one `work` family of verbs covers
 both. Starting a proposed item approves it. `work verify` closes an item after observing its merge
-on `main` and any required checks.
+on `main` and the success of every CI run on it.
 
 The [review stages](../reference/configuration.md#review) in `coordination-kit.json` put AI review
 before ready and optional PR review after ready. The forge comes from the checkout's remote URL
 and controls PR approvals. An item's AI override affects only the AI stage. Each merge setting
-sits with what uses it: GitHub's merge method on the PR stage, which alone merges a pull request,
-and the [required checks](../reference/configuration.md#required-checks) beside the branch and
-remote, since they gate every landing.
+sits with what uses it: GitHub's merge method on the PR stage, which alone merges a pull request.
+Every landing waits for all [CI](../reference/configuration.md#ci) runs the forge reports on the
+commit, so no check list is configured.
 
 AI review applies to one Git revision. A fix creates a new revision and the implementer submits it
 for the next round. Each reviewer runs only on the harnesses its `model` object names, so a
-review's reviewer set and its result belong to one harness. The deprecated string form runs with
-Codex from either harness. The reviewer skill
-defines the blocking standard. Advisory findings and provider failures have distinct outcomes, and
+review's reviewer set and its result belong to one harness. The reviewer skill, a global skill's
+slug or a path in the checkout, defines the blocking standard. Advisory findings and provider failures have distinct outcomes, and
 the round limit bounds the review and repair cycle.
 
 ## One kind per item
@@ -82,3 +81,4 @@ work-file item, since a proposal's start is not a work record.
 | ck-0196 | Run each AI reviewer only on the harnesses its model names                | [ck-0196.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0196.md) |
 | ck-0197 | Refuse the string form of a reviewer model                                | [ck-0197.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0197.md) |
 | ck-0199 | Review work files on the app's default branch and report work-file errors | [ck-0199.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0199.md) |
+| ck-0213 | Wait for every CI run and read reviewer skills by slug                    | [ck-0213.md](https://github.com/andornaut/coordination-kit/blob/main/docs/work/ck-0213.md) |

@@ -115,7 +115,7 @@ it("checks every app in a shared checkout and skips links in finished work files
   expect(result.json.apps[0].revision).toMatch(/^[0-9a-f]{40}$/);
 });
 
-it("notes each reviewer's string model without failing", async () => {
+it("refuses a reviewer's string model as config-invalid", async () => {
   const reviewer = { name: "correctness", skill: "SKILL.md" };
   const root = fixture({
     "coordination-kit.json": `${JSON.stringify({
@@ -136,17 +136,11 @@ it("notes each reviewer's string model without failing", async () => {
     })}\n`,
   });
   const result = await check(root);
-  expect(result).toMatchObject({ code: EXIT_OK, json: { ok: true } });
-  expect(result.json.notes).toEqual([
-    {
-      code: "config-deprecated",
-      message: expect.stringMatching(
-        /^review\/0\/reviewers\/1\/model runs with Codex from either harness and is removed in Coordination Kit 21/,
-      ) as string,
-      path: "coordination-kit.json",
-      pointer: "/review/0/reviewers/1/model",
-    },
-  ]);
+  expect(result.code).toBe(EXIT_REFUSED);
+  expect(JSON.parse(result.err)).toMatchObject({
+    error: "config-invalid",
+    reason: expect.stringContaining("/review/0/reviewers/1/model: must be an object") as string,
+  });
 });
 
 it("reports a remote without a HEAD ref until set-head names the default branch", async () => {

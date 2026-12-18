@@ -3,6 +3,7 @@
 // the calling session's role, which must be the item's owner, or from a plain shell the operator.
 import { realpathSync } from "node:fs";
 
+import type { ForgeCi } from "../adapters/forge/index.ts";
 import type { Layout } from "../core/configuration/layout.ts";
 import { type GitRunner, repositoryRoot } from "../core/git.ts";
 import { resolveHarness } from "../registry/resolve.ts";
@@ -562,38 +563,37 @@ function mergeCommit(context: WorkContext, store: Store, at: Target): string {
   return sha;
 }
 
-type ChecksState = "passed" | "failed" | "pending" | "unknown";
-
-/** Required checks that have not passed for the merge: problems a later `work verify` may clear. */
+/** CI runs on the merge that failed or still run: problems a later `work verify` may clear. */
 interface UnverifiedOutput {
   readonly schema: 1;
   readonly app: string;
   readonly id: string;
   readonly owner: string;
   readonly workFile: { readonly path: string; readonly status: string | null };
-  readonly ci: { readonly sha: string; readonly state: Exclude<ChecksState, "passed"> };
+  readonly ci: ForgeCi;
 }
 
 /**
- * `work verify`: close an item. A done or open item needs its merge on the default branch; with required
- * checks, `checks` must report them passed for that commit, else the item stays open and the
- * result reports their state under `ci`. The merge and verification are recorded as stage
- * evidence before the finish. A superseded item needs a successor there.
+ * `work verify`: close an item. A done or open item needs its merge on the default branch, and
+ * every CI run that `ci` reports on that commit after its wait must have passed, else the item
+ * stays open and the result reports the runs under `ci`; `ci` reports nothing for an app without
+ * a forge. The merge and verification are recorded as stage evidence before the finish. A
+ * superseded item needs a successor there.
  */
 export async function workVerify(
   context: WorkContext,
   item: ItemRef,
-  checks: (checkout: string, sha: string) => Promise<"passed">,
+  ci: (sha: string) => Promise<undefined>,
 ): Promise<WorkOutput>;
 export async function workVerify(
   context: WorkContext,
   item: ItemRef,
-  checks: (checkout: string, sha: string) => Promise<ChecksState>,
+  ci: (sha: string) => Promise<ForgeCi | undefined>,
 ): Promise<WorkOutput | UnverifiedOutput>;
 export async function workVerify(
   context: WorkContext,
   item: ItemRef,
-  checks: (checkout: string, sha: string) => Promise<ChecksState>,
+  ci: (sha: string) => Promise<ForgeCi | undefined>,
 ): Promise<WorkOutput | UnverifiedOutput> {
   const at = target(context, item);
   const actor = callerFor(context, at);
@@ -608,11 +608,11 @@ export async function workVerify(
       ? withStore(context, (store) => mergeCommit(context, store, at), false)
       : null;
   if (merged !== null) {
-    const state = await checks(at.app.checkout!, merged);
-    if (state !== "passed") {
+    const reading = await ci(merged);
+    if (reading !== undefined && reading.state !== "passed") {
       return {
         app: at.app.id,
-        ci: { sha: merged, state },
+        ci: reading,
         id: at.ref.id,
         owner: at.owner,
         schema: 1,

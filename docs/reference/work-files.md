@@ -137,24 +137,25 @@ separate journals. The remote is the checkout's only Git remote; see
 
 ## Forge
 
-`work pr`, `work merge` and required checks reach the forge named by the remote's URL: GitHub on
-`github.com` through `gh`, otherwise GitLab, including a self-managed host, through `glab`. The
-URL also names the project, with GitLab subgroups kept. A remote URL that names no forge project
-refuses with `project-forge-unconfigured`. Configure only the [required checks](configuration.md#required-checks) and the GitHub merge
-method of the PR [review](configuration.md#review) stage.
+`work pr`, `work merge` and the [CI](configuration.md#ci) wait of `work merge` and `work verify`
+reach the forge named by the remote's URL: GitHub on `github.com` through `gh`, otherwise GitLab,
+including a self-managed host, through `glab`. The URL also names the project, with GitLab
+subgroups kept. A remote URL that names no forge project has no CI to wait for, and PR steps
+refuse it with `project-forge-unconfigured`. Configure only the GitHub merge method of the PR
+[review](configuration.md#review) stage.
 
 ## Close on shipment
 
 The owner closes a work-file item (`proposed`, `approved`, `done` or `superseded`) with one
-`work verify APP:WORK_ID` after integration and the required checks or shipment. The recorded
+`work verify APP:WORK_ID` after integration and its CI or shipment. The recorded
 finish supplies the done status in `status`.
 
 1. The merge is the item's last recorded `merged` commit, else the commit on the default branch
    that set `status: done`. Record it with `work commit APP:WORK_ID SHA --stage merged` when
    neither exists (`work-merge-unobserved`). It must be on the checkout's local default branch,
    its [default branch](configuration.md#remote-and-default-branch) (`work-merge-not-on-main`).
-2. With `requiredChecks` configured, the forge must report them passed for that commit.
-   Otherwise the item stays open, and `work verify` reports their state under `ci` and exits 1.
+2. Every CI run the forge reports on that commit must pass; `work verify` waits for runs still
+   running. Otherwise the item stays open, and `work verify` reports the runs under `ci` and exits 1.
 3. `work verify` records the merge as `merged` and `verified` evidence when missing. An item
    that declares `shipment` also needs that shipment: `source` needs the merge on the remote's
    default branch, `release` a release tag (`vMAJOR.MINOR.PATCH`) or `published` evidence, and

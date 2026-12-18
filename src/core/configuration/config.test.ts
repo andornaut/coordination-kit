@@ -55,75 +55,19 @@ describe("validateConfig", () => {
     expect(config.apps.a).toMatchObject({ defaultRole: "a/default", roles: ["a/default", "a/x"] });
   });
 
-  it("reads required checks at the top level and the merge method on the PR stage", () => {
-    const config = validateConfig({
-      ...GAMES,
-      requiredChecks: ["CI / unit"],
-      review: [{ mergeMethod: "squash", type: "pr" }],
-    });
-    expect(config).toMatchObject({
-      requiredChecks: ["CI / unit"],
-      review: [{ mergeMethod: "squash", type: "pr" }],
-    });
-    expect(config).not.toHaveProperty("integration");
-    expect(config).not.toHaveProperty("deprecated");
-  });
-
-  it("maps the deprecated integration object onto the keys that replace it", () => {
-    const config = validateConfig({
-      ...GAMES,
-      integration: { mergeMethod: "rebase", requiredChecks: ["test"] },
-      review: [{ type: "pr" }],
-    });
-    expect(config).toMatchObject({
-      requiredChecks: ["test"],
-      review: [{ mergeMethod: "rebase", type: "pr" }],
-    });
-    expect(config).not.toHaveProperty("integration");
-    expect(config.deprecated).toEqual([
-      {
-        message: expect.stringContaining(
-          "removed in Coordination Kit 21: move requiredChecks to the top level",
-        ) as string,
-        pointer: "/integration",
-      },
-    ]);
-    // Without a PR stage the merge method had no effect and maps to nothing.
-    expect(validateConfig({ ...GAMES, integration: { mergeMethod: "squash" } })).not.toHaveProperty(
-      "review",
-    );
-  });
-
   it.each([
     [{ ...GAMES, schema: 1 }, "/schema: must be 2"],
     [
-      { ...GAMES, integration: { requiredChecks: ["a"] }, requiredChecks: ["b"] },
-      "/integration/requiredChecks: is also set as /requiredChecks",
+      { ...GAMES, requiredChecks: ["tests"] },
+      "/requiredChecks: is not accepted: remove it; work merge and work verify wait for every CI run",
     ],
     [
-      {
-        ...GAMES,
-        integration: { mergeMethod: "merge" },
-        review: [{ mergeMethod: "squash", type: "pr" }],
-      },
-      "/integration/mergeMethod: is also set as /review/0/mergeMethod",
+      { ...GAMES, integration: { mergeMethod: "merge" } },
+      "/integration: is not accepted: remove it; work merge and work verify wait for every CI run",
     ],
     [
       { ...GAMES, review: [{ mergeMethod: "fast-forward", type: "pr" }] },
       "/review/0/mergeMethod: must be one of merge, squash, rebase",
-    ],
-    [
-      { ...GAMES, integration: { mergeMethod: "fast-forward" } },
-      "/integration/mergeMethod: must be one of merge, squash, rebase",
-    ],
-    // The remote URL names the forge and project.
-    [
-      { ...GAMES, integration: { provider: "github", repository: "group/repo" } },
-      "/integration/repository: was removed in Coordination Kit 20: the remote URL names the forge",
-    ],
-    [
-      { ...GAMES, integration: { hostname: "gitlab.example.invalid" } },
-      "/integration/hostname: was removed in Coordination Kit 20",
     ],
     [{ ...GAMES, review: "chat" }, "/review: must be an array"],
     [
@@ -133,7 +77,7 @@ describe("validateConfig", () => {
           {
             blockOnFail: true,
             maxRounds: 1,
-            reviewers: [{ model: "fixture", name: "correctness", skill: "review.md" }],
+            reviewers: [{ model: { codex: "fixture" }, name: "correctness", skill: "review.md" }],
             type: "ai",
           },
         ],
@@ -163,8 +107,6 @@ describe("validateConfig", () => {
       },
       "/review/0/reviewers/0/model: must name a model for codex, claude or both",
     ],
-    [{ ...GAMES, requiredChecks: ["a", "a"] }, "/requiredChecks"],
-    [{ ...GAMES, requiredChecks: [" a"] }, "/requiredChecks/0: must not have leading"],
     [{ apps: { "Bad App": { path: "." } }, schema: 2 }, 'app ID "Bad App" contains whitespace'],
     [
       { apps: { a: { defaultRole: "z", path: ".", roles: ["x/y", "z"] } }, schema: 2 },

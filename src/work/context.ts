@@ -5,6 +5,7 @@ import type { StoreContext } from "../store/db.ts";
 import type { HoldLookup } from "../store/decisions/questions.ts";
 import type { WakePorts } from "../store/messages/wake.ts";
 import type { App } from "./apps.ts";
+import type { CiClock } from "./ci.ts";
 
 export interface WorkContext extends StoreContext {
   /** Local Git reads; fetches and pushes use a network-capable runner. */
@@ -16,4 +17,6 @@ export interface WorkContext extends StoreContext {
   /** The open holds covering an item; defaults to the store's hold records. */
   readonly holds?: HoldLookup;
   readonly wakePorts?: WakePorts;
+  /** The clock of the CI wait in merge and verify; the system clock by default. */
+  readonly ciClock?: CiClock;
 }

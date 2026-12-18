@@ -6,7 +6,6 @@ export interface ForgeTarget {
   readonly repository: string;
   readonly hostname?: string;
   readonly mergeMethod?: GitHubMergeMethod;
-  readonly requiredChecks: readonly string[];
 }
 
 export type ForgeRunner = (
@@ -39,12 +38,23 @@ export interface ForgeMerge {
   readonly base?: string;
 }
 
-export type ForgeCiState = "passed" | "pending" | "failed" | "unknown";
+/** A CI run's state: `pending` until it finishes, then `passed` or `failed`. */
+export type ForgeCiState = "passed" | "pending" | "failed";
 
+/** One CI run on a commit: a GitHub check run or commit status, or a GitLab pipeline. */
+export interface ForgeRun {
+  readonly name: string;
+  readonly state: ForgeCiState;
+}
+
+/**
+ * Every CI run the forge reports on a commit and their combined state: `failed` when any run
+ * failed, else `pending` while any runs, else `passed`, also when there are none.
+ */
 export interface ForgeCi {
   readonly sha: string;
   readonly state: ForgeCiState;
-  readonly checks: readonly { readonly name: string; readonly state: ForgeCiState }[];
+  readonly runs: readonly ForgeRun[];
 }
 
 export interface ForgeAdapter {
@@ -53,7 +63,8 @@ export interface ForgeAdapter {
   read(number: number): ForgeReview;
   /** Call only after exact approval for this review and head. */
   merge(input: ForgeMerge): ForgeReview;
-  verifyCi(sha: string, base?: string): ForgeCi;
+  /** One reading of the CI runs on `sha`, on GitLab only those for the branch `base`. */
+  readCi(sha: string, base?: string): ForgeCi;
 }
 
 export type ForgeFailure =
@@ -76,10 +87,11 @@ export class ForgeError extends Error {
   }
 }
 
+/** One CI run as listed: a rerun of the same `key` with a higher `id` replaces it. */
 export interface CheckObservation {
   readonly id: number;
+  readonly key: string;
   readonly name: string;
-  readonly family: "run" | "status";
   readonly state: ForgeCiState;
 }
 
@@ -89,5 +101,5 @@ export interface ForgeService {
   create(input: ForgeCreate): ForgeReview;
   read(number: number): ForgeReview;
   merge(input: ForgeMerge): void;
-  checks(sha: string, base?: string): readonly CheckObservation[];
+  runs(sha: string, base?: string): readonly CheckObservation[];
 }

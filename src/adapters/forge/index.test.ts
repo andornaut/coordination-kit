@@ -80,7 +80,7 @@ function argumentsFor(method: string, endpoint: string, input = false): string[]
 }
 
 describe.each(cases)("$provider review adapter", (fixture) => {
-  const target = { hostname, provider: fixture.provider, repository, requiredChecks: [] };
+  const target = { hostname, provider: fixture.provider, repository };
 
   it("creates exactly one review for the current pushed head", () => {
     const runner = vi
@@ -185,7 +185,7 @@ describe.each(cases)("$provider review adapter", (fixture) => {
 });
 
 describe("configured merge methods", () => {
-  const target = { hostname, repository, requiredChecks: [] };
+  const target = { hostname, repository };
 
   it("passes GitHub's explicit merge method with the SHA", () => {
     const runner = vi
@@ -210,54 +210,52 @@ describe("configured merge methods", () => {
   });
 });
 
-describe("exact-commit CI verification", () => {
-  const checks = { hostname, repository, requiredChecks: ["build", "lint"] };
+describe("exact-commit CI runs", () => {
+  const target = { hostname, repository };
 
   it("reports GitLab's merged commit SHA even when there was no merge commit", () => {
     const response = { ...gitlabReview(true), merge_commit_sha: null, merged_commit_sha: headSha };
     const runner = vi.fn<ForgeRunner>().mockReturnValue(JSON.stringify(response));
-    const forge = createForge({ ...checks, provider: "gitlab" }, runner);
+    const forge = createForge({ ...target, provider: "gitlab" }, runner);
     expect(forge.read(8)).toMatchObject({ headSha, mergeSha: headSha, state: "merged" });
   });
 
-  it("uses the latest GitHub run and also requires a same-name commit status", () => {
+  it("reads every GitHub check run and commit status, the latest of each name", () => {
+    const run = (id: number, name: string, status: string, conclusion: string | null) => ({
+      conclusion,
+      head_sha: mergeSha,
+      id,
+      name,
+      status,
+    });
     const runner = vi
       .fn<ForgeRunner>()
       .mockReturnValueOnce(
         JSON.stringify({
           check_runs: [
-            {
-              conclusion: "success",
-              head_sha: mergeSha,
-              id: 5,
-              name: "build",
-              status: "completed",
-            },
-            {
-              conclusion: "success",
-              head_sha: mergeSha,
-              id: 6,
-              name: "build",
-              status: "in_progress",
-            },
-            { conclusion: "neutral", head_sha: mergeSha, id: 9, name: "lint", status: "completed" },
+            run(5, "build", "completed", "failure"),
+            run(6, "build", "completed", "success"),
+            run(7, "docs", "completed", "skipped"),
+            run(9, "lint", "in_progress", null),
           ],
         }),
       )
       .mockReturnValueOnce(
         JSON.stringify({
           sha: mergeSha,
-          statuses: [{ context: "lint", id: 15, state: "failure" }],
+          statuses: [{ context: "deploy", id: 15, state: "success" }],
         }),
       );
-    const forge = createForge({ ...checks, provider: "github" }, runner);
-    expect(forge.verifyCi(mergeSha, base)).toEqual({
-      checks: [
-        { name: "build", state: "pending" },
-        { name: "lint", state: "failed" },
+    const forge = createForge({ ...target, provider: "github" }, runner);
+    expect(forge.readCi(mergeSha, base)).toEqual({
+      runs: [
+        { name: "build", state: "passed" },
+        { name: "deploy", state: "passed" },
+        { name: "docs", state: "passed" },
+        { name: "lint", state: "pending" },
       ],
       sha: mergeSha,
-      state: "failed",
+      state: "pending",
     });
     expect(runner.mock.calls[0]?.[1][5]).toBe(
       `repos/${repository}/commits/${mergeSha}/check-runs?filter=all&page=1&per_page=100`,
@@ -267,44 +265,66 @@ describe("exact-commit CI verification", () => {
     );
   });
 
-  it("checks GitLab statuses for the named target branch and exact merge commit", () => {
-    const runner = vi.fn<ForgeRunner>().mockReturnValue(
-      JSON.stringify([
-        { id: 4, name: "build", ref: base, sha: mergeSha, status: "failed" },
-        { id: 5, name: "build", ref: base, sha: mergeSha, status: "success" },
-        { id: 6, name: "lint", ref: base, sha: mergeSha, status: "success" },
-      ]),
-    );
-    const forge = createForge({ ...checks, provider: "gitlab" }, runner);
-    expect(forge.verifyCi(mergeSha, base)).toEqual({
-      checks: [
-        { name: "build", state: "passed" },
-        { name: "lint", state: "passed" },
+  it("fails on any GitHub conclusion other than success or skipped", () => {
+    for (const conclusion of ["neutral", "cancelled", "timed_out", "action_required"]) {
+      const runner = vi
+        .fn<ForgeRunner>()
+        .mockReturnValueOnce(
+          JSON.stringify({
+            check_runs: [
+              { conclusion, head_sha: mergeSha, id: 1, name: "build", status: "completed" },
+            ],
+          }),
+        )
+        .mockReturnValueOnce(JSON.stringify({ sha: mergeSha, statuses: [] }));
+      const forge = createForge({ ...target, provider: "github" }, runner);
+      expect(forge.readCi(mergeSha).state, conclusion).toBe("failed");
+    }
+  });
+
+  it("reads GitLab pipelines for the target branch and exact commit, the latest of each source", () => {
+    const pipeline = (id: number, source: string, status: string) => ({
+      id,
+      ref: base,
+      sha: mergeSha,
+      source,
+      status,
+    });
+    const runner = vi
+      .fn<ForgeRunner>()
+      .mockReturnValueOnce(
+        JSON.stringify([
+          pipeline(4, "push", "failed"),
+          pipeline(5, "push", "success"),
+          pipeline(6, "schedule", "skipped"),
+        ]),
+      )
+      .mockReturnValueOnce(JSON.stringify([pipeline(7, "push", "manual")]));
+    const forge = createForge({ ...target, provider: "gitlab" }, runner);
+    expect(forge.readCi(mergeSha, base)).toEqual({
+      runs: [
+        { name: "push pipeline on main", state: "passed" },
+        { name: "schedule pipeline on main", state: "passed" },
       ],
       sha: mergeSha,
       state: "passed",
     });
     expect(runner.mock.calls[0]?.[1][5]).toBe(
-      `projects/owners%2Fproject/repository/commits/${mergeSha}/statuses?ref=main&page=1&per_page=100`,
+      `projects/owners%2Fproject/pipelines?sha=${mergeSha}&ref=main&page=1&per_page=100`,
     );
+    // A pipeline waiting for a manual action does not finish on its own.
+    expect(forge.readCi(mergeSha, base).state).toBe("failed");
   });
 
-  it("keeps missing checks pending and rejects evidence for a different commit", () => {
+  it("passes a commit without CI runs and rejects runs for a different commit", () => {
     const runner = vi
       .fn<ForgeRunner>()
       .mockReturnValueOnce("[]")
       .mockReturnValueOnce(
-        JSON.stringify([{ id: 6, name: "lint", ref: base, sha: otherSha, status: "success" }]),
+        JSON.stringify([{ id: 6, ref: base, sha: otherSha, source: "push", status: "success" }]),
       );
-    const forge = createForge({ ...checks, provider: "gitlab" }, runner);
-    expect(forge.verifyCi(mergeSha, base).state).toBe("pending");
-    expect(forge.verifyCi(mergeSha, base).state).toBe("unknown");
-  });
-
-  it("leaves an empty required check policy unknown without reading the provider", () => {
-    const runner = vi.fn<ForgeRunner>();
-    const forge = createForge({ ...checks, provider: "github", requiredChecks: [] }, runner);
-    expect(forge.verifyCi(mergeSha)).toEqual({ checks: [], sha: mergeSha, state: "unknown" });
-    expect(runner).not.toHaveBeenCalled();
+    const forge = createForge({ ...target, provider: "gitlab" }, runner);
+    expect(forge.readCi(mergeSha, base)).toEqual({ runs: [], sha: mergeSha, state: "passed" });
+    expect(() => forge.readCi(mergeSha, base)).toThrow("forge-response-invalid");
   });
 });

@@ -16,11 +16,9 @@ export interface AiReviewStage {
   readonly blockOnFail: boolean;
   readonly reviewers: readonly {
     readonly name: string;
-    /**
-     * The model for each harness the reviewer runs on, or one name: the deprecated string form,
-     * run with Codex from either harness.
-     */
-    readonly model: string | { readonly codex?: string; readonly claude?: string };
+    /** The model for each harness the reviewer runs on. */
+    readonly model: { readonly codex?: string; readonly claude?: string };
+    /** A global skill's slug, or a path tracked in the app's checkout: see `reviewerSkill`. */
     readonly skill: string;
   }[];
 }
@@ -37,6 +35,42 @@ export interface PrReviewStage {
 export type ReviewStage = AiReviewStage | PrReviewStage;
 
 const label = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/u;
+/** A global skill's name: a slug, without `/` or `.`. */
+const SKILL_SLUG = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/u;
+const PATH_SEGMENT = /^[a-zA-Z0-9_.-]{1,128}$/u;
+
+/** Where a reviewer's criteria come from. */
+export type ReviewerSkill = { readonly global: string } | { readonly path: string };
+
+/**
+ * A reviewer's `skill`: a slug (no `/` or `.`) names the global skill
+ * `~/.claude/skills/NAME/SKILL.md`; anything else is a path in the app's checkout, relative to its
+ * root, with `./NAME` for a root file without an extension. Null when it is neither.
+ */
+export function reviewerSkill(value: string): ReviewerSkill | null {
+  if (SKILL_SLUG.test(value)) {
+    return { global: value };
+  }
+  const path = value.startsWith("./") ? value.slice(2) : value;
+  return path.split("/").every((part) => PATH_SEGMENT.test(part) && part !== "." && part !== "..")
+    ? { path }
+    : null;
+}
+
+function checkSkill(issues: Issues, at: string, value: unknown): void {
+  if (!checkString(issues, at, null, value)) {
+    return;
+  }
+  if (value.startsWith("global:")) {
+    issues.add(
+      at,
+      "the global: prefix is not accepted: name a global skill by its slug; run migrate with " +
+        "Coordination Kit 20.5.0 first",
+    );
+  } else if (reviewerSkill(value) === null) {
+    issues.add(at, "must be a global skill slug or a relative path inside the app's checkout");
+  }
+}
 
 function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>): void {
   checkObject(
@@ -71,7 +105,7 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
     }
     const model = `${path}/model`;
     if (typeof reviewer.model === "string") {
-      checkString(issues, model, label, reviewer.model);
+      issues.add(model, 'must be an object such as {"codex": MODEL, "claude": MODEL}');
     } else if (
       checkObject(issues, model, { optional: ["codex", "claude"], required: [] }, reviewer.model)
     ) {
@@ -85,23 +119,8 @@ function checkAiStage(issues: Issues, at: string, stage: Record<string, unknown>
         checkString(issues, `${model}/${harness}`, label, reviewer.model[harness]);
       }
     }
-    checkString(issues, `${path}/skill`, null, reviewer.skill);
+    checkSkill(issues, `${path}/skill`, reviewer.skill);
   }
-}
-
-/**
- * The JSON pointer of each AI reviewer whose `model` is the deprecated string form.
- * CLEANUP (added 2026-12-17): Coordination Kit 21 refuses the string form; remove this once no
- * configuration has it.
- */
-export function stringReviewerModels(stages: readonly ReviewStage[] | undefined): string[] {
-  return (stages ?? []).flatMap((stage, index) =>
-    stage.type === "ai"
-      ? stage.reviewers.flatMap(({ model }, reviewer) =>
-          typeof model === "string" ? [`/review/${index}/reviewers/${reviewer}/model`] : [],
-        )
-      : [],
-  );
 }
 
 export function checkReviewStages(issues: Issues, value: unknown): void {

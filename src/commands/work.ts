@@ -26,6 +26,7 @@ import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/typ
 import { WORK_STAGES, type WorkStage } from "../store/work-records/work.ts";
 import { aiReviewSucceeded, runAiReview } from "../work/aiReview.ts";
 import { type App, type ItemRef, listApps, resolveItem } from "../work/apps.ts";
+import { CI_TIMEOUT_MAX_SECONDS, CI_TIMEOUT_SECONDS } from "../work/ci.ts";
 import type { WorkContext } from "../work/context.ts";
 import {
   wakeWorkNotice,
@@ -41,10 +42,10 @@ import {
   workVerify as verifyFile,
 } from "../work/live.ts";
 import {
+  defaultBranchCi,
   filedTask,
   listTasks,
   readTask,
-  requiredChecksState,
   storedTask,
   taskAiReview,
   taskCancel,
@@ -106,7 +107,11 @@ export const WORK_AI_REVIEW_OPTIONS = {
   head: { type: "string" },
 } as const;
 export const WORK_PR_OPTIONS = { number: { type: "string" } } as const;
-export const WORK_VERIFY_OPTIONS = { evidence: { type: "string" } } as const;
+export const WORK_MERGE_OPTIONS = { "ci-timeout": { type: "string" } } as const;
+export const WORK_VERIFY_OPTIONS = {
+  "ci-timeout": { type: "string" },
+  evidence: { type: "string" },
+} as const;
 export const WORK_CANCEL_OPTIONS = { reason: { type: "string" } } as const;
 export const WORK_REPLACE_OPTIONS = {
   dependency: { type: "string" },
@@ -404,8 +409,23 @@ export const workPr = verb("work pr", WORK_PR_OPTIONS, {
   },
 });
 
-export const workMerge = verb("work merge", WORK_ITEM_OPTIONS, {
-  proposed: (context, _values, item) => taskMerge(context, item),
+/** `--ci-timeout SECONDS`: how long merge and verify wait for CI, 0 to read it once. */
+function ciTimeout(values: Values): number {
+  const value = text(values, "ci-timeout");
+  if (value === undefined) {
+    return CI_TIMEOUT_SECONDS;
+  }
+  const seconds = Number(value);
+  if (!/^\d+$/.test(value) || seconds > CI_TIMEOUT_MAX_SECONDS) {
+    throw new Usage(
+      `--ci-timeout must be a whole number of seconds from 0 to ${CI_TIMEOUT_MAX_SECONDS}`,
+    );
+  }
+  return seconds;
+}
+
+export const workMerge = verb("work merge", WORK_MERGE_OPTIONS, {
+  proposed: (context, values, item) => taskMerge(context, item, ciTimeout(values)),
 });
 
 export const workVerify = verb(
@@ -413,15 +433,15 @@ export const workVerify = verb(
   WORK_VERIFY_OPTIONS,
   {
     file: (context, values, item) => {
-      none(values);
-      return verifyFile(context, item, async (_checkout, sha) =>
-        requiredChecksState(context, item.app, sha),
-      );
+      none({ evidence: values.evidence });
+      const seconds = ciTimeout(values);
+      return verifyFile(context, item, (sha) => defaultBranchCi(context, item.app, sha, seconds));
     },
-    proposed: (context, values, item) => taskVerify(context, item, text(values, "evidence")),
+    proposed: (context, values, item) =>
+      taskVerify(context, item, text(values, "evidence"), ciTimeout(values)),
   },
   1,
-  // Required checks that have not passed leave the item open: problems, not a refusal.
+  // CI runs that failed or still run leave the item open: problems, not a refusal.
   (result) => {
     const { ci } = result as { ci?: { state: string } };
     return ci !== undefined && ci.state !== "passed" ? "problems" : undefined;

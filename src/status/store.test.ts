@@ -28,7 +28,8 @@ import {
 } from "../work/testLive.ts";
 import { collectInventory, type StatusItem } from "./collect.ts";
 
-const PASSED = () => Promise.resolve("passed" as const);
+/** No forge on the remote: no CI to wait for. */
+const NO_CI = () => Promise.resolve(undefined);
 
 /** The inventory, its items limited to the app. */
 function status(root: string, app = KIT) {
@@ -207,9 +208,9 @@ describe("work inventory with store records", () => {
       deliverySource: { deployment: null, landing: "store" },
       status: "landed",
     });
-    await expect(workVerify(kit, after, PASSED)).rejects.toThrow("work-shipment-unverified");
+    await expect(workVerify(kit, after, NO_CI)).rejects.toThrow("work-shipment-unverified");
     expect(item(fixture.root, "sk-0001")).toMatchObject(history);
-    await workVerify(kit, itemOf(kit, KIT, "sk-0002"), PASSED);
+    await workVerify(kit, itemOf(kit, KIT, "sk-0002"), NO_CI);
     expect(item(fixture.root, "sk-0002")).toMatchObject({
       ...history,
       store: { state: "finished" },
@@ -230,7 +231,7 @@ describe("work inventory with store records", () => {
     commit(fixture.kit, "Supersede sk-0001", {
       "docs/work/sk-0001.md": workFile("sk-0001", "Replaced item", "superseded"),
     });
-    await workVerify(kit, input, PASSED);
+    await workVerify(kit, input, NO_CI);
     expect(item(fixture.root, "sk-0001")).toMatchObject({
       replacement: "sk-0002",
       status: "superseded",

@@ -65,7 +65,8 @@ import {
 
 const SHA = "0123456789abcdef0123456789abcdef01234567";
 const ALPHA = "00000000-0000-4000-8000-0000000000b1";
-const PASSED = () => Promise.resolve("passed" as const);
+/** No forge on the remote: no CI to wait for. */
+const NO_CI = () => Promise.resolve(undefined);
 
 function code(action: () => unknown): string | null {
   try {
@@ -94,7 +95,7 @@ const REVIEW_POLICY = {
         type: "ai",
         blockOnFail: true,
         runByDefault: true,
-        reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+        reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
         maxRounds: 1,
       },
     ],
@@ -142,19 +143,27 @@ function nameDefaultBranch(repo: string, branch: string): void {
   git(repo, "symbolic-ref", "refs/remotes/origin/HEAD", `refs/remotes/origin/${branch}`);
 }
 
-function kitFixture() {
-  return liveFixture({
-    game: {
-      "sg-0001": workFile("sg-0001", "Tech item", "approved"),
-      "sg-0002": workFile("sg-0002", "Art item", "approved", { design: "art" }),
-      "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }),
+/** The kit's role runs on Codex, so a review from a plain shell runs the Codex reviewer. */
+function codexKit(roles: Record<string, Record<string, unknown>>): void {
+  roles[ROLES.kit]!.harness = "codex";
+}
+
+function kitFixture(change?: (roles: Record<string, Record<string, unknown>>) => void) {
+  return liveFixture(
+    {
+      game: {
+        "sg-0001": workFile("sg-0001", "Tech item", "approved"),
+        "sg-0002": workFile("sg-0002", "Art item", "approved", { design: "art" }),
+        "sg-0003": workFile("sg-0003", "Owned item", "approved", { owner: ROLES.art }),
+      },
+      kit: {
+        "sk-0001": workFile("sk-0001", "Approved item", "approved"),
+        "sk-0002": workFile("sk-0002", "Proposed item", "proposed"),
+        "sk-0003": workFile("sk-0003", "Done item", "done"),
+      },
     },
-    kit: {
-      "sk-0001": workFile("sk-0001", "Approved item", "approved"),
-      "sk-0002": workFile("sk-0002", "Proposed item", "proposed"),
-      "sk-0003": workFile("sk-0003", "Done item", "done"),
-    },
-  });
+    change,
+  );
 }
 
 describe("work verbs on work-file items", () => {
@@ -409,7 +418,7 @@ describe("work verbs on work-file items", () => {
   });
 
   it("exits 1 after an AI review with blocking findings, with nothing on stderr", async () => {
-    const fixture = kitFixture();
+    const fixture = kitFixture(codexKit);
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
       "coordination-kit.json": JSON.stringify({
@@ -418,7 +427,7 @@ describe("work verbs on work-file items", () => {
             type: "ai",
             blockOnFail: true,
             runByDefault: true,
-            reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+            reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
             maxRounds: 2,
           },
         ],
@@ -471,7 +480,7 @@ describe("work verbs on work-file items", () => {
   });
 
   it("requires an exact AI review of the caller's checkout before ready", async () => {
-    const fixture = kitFixture();
+    const fixture = kitFixture(codexKit);
     commit(fixture.kit, "Enable review on main", {
       "SKILL.md": "Trusted criteria",
       "coordination-kit.json": JSON.stringify({
@@ -480,7 +489,7 @@ describe("work verbs on work-file items", () => {
             type: "ai",
             blockOnFail: true,
             runByDefault: true,
-            reviewers: [{ model: "test-model", name: "reviewer", skill: "SKILL.md" }],
+            reviewers: [{ model: { codex: "test-model" }, name: "reviewer", skill: "SKILL.md" }],
             maxRounds: 1,
           },
         ],
@@ -568,13 +577,13 @@ describe("work verbs on work-file items", () => {
     ]);
   });
 
-  it("verifies the recorded merge on main and its checks, then closes the item", async () => {
+  it("verifies the recorded merge on main and its CI, then closes the item", async () => {
     const fixture = kitFixture();
     const kit = live(fixture);
     const item = itemOf(kit, KIT, "sk-0001");
     const path = join(fixture.kit, "docs/work/sk-0001.md");
     const approved = readFileSync(path, "utf8");
-    const verify = () => workVerify(kit, item, PASSED);
+    const verify = () => workVerify(kit, item, NO_CI);
     workStart(kit, item);
     expect(await refusal(verify)).toBe("work-merge-unobserved");
     expect(workHistoryOf(kit, item).events.map(({ kind }) => kind)).toEqual(["work.started"]);
@@ -583,10 +592,17 @@ describe("work verbs on work-file items", () => {
       "src/change.ts": "export const value = 1;\n",
     });
     workCommit(kit, item, { sha, stage: "merged" });
-    // Checks that have not passed leave the item open and report their state.
-    expect(await workVerify(kit, item, () => Promise.resolve("pending" as const))).toEqual({
+    // CI runs that have not passed leave the item open and report their state.
+    const pending = {
+      runs: [{ name: "build", state: "pending" as const }],
+      sha,
+      state: "pending" as const,
+    };
+    expect(
+      await workVerify(kit, item, (merged) => Promise.resolve({ ...pending, sha: merged })),
+    ).toEqual({
       app: KIT,
-      ci: { sha, state: "pending" },
+      ci: pending,
       id: item.id,
       owner: expect.any(String),
       schema: 1,
@@ -614,7 +630,7 @@ describe("work verbs on work-file items", () => {
     // Acceptance stages continue after the item closes.
     expect(workCommit(kit, item, { sha, stage: "published" }).record.evidence).toHaveLength(3);
     // A done file closes from the commit that set it done.
-    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
+    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), NO_CI);
     expect(done.record).toMatchObject({ startedAt: null, state: "finished" });
   });
 
@@ -628,14 +644,14 @@ describe("work verbs on work-file items", () => {
     workStart(kit, item);
     const sha = commit(fixture.kit, "Land sk-0001", { "src/change.ts": "export const x = 1;\n" });
     workCommit(kit, item, { sha, stage: "merged" });
-    expect((await workVerify(kit, item, PASSED)).record).toMatchObject({ state: "finished" });
+    expect((await workVerify(kit, item, NO_CI)).record).toMatchObject({ state: "finished" });
     // A done file closes from the commit on the default branch that set it done.
-    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), PASSED);
+    const done = await workVerify(kit, itemOf(kit, KIT, "sk-0003"), NO_CI);
     expect(done.record).toMatchObject({ state: "finished" });
   });
 
   it("reviews work files on the default branch the remote's HEAD names", async () => {
-    const fixture = kitFixture();
+    const fixture = kitFixture(codexKit);
     git(fixture.kit, "branch", "-m", "main", "trunk");
     nameDefaultBranch(fixture.kit, "trunk");
     commit(fixture.kit, "Enable review on trunk", REVIEW_POLICY);
@@ -707,7 +723,7 @@ describe("work verbs on work-file items", () => {
     const sha = commit(fixture.kit, "Side change", { "side.txt": "side\n" });
     git(fixture.kit, "checkout", "-q", "main");
     workCommit(kit, item, { sha, stage: "merged" });
-    expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("work-merge-not-on-main");
+    expect(await refusal(() => workVerify(kit, item, NO_CI))).toBe("work-merge-not-on-main");
   });
 
   it.each([
@@ -753,9 +769,9 @@ describe("work verbs on work-file items", () => {
       const close = () =>
         status === "cancelled"
           ? Promise.resolve(workCancel(kit, item))
-          : workVerify(kit, item, PASSED);
+          : workVerify(kit, item, NO_CI);
       if (status === "cancelled") {
-        expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("work-not-done");
+        expect(await refusal(() => workVerify(kit, item, NO_CI))).toBe("work-not-done");
       } else {
         expect(code(() => workCancel(kit, item))).toBe("work-not-cancelled");
       }
@@ -788,21 +804,21 @@ describe("work verbs on work-file items", () => {
     git(fixture.root, "remote", "add", "origin", join(fixture.root, "unused-remote"));
     const context = live(fixture, IDS.coordinator);
     const item = (id: string) => itemOf(context, ROLES.coordinator, id);
-    expect((await workVerify(context, item("gc-0001"), PASSED)).duplicate).toBe(false);
+    expect((await workVerify(context, item("gc-0001"), NO_CI)).duplicate).toBe(false);
     // Source shipment: the merge must be on the remote's main.
-    expect(await refusal(() => workVerify(context, item("gc-0002"), PASSED))).toBe(
+    expect(await refusal(() => workVerify(context, item("gc-0002"), NO_CI))).toBe(
       "work-shipment-unverified",
     );
     expect(workShow(context, item("gc-0002")).record).toBeNull();
     const sha = git(fixture.root, "rev-parse", "HEAD");
     git(fixture.root, "update-ref", "refs/remotes/origin/main", sha);
-    expect((await workVerify(context, item("gc-0002"), PASSED)).record.state).toBe("finished");
+    expect((await workVerify(context, item("gc-0002"), NO_CI)).record.state).toBe("finished");
     // Deployment shipment: a recorded deployment covering the merge.
-    expect(await refusal(() => workVerify(context, item("gc-0003"), PASSED))).toBe(
+    expect(await refusal(() => workVerify(context, item("gc-0003"), NO_CI))).toBe(
       "work-shipment-unverified",
     );
     workCommit(context, item("gc-0003"), { sha, stage: "deployed" });
-    expect((await workVerify(context, item("gc-0003"), PASSED)).record.state).toBe("finished");
+    expect((await workVerify(context, item("gc-0003"), NO_CI)).record.state).toBe("finished");
   });
 
   it("refuses a superseded item that no work file on main supersedes", async () => {
@@ -819,7 +835,7 @@ describe("work verbs on work-file items", () => {
       join(fixture.kit, "docs/work/sk-0013.md"),
       workFile("sk-0013", "Uncommitted", "approved", { supersedes: "sk-0011" }),
     );
-    expect(await refusal(() => workVerify(kit, item, PASSED))).toBe("successor-missing");
+    expect(await refusal(() => workVerify(kit, item, NO_CI))).toBe("successor-missing");
     expect(workShow(kit, item).record).toBeNull();
   });
 
@@ -828,7 +844,7 @@ describe("work verbs on work-file items", () => {
       kit: { "sk-0011": workFile("sk-0011", "Declined item", "declined") },
     });
     const kit = live(fixture, IDS.kit);
-    expect(await refusal(() => workVerify(kit, itemOf(kit, KIT, "sk-0011"), PASSED))).toBe(
+    expect(await refusal(() => workVerify(kit, itemOf(kit, KIT, "sk-0011"), NO_CI))).toBe(
       "work-not-done",
     );
   });
@@ -1185,7 +1201,7 @@ describe("apps sharing one checkout", () => {
     expect(workStart(alpha, itemOf(alpha, "beta", "be-0001")).app).toBe("beta");
     const sha = git(fixture.root, "rev-parse", "HEAD");
     workCommit(alpha, itemOf(alpha, "alpha", "al-0001"), { sha, stage: "merged" });
-    const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), PASSED);
+    const closed = await workVerify(alpha, itemOf(alpha, "alpha", "al-0001"), NO_CI);
     expect(closed.record).toMatchObject({ repository: "alpha", state: "finished" });
     const listed = async (...argv: string[]) => {
       const io = liveIo(fixture, fixture.root);
@@ -1212,6 +1228,13 @@ describe("apps sharing one checkout", () => {
         ...config,
         review: JSON.parse(REVIEW_POLICY["coordination-kit.json"]).review,
       })}\n`,
+    });
+    updateRegistry(TEST_CLOCK, loadLayout(fixture.root), 1, (draft) => {
+      draft.roles.alpha = {
+        conversations: { claude: ALPHA },
+        harness: "codex",
+        ownership: "active",
+      };
     });
     const candidate = candidateWorktree(fixture, fixture.root);
     const sha = commit(candidate, "Candidate", { "apps/alpha/change.txt": "candidate diff" });

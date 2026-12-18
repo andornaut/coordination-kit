@@ -43,6 +43,7 @@ import {
   WORK_FILE_OPTIONS,
   WORK_ITEM_OPTIONS,
   WORK_LIST_OPTIONS,
+  WORK_MERGE_OPTIONS,
   WORK_PR_OPTIONS,
   WORK_PROPOSE_OPTIONS,
   WORK_READY_OPTIONS,
@@ -435,17 +436,21 @@ export const SPECS = {
     values: { number: "N" },
   },
   "work merge": {
-    forms: [["WORK"]],
+    forms: [["WORK", "ci-timeout?"]],
     group: "work",
-    options: WORK_ITEM_OPTIONS,
-    summary: "merge a proposed item's approved candidate through its request or by push",
+    options: WORK_MERGE_OPTIONS,
+    summary:
+      "merge a proposed item's approved candidate through its request, or by push once its CI " +
+      "passes",
+    values: { "ci-timeout": "SECONDS" },
   },
   "work verify": {
-    forms: [["WORK", "evidence?"]],
+    forms: [["WORK", "evidence?", "ci-timeout?"]],
     group: "work",
     options: WORK_VERIFY_OPTIONS,
     summary:
-      "observe the item's merge on its default branch and its required checks, then close it",
+      "observe the item's merge on its default branch, wait for its CI to pass, then close it",
+    values: { "ci-timeout": "SECONDS" },
   },
   "work cancel": {
     forms: [["WORK", "reason?"]],

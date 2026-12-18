@@ -22,7 +22,7 @@ const forge = vi.hoisted(() => ({
   create: vi.fn(),
   merge: vi.fn(),
   read: vi.fn(),
-  verifyCi: vi.fn(),
+  readCi: vi.fn(),
 }));
 const forgeTarget = vi.hoisted(() => vi.fn());
 vi.mock("../adapters/forge/index.ts", async (importOriginal) => ({
@@ -91,7 +91,6 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       const configFile = join(repo, "coordination-kit.json");
       const config = JSON.parse(readFileSync(configFile, "utf8"));
       config.review = [{ type: "pr", ...(mode === "pr-squash" ? { mergeMethod: "squash" } : {}) }];
-      config.requiredChecks = ["tests"];
       writeFileSync(configFile, JSON.stringify(config));
     }
     await setup("join", "product/maintainer");
@@ -294,6 +293,27 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         "run work sync to reconcile the first publication",
       );
       await setup("work", "sync");
+      // With a remote that names GitHub, merge waits for the candidate's CI and needs it passed.
+      const github = "https://github.com/example/product.git";
+      git("remote", "set-url", "origin", github);
+      git("config", `url.${join(scratch, "remote")}.insteadOf`, github);
+      let ciState = "failed";
+      forge.readCi.mockImplementation((sha: string) => ({
+        runs: [{ name: "tests", state: ciState }],
+        sha,
+        state: ciState,
+      }));
+      expect(await invoke(OWNER, "work", "merge", TASK)).toMatchObject({
+        code: 3,
+        err: '{"error":"project-candidate-checks-failed","reason":"tests"}\n',
+      });
+      ciState = "pending";
+      expect(await invoke(OWNER, "work", "merge", TASK, "--ci-timeout", "0")).toMatchObject({
+        code: 1,
+        err: "coordination-kit: project-candidate-checks-pending: tests\n",
+      });
+      expect(forge.readCi).toHaveBeenLastCalledWith(head, undefined);
+      ciState = "passed";
       expect(JSON.parse(await ok(OWNER, "work", "merge", TASK))).toMatchObject({ submitted: true });
       // The merged work file on main leaves a proposal with a candidate a proposal.
       git("fetch", "-q", "origin");
@@ -302,15 +322,20 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
         kind: "proposed",
         task: { state: "ready" },
       });
+      // The merge's passed CI is the landing evidence.
       expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
-        task: { landingEvidence: `commit:${head}`, mergedSha: head, state: "landed" },
+        task: { landingEvidence: `ci:${head}`, mergedSha: head, state: "landed" },
       });
+      expect(forge.readCi).toHaveBeenLastCalledWith(head, "main");
     } else {
       git("push", "-u", "origin", "task/input");
       const policyFile = join(repo, "coordination-kit.json");
       const policy = readFileSync(policyFile, "utf8");
       const changed = JSON.parse(policy);
-      changed.requiredChecks = ["different-check"];
+      const prStage = (changed.review as { type: string; mergeMethod?: string }[]).find(
+        ({ type }) => type === "pr",
+      )!;
+      prStage.mergeMethod = "rebase";
       writeFileSync(policyFile, JSON.stringify(changed));
       const refusal = { code: 3, err: '{"error":"project-review-policy-changed"}\n' };
       expect(await invoke(OWNER, "work", "pr", TASK)).toMatchObject(refusal);
@@ -388,28 +413,32 @@ async function exactLanding(mode: "ai" | "pr-squash" | "pr-merge"): Promise<void
       expect(merge).not.toBe(head);
       forge.read.mockResolvedValue({ ...open, mergeSha: merge, state: "merged" });
       let state = "pending";
-      forge.verifyCi.mockImplementation((sha: string) =>
-        Promise.resolve({ sha, state: sha === merge ? state : "passed" }),
-      );
-      // Pending checks are problems: the report prints and the command exits 1, quietly.
-      const pending = await invoke(OWNER, "work", "verify", TASK);
+      forge.readCi.mockImplementation((sha: string) => {
+        const current = sha === merge ? state : "passed";
+        return { runs: [{ name: "tests", state: current }], sha, state: current };
+      });
+      // CI still running at the end of the wait is a problem: the report prints and the command
+      // exits 1, quietly.
+      const pending = await invoke(OWNER, "work", "verify", TASK, "--ci-timeout", "0");
       expect(pending).toMatchObject({ code: 1, err: "" });
       expect(JSON.parse(pending.out)).toMatchObject({
-        ci: { sha: merge, state: "pending" },
+        ci: { runs: [{ name: "tests", state: "pending" }], sha: merge, state: "pending" },
         task: { mergedSha: merge, state: "merged" },
       });
-      changed.requiredChecks = ["landing-check"];
+      expect(await invoke(OWNER, "work", "verify", TASK, "--ci-timeout", "soon")).toMatchObject({
+        code: 2,
+      });
+      // A changed merge method keeps the merge target, so the original candidate still verifies.
+      prStage.mergeMethod = "merge";
       writeFileSync(policyFile, JSON.stringify(changed));
       state = "passed";
       expect(JSON.parse(await ok(OWNER, "work", "verify", TASK))).toMatchObject({
-        task: { mergedSha: merge, state: "landed" },
+        ci: { sha: merge, state: "passed" },
+        task: { landingEvidence: `ci:${merge}`, mergedSha: merge, state: "landed" },
       });
-      expect(forge.verifyCi).toHaveBeenLastCalledWith(merge, "main");
+      expect(forge.readCi).toHaveBeenLastCalledWith(merge, "main");
       expect(forgeTarget).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          ...(mode === "pr-squash" ? { mergeMethod: "squash" } : {}),
-          requiredChecks: ["landing-check"],
-        }),
+        expect.objectContaining({ mergeMethod: "merge", provider: "github" }),
       );
     }
     expect(JSON.parse(await setup("work", "list"))).toMatchObject({

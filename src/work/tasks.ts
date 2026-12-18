@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-import { createForge, ForgeError } from "../adapters/forge/index.ts";
+import { createForge, type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
 import { type Layout, rootApp } from "../core/configuration/layout.ts";
 import { writeDurable } from "../core/files/durable.ts";
 import { LockBusy, withLock } from "../core/files/lock.ts";
@@ -34,7 +34,7 @@ import {
   startProjectTask,
 } from "../store/projects/tasks.ts";
 import { identifyCaller, isOperator } from "../store/sessions/identity.ts";
-import { ensure, ReasonedStoreError, StoreError } from "../store/types.ts";
+import { ensure, ReasonedStoreError, reasonLine, StoreError } from "../store/types.ts";
 import { legacyProposalApp } from "../store/upgrade.ts";
 import { readWorkRecord } from "../store/work-records/work.ts";
 import { aiReviewOverride, requireAiReview, runAiReview } from "./aiReview.ts";
@@ -47,6 +47,7 @@ import {
   resolveItem,
   workFilePath,
 } from "./apps.ts";
+import { CI_TIMEOUT_SECONDS, SYSTEM_CI_CLOCK, waitForCi } from "./ci.ts";
 import type { WorkContext } from "./context.ts";
 import { errorText, failureReason } from "./failure.ts";
 import { type RemoteForge, remoteForge } from "./forgeRemote.ts";
@@ -190,45 +191,70 @@ type Route = "any" | "owner" | "start" | "close";
  * be the item's owner. The owner must be active and unheld. `proposed` names the owner of a new
  * item.
  */
+type TaskAction<T> = (store: Store, actor: ProjectTaskActor, target: Target) => T | Promise<T>;
+
+/** Run `action` in the store once the caller may take `route` on the item. */
+function authorized<T>(
+  context: WorkContext,
+  item: ItemRef,
+  route: Route,
+  action: TaskAction<T>,
+  proposed?: string,
+): Promise<T> {
+  const target = targetOf(item.app);
+  const roles = registry(context);
+  const caller = identifyCaller(roles, context.env) as ProjectTaskActor;
+  return withStore(context, async (store) => {
+    const role = proposed ?? exactTask(context, store, item).owner;
+    const holds = route !== "start";
+    const operator = isOperator(caller);
+    if (!operator) {
+      checkRole(roles, store, item.app, caller.role, holds);
+      ensure(route === "any" || caller.role === role, "not-owner");
+    }
+    if (caller.role !== role && !(operator && route === "close")) {
+      checkRole(roles, store, item.app, role, holds);
+    }
+    return action(store, caller, target);
+  });
+}
+
+/** A forge failure is refused with its code. */
+async function forgeRefusal<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof ForgeError) {
+      throw new StoreError(error.code);
+    }
+    throw error;
+  }
+}
+
+/** Read the item for an authorized caller without the task lock, as before a CI wait. */
+function inspect<T>(context: WorkContext, item: ItemRef, action: TaskAction<T>): Promise<T> {
+  return forgeRefusal(() => authorized(context, item, "owner", action));
+}
+
 async function mutate<T>(
   context: WorkContext,
   item: ItemRef,
   route: Route,
-  action: (store: Store, actor: ProjectTaskActor, target: Target) => T | Promise<T>,
+  action: TaskAction<T>,
   proposed?: string,
 ): Promise<T> {
-  const target = targetOf(item.app);
   try {
     // Keep a task update and its external action ordered. The store itself still uses short
     // transactions. Closing the command releases the process-owned lock.
     const lock = join(context.layout.varDir, "project-tasks.lock");
-    return await withLock(
-      lock,
-      () => {
-        const roles = registry(context);
-        const caller = identifyCaller(roles, context.env) as ProjectTaskActor;
-        return withStore(context, async (store) => {
-          const role = proposed ?? exactTask(context, store, item).owner;
-          const holds = route !== "start";
-          const operator = isOperator(caller);
-          if (!operator) {
-            checkRole(roles, store, item.app, caller.role, holds);
-            ensure(route === "any" || caller.role === role, "not-owner");
-          }
-          if (caller.role !== role && !(operator && route === "close")) {
-            checkRole(roles, store, item.app, role, holds);
-          }
-          return action(store, caller, target);
-        });
-      },
-      { nonBlocking: true },
+    return await forgeRefusal(() =>
+      withLock(lock, () => authorized(context, item, route, action, proposed), {
+        nonBlocking: true,
+      }),
     );
   } catch (error) {
     if (error instanceof LockBusy) {
       throw new StoreError("project-operation-in-progress");
-    }
-    if (error instanceof ForgeError) {
-      throw new StoreError(error.code);
     }
     throw error;
   }
@@ -244,26 +270,61 @@ function mergeMethod(layout: Layout) {
   return stage?.type === "pr" ? stage.mergeMethod : undefined;
 }
 
-function requiredChecks(layout: Layout): readonly string[] {
-  return layout.config.requiredChecks ?? [];
-}
-
-/** The forge the policy names: read from the remote only when review or checks use it. */
+/** The forge the policy names: read from the remote only when PR review uses it. */
 function policyForge(context: WorkContext, target: Target): RemoteForge | undefined {
-  if (landingMode(context.layout) !== "pr" && requiredChecks(context.layout).length === 0) {
+  if (landingMode(context.layout) !== "pr") {
     return undefined;
   }
   return remoteForge(context.git, target.checkout, appRemote(target.app));
 }
 
-function forge(context: WorkContext, target: Target) {
-  const found = remoteForge(context.git, target.checkout, appRemote(target.app));
+function forgeOf(context: WorkContext, found: RemoteForge) {
   const method = mergeMethod(context.layout);
-  return createForge({
-    ...found,
-    ...(method === undefined ? {} : { mergeMethod: method }),
-    requiredChecks: requiredChecks(context.layout),
-  });
+  return createForge({ ...found, ...(method === undefined ? {} : { mergeMethod: method }) });
+}
+
+function forge(context: WorkContext, target: Target) {
+  return forgeOf(context, remoteForge(context.git, target.checkout, appRemote(target.app)));
+}
+
+/**
+ * Every CI run on `sha` once none is still running or `timeoutSeconds` pass, on GitLab only those
+ * for the branch `base`. Undefined when the app's remote names no supported forge: then there is
+ * no CI to wait for. A forge failure is refused with its code.
+ */
+async function commitCi(
+  context: WorkContext,
+  target: Target,
+  sha: string,
+  base: string | undefined,
+  timeoutSeconds: number,
+): Promise<ForgeCi | undefined> {
+  let found: RemoteForge;
+  try {
+    found = remoteForge(context.git, target.checkout, appRemote(target.app));
+  } catch (error) {
+    if (error instanceof StoreError && error.code === "project-forge-unconfigured") {
+      return undefined;
+    }
+    throw error;
+  }
+  const adapter = forgeOf(context, found);
+  return forgeRefusal(() =>
+    waitForCi(context.ciClock ?? SYSTEM_CI_CLOCK, timeoutSeconds, () => adapter.readCi(sha, base)),
+  );
+}
+
+/** The runs of `ci` in `state`, named for a refusal reason. */
+function runsIn(ci: ForgeCi, state: ForgeCi["state"]): string {
+  if (ci.runs.length === 0) {
+    return "no CI run was reported on the commit yet";
+  }
+  return reasonLine(
+    ci.runs
+      .filter((run) => run.state === state)
+      .map(({ name }) => name)
+      .join(", "),
+  );
 }
 
 function git(context: WorkContext, target: Target, args: readonly string[], failure: string) {
@@ -329,7 +390,6 @@ function policySha(context: WorkContext, target: Target): string {
     landingMode(context.layout),
     ...targetFields(context, target),
     mergeMethod(context.layout),
-    [...requiredChecks(context.layout)].sort(),
   ]);
 }
 
@@ -796,7 +856,24 @@ async function verifyUnmerged(
   throw new StoreError("project-merge-already-observed");
 }
 
-export function taskMerge(context: WorkContext, item: ItemRef) {
+/**
+ * `work merge`: merge a ready candidate through its linked review, or without PR review push it to
+ * the default branch once every CI run on it has passed. The CI wait runs before the task lock.
+ */
+export async function taskMerge(
+  context: WorkContext,
+  item: ItemRef,
+  ciTimeout = CI_TIMEOUT_SECONDS,
+) {
+  const pending = await inspect(context, item, (store) => exactTask(context, store, item));
+  const pushed =
+    pending.state === "ready" && pending.candidate != null && pending.candidate.review !== "pr"
+      ? pending.candidate.headSha
+      : null;
+  const ci =
+    pushed === null
+      ? undefined
+      : await commitCi(context, targetOf(item.app), pushed, undefined, ciTimeout);
   return mutate(context, item, "owner", async (store, _actor, target) => {
     const record = exactTask(context, store, item);
     const candidate = candidateOf(record);
@@ -816,9 +893,17 @@ export function taskMerge(context: WorkContext, item: ItemRef) {
       // The provider may complete asynchronously. Verification reads the exact merge later.
       return { submitted: true, task: record };
     }
-    if (requiredChecks(context.layout).length > 0) {
-      const ci = await forge(context, target).verifyCi(candidate.headSha);
-      ensure(ci.state === "passed", "project-candidate-checks-unverified");
+    if (candidate.headSha !== pushed) {
+      throw new ReasonedStoreError(
+        "project-operation-in-progress",
+        "the candidate changed while its CI ran; run work merge again",
+      );
+    }
+    if (ci?.state === "failed") {
+      throw new ReasonedStoreError("project-candidate-checks-failed", runsIn(ci, "failed"));
+    }
+    if (ci?.state === "pending") {
+      throw new ReasonedStoreError("project-candidate-checks-pending", runsIn(ci, "pending"));
     }
     refresh(context, target);
     projectCandidate(context.git, target.checkout, {
@@ -838,12 +923,50 @@ export function taskMerge(context: WorkContext, item: ItemRef) {
   });
 }
 
+/** The linked review of a PR candidate, which must be merged, and the candidate's landing. */
+async function landedProof(
+  context: WorkContext,
+  target: Target,
+  record: ProjectTask,
+  candidate: Candidate,
+) {
+  let review: Review | undefined;
+  if (candidate.review === "pr") {
+    review = await readLinkedReview(context, target, record, candidate);
+    ensure(review.state === "merged" && review.mergeSha !== null, "project-review-not-merged");
+  }
+  refresh(context, target);
+  return landing(target, context.git, candidate, review);
+}
+
 /**
- * `work verify`: observe the exact merge on the default branch and its required checks, record
- * the landing evidence and close the item. Without required checks, the evidence is the given
- * reference or the merge commit.
+ * `work verify`: observe the exact merge on the default branch, wait for every CI run on it, record
+ * the landing evidence and close the item. While a run has failed or is still running at the end
+ * of the wait, the merge is recorded and the result reports `ci`. The evidence is the CI of the
+ * merge when it has runs, else the given reference or the merge commit. The CI wait runs before
+ * the task lock.
  */
-export function taskVerify(context: WorkContext, item: ItemRef, evidence?: string) {
+export async function taskVerify(
+  context: WorkContext,
+  item: ItemRef,
+  evidence?: string,
+  ciTimeout = CI_TIMEOUT_SECONDS,
+) {
+  // The checks before the wait repeat under the lock, as the item may change meanwhile.
+  const landed = await inspect(context, item, async (store, _actor, target) => {
+    const record = exactTask(context, store, item);
+    if (record.state === "landed") {
+      return null;
+    }
+    requireAnsweredDependencies(store, fenced(item, record));
+    const candidate = candidateOf(record);
+    originalTarget(context, target, candidate);
+    return (await landedProof(context, target, record, candidate)).landedSha;
+  });
+  const ci =
+    landed === null
+      ? undefined
+      : await commitCi(context, targetOf(item.app), landed, targetOf(item.app).branch, ciTimeout);
   return mutate(context, item, "owner", async (store, actor, target) => {
     const record = exactTask(context, store, item);
     if (record.state === "landed") {
@@ -852,54 +975,43 @@ export function taskVerify(context: WorkContext, item: ItemRef, evidence?: strin
     requireAnsweredDependencies(store, fenced(item, record));
     const candidate = candidateOf(record);
     originalTarget(context, target, candidate);
-    let review: Review | undefined;
-    if (candidate.review === "pr") {
-      review = await readLinkedReview(context, target, record, candidate);
-      ensure(review.state === "merged" && review.mergeSha !== null, "project-review-not-merged");
+    const proof = await landedProof(context, target, record, candidate);
+    if (ci !== undefined && ci.sha !== proof.landedSha) {
+      throw new ReasonedStoreError(
+        "project-operation-in-progress",
+        "the merge changed while its CI ran; run work verify again",
+      );
     }
-    refresh(context, target);
-    const proof = landing(target, context.git, candidate, review);
     const merged = mergeProjectTask(store, actor, record.id, candidate.headSha, proof.landedSha);
-    if (requiredChecks(context.layout).length > 0) {
-      const ci = await forge(context, target).verifyCi(proof.landedSha, target.branch);
-      if (ci.state !== "passed") {
-        return { ci, task: merged.task };
-      }
-      return {
-        ci,
-        ...landProjectTask(
-          store,
-          actor,
-          record.id,
-          candidate.headSha,
-          proof.landedSha,
-          `ci:${ci.sha}`,
-        ),
-      };
+    if (ci !== undefined && ci.state !== "passed") {
+      return { ci, task: merged.task };
     }
-    return landProjectTask(
-      store,
-      actor,
-      record.id,
-      candidate.headSha,
-      proof.landedSha,
-      evidence ?? `commit:${proof.landedSha}`,
-    );
+    return {
+      ...(ci === undefined ? {} : { ci }),
+      ...landProjectTask(
+        store,
+        actor,
+        record.id,
+        candidate.headSha,
+        proof.landedSha,
+        ci !== undefined && ci.runs.length > 0
+          ? `ci:${ci.sha}`
+          : (evidence ?? `commit:${proof.landedSha}`),
+      ),
+    };
   });
 }
 
-/** The required checks' state for `sha` on the app's default branch: passed when none are set. */
-export function requiredChecksState(context: WorkContext, app: App, sha: string) {
-  if (requiredChecks(context.layout).length === 0) {
-    return "passed" as const;
-  }
+/**
+ * The CI of `sha` on the app's default branch after the wait, for `work verify` of a work-file
+ * item. Undefined when the app's remote names no supported forge.
+ */
+export function defaultBranchCi(
+  context: WorkContext,
+  app: App,
+  sha: string,
+  ciTimeout = CI_TIMEOUT_SECONDS,
+): Promise<ForgeCi | undefined> {
   const target = targetOf(app);
-  try {
-    return forge(context, target).verifyCi(sha, target.branch).state;
-  } catch (error) {
-    if (error instanceof ForgeError) {
-      throw new StoreError(error.code);
-    }
-    throw error;
-  }
+  return commitCi(context, target, sha, target.branch, ciTimeout);
 }

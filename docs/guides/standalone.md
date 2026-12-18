@@ -112,15 +112,15 @@ review. Include each stage at most once. When using both, put
 The PR stage controls how the ready candidate merges.
 
 - **Without PR review**, run `ck work merge ID` after checks and authorization to push. It
-  fast-forwards the configured remote branch to the exact candidate. With `requiredChecks`
-  configured, it first requires them to have passed on the candidate head.
+  fast-forwards the configured remote branch to the exact candidate once every CI run on the
+  candidate head has passed, waiting while a run is still running.
 - **With PR review**, push the candidate branch when authorized. Run `ck work pr ID` to open a
   pull or merge request for that branch and head, or link an existing one with
   `ck work pr ID --number N`. Complete review in the forge. A person can merge there, or the
   owner can run `ck work merge ID`. The forge enforces its approvals, checks and branch
   protections.
 
-If the head changes, repeat the required checks and AI review and record a new ready candidate.
+If the head changes, repeat the checks and AI review and record a new ready candidate.
 Confirm the forge is reviewing the current head. After an ambiguous submission, check the forge
 or target branch before retrying. If the merge policy changes before merge and the target stays
 the same, run `work ready` again with the same head and `--refresh-policy`.
@@ -129,8 +129,8 @@ The forge and project come from the remote's URL: GitHub on `github.com` through
 authenticated `gh` CLI, otherwise GitLab, including a self-managed host, through `glab`.
 The remote is the checkout's only Git remote, and the
 [default branch](../reference/configuration.md#remote-and-default-branch) is the one its HEAD ref
-names. [`requiredChecks`](../reference/configuration.md#required-checks) names the checks that must
-pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
+names. Merge and verify wait for every [CI](../reference/configuration.md#ci) run on the commit,
+and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge`, `squash` or
 `rebase`. This example requires AI review followed by a squashed pull request. For PR review alone, use
 `"review": [{"type": "pr"}]`.
 
@@ -155,8 +155,7 @@ pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge
       ]
     },
     { "type": "pr", "mergeMethod": "squash" }
-  ],
-  "requiredChecks": ["test"]
+  ]
 }
 ```
 
@@ -164,16 +163,15 @@ pass, and the PR stage's optional `mergeMethod` is GitHub's merge method: `merge
 
 Run `work verify ID` as the owner after the merge, whether the agent submitted it or a person
 merged in the forge. The command refreshes the target and checks the actual integrated SHA. For
-a squash merge, it uses the provider's exact head and merge evidence plus the Git target. With
-required checks configured, it reads their results for the **merged SHA**. Use distinct check
-names if a workflow must run after a fast-forward to the default branch. A pending, failed or
-unavailable check leaves the item `merged`. At a safe boundary, rerun verification or prepare a
-fix-forward candidate under the same review policy.
+a squash merge, it uses the provider's exact head and merge evidence plus the Git target. It
+waits for every CI run on the **merged SHA** and records `ci:SHA` once all have passed. A run
+that failed or still runs when the wait ends leaves the item `merged`. At a safe boundary, rerun
+verification or prepare a fix-forward candidate under the same review policy.
 
-Without required checks, the owner runs the project's checks on the integrated SHA and passes
-their evidence with `--evidence REF`; without it, `work verify` records the merge commit. An item
-reaches `landed` only once the target and evidence are present. A release, host rollout or game
-departure remains a separate action under the project's policy.
+When the merge has no CI runs (the wait gives the forge 120 seconds to report them), the owner
+runs the project's checks on the integrated SHA and passes their evidence with `--evidence REF`;
+without it, `work verify` records the merge commit. An item reaches `landed` only once the target
+and evidence are present. A release, host rollout or game departure remains a separate action under the project's policy.
 
 For an item without a PR stage, once the project authorizes the push, run the following. Set
 `landing_checks` to the evidence reference of the landing checks for the integrated SHA.

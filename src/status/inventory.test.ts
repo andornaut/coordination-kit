@@ -39,7 +39,8 @@ const GAME = "sample-game";
 const KIT = "sample-kit";
 const TECH_ROLE = `${GAME}/tech`;
 const AT = "2026-10-01T00:00:00.000Z";
-const PASSED = () => Promise.resolve("passed" as const);
+/** No forge on the remote: no CI to wait for. */
+const NO_CI = () => Promise.resolve(undefined);
 
 /** Fixture checkouts, removed after the file's tests. */
 const bases: string[] = [];
@@ -830,13 +831,13 @@ describe("closed item delivery", () => {
     });
     for (const id of ["sk-0013", "sk-0014"]) {
       // eslint-disable-next-line no-await-in-loop
-      await expect(workVerify(context, itemOf(context, KIT, id), PASSED)).rejects.toThrow(
+      await expect(workVerify(context, itemOf(context, KIT, id), NO_CI)).rejects.toThrow(
         "work-shipment-unverified",
       );
     }
     for (const id of ["sk-0010", "sk-0011"]) {
       // eslint-disable-next-line no-await-in-loop
-      const verified = await workVerify(context, itemOf(context, KIT, id), PASSED);
+      const verified = await workVerify(context, itemOf(context, KIT, id), NO_CI);
       expect(verified.record.state, id).toBe("finished");
     }
   });
@@ -899,7 +900,7 @@ describe("closed item delivery", () => {
       "sg-0021": false,
       "sg-0022": false,
     });
-    await expect(workVerify(tech, itemOf(tech, GAME, "sg-0021"), PASSED)).rejects.toThrow(
+    await expect(workVerify(tech, itemOf(tech, GAME, "sg-0021"), NO_CI)).rejects.toThrow(
       "work-shipment-unverified",
     );
   });

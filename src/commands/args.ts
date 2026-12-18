@@ -312,7 +312,8 @@ export function errorMessage(error: unknown): string {
 
 /**
  * Refusal codes a retry may clear: a busy, unavailable or concurrently changed store, registry or
- * forge, a failed Git read of an app's checkout, or a report that could not read every source.
+ * forge, a failed Git read of an app's checkout, CI still running on a candidate, or a report that
+ * could not read every source.
  * They exit 1, not 3.
  */
 export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
@@ -326,6 +327,7 @@ export const TRANSIENT_CODES: ReadonlySet<string> = new Set([
   "forge-merge-unconfirmed",
   "forge-request-failed",
   "journal-busy",
+  "project-candidate-checks-pending",
   "project-operation-in-progress",
   "registry-conflict",
   "registry-unavailable",

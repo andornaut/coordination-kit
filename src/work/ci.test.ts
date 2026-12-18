@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { type ForgeCi, ForgeError } from "../adapters/forge/index.ts";
+import { CI_NO_RUNS_SETTLE_SECONDS, CI_POLL_SECONDS, type CiClock, waitForCi } from "./ci.ts";
+
+const sha = "a".repeat(40);
+
+function reading(state: ForgeCi["state"]): ForgeCi {
+  return { runs: [{ name: "build", state }], sha, state };
+}
+
+/** A clock whose sleep advances it at once. */
+function fakeClock(): CiClock & { slept: number[] } {
+  let now = 0;
+  const slept: number[] = [];
+  return {
+    now: () => now,
+    sleep: (milliseconds) => {
+      slept.push(milliseconds);
+      now += milliseconds;
+      return Promise.resolve();
+    },
+    slept,
+  };
+}
+
+describe("waiting for CI", () => {
+  it("reads again while a run is pending and returns once every run has finished", async () => {
+    const clock = fakeClock();
+    const read = vi
+      .fn<() => ForgeCi>()
+      .mockReturnValueOnce(reading("pending"))
+      .mockReturnValueOnce(reading("pending"))
+      .mockReturnValueOnce(reading("failed"));
+    expect(await waitForCi(clock, 600, read)).toEqual(reading("failed"));
+    expect(clock.slept).toEqual([CI_POLL_SECONDS * 1000, CI_POLL_SECONDS * 1000]);
+  });
+
+  it("returns the pending reading when the wait ends, and reads once with no wait", async () => {
+    const clock = fakeClock();
+    const read = vi.fn(() => reading("pending"));
+    expect(await waitForCi(clock, CI_POLL_SECONDS * 2, read)).toEqual(reading("pending"));
+    expect(read).toHaveBeenCalledTimes(3);
+    read.mockClear();
+    expect(await waitForCi(fakeClock(), 0, read)).toEqual(reading("pending"));
+    expect(read).toHaveBeenCalledOnce();
+  });
+
+  it("keeps a commit without runs pending until the settle time, unless the wait is 0", async () => {
+    const none: ForgeCi = { runs: [], sha, state: "passed" };
+    const clock = fakeClock();
+    const read = vi.fn(() => none);
+    expect(await waitForCi(clock, 600, read)).toEqual(none);
+    expect(clock.now()).toBe(CI_NO_RUNS_SETTLE_SECONDS * 1000);
+    expect(read).toHaveBeenCalledTimes(CI_NO_RUNS_SETTLE_SECONDS / CI_POLL_SECONDS + 1);
+    // Runs that appear during the settle time are waited for as usual.
+    const appears = vi
+      .fn<() => ForgeCi>()
+      .mockReturnValueOnce(none)
+      .mockReturnValueOnce(reading("pending"))
+      .mockReturnValueOnce(reading("failed"));
+    expect(await waitForCi(fakeClock(), 600, appears)).toEqual(reading("failed"));
+    // A wait shorter than the settle time ends pending; 0 reads once and passes.
+    expect(await waitForCi(fakeClock(), CI_POLL_SECONDS, () => none)).toEqual({
+      ...none,
+      state: "pending",
+    });
+    expect(await waitForCi(fakeClock(), 0, () => none)).toEqual(none);
+  });
+
+  it("retries a failed request until the wait ends and throws other forge errors", async () => {
+    const failed = () => {
+      throw new ForgeError("forge-request-failed");
+    };
+    const read = vi.fn<() => ForgeCi>().mockImplementationOnce(failed);
+    read.mockReturnValueOnce(reading("passed"));
+    expect(await waitForCi(fakeClock(), 600, read)).toEqual(reading("passed"));
+    await expect(waitForCi(fakeClock(), CI_POLL_SECONDS, failed)).rejects.toThrow(
+      "forge-request-failed",
+    );
+    const invalid = () => {
+      throw new ForgeError("forge-response-invalid");
+    };
+    await expect(waitForCi(fakeClock(), 600, invalid)).rejects.toThrow("forge-response-invalid");
+  });
+});

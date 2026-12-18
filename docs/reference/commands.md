@@ -78,26 +78,27 @@ version. Every command follows one exit status rule:
 Commands whose normal result can be negative print their report and exit 1 with nothing on
 stderr: [check](#check) with findings, [role check](#role-check) with a failing role,
 [work ai-review](#work-ai-review) with findings or `needs-decision`,
-[work verify](#work-verify) with required checks that have not passed, and
+[work verify](#work-verify) with CI runs that have not passed, and
 [work sync](#work-sync) with conflicts. Retry only a transient exit 1, which prints on stderr. A refusal line may add
 `reason`, a short hint such as `{"error":"session-held","reason":"phase held"}`; `question answer`
 also adds `pending`.
 
 These codes are transient and exit 1 rather than 3:
 
-| Code                                                       | Cause                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------- |
-| `journal-busy`                                             | The store is locked by another writer.                               |
-| `compaction-reserved`                                      | A `store prune` holds the store until it selects its checkpoint.     |
-| `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.          |
-| `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.    |
-| `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).            |
-| `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                          |
-| `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                      |
-| `forge-create-unconfirmed`, `forge-merge-unconfirmed`      | The forge did not confirm the result; read it again before retrying. |
-| `work-git-failed`, `work-push-unconfirmed`                 | A Git step of `work sync` failed or its push was not confirmed.      |
-| `status-incomplete`                                        | A source was unavailable; the report on stdout is partial.           |
-| `ai-review-provider-failure`                               | The reviewer could not be run.                                       |
+| Code                                                       | Cause                                                                  |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `journal-busy`                                             | The store is locked by another writer.                                 |
+| `compaction-reserved` | A `store prune` holds the store until it selects its checkpoint. |
+| `registry-unavailable`, `registry-conflict`                | The registry cannot be read, or changed during the command.            |
+| `app-git-failed`                                           | Git could not read an app's checkout; `reason` names the failure.      |
+| `config-conflict`                                          | `coordination-kit.json` changed during [rename](#rename).              |
+| `project-operation-in-progress`, `codex-receipt-lock-busy` | Another process holds the operation's lock.                            |
+| `forge-cli-unavailable`, `forge-request-failed`            | The forge CLI is missing or its request failed.                        |
+| `forge-create-unconfirmed`, `forge-merge-unconfirmed`      | The forge did not confirm the result; read it again before retrying.   |
+| `work-git-failed`, `work-push-unconfirmed`                 | A Git step of `work sync` failed or its push was not confirmed.        |
+| `status-incomplete`                                        | A source was unavailable; the report on stdout is partial.             |
+| `ai-review-provider-failure`                               | The reviewer could not be run.                                         |
+| `project-candidate-checks-pending`                         | A CI run on the candidate still ran when `work merge` stopped waiting. |
 
 Every other refusal code exits 3. Besides each command's own codes, any command may refuse with
 `config-missing` (the root has no `coordination-kit.json`; `reason` is its expected path),
@@ -849,30 +850,43 @@ forge and project come from the checkout's remote URL.
 ### work merge
 
 ```text
-coordination-kit work merge WORK
+coordination-kit work merge WORK [--ci-timeout SECONDS]
 ```
 
 Merges a proposed item's approved candidate through its request, with the PR
 [review](configuration.md#review) stage's GitHub `mergeMethod` when set, or by push without a PR
-stage after the [required checks](configuration.md#required-checks) pass on the candidate head.
+stage once every [CI](configuration.md#ci) run on the candidate head has passed. Before it takes
+the item's lock, the push waits while a run is still running, reading the forge every 30 seconds
+for up to `--ci-timeout` seconds: 1800 by default, at most 86400, and 0 reads once. GitHub's check
+runs and commit statuses and GitLab's pipelines count; the latest run of each name decides. A
+GitHub run passes with `success` or `skipped`, a status with `success`, and a GitLab pipeline with
+`success` or `skipped`; a `manual` pipeline fails. A head without runs stays pending until 120
+seconds of the wait have passed, so the forge can register its runs, and then passes; with
+`--ci-timeout` 0 it passes at once, and with a timeout under 120 it stays pending. A remote that
+names no forge has nothing to wait for. A failed run refuses with `project-candidate-checks-failed`, and a
+run still running at the end refuses with the transient `project-candidate-checks-pending`; the
+`reason` names the runs. A candidate that changed during the wait refuses with
+`project-operation-in-progress`.
 
 ### work verify
 
 ```text
-coordination-kit work verify WORK [--evidence REF]
+coordination-kit work verify WORK [--evidence REF] [--ci-timeout SECONDS]
 ```
 
 Closes an item after observing its merge on the app's [default branch](configuration.md#remote-and-default-branch)
-and, when the configuration lists [required checks](configuration.md#required-checks), their success
-for that commit. While they have not passed, the item stays open: the report's `ci` gives the
-commit and their state (`pending`, `failed` or `unknown`) and the command exits 1. The merge and
-verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared
+and the success of every [CI](configuration.md#ci) run on that commit, waiting for them as
+[work merge](#work-merge) does; on GitLab only pipelines for the default branch count. While a
+run has failed or still runs at the end of the wait, the item stays open: the report's `ci` gives
+the commit, its `state` (`failed` or `pending`) and each run's `name` and `state`, and the command
+exits 1. The merge and verification are recorded as stage evidence first. A `superseded` item needs a successor on that branch that names it. A declared
 shipment needs its evidence (`work-shipment-unverified`), unless the item predates the store's
 [upgrade marker](store.md#upgrade-marker).
 
-For a proposed item, `--evidence` names its landing evidence, `commit:SHA` by default. When required
-checks have not passed, the item is recorded merged but not landed, and the output adds their `ci`
-state.
+For a proposed item, the landing evidence is `ci:SHA` when the merge has CI runs, else `--evidence`,
+`commit:SHA` by default. The CI wait runs before the item's lock. While its runs have not passed,
+the item is recorded merged but not landed, and the output adds their `ci`. `--evidence` applies
+only to a proposed item.
 
 ### work cancel
 
