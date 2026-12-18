@@ -1,7 +1,7 @@
 /.agents/*
 !/.agents/skills/
 /.claude/*
-!/.claude/skills/
+!/.claude/skills
 .worktrees/
 dist/
 node_modules/
